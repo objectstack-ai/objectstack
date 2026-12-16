@@ -1008,6 +1008,21 @@ interface ReadonlyWhenStripOptions {
    * not judge ({@link ReferentialClearExemption}). Omit on every other write.
    */
   referentialClear?: ReferentialClearExemption;
+  /**
+   * The master-detail header a REPOINT leaves, for {@link stripReadonlyWhenFields}
+   * (ADR-0058, #4889 addendum, as amended 2026-12-16): a `parent`-scoped lock
+   * is judged under the header the row leaves AND the header it lands on, and
+   * holds when it is TRUE under either. `undefined` when the write leaves no
+   * header (no repoint, or a row that hung off none); `null` when the header
+   * it leaves is unknown to the caller, which holds the lock as an unbound
+   * `parent` does. See {@link isReadonlyWhenLocked}.
+   */
+  leftParent?: ParentBinding;
+  /**
+   * The bulk twin of `leftParent`, per matched row, for
+   * {@link stripReadonlyWhenFieldsMulti}; the same three answers per row.
+   */
+  leftParentForRow?: (row: Record<string, unknown> | undefined) => ParentBinding;
 }
 
 /**
@@ -1172,7 +1187,7 @@ export function stripReadonlyWhenFields(
   const settled = settleOrRefuse(logger, () => settleReadonlyWhenDrops(
     readonlyWhenLockGroups(fields, judged),
     (dropped) => readonlyWhenBindings(withoutKeys(stored, dropped), previous, fields),
-    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, { warn }, parent, fields),
+    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, { warn }, parent, fields, options?.leftParent),
   ));
   return applyReadonlyWhenDrops(data, judged, settled, options?.only, logger, (name) =>
     `Field '${name}' is read-only (readonlyWhen) — ignoring incoming change`,
@@ -1626,8 +1641,36 @@ function applyReadonlyWhenDrops(
  * (ADR-0137 D2) and an unbound root on it holds the lock. The stored row does
  * not move with the settlement's drops ({@link settleReadonlyWhenDrops}), so a
  * key it locks is locked on every view the settlement asks about.
+ *
+ * ## Under the header a row leaves OR the header it lands on
+ *
+ * A master-detail REPOINT moves a row from one header to another in one
+ * write, so a `parent`-scoped lock has two headers to answer to (ADR-0058,
+ * #4889 addendum, as amended 2026-12-16). `parent` is the header the row lands
+ * on; `leftParent`, when the engine hands one, is the header it leaves. The
+ * lock holds when it is TRUE under either, each judged before or after the
+ * write as above. `undefined` judges the landing header alone (no repoint);
+ * `null` binds no header, which holds a `parent`-reading lock as an unbound
+ * root does: the header a row leaves that the caller cannot read is not
+ * waived. A predicate that does not read `parent` reaches the same verdict
+ * under both, so only `parent`-scoped locks move.
  */
 function isReadonlyWhenLocked(
+  def: ConditionalFieldDef,
+  merged: Record<string, unknown>,
+  previous: Record<string, unknown> | undefined,
+  name: string,
+  logger?: EvaluateRulesOptions['logger'],
+  parent?: ParentBinding,
+  fields?: Record<string, ConditionalFieldDef>,
+  leftParent?: ParentBinding,
+): boolean {
+  if (isReadonlyWhenLockedUnder(def, merged, previous, name, logger, parent, fields)) return true;
+  return leftParent !== undefined && isReadonlyWhenLockedUnder(def, merged, previous, name, logger, leftParent, fields);
+}
+
+/** One header's verdict for {@link isReadonlyWhenLocked}: before OR after the write. */
+function isReadonlyWhenLockedUnder(
   def: ConditionalFieldDef,
   merged: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
@@ -1938,6 +1981,7 @@ export function stripReadonlyWhenFieldsMulti(
               // the caller's, and its call pattern is not this change's business.
               parentForRow?.(row),
               fields,
+              options?.leftParentForRow?.(row),
             )
           ) {
             locked = true;

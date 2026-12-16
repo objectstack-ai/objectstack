@@ -341,28 +341,34 @@ describe('a chain of readonlyWhen locks settles on the drop set the stored row a
 
   // ── The same search inside #19853's settlement ────────────────────────
 
-  it('SETTLEMENT: the repoint the cascade used to hold now lands, y drops, and amt is judged under the header it lands on', async () => {
+  // Corrected 2026-12-16 (ADR-0058 #4889 addendum, as amended): these pinned
+  // amt judged under the header the line lands on alone. It is judged under
+  // the paid header the line leaves as well, so amt drops; the cascade they
+  // pin (the repoint lands, c and y drop) is unchanged.
+  it('SETTLEMENT: the repoint the cascade used to hold now lands, y drops, and amt is judged under the header it leaves and the one it lands on', async () => {
     const { events, options } = dropEvents();
     const reads = recordHeaderReads();
     await engine.update('line_cascade', { id: 'l1', c: 'open', invoice: 'h_open', y: 'yv', amt: 'a1' }, options);
-    expect(row('line_cascade', 'l1')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a1' });
-    expect(events).toEqual([{ object: 'line_cascade', fields: ['c', 'y'], reason: 'readonly_when' }]);
-    // The header the update names, then the repoint's reference check on it.
-    expect(reads).toEqual(['h_open', 'h_open']);
+    expect(row('line_cascade', 'l1')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a0' });
+    expect(events).toEqual([{ object: 'line_cascade', fields: ['c', 'y', 'amt'], reason: 'readonly_when' }]);
+    // The header the line leaves (read once, for the FK's judgement and the
+    // rest's), the header the update names, then the repoint's reference
+    // check on the named one.
+    expect(reads).toEqual(["h_paid", "h_open", "h_open"]);
   });
 
-  it('SETTLEMENT in BULK: every matched line lands on the named header, and every y drops', async () => {
+  it('SETTLEMENT in BULK: every matched line lands on the named header, and every y and amt drop', async () => {
     const { events, options } = dropEvents();
     await engine.update('line_cascade', { c: 'open', invoice: 'h_open', y: 'yv', amt: 'a1' }, { ...options, where: { tag: 't' }, multi: true } as any);
-    expect(row('line_cascade', 'l1')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a1' });
-    expect(row('line_cascade', 'l2')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a1' });
-    expect(events).toEqual([{ object: 'line_cascade', fields: ['c', 'y'], reason: 'readonly_when' }]);
+    expect(row('line_cascade', 'l1')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a0' });
+    expect(row('line_cascade', 'l2')).toMatchObject({ c: 'L', invoice: 'h_open', y: 'old', amt: 'a0' });
+    expect(events).toEqual([{ object: 'line_cascade', fields: ['c', 'y', 'amt'], reason: 'readonly_when' }]);
   });
 
-  it('SETTLEMENT under strictReadonlyWrites: refused, naming c and y, and the line stays where it was', async () => {
+  it('SETTLEMENT under strictReadonlyWrites: refused, naming c, y and amt, and the line stays where it was', async () => {
     const err = await rejection(engine.update('line_cascade', { id: 'l1', c: 'open', invoice: 'h_open', y: 'yv', amt: 'a1' }, { strictReadonlyWrites: true } as any));
     expect(err.code).toBe('ERR_READONLY_FIELD_REJECTED');
-    expect(err.fields).toEqual(['c', 'y']);
+    expect(err.fields).toEqual(['c', 'y', 'amt']);
     expect(row('line_cascade', 'l1')).toMatchObject({ c: 'L', invoice: 'h_paid', y: 'old', amt: 'a0' });
   });
 });

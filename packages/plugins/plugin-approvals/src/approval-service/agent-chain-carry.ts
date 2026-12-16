@@ -25,10 +25,18 @@
  *    ({@link AGENT_CHAIN_ENDED_KEY}), so a later write for the same request
  *    (the outcome a door held back, written once the approval is judged)
  *    carries none either.
- *  - **Kept everywhere else.** A recall, a send-back, a resubmission, an SLA
- *    auto-decision, the dead-run sweep and an abandonment name no decider to
- *    the engine, so the engine keeps the chain on the run, and these writes
- *    keep it too.
+ *  - **Ended by a person's send-back.** A person who sends a draft back may
+ *    start the agent that wrote it: a send-back made in a signed-in session
+ *    or through an action link ends the chain by the same test
+ *    ({@link sendBackChainEnd}), on the `returned` mirror and in the revise
+ *    segment, whose resume names the sender's credential as
+ *    `ResumeSignal.chainEndedBy` and no decider, so the segment keeps the
+ *    run's identity. It marks the request as a decision does. Past the
+ *    revision limit the same send-back is a reject, and reads as one.
+ *  - **Kept everywhere else.** A recall, a key-admitted or unmarked
+ *    send-back, a resubmission, an SLA auto-decision, the dead-run sweep and
+ *    an abandonment end nothing, so the engine keeps the chain on the run,
+ *    and these writes keep it too.
  *
  * The value is carried as stored, never validated here: a value that is not
  * a chain still reaches the agent record trigger, which fails closed on it
@@ -39,6 +47,7 @@
  */
 
 import { decisionEndsAgentChain } from '@objectstack/core';
+import type { DeciderCredential } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { actingUserId } from './actors.js';
 import { decisionDelegationOf } from './decision-delegation.js';
@@ -97,6 +106,16 @@ export function decisionEndsRequestChain(context: ExecutionContext | undefined):
     ...(decisionDelegationOf(context) ?? {}),
     deciderCredential: deciderCredentialOf(context),
   });
+}
+
+/**
+ * The credential to name as `ResumeSignal.chainEndedBy` on a send-back's
+ * resume: the sender's, when the send-back `context` makes ends the chain by
+ * {@link decisionEndsRequestChain} (a signed-in session or an action link, a
+ * person, no delegation), else `undefined` and the chain is kept.
+ */
+export function sendBackChainEnd(context: ExecutionContext | undefined): DeciderCredential | undefined {
+  return decisionEndsRequestChain(context) ? deciderCredentialOf(context) : undefined;
 }
 
 /** `context` carrying `chain`: a copy, or `context` itself when there is no chain to carry. */

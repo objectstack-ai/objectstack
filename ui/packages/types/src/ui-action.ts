@@ -53,7 +53,8 @@ import type { FieldType as SpecFieldType } from '@objectstack/spec/data';
  * would erase them to `undefined` at runtime.
  */
 export type { ActionLocation } from '@objectstack/spec/ui';
-export { ACTION_LOCATIONS, ActionLocationSchema } from '@objectstack/spec/ui';
+export { ActionLocationSchema } from '@objectstack/spec/ui';
+export { ACTION_LOCATIONS } from '@objectstack/spec/browser-safe';
 
 /**
  * The surfaces `record` covers: an action that acts on one record is drawn on

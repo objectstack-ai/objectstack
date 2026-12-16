@@ -39,7 +39,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysSecret } from '@objectstack/platform-objects';
 import { createSlackClientService } from '@objectstack/connector-slack';
-import { MessagingServicePlugin, SlackLinkStore } from '@objectstack/service-messaging';
+import { MessagingServicePlugin, SlackLinkStore, type MessagingService } from '@objectstack/service-messaging';
 import type { CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -101,10 +101,14 @@ afterEach(async () => {
  * environment names (`OS_BASE_URL`; `null`: none at all), {@link ORIGIN} when not said. `origin.startOnly`
  * starts the plugin without its `init()`, as a harness that builds the service alone does. `origin.plugin`
  * composes an instance the caller built (and may have composed before) in place of a new one.
+ * `origin.mount` mounts further channels on the real messaging service before the request opens.
  */
 async function boot(
   setup: Setup,
-  origin: { publicBaseUrl?: string; env?: string | null; startOnly?: boolean; plugin?: ApprovalsServicePlugin; request?: false } = {},
+  origin: {
+    publicBaseUrl?: string; env?: string | null; startOnly?: boolean; plugin?: ApprovalsServicePlugin; request?: false;
+    mount?: (messaging: MessagingService) => void;
+  } = {},
 ) {
   vi.stubEnv('OS_AUTH_URL', undefined);
   vi.stubEnv('BETTER_AUTH_URL', undefined);
@@ -180,6 +184,7 @@ async function boot(
   if (setup === 'muted') await preference({ topic: '*', channel: 'slack', enabled: false });
   if (setup === 'quiet') await preference({ topic: '*', channel: '*', enabled: true, quiet_hours: { start: hhmm(Date.now() - 3_600_000), end: hhmm(Date.now() + 7_200_000) } });
   slack.requests.length = 0;
+  origin.mount?.(services.messaging as MessagingService);
 
   await approvalsPlugin.start(ctx);
   // `origin.request: false` boots and opens nothing: no approval e-mail is sent.
@@ -343,5 +348,57 @@ describe('the approval e-mail and the Slack DM link the request under one origin
     expect(t.warnings.filter((w) => w.includes('no public base URL'))).toEqual([
       expect.stringContaining('OS_BASE_URL is set, but not to an absolute http(s) URL'),
     ]);
+  });
+});
+
+describe('an approval request reaches every mounted chat channel, named by no vendor (#41627)', () => {
+  /**
+   * A chat channel some package mounts: it declares `kind: 'chat'`, reaches only the approver (the
+   * person who linked an account there) and records each DM it is asked to send.
+   */
+  function fakeChat(id: string, kind: 'chat' | null = 'chat') {
+    const sent: Array<{ recipient: string; title: string; topic?: string }> = [];
+    const channel = {
+      id,
+      ...(kind ? { kind } : {}),
+      async reachableRecipients(_ctx: unknown, query: { recipients: readonly string[] }) {
+        return new Set(query.recipients.filter((r) => r === APPROVER));
+      },
+      async send(_ctx: unknown, delivery: any) {
+        sent.push({ recipient: delivery.recipient, title: delivery.notification.title, topic: delivery.notification.topic });
+        return { ok: true };
+      },
+    };
+    return { channel, sent };
+  }
+
+  it('a chat channel mounted directly receives approval.requested for the linked approver', async () => {
+    const chat = fakeChat('im_fake');
+    const t = await boot('uncomposed', { mount: (m) => m.registerChannel(chat.channel as any) });
+    expect(await settled(t.deliveries)).toEqual([`email:${APPROVER}:success`, `im_fake:${APPROVER}:success`, `inbox:${APPROVER}:success`]);
+    expect(chat.sent).toEqual([{ recipient: APPROVER, title: 'Approval requested', topic: 'approval.requested' }]);
+  });
+
+  it('a chat channel mounted through a lazy provider is asked while it resolves, beside slack', async () => {
+    const chat = fakeChat('im_lazy');
+    const t = await boot('confirmed', { mount: (m) => m.registerChannelProvider('im_lazy', () => chat.channel as any) });
+    expect(await settled(t.deliveries)).toEqual([
+      `email:${APPROVER}:success`, `im_lazy:${APPROVER}:success`, `inbox:${APPROVER}:success`, `slack:${APPROVER}:success`,
+    ]);
+    expect(chat.sent.map((d) => d.recipient)).toEqual([APPROVER]);
+    expect(t.slack.requests.map((r) => r.method)).toEqual(['conversations.open', 'chat.postMessage']);
+  });
+
+  it('a provider that answers no channel (its transport absent): not asked, nothing refused or logged', async () => {
+    const t = await boot('uncomposed', { mount: (m) => m.registerChannelProvider('im_absent', () => undefined) });
+    expect(await settled(t.deliveries)).toEqual([`email:${APPROVER}:success`, `inbox:${APPROVER}:success`]);
+    expect(t.warnings.filter((w) => w.includes('im_absent'))).toEqual([]);
+  });
+
+  it('CONTROL: a mounted channel that declares no kind is not a chat channel, so the request does not ask it', async () => {
+    const plain = fakeChat('im_plain', null);
+    const t = await boot('uncomposed', { mount: (m) => m.registerChannel(plain.channel as any) });
+    expect(await settled(t.deliveries)).toEqual([`email:${APPROVER}:success`, `inbox:${APPROVER}:success`]);
+    expect(plain.sent).toEqual([]);
   });
 });

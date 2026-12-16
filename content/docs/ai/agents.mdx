@@ -160,7 +160,15 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     is re-judged at the first boot of 19.1.0, the release that adds this
     rule, and the deployment ledger (`sys_migration`) records the pass so it
     runs once; on a kernel without that ledger it runs at every boot until it
-    can be recorded, which changes nothing it already judged. A person
+    can be recorded, which changes nothing it already judged. An account
+    that still runs although its owner had left the account's organization,
+    or been banned or deactivated, before an earlier release suspended such
+    accounts is suspended once, at the first boot of the release that adds
+    this pass, with the reason its owner's state names; the server log lists
+    each one, and the deployment ledger records the pass so it runs once. It is
+    resumed as any suspended account is: an administrator names an active
+    member as its owner (`set-owner`), then resumes it. That pass ends no OAuth
+    application or SCIM credential. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see
