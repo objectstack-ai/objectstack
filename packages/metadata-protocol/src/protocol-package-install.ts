@@ -47,7 +47,15 @@
 
 import type { ObjectStackProtocolImplementation, PackagePersistService } from './protocol.js';
 import { packagePersistFailureError } from './protocol.js';
-import { assertDeclaredDependencies, assertProtocolCompat, platformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import {
+    assertDeclaredDependencies,
+    assertProtocolCompat,
+    isInstalledOrganizationCustomizationPackage,
+    isOrganizationCustomizationManifest,
+    organizationCustomizationRefusalError,
+    platformReservedMarkerError,
+    platformReservedMarkerRefusal,
+} from '@objectstack/metadata-core';
 // [#24086] The install door's own manifest declaration — `ManifestSchema` with
 // `scope` narrowed to `project` — judged whole at the top of `installPackage`.
 import { PackageInstallManifestSchema } from '@objectstack/spec/api';
@@ -218,10 +226,30 @@ export interface PackageInstallHost {
     packagePersistService: ObjectStackProtocolImplementation['packagePersistService'];
 }
 
+/**
+ * [#40333] What an in-process door adds to the install request — never a key
+ * of the wire contract (`InstallPackageRequestSchema`), and never read from a
+ * request body: each door that sets it says so in code.
+ */
+export interface InstallPackageDoorMembers {
+    /**
+     * `true` at a door that admits the organization customization package
+     * (ADR-0146 D3): its id under the platform prefix is then not refused when
+     * the manifest declares the package's namespace (`@objectstack/metadata-core`'s
+     * reserved-marker predicate). Set by the package's ensure door and the
+     * HTTP install door (for that manifest only); absent everywhere else, so a
+     * duplicate's target and the unmanaged import still refuse the id. The
+     * `sys_packages` boot hydration (`@objectstack/service-package`) admits it
+     * too, on the reserved-marker predicate itself rather than through this
+     * primitive.
+     */
+    admitOrganizationCustomization?: boolean;
+}
+
 /** The body of `ObjectStackProtocolImplementation#installPackage`; the method's docblock there is its contract. */
 export async function installPackage(
     this: Pick<PackageInstallHost, 'engine' | 'packageInstallUndo' | 'packagePersistService'>,
-    request: InstallPackageRequest): Promise<InstallPackageResponse> {
+    request: InstallPackageRequest & InstallPackageDoorMembers): Promise<InstallPackageResponse> {
     // [#19417] ⭐ THE PRIMITIVE PARSES THE `id` LEG — the declaration, by
     // reference, ahead of every write and every derivation below.
     //
@@ -369,8 +397,17 @@ export async function installPackage(
     const reservedRefusal = platformReservedMarkerRefusal({ ...manifest, namespace: heldNamespace }, {
         packageId: manifest.id,
         installed: (id) => this.engine.registry.getPackage?.(id),
+        admitOrganizationCustomization: request.admitOrganizationCustomization === true,
     });
     if (reservedRefusal !== undefined) throw platformReservedMarkerError(reservedRefusal);
+
+    // [#40333, ADR-0146 D3 merge question 21] The organization customization
+    // package is never installed disabled. Asked here, on the manifest the
+    // predicate above admitted, before any write.
+    if (request.enableOnInstall === false
+        && isOrganizationCustomizationManifest({ ...manifest, namespace: heldNamespace })) {
+        throw organizationCustomizationRefusalError('install-disabled');
+    }
 
     // Studio-authored writable packages arrive WITHOUT a namespace. The
     // protocol mandates a package namespace whose prefix every object name
@@ -524,6 +561,11 @@ export async function updatePackage(
     packageId: string;
     patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> };
 }): Promise<{ package: any; message: string }> {
+    // [#40333, ADR-0146 D3 merge question 21] The organization customization
+    // package's manifest is the platform's: refused before the registry edit.
+    if (isInstalledOrganizationCustomizationPackage(request.packageId, (id) => this.engine.registry.getPackage?.(id))) {
+        throw organizationCustomizationRefusalError('edit-manifest');
+    }
     // [#21243] The row as it stood before the patch — copied, because
     // `updatePackageManifest` edits the row and its manifest IN PLACE.
     const prior = snapshotPackageRow(this.engine.registry.getPackage?.(request.packageId));

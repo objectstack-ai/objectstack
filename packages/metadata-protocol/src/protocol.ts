@@ -64,6 +64,8 @@ import type {
     ImportUnmanagedPackageRequest,
     EnsureCustomizationPackageRequest,
     EnsureCustomizationPackageResponse,
+    EnsureOrganizationCustomizationPackageRequest,
+    EnsureOrganizationCustomizationPackageResponse,
 } from '@objectstack/spec/api';
 // [ADR-0131 D6] The `unmanaged` install mode: its request is PARSED through
 // the published declaration, and the pure half of the import (what a package
@@ -261,7 +263,7 @@ import {
     packagePersistService,
     updatePackage,
 } from './protocol-package-install.js';
-import type { ImportUnmanagedPackageAnswer } from './protocol-package-install.js';
+import type { ImportUnmanagedPackageAnswer, InstallPackageDoorMembers } from './protocol-package-install.js';
 // [#25467 cut 8] The runtime authoring gate and the restored-body doors.
 import {
     assertRuntimeAuthoringRules,
@@ -387,6 +389,8 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // ADR-0146 D3 — the ensure door of a base's paired `.custom` package, and the
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
+// [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
+import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
 // [#25467 cut 35] The unmanaged import: the names it would collide with, and the rollback of a failed one.
 import { rollBackUnmanagedImport, unmanagedImportCollisions } from './protocol-unmanaged-import.js';
 // [#27762] The own-reference rule for a datasource body's `external.credentialsRef` on the save door.
@@ -1482,6 +1486,10 @@ export class ObjectStackProtocolImplementation implements
      * {@link runUninstallCleanups} exists — asked before that door's first
      * write, so every uninstall door answers the guards' verdict, and no door
      * holds a copy of it.
+     *
+     * [#40333] Ahead of every guard it refuses the organization customization
+     * package itself (`409 RESOURCE_CONFLICT`, ADR-0146 D3): that package is
+     * never uninstalled.
      */
     async runUninstallGuards(request: Pick<DeletePackageRequest, 'packageId' | 'actor'>): Promise<void> {
         return runUninstallGuards(protocolHost(this), request);
@@ -11419,8 +11427,15 @@ export class ObjectStackProtocolImplementation implements
      * durable disabled-package FILE is not this seam's to write (it is keyed by
      * environment, which this request does not carry); see the comment on the
      * flag arms below.
+     *
+     * [#40333] `request.admitOrganizationCustomization` is a door's own member
+     * ({@link InstallPackageDoorMembers}), never the wire's: `true` admits the
+     * organization customization package's id under the platform prefix when
+     * the manifest declares its namespace (ADR-0146 D3). Such a package is
+     * refused `409 RESOURCE_CONFLICT` when the request asks
+     * `enableOnInstall: false` — it is never installed disabled.
      */
-    installPackage(request: InstallPackageRequest): Promise<InstallPackageResponse> {
+    installPackage(request: InstallPackageRequest & InstallPackageDoorMembers): Promise<InstallPackageResponse> {
         // [#25467 cut 7] The body moved to `protocol-package-install.ts` (see `PackageInstallHost`).
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof installPackage> = {
@@ -11469,6 +11484,38 @@ export class ObjectStackProtocolImplementation implements
             installPackage: (...a) => this.installPackage(...a),
         };
         return ensureCustomizationPackage.call(host, request);
+    }
+
+    /**
+     * [#40333] ADR-0146 D3 (as amended 2026-12-09) — ensure the deployment's
+     * one organization customization package
+     * (`com.objectstack.organization-customization`, namespace
+     * `org_customization`): answer it when it is installed, create it when it
+     * is absent (`created` says which). Its ONE creation path, served over
+     * HTTP as `POST /api/v1/packages/ensure-organization-customization`. It
+     * creates through {@link installPackage}, admitting the package's id, so
+     * the package lands in the registry and in `sys_packages` together as a
+     * writable, authored package.
+     *
+     * Refused, before anything is written: a request carrying any key
+     * (`400`), no registry (`503`), a package installed under the id that does
+     * not declare the namespace — never adopted or rewritten (`409`) — and the
+     * namespace owned by another package (`422 NAMESPACE_CONFLICT`). The
+     * request and the answer are
+     * `EnsureOrganizationCustomizationPackageRequestSchema` /
+     * `EnsureOrganizationCustomizationPackageResponseSchema`
+     * (`@objectstack/spec/api`).
+     */
+    ensureOrganizationCustomizationPackage(
+        request: EnsureOrganizationCustomizationPackageRequest = {},
+    ): Promise<EnsureOrganizationCustomizationPackageResponse> {
+        // The body lives in `protocol-organization-customization-package.ts`.
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof ensureOrganizationCustomizationPackage> = {
+            get engine() { return readEngine(); },
+            installPackage: (...a) => this.installPackage(...a),
+        };
+        return ensureOrganizationCustomizationPackage.call(host, request);
     }
 
     /**

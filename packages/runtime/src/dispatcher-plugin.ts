@@ -1723,6 +1723,10 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 mountPackagesRoute('post', '/:id/rollback', (req) => `/${req.params.id}/rollback`);
                 // ADR-0146 D3 — ensure the base's paired `.custom` package.
                 mountPackagesRoute('post', '/:id/ensure-customization', (req) => `/${req.params.id}/ensure-customization`);
+                // [#40333] ADR-0146 D3 — ensure the deployment's one organization
+                // customization package. A dot-less literal, which no package id
+                // can be, so no POST `/:id` route is shadowed (there is none).
+                mountPackagesRoute('post', '/ensure-organization-customization', () => '/ensure-organization-customization');
             };
 
             // Mounted at the UNSCOPED prefix right here, keeping the exact

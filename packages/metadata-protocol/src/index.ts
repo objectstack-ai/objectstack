@@ -423,6 +423,12 @@ export { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // its no-protocol fallback included, instead of keeping a second copy.
 export { customizationPairManifestRefusal, kernelPackageScope } from './protocol-customization-package.js';
 
+// [#40333, ADR-0146 D3] The install primitive's door-only member: a door that
+// admits the organization customization package says so with
+// `admitOrganizationCustomization: true` (the ensure door and `POST
+// /api/v1/packages`); it is never a key of the wire's request.
+export type { InstallPackageDoorMembers } from './protocol-package-install.js';
+
 // [ADR-0029 D7] The refusal of `navigationContributions` on a package created
 // at runtime, whose install never registers them. The install primitive asks
 // it; exported so `POST /packages` (`@objectstack/runtime`) asks the same one

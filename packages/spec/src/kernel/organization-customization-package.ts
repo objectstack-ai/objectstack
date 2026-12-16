@@ -11,15 +11,18 @@ import type { MetadataType } from './metadata-plugin.zod';
  * taking those two types and no other (ruling record 7541385016, choices A and
  * B), and its id (ruling record 7549422592); its namespace and its English
  * name are the ADR's own choices (merge question 17). This module is the ONE
- * spelling of those constants, for the doors the ADR asks of the package. By
- * that contract — which those doors implement as they land, none of them yet —
- * its ensure door creates the package from them (merge question 20), its type
- * gate asks {@link isOrganizationCustomizationMetadataType} (merge question
- * 18), and its lifecycle doors ask {@link isOrganizationCustomizationPackage}
- * to refuse disabling, uninstalling, duplicating or renaming it (merge
- * question 21). ⛔ None of them is to re-spell any of it, and ⛔ no client is to
- * infer a lifecycle verdict from the id: the package row is to serve the
- * verdicts.
+ * spelling of those constants, for the doors the ADR asks of the package:
+ * its ensure door creates the package from them (merge question 20), its
+ * lifecycle doors refuse disabling, uninstalling, duplicating it or editing
+ * its manifest (merge question 21), and its type gate, when it lands, asks
+ * {@link isOrganizationCustomizationMetadataType} (merge question 18). The
+ * doors hold the package that carries this id AND declares
+ * {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} (`@objectstack/metadata-core`'s
+ * `isOrganizationCustomizationManifest`): {@link isOrganizationCustomizationPackage}
+ * tests the id alone, a string, never which installed package is the one.
+ * ⛔ None of them is to re-spell any of it, and ⛔ no client is to infer a
+ * lifecycle verdict from the id: the package row serves the verdicts
+ * (`writable`, `disableable`, `uninstallable`).
  *
  * - **Not a pair.** The id does not end in `.custom` and the namespace does not
  *   end in `_custom`, so the pair rules of `./customization-package` never read

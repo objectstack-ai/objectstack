@@ -34,7 +34,14 @@ import type {
 import { packageScopedRowWhere } from './sys-metadata-repository.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
-import { ConflictError, assertProtocolCompat, platformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import {
+    ConflictError,
+    assertProtocolCompat,
+    isInstalledOrganizationCustomizationPackage,
+    organizationCustomizationRefusalError,
+    platformReservedMarkerError,
+    platformReservedMarkerRefusal,
+} from '@objectstack/metadata-core';
 import {
     planUnmanagedImport,
     UNMANAGED_SEED_TYPE,
@@ -263,6 +270,13 @@ export class ProtocolPackageCommitsFacet {
         }
 
         const registry: any = (host.engine as any).registry;
+        // [#40333, ADR-0146 D3 merge question 21] One per deployment: the
+        // organization customization package is never a duplicate's source.
+        // The verb's own refusal, so an in-process caller meets it as the
+        // HTTP door's caller does — before anything is read or minted.
+        if (isInstalledOrganizationCustomizationPackage(request.sourcePackageId, (id) => registry?.getPackage?.(id))) {
+            throw organizationCustomizationRefusalError('duplicate');
+        }
         const srcPkg = registry?.getPackage?.(request.sourcePackageId);
         // [#19417] ⭐ ONE ASSUMPTION, ONE IMPLEMENTATION. Both namespaces were
         // derived here by a RAW `id.split('.').pop()`, while
