@@ -39,6 +39,7 @@ function makeFullBridge(): McpDataBridge & McpActionBridge & McpFileBridge {
     async create() { return {}; },
     async update() { return {}; },
     async remove() { return {}; },
+    async callerPrincipal() { return { principalKind: 'human' as const }; },
     async aggregate() { return []; },
     async listActions() { return []; },
     async runAction() { return {}; },
@@ -91,11 +92,13 @@ async function measureToolsList(): Promise<{ total: number; rows: ToolRow[] }> {
  * The slimmed total (36,481 bytes, from 47,712), raised to 39,000 when
  * `get_current_user` joined the surface (38,569 bytes measured), and to 39,300
  * when `list_datasets`' description gained the sentence of ADR-0149 D3's
- * grouping note of 2026-12-03 (38,940 bytes before it, 39,291 with it). It
- * leaves no room for another tool: a PR that needs more raises it beside its
- * own before/after table.
+ * grouping note of 2026-12-03 (38,940 bytes before it, 39,291 with it), and
+ * to 39,510 when both delete tools' descriptions gained the one sentence that
+ * an AI service account acting for no person is refused (ADR-0151 D3 rule 3;
+ * 39,271 bytes before it, 39,503 with it). It leaves no room for another tool:
+ * a PR that needs more raises it beside its own before/after table.
  */
-const TOOLS_LIST_BYTE_CEILING = 39_300;
+const TOOLS_LIST_BYTE_CEILING = 39_510;
 
 describe('[#34689] the open door tools/list weight', () => {
   it('prints the per-tool table and stays under the ceiling', async () => {

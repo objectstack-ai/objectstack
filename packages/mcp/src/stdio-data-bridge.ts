@@ -161,6 +161,7 @@ import { objectPackageDisabledError, registryObjectPackageDisabled } from '@obje
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
 import type { McpDataBridge, McpFieldVisibility, McpObjectSummary } from './mcp-http-tools.js';
+import { callerPrincipalOf } from './delete-caller-gate.js';
 import type { ListDatasetsOutput, QueryDatasetOutput } from '@objectstack/spec/ai';
 import {
   authoredDescription,
@@ -1926,6 +1927,17 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       const answer = { object, id, record, ...droppedFieldsMember(dropped) };
       if (stale) throw withEarnedAnswer(stale, answer);
       return answer;
+    },
+
+    // [ADR-0151 D3 rule 3] The delete tools' caller fact: this transport's
+    // principal, re-resolved at the call like every member here (a revoked key
+    // throws, and the tool answers that throw), projected to the two members
+    // the delete tools judge. The key's identity is the only source: an AI
+    // service account's key is assembled `principalKind: 'agent'` with no
+    // `onBehalfOf`, which a stdio key cannot carry.
+    async callerPrincipal() {
+      const context = await resolvePrincipal();
+      return callerPrincipalOf(context);
     },
 
     async remove(object, id) {

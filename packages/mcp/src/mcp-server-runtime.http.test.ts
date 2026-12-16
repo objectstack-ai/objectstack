@@ -38,6 +38,8 @@ function makeBridge(): McpDataBridge & { calls: any[] } {
       calls.push(['update', object, id, data]);
       return { object, id, record: data };
     },
+    // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
+    async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove(object: string, id: string) {
       calls.push(['remove', object, id]);
       // [#5581] `success`, not `deleted` — this double stands in for

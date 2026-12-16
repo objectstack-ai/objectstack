@@ -46,6 +46,7 @@ import { planQueryReadWindow, resolveQueryReadLimits } from '@objectstack/types'
 import { MCPServerRuntime } from './mcp-server-runtime.js';
 import { createStdioDataBridge } from './stdio-data-bridge.js';
 import { DELETE_RECORDS_MAX_PER_CALL, deleteRecordsCap, type McpDataBridge } from './mcp-http-tools.js';
+import { DELETE_AI_SERVICE_ACCOUNT_REFUSED } from './delete-caller-gate.js';
 
 const OBJECT = 'dlr_task';
 
@@ -732,5 +733,158 @@ describe('MCP delete_records: many records of one object in one confirmed call (
     } finally {
       await client.close();
     }
+  });
+});
+
+/**
+ * [ADR-0151 D3 rule 3, as the maintainer extended it to the delete tools]
+ * `delete_record` and `delete_records` refuse an AI service account acting for
+ * itself (`principalKind: 'agent'`, no `onBehalfOf`) whatever the call sends,
+ * `confirm: true` included: `428 ACTION_CONFIRMATION_REQUIRED`, `details.reason:
+ * 'service_account'`, nothing read or deleted, no preview. Judged on the
+ * principal the bridge's host admitted, on both transports (the per-request
+ * HTTP server and the long-lived server stdio serves), before anything else.
+ *
+ * Controls: a person and an agent acting for a person keep the confirmation
+ * gate exactly as before (refused without the member, with the preview on the
+ * bulk tool; deleted with it). A bridge that cannot say who the call runs as
+ * fails closed for both tools. The runtime's HTTP bridge supplies the same fact
+ * (`packages/runtime/src/domains/mcp-delete-caller-principal.test.ts`), and the
+ * live route with a real account key is driven in
+ * `packages/qa/dogfood/test/mcp-delete-record-confirmation.dogfood.test.ts`.
+ */
+describe('MCP delete tools: an AI service account acting for itself is refused whatever it sends', () => {
+  const ACCOUNT = { userId: 'u_bot', principalKind: 'agent' } as unknown as ExecutionContext;
+  const PERSON = { userId: 'u_ada', principalKind: 'human' } as unknown as ExecutionContext;
+  const DELEGATED = {
+    userId: 'u_ada',
+    principalKind: 'agent',
+    onBehalfOf: { userId: 'u_ada', principalKind: 'human' },
+  } as unknown as ExecutionContext;
+
+  let rows: Map<string, Row>;
+  let double: ReturnType<typeof engineDouble>;
+
+  beforeEach(() => {
+    rows = new Map([task('t1'), task('t2'), task('t3')]);
+    double = engineDouble(rows);
+  });
+
+  const bridgeAs = (principal: ExecutionContext): McpDataBridge =>
+    createStdioDataBridge({
+      engine: double.engine as IDataEngine,
+      metadataService: metadataDouble(),
+      resolvePrincipal: async () => principal,
+    });
+
+  /** Nothing was read and nothing deleted: the engine was never asked, every row is there. */
+  const expectUntouched = () => {
+    expect(double.engine.find).not.toHaveBeenCalled();
+    expect(double.engine.findOne).not.toHaveBeenCalled();
+    expect(double.engine.delete).not.toHaveBeenCalled();
+    expect([...rows.keys()]).toEqual(['t1', 't2', 't3']);
+  };
+
+  const expectAccountRefusal = (result: ToolResult, toolName: string) => {
+    expect(result.isError).toBe(true);
+    const body = parsed(result);
+    expect(body.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+    expect(body.error.status).toBe(428);
+    expect(body.error.details).toEqual({
+      actionName: toolName,
+      objectName: OBJECT,
+      confirmationMember: AI_ACTION_CONFIRMATION_MEMBER,
+      reason: 'service_account',
+    });
+    expect(String(body.error.message)).toContain('nothing was deleted');
+    // No retry is prescribed: nothing the account adds lets it delete.
+    expect(String(body.error.message)).not.toMatch(/retry/i);
+    expect(body.preview).toBeUndefined();
+  };
+
+  const CALLS: Array<[string, string, Record<string, unknown>]> = [
+    ['delete_record, confirmed', 'delete_record', { objectName: OBJECT, recordId: 't1', [AI_ACTION_CONFIRMATION_MEMBER]: true }],
+    ['delete_record, unconfirmed', 'delete_record', { objectName: OBJECT, recordId: 't1' }],
+    ['delete_records by ids, confirmed', 'delete_records', { objectName: OBJECT, recordIds: ['t1', 't2'], [AI_ACTION_CONFIRMATION_MEMBER]: true }],
+    ['delete_records by filter, confirmed', 'delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }],
+    ['delete_records by filter, unconfirmed (no preview)', 'delete_records', { objectName: OBJECT, where: {} }],
+  ];
+
+  it.each(CALLS)('over HTTP: %s is refused with reason service_account, nothing read or deleted', async (_label, name, args) => {
+    expectAccountRefusal(await callTool(bridgeAs(ACCOUNT), name, args), name);
+    expectUntouched();
+  });
+
+  it('over the long-lived server stdio serves: both tools refuse the account, confirmed or not', async () => {
+    const runtime = new MCPServerRuntime({ name: 'pin-stdio', version: '0.0.0' });
+    runtime.bridgeDataTools(bridgeAs(ACCOUNT));
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await runtime.server.connect(serverTransport);
+    const client = new Client({ name: 'pin-client', version: '0.0.0' });
+    await client.connect(clientTransport);
+    try {
+      for (const [, name, args] of CALLS) {
+        const result = (await client.callTool({ name, arguments: args })) as unknown as ToolResult;
+        expectAccountRefusal(result, name);
+      }
+    } finally {
+      await client.close();
+    }
+    expectUntouched();
+  });
+
+  it.each([
+    ['a person', PERSON],
+    ['an agent acting for a person', DELEGATED],
+  ])('control, %s: the confirmation gate is unchanged on both tools', async (_label, principal) => {
+    const bridge = bridgeAs(principal);
+
+    const unconfirmedOne = parsed(await callTool(bridge, 'delete_record', { objectName: OBJECT, recordId: 't1' }));
+    expect(unconfirmedOne.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+    expect(unconfirmedOne.error.details.reason).toBeUndefined();
+
+    const unconfirmedMany = parsed(await callTool(bridge, 'delete_records', { objectName: OBJECT, where: {} }));
+    expect(unconfirmedMany.error.code).toBe('ACTION_CONFIRMATION_REQUIRED');
+    expect(unconfirmedMany.error.details.reason).toBeUndefined();
+    expect(unconfirmedMany.preview).toMatchObject({ matched: 3 });
+    expect(double.engine.delete).not.toHaveBeenCalled();
+
+    const one = await callTool(bridge, 'delete_record', { objectName: OBJECT, recordId: 't1', [AI_ACTION_CONFIRMATION_MEMBER]: true });
+    expect(one.isError, one.content[0]?.text).toBeFalsy();
+    const many = await callTool(bridge, 'delete_records', { objectName: OBJECT, recordIds: ['t2', 't3'], [AI_ACTION_CONFIRMATION_MEMBER]: true });
+    expect(many.isError, many.content[0]?.text).toBeFalsy();
+    expect(parsed(many)).toMatchObject({ deleted: 2 });
+    expect(rows.size).toBe(0);
+  });
+
+  it.each([
+    ['omits callerPrincipal', (inner: McpDataBridge): McpDataBridge => { const { callerPrincipal: _omit, ...rest } = inner; return rest as McpDataBridge; }],
+    ['answers undefined', (inner: McpDataBridge): McpDataBridge => ({ ...inner, callerPrincipal: async () => undefined })],
+  ])('a bridge that %s fails closed: both tools refuse 501 for any caller, nothing read or deleted', async (_label, strip) => {
+    const bridge = strip(bridgeAs(PERSON));
+    for (const [name, args] of [
+      ['delete_record', { objectName: OBJECT, recordId: 't1', [AI_ACTION_CONFIRMATION_MEMBER]: true }],
+      ['delete_records', { objectName: OBJECT, where: {}, [AI_ACTION_CONFIRMATION_MEMBER]: true }],
+    ] as const) {
+      const result = await callTool(bridge, name, args);
+      expect(result.isError).toBe(true);
+      const body = parsed(result);
+      expect(body.error.code).toBe('NOT_IMPLEMENTED');
+      expect(body.error.status).toBe(501);
+      expect(String(body.error.message)).toContain('nothing was read or deleted');
+    }
+    expectUntouched();
+    // Control: a read tool on the same bridge is unaffected.
+    const read = await callTool(bridge, 'get_record', { objectName: OBJECT, recordId: 't1' });
+    expect(read.isError, read.content[0]?.text).toBeFalsy();
+  });
+
+  it('both tools, and the served skill, state the rule', async () => {
+    const listed = await rpc(bridgeAs(PERSON), 'tools/list');
+    for (const name of ['delete_record', 'delete_records']) {
+      const tool = (listed.tools as any[]).find((t) => t.name === name);
+      expect(tool.description, name).toContain(DELETE_AI_SERVICE_ACCOUNT_REFUSED);
+    }
+    expect(new MCPServerRuntime({ name: 'pin', version: '0.0.0' }).renderSkill()).toContain(DELETE_AI_SERVICE_ACCOUNT_REFUSED);
   });
 });

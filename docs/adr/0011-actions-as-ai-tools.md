@@ -281,6 +281,16 @@ asking; an action the user can't invoke simply isn't offered.
 >   action's confirmation is never relaxed (what changes is who confirms it, not whether it is asked); and the AI
 >   service account's refusal, ADR-0151 D3 rule 3, which its own note of the same date records.
 
+> **Note (2026-12-16): the MCP delete tools and an AI service account.** This is the decision the **Bounds** line above
+> waits for, taken by the maintainer for one caller. `delete_record` and `delete_records` refuse an AI service account
+> acting for itself (`principalKind: 'agent'`, no `onBehalfOf`) whatever the call carries, `confirm: true` included:
+> `428 ACTION_CONFIRMATION_REQUIRED` with `details.reason: 'service_account'`, nothing read or deleted, and no
+> `delete_records` preview. It is ADR-0151 D3 rule 3 read for a delete as for an action. Both transports judge it on
+> the principal the host admitted (`packages/mcp/src/delete-caller-gate.ts#judgeDeleteCaller`), and a bridge that
+> cannot say who the call runs as fails closed for these two tools (`501 NOT_IMPLEMENTED`). Every other caller, a person
+> or an agent acting for a person, keeps the `confirm: true` gate as before, and REST `DELETE /api/v1/data/...` stays
+> outside it, for the account too.
+
 ---
 
 ## Migration Path

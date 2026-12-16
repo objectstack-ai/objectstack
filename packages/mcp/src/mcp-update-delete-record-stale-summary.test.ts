@@ -145,6 +145,8 @@ function runtimeShapedBridge(answers: { update: Record<string, unknown>; remove:
     async get() { return null; },
     async create() { return null; },
     async update() { throw withEarnedAnswer(staleRefusal(answers.update.record) as any, answers.update); },
+    // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
+    async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove() { throw withEarnedAnswer(staleRefusal(true) as any, answers.remove); },
   } as unknown as McpDataBridge;
 }
