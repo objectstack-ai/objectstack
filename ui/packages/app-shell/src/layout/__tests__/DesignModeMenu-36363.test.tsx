@@ -158,6 +158,8 @@ import { __resetDefaultLocale } from '../designModeMenuSave';
 // (objectstack#40029). Importing that module here loads it before any test, so
 // the fixed flushes below measure the save and not a cold transform of it.
 import '../../specApiSchemas';
+// The save path also loads the kernel schemas with `import()`; pay that here too.
+import '@objectstack/spec/kernel';
 
 const NAVIGATION = [
   { id: 'home', type: 'report', reportName: 'pipeline', label: 'Home' },
