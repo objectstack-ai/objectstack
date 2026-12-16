@@ -62,6 +62,9 @@
  * A 常用 entry the diagnostics sweep has answered for, holding no item, is
  * `empty`: drawn dimmed, with no number, and still a link. Before the sweep
  * answers (`settled`), nothing is empty: "not counted yet" is not "none".
+ * Nor is a type the package's pending-drafts ledger holds a draft of
+ * (`drafted`, objectstack#41589): the sweep counts published items only, so a
+ * never-published draft is not "none yet". Its count stays the sweep's.
  *
  * ## 概览 Overview (ADR-0084, amended 2026-11-26; objectstack#37454)
  *
@@ -85,6 +88,7 @@
  * scope.
  */
 
+import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { ENVIRONMENT_SCOPE_QUERY } from '../metadata-admin/catalog-scope.js';
 import { accessDirectoryPath } from '../setup/accessDirectory.js';
 import { isStudioAllPackagesScope } from './metadataArea.js';
@@ -167,6 +171,11 @@ export interface StudioMenuEntry {
    * dimmed, with no number, and still a link (where the first is made).
    */
   empty?: boolean;
+  /**
+   * On a package, a type the pending-drafts ledger holds a draft of
+   * (objectstack#41589): never `empty`, whatever the sweep counts.
+   */
+  drafted?: boolean;
 }
 
 export interface StudioMenuGroupModel {
@@ -207,6 +216,8 @@ const PLACEMENT_TIER: ReadonlyMap<string, StudioMenuTier> = new Map(STUDIO_MENU_
  * diagnostics sweep has answered, so a missing count means none.
  * `setupDirectory` says the principal may open Setup, so a package-less
  * menu's catalog entries open Setup's directory page (objectstack#37565).
+ * `draftedTypes` are the types the package's pending-drafts ledger holds a
+ * draft of, folded to the served spelling (objectstack#41589).
  */
 export function buildStudioMenu(input: {
   scope: StudioMenuScope;
@@ -214,8 +225,9 @@ export function buildStudioMenu(input: {
   counts: Readonly<Record<string, number>>;
   settled?: boolean;
   setupDirectory?: boolean;
+  draftedTypes?: ReadonlySet<string>;
 }): StudioMenuGroupModel[] {
-  const { scope, types, counts, settled = false, setupDirectory = false } = input;
+  const { scope, types, counts, settled = false, setupDirectory = false, draftedTypes } = input;
   const groups = new Map<StudioMenuGroup, StudioMenuEntry[]>(STUDIO_MENU_GROUPS.map((g) => [g, []]));
   // An unplaced type ranks after every row; the sort is stable, so those keep served order.
   const rank = (type: string) => PLACEMENT_INDEX.get(type) ?? STUDIO_MENU_PLACEMENT.length;
@@ -234,7 +246,10 @@ export function buildStudioMenu(input: {
           ? studioAccessPositionsPath(scope.packageId)
           : typeEntryPath(scope, t.type, setupDirectory);
     const entry: StudioMenuEntry = { key: `type:${t.type}`, kind: 'type', type: t.type, to, count, tier };
-    if (scope.kind === 'package' && tier === 'common' && settled && !((count ?? 0) > 0)) entry.empty = true;
+    // objectstack#41589 — a pending draft is not "none yet", though the sweep counts it not.
+    const drafted = scope.kind === 'package' && !!draftedTypes?.has(t.type);
+    if (drafted) entry.drafted = true;
+    else if (scope.kind === 'package' && tier === 'common' && settled && !((count ?? 0) > 0)) entry.empty = true;
     entries.push(entry);
   }
   if (scope.kind === 'package') {
@@ -258,6 +273,15 @@ export function buildStudioMenu(input: {
     });
   }
   return STUDIO_MENU_GROUPS.map((group) => ({ group, entries: groups.get(group)! })).filter((g) => g.entries.length > 0);
+}
+
+/**
+ * objectstack#41589 — the types the pending-drafts ledger holds a draft of, in
+ * the served spelling the menu's entries carry: a stored type spelling is
+ * folded as every `/meta` reader folds it (`studioItemDraftStatus`).
+ */
+export function studioMenuDraftedTypes(entries: ReadonlyArray<{ type: string }> | null | undefined): ReadonlySet<string> {
+  return new Set((entries ?? []).map((entry) => canonicalMetaUrlType(entry.type)));
 }
 
 /**
