@@ -1527,6 +1527,7 @@ const fr = {
     undo: "Annuler",
     redo: "Rétablir",
     canvasMinimap: "Mini-carte du canevas",
+    relatedListsRemainder: "Listes restantes",
   },
   detail: {
     editInlineHint: "Double-cliquez pour modifier",

@@ -1527,6 +1527,7 @@ const pt = {
     undo: "Desfazer",
     redo: "Refazer",
     canvasMinimap: "Minimapa da tela",
+    relatedListsRemainder: "Listas restantes",
   },
   detail: {
     editInlineHint: "Clique duas vezes para editar",

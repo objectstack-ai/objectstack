@@ -1565,6 +1565,7 @@ const ru = {
     undo: "Отменить",
     redo: "Повторить",
     canvasMinimap: "Миникарта холста",
+    relatedListsRemainder: "Остальные списки",
   },
   detail: {
     editInlineHint: "Дважды щёлкните для редактирования",

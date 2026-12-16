@@ -15,6 +15,7 @@ import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { objectForm } from '@objectstack/spec/data';
+import { builtInLocales } from '@object-ui/i18n/locales';
 import { WIDGETS } from './widgets';
 
 afterEach(cleanup);
@@ -74,5 +75,38 @@ describe('relatedLists on the generic object form (objectstack#35923 M1)', () =>
     render(<Entries value={[objectEntry]} onChange={onChange} schema={{}} />);
     fireEvent.click(screen.getByRole('button'));
     expect(onChange).toHaveBeenLastCalledWith(undefined);
+  });
+});
+
+describe("the remainder entry '*' on the object form's relatedLists row (objectstack#41620)", () => {
+  it("names '*' in words beside the bare *, and its remove button by those words", () => {
+    render(<Entries value={['task', '*']} onChange={() => {}} schema={{}} />);
+    const chip = screen.getByTestId('related-list-entry-*');
+    expect(chip).toHaveTextContent('Remaining lists');
+    expect(chip).toHaveTextContent('*');
+    expect(screen.getByRole('button', { name: /Remaining lists/ })).toBeTruthy();
+    // Control: a list entry's chip carries no remainder words.
+    expect(screen.getByTestId('related-list-entry-task')).not.toHaveTextContent('Remaining lists');
+  });
+
+  it("keeps '*' as stored: removing another entry leaves it, and typing '*' again adds no second one", () => {
+    const onChange = vi.fn();
+    render(<Entries value={['task', '*']} onChange={onChange} schema={{}} />);
+    fireEvent.click(screen.getAllByRole('button')[0]);
+    expect(onChange).toHaveBeenLastCalledWith(['*']);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: '*' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith(['task', '*']);
+  });
+
+  it('every shipped locale pack carries the words, each in its own language', () => {
+    const english = builtInLocales.en.designer.relatedListsRemainder;
+    for (const [code, pack] of Object.entries(builtInLocales)) {
+      const words = (pack as typeof builtInLocales.en).designer.relatedListsRemainder;
+      expect(typeof words, code).toBe('string');
+      expect(words.trim().length, code).toBeGreaterThan(0);
+      if (code !== 'en') expect(words, code).not.toBe(english);
+    }
   });
 });
