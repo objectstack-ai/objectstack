@@ -129,6 +129,34 @@ function authorizeRequestClientIds(ctx: any): string[] {
 }
 
 /**
+ * Whether an `/oauth2/authorize` request asks the provider to sign the person
+ * in again (OIDC Core 1.0 §3.1.2.1 `prompt=login`), so that this pass can only
+ * end on the sign-in page and never hands out a code: the provider sends a
+ * `prompt` carrying `login` to its login page whatever session the browser
+ * holds, and drops `login` only on the pass that resumes after a sign-in newer
+ * than the signed request — a pass the D5.1 gate judges like any other.
+ *
+ * Every `prompt` the request carries — the query's and the body's, each a
+ * string or an array of them — must name `login` among its space-separated
+ * values; one that does not, a request that carries none, or one that also
+ * names a pushed or signed request object (`request_uri`, `request`, whose
+ * parameters the provider reads in place of these) is not such a request.
+ */
+function authorizeRequestAsksForSignIn(ctx: any): boolean {
+  const prompts: unknown[] = [];
+  for (const source of [ctx?.query, ctx?.body]) {
+    if (typeof source !== 'object' || source === null || Array.isArray(source)) continue;
+    const record = source as Record<string, unknown>;
+    if (record.request_uri !== undefined || record.request !== undefined) return false;
+    const value = record.prompt;
+    if (value === undefined) continue;
+    prompts.push(...(Array.isArray(value) ? value : [value]));
+  }
+  return prompts.length > 0
+    && prompts.every((one) => typeof one === 'string' && one.split(' ').includes('login'));
+}
+
+/**
  * [#33203] The self-service reset doors a cloud-managed environment refuses:
  * the two that set the password and the two that send their link or code.
  */
@@ -746,8 +774,16 @@ export async function globalBeforeHook(
   // body's `client_id`, each a string or an array, de-duplicated
   // ({@link authorizeRequestClientIds}) — and refuses if any one of them
   // is refused. A request that names no client anywhere is not judged here.
+  //
+  // A request with `prompt=login` is not judged either
+  // ({@link authorizeRequestAsksForSignIn}): the provider answers it with its
+  // sign-in page and no code, so judging the session it is about to replace
+  // would refuse the very person who came to switch to the right account
+  // (an environment restarts its sign-in this way after a wrong-account
+  // refusal). The pass that hands out the code, after that sign-in, carries
+  // no `prompt=login` and is judged.
   if (ctx?.path === '/oauth2/authorize' && this.config.oidcAuthorizeGate) {
-    const clientIds = authorizeRequestClientIds(ctx);
+    const clientIds = authorizeRequestAsksForSignIn(ctx) ? [] : authorizeRequestClientIds(ctx);
     if (clientIds.length > 0) {
       const actor = await this.resolveActor(ctx);
       // Unauthenticated → fall through, per the contract above. Only an
