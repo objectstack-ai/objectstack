@@ -85,29 +85,29 @@ names carry it); this is the rest.
 `package.json` and `tsconfig.json`. Metadata lives under `src/<collection>/` —
 `objects/`, then the optional `views/`, `apps/`,
 `flows/`, `actions/`, `dashboards/`, `reports/`, `datasets/`, `i18n/` and
-`handlers/` (runtime hook handlers) — each with a barrel `index.ts`
-(`export * from './task.object'`).
+`handlers/` (runtime hook handlers) — each with a barrel `index.ts`.
 Files are named `{name}.{type}.ts` (`task.object.ts`, `main.app.ts`); machine
 names and config keys follow **objectstack-data** → Naming.
 
 ### Barrel Import Pattern
 
 ```typescript
+// src/objects/pm_task.object.ts: a named export, no default
+export const PmTask = ObjectSchema.create({ name: 'pm_task', /* … */ });
+
 // src/objects/index.ts
-export { default as task } from './task.object';
-export { default as project } from './project.object';
+export { PmTask } from './pm_task.object.js';
+export { PmProject } from './pm_project.object.js';
 
 // objectstack.config.ts
-import * as objects from './src/objects';
-import * as apps from './src/apps';
-import * as views from './src/views';
-import * as flows from './src/flows';
+import * as objects from './src/objects/index.js';
+import * as views from './src/views/index.js';
+import * as flows from './src/flows/index.js';
 
 export default defineStack({
   manifest: { id: 'com.example.pm', namespace: 'pm', version: '1.0.0', type: 'app', name: 'PM',
     engines: { protocol: '^19' } },
   objects: Object.values(objects),
-  apps: Object.values(apps),
   views: Object.values(views),
   flows: Object.values(flows),
 });
@@ -125,8 +125,7 @@ npx create-objectstack my-app
 
 `blank` is bundled (no network fetch) and scaffolds one example object;
 `requires: ['automation', 'triggers']` plus the generic connector executors in
-`plugins:`; and the generator barrels
-(`objects`, `views`, `actions`, `flows`, `dashboards`, `apps`, `skills`, `picklists`),
+`plugins:`; and the generator barrels,
 each `src/*/index.ts` handed to the stack key of its name through
 `exportsOf` — the scaffolded `AGENTS.md` says how to add to them. The retired
 remote templates (`todo`, `compliance`, `content`, `contracts`, `procurement`)
@@ -338,19 +337,19 @@ resuming, re-run the defect's own reproduction on the version you pin.
 }
 ```
 
-**`src/objects/task.object.ts`** — one `ObjectSchema.create({ … })` call. Field
+**`src/objects/task.object.ts`** — `export const Task = ObjectSchema.create({ … })`. Field
 types, `indexes:` and the rest of the object surface are **objectstack-data**'s;
 the scaffolder's own `note.object.ts` is the shape to copy.
 
 **`src/objects/index.ts`**:
 ```typescript
-export { default as task } from './task.object';
+export { Task } from './task.object.js';
 ```
 
 **`objectstack.config.ts`**:
 ```typescript
 import { defineStack } from '@objectstack/spec';
-import * as objects from './src/objects';
+import * as objects from './src/objects/index.js';
 
 export default defineStack({
   manifest: {
