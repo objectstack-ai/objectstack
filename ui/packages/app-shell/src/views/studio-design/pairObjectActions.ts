@@ -72,6 +72,7 @@ import {
   readDraftForSave,
   useDraftSaveGuard,
   type DraftPin,
+  loadDraftPinSchemas,
 } from '../metadata-admin/DraftConflictDialog.js';
 import { publishSavedItem, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
@@ -325,12 +326,13 @@ export function usePairObjectActions(
           const added = mine.filter((m) => open.created.has(m.name) && !byName.has(m.name));
           return { for: objectName, pair: readAt, list: [...merged, ...added] };
         });
+        const pinSchemas = await loadDraftPinSchemas();
         for (const [name, pin] of pins) {
           if (open.edited.has(name)) continue;
           recordRead('action', name, readAt, pin);
           // objectstack#36726 — the row's publish, to the published action the same layers served.
           const at = listed.indexOf(name);
-          recordPublished('action', name, readAt, at < 0 ? null : publishedPinOf(layers[at]));
+          recordPublished('action', name, readAt, at < 0 ? null : publishedPinOf(pinSchemas, layers[at]));
         }
         setError(null);
       } catch (e) {

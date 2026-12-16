@@ -127,6 +127,7 @@ import {
   publishedPinOf,
   readDraftForSave,
   useDraftSaveGuard,
+  loadDraftPinSchemas,
 } from './DraftConflictDialog.js';
 import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
@@ -1658,7 +1659,7 @@ function MetadataResourceEditPageImpl({
         recordDraftRead(type, name, draftPackage, settled.pin);
         // objectstack#36902 — and the Save's publish is pinned to the published
         // row the layers served (objectstack#36601), at the address it writes.
-        recordPublishedVersion(type, name, draftPackage, publishedPinOf(lay));
+        recordPublishedVersion(type, name, draftPackage, publishedPinOf(await loadDraftPinSchemas(), lay));
         setHasDraft(!!draftReal);
         setDraftChanges(draftReal ? readDraftChanges(draftResp) : null);
         // objectstack#38833 — the buffer is the server's again.
@@ -2392,7 +2393,7 @@ function MetadataResourceEditPageImpl({
       if (!createMode) {
         // What remains pins the next save (normally "no draft row") and its publish.
         recordDraftRead(type, savedName, activePackage, settled.pin);
-        recordPublishedVersion(type, savedName, activePackage, publishedPinOf(lay));
+        recordPublishedVersion(type, savedName, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
       }
       // The served draft is the whole document the save just stored (see the
       // load effect, objectui#10765): take it as-is. ⛔ Not spread over
@@ -2640,7 +2641,7 @@ function MetadataResourceEditPageImpl({
         const lay = await client.layered<any>(type, name, layeredScope);
         setLayered(lay);
         // objectstack#36902 — the next Save's publish is pinned to the row read.
-        recordPublishedVersion(type, name, activePackage, publishedPinOf(lay));
+        recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
         // objectstack#29793 — the published item as its author wrote it.
         const fresh = authoredPublished(type, lay as AuthoredLayers);
         setDraft(fresh);
@@ -2776,7 +2777,7 @@ function MetadataResourceEditPageImpl({
       // the re-read says what the next save is pinned to (normally "no draft
       // row").
       recordDraftRead(type, name, activePackage, settled.pin);
-      recordPublishedVersion(type, name, activePackage, publishedPinOf(lay));
+      recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
     } catch (err: any) {
       setError(err?.message ?? String(err));
     } finally {
@@ -2870,7 +2871,7 @@ function MetadataResourceEditPageImpl({
       const lay = layered && holdsNoLayer(layered) ? layered : await client.layered<any>(type, name, layeredScope);
       setLayered(lay);
       // objectstack#36902 — the next Save's publish is pinned to the row read.
-      recordPublishedVersion(type, name, activePackage, publishedPinOf(lay));
+      recordPublishedVersion(type, name, activePackage, publishedPinOf(await loadDraftPinSchemas(), lay));
       // objectstack#29793 — the published item as its author wrote it.
       const fresh = authoredPublished(type, lay as AuthoredLayers);
       setDraft(fresh);

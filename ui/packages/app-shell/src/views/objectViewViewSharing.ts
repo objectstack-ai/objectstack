@@ -34,7 +34,7 @@ import { reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { publishedPinAt } from './inPlacePublishPin.js';
-import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
+import { type DraftPin, loadDraftPinSchemas } from './metadata-admin/draftVersionGuard.js';
 
 type TFn = ReturnType<typeof useObjectTranslation>['t'];
 
@@ -236,7 +236,7 @@ export function useSharedViewStaging({
             metadataClient.getDraft('view', viewId),
             typeof metadataClient.layered === 'function' ? metadataClient.layered('view', viewId).catch(() => undefined) : undefined,
         ]);
-        if (item) selectionPin.current = { item, pin: layers === undefined ? null : publishedPinAt(layers) };
+        if (item) selectionPin.current = { item, pin: layers === undefined ? null : publishedPinAt(await loadDraftPinSchemas(), layers) };
         return unwrapDraftBody(draft) ? pendingDraft : null;
     }, [metadataClient, viewId, pendingDraft, item]);
     const refusal = useDesignModeRefusal(item, check);

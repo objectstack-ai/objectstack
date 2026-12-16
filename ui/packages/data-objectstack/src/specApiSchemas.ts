@@ -16,4 +16,5 @@ export {
   FlowRegistrationSchema,
   GetMetaItemLayeredResponseSchema,
   GetMetaItemsResponseSchema,
+  ValidateDataIssueSchema,
 } from '@objectstack/spec/api';

@@ -108,7 +108,7 @@ import {
 } from '../metadata-admin/inspector-registry.js';
 import type { FormViewSpec } from '../metadata-admin/form-spec.js';
 import { useMetadataClient, useMetadataTypes } from '../metadata-admin/useMetadata.js';
-import { publishedPinOf, isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard } from '../metadata-admin/DraftConflictDialog.js';
+import { publishedPinOf, isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
 import {
   authoredObjectBuffer,
   authoredPublishedObject,
@@ -842,7 +842,7 @@ export function DataPillar({
         // objectui#11773 — the next save is pinned to what the draft read served.
         recordObjRead('object', current.name, packageId, draftRead.pin);
         // objectstack#36601 — …and its publish to the published row the layers served.
-        recordObjPublished('object', current.name, packageId, publishedPinOf(layRaw));
+        recordObjPublished('object', current.name, packageId, publishedPinOf(await loadDraftPinSchemas(), layRaw));
         // objectui#11272 — the buffer installed is clean, as every pillar's
         // is: an edit a period began while it was another object's is dropped
         // with it, never sent as this object's.
