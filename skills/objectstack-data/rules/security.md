@@ -164,8 +164,8 @@ traversal or subqueries: a compile error (ADR-0055), never silently dropped.
 ```typescript
 import { ObjectSchema } from '@objectstack/spec/data';
 
-// Roster: one row per (portal user, account)
-export default ObjectSchema.create({
+// one row per (portal user, account)
+export const AccountMember = ObjectSchema.create({
   name: 'account_member',
   sharingModel: 'private',
   fields: {
@@ -194,7 +194,7 @@ rowLevelSecurity: [
   `filter`: optional canonical CEL over the roster's own
   columns, no `current_user.*`.
 - With `id` the set is the ids of the caller's own roster rows; it grants
-  nothing by itself. Tested against a column not referencing the roster, or another
+  nothing alone. Tested against a column not referencing the roster, or another
   object's `id`, it is refused (`rls-predicate-membership-key-target`).
 - One name per stack: a key on two objects, a kernel name (a fixed
   placeholder above, `accessible_org_ids`) and a key on an object extension are refused.

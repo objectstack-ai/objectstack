@@ -5,7 +5,8 @@
  * words its cells say. The answer is the server's
  * (`GET /security/positions/:name/object-access`, the security service's
  * `describePositionObjectAccess`): every verb, record depth and source set is
- * computed there from the resolver enforcement uses. ⛔ Nothing here merges
+ * computed there from the resolver enforcement uses, and so are each object's
+ * field mask and the capabilities the sets grant (#41447). ⛔ Nothing here merges
  * sets or reads a grant bit (ruling 6416233738 Q1, ADR-0131 D4); this file
  * only places the answer.
  */
@@ -17,6 +18,7 @@ type DescribePositionObjectAccess = ReturnType<ObjectStackAdapter['getClient']>[
 /** The answer (`PositionObjectAccess` of `@objectstack/spec/contracts`, through the client). */
 export type PositionObjectAccessAnswer = Awaited<ReturnType<DescribePositionObjectAccess>>;
 export type PositionObjectAccessRow = PositionObjectAccessAnswer['objects'][number];
+export type PositionCapabilityRow = PositionObjectAccessAnswer['capabilities'][number];
 type Scope = PositionObjectAccessRow['readScope'];
 
 /** The built-in position held through derived standing, which no set describes. */
@@ -79,6 +81,36 @@ export function sourcesOf(
 ): string[] {
   const via = new Map(answer.permissionSets.map((s) => [s.name, s.via] as const));
   return row.grantedBy.map((name) => {
+    const label = labelOf(name);
+    return via.get(name) === 'position' ? label : everyoneMark(label);
+  });
+}
+
+/**
+ * [#41447] The fields a holder is not served whole — the 字段 column's count,
+ * the mockup's 「N 个受限」. The read states are the server's (`fields`: hidden,
+ * masked or readable, as `explain`'s field layer reports them); this counts a
+ * field it serves hidden or masked, and a field it locks where the object
+ * grants a write at all (create or edit) — on a read-only object a lock
+ * restricts nothing. A field the server does not list follows the object grant.
+ */
+export function restrictedFieldsOf(row: PositionObjectAccessRow): PositionObjectAccessRow['fields'] {
+  const writable = row.allowCreate || row.allowEdit;
+  return row.fields.filter((f) => f.read !== 'readable' || (writable && !f.editable));
+}
+
+/**
+ * The sets a capability comes from, as the page names them — {@link sourcesOf}'s
+ * words for an object row, so the two lists mark everyone's sets alike.
+ */
+export function capabilitySourcesOf(
+  capability: PositionCapabilityRow,
+  answer: PositionObjectAccessAnswer,
+  labelOf: (name: string) => string,
+  everyoneMark: (label: string) => string,
+): string[] {
+  const via = new Map(answer.permissionSets.map((s) => [s.name, s.via] as const));
+  return capability.grantedBy.map((name) => {
     const label = labelOf(name);
     return via.get(name) === 'position' ? label : everyoneMark(label);
   });

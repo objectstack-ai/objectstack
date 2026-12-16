@@ -93,10 +93,12 @@ const platformItem = (id: string): NavItem | undefined =>
 // as its own entry, and once Delivery Log opened the delivery list (#39439)
 // the event list, with its Send In-App Message action, needed its own.
 // Access & Sharing opens with the access overview (`nav_access_overview`,
-// 访问总览, #41282), first as the approved positions mockup draws it.
+// 访问总览, #41282), first as the approved positions mockup draws it, then
+// Positions and Permission Sets, each opening its own list (#41584: the
+// directory hub between them is gone).
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
-  ['group_access_sharing', ['nav_access_overview', 'nav_access_directory'], ['访问总览', '岗位与权限']],
+  ['group_access_sharing', ['nav_access_overview', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
   ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage'], ['回收站', '数据保留', '文件存储']],
@@ -109,8 +111,11 @@ const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[
 
 // ── Renamed entries: the former and the new label in every locale ────────────
 //
-// The first twelve are this package's entries; the last four are contributed
-// by capability plugins and only labelled here. Their English label is the
+// The first fourteen are this package's entries; the last two are contributed
+// by capability plugins and only labelled here. Positions and Permission Sets
+// (#41584) are new entries that took over the retired plugin-security entries
+// Position Members and Permission Set Grants: each keeps the retired entry's
+// name, in every locale, as its alias (the seat's call on that card). Their English label is the
 // plugin's own literal (each plugin's tests hold the English bundle to it); the
 // literal took the `en` column's name with #39204, and the plugin's item
 // carries the former English name as its search alias.
@@ -128,8 +133,8 @@ const NEW_LABEL: Record<string, Record<Locale, string>> = {
   nav_settings_lifecycle: { 'en': 'Data Retention', 'zh-CN': '数据保留', 'zh-Hant': '資料保留', 'ja-JP': 'データ保持', 'ko': '데이터 보존', 'es-ES': 'Retención de datos', 'fr': 'Conservation des données', 'pt-BR': 'Retenção de dados', 'ru': 'Хранение данных', 'de': 'Datenaufbewahrung', 'ar': 'الاحتفاظ بالبيانات' },
   nav_notifications: { 'en': 'Delivery Log', 'zh-CN': '发送记录', 'zh-Hant': '傳送記錄', 'ja-JP': '送信履歴', 'ko': '발송 기록', 'es-ES': 'Registro de envíos', 'fr': 'Journal des envois', 'pt-BR': 'Registro de envios', 'ru': 'Журнал отправки', 'de': 'Versandprotokoll', 'ar': 'سجل الإرسال' },
   nav_sessions: { 'en': 'Active Sessions', 'zh-CN': '在线会话', 'zh-Hant': '線上工作階段', 'ja-JP': 'アクティブなセッション', 'ko': '활성 세션', 'es-ES': 'Sesiones activas', 'fr': 'Sessions actives', 'pt-BR': 'Sessões ativas', 'ru': 'Активные сеансы', 'de': 'Aktive Sitzungen', 'ar': 'الجلسات النشطة' },
-  nav_position_holders: { 'en': 'Position Members', 'zh-CN': '岗位成员', 'zh-Hant': '職位成員', 'ja-JP': 'ポジションのメンバー', 'ko': '직위 구성원', 'es-ES': 'Miembros de posiciones', 'fr': 'Membres des postes', 'pt-BR': 'Membros de cargos', 'ru': 'Участники должностей', 'de': 'Positionsmitglieder', 'ar': 'أعضاء المناصب' },
-  nav_permission_set_assignment: { 'en': 'Permission Set Grants', 'zh-CN': '权限集授权', 'zh-Hant': '權限集授權', 'ja-JP': '権限セットの付与', 'ko': '권한 세트 부여', 'es-ES': 'Concesiones de conjuntos de permisos', 'fr': 'Octroi des ensembles d’autorisations', 'pt-BR': 'Concessões de conjuntos de permissões', 'ru': 'Предоставление наборов разрешений', 'de': 'Vergabe von Berechtigungssätzen', 'ar': 'منح مجموعات الأذونات' },
+  nav_access_positions: { 'en': 'Positions', 'zh-CN': '岗位', 'zh-Hant': '職位', 'ja-JP': '役職', 'ko': '직위', 'es-ES': 'Puestos', 'fr': 'Postes', 'pt-BR': 'Cargos', 'ru': 'Должности', 'de': 'Positionen', 'ar': 'المناصب' },
+  nav_access_permission_sets: { 'en': 'Permission Sets', 'zh-CN': '权限集', 'zh-Hant': '權限集', 'ja-JP': '権限セット', 'ko': '권한 세트', 'es-ES': 'Conjuntos de permisos', 'fr': 'Ensembles d’autorisations', 'pt-BR': 'Conjuntos de permissões', 'ru': 'Наборы разрешений', 'de': 'Berechtigungssätze', 'ar': 'مجموعات الأذونات' },
   nav_record_shares: { 'en': 'Sharing Details', 'zh-CN': '共享明细', 'zh-Hant': '共用明細', 'ja-JP': '共有の明細', 'ko': '공유 내역', 'es-ES': 'Detalle de uso compartido', 'fr': 'Détail des partages', 'pt-BR': 'Detalhes de compartilhamento', 'ru': 'Сведения о доступе', 'de': 'Freigabedetails', 'ar': 'تفاصيل المشاركة' },
   nav_queues: { 'en': 'Work Queues', 'zh-CN': '工作队列', 'zh-Hant': '工作佇列', 'ja-JP': '作業キュー', 'ko': '작업 대기열', 'es-ES': 'Colas de trabajo', 'fr': 'Files de travail', 'pt-BR': 'Filas de trabalho', 'ru': 'Рабочие очереди', 'de': 'Arbeitswarteschlangen', 'ar': 'قوائم انتظار العمل' },
 };
@@ -147,8 +152,8 @@ const FORMER_LABEL: Record<string, Record<Locale, string>> = {
   nav_settings_lifecycle: { 'en': 'Data Lifecycle', 'zh-CN': '数据生命周期', 'zh-Hant': '資料生命週期', 'ja-JP': 'データライフサイクル', 'ko': '데이터 수명 주기', 'es-ES': 'Ciclo de vida de los datos', 'fr': 'Cycle de vie des données', 'pt-BR': 'Ciclo de vida dos dados', 'ru': 'Жизненный цикл данных', 'de': 'Datenlebenszyklus', 'ar': 'دورة حياة البيانات' },
   nav_notifications: { 'en': 'Notifications', 'zh-CN': '通知', 'zh-Hant': '通知', 'ja-JP': '通知', 'ko': '알림', 'es-ES': 'Notificaciones', 'fr': 'Notifications', 'pt-BR': 'Notificações', 'ru': 'Уведомления', 'de': 'Benachrichtigungen', 'ar': 'الإشعارات' },
   nav_sessions: { 'en': 'Sessions', 'zh-CN': '会话', 'zh-Hant': '工作階段', 'ja-JP': 'セッション', 'ko': '세션', 'es-ES': 'Sesiones', 'fr': 'Sessions', 'pt-BR': 'Sessões', 'ru': 'Сеансы', 'de': 'Sitzungen', 'ar': 'الجلسات' },
-  nav_position_holders: { 'en': 'Position Holders', 'zh-CN': '岗位持有人', 'zh-Hant': '職位持有人', 'ja-JP': 'ポジション保持者', 'ko': '직위 보유자', 'es-ES': 'Titulares de posiciones', 'fr': 'Titulaires de postes', 'pt-BR': 'Ocupantes de cargos', 'ru': 'Занимающие должности', 'de': 'Positionsinhaber', 'ar': 'شاغلو المناصب' },
-  nav_permission_set_assignment: { 'en': 'Permission Set Assignment', 'zh-CN': '权限集分配', 'zh-Hant': '權限集指派', 'ja-JP': '権限セットの割り当て', 'ko': '권한 세트 할당', 'es-ES': 'Asignación de conjuntos de permisos', 'fr': 'Attribution des ensembles d’autorisations', 'pt-BR': 'Atribuição de conjuntos de permissões', 'ru': 'Назначение наборов разрешений', 'de': 'Zuweisung von Berechtigungssätzen', 'ar': 'إسناد مجموعات الأذونات' },
+  nav_access_positions: { 'en': 'Position Members', 'zh-CN': '岗位成员', 'zh-Hant': '職位成員', 'ja-JP': 'ポジションのメンバー', 'ko': '직위 구성원', 'es-ES': 'Miembros de posiciones', 'fr': 'Membres des postes', 'pt-BR': 'Membros de cargos', 'ru': 'Участники должностей', 'de': 'Positionsmitglieder', 'ar': 'أعضاء المناصب' },
+  nav_access_permission_sets: { 'en': 'Permission Set Grants', 'zh-CN': '权限集授权', 'zh-Hant': '權限集授權', 'ja-JP': '権限セットの付与', 'ko': '권한 세트 부여', 'es-ES': 'Concesiones de conjuntos de permisos', 'fr': 'Octroi des ensembles d’autorisations', 'pt-BR': 'Concessões de conjuntos de permissões', 'ru': 'Предоставление наборов разрешений', 'de': 'Vergabe von Berechtigungssätzen', 'ar': 'منح مجموعات الأذونات' },
   nav_record_shares: { 'en': 'Record Shares', 'zh-CN': '记录共享', 'zh-Hant': '記錄共用', 'ja-JP': 'レコード共有', 'ko': '레코드 공유', 'es-ES': 'Registros Compartidos', 'fr': 'Partages d’enregistrements', 'pt-BR': 'Compartilhamentos de registros', 'ru': 'Общий доступ к записям', 'de': 'Datensatzfreigaben', 'ar': 'مشاركات السجلات' },
   nav_queues: { 'en': 'Queues', 'zh-CN': '队列', 'zh-Hant': '佇列', 'ja-JP': 'キュー', 'ko': '대기열', 'es-ES': 'Colas', 'fr': 'Files d’attente', 'pt-BR': 'Filas', 'ru': 'Очереди', 'de': 'Warteschlangen', 'ar': 'قوائم الانتظار' },
 };
@@ -164,7 +169,7 @@ const FORMER_GROUP_NAMES: Record<string, Record<Locale, string[]>> = {
 };
 
 /** Entries contributed by a capability plugin: no source list can sit on the item here. */
-const PLUGIN_ITEMS = new Set(['nav_position_holders', 'nav_permission_set_assignment', 'nav_record_shares', 'nav_queues']);
+const PLUGIN_ITEMS = new Set(['nav_record_shares', 'nav_queues']);
 
 /** Former source-language labels on this package's renamed items. */
 const SOURCE_KEYWORDS: Record<string, string[]> = {
@@ -184,6 +189,8 @@ const SOURCE_KEYWORDS: Record<string, string[]> = {
   // search for it finds that entry, not the Delivery Log.
   nav_notifications: ['Notifications'],
   nav_sessions: ['Sessions'],
+  nav_access_positions: ['Position Members'],
+  nav_access_permission_sets: ['Permission Set Grants'],
 };
 
 /** Ruling D4: Business Units keeps its name; these are its search aliases. */
@@ -351,5 +358,64 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     const pages = all.filter((i) => i.url?.startsWith(`${hub}/`)).map((i) => i.id);
     expect(pages).toEqual(expect.arrayContaining(['nav_settings_company', 'nav_settings_localization', 'nav_settings_mail']));
     for (const locale of LOCALES) expect({ locale, node: bundleNode(locale, 'nav_settings_hub') }).toEqual({ locale, node: undefined });
+  });
+});
+
+// ── Access & Sharing reads as the mockup draws it (#41584) ───────────────────
+//
+// The approved mockup (evidence/positions-access-redesign, positions-v6.html,
+// phase 1) draws the group as 访问总览 / 岗位 / 权限集 / 共享规则 / 共享明细.
+// This package contributes the first three; plugin-sharing the last two. No
+// directory hub sits between the entries and the lists they open, and neither
+// Position Members nor Permission Set Grants is an entry any more: their names
+// are aliases of the entries that took the job over (the alias table above).
+describe('Access & Sharing: direct Positions and Permission Sets entries (#41584)', () => {
+  const DIRECTORY = '/apps/setup/component/security/access-directory';
+
+  it('the retired entries\' names find only the entry that took each job over, in every locale', () => {
+    const all = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items as NavItem[]);
+    const holders = (name: string) => all.filter((i) => (i.keywords ?? []).includes(name)).map((i) => i.id);
+    expect(holders('Position Members')).toEqual(['nav_access_positions']);
+    expect(holders('Permission Set Grants')).toEqual(['nav_access_permission_sets']);
+    for (const locale of TRANSLATED) {
+      const nodes = Object.entries((BUNDLES[locale].apps?.setup?.navigation ?? {}) as Record<string, BundleNode>);
+      const found = (name: string) => nodes.filter(([, n]) => (n.keywords ?? []).includes(name)).map(([id]) => id);
+      expect({ locale, ids: found(FORMER_LABEL.nav_access_positions![locale]) }).toEqual({ locale, ids: ['nav_access_positions'] });
+      expect({ locale, ids: found(FORMER_LABEL.nav_access_permission_sets![locale]) }).toEqual({ locale, ids: ['nav_access_permission_sets'] });
+    }
+  });
+
+  it('Positions and Permission Sets open their lists below the directory, in the environment scope', () => {
+    expect(platformItem('nav_access_positions')).toMatchObject({
+      type: 'url', label: 'Positions', url: `${DIRECTORY}/position?scope=environment`,
+    });
+    expect(platformItem('nav_access_permission_sets')).toMatchObject({
+      type: 'url', label: 'Permission Sets', url: `${DIRECTORY}/permission?scope=environment`,
+    });
+  });
+
+  it('each entry of the group is gated like the directory it reads (`studio.access`)', () => {
+    const group = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_access_sharing').flatMap((c) => c.items as Array<NavItem & { requiredPermissions?: string[] }>);
+    expect(group.map((i) => [i.id, i.requiredPermissions])).toEqual([
+      ['nav_access_overview', ['studio.access']],
+      ['nav_access_positions', ['studio.access']],
+      ['nav_access_permission_sets', ['studio.access']],
+    ]);
+  });
+
+  it('en: the entries read Access Overview, Positions, Permission Sets', () => {
+    expect(['nav_access_overview', 'nav_access_positions', 'nav_access_permission_sets'].map((id) => bundleNode('en', id)?.label))
+      .toEqual(['Access Overview', 'Positions', 'Permission Sets']);
+  });
+
+  it('the directory hub and the two assignment entries are in no contribution and no bundle', () => {
+    const all = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items as NavItem[]);
+    // Control: the walk reads the group's entries.
+    expect(all.some((i) => i.id === 'nav_access_overview')).toBe(true);
+    const gone = ['nav_access_directory', 'nav_position_holders', 'nav_permission_set_assignment'];
+    expect(all.filter((i) => gone.includes(String(i.id)))).toEqual([]);
+    for (const locale of LOCALES) {
+      expect({ locale, nodes: gone.map((id) => bundleNode(locale, id)) }).toEqual({ locale, nodes: [undefined, undefined, undefined] });
+    }
   });
 });

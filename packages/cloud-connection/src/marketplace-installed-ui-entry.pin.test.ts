@@ -223,3 +223,28 @@ describe('#36834 — "Installed Apps" is retired; Setup → Packages lists what 
         expect(MARKETPLACE_INSTALLED_UI_BUNDLE.navigationContributions).toEqual([]);
     });
 });
+
+/**
+ * #41661 — Browse Marketplace carries the gate of the page it opens. The page is
+ * an install surface: the console offers its route only to a workspace
+ * administrator who holds `manage_metadata` (Home's Install from Marketplace
+ * chip, its apps strip, the Add app menu), and the install-local doors refuse
+ * without it. Ungated, the entry put Apps & AI in front of a `setup.access`-only
+ * administrator (an auditor, an organization administrator, whose default set
+ * carries no `manage_metadata`), and the page then refused them.
+ *
+ * Read as served: the merged Setup app the metadata protocol answers, the
+ * document `GET /api/v1/meta/app/setup` filters per caller by each entry's
+ * `requiredPermissions`. The key is spelled here, not imported: a pin that read
+ * the value it pins could not fail on it.
+ */
+describe('#41661 — Browse Marketplace declares the capability its page requires', () => {
+    for (const withPlugin of [false, true]) {
+        it(`the served entry requires manage_metadata, and nothing else (install-local ${withPlugin ? 'present' : 'absent'})`, async () => {
+            const { protocol } = await compose(withPlugin);
+            const entry = (await setupAppsGroup(protocol)).find((i) => i?.id === 'nav_marketplace_browse');
+            expect(entry, 'Browse Marketplace is served in group_apps_ai').toBeDefined();
+            expect(entry?.requiredPermissions).toEqual(['manage_metadata']);
+        });
+    }
+});

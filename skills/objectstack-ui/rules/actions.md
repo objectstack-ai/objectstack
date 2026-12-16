@@ -1,9 +1,8 @@
 # Actions
 
-Register them under `defineStack({ actions: [...] })`; the six types:
-[Action Types](../SKILL.md#action-types).
+Register them under `defineStack({ actions: [...] })`.
 
-**A record button needs a placement and a body that writes.** `objectName`
+`objectName`
 folds the action into that object's surfaces: `locations` without it
 is refused at validate and publish (`action-no-object-binding`; set it, or
 `locations: []` if headless). With neither `locations` nor a view naming it in
@@ -47,19 +46,20 @@ name draws nothing.
 ## Visibility, Disable & Feedback
 
 - `visible` — a bare CEL predicate over the current record (prefer the `P\`...\`` template; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped — see `objectstack-formula`); when false it is **hidden**.
-- `disabled` — `boolean` **or** a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
+- `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
 - `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omit it to keep the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
 - `pressed` — a CEL predicate over the same scope as `visible` that marks the action as already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact (the reader's vote) is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
 - `confirmText` — set for any destructive or irreversible operation; the confirm dialog of a param-less action. It gates no AI call: an `ai.exposed` one also sets `ai.requiresConfirmation: true`. A registered action is refused it beside a non-empty `params` (put the question on `description`); a view's `bulkActionDefs` entry pairs the two by its own contract.
 - `submitText` — the verb on the param dialog's submit button ("Send", "Log Call") in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params` (no dialog opens); `submitLabel` / `confirmLabel` are refused naming this key.
 - `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params` (no dialog opens).
 - `preflight` — a read the param dialog shows above the params before submit: `{ read: { url }, path?, fields?, seed? }` sends one `GET` (no other `method`, no body or credentials) to a same-origin API path (one leading `/`) whose only holes are `${param.NAME}` (a declared param; re-read when it changes), `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects the answer's sub-tree (`data`); `fields` rows are `resultDialog.fields`' (omitted: JSON). Each `seed: [{ param, path }]` entry fills a declared param, drawn read-only and submitted as shown: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, read by no hole; mark it `required` so Confirm waits for the answer. Refused without a non-empty `params` and beside `execution: 'aggregate'`. UX, not authorization: the endpoint still checks a seeded value.
+- `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone (`Asia/Singapore`), sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. A misspelling (`${ctx.timezone}`, `${ctx.tz}`) fails `os validate`, page blocks too.
 - `resultDialog` — a one-shot dialog showing the server answer in place of the success toast (so no `successMessage`): `{ title?, description?, acknowledge?, format?, fields? }`. `fields: [{ path, label?, format? }]`, `path` a dot path into `result.data` (omitted: the whole answer as JSON); `format` is one of `qrcode`, `code-list`, `secret`, `text`, `json`, `datetime` (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), or `table` with `columns: [{ path, label?, format? }]` (a row per element of the array at `path`, a cell per column; required with `table`, refused beside any other format). The dialog-level `format` (default `json`) and a cell's (default `text`) take all but `table`. A `text`, `code-list` or `datetime` cell has no copy control; `secret` and `qrcode` keep theirs.
 - `successMessage` / `errorMessage` — toast copy; without `successMessage` the UI shows "Action completed".
 - `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}', sending: 'No answer yet.' }`, `outcomeSeverity: { not_delivered: 'error', sending: 'info' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
-- `undoable: true` — an **Undo** in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
+- `undoable: true` — an Undo in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
 - An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). On a list page the bar draws them from two ticked rows (one offers that record's own actions). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
 
 <!-- os:check -->
@@ -97,7 +97,6 @@ export const ConvertLeadAction = defineAction({
   label: 'Convert Lead',
   objectName: 'lead',
   locations: ['record'],
-  icon: 'arrow-right-circle',
   type: 'flow',
   target: 'crm_lead_conversion',
   visible: P`record.status == "qualified" && record.is_converted == false`,
@@ -172,9 +171,7 @@ rejects. An undeclared key is refused at save when named literally, else at run.
 
 ## Opening in a New Tab
 
-### `openIn: 'new-tab'`
-
-A **static** `target` URL on a `type: 'url'` action: `openIn: 'self'` forces
+A static `target` URL on a `type: 'url'` action: `openIn: 'self'` forces
 in-place navigation; omitted, absolute URLs open in a new tab and relative ones
 in place.
 
@@ -188,14 +185,14 @@ export const PrintA3Action = defineAction({
   objectName: 'lead',
   locations: ['record_page'],
   type: 'url',
-  target: '/print/a3?id=${ctx.recordId}',   // interpolated at click
+  target: '/print/a3?id=${ctx.recordId}',
   openIn: 'new-tab',
 });
 ```
 
 ### `opensInNewTab` + `newTabUrl` (SSO)
 
-A redirect URL **computed after a fetch**: `opensInNewTab:
+A redirect URL computed after a fetch: `opensInNewTab:
 true` pre-opens the tab synchronously on click (no popup blocker), then navigates
 it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip — a backend
 path starting with `/` (an external URL is refused, use
@@ -218,14 +215,14 @@ export const OpenInvoicePdfAction = defineAction({
 });
 ```
 
-> A printable document (an invoice) is a page that declares `print` — [Print pages](./pages.md#print-pages).
+> A printable document is a page declaring `print`: [Print pages](./pages.md#print-pages).
 
-> ⚠️ **Never express new-tab behavior via `params`** (**user input** only):
+> `params` are user input, never new-tab behavior:
 > `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
 
 ## Action Parameter Patterns
 
-Prefer **field-backed** params: label (i18n), type, validation, options,
+Prefer field-backed params: label (i18n), type, validation, options,
 placeholder and widget come from the object metadata
 (`widget` only while the param keeps or restates the field's `type`; a param
 that overrides `type` names its own `widget`);

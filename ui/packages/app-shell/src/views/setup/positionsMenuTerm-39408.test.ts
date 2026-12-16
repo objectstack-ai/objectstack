@@ -1,84 +1,46 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#39408 — the Setup page a Chinese admin reaches from the
- * navigation entry for a position's people uses the entry's own term.
+ * objectstack#39408, objectstack#41584 — the Setup page a Chinese admin
+ * reaches from a navigation entry is titled with that entry's own term.
  *
- * The navigation names the entry by its label in the platform's zh-CN pack
- * (`nav_position_holders`), and keeps the older term only as a search keyword.
- * The page it opens is drawn from two key groups in the console's zh-Hans
- * pack: the page frame's `setupAssignments.positions*` strings, and the holder
- * list's (`PositionHoldersSection`) `setupAssignments.holders.*` strings. Both
- * used the older term after the navigation was renamed, so an admin clicking
- * one name landed on a page with another.
+ * Access & Sharing names its entries 访问总览 / 岗位 / 权限集 / 共享规则 /
+ * 共享明细 (the approved mockup's phase-1 menu). 岗位 and 权限集 open the
+ * positions list and the permission-set list, whose titles are the pages' own
+ * copy (`positionsCopy`, `permissionSetsCopy`). The former entries 岗位成员 and
+ * 权限集授权 are gone: a position's members are a tab of the position, a set's
+ * people a tab of the set.
  *
- * The menu's label is the authority here: the page's title equals it, and no
- * string on the page uses the retired term. The label is written out below
- * rather than read from the platform pack, because a Console test that reads a
- * file under `packages/` must also be named in the Test UI path filter, and
- * this pin is not worth widening that filter for. A rename of the menu term
- * therefore changes {@link MENU_TERM} in the same edit.
+ * The labels are written out below rather than read from the platform pack,
+ * because a Console test that reads a file under `packages/` must also be
+ * named in the Test UI path filter, and this pin is not worth widening that
+ * filter for. A rename of a menu label changes {@link MENU_LABELS} in the same
+ * edit; `setup-platform-items-39057.test.ts` holds the platform pack to the
+ * same words.
  */
 import { describe, expect, it } from 'vitest';
-import zhHans from '@object-ui/i18n/locales/zh-Hans';
-import zhHant from '@object-ui/i18n/locales/zh-Hant';
+import { positionsCopy } from './positions/positionsCopy';
+import { permissionSetsCopy } from './permission-sets/permissionSetsCopy';
 
-/** The term the navigation retired for this entry; it stays a search keyword. */
+/** The navigation entries' zh-CN labels (`nav_access_positions`, `nav_access_permission_sets`). */
+const MENU_LABELS = { positions: '岗位', permissionSets: '权限集' } as const;
+
+/** The term the navigation retired for a position's people; it names no page title. */
 const RETIRED_TERM = '持有人';
 
-/** The navigation entry's zh-CN label (`nav_position_holders` in the platform's zh-CN pack). */
-const MENU_TERM = '岗位成员';
-
-describe('the position people page uses the navigation term (objectstack#39408)', () => {
-  const term = MENU_TERM;
-
-  it("titles the page frame with the navigation's label", () => {
-    expect(zhHans.setupAssignments.positionsTitle).toBe(term);
+describe('the Setup access pages are titled with their navigation labels (objectstack#41584)', () => {
+  it('the positions list reads as its menu entry', () => {
+    expect(positionsCopy('zh-CN')['list.title']).toBe(MENU_LABELS.positions);
   });
 
-  it('uses no retired term in the page frame strings', () => {
-    const positions = Object.entries(zhHans.setupAssignments).filter(([key]) => key.startsWith('positions'));
-    expect(positions.length).toBeGreaterThan(0);
-    expect(positions.filter(([, text]) => String(text).includes(RETIRED_TERM))).toEqual([]);
+  it('the permission-set list reads as its menu entry', () => {
+    expect(permissionSetsCopy('zh-CN')['list.title']).toBe(MENU_LABELS.permissionSets);
   });
 
-  it("titles the holder list with the navigation's label and uses no retired term in it", () => {
-    const holders: Record<string, string> = zhHans.setupAssignments.holders;
-    expect(holders.title).toBe(term);
-    expect(Object.entries(holders).filter(([, text]) => String(text).includes(RETIRED_TERM))).toEqual([]);
-  });
-});
-
-/**
- * The Setup assignment pages are titled with their navigation entries' labels
- * in both Chinese packs.
- *
- * The navigation labels live in the platform's zh-CN and zh-Hant app packs
- * (`nav_position_holders`, `nav_permission_set_assignment`); the page titles
- * are `setupAssignments.positionsTitle` / `setsTitle` in the console's packs.
- * The menu took 「权限集授权」 / 「權限集授權」 when Setup's navigation was
- * renamed while the page kept 「权限集分配」. The zh-Hant pack is generated
- * from zh-Hans (`gen:zh-hant`), so its titles are whatever the conversion
- * makes of the zh-Hans ones: both titles follow, the position title through
- * the converter's 岗位 → 職位 phrase rule (the zh-Hant word the platform's
- * hand-written bundles use; OpenCC alone renders 崗位, and the page would not
- * read as its menu). The labels are written out below for the
- * reason the header above gives; a rename of a menu label changes
- * {@link MENU_LABELS} in the same edit.
- */
-const MENU_LABELS = {
-  'zh-Hans': { positionsTitle: '岗位成员', setsTitle: '权限集授权' },
-  'zh-Hant': { positionsTitle: '職位成員', setsTitle: '權限集授權' },
-} as const;
-
-describe('the Setup assignment pages are titled with their navigation labels', () => {
-  const packs = { 'zh-Hans': zhHans, 'zh-Hant': zhHant } as const;
-
-  it.each(Object.keys(MENU_LABELS) as Array<keyof typeof MENU_LABELS>)('%s: the page titles read as the menu', (pack) => {
-    const expected: Record<string, string> = MENU_LABELS[pack];
-    // `holders` (row 4) is a nested block, so the pack no longer narrows to a flat string map.
-    const titles: Record<string, unknown> = packs[pack].setupAssignments;
-    const actual = Object.fromEntries(Object.keys(expected).map((key) => [key, titles[key]]));
-    expect({ pack, ...actual }).toEqual({ pack, ...expected });
+  it('the positions pages use no retired term', () => {
+    const copy = positionsCopy('zh-CN');
+    // Control: the table is the Chinese one.
+    expect(copy['list.title']).toBe('岗位');
+    expect(Object.entries(copy).filter(([, text]) => String(text).includes(RETIRED_TERM))).toEqual([]);
   });
 });

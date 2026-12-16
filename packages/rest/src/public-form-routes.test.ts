@@ -850,3 +850,173 @@ describe('POST /forms/:slug/submit — the door\'s own refusals speak the visito
     });
   });
 });
+
+describe('POST /forms/:slug/submit — the door\'s refusals name the field by the visitor\'s translated label (#41444)', () => {
+  // The door's own refusals (#41375) read in the visitor's language, but named
+  // the field by its AUTHORED label: a zh-CN visitor on a form whose fields
+  // are authored in English and translated in the app's zh-CN bundle read
+  // 「Receipt不能…」 while the form itself showed the translated label. The
+  // label is now the one the form's GET serves for the same locale.
+  const caseObject = {
+    name: 'ticket',
+    label: 'Ticket',
+    fields: {
+      id: { type: 'text' },
+      subject: { type: 'text', label: 'Subject' },
+      receipt: { type: 'file', label: 'Receipt' },
+      priority: {
+        type: 'select',
+        label: 'Priority',
+        options: [
+          { label: 'Low', value: 'low' },
+          { label: 'High', value: 'high' },
+          { label: 'Critical', value: 'critical' },
+        ],
+      },
+      tags: {
+        type: 'multiselect',
+        label: 'Tags',
+        options: [
+          { label: 'Billing', value: 'billing' },
+          { label: 'Outage', value: 'outage' },
+          { label: 'Internal', value: 'internal' },
+        ],
+      },
+    },
+  };
+  const sections = [{
+    fields: [
+      { field: 'subject', required: true },
+      { field: 'receipt' },
+      { field: 'priority', options: ['low', 'high'] },
+      { field: 'tags', options: ['billing', 'outage'] },
+    ],
+  }];
+  const ZH_LABELS = { subject: '主题', receipt: '收据', priority: '优先级', tags: '标签' };
+  const translatedBundle: Record<string, any> = {
+    en: { objects: { ticket: { label: 'Ticket' } } },
+    'zh-CN': {
+      objects: {
+        ticket: {
+          label: '工单',
+          fields: Object.fromEntries(Object.entries(ZH_LABELS).map(([name, label]) => [name, { label }])),
+        },
+      },
+    },
+  };
+  // The same app with no field labels in its zh-CN bundle.
+  const untranslatedBundle: Record<string, any> = {
+    en: { objects: { ticket: { label: 'Ticket' } } },
+    'zh-CN': { objects: { ticket: { label: '工单' } } },
+  };
+  /** Shaped like the served `FileI18nAdapter`: exact locale, then the fallback, then the key. */
+  const i18nOver = (bundle: Record<string, any>) => ({
+    t(key: string, locale: string): string {
+      const dig = (data: unknown) => key.split('.').reduce<unknown>(
+        (cur, part) => (cur && typeof cur === 'object' ? (cur as any)[part] : undefined), data);
+      const hit = dig(bundle[locale]) ?? dig(bundle.en);
+      return typeof hit === 'string' ? hit : key;
+    },
+    getLocales: () => Object.keys(bundle),
+    getTranslations: (locale: string) => bundle[locale] ?? {},
+    getFallbackLocale: () => 'en',
+    getDefaultLocale: () => 'en',
+  });
+
+  function serve(bundle: Record<string, any>) {
+    const createData = vi.fn().mockResolvedValue({ object: 'ticket', id: 'rec_1', record: {} });
+    const protocol: any = {
+      getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
+      getMetaTypes: vi.fn().mockResolvedValue([]),
+      getMetaItems: vi.fn(async ({ type }: { type: string }) => {
+        if (type === 'form') return projectedFormsOf([formView(sections)]);
+        if (type === 'view') return [formView(sections)];
+        if (type === 'object') return [caseObject];
+        return [];
+      }),
+      createData,
+    };
+    const i18n = i18nOver(bundle);
+    const rest = new RestServer(
+      mockServer() as any, protocol, { api: { requireAuth: false } } as any,
+      undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined,
+      // i18nServiceProvider — the 14th constructor argument.
+      async () => i18n as any,
+    );
+    rest.registerRoutes();
+    const find = (method: string, suffix: string) =>
+      rest.getRoutes().find((r) => r.method === method && r.path.endsWith(suffix))!;
+    return { createData, resolve: find('GET', '/forms/:slug'), submit: find('POST', '/forms/:slug/submit') };
+  }
+
+  async function call(route: any, acceptLanguage: string, body?: Record<string, unknown>) {
+    const res = mockRes();
+    await route.handler({ params: { slug: 'test' }, headers: { 'accept-language': acceptLanguage }, query: {}, body } as any, res);
+    return res;
+  }
+
+  /** The four door refusals, rendered by the catalog for `locale` with `labels`. */
+  const expected = (locale: string, labels: Record<keyof typeof ZH_LABELS, string>) => ({
+    subject: render({ messageKey: 'required', label: labels.subject, field: 'subject', params: {} }, { locale }),
+    receipt: render({ messageKey: 'public_form_file_refused', label: labels.receipt, field: 'receipt', params: {} }, { locale }),
+    priority: render({ messageKey: 'invalid_option', label: labels.priority, field: 'priority', params: { allowed: 'low, high' } }, { locale }),
+    tags: render({
+      messageKey: 'invalid_option_value', label: labels.tags, field: 'tags',
+      params: { allowed: 'billing, outage', value: 'internal' },
+    }, { locale }),
+  });
+  const AUTHORED = { subject: 'Subject', receipt: 'Receipt', priority: 'Priority', tags: 'Tags' };
+  const refusing = { receipt: 'file_receipt_1', priority: 'critical', tags: ['billing', 'internal'] };
+  const entriesOf = (body: any): Record<string, { message: string; label: string }> =>
+    Object.fromEntries((body?.fields ?? []).map((f: any) => [f.field, { message: f.message, label: f.label }]));
+
+  it('a zh-CN visitor reads every pre-write refusal with the zh-CN field label inside the zh-CN sentence', async () => {
+    const { submit, createData } = serve(translatedBundle);
+    const res = await call(submit, 'zh-CN', refusing);
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    const entries = entriesOf(res.body);
+    const zh = expected('zh-CN', ZH_LABELS);
+    for (const field of Object.keys(ZH_LABELS) as Array<keyof typeof ZH_LABELS>) {
+      expect(entries[field], JSON.stringify(res.body)).toEqual({ message: zh[field], label: ZH_LABELS[field] });
+    }
+    // No authored label leaks into the answer.
+    for (const label of Object.values(AUTHORED)) expect(JSON.stringify(res.body)).not.toContain(label);
+    expect(createData).not.toHaveBeenCalled();
+  });
+
+  it('the refusal\'s label is the label the form\'s GET serves the same visitor', async () => {
+    const { resolve, submit } = serve(translatedBundle);
+    const form = await call(resolve, 'zh-CN');
+    expect(form.statusCode, JSON.stringify(form.body)).toBe(200);
+    const refused = await call(submit, 'zh-CN', refusing);
+    const entries = entriesOf(refused.body);
+    for (const field of Object.keys(ZH_LABELS)) {
+      expect(entries[field]?.label, field).toBe(form.body.objectSchema.fields[field].label);
+    }
+  });
+
+  it('with no zh-CN field label in the bundle, the zh-CN sentence names the authored label', async () => {
+    const { submit } = serve(untranslatedBundle);
+    const res = await call(submit, 'zh-CN', refusing);
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+    const entries = entriesOf(res.body);
+    const zh = expected('zh-CN', AUTHORED);
+    for (const field of Object.keys(AUTHORED) as Array<keyof typeof AUTHORED>) {
+      expect(entries[field], JSON.stringify(res.body)).toEqual({ message: zh[field], label: AUTHORED[field] });
+    }
+  });
+
+  it('CONTROL: an en visitor on the translated app reads the authored labels', async () => {
+    const { submit } = serve(translatedBundle);
+    const res = await call(submit, 'en', refusing);
+    expect(res.statusCode, JSON.stringify(res.body)).toBe(400);
+    const entries = entriesOf(res.body);
+    const en = expected('en', AUTHORED);
+    for (const field of Object.keys(AUTHORED) as Array<keyof typeof AUTHORED>) {
+      expect(entries[field], JSON.stringify(res.body)).toEqual({ message: en[field], label: AUTHORED[field] });
+    }
+    for (const label of Object.values(ZH_LABELS)) expect(JSON.stringify(res.body)).not.toContain(label);
+  });
+});

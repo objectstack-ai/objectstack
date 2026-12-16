@@ -123,7 +123,10 @@ async function mount(pkg: string, entrySet: readonly string[]) {
       </MemoryRouter>
     </StudioEntryPermissionsProvider>,
   );
-  expect(await screen.findByTestId('studio-detail-title', undefined, { timeout: 8000 })).toHaveTextContent('Sales rep');
+  // The title draws the set's NAME first and its label once the item's read
+  // lands: the exact-label read is retried until it holds, never read once
+  // off the first draw (objectstack#41637).
+  await waitFor(() => expect(screen.getByTestId('studio-detail-title')).toHaveTextContent('Sales rep'), { timeout: 8000 });
   await screen.findByTestId('perm-studio-sections', undefined, { timeout: 8000 });
 }
 

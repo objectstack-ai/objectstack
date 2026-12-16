@@ -20,6 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { StrictAnyComponentSchema, safeValidateSchema } from '../zod/index.zod.js';
+import { RowTableColumnSchema } from '../zod/product-blocks.zod.js';
 
 const BINDING = { provider: 'api', read: { url: '/api/v1/cloud/home' }, path: 'data' };
 
@@ -166,6 +167,37 @@ describe('product-page block arms (objectui#12197)', () => {
       expect(safeValidateSchema({ type: 'row-table', properties: { rows: [], columns: [] } }).success).toBe(false);
       const partial = { type: 'row-table', properties: { rows: 'rows: ${data.actors}', columns: [{ path: 'a', label: 'A' }] } };
       expect(safeValidateSchema(partial).success).toBe(false);
+    });
+  });
+
+  describe('row-table badge column (#41439)', () => {
+    const column = (extra: Record<string, unknown>) => ({
+      type: 'row-table',
+      properties: { rows: [{ status: 'a' }], columns: [{ path: 'status', label: 'Status', ...extra }] },
+    });
+
+    it('accepts a badge column with tones, an enum label map, or neither', () => {
+      expect(safeValidateSchema(column({ format: 'badge', tones: { active: 'success', paused: 'warning' } })).success).toBe(true);
+      expect(safeValidateSchema(column({ format: 'badge', enum: { active: { en: 'Active' } }, tones: { active: 'info' } })).success).toBe(true);
+      expect(safeValidateSchema(column({ format: 'badge' })).success).toBe(true);
+    });
+
+    it('accepts each of the five tones and refuses any other word, the alert severity `error` included', () => {
+      const tones = (tone: string) => RowTableColumnSchema.safeParse({ path: 's', label: 'S', format: 'badge', tones: { a: tone } });
+      for (const tone of ['neutral', 'info', 'success', 'warning', 'danger']) expect(tones(tone).success, tone).toBe(true);
+      for (const tone of ['error', 'destructive', 'green', '']) {
+        const result = tones(tone);
+        expect(result.success, tone).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path.join('.')), tone).toEqual(['tones.a']);
+      }
+    });
+
+    it('refuses `tones` on a column that is not badge, naming the key as read only there', () => {
+      for (const extra of [{}, { format: 'enum', enum: { a: 'A' } }]) {
+        const result = RowTableColumnSchema.safeParse({ path: 's', label: 'S', ...extra, tones: { a: 'success' } });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => [issue.code, issue.path.join('.')])).toEqual([['custom', 'tones']]);
+      }
     });
   });
 

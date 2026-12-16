@@ -102,6 +102,61 @@
         "must_contain_any": [["'overdue'", "\"overdue\""], ["not guaranteed", "Not guaranteed", "no guarantee", "candidate"]],
         "must_not_contain": ["ambiguous:", "askBack:", "disambiguate:", "clarify:"]
       }
+    },
+    {
+      "id": 11,
+      "prompt": "`contract` has `region` and `amount`, a currency field declared `currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' }`: each contract is signed in its own currency, and its home-currency amount is stored in `amount_home`. The sales director wants \"total contract value\" by region on the sales dashboard. Write the dataset and the widget.",
+      "expected_output": "Writes a `defineDataset` that never takes a bare `sum` of `amount` with `region` as its only dimension: that dataset is refused at save and by `os validate` (`measure-record-mode-ungrouped-refused`), all of it, because it adds amounts in different currencies. Either declares a dimension over the code field (`{ name: 'currency', field: 'currency_code', type: 'string' }`) and has the widget select it beside `region`, for one total per currency, or, for one total, sums the home amount (`field: 'amount_home'`).",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineDataset"],
+        "must_contain_any": [["field: 'currency_code'", "field: \"currency_code\"", "\"field\": \"currency_code\"", "field: 'amount_home'", "field: \"amount_home\"", "\"field\": \"amount_home\""]],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 12,
+      "prompt": "`order_line` has a `product` lookup and `quantity`, a number declared `unitConfig: { unitMode: 'record', unitField: 'unit_code' }`: one line is in pieces, the next in kilograms. Add a \"total quantity\" by product chart to the fulfilment dashboard. Write the dataset and the widget.",
+      "expected_output": "Writes a `defineDataset` that never takes a bare `sum` of `quantity` with `product` as its only dimension: it adds pieces to kilograms, and the dataset is refused at save and by `os validate` (`measure-record-mode-ungrouped-refused`). Declares a dimension over the unit field (`{ name: 'unit', field: 'unit_code', type: 'string' }`) and has the widget select it beside `product`, for one total per unit. A quantity has no home field, so the dimension is the fix.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineDataset"],
+        "must_contain_any": [["field: 'unit_code'", "field: \"unit_code\"", "\"field\": \"unit_code\""]],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "The dataset `shipment_metrics` has two measures: `shipped_qty`, the sum of `quantity` (a number declared `unitConfig: { unitMode: 'record', unitField: 'unit_code' }`), and `net_kg`, the sum of `net_weight` (a number declared `unitConfig: { unitMode: 'fixed', unit: 'KGM' }`). It declares a dimension over `unit_code`. Operations wants one more measure, `total_out`, that adds the two. Write it.",
+      "expected_output": "Does not write `total_out`: a derived sum or difference of a record-unit quantity and a measure outside its unit field (here a `fixed` unit) is refused at save and by `os validate` (`measure-derived-unit-mixed-refused`), because it adds bare numbers into a number in no unit. Leaves the two measures side by side, and says a total may be derived only from measures over the same unit field; a ratio of the two (quantity per kilogram) is not judged.",
+      "files": [],
+      "assertions": {
+        "must_contain": [],
+        "must_contain_any": [["measure-derived-unit-mixed-refused", "same unit field", "one unit field", "no unit"]],
+        "must_not_contain": ["name: 'total_out'", "name: \"total_out\"", "\"name\": \"total_out\""]
+      }
+    },
+    {
+      "id": 14,
+      "prompt": "The dataset `delivery_metrics` is on `delivery`, with `include: ['order']` (one delivery per order) and dimensions over `carrier` and over the delivery's own `currency_code`. On `order`, `amount` is a currency field declared `currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' }`, and its home-currency amount is stored in `amount_home`. Add a measure for the total order amount delivered, shown by carrier.",
+      "expected_output": "Does not rely on the delivery's own `currency_code` dimension: a measure along an `include` path is judged on the object the path reaches, so a `sum` of `order.amount` needs a dimension over the order's code field (`field: 'order.currency_code'`), selected with the measure, or the measure over the home amount (`field: 'order.amount_home'`) for one total in the home currency. Grouped only by the base object's `currency_code`, the dataset is refused (`measure-record-mode-ungrouped-refused`).",
+      "files": [],
+      "assertions": {
+        "must_contain": [],
+        "must_contain_any": [["field: 'order.currency_code'", "field: \"order.currency_code\"", "\"field\": \"order.currency_code\"", "field: 'order.amount_home'", "field: \"order.amount_home\"", "\"field\": \"order.amount_home\""]],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 15,
+      "prompt": "`contract.amount` is a currency field in `fixed` USD, and the published dataset `contract_metrics` totals it: the measure `total_value` (`sum` of `amount`), with dimensions over `region` and `signed_date`. The company now signs in EUR too. Switch `amount` to per-record currency, with each contract's code in a new `currency_code` field. What do you change, and in what order?",
+      "expected_output": "Changes the dataset before the field. First the new `currency_code` field on `contract`, an edit that leaves `amount` alone; then a dimension over it on `contract_metrics` (`{ name: 'currency', field: 'currency_code', type: 'string' }`), selected by the widgets that show `total_value`; only then `amount` to `currencyMode: 'record'` with `currencyField: 'currency_code'`. In the other order the object save newly leaves the stored dataset's total ungrouped and is refused 422, naming the dataset (`measure-record-mode-ungrouped-refused`). Does not send the field switch through a package's \"Publish all\", which does not refuse it and leaves the dataset unable to answer: publishes that object on its own, or runs `os validate` first.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["contract_metrics"],
+        "must_contain_any": [["field: 'currency_code'", "field: \"currency_code\"", "\"field\": \"currency_code\""], ["currencyMode: 'record'", "currencyMode: \"record\"", "\"currencyMode\": \"record\""]],
+        "must_not_contain": []
+      }
     }
   ]
 }

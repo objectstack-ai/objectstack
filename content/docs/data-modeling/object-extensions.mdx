@@ -151,8 +151,9 @@ your field, the owner's position wins.
 declares `relatedLists`; a group or field placement when it declares `fieldGroups`. On a
 target that declares neither, its automatic arrangement stays and nothing is dropped: your
 list shows in the automatic tab order (and the entry's `label` / `columns` are not applied
-either, so write `relatedListTitle` / `relatedListColumns` on your child object's lookup
-field to title the list on every parent), and your field shows among the fields, its
+either: they apply, with the position, once the target declares `relatedLists`, where
+`['*']` keeps every other list in the automatic order and places yours first among them;
+ask the target's owner to declare it when the target is not yours), and your field shows among the fields, its
 `after` / `before` not applied. The boot log names each placement that did not apply, with
 the object and your package; `os validate` names it too when the target is in the same
 stack.

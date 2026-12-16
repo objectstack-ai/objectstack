@@ -80,8 +80,6 @@ export const de: TranslationData = {
         nav_teams: { label: 'Teams' },
         nav_organizations: { label: 'Organisationen' },
         nav_invitations: { label: 'Einladungen' },
-        nav_position_holders: { label: 'Positionsmitglieder', keywords: ['Positionsinhaber'] },
-        nav_permission_set_assignment: { label: 'Vergabe von Berechtigungssätzen', keywords: ['Zuweisung von Berechtigungssätzen'] },
 
         nav_sharing_rules: { label: 'Freigaberegeln' },
         nav_record_shares: { label: 'Freigabedetails', keywords: ['Datensatzfreigaben'] },
@@ -99,7 +97,8 @@ export const de: TranslationData = {
         nav_scim_credentials: { label: 'SCIM-Anmeldedaten' },
         nav_api_keys: { label: 'API-Schlüssel' },
         nav_access_overview: { label: 'Zugriffsübersicht' },
-        nav_access_directory: { label: 'Positionen und Berechtigungen' },
+        nav_access_positions: { label: 'Positionen', keywords: ['Positionsmitglieder'] },
+        nav_access_permission_sets: { label: 'Berechtigungssätze', keywords: ['Vergabe von Berechtigungssätzen'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

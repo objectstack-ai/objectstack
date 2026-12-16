@@ -4636,8 +4636,9 @@ export class SchemaRegistry {
    *
    * Precedence (highest first):
    *   1. bare-key runtime/DB overlay (ADR-0005 sanctioned override) — unchanged
-   *   2. the `currentPackageId` composite entry (prefer-local)
-   *   3. first composite match (legacy first-registered-wins fallback)
+   *   2. `currentPackageId`'s stored rows, then its composite entry (prefer-local)
+   *   3. another package's stored row, holders' order (#41194: never before 2)
+   *   4. first composite match (legacy first-registered-wins fallback)
    *
    * @param member - [#22877] For a type whose identity is a pair
    *   ({@link ITEM_KEY_DISCRIMINATORS}), the bundle member to answer, as its
@@ -6105,6 +6106,7 @@ export class SchemaRegistry {
       get openPackageBody() { return registry.openPackageBody; },
       set openPackageBody(v) { registry.openPackageBody = v; },
       orderedOverlayTier: (...a) => registry.orderedOverlayTier(...a),
+      overlaySlotBinding: (...a) => registry.overlaySlotBinding(...a),
       get packageBodyExtensions() { return registry.packageBodyExtensions; },
       get packageBodyItems() { return registry.packageBodyItems; },
       get restorePoint() { return registry.restorePoint; },

@@ -20,6 +20,8 @@
  *    holder to pick from.
  */
 
+// The source under test reaches this lazily; pay its load during collection (check:test-source-alias).
+import '@objectstack/spec/kernel';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -93,10 +95,8 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { MetadataAreaHostContext } from './metadataAreaHost';
-import { permissionSetAssignmentPagePath } from '../setup/peopleAssignments';
-
-/** The Setup page's path with no set: the base the link's query is read against. */
-const SETUP_PAGE = permissionSetAssignmentPagePath();
+/** objectstack#41584 — the Setup permission-set pages the link opens a set's Usage tab under. */
+const SETUP_SETS = '/apps/setup/component/security/access-directory/permission';
 
 afterEach(() => {
   cleanup();
@@ -179,7 +179,7 @@ describe('the editor draws its sections for the holder it shows (objectstack#325
     await renderEditor('?scope=environment', { area: true });
     // CONTROL: by the name.
     expect(holdingOn('item-switch-stub')).toBeNull();
-    expect(setupHref()).toBe(`${SETUP_PAGE}?set=sales_rep`);
+    expect(setupHref()).toBe(`${SETUP_SETS}/sales_rep/usage`);
     cleanup();
 
     publishedSets = TWO_PACKAGES;
@@ -188,7 +188,7 @@ describe('the editor draws its sections for the holder it shows (objectstack#325
       packageId: 'com.acme.sales',
       holders: ['com.acme.crm', 'com.acme.sales'],
     });
-    expect(setupHref()).toBe(`${SETUP_PAGE}?set=sales_rep&package=com.acme.sales`);
+    expect(setupHref()).toBe(`${SETUP_SETS}/sales_rep/usage?package=com.acme.sales`);
     cleanup();
 
     // Two package holders, named by neither: no switch; Setup lists each holder.
@@ -196,7 +196,7 @@ describe('the editor draws its sections for the holder it shows (objectstack#325
     layeredRefused = true;
     await renderEditor('?scope=environment', { area: true });
     expect(screen.queryByTestId('item-switch-stub')).toBeNull();
-    expect(setupHref()).toBe(`${SETUP_PAGE}?set=sales_rep`);
+    expect(setupHref()).toBe(`${SETUP_SETS}/sales_rep/usage`);
   });
 
   it('draws nothing holder-scoped when the published list cannot be read: it cannot say how many holders there are', async () => {
