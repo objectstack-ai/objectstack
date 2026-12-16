@@ -32,7 +32,6 @@ import { t as tr, tFormat } from '../i18n.js';
 import {
   AGENT_RUNS_FILTERS,
   formatRunSeconds,
-  type AgentRunsFilter,
   type AgentRunsSelection,
   type AgentRunsState,
 } from './agent-run-api.js';
