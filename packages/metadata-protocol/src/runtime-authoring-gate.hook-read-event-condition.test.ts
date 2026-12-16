@@ -57,4 +57,12 @@ describe('[#33529] the hook publish door: a record read in a read-event conditio
     it("CONTROL: a read of the request the gate binds as `record` (`record.options`) publishes on a wildcard target", () => {
         expect(publish(hookOn(['beforeFind'], 'has(record.options.limit)', '*'))).toBeNull();
     });
+
+    // [#41007] The same verdict on a named target: the `record.status` refusal above is its control.
+    for (const event of ['beforeFind', 'afterFind']) {
+        it(`a read of the request (\`record.options\`, \`record.ast\`) publishes on \`${event}\` on a named target`, () => {
+            expect(publish(hookOn([event], 'has(record.options.limit)'))).toBeNull();
+            expect(publish(hookOn([event], "record.ast.object == 'crm_task'"))).toBeNull();
+        });
+    }
 });
