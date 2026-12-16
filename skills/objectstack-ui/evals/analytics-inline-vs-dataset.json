@@ -133,7 +133,7 @@
       "assertions": {
         "must_contain": [],
         "must_contain_any": [["measure-derived-unit-mixed-refused", "same unit field", "one unit field", "no unit"]],
-        "must_not_contain": ["op: 'sum'", "op: \"sum\"", "\"op\": \"sum\""]
+        "must_not_contain": ["name: 'total_out'", "name: \"total_out\"", "\"name\": \"total_out\""]
       }
     },
     {
