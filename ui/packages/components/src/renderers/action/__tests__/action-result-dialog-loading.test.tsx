@@ -1,0 +1,144 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * An action's busy face ends when its request has answered, not when the
+ * person closes the result dialog the answer opened.
+ *
+ * Setup › API keys › Create key is the shape: a `resultDialog` action shows
+ * the one-time key in a dialog the person must acknowledge. The runner awaits
+ * that acknowledgement inside `execute` (so `refreshAfter`, the chain and
+ * `onSuccess` wait for the dialog to close), and the surfaces below held their
+ * loading state across the whole `execute` — so the button kept spinning,
+ * disabled, behind the dialog for as long as it was open.
+ *
+ * Each surface row holds the result dialog open (its handler's promise is
+ * left pending), proves the dialog is open with the answer in it (the
+ * positive control: the run reached the reveal), and then reads the
+ * surface's face: not disabled, no spinner. Acknowledging afterwards still
+ * settles the run, and the control row shows an action with no result dialog
+ * still reads busy while its request is pending: the face ends at the
+ * answer, not at the click.
+ *
+ * `action:menu` is fired by opening its dropdown on `pointerdown` and clicking
+ * the item, as `action-objectName-onClick-4202.test.tsx` does; its busy face is
+ * the trigger's.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
+import React from 'react';
+import { ComponentRegistry } from '@object-ui/core';
+import type { ActionDef, ActionResult, ResultDialogHandler } from '@object-ui/core';
+import { ActionProvider } from '@object-ui/react';
+// Module-scope side-effect imports: these renderers register themselves with
+// the ComponentRegistry (AGENTS.md §测试纪律).
+import '../action-button';
+import '../action-icon';
+import '../action-menu';
+
+const LABEL = 'Create key';
+const KEY = 'osk_one_time_value';
+
+type Surface = 'action:button' | 'action:icon' | 'action:menu';
+const SURFACES: Surface[] = ['action:button', 'action:icon', 'action:menu'];
+
+const declaration = (extra: Record<string, unknown> = {}) => ({
+  name: 'create_api_key',
+  label: LABEL,
+  icon: 'key',
+  type: 'script',
+  ...extra,
+});
+
+/** The standalone node shape for the leaf surfaces: execution type in `actionType`. */
+const asNode = (component: string, decl: Record<string, unknown>) => {
+  const { type, ...rest } = decl;
+  return { ...rest, type: component, actionType: type };
+};
+
+function surface(type: string, schema: Record<string, unknown>) {
+  const C = ComponentRegistry.get(type);
+  if (!C) throw new Error(`${type} is not registered`);
+  return <C schema={schema as never} />;
+}
+
+type ProviderProps = Omit<React.ComponentProps<typeof ActionProvider>, 'children'>;
+
+/** Mount one surface carrying `decl`, fire it, and answer the element that draws its busy face. */
+async function mountAndFire(kind: Surface, decl: Record<string, unknown>, providerProps: ProviderProps) {
+  const node = kind === 'action:menu'
+    ? surface(kind, { type: 'action:menu', actions: [decl] })
+    : surface(kind, asNode(kind, decl));
+  render(<ActionProvider {...providerProps}>{node}</ActionProvider>);
+
+  if (kind !== 'action:menu') {
+    const button = screen.getByRole('button', { name: LABEL });
+    fireEvent.click(button);
+    return button;
+  }
+  const trigger = screen.getByRole('button', { name: /more actions/i });
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByRole('menuitem', { name: LABEL }));
+  return trigger;
+}
+
+const isBusy = (face: HTMLElement) =>
+  (face as HTMLButtonElement).disabled || face.querySelector('.animate-spin') !== null;
+
+let acknowledge: () => void;
+let resultDialog: ReturnType<typeof vi.fn<ResultDialogHandler>>;
+let script: ReturnType<typeof vi.fn<(action: ActionDef) => Promise<ActionResult>>>;
+
+beforeEach(() => {
+  resultDialog = vi.fn<ResultDialogHandler>(
+    () => new Promise<void>((resolve) => { acknowledge = resolve; }),
+  );
+  script = vi.fn(async () => ({ success: true, data: { key: KEY } }));
+});
+
+describe('the busy face ends when the request answers, not when its result dialog is acknowledged', () => {
+  const providerProps = (): ProviderProps => ({
+    handlers: { script },
+    onResultDialog: resultDialog,
+    onToast: vi.fn(),
+  });
+
+  it.each(SURFACES)('%s — not busy while the result dialog is open', async (kind) => {
+    const face = await mountAndFire(
+      kind,
+      declaration({ resultDialog: { title: 'Key created', fields: [{ path: 'key' }] } }),
+      providerProps(),
+    );
+
+    // Positive control: the request answered and the dialog holds the answer.
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    expect(script).toHaveBeenCalledTimes(1);
+    expect(resultDialog.mock.calls[0][1]).toEqual({ key: KEY });
+
+    await waitFor(() => expect(isBusy(face), `${kind} still busy behind the open result dialog`).toBe(false));
+
+    await act(async () => { acknowledge(); });
+    expect(isBusy(face)).toBe(false);
+  });
+
+  it.each(SURFACES)('%s — control: busy while a request with no result dialog is pending', async (kind) => {
+    let answer!: (result: ActionResult) => void;
+    script.mockImplementation(() => new Promise<ActionResult>((resolve) => { answer = resolve; }));
+
+    const face = await mountAndFire(kind, declaration(), providerProps());
+
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(1));
+    expect(isBusy(face), `${kind} not busy while its request is pending`).toBe(true);
+
+    await act(async () => { answer({ success: true }); });
+    await waitFor(() => expect(isBusy(face)).toBe(false));
+    expect(resultDialog).not.toHaveBeenCalled();
+  });
+});
