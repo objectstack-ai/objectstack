@@ -1240,17 +1240,25 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
       expect(verdicts(stack(LOOKUP, { details }))).toEqual({ 'ord.notes': 'inert', 'itm.secret': 'inert' });
     });
 
-    it('`inlineMode: grid` with no more form fields than grid columns: never offered, so the list is a carrier', () => {
-      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['notes'], inlineMode: 'grid' })];
-      const findings = validateFieldConsumers(stack(LOOKUP, { details }));
-      const notes = findings.find((f) => f.object === 'itm' && f.field === 'notes');
-      expect(notes?.verdict).toBe('carrier-only');
-      expect(notes?.carriers).toEqual(['pages[0].regions[0].components[0].properties.details[0].formFields[0]']);
+    it('`inlineMode: grid` with every form field among the grid columns: never offered, so the list draws nothing the grid does not', () => {
+      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['qty'], inlineMode: 'grid' })];
+      expect(verdicts(stack(LOOKUP, { details }))).toEqual(AUTHORED_GRID);
     });
 
-    it('kept as authored (`relationshipField` and `columns`), an omitted `inlineMode` is no form factor: one form field against two columns is never offered, so the list is a carrier', () => {
+    it('`inlineMode: grid` compares by name, not count: one form field among as many columns, missing from them, is offered and credited', () => {
+      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['qty', 'notes'], inlineMode: 'grid' })];
+      const { 'itm.notes': _credited, ...rest } = AUTHORED_GRID;
+      expect(verdicts(stack(LOOKUP, { details }))).toEqual(rest);
+    });
+
+    it('kept as authored (`relationshipField` and `columns`), an omitted `inlineMode` is no form factor: a list the two columns already draw is never offered', () => {
+      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['name'] })];
+      expect(verdicts(stack(LOOKUP, { details }))).toEqual(AUTHORED_GRID);
+    });
+
+    it('kept as authored, an omitted `inlineMode` with one form field the two columns do not draw: offered though the list is shorter, and its field credited', () => {
       const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['notes'] })];
-      expect(verdicts(stack(LOOKUP, { details }))['itm.notes']).toBe('carrier-only');
+      expect(verdicts(stack(LOOKUP, { details }))['itm.notes']).toBeUndefined();
     });
 
     it('kept as authored, an omitted `inlineMode` with more form fields than grid columns: the form is offered, and its fields credited', () => {
@@ -1277,10 +1285,13 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
       });
     });
 
-    it('against a derived grid, the comparison counts the derived columns', () => {
-      // The derived grid draws `name` and `qty`: one form field is not more than two columns.
-      const details = [{ childObject: 'itm', relationshipField: 'ord', formFields: ['notes'], inlineMode: 'grid' }];
-      expect(verdicts(stack(LOOKUP, { details }))['itm.notes']).toBe('carrier-only');
+    it('against a derived grid, the comparison reads the derived columns by name', () => {
+      // The derived grid draws `name` and `qty`: `notes` is not among them, so the form is offered.
+      const offered = [{ childObject: 'itm', relationshipField: 'ord', formFields: ['notes'], inlineMode: 'grid' }];
+      expect(verdicts(stack(LOOKUP, { details: offered }))['itm.notes']).toBeUndefined();
+      // `qty` is among them: nothing to open, and `notes` stays reported.
+      const covered = [{ childObject: 'itm', relationshipField: 'ord', formFields: ['qty'], inlineMode: 'grid' }];
+      expect(verdicts(stack(LOOKUP, { details: covered }))['itm.notes']).toBe('inert');
     });
   });
 
