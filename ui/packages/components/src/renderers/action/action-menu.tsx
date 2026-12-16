@@ -285,11 +285,17 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     // `fromAddress`: the auto-trigger's open-only mode — see action-button.tsx.
     const handleExecute = useCallback(
       async (action: UIActionSchema, fromAddress = false) => {
-        // The ref, not the trigger's `disabled`, guards a second run: the face
+        // The ref, not the trigger's `disabled`, guards a second PRESS: the face
         // ends when the request answers, while the run lasts until its result
         // dialog is acknowledged and its chain has run (see action-button.tsx).
-        if (inFlight.current) return;
-        inFlight.current = true;
+        // Presses only: the auto-trigger path neither reads nor sets it, its
+        // guard is per action (`useAutoTriggerOnce`), so a menu with two
+        // flagged actions still runs each of them once.
+        const guarded = !fromAddress;
+        if (guarded) {
+          if (inFlight.current) return;
+          inFlight.current = true;
+        }
         setLoading(true);
         try {
           // UI-local escape hatch: direct callback, bypass ActionEngine
@@ -396,7 +402,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             objectName: (action as any).objectName,
           });
         } finally {
-          inFlight.current = false;
+          if (guarded) inFlight.current = false;
           setLoading(false);
         }
       },

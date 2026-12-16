@@ -182,3 +182,50 @@ describe('the busy face ends when the request answers, not when its result dialo
     await waitFor(() => expect(script).toHaveBeenCalledTimes(2));
   });
 });
+
+describe('action:menu — the press guard does not reach the auto-trigger path', () => {
+  it('two flagged members each run once while the other is in flight, and a press is still guarded', async () => {
+    // Each auto-trigger goes through the same `handleExecute` a press does, and
+    // its once-guard is per action. A menu-wide guard on that path would let
+    // only the first flagged member run; the guard is for presses only.
+    const acks: Array<() => void> = [];
+    resultDialog.mockImplementation(() => new Promise<void>((resolve) => { acks.push(resolve); }));
+    const flagged = (name: string, label: string) => declaration({
+      name,
+      label,
+      confirmText: 'Proceed?',
+      autoTrigger: true,
+      resultDialog: { title: 'Key created', fields: [{ path: 'key' }] },
+    });
+    render(
+      <ActionProvider handlers={{ script }} onResultDialog={resultDialog} onConfirm={async () => true} onToast={vi.fn()}>
+        {surface('action:menu', {
+          type: 'action:menu',
+          actions: [flagged('first_key', 'First key'), flagged('second_key', 'Second key'), declaration()],
+        })}
+      </ActionProvider>,
+    );
+
+    // Both auto runs are in flight at once: each result dialog is open and unacknowledged.
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(2));
+    expect(script.mock.calls.map((c) => c[0].name).sort()).toEqual(['first_key', 'second_key']);
+
+    // Positive control for the guard: a press dispatches, a second press
+    // while that run is in flight does not.
+    fireEvent.pointerDown(screen.getByRole('button', { name: /more actions/i }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    const menu = await screen.findByRole('menu');
+    let answer!: (result: ActionResult) => void;
+    script.mockImplementation(() => new Promise<ActionResult>((resolve) => { answer = resolve; }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: LABEL }));
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(3));
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
+    await act(async () => {});
+    expect(script, 'a second press dispatched while the first was in flight').toHaveBeenCalledTimes(3);
+
+    // Released once every run has settled: a press dispatches again.
+    script.mockImplementation(async () => ({ success: true }));
+    await act(async () => { answer({ success: true }); acks.forEach((a) => a()); });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(4));
+  });
+});
