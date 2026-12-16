@@ -20,4 +20,4 @@ Unchanged: a person, and an agent acting for a person, keep the `confirm: true` 
 
 For a bridge implementer: `McpDataBridge` gains the optional member `callerPrincipal()`, answering the admitted principal's `principalKind` and `onBehalfOf` (`McpCallerPrincipal`, exported). The runtime's HTTP bridge and the stdio bridge supply it. The delete tools fail closed without it: on a bridge that omits it, or answers `undefined`, both refuse every call `501 NOT_IMPLEMENTED` and delete nothing.
 
-Migration, FROM → TO: an unattended job that deleted records over MCP on an AI service account's key → a person deletes them, or an agent acting for that person (an OAuth-connected client) deletes them with `confirm: true`. A custom `McpDataBridge` → add `callerPrincipal()` returning the principal it runs calls as, or its delete tools refuse.
+An unattended job that deleted records over MCP on an AI service account's key is now answered with that refusal: a person deletes the records, or an agent acting for that person (an OAuth-connected client) deletes them with `confirm: true`.
