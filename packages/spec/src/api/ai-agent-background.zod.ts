@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { requiredOneOf } from '../shared/refinement-projection';
 import { ApiErrorSchema } from './contract.zod';
 import { StandardErrorCode } from './errors.zod';
 import { DispatcherErrorCode } from './dispatcher.zod';
@@ -211,7 +212,7 @@ export const AiAgentBackgroundUpdateRequestSchema = lazySchema(() => z.strictObj
     'User id of the AI service account to bind: an account of kind agent in the agent\'s organization (ADR-0165 D4)',
   ),
   enabled: z.boolean().optional().describe('Turn the background switch on (true) or off (false)'),
-}).refine((body) => body.accountId !== undefined || body.enabled !== undefined, {
+}).refine(requiredOneOf(['accountId', 'enabled']), {
   message: 'at least one of accountId or enabled is required',
 }));
 
