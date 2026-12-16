@@ -243,8 +243,10 @@ describe('objectstack#36882 — an option with no declared colour renders neutra
 
     expect(pill('Emerald').className).toContain('bg-muted text-muted-foreground border-border');
     expect(pill('Emerald').className).not.toMatch(FAMILY_CLASS);
-    expect(pill('Forest').className).toContain('bg-green-50');
-    expect(pill('Forest').className).toContain('dark:bg-green-950/40');
+    // `green` is a status family: it draws the success tone pair, whose theme
+    // tokens cover light and dark with no `dark:` class and no palette class.
+    expect(pill('Forest').className).toContain('bg-success-subtle text-success-subtle-foreground');
+    expect(pill('Forest').className).not.toMatch(FAMILY_CLASS);
   });
 
   it('desktop cell: undeclared is neutral, a declared family keeps its classes', async () => {
@@ -255,6 +257,6 @@ describe('objectstack#36882 — an option with no declared colour renders neutra
       expect(badge.className).toContain('bg-muted');
       expect(badge.className).not.toMatch(FAMILY_CLASS);
     }
-    expect(screen.getAllByTitle('Forest')[0].className).toContain('bg-green-50');
+    expect(screen.getAllByTitle('Forest')[0].className).toContain('bg-success-subtle text-success-subtle-foreground');
   });
 });
