@@ -5655,7 +5655,7 @@
       "title": "Each Setup role is shown the groups and entries its gates allow, in the ruled order, and finds a renamed entry by its old name only where its gates let it open the entry",
       "since": "v19",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -5684,13 +5684,13 @@
         {
           "clause": "the admin is shown all ten groups in the ruled order, the pinned System Overview above them, and five entries in Access & Sharing",
           "oracle": "dom",
-          "verify": "group labels in DOM order are Users & Organization, Access & Sharing, Apps & AI, Routing & Approvals, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security, Integrations & Developer; Access & Sharing lists exactly Positions and Permissions, Position Holders, Permission Set Assignment, Sharing Rules, Record Shares (ruling 7363954462); no link reads All Settings or Approvals Inbox",
+          "verify": "group labels in DOM order are Users & Organization, Access & Sharing, Apps & AI, Routing & Approvals, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security, Integrations & Developer; Access & Sharing lists exactly Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details (#41584); no link reads All Settings, Approvals Inbox, Positions and Permissions, Position Members or Permission Set Grants",
           "evidence": "sidebar group and link lists per viewport"
         },
         {
           "clause": "the auditor is shown the Audit Log and the entries no capability gates, and nothing gated on manage_platform_settings or studio.access",
           "oracle": "dom",
-          "verify": "groups shown, in order: Users & Organization, Access & Sharing, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group); Audit & Data lists exactly Audit Log, Recycle Bin; Access & Sharing lists exactly Position Holders, Permission Set Assignment; no System Overview, Positions and Permissions, Sharing Rules, Record Shares, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Active Sessions link",
+          "verify": "groups shown, in order: Users & Organization, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group, and every Access & Sharing entry carries studio.access or manage_platform_settings); Audit & Data lists exactly Audit Log, Recycle Bin; no System Overview, Access Overview, Positions, Permission Sets, Position Members, Permission Set Grants, Sharing Rules, Sharing Details, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Active Sessions link",
           "evidence": "sidebar group and link lists per viewport"
         },
         {
@@ -5731,6 +5731,12 @@
           "date": "2026-12-03",
           "change": "fixtures.knownGaps[1]: the two specs now run in the nightly live tier (test:e2e:live:nightly); a pull request still does not run them",
           "ref": "#39060"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-16",
+          "change": "acceptance[0] and [1]: Access & Sharing now lists Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details; Position Members, Permission Set Grants and the Positions and Permissions hub left the menu, and the auditor, whose two Access & Sharing entries were those, is no longer shown the group",
+          "ref": "#41584"
         }
       ]
     },
