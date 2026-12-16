@@ -708,7 +708,7 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     type: 'field',
     path: ROOT_PATH,
     key: 'relatedList',
-    why: "no registered widget spells this union (ruling record 5861442317): `true` / `false` or `'primary'`, and a boolean cannot be an option value while a union renders only its first arm on create, so a control would be a switch that never places the list in the record's body (`'primary'`)",
+    why: "no registered widget spells this union (ruling record 5861442317): since its layout arms `true` and `'primary'` were retired (#41413) the key is the lone value `false`, a one-arm union, and `false` cannot be an option value, so no select reaches it, while a switch would also write the refused `true`",
   },
   {
     kind: 'omit',
@@ -1747,9 +1747,12 @@ function editorTypeOf(type: string, key: string): string | undefined {
 function unspellableArmValuesOf(type: string, key: string): unknown[] | undefined {
   const node = unwrap(subSchemaOf(getMetadataTypeSchema(type), key));
   const d = node?.def ?? node?._def;
-  if (d?.type !== 'union' && d?.type !== 'discriminated_union') return undefined;
+  // A lone literal is a one-arm union (#41413: `field.relatedList` kept only
+  // `false` when its other arms were retired); it is read as its one arm.
+  const options = d?.type === 'literal' ? [node] : d?.type === 'union' || d?.type === 'discriminated_union' ? d.options : undefined;
+  if (!options) return undefined;
   const values: unknown[] = [];
-  for (const option of d.options ?? []) {
+  for (const option of options ?? []) {
     const od = unwrap(option)?.def;
     const finite: unknown[] =
       od?.type === 'boolean'
@@ -1839,9 +1842,9 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
     // The spelling rule itself, read rather than assumed.
     expect(FormSelectOptionSchema.safeParse({ label: 'probe', value: false }).success).toBe(false);
     expect(FormSelectOptionSchema.safeParse({ label: 'probe', value: 'primary' }).success).toBe(true);
-    // Lit: a `false` arm, and a boolean arm.
+    // Lit: a `false` arm, and a lone `false` literal (a one-arm union).
     expect(unspellableArmValuesOf('object', 'stageField')).toEqual([false]);
-    expect(unspellableArmValuesOf('field', 'relatedList')).toEqual([true, false]);
+    expect(unspellableArmValuesOf('field', 'relatedList')).toEqual([false]);
     // Dark: a union with no boolean or `false` arm, and a key that is no
     // union at all.
     expect(unspellableArmValuesOf('object', 'requiredPermissions')).toEqual([]);

@@ -1235,8 +1235,9 @@ const PAGE_AUDIENCE_WRONG_LAYER =
  */
 const PAGE_SLOTS_TABS_REMEDY =
   "The record page composes its tabs and columns from the object's roles and relationship "
-  + "flags: to change which related lists appear or their order, set `relatedList` / "
-  + "`relatedList: 'primary'` on the child's reference field; to replace the Details body, "
+  + "flags: to change which related lists appear or their order, declare `relatedLists` on the "
+  + "object (and `relatedList: false` on a child's reference field to drop its list); to place a "
+  + "child's table in the body, name it in a field group (`fieldGroups[].relatedList`); to replace the Details body, "
   + "author `slots.details`; a page that needs its own strip is `kind: 'full'`, drawn as "
   + 'authored on the desktop full record page (a phone and the side preview draw the standard '
   + 'record page, with the composed strip). ';

@@ -250,7 +250,7 @@ export const FieldTranslationSchema = lazySchema(() => strictObject({
   /**
    * The field's own `relatedListTitle` — the title of the related list a
    * `master_detail` / `lookup` field draws on its PARENT's record page (the
-   * side card, or the full-width table of a `relatedList: 'primary'` list).
+   * tab, or the full-width table of a list a parent field group places).
    * The field lives on the child object, so the address is the child's:
    * `objects.<child>.fields.<field>.relatedListTitle`. Overlaid by
    * `translateObject` on the served child object, which is what the console
