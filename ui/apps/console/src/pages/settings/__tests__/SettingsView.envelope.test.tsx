@@ -97,7 +97,7 @@ describe('SettingsView against a framework#3843 server', () => {
     renderView();
 
     // The page itself, and both fields with their resolved values.
-    expect(await screen.findByText('Localization')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Localization' })).toBeTruthy();
     expect(screen.getByText('Timezone')).toBeTruthy();
     expect(screen.getByDisplayValue('Asia/Shanghai')).toBeTruthy();
     expect(screen.getByDisplayValue('zh-CN')).toBeTruthy();
@@ -109,7 +109,7 @@ describe('SettingsView against a framework#3843 server', () => {
   it('renders the same page from a pre-#3843 server answering the bare payload', async () => {
     fetchMock.mockResolvedValue(ok(LOCALIZATION));
     renderView();
-    expect(await screen.findByText('Localization')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Localization' })).toBeTruthy();
     expect(screen.getByDisplayValue('Asia/Shanghai')).toBeTruthy();
   });
 

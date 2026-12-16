@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ConsolePageHeader } from '@object-ui/app-shell';
+import { ConsoleColumnPage } from '@object-ui/app-shell';
 import { Loader2, ArrowLeft, ChevronRight, RotateCcw, ShieldAlert, Cloud } from 'lucide-react';
 import { Button, Card, CardContent, Skeleton, Badge, getLazyIcon } from '@object-ui/components';
 import { ExpressionEvaluator } from '@object-ui/core';
@@ -840,31 +840,21 @@ export function SettingsView() {
   };
 
   return (
-    <div>
-    {/* The console's one page header (objectui#12553), the one an object list,
-        a dashboard and the Approvals Inbox draw: the namespace's icon chip
-        (when its manifest names an icon), the title, and the description
-        beside the title from `sm` up — under it inside Setup (objectui#12606).
-        The Beta badge rides in the title node beside the name. "All settings"
-        is the description line's first crumb (objectui#12606); it sat at the
-        top of the body before. Below `sm` the one-row header hides the
-        description line. */}
-    <ConsolePageHeader
-      title={
-        <span className="inline-flex items-center gap-2">
-          <span className="truncate">{title}</span>
-          {/* The flex gap draws the space; this text node puts it in the
-              title's text, so it reads "Feature Flags Beta", not
-              "Feature FlagsBeta". */}
-          {manifest.beta ? ' ' : null}
-          {manifest.beta ? (
-            // `settingsHub.beta`, not a settingsView twin: it is the same
-            // release-stage badge on the same feature, and zh deliberately
-            // keeps it Latin (allowlisted in untranslated-identity-4376).
-            // A second key would be one more thing to keep in step.
-            <Badge variant="secondary">{t('console.settingsHub.beta')}</Badge>
-          ) : null}
-        </span>
+    // ADR-0167 D1 / D3 (objectstack#41436) — a settings namespace is a
+    // column page: the 44px bar names it, and its title, the Beta badge and
+    // the description with "All settings" as its first crumb (objectui#12606)
+    // sit first in the centred 720px column.
+    <ConsoleColumnPage
+      title={title}
+      badge={
+        manifest.beta ? (
+          // `settingsHub.beta`, not a settingsView twin: it is the same
+          // release-stage badge on the same feature, and zh deliberately
+          // keeps it Latin (allowlisted in untranslated-identity-4376).
+          // A second key would be one more thing to keep in step. Drawn
+          // beside the column's title, not in the bar, which names the page.
+          <Badge variant="secondary">{t('console.settingsHub.beta')}</Badge>
+        ) : undefined
       }
       subtitle={description}
       breadcrumb={
@@ -886,8 +876,10 @@ export function SettingsView() {
           <Icon className="h-4 w-4" />
         ) : undefined
       }
-    />
-    <div className="p-6 max-w-3xl mx-auto pb-32">
+      width={720}
+      bodyClassName="pb-32"
+      data-testid="settings-view-page"
+    >
       {manifest.helpText ? (
         <p className="text-sm text-muted-foreground whitespace-pre-wrap">{manifest.helpText}</p>
       ) : null}
@@ -933,7 +925,7 @@ export function SettingsView() {
         </Card>
       ) : null}
 
-      <div className="mt-6 divide-y" ref={fieldListRef}>
+      <div className="mt-6 divide-y first:mt-0" ref={fieldListRef}>
         {manifest.specifiers
           .filter((spec) => evalVisibility(spec.visible, liveValues))
           .map((spec, idx) => {
@@ -1024,7 +1016,6 @@ export function SettingsView() {
           </div>
         </div>
       ) : null}
-    </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }

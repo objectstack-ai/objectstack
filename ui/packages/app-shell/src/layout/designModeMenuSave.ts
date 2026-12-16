@@ -75,7 +75,7 @@
 
 import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { draftReceiptVersion, isDraftVersionConflict, publishedPinOf, type DraftPin } from '../views/metadata-admin/draftVersionGuard.js';
+import { draftReceiptVersion, isDraftVersionConflict, publishedPinOf, type DraftPin, loadDraftPinSchemas, type DraftPinSchemas } from '../views/metadata-admin/draftVersionGuard.js';
 import { overrideDraftBody } from '../views/studio-design/customizeOverride.js';
 import {
   ensureCustomizationPackage,
@@ -212,10 +212,10 @@ export function holdsStoredApp(layers: unknown): boolean {
  * address, so no published row is either). A read from a server that serves
  * no `overlayVersion` pins nothing, as before.
  */
-export function publishPinAt(layers: unknown): DraftPin | null {
+export function publishPinAt(schemas: DraftPinSchemas, layers: unknown): DraftPin | null {
   const read = (layers ?? {}) as { effective?: unknown; code?: unknown; overlay?: unknown };
   if (read.effective == null && read.code == null && read.overlay == null) return { ifNoneMatch: '*' };
-  return publishedPinOf(layers);
+  return publishedPinOf(schemas, layers);
 }
 
 /**
@@ -266,7 +266,8 @@ export async function prepareAppMenuSave(
   // An installed app's menu is published in its customization package: the
   // published row there is read first, before the body (objectstack#36538).
   const listedPair = listed.writable ? null : listedCustomizationPairOf(manifests, packageId);
-  const pairPin = listedPair ? publishPinAt(await doors.client.layered('app', appName, { packageId: listedPair })) : null;
+  const pinSchemas = await loadDraftPinSchemas();
+  const pairPin = listedPair ? publishPinAt(pinSchemas, await doors.client.layered('app', appName, { packageId: listedPair })) : null;
   // The app as stored, a customization of an installed app folded in.
   const layers = await doors.client.layered('app', appName, { packageId });
   if (!holdsStoredApp(layers)) throw new Error(texts.storedUnread ?? texts.notListed);
@@ -302,7 +303,7 @@ export async function prepareAppMenuSave(
   const nextNav = withOrderRewritten(navPayloadOf(rebased as unknown[]) as Menu);
   let body: Record<string, unknown> | null = { ...stored, name: appName, navigation: nextNav };
   let target = packageId;
-  let publishPin = publishedPinOf(layers);
+  let publishPin = publishedPinOf(pinSchemas, layers);
   if (!listed.writable) {
     body = await overrideDraftBody(body, packageId, listedPackageVersion(manifests, packageId));
     if (body === null) throw new Error(texts.noVersion);
@@ -449,7 +450,7 @@ async function writeMenuTranslation(
     }
   }
   const body = { ...stored, name: write.name, locale: write.locale, apps: { ...apps, [appName]: { ...app, navigation } } };
-  const pin = publishPinAt(layers);
+  const pin = publishPinAt(await loadDraftPinSchemas(), layers);
   let draftVersion: string | undefined;
   try {
     draftVersion = draftReceiptVersion(

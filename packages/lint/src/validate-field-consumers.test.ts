@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { CubeSchema, ObjectSchema } from '@objectstack/spec/data';
+import { CubeSchema, ObjectSchema, deriveInlineRowFormFields, isInlineRowFormOffered } from '@objectstack/spec/data';
 import { DatasetSchema, FormSchema } from '@objectstack/spec/ui';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import {
@@ -749,7 +749,9 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
           name: { type: 'text' },
           invoice: { type: 'master_detail', reference: 'inv', ...relationship },
           qty: { type: 'number' },
-          memo: { type: 'text' },
+          // [#41581] `hidden`: no derivation draws it, so it stays the control
+          // under a grid whose derived row form draws every other child field.
+          memo: { type: 'text', hidden: true },
         },
       },
     ],
@@ -793,7 +795,7 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
             name: { type: 'text' },
             invoice: { type: 'master_detail', reference: 'inv', inlineEdit: 'grid', inlineColumns: columns },
             qty: { type: 'number' },
-            memo: { type: 'text' },
+            memo: { type: 'text', hidden: true },
           },
         },
       ],
@@ -973,12 +975,16 @@ describe('[#20951] validateFieldConsumers — a child collection credits its chi
       expect(verdicts(stack(lineFields, {}, { ...MASTER_DETAIL, inlineEdit: 'grid', inlineColumns: [] }))).toEqual(DERIVED);
     });
 
-    it('an authored `inlineColumns` replaces the derivation: only the named column is credited', () => {
-      expect(verdicts(stack(lineFields, {}, { ...MASTER_DETAIL, inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] }))).toEqual({
+    it('an authored `inlineColumns` replaces the derived COLUMNS: with `inlineEdit: form` only the named column is credited', () => {
+      expect(verdicts(stack(lineFields, {}, { ...MASTER_DETAIL, inlineEdit: 'form', inlineColumns: [{ name: 'qty' }] }))).toEqual({
         ...NO_ROW_FORM,
         'line.line_total': 'inert',
         'line.memo': 'inert',
       });
+    });
+
+    it('[#41581] with `inlineEdit: grid` the derived row form is still offered, so the fields outside the named column are credited through it', () => {
+      expect(verdicts(stack(lineFields, {}, { ...MASTER_DETAIL, inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] }))).toEqual(DERIVED);
     });
 
     it('`inlineEdit` on a field that is not a relationship draws no grid', () => {
@@ -1178,7 +1184,8 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
 
     it('and with authored `inlineColumns` that do not name it, too: the key is read whatever the grid draws', () => {
       const findings = verdicts(stack({ ...LOOKUP, inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] }));
-      expect(findings).toEqual(GRID_ONLY);
+      // [#41581] The grid's derived row form draws the rest; the key is still read.
+      expect(findings).toEqual(ALL_DRAWN);
     });
 
     it('`inlineEdit: false` draws no grid, so the `lookup` stays reported', () => {
@@ -1240,17 +1247,25 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
       expect(verdicts(stack(LOOKUP, { details }))).toEqual({ 'ord.notes': 'inert', 'itm.secret': 'inert' });
     });
 
-    it('`inlineMode: grid` with no more form fields than grid columns: never offered, so the list is a carrier', () => {
-      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['notes'], inlineMode: 'grid' })];
-      const findings = validateFieldConsumers(stack(LOOKUP, { details }));
-      const notes = findings.find((f) => f.object === 'itm' && f.field === 'notes');
-      expect(notes?.verdict).toBe('carrier-only');
-      expect(notes?.carriers).toEqual(['pages[0].regions[0].components[0].properties.details[0].formFields[0]']);
+    it('`inlineMode: grid` with every form field among the grid columns: never offered, so the list draws nothing the grid does not', () => {
+      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['qty'], inlineMode: 'grid' })];
+      expect(verdicts(stack(LOOKUP, { details }))).toEqual(AUTHORED_GRID);
     });
 
-    it('kept as authored (`relationshipField` and `columns`), an omitted `inlineMode` is no form factor: one form field against two columns is never offered, so the list is a carrier', () => {
+    it('`inlineMode: grid` compares by name, not count: one form field among as many columns, missing from them, is offered and credited', () => {
+      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['qty', 'notes'], inlineMode: 'grid' })];
+      const { 'itm.notes': _credited, ...rest } = AUTHORED_GRID;
+      expect(verdicts(stack(LOOKUP, { details }))).toEqual(rest);
+    });
+
+    it('kept as authored (`relationshipField` and `columns`), an omitted `inlineMode` is no form factor: a list the two columns already draw is never offered', () => {
+      const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['name'] })];
+      expect(verdicts(stack(LOOKUP, { details }))).toEqual(AUTHORED_GRID);
+    });
+
+    it('kept as authored, an omitted `inlineMode` with one form field the two columns do not draw: offered though the list is shorter, and its field credited', () => {
       const details = [entry({ columns: [{ name: 'qty' }, { name: 'name' }], formFields: ['notes'] })];
-      expect(verdicts(stack(LOOKUP, { details }))['itm.notes']).toBe('carrier-only');
+      expect(verdicts(stack(LOOKUP, { details }))['itm.notes']).toBeUndefined();
     });
 
     it('kept as authored, an omitted `inlineMode` with more form fields than grid columns: the form is offered, and its fields credited', () => {
@@ -1277,10 +1292,13 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
       });
     });
 
-    it('against a derived grid, the comparison counts the derived columns', () => {
-      // The derived grid draws `name` and `qty`: one form field is not more than two columns.
-      const details = [{ childObject: 'itm', relationshipField: 'ord', formFields: ['notes'], inlineMode: 'grid' }];
-      expect(verdicts(stack(LOOKUP, { details }))['itm.notes']).toBe('carrier-only');
+    it('against a derived grid, the comparison reads the derived columns by name', () => {
+      // The derived grid draws `name` and `qty`: `notes` is not among them, so the form is offered.
+      const offered = [{ childObject: 'itm', relationshipField: 'ord', formFields: ['notes'], inlineMode: 'grid' }];
+      expect(verdicts(stack(LOOKUP, { details: offered }))['itm.notes']).toBeUndefined();
+      // `qty` is among them: nothing to open, and `notes` stays reported.
+      const covered = [{ childObject: 'itm', relationshipField: 'ord', formFields: ['qty'], inlineMode: 'grid' }];
+      expect(verdicts(stack(LOOKUP, { details: covered }))['itm.notes']).toBe('inert');
     });
   });
 
@@ -1352,6 +1370,55 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
       const region = (page.regions as AnyRec[])[0];
       (region.components as AnyRec[])[0].type = 'record:details';
       expect(verdicts(s)['itm.qty']).toBe('inert');
+    });
+  });
+
+  /**
+   * [#41581] Position 2b — an AUTHORED `inlineColumns` grid's derived row
+   * form. objectui's `attachInlineSubforms` pairs a placed relationship's
+   * authored columns, in the `'grid'` factor (declared, or the default for
+   * anything but `'form'`), with `deriveInlineRowFormFields`, and the renderer
+   * offers that form when `isInlineRowFormOffered` says so against the authored
+   * columns. The lint credits the same fields under the same predicate.
+   */
+  describe('position 2b: an authored-columns grid offers the derived row form when a form field is outside its columns', () => {
+    /** Every row-form field of `itm`, by name: what `deriveInlineRowFormFields` hands the renderer. */
+    const ROW_FORM = ['name', 'qty', 'notes', 'spec', 'frozen'];
+
+    it.each([
+      ['`inlineEdit: grid`', { ...LOOKUP, inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] }],
+      ['`inlineEdit: true` (read as the `grid` default)', { ...LOOKUP, inlineEdit: true, inlineColumns: [{ name: 'qty' }] }],
+    ])('%s with one authored column: the row-form fields outside it are credited — never the `hidden` one', (_label, relationship) => {
+      expect(verdicts(stack(relationship))).toEqual(ALL_DRAWN);
+    });
+
+    it('with no `inlineEdit` at all, placed by the parent\'s group: the `grid` default, credited the same way', () => {
+      const s = stack({ ...LOOKUP, relatedList: 'primary', inlineColumns: [{ name: 'qty' }] });
+      const [ord, itm] = s.objects as AnyRec[];
+      s.objects = [{ ...ord, fieldGroups: [{ key: 'lines', relatedList: 'itm.ord' }] }, itm];
+      expect(verdicts(s)).toEqual(ALL_DRAWN);
+    });
+
+    it('columns equal to the row form by name: the form is not offered, and nothing beyond the columns is credited', () => {
+      const derived = deriveInlineRowFormFields({ fields: ITEM_FIELDS as Record<string, AnyRec> }, { relationshipField: 'ord' });
+      expect(derived).toEqual(ROW_FORM);
+      // Reordered, so a positional comparison would differ: the predicate reads names.
+      const columns = [...ROW_FORM].reverse().map((name) => ({ name }));
+      expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields: derived, columns })).toBe(false);
+      expect(verdicts(stack({ ...LOOKUP, inlineEdit: 'grid', inlineColumns: columns }))).toEqual(ALL_DRAWN);
+      // Control: one column fewer and the form is offered, crediting the dropped field through it.
+      const fewer = columns.filter((c) => c.name !== 'spec');
+      expect(isInlineRowFormOffered({ inlineMode: 'grid', formFields: derived, columns: fewer })).toBe(true);
+      expect(verdicts(stack({ ...LOOKUP, inlineEdit: 'grid', inlineColumns: fewer }))).toEqual(ALL_DRAWN);
+    });
+
+    it('unchanged: the default derived grid credits its derived columns and row form', () => {
+      expect(verdicts(stack({ ...LOOKUP, inlineEdit: 'grid' }))).toEqual(ALL_DRAWN);
+      expect(verdicts(stack({ ...LOOKUP, inlineEdit: 'grid', inlineColumns: [] }))).toEqual(ALL_DRAWN);
+    });
+
+    it('unchanged: a declared `inlineEdit: form` gets no derived list, so only its authored column is credited', () => {
+      expect(verdicts(stack({ ...LOOKUP, inlineEdit: 'form', inlineColumns: [{ name: 'qty' }] }))).toEqual(GRID_ONLY);
     });
   });
 

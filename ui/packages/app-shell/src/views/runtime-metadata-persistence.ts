@@ -40,7 +40,6 @@
 
 import { RuntimeCreateTaken, isCreateConflict, isRuntimeCreateTaken } from './runtimeCreateTaken.js';
 import { stripReadDecorations } from '@objectstack/spec/browser-safe';
-import { MetadataConflictErrorSchema } from '@objectstack/spec/api';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { slugify } from './metadata-admin/createDerive.js';
 import {
@@ -48,6 +47,8 @@ import {
   type DraftPin,
   type DraftSaveOutcome,
   type DraftVersionGuard,
+  loadDraftPinSchemas,
+  type DraftPinSchemas,
 } from './metadata-admin/draftVersionGuard.js';
 import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io.js';
 import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageManifest } from './studio-design/packages-io.js';
@@ -682,8 +683,8 @@ function receiptVersion(receipt: unknown): string | undefined {
  * `MetadataConflictErrorSchema`): the pinned draft is no longer pending, so
  * there is nothing left to publish or to review.
  */
-function isNothingPendingConflict(err: unknown): boolean {
-  const body = MetadataConflictErrorSchema.safeParse((err as { body?: unknown } | null | undefined)?.body);
+function isNothingPendingConflict(schemas: DraftPinSchemas, err: unknown): boolean {
+  const body = schemas.MetadataConflictErrorSchema.safeParse((err as { body?: unknown } | null | undefined)?.body);
   return body.success && body.data.currentVersion === null;
 }
 
@@ -789,7 +790,7 @@ export async function saveAndPublishRuntimeMetadata(
       // `currentVersion: null`: no draft is pending any more — another writer
       // published or discarded it inside the window. There is no draft to
       // review, so the refusal itself is the answer, rethrown as it came.
-      if (isNothingPendingConflict(err)) throw err;
+      if (isNothingPendingConflict(await loadDraftPinSchemas(), err)) throw err;
       // The draft moved: it now holds the other writer's change on top of
       // this call's body, so it is no longer this call's own — ⛔ never
       // discarded here. It stays pending for the draft bar's review, exactly

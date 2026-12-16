@@ -117,7 +117,10 @@
  *     grid leaves out. Both the fields and the condition the form is offered
  *     under are the spec's; the hidden, system and computed fields stay
  *     uncredited. An authored `formFields` list is read against the child
- *     under the same condition ({@link creditAuthoredRowForm}).
+ *     under the same condition ({@link creditAuthoredRowForm}). [#41581] A
+ *     placed relationship's AUTHORED `inlineColumns` in the `grid` factor
+ *     (declared, or the default for anything but `form`) is offered the same
+ *     derived form, decided against the authored columns by name.
  *
  *     NOT credited: a row form opened with NO field list — an authored grid
  *     (`inlineColumns`, or an entry's authored `columns` and
@@ -972,11 +975,20 @@ function formFactorOf(v: unknown): 'grid' | 'form' | undefined {
  * `isInlineRowFormOffered` says so, and this rule credits it under the same
  * condition, both read off the spec rather than restated here.
  *
- * The derived grid's columns are a subset of the derived form's fields, so
- * the condition decides nothing the columns had not already credited: a form
- * that is not offered has no field the grid does not draw. That is why an
+ * The predicate compares the two lists by field name: the form is offered
+ * when some form field is missing from the columns. The derived grid's columns
+ * are a subset of the derived form's fields, so the condition decides nothing
+ * the columns had not already credited: a form that is not offered has no
+ * field the grid does not draw. That is why an
  * undeclared `inlineMode` (the renderer's `'grid'` default for an absent
  * `inlineEdit`) is passed as `undefined` without changing the verdict.
+ *
+ * [#41581] The columns may also be AUTHORED: a placed relationship's
+ * `inlineColumns` in the `'grid'` factor, which objectui's
+ * `attachInlineSubforms` pairs with this same derived form list. There the
+ * predicate does decide — the form is offered exactly when a derived form
+ * field is missing from the authored columns by name — so that caller passes
+ * the resolved `'grid'` mode and the authored list, as the renderer does.
  */
 function creditDerivedRowForm(
   ledger: ConsumerLedger,
@@ -1001,7 +1013,9 @@ function creditDerivedRowForm(
  *
  * Each name is a child field the per-row expand form draws — when the form is
  * offered, which `isInlineRowFormOffered` decides from the entry's form
- * factor, its form fields and its grid's columns. The renderer resolves an
+ * factor, its form fields and its grid's columns, compared by field name: the
+ * form is offered when some listed field is missing from the grid's columns
+ * (a column is read by its `name`). The renderer resolves an
  * entry one of two ways (objectui `MasterDetailForm.tsx` at the `.objectui-sha`
  * pin `31971ff1e28f`), and the lint feeds the predicate what each one feeds the
  * expand control:
@@ -1010,20 +1024,20 @@ function creditDerivedRowForm(
  *     at least one column. Nothing is derived: the form factor is the
  *     declared `inlineMode`, or none at all, and the grid is the authored
  *     columns. So the predicate decides exactly, and an omitted mode offers
- *     the form only when the list is longer than the grid.
+ *     the form only when the list names a field the grid does not draw.
  *   - **Derived** — anything else. A declared `inlineMode` is kept, and an
  *     omitted one is resolved from the relationship's `inlineEdit`, else
  *     `'grid'` (#41410) — this rule does not follow that resolution, so
  *     with an omitted mode the list is credited as drawn. With a declared
- *     mode the predicate decides whenever the grid can be counted: authored
+ *     mode the predicate decides whenever the grid's columns are known: authored
  *     columns, or the derived grid when the entry names its
  *     `relationshipField` (without one the renderer detects the relationship
  *     and leaves it out of the grid, and this rule keeps no copy of that
  *     detection, so the list is credited as drawn).
  *
- * A list the form is never offered for names its fields without drawing
- * them: a carrier a removal must clean, as `inlineColumns` is on a field that
- * does not set `inlineEdit`. A name the child does not declare is counted
+ * A list the form is never offered for names only fields the grid already
+ * draws, and draws none of them itself: a carrier a removal must clean, as
+ * `inlineColumns` is on a field that does not set `inlineEdit`. A name the child does not declare is counted
  * unresolved.
  */
 function creditAuthoredRowForm(
@@ -1339,6 +1353,20 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
         // else is the renderer's `'grid'` default, passed here as undefined.
         const rowForm = { inlineMode: formFactorOf(field.inlineEdit) };
         creditDerivedInlineGrid(ledger, objectName, fieldName, rowForm, 'objects', fieldPath);
+      } else if (formFactorOf(field.inlineEdit) !== 'form') {
+        // [#41581] An authored grid in the `'grid'` factor (declared, or the
+        // renderer's default for anything but `'form'`) still offers each row
+        // the DERIVED row form: objectui's `attachInlineSubforms` attaches
+        // `deriveInlineRowFormFields` to its entry as `formFields`, and the
+        // renderer asks `isInlineRowFormOffered` against the authored columns.
+        // So the same predicate decides here, fed the same two lists. A
+        // declared `'form'` gets no derived list from the provider: its row
+        // form opens with no field list, the boundary this rule leaves open.
+        const childFields = ledger.fieldMapByObject.get(objectName);
+        if (childFields !== undefined) {
+          const columns = field.inlineColumns as unknown[];
+          creditDerivedRowForm(ledger, objectName, childFields, fieldName, 'grid', columns, 'objects', fieldPath);
+        }
       }
     }
     for (const [key, value] of Object.entries(field)) {

@@ -128,17 +128,31 @@ export function toolCallPrincipalOf(
  * its engine context runs the tool as that user, RLS on, and a governed
  * registry sees an actor. A context with no user carries no actor, which a
  * registry treats as unauthenticated, never as system.
+ *
+ * Beside the actor it states who is acting — `principalKind`, and
+ * `onBehalfOf` when the actor acts for someone — projected by
+ * {@link toolCallPrincipalOf}, the same projection an interceptor reads, so a
+ * registry and an interceptor are told the same kind. The kind is written
+ * whenever there is an actor, for a person too (ADR-0151 D3): a person's key
+ * says `'human'`, an AI service account's key says `'agent'` with no
+ * `onBehalfOf`. Both members are copied only when the projection carries
+ * them, never defaulted: a context whose kind the host left unset reaches the
+ * registry with no kind, which a consumer reads as unknown, never as a person.
  */
 export function toolExecutionContextOf(
-  ec: Pick<ExecutionContext, 'userId'> & Partial<Pick<ExecutionContext, 'positions' | 'permissions'>>,
+  ec: Pick<ExecutionContext, 'userId'> &
+    Partial<Pick<ExecutionContext, 'positions' | 'permissions' | 'principalKind' | 'onBehalfOf'>>,
 ): ToolExecutionContext {
   if (typeof ec.userId !== 'string' || ec.userId.length === 0) return {};
+  const principal = toolCallPrincipalOf(ec);
   return {
     actor: {
       id: ec.userId,
       positions: [...(ec.positions ?? [])],
       permissions: [...(ec.permissions ?? [])],
     },
+    ...(principal.principalKind !== undefined ? { principalKind: principal.principalKind } : {}),
+    ...(principal.onBehalfOf ? { onBehalfOf: { ...principal.onBehalfOf } } : {}),
   };
 }
 

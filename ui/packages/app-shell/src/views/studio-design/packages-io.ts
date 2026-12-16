@@ -29,7 +29,6 @@
  * one stays in it, tagged `kernel`, for its readers to hide (ADR-0016 §3.8).
  */
 
-import { EnsureCustomizationPackageResponseSchema } from '@objectstack/spec/api';
 import {
   customizationPackageId,
   deriveNamespaceFromPackageId,
@@ -310,6 +309,8 @@ export async function ensureCustomizationPackage(baseId: string): Promise<Ensure
     throw Object.assign(new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`), { status: res.status });
   }
   // The dispatcher envelope `{ success, data }`; the declaration is the `data`.
+  // #40029: the answer's schema loads with the answer, never on the first load.
+  const { EnsureCustomizationPackageResponseSchema } = await import('../../specApiSchemas.js');
   const parsed = EnsureCustomizationPackageResponseSchema.safeParse(payload?.data);
   if (!parsed.success) {
     throw new Error(`The customization package of '${baseId}' was answered with a body its declaration refuses.`);

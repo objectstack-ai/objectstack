@@ -48,7 +48,7 @@ import {
   CardContent,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { PageHeader } from '../../layout/PageHeader.js';
+import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   linkArrival,
   linkedAccountsView,
@@ -116,19 +116,19 @@ export function LinkedAccountsPage() {
     [load],
   );
 
-  const header = (
-    <PageHeader
-      title={t('linkedAccounts.title')}
-      subtitle={t('linkedAccounts.subtitle')}
-      icon={<Link2 className="h-5 w-5" aria-hidden="true" />}
-    />
-  );
+  // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
+  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  const frame = {
+    title: t('linkedAccounts.title'),
+    subtitle: t('linkedAccounts.subtitle'),
+    icon: <Link2 className="h-5 w-5" aria-hidden="true" />,
+    width: 720,
+  } as const;
 
   if (load.state !== 'read' || !view) {
     return (
-      <div data-testid="linked-accounts-page">
-        {header}
-        <div className="p-4 sm:p-6">
+      <ConsoleColumnPage {...frame} data-testid="linked-accounts-page">
+        <div>
           {load.state === 'loading' ? (
             <p className="text-sm text-muted-foreground" data-testid="linked-accounts-loading">
               {t('linkedAccounts.loading')}
@@ -139,7 +139,7 @@ export function LinkedAccountsPage() {
             </Alert>
           )}
         </div>
-      </div>
+      </ConsoleColumnPage>
     );
   }
 
@@ -211,9 +211,8 @@ export function LinkedAccountsPage() {
   };
 
   return (
-    <div data-testid="linked-accounts-page">
-      {header}
-      <div className="space-y-6 p-4 sm:p-6">
+    <ConsoleColumnPage {...frame} data-testid="linked-accounts-page">
+      <div className="space-y-6">
         {refusal && (
           <Alert variant="destructive" data-testid="linked-accounts-link-refused">
             <AlertCircle className="h-4 w-4" aria-hidden="true" />
@@ -443,6 +442,6 @@ export function LinkedAccountsPage() {
           )}
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </ConsoleColumnPage>
   );
 }

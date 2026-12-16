@@ -12,5 +12,10 @@
  * first load.
  */
 export {
+  EnsureCustomizationPackageResponseSchema,
   GetDataResponseSchema,
+  GetMetaItemLayeredResponseSchema,
+  GetMetaItemResponseSchema,
+  GetPackageCustomizationsResponseSchema,
+  MetadataConflictErrorSchema,
 } from '@objectstack/spec/api';

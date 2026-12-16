@@ -43,7 +43,7 @@ import { History, LayoutGrid, Monitor, Moon, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, cn } from '@object-ui/components';
 import {
-  ConsolePageHeader,
+  ConsoleColumnPage,
   LanguageOptions,
   NotificationPreferencesMenu,
   confirmUnsavedLeave,
@@ -134,18 +134,20 @@ async function refreshLanguageSeed(): Promise<boolean> {
 export function PreferencesPage() {
   const { t } = useObjectTranslation();
   return (
-    <div>
-      <ConsolePageHeader
-        title={t('user.preferences', { defaultValue: 'Preferences' })}
-        subtitle={t('user.preferencesPage.subtitle', { defaultValue: 'Your language, theme and notifications' })}
-      />
+    // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
+    // title the one `h1` in a centred 720px column (a form); the bar names it.
+    <ConsoleColumnPage
+      title={t('user.preferences', { defaultValue: 'Preferences' })}
+      subtitle={t('user.preferencesPage.subtitle', { defaultValue: 'Your language, theme and notifications' })}
+      width={720}
+    >
       {/* The same column as the profile page beside it (`ProfilePage`), so the two read as one app. */}
-      <div className="flex flex-col gap-4 sm:gap-6 p-4 sm:p-6 max-w-2xl" data-testid="preferences-body">
+      <div className="flex flex-col gap-4 sm:gap-6" data-testid="preferences-body">
         <AccountLanguageCard />
         <LandingPreferenceCard />
         <BrowserPreferencesCard />
       </div>
-    </div>
+    </ConsoleColumnPage>
   );
 }
 

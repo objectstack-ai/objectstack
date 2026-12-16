@@ -18,6 +18,11 @@
  *
  * jsdom applies no stylesheet, so structure is what is asserted; the one-row
  * shape and its `sm` breakpoint are app-shell's `PageHeader.oneRow-12423` pins.
+ *
+ * Since ADR-0167 D1 / D3 (objectstack#41436) the page is a column page: the
+ * header above is its 44px bar, whose name is plain text, and the page's one
+ * `h1` is the title first in the centred column (`ConsoleColumnPage`). The
+ * pins below are that frame's.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -74,31 +79,29 @@ async function renderPage() {
   return utils;
 }
 
-describe('Profile — the console page header (objectui#12553)', () => {
-  it('`page-header` holds the one h1 and the subtitle in its row, with no icon chip', async () => {
+describe('Profile — a column page (objectui#12553, objectstack#41436)', () => {
+  it('the one h1 is first in the 720px column with the subtitle under it; the bar names the page', async () => {
     const { container } = await renderPage();
-    const header = screen.getByTestId('page-header');
+    const bar = screen.getByTestId('page-header');
+    expect(bar).toHaveAttribute('data-posture', 'column');
+    expect(within(bar).getByTestId('page-header-name')).toHaveTextContent('«profile.title»');
+    expect(bar.querySelector('h1')).toBeNull();
+    expect(bar.querySelector('svg')).toBeNull();
 
     const h1s = container.querySelectorAll('h1');
     expect(h1s).toHaveLength(1);
-    expect(header.contains(h1s[0])).toBe(true);
     expect(h1s[0].textContent).toBe('«profile.title»');
-
-    const line = within(header).getByText('«profile.subtitle»');
-    expect(line.tagName).toBe('P');
-    expect(line.parentElement).toBe(h1s[0].parentElement);
-
-    // The page drew no icon, so the header draws no chip.
-    expect(header.querySelector('svg')).toBeNull();
+    expect(h1s[0]).toHaveClass('page-title');
+    const block = h1s[0].closest('[data-page-title-block]') as HTMLElement;
+    expect(within(block).getByText('«profile.subtitle»').tagName).toBe('P');
   });
 
-  it('the header spans the page above the padded body, not inside it', async () => {
+  it('the bar spans the page above the column, and the body is in the column', async () => {
     await renderPage();
-    const header = screen.getByTestId('page-header');
-    const body = header.nextElementSibling as HTMLElement | null;
-    expect(body).not.toBeNull();
-    expect(body!.className.split(' ')).toEqual(expect.arrayContaining(['p-4', 'sm:p-6', 'max-w-2xl']));
-    expect(header.closest('.max-w-2xl')).toBeNull();
-    expect(body!.contains(document.getElementById('profile-name'))).toBe(true);
+    const bar = screen.getByTestId('page-header');
+    expect(bar.closest('.max-w-180')).toBeNull();
+    const column = screen.getByRole('heading', { level: 1 }).closest('.max-w-180') as HTMLElement;
+    expect(column).not.toBeNull();
+    expect(column.contains(document.getElementById('profile-name'))).toBe(true);
   });
 });

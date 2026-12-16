@@ -92,6 +92,13 @@ vi.mock('./useMetadata', async (importOriginal) => {
 });
 
 import { MetadataResourceEditPage } from './ResourceEditPage';
+// The save reads its publish pin through spec schemas it loads with `import()`
+// (objectstack#40029). Importing that module here loads it before any test, so
+// the fixed flushes below measure the save and not a cold transform of it.
+import '../../specApiSchemas';
+// The editor's validation loads these with `import()`; pay the first load during collection.
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(() => {
   cleanup();

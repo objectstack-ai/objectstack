@@ -63,6 +63,8 @@ function makeBridge(): StubBridge {
     async aggregate(object: string, opts: any) { calls.push(['aggregate', object, opts]); return []; },
     async create(object: string, data: any) { calls.push(['create', object, data]); return { object, id: 'n1' }; },
     async update(object: string, id: string, data: any) { calls.push(['update', object, id, data]); return { object, id }; },
+    // [ADR-0151 D3 rule 3] A person: the delete tools' caller gate lets the call through.
+    async callerPrincipal() { return { principalKind: 'human' as const }; },
     async remove(object: string, id: string) { calls.push(['remove', object, id]); return { object, id, success: true }; },
     async listActions() { calls.push(['listActions']); return [{ name: 'complete_task', objectName: 'crm_opportunity' }]; },
     async runAction(name: string, input: any) { calls.push(['runAction', name, input]); return { ok: true }; },

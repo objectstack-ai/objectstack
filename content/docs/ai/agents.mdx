@@ -160,7 +160,15 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     is re-judged at the first boot of 19.1.0, the release that adds this
     rule, and the deployment ledger (`sys_migration`) records the pass so it
     runs once; on a kernel without that ledger it runs at every boot until it
-    can be recorded, which changes nothing it already judged. A person
+    can be recorded, which changes nothing it already judged. An account
+    that still runs although its owner had left the account's organization,
+    or been banned or deactivated, before an earlier release suspended such
+    accounts is suspended once, at the first boot of the release that adds
+    this pass, with the reason its owner's state names; the server log lists
+    each one, and the deployment ledger records the pass so it runs once. It is
+    resumed as any suspended account is: an administrator names an active
+    member as its owner (`set-owner`), then resumes it. That pass ends no OAuth
+    application or SCIM credential. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see
@@ -485,10 +493,16 @@ defineAgent({
 - **Who runs it, and what it may do,** is the runner's, and nothing here builds it.
   ADR-0165 D4 decides it for the runner: in the background an agent is to run as the
   AI service account bound to it, never as the person who saved the record.
-- **No chain bound yet.** Nothing yet stops one agent's answer from starting another
-  agent, or a chain of runs from growing: the bounds ADR-0165 D6 decides (the same
-  agent, a cap on the chain, a rate) are not built. An agent's own write-back alone
-  never starts it again.
+- **A chain of runs is bounded.** What a run writes, directly or through a hook, flow
+  or approval step, does not start that agent again. It may start another, up to five
+  runs in a chain; a save that a bound stops is handed to the deployment's background
+  runner as a refusal. A decision that names a person (signed-in session or action
+  link) ends the chain, so the count restarts; one by API key keeps it. The cap is per
+  chain, and a person's edit starts a chain for each agent it triggers: two agents
+  whose triggers include updates of one object answer each other for up to ten runs on
+  each edit. No bound here stops a chain that spreads across records (the rate on one
+  record and any budget are the deployment's). Give each agent a `condition` the
+  other's answer leaves false.
 
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid

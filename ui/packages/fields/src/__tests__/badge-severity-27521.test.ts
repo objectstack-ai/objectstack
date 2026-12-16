@@ -19,15 +19,15 @@ const NEUTRAL = 'bg-muted text-muted-foreground border-border';
 
 describe('severity values with declared colours (objectstack#27521, objectstack#36882)', () => {
   it('a declared info is blue, warning yellow and critical red', () => {
-    expect(getBadgeColorClasses('blue', 'info')).toContain('bg-blue-50');
-    expect(getBadgeColorClasses('yellow', 'warning')).toContain('bg-yellow-50');
-    expect(getBadgeColorClasses('red', 'critical')).toContain('bg-red-50');
+    expect(getBadgeColorClasses('blue', 'info')).toContain('bg-info-subtle');
+    expect(getBadgeColorClasses('yellow', 'warning')).toContain('bg-warning-subtle');
+    expect(getBadgeColorClasses('red', 'critical')).toContain('bg-danger-subtle');
     expect(getSemanticColorName('blue', 'info')).toBe('blue');
   });
 
   it('the declaration decides, not the value: a declared colour wins over any reading of the value', () => {
-    expect(getBadgeColorClasses('green', 'info')).toContain('bg-green-50');
-    expect(getBadgeColorClasses('#2563eb', 'critical')).toContain('bg-blue-50');
+    expect(getBadgeColorClasses('green', 'info')).toContain('bg-success-subtle');
+    expect(getBadgeColorClasses('#2563eb', 'critical')).toContain('bg-info-subtle');
   });
 });
 
@@ -41,9 +41,9 @@ describe('severity values with no declared colour render neutral (objectstack#36
     }
   });
 
-  it('CONTROL: the family pattern does match a declared family, light and dark', () => {
-    const classes = getBadgeColorClasses('red', 'critical');
+  it('CONTROL: the family pattern does match a declared categorical family, light and dark', () => {
+    const classes = getBadgeColorClasses('purple', 'critical');
     expect(classes).toMatch(FAMILY_CLASS);
-    expect(classes).toMatch(/(^|\s)dark:bg-red-/);
+    expect(classes).toMatch(/(^|\s)dark:bg-purple-/);
   });
 });

@@ -609,7 +609,7 @@
       "packages/app-shell/src/console/organizations/OrganizationsPage.tsx": 1,
       "packages/app-shell/src/console/organizations/manage/AcceptInvitationPage.tsx": 8,
       "packages/app-shell/src/console/organizations/manage/OrganizationLayout.tsx": 2,
-      "packages/app-shell/src/layout/PageHeader.tsx": 3,
+      "packages/app-shell/src/layout/PageHeader.tsx": 1,
       "packages/app-shell/src/layout/PhonePageBar.tsx": 1,
       "packages/app-shell/src/views/InterfaceListPage.tsx": 1,
       "packages/app-shell/src/views/SearchResultsPage.tsx": 1,

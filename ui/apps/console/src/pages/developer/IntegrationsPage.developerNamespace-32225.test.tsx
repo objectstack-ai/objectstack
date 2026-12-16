@@ -98,7 +98,7 @@ describe('a Developer page waits for its strings (objectstack#32225)', () => {
     expect(container.textContent ?? '').not.toContain(ENGLISH.title);
     expect(screen.getByTestId('developer-namespace-loading')).toBeInTheDocument();
 
-    expect(await screen.findByText(zh.title)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: zh.title })).toBeInTheDocument();
     expect(screen.getByText(zh.subtitle)).toBeInTheDocument();
     // The agent section's `connectAgent.*` text arrived with the same catalogue.
     expect(container.textContent ?? '').not.toMatch(RAW_KEY);
