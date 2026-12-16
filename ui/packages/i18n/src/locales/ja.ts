@@ -2325,7 +2325,7 @@ const ja = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「セットアップ → アクセスと共有 → 権限セットの付与」で権限セットを使って付与できます。",
+      accessRequired: "App Studio を開くには App Studio へのアクセス権限が必要です。管理者が「セットアップ → アクセスと共有 → 権限セット」で権限セットを使って付与できます。",
     },
     saveAdvisoryTitle: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",
     saveAdvisoryTitle_one: "保存しました — 編集チェックで {{count}} 件の推奨事項が見つかりました",

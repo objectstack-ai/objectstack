@@ -2387,7 +2387,7 @@ const es = {
     },
     studio: {
       title: "App Studio",
-      accessRequired: "Necesita acceso a App Studio para abrir App Studio. Un administrador puede concedérselo con un conjunto de permisos en Configuración → Acceso y uso compartido → Concesiones de conjuntos de permisos.",
+      accessRequired: "Necesita acceso a App Studio para abrir App Studio. Un administrador puede concedérselo con un conjunto de permisos en Configuración → Acceso y uso compartido → Conjuntos de permisos.",
     },
     saveAdvisoryTitle: "Guardado: la comprobación de creación generó {{count}} recomendación(es)",
     saveAdvisoryTitle_one: "Guardado: la comprobación de creación generó {{count}} recomendación",
