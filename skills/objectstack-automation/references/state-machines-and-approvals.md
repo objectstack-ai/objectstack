@@ -401,7 +401,7 @@ Mostly wired on the **graph**, not in node config:
    without joining `sys_approval_request`.
 2. **Keep `lockRecord: true`**, or approvers chase a moving target. It locks
    the record and its `master_detail` child rows only: a `lookup` child shown
-   in the record's details (`relatedList: 'primary'`) stays editable (warning
+   in the record's details stays editable; `master_detail` locks it (warning
    `approval-detail-editable-while-pending`). Deleting the pending record
    still lands, cancelling the request and its parked run — neither `approve`
    nor `reject` runs, so a delete-time action goes in the record's delete

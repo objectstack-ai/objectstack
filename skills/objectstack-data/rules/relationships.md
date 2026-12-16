@@ -216,16 +216,15 @@ and parent + children save in **one atomic transaction**. A parent or child
 declaring `enable.apiMethods` must list `'bulk'`, or that save is refused `405 OBJECT_API_METHOD_NOT_ALLOWED`.
 
 ```typescript
-// PARENT `invoice`: the group holds no fields
+// PARENT `invoice`: the group holds no fields; its `label` heads the grid
 fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line' }],
 
 // CHILD `invoice_line`: its master_detail FK, declaring no `relatedList`
 invoice: {
   type: 'master_detail',
   reference: 'invoice',
-  inlineTitle: 'Line Items',   // optional grid title
-  // inlineColumns / inlineAmountField — optional overrides; columns are
-  // otherwise derived from this object's fields.
+  // inlineAmountField — optional override; the grid's columns are
+  // derived from this object's fields.
 },
 ```
 
@@ -292,28 +291,30 @@ On the parent's record detail page every child relationship is a **related list*
 shown **by default** as a tab with its count, a `master_detail` child too:
 
 ```typescript
+// PARENT `project`: titles one list; `'*'` keeps every other list
+relatedLists: [{ list: 'task', label: 'Tasks' }, '*'],
+// CHILD FKs
 project: {
   type: 'master_detail',
   reference: 'project',
-  relatedListTitle: 'Tasks',
   relatedListColumns: ['title', 'status', 'priority', 'due_date'],
 },
 audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
 ```
 
 - `relatedList: false` — the child object is not shown on the parent record page.
-- `'primary'` — a full-width table in the record's details, with no tab. A parent field
-  group naming a `master_detail` child (`relatedList: 'quote_line'`, written only when asked)
-  places its table there too; its tab stays unless `relatedLists` omits it.
+- A table a parent field group places (Inline Editing, above; written only when
+  asked) keeps its tab unless `relatedLists` omits it.
 - A tab's **Add** (pick existing records, where offered) and bulk delete are
   `/api/v1/batch` writes, as the inline save above: a child declaring
   `enable.apiMethods` without `'bulk'` gets neither on the tab (row delete
   stays); with no `apiMethods` it keeps both.
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
   only the named lists show, in order, built-ins by name
-  (`sys_attachment`, `sys_approval_request`, `sys_activity`). An entry is the child,
-  `object.field` or `{ list, label, columns }`; its `label` translates at
-  `objects.{parent}._relatedLists.{list}.label` (none: no key). A `.custom`
+  (`sys_attachment`, `sys_approval_request`, `sys_activity`); a bare `'*'`, once,
+  is every list no entry names, drawn as if undeclared. An entry is the child,
+  `object.field` or `{ list, label, columns }`; its `label` (none: the child's plural
+  label, and no key) translates at `objects.{parent}._relatedLists.{list}.label`. A `.custom`
   arrangement re-stating the entry with no `label`, or hiding it, leaves none (a
   bare child's name, labelled or not, covers each of its `child.field` lists too) and
   `os validate` refuses the key: drop it, or re-state the entry, shown, with the
@@ -330,8 +331,8 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
   pointer `child.field`. No field group places one (never a body table;
   `related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
-`relatedListTitle` / `relatedListColumns` override the derived title / columns
-(columns: the child's `highlightFields`); an entry's `label` / `columns` win. Audit FKs
+`relatedListColumns` overrides the derived columns (the child's
+`highlightFields`); an entry's `columns` wins. Audit FKs
 (`created_by`/`updated_by`/`owner_id`) never become related lists. A child that
 references the parent through several FKs yields **one related list per FK**; a self-referential FK
 surfaces a "children" list.
