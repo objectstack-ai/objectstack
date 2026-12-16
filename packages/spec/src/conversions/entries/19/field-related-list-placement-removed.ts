@@ -54,13 +54,36 @@ function groupNames(fieldGroups: unknown, child: string, field: string): boolean
   });
 }
 
-/** A group key free on the parent: the child's name, else `<child>_<field>`, else numbered. */
-function freeGroupKey(fieldGroups: readonly unknown[], child: string, field: string): string {
-  const taken = new Set(fieldGroups.map((g) => (isDict(g) && typeof g.key === 'string' ? g.key : undefined)));
+/**
+ * A group key free on the parent: the child's name, else `<child>_<field>`,
+ * else numbered. Taken are the declared group keys and every `group` a field
+ * of the parent (or of an extension of it) names: a field may name a key no
+ * group declares, and a table group taking that key would refuse the field.
+ */
+function freeGroupKey(fieldGroups: readonly unknown[], fieldGroupNames: ReadonlySet<string>, child: string, field: string): string {
+  const taken = new Set<unknown>(fieldGroups.map((g) => (isDict(g) && typeof g.key === 'string' ? g.key : undefined)));
+  for (const name of fieldGroupNames) taken.add(name);
   for (const candidate of [child, `${child}_${field}`]) if (!taken.has(candidate)) return candidate;
   let n = 2;
   while (taken.has(`${child}_${field}_${n}`)) n += 1;
   return `${child}_${field}_${n}`;
+}
+
+/** The `group` names the fields of `fields` carry. */
+function fieldGroupNamesOf(fields: unknown, into: Set<string>): void {
+  if (!isDict(fields)) return;
+  for (const def of Object.values(fields)) if (isDict(def) && typeof def.group === 'string' && def.group) into.add(def.group);
+}
+
+/**
+ * Where the added group goes: before the parent's trailing run of
+ * `collapse: 'collapsed'` groups, so the table stays among the sections drawn
+ * open, as the ungrouped `'primary'` table was.
+ */
+function insertionIndex(groups: readonly unknown[]): number {
+  let at = groups.length;
+  while (at > 0 && isDict(groups[at - 1]) && (groups[at - 1] as Dict).collapse === 'collapsed') at -= 1;
+  return at;
 }
 
 interface PrimarySite {
@@ -148,11 +171,15 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
           changed = true;
           const parentDef = objects[pIndex] as Dict;
           if (!groupNames(parentDef.fieldGroups, child, name)) {
-            const label = collection === 'objects'
-              ? (typeof owner.pluralLabel === 'string' && owner.pluralLabel)
-                || (typeof owner.label === 'string' && owner.label)
-                || child
-              : child;
+            // The list's own title first, then the child object's plural /
+            // label (an extension's child is read from `objects[]`).
+            const childDef = collection === 'objects'
+              ? owner
+              : (objects.find((o) => isDict(o) && o.name === child) as Dict | undefined) ?? {};
+            const label = (typeof def.relatedListTitle === 'string' && def.relatedListTitle)
+              || (typeof childDef.pluralLabel === 'string' && childDef.pluralLabel)
+              || (typeof childDef.label === 'string' && childDef.label)
+              || child;
             toPlace.push({ ownerPath, ownerCollection: collection, ownerIndex: index, child, childLabel: label, field: name, parent });
           }
         }
@@ -165,21 +192,36 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
     let next = strip('objectExtensions', strip('objects', stack));
     if (toPlace.length === 0) return next;
 
-    // Pass 2: append one group per remaining `'primary'` site to its parent, in
-    // the order the sites were met.
+    // Pass 2: add one group per remaining `'primary'` site to its parent, in
+    // the order the sites were met, before the parent's trailing collapsed groups.
+    const fieldGroupNames = new Map<string, Set<string>>();
+    const namesFor = (parent: string): Set<string> => {
+      let names = fieldGroupNames.get(parent);
+      if (names) return names;
+      names = new Set<string>();
+      fieldGroupNamesOf((objects[parentIndex.get(parent)!] as Dict).fields, names);
+      const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
+      for (const ext of extensions) if (isDict(ext) && ext.extend === parent) fieldGroupNamesOf(ext.fields, names);
+      fieldGroupNames.set(parent, names);
+      return names;
+    };
     const nextObjects = [...(next.objects as unknown[])];
     for (const site of toPlace) {
       const pIndex = parentIndex.get(site.parent)!;
       const parentDef = nextObjects[pIndex] as Dict;
       const groups = Array.isArray(parentDef.fieldGroups) ? parentDef.fieldGroups : [];
       if (groupNames(groups, site.child, site.field)) continue;
-      const key = freeGroupKey(groups, site.child, site.field);
+      const key = freeGroupKey(groups, namesFor(site.parent), site.child, site.field);
       const entry = `${site.child}.${site.field}`;
-      nextObjects[pIndex] = { ...parentDef, fieldGroups: [...groups, { key, label: site.childLabel, relatedList: entry }] };
+      const at = insertionIndex(groups);
+      nextObjects[pIndex] = {
+        ...parentDef,
+        fieldGroups: [...groups.slice(0, at), { key, label: site.childLabel, relatedList: entry }, ...groups.slice(at)],
+      };
       emit({
         from: `${site.ownerPath}.fields.${site.field}.relatedList: 'primary'`,
         to: `{ key: '${key}', relatedList: '${entry}' }`,
-        path: `objects[${pIndex}].fieldGroups[${groups.length}]`,
+        path: `objects[${pIndex}].fieldGroups[${at}]`,
       });
     }
     next = { ...next, objects: nextObjects };
@@ -210,7 +252,11 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
         {
           name: 'rlpr_quote',
           label: 'Quote',
-          fields: { name: { type: 'text', label: 'Name' } },
+          // A field may name a group key no group declares: the added group
+          // does not take it.
+          fields: { name: { type: 'text', label: 'Name', group: 'rlpr_payment' } },
+          // The added group goes before the trailing collapsed groups.
+          fieldGroups: [{ key: 'more', label: 'More', collapse: 'collapsed' }],
         },
         {
           name: 'rlpr_payment',
@@ -218,8 +264,8 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
           pluralLabel: 'Payments',
           fields: {
             // `'primary'` with no group naming it: deleted, and a group naming
-            // it is appended to the parent.
-            quote: { type: 'lookup', reference: 'rlpr_quote', relatedList: 'primary' },
+            // it, titled by the list's own title, is added to the parent.
+            quote: { type: 'lookup', reference: 'rlpr_quote', relatedList: 'primary', relatedListTitle: 'Quote payments' },
           },
         },
       ],
@@ -244,15 +290,18 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
         {
           name: 'rlpr_quote',
           label: 'Quote',
-          fields: { name: { type: 'text', label: 'Name' } },
-          fieldGroups: [{ key: 'rlpr_payment', label: 'Payments', relatedList: 'rlpr_payment.quote' }],
+          fields: { name: { type: 'text', label: 'Name', group: 'rlpr_payment' } },
+          fieldGroups: [
+            { key: 'rlpr_payment_quote', label: 'Quote payments', relatedList: 'rlpr_payment.quote' },
+            { key: 'more', label: 'More', collapse: 'collapsed' },
+          ],
         },
         {
           name: 'rlpr_payment',
           label: 'Payment',
           pluralLabel: 'Payments',
           fields: {
-            quote: { type: 'lookup', reference: 'rlpr_quote' },
+            quote: { type: 'lookup', reference: 'rlpr_quote', relatedListTitle: 'Quote payments' },
           },
         },
       ],
