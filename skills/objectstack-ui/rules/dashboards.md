@@ -308,10 +308,26 @@ defineDataset({
 // A money measure may set `currency` (ISO 4217, e.g. `'USD'`). Chain:
 // measure `currency` → the field's `defaultCurrency` (`fixed` only) →
 // tenant `localization.currency`; omit it for counts. A
-// `currencyMode: 'record'` amount refuses `currency`, and sum/avg/min/max
-// unless grouped by its code field (a parent-path `currencyField` admits
-// none, objectstack-data → Field Types → Currency: measure its `homeAmount`
-// field or the parent's `summary`). A `fixed`
+// `currencyMode: 'record'` amount refuses `currency`. Its sum/avg/min/max,
+// or a `unitMode: 'record'` quantity's, with no dimension over its code or
+// unit field is refused by `os validate` and at save or publish (422,
+// `measure-record-mode-ungrouped-refused`), and the whole dataset stops
+// answering. Fix: add that dimension and select it with the measure, or
+// measure the amount's `homeAmount` field. A parent-path `currencyField`
+// (objectstack-data → Field Types → Currency) admits no dimension: its
+// `homeAmount` field or the parent's `summary`. Along an `include` path
+// both fixes carry the path: `order.amount` takes a dimension over
+// `order.currency_code` (the base object's `currency_code` does not group
+// it) or `order.amount_home`. A derived sum/difference of a record-unit
+// quantity and a measure outside its unit field (another one, a `fixed`
+// unit, none) is refused too (`measure-derived-unit-mixed-refused`;
+// ratio/product and a count operand are not judged): derive it from one
+// unit field. An object save that newly leaves a stored dataset's total
+// ungrouped (its field made `record`-mode, or the code or unit field
+// re-pointed) is refused 422, naming the dataset: add the dimension to the
+// dataset first. A package's "Publish all" and a package-bound draft's
+// verdict do not refuse it: publish that object on its own, or run
+// `os validate` first. A `fixed`
 // field, or a derived sum/difference over one `fixed` code, refuses another
 // `currency` (delete it, the column takes that code; restating is fine); a
 // derived measure refuses operands in two `fixed` codes (derive from one
