@@ -256,9 +256,9 @@ export const EXEMPT = [
   {
     file: 'packages/fields/src/OptionBadge.tsx',
     rule: 'raw-status-colour',
-    hues: ['red', 'orange', 'yellow', 'green'],
+    hues: ['orange'],
     reason:
-      'the colour an author declares on a select option, one of a named palette beside blue, indigo, purple and pink; no tone token stands in for it',
+      "`orange`, a colour an author declares on a select option, one of the categorical families beside indigo, purple and pink; the five status families (gray, blue, green, yellow, red) draw their tone pair",
   },
   // h1 tags that are not the page's title.
   {

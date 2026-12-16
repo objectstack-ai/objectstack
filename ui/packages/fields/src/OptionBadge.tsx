@@ -14,22 +14,51 @@
  * them).
  */
 import React from 'react';
-import { Badge, cn } from '@object-ui/components';
+import { Badge, badgeVariants, cn, type BadgeProps } from '@object-ui/components';
 import { deriveHexBadgePalette } from './hexBadgePalette.js';
 
-// Color to Tailwind class mapping for custom Badge styling
-// Color → Tailwind class mapping for status-style badges.
-// Uses the modern "soft pill" pattern (Tailwind UI style): -50 background,
-// -700 text, hairline -200 border. Dark mode mirrors with -950/40 surface
-// and -300 text. This keeps status fields readable without the heavy,
-// candy-colored look of the older -100/-300/-800 combination.
+/** One of the five status tones of the badge (`BadgeProps['tone']`, ADR-0167 D5). */
+type OptionBadgeTone = NonNullable<BadgeProps['tone']>;
+
+/**
+ * The five palette families that ARE the status colours: an option declared
+ * in one of them draws with that status tone, borderless, exactly as a
+ * `Badge` given the `tone` draws it, so a list whose status column is a tone
+ * badge and whose option columns are option badges reads as one family.
+ */
+const FAMILY_TONE: Readonly<Record<string, OptionBadgeTone>> = {
+  gray: 'neutral',
+  blue: 'info',
+  green: 'success',
+  yellow: 'warning',
+  red: 'danger',
+};
+
+/**
+ * The colour classes of a badge tone, read off the Badge primitive's own
+ * `tone` variant (one source: `BADGE_TONE_CLASSES` in `@object-ui/components`)
+ * by subtracting the badge's base classes, so they merge into a host that
+ * draws its own shape. The tone pairs are theme tokens: no `dark:` variant.
+ */
+const BADGE_BASE_CLASSES = new Set(badgeVariants({ variant: null }).split(' '));
+function toneClasses(tone: OptionBadgeTone): string {
+  return badgeVariants({ variant: null, tone })
+    .split(' ')
+    .filter((c) => c && !BADGE_BASE_CLASSES.has(c))
+    .join(' ');
+}
+
+// Palette family → badge colour classes. The five status families above draw
+// their tone pair; the categorical four (orange, indigo, purple, pink) keep the
+// "soft pill": -50 background, -700 text, hairline -200 border, and in dark a
+// -950/40 surface with -300 text.
 export const BADGE_COLOR_MAP: Record<string, string> = {
-  gray: 'bg-gray-50 text-gray-700 border-gray-200 dark:bg-gray-800/50 dark:text-gray-200 dark:border-gray-700/60',
-  red: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/60',
+  gray: toneClasses('neutral'),
+  red: toneClasses('danger'),
   orange: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900/60',
-  yellow: 'bg-yellow-50 text-yellow-800 border-yellow-200 dark:bg-yellow-950/40 dark:text-yellow-300 dark:border-yellow-900/60',
-  green: 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-300 dark:border-green-900/60',
-  blue: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-900/60',
+  yellow: toneClasses('warning'),
+  green: toneClasses('success'),
+  blue: toneClasses('info'),
   indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/60',
   purple: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-900/60',
   pink: 'bg-pink-50 text-pink-700 border-pink-200 dark:bg-pink-950/40 dark:text-pink-300 dark:border-pink-900/60',
@@ -164,7 +193,8 @@ const NEUTRAL_BADGE_CLASSES = 'bg-muted text-muted-foreground border-border';
  * Badge classes for a select option: the colour its author declared (a
  * palette family name, or a hex snapped to the nearest family; callers that
  * honour a hex exactly ask `getBadgeHexAppearance` first), else the neutral
- * badge.
+ * badge. `gray`, `blue`, `green`, `yellow` and `red` answer their status tone
+ * pair (borderless), the other four families their soft pill.
  *
  * A colour on a badge means exactly one thing: the author declared it. No
  * colour is derived from the option's value, by a lookup table or by a hash.
@@ -180,6 +210,12 @@ export function getBadgeColorClasses(color?: string, _value?: unknown): string {
   const named = resolveColorName(color);
   if (named && BADGE_COLOR_MAP[named]) return BADGE_COLOR_MAP[named];
   return NEUTRAL_BADGE_CLASSES;
+}
+
+/** The status tone an option's declared colour draws with, if it is one of the five status families. */
+function optionBadgeTone(color?: string): OptionBadgeTone | undefined {
+  const named = resolveColorName(color);
+  return named ? FAMILY_TONE[named] : undefined;
 }
 
 /**
@@ -202,7 +238,9 @@ export function OptionBadge({
   className?: string;
 }): React.ReactElement {
   const hexBadge = getBadgeHexAppearance(color);
-  const colorClasses = hexBadge ? hexBadge.className : getBadgeColorClasses(color);
+  // A status family draws through the Badge's own `tone`, as a tone badge does.
+  const tone = hexBadge ? undefined : optionBadgeTone(color);
+  const colorClasses = hexBadge ? hexBadge.className : tone ? undefined : getBadgeColorClasses(color);
   // max-w-full + inner truncate: in bounded containers (detail highlight
   // strip columns, grid cells, the option list) an overlong label used to clip
   // mid-glyph at the container edge; now the badge shrinks and ellipsizes,
@@ -210,6 +248,7 @@ export function OptionBadge({
   return (
     <Badge
       variant="outline"
+      tone={tone}
       className={cn('max-w-full min-w-0', colorClasses, className)}
       style={hexBadge?.style}
       title={label}
