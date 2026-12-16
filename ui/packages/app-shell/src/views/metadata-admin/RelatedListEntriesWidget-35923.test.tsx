@@ -15,6 +15,7 @@ import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { objectForm } from '@objectstack/spec/data';
+import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { WIDGETS } from './widgets';
 
@@ -80,7 +81,12 @@ describe('relatedLists on the generic object form (objectstack#35923 M1)', () =>
 
 describe("the remainder entry '*' on the object form's relatedLists row (objectstack#41620)", () => {
   it("names '*' in words beside the bare *, and its remove button by those words", () => {
-    render(<Entries value={['task', '*']} onChange={() => {}} schema={{}} />);
+    // The words come from the console's locale packs, as the Studio host serves them.
+    render(
+      <I18nProvider persistLanguage={false}>
+        <Entries value={['task', '*']} onChange={() => {}} schema={{}} />
+      </I18nProvider>,
+    );
     const chip = screen.getByTestId('related-list-entry-*');
     expect(chip).toHaveTextContent('Remaining lists');
     expect(chip).toHaveTextContent('*');
