@@ -722,6 +722,9 @@ describe('a parent-scoped readonlyWhen locks under the header a row leaves as we
     for (const id of ['p1', 'p2']) storeFor('lv_line_fk').set(id, { id, hd: 'h_paid', note: 'n', tag: 'paid' });
     for (const id of ['o1', 'o2']) storeFor('lv_line_fk').set(id, { id, hd: 'h_open', note: 'n', tag: 'open' });
     storeFor('lv_line_req').set('r1', { id: 'r1', hd: 'h_paid', po_ref: 'PO-1', tag: 'paid' });
+    // Rows that hang off no header: the FK stored as null, and the FK key absent.
+    for (const id of ['z1', 'z2']) storeFor('lv_line').set(id, { id, hd: null, qty: 1, note: 'n', tag: 'null_fk' });
+    for (const id of ['a1', 'a2']) storeFor('lv_line').set(id, { id, qty: 1, note: 'n', tag: 'absent_fk' });
   });
 
   const row = (object: string, id: string) => storeFor(object).get(id);
@@ -856,6 +859,30 @@ describe('a parent-scoped readonlyWhen locks under the header a row leaves as we
     hideHeaderFkFrom('frank');
     await engine.update('lv_line', { id: 'o1', hd: 'h_open2', qty: 9 }, { context: { userId: 'alice' } } as any);
     expect(row('lv_line', 'o1')).toMatchObject({ hd: 'h_open2', qty: 9 });
+  });
+
+  it('CONTROL: a row that hangs off no header (FK stored null) attaches to an unlocked header with its field', async () => {
+    await engine.update('lv_line', { id: 'z1', hd: 'h_open', qty: 9 });
+    expect(row('lv_line', 'z1')).toMatchObject({ hd: 'h_open', qty: 9 });
+    await engine.update('lv_line', { id: 'z2', hd: 'h_open', qty: 9 }, { context: { userId: 'alice' } } as any);
+    expect(row('lv_line', 'z2')).toMatchObject({ hd: 'h_open', qty: 9 });
+  });
+
+  it('CONTROL BULK: rows that hang off no header (FK stored null) attach to an unlocked header with their field', async () => {
+    await engine.update('lv_line', { hd: 'h_open', qty: 9 }, bulk('null_fk', { context: { userId: 'alice' } }));
+    for (const id of ['z1', 'z2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open', qty: 9 });
+  });
+
+  it('CONTROL: a row whose FK key is absent is judged as one stored null: it attaches with its field', async () => {
+    await engine.update('lv_line', { id: 'a1', hd: 'h_open', qty: 9 });
+    expect(row('lv_line', 'a1')).toMatchObject({ hd: 'h_open', qty: 9 });
+    await engine.update('lv_line', { id: 'a2', hd: 'h_open', qty: 9 }, { context: { userId: 'alice' } } as any);
+    expect(row('lv_line', 'a2')).toMatchObject({ hd: 'h_open', qty: 9 });
+  });
+
+  it('CONTROL BULK: rows whose FK key is absent are judged as stored null: they attach with their field', async () => {
+    await engine.update('lv_line', { hd: 'h_open', qty: 9 }, bulk('absent_fk', { context: { userId: 'alice' } }));
+    for (const id of ['a1', 'a2']) expect(row('lv_line', id)).toMatchObject({ hd: 'h_open', qty: 9 });
   });
 
   it('CONTROL: requiredWhen keeps its binding, judged on the header the row lands on', async () => {

@@ -68,7 +68,7 @@ import type { ReferentialClearExemption } from './validation/rule-validator.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
-import { leftHeaderOf, leftHeadersOfRows } from './master-detail-left-header.js';
+import { leftHeaderOf, leftHeadersOfRows, storedFkSpelledOut } from './master-detail-left-header.js';
 import type { StoredMaster } from './master-detail-left-header.js';
 import { createPredicateUpdateSummaryFold, loadPredicateUpdateSummaryBases, summaryPatchCanMove } from './summary-batch-accumulation.js';
 import type { BatchSummaryAccumulator, SummaryDependents, SummaryFoldStandDownSink } from './summary-batch-accumulation.js';
@@ -1515,8 +1515,20 @@ export class UpdateFacet {
                const lockRel = payloadHasParentLock ? resolveMasterDetailRelation(updateSchema as any) : null;
                let storedMasterRead: Promise<StoredMaster | undefined> | undefined;
                const storedMaster = () => (storedMasterRead ??= this.priorMasterIdsCallerReads(updateSchema, [priorRecord], opCtx.context).then(([m]) => m));
-               // One read per header id: the FK's judgement and the rest's ask
-               // the same question of the same stored master.
+               // The lock's reading of the same stored master: a row whose FK
+               // key is absent hangs off no header, exactly as one storing
+               // null (`storedFkSpelledOut`); a row that carries the key is the
+               // shared read above.
+               let lockStoredMasterRead: Promise<StoredMaster | undefined> | undefined;
+               const lockStoredMaster = async (): Promise<StoredMaster> => {
+                   const spelled = storedFkSpelledOut(lockRel!.fk, [priorRecord]);
+                   if (spelled === null) return (await storedMaster()) ?? null;
+                   lockStoredMasterRead ??= this.priorMasterIdsCallerReads(updateSchema, spelled, opCtx.context).then(([m]) => m);
+                   return (await lockStoredMasterRead) ?? null;
+               };
+               // One read per header id: the FK's judgement, the rest's, and
+               // the settlement's read of the header a held FK keeps ask the
+               // same question of the same stored master.
                const leftHeaderReads = new Map<string | number, ReturnType<typeof this.resolveMasterDetailParent>>();
                const readLeftHeader = (id: string | number) => {
                    let read = leftHeaderReads.get(id);
@@ -1530,7 +1542,7 @@ export class UpdateFacet {
                // the header it leaves is read only when that judgement reads
                // `parent` at all, as the named one is.
                const fkLeftParent = lockRel != null && readonlyWhenFkJudgementReadsParent(updateSchema as any, preRoWhen, lockRel.fk)
-                   ? await leftHeaderOf(masterIdOf(lockRel.fk, preRoWhen, null), (await storedMaster()) ?? null, readLeftHeader)
+                   ? await leftHeaderOf(masterIdOf(lockRel.fk, preRoWhen, null), await lockStoredMaster(), readLeftHeader)
                    : undefined;
                // [#19853] The static strip's gate, read ONCE and consumed by
                // both the settlement below and the strip itself (#2948, further
@@ -1547,7 +1559,14 @@ export class UpdateFacet {
                    ? await this.settleMasterDetailLanding({
                        schema: updateSchema, data: preRoWhen, supplied: judgedSupplied,
                        staticStrip,
-                       resolve: (view) => this.resolveMasterDetailParent(updateSchema, view, priorRecord, opCtx.context),
+                       // A header the left-header read already holds is not
+                       // read again: `resolveMasterDetailParent` answers by the
+                       // master id and the caller alone.
+                       resolve: (view) => {
+                           const id = lockRel != null ? masterIdOf(lockRel.fk, view, priorRecord) : undefined;
+                           const held = id != null ? leftHeaderReads.get(id) : undefined;
+                           return held ?? this.resolveMasterDetailParent(updateSchema, view, priorRecord, opCtx.context);
+                       },
                        judgeFkLock: (named, fk) => stripReadonlyWhenFields(updateSchema as any, preRoWhen, priorRecord, this.logger, named, { supplied: judgedSupplied, only: fk, stored: inStoredMultiValueShape(staticReadonlyStoredView(updateSchema, preRoWhen, judgedSupplied, staticStrip)), referentialClear, leftParent: fkLeftParent }) as Record<string, unknown>,
                      })
                    : undefined;
@@ -1601,7 +1620,7 @@ export class UpdateFacet {
                // [ADR-0058 #4889 addendum, as amended 2026-12-16] The header the
                // row leaves, when the FK the write stores moves it.
                const roWhenLeftParent = lockRel != null && lockRel.fk in landingView
-                   ? await leftHeaderOf(masterIdOf(lockRel.fk, landingView, null), (await storedMaster()) ?? null, readLeftHeader)
+                   ? await leftHeaderOf(masterIdOf(lockRel.fk, landingView, null), await lockStoredMaster(), readLeftHeader)
                    : undefined;
                hookContext.input.data = stripReadonlyWhenFields(updateSchema as any, roWhenSubject, priorRecord, this.logger, roWhenParent, { supplied: landing?.supplied ?? judgedSupplied, stored: inStoredMultiValueShape(staticReadonlyStoredView(updateSchema, roWhenSubject, judgedSupplied, staticStrip)), referentialClear, leftParent: roWhenLeftParent }) as any;
                reportDroppedFields(preRoWhen, hookContext.input.data as Record<string, unknown>, 'readonly_when');
@@ -2011,11 +2030,20 @@ export class UpdateFacet {
                const storedMasters = () => (storedMastersRead ??= this.priorMasterIdsCallerReads(updateSchema, priorRows ?? [], opCtx.context));
                // One batch per landing view: when the FK lands, the FK's
                // judgement and the rest's read the same one.
+               // The lock's reading of the same stored masters: a row whose FK
+               // key is absent is read as one storing null, as on the by-id
+               // branch.
+               let lockStoredMastersRead: Promise<StoredMaster[]> | undefined;
+               const lockStoredMasters = (): Promise<StoredMaster[]> => {
+                   const spelled = storedFkSpelledOut(lockRelMulti!.fk, priorRows ?? []);
+                   if (spelled === null) return storedMasters();
+                   return (lockStoredMastersRead ??= this.priorMasterIdsCallerReads(updateSchema, spelled, opCtx.context));
+               };
                const leftParentsByView = new Map<Record<string, unknown>, ReturnType<typeof leftHeadersOfRows>>();
                const leftParentsLandingOn = (view: Record<string, unknown>) => {
                    let lookup = leftParentsByView.get(view);
                    if (lookup === undefined) {
-                       lookup = storedMasters().then((stored) => leftHeadersOfRows(
+                       lookup = lockStoredMasters().then((stored) => leftHeadersOfRows(
                            lockRelMulti!.fk, priorRows ?? [], stored,
                            (row) => masterIdOf(lockRelMulti!.fk, view, row),
                            (keys) => this.resolveMasterDetailParents(updateSchema, null, keys, opCtx.context),

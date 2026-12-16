@@ -505,8 +505,9 @@ describe('a value one readonlyWhen lock drops no longer unlocks another (#19911)
     // does not land, so the rest are judged against the header the row keeps.
     // Corrected 2026-12-16 (ADR-0058 #4889 addendum, as amended): the header
     // the row leaves is read first, for the FK's judgement, then the named
-    // one, then the kept one; the verdict this pins is unchanged.
-    expect(reads).toEqual(['inv_a', 'inv_b', 'inv_a']);
+    // one; the kept one is the header already read, and is not read again.
+    // The verdict this pins is unchanged.
+    expect(reads).toEqual(['inv_a', 'inv_b']);
   });
 
   it('SETTLEMENT in BULK: every matched line stays home, and its amount is judged there', async () => {
@@ -521,15 +522,15 @@ describe('a value one readonlyWhen lock drops no longer unlocks another (#19911)
   });
 
   // Corrected 2026-12-16 (ADR-0058 #4889 addendum, as amended): the header
-  // the line leaves is read too, for the FK's judgement; the row and the
-  // report are unchanged.
-  it('#19853\'s moored shape: same row and report, and two more header reads (the one it leaves, the named one)', async () => {
+  // the line leaves is read first, for the FK's judgement, and is the header
+  // it keeps, so it is not read again; the row and the report are unchanged.
+  it('#19853\'s moored shape: same row and report, and one more header read (the named one)', async () => {
     const { events, options } = dropEvents();
     const reads = recordHeaderReads();
     await engine.update('line_moored', { id: 'm1', invoice: 'inv_b', amount: 999 }, options);
     expect(row('line_moored', 'm1')).toMatchObject({ invoice: 'inv_a', amount: 100 });
     expect(events).toEqual([{ object: 'line_moored', fields: ['invoice', 'amount'], reason: 'readonly_when' }]);
-    expect(reads).toEqual(['inv_a', 'inv_b', 'inv_a']);
+    expect(reads).toEqual(['inv_a', 'inv_b']);
   });
 
   it('an FK lock reading only `previous` needs no named header: one read, as before', async () => {

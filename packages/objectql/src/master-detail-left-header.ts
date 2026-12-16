@@ -16,7 +16,9 @@
  * Three answers, the same on both paths:
  *
  *  - `undefined` — the write leaves no header: the row lands where it already
- *    hangs, or it hung off none. The landing header alone is judged.
+ *    hangs, or it hung off none (its FK stored `null`, or its FK key absent,
+ *    which is read as `null`: {@link storedFkSpelledOut}). The landing header
+ *    alone is judged.
  *  - `null` — the header the row leaves is unknown to this caller: its read
  *    door did not serve the stored FK as stored
  *    ({@link priorMasterIdsCallerReads}), or the header it names is one the
@@ -31,6 +33,27 @@
  */
 
 import type { ParentBinding } from './validation/rule-validator.js';
+
+/**
+ * The stored rows with an ABSENT FK key spelled out as `null`, or `null` when
+ * every row carries the key. A row whose stored FK key is absent hangs off no
+ * header, exactly as a row storing `null` does, so the left header is read
+ * for it as for that row: as the caller's read door serves a `null` FK. The
+ * `requiredWhen` pre-check keeps its own reading of the rows as stored.
+ */
+export function storedFkSpelledOut(
+  fk: string,
+  rows: ReadonlyArray<Record<string, unknown> | null | undefined>,
+): Array<Record<string, unknown>> | null {
+  let spelled = false;
+  const out = rows.map((row) => {
+    const own = row && typeof row === 'object' ? row : {};
+    if (Object.prototype.hasOwnProperty.call(own, fk) && own[fk] !== undefined) return own;
+    spelled = true;
+    return { ...own, [fk]: null };
+  });
+  return spelled ? out : null;
+}
 
 /** The stored master one row hangs off, as the caller's read door serves it ({@link priorMasterIdsCallerReads}). */
 export type StoredMaster = { readonly id: string | number | undefined } | null;
