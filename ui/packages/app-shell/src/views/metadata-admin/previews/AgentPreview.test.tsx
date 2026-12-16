@@ -22,18 +22,59 @@
  * reader has a plausible-looking reason to "restore" them.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { agentRouteName } from '@object-ui/plugin-chatbot/core';
-import { AiAgentRunErrorSchema, AiAgentRunsResponseSchema } from '@objectstack/spec/api';
+import {
+  AiAgentBackgroundErrorSchema,
+  AiAgentBackgroundSchema,
+  AiAgentRunErrorSchema,
+  AiAgentRunsResponseSchema,
+} from '@objectstack/spec/api';
 import { AgentPreview } from './AgentPreview';
 
 /** The session's `manage_metadata` answer, switchable per test (the hook fails open with no provider). */
 const canAuthor = vi.hoisted(() => ({ value: true }));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => canAuthor.value }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/**
+ * The agent routes, faked by path: a customer agent's page reads its
+ * background status on open (#40917), so every render here meets one. Each
+ * body is parsed by the contract's own schema first.
+ */
+const runsPage = (data: unknown) => ({ success: true, data: AiAgentRunsResponseSchema.parse(data) });
+const runsFail = (error: unknown) => ({ success: false, error: AiAgentRunErrorSchema.parse(error) });
+const backgroundNotConfigured = {
+  success: false,
+  error: AiAgentBackgroundErrorSchema.parse({ code: 'NOT_IMPLEMENTED', message: 'no background runs' }),
+};
+
+function stubRoutes({
+  runs = { status: 200, body: runsPage({ runs: [] }) as unknown },
+  background = { status: 501, body: backgroundNotConfigured as unknown },
+}: { runs?: { status: number; body: unknown }; background?: { status: number; body: unknown } } = {}) {
+  const spy = vi.fn(async (input: unknown) => {
+    const answer = /\/background$/.test(new URL(String(input), 'http://x').pathname) ? background : runs;
+    return new Response(JSON.stringify(answer.body), { status: answer.status });
+  });
+  vi.stubGlobal('fetch', spy);
+  return spy;
+}
+
+const calls = (spy: ReturnType<typeof stubRoutes>, route: 'runs' | 'background') =>
+  spy.mock.calls
+    .map((c) => String((c as unknown[])[0]))
+    .filter((url) => new URL(url, 'http://x').pathname.endsWith(`/${route}`));
+
+beforeEach(() => {
+  stubRoutes();
+});
 
 /** Parses clean against `ObjectStackSchema` — mirrors the gallery's sample. */
 const VALID_DRAFT = {
@@ -219,54 +260,107 @@ describe('#40905 AgentPreview — the run tabs of a customer agent', () => {
   const CUSTOMER = { ...VALID_DRAFT, name: 'ticket_summarizer', label: 'Ticket Summarizer', writeBack: { object: 'support_ticket', field: 'ai_summary' } };
 
   afterEach(() => {
-    vi.unstubAllGlobals();
     canAuthor.value = true;
   });
 
-  // Every fake body is parsed by the contract's own schema first.
-  const runsPage = (data: unknown) => ({ success: true, data: AiAgentRunsResponseSchema.parse(data) });
-  const runsFail = (error: unknown) => ({ success: false, error: AiAgentRunErrorSchema.parse(error) });
-
-  function stubRuns(status = 200, body: unknown = runsPage({ runs: [] })) {
-    const spy = vi.fn(async () => new Response(JSON.stringify(body), { status }));
-    vi.stubGlobal('fetch', spy);
-    return spy;
-  }
-
-  it('offers Overview, Test run and Runs to an administrator, and reads nothing until a run tab opens', async () => {
-    const spy = stubRuns();
+  it('offers Overview, Test run, Runs and Background to an administrator, and reads no runs until a run tab opens', async () => {
+    const spy = stubRoutes();
     render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} />);
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Overview', 'Test run', 'Runs']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Overview', 'Test run', 'Runs', 'Background']);
     expect(screen.getByText('Writes to: support_ticket › ai_summary')).toBeTruthy();
-    expect(spy).not.toHaveBeenCalled();
+    expect(calls(spy, 'runs')).toHaveLength(0);
 
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Test run' }), { button: 0 });
     expect(await screen.findByTestId('agent-runs-empty')).toBeTruthy();
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(String((spy.mock.calls[0] as unknown[])[0])).toMatch(/\/ai\/agents\/ticket_summarizer\/runs\?limit=50$/);
+    expect(calls(spy, 'runs')).toHaveLength(1);
+    expect(calls(spy, 'runs')[0]).toMatch(/\/ai\/agents\/ticket_summarizer\/runs\?limit=50$/);
     expect(screen.getByTestId('agent-test-run')).toBeTruthy();
   });
 
   it('greys the test run up front when the probe answers 501', async () => {
-    stubRuns(501, runsFail({ code: 'NOT_IMPLEMENTED', message: 'no AI service' }));
+    stubRoutes({ runs: { status: 501, body: runsFail({ code: 'NOT_IMPLEMENTED', message: 'no AI service' }) } });
     render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} />);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Test run' }), { button: 0 });
     expect(await screen.findByTestId('agent-run-not-configured')).toBeTruthy();
     expect((screen.getByTestId('agent-test-run') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('shows no run tabs to a session without manage_metadata', () => {
+  it('shows no run tabs to a session without manage_metadata, and reads nothing', () => {
     canAuthor.value = false;
+    const spy = stubRoutes();
     render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} />);
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getByText('Ticket Summarizer')).toBeTruthy();
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('shows no run tabs on a platform agent, nor before the agent is saved', () => {
+    const spy = stubRoutes();
     const { unmount } = render(<AgentPreview type="agent" name="ask" draft={{ ...CUSTOMER, name: 'ask' }} />);
     expect(screen.queryByRole('tab')).toBeNull();
     unmount();
     render(<AgentPreview type="agent" name="" draft={CUSTOMER} />);
     expect(screen.queryByRole('tab')).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('#40917 AgentPreview — the Background tab', () => {
+  const CUSTOMER = { ...VALID_DRAFT, name: 'ticket_summarizer', label: 'Ticket Summarizer', writeBack: { object: 'support_ticket', field: 'ai_summary' } };
+  const PUBLISHED = { ...CUSTOMER, trigger: { on: 'update' } };
+  const background = (over: Record<string, unknown> = {}) => ({
+    success: true,
+    data: AiAgentBackgroundSchema.parse({
+      agentName: 'ticket_summarizer',
+      account: null,
+      switch: { enabled: true },
+      notRunningReason: 'no_account',
+      canChange: true,
+      ...over,
+    }),
+  });
+
+  it('reads the background status once on open, and says "Not running" on the tab when it is idle', async () => {
+    const spy = stubRoutes({ background: { status: 200, body: background() } });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} baseline={PUBLISHED} />);
+    expect(await screen.findByTestId('agent-background-tab-idle')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Background/ }).textContent).toBe('BackgroundNot running');
+    expect(calls(spy, 'background')).toHaveLength(1);
+    expect(calls(spy, 'background')[0]).toMatch(/\/ai\/agents\/ticket_summarizer\/background$/);
+    expect(calls(spy, 'runs')).toHaveLength(0);
+  });
+
+  it('says nothing on the tab while the agent runs in the background', async () => {
+    const spy = stubRoutes({
+      background: {
+        status: 200,
+        body: background({
+          notRunningReason: undefined,
+          account: { id: 'usr_ai', name: 'Ticket AI', owner: { id: 'usr_1', name: 'Elon' }, permissionSets: [], state: 'ok' },
+        }),
+      },
+    });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} baseline={PUBLISHED} />);
+    await vi.waitFor(() => expect(calls(spy, 'background')).toHaveLength(1));
+    // Let the answer land before reading the tab.
+    await screen.findByRole('tab', { name: 'Background' });
+    expect(screen.queryByTestId('agent-background-tab-idle')).toBeNull();
+  });
+
+  it('says "Not running" on an environment without background runs', async () => {
+    stubRoutes();
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} />);
+    expect(await screen.findByTestId('agent-background-tab-idle')).toBeTruthy();
+  });
+
+  it('opens the panel on the published trigger, and reads the status again', async () => {
+    const spy = stubRoutes({ background: { status: 200, body: background() } });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} baseline={PUBLISHED} />);
+    await screen.findByTestId('agent-background-tab-idle');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Background/ }), { button: 0 });
+    expect(await screen.findByTestId('agent-background-panel')).toBeTruthy();
+    expect(screen.getByTestId('agent-background-reason-no_account').textContent).toContain('no AI service account is bound');
+    await vi.waitFor(() => expect(calls(spy, 'background')).toHaveLength(2));
+    expect(calls(spy, 'runs')).toHaveLength(0);
   });
 });

@@ -118,6 +118,8 @@ export interface AgentBackgroundBindDialogProps {
   currentAccountId?: string;
   /** Bind the picked account; resolves when the write is answered. */
   onBind: (accountId: string) => Promise<void>;
+  /** Why the last bind was refused, shown in the dialog: the page behind it is hidden while it is open. */
+  error?: string | null;
   /** Overrides the console data source read (tests, harnesses). */
   listAccounts?: ListAgentAccounts;
   locale?: string;
@@ -133,6 +135,7 @@ export function AgentBackgroundBindDialog({
   field,
   currentAccountId,
   onBind,
+  error,
   listAccounts,
   locale,
 }: AgentBackgroundBindDialogProps) {
@@ -273,6 +276,12 @@ export function AgentBackgroundBindDialog({
         <p className="text-xs leading-relaxed text-muted-foreground">
           {tFormat('engine.agentBackground.bind.grantsNothing', locale, { object: object ?? '', field: field ?? '' })}
         </p>
+
+        {error && (
+          <p className="text-xs text-rose-700 dark:text-rose-400" role="alert" data-testid="agent-background-bind-error">
+            {error}
+          </p>
+        )}
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

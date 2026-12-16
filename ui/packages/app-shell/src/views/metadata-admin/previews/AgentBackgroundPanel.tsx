@@ -301,7 +301,10 @@ export function AgentBackgroundPanel({
   const object = writeBack?.object ?? '';
 
   const editTrigger = () => revealFormField('trigger');
-  const openBind = () => setBindOpen(true);
+  const openBind = () => {
+    setWriteError(null);
+    setBindOpen(true);
+  };
 
   // ── The strip's one next step ──────────────────────────────────────────
   const action = (() => {
@@ -471,7 +474,7 @@ export function AgentBackgroundPanel({
         </div>
       )}
       {strip}
-      {writeError && (
+      {writeError && !bindOpen && (
         <p className="text-xs text-rose-700 dark:text-rose-400" role="alert" data-testid="agent-background-write-error">
           {writeError}
         </p>
@@ -588,11 +591,16 @@ export function AgentBackgroundPanel({
       {data && canChange && (
         <AgentBackgroundBindDialog
           open={bindOpen}
-          onOpenChange={setBindOpen}
+          onOpenChange={(next) => {
+            setBindOpen(next);
+            // A refusal said in the dialog leaves with it.
+            if (!next) setWriteError(null);
+          }}
           agentLabel={agentLabel}
           object={object}
           field={field}
           currentAccountId={account?.id}
+          error={writeError}
           listAccounts={listAccounts}
           onBind={async (accountId) => {
             if (await write({ accountId })) setBindOpen(false);
