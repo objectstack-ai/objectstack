@@ -452,7 +452,6 @@
       "packages/app-shell/src/views/metadata-admin/inspectors/_shared.tsx": 2,
       "packages/app-shell/src/views/metadata-admin/previews/ActionPreview.tsx": 14,
       "packages/app-shell/src/views/metadata-admin/previews/AgentPreview.tsx": 2,
-      "packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx": 6,
       "packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.tsx": 24,
       "packages/app-shell/src/views/metadata-admin/previews/AppNavCanvas.tsx": 28,
       "packages/app-shell/src/views/metadata-admin/previews/AppPreview.tsx": 1,

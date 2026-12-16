@@ -200,12 +200,12 @@ export function AgentBackgroundBindDialog({
           </div>
         )}
         {load.status === 'failed' && (
-          <p className="py-2 text-[13px] text-muted-foreground" data-testid="agent-background-bind-failed">
+          <p className="py-2 text-sm text-muted-foreground" data-testid="agent-background-bind-failed">
             {tr('engine.agentBackground.bind.failed', locale)}
           </p>
         )}
         {load.status === 'ready' && load.accounts.length === 0 && (
-          <p className="py-2 text-[13px] text-muted-foreground" data-testid="agent-background-bind-none">
+          <p className="py-2 text-sm text-muted-foreground" data-testid="agent-background-bind-none">
             {tr('engine.agentBackground.bind.none', locale)}
           </p>
         )}
@@ -245,7 +245,7 @@ export function AgentBackgroundBindDialog({
                     <Bot aria-hidden className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium">{a.name}</span>
+                    <span className="block truncate text-sm font-medium">{a.name}</span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {[
                         a.email,
@@ -257,7 +257,7 @@ export function AgentBackgroundBindDialog({
                         .join(' · ')}
                     </span>
                     {a.suspended && (
-                      <span className="block text-xs text-rose-700 dark:text-rose-400">
+                      <span className="block text-xs text-danger-subtle-foreground">
                         {tr('engine.agentBackground.bind.suspended', locale)}
                       </span>
                     )}
@@ -278,7 +278,7 @@ export function AgentBackgroundBindDialog({
         </p>
 
         {error && (
-          <p className="text-xs text-rose-700 dark:text-rose-400" role="alert" data-testid="agent-background-bind-error">
+          <p className="text-xs text-danger-subtle-foreground" role="alert" data-testid="agent-background-bind-error">
             {error}
           </p>
         )}

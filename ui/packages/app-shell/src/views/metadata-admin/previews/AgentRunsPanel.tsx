@@ -40,10 +40,10 @@ import { NotConfiguredNotice } from './AgentTestPanel.js';
 export type { AgentRunsFilter } from './agent-run-api.js';
 
 const STATUS_TONE: Record<AiAgentRun['status'], string> = {
-  succeeded: 'text-emerald-700 dark:text-emerald-400',
-  failed: 'text-rose-700 dark:text-rose-400',
+  succeeded: 'text-success-subtle-foreground',
+  failed: 'text-danger-subtle-foreground',
   running: 'text-sky-700 dark:text-sky-400',
-  skipped: 'text-amber-700 dark:text-amber-400',
+  skipped: 'text-warning-subtle-foreground',
 };
 
 const STATUS_KEY: Record<AiAgentRun['status'], string> = {
@@ -404,7 +404,7 @@ function RunsTable({
                       colSpan={7}
                       className={cn(
                         'px-3 pb-2.5 text-xs',
-                        run.status === 'skipped' ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400',
+                        run.status === 'skipped' ? 'text-warning-subtle-foreground' : 'text-danger-subtle-foreground',
                       )}
                     >
                       {tFormat('engine.agentRun.runs.reason', locale, { message: reason })}
@@ -463,7 +463,7 @@ function RecentRuns({
                 <div
                   className={cn(
                     'mt-1 text-xs',
-                    run.status === 'skipped' ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400',
+                    run.status === 'skipped' ? 'text-warning-subtle-foreground' : 'text-danger-subtle-foreground',
                   )}
                 >
                   {tFormat('engine.agentRun.runs.reason', locale, { message: reason })}

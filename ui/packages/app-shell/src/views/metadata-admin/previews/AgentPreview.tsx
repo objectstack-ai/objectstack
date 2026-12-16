@@ -221,7 +221,7 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
                   {tr('engine.agentBackground.tab', locale)}
                   {backgroundIdle && (
                     <span
-                      className="rounded-full border border-amber-300 bg-amber-50 px-1.5 text-[11px] font-normal leading-4 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                      className="rounded-full border border-warning/40 bg-warning-subtle px-1.5 text-2xs font-normal leading-4 text-warning-subtle-foreground"
                       data-testid="agent-background-tab-idle"
                     >
                       {tr('engine.agentBackground.tabIdle', locale)}

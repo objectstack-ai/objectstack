@@ -142,16 +142,16 @@ export interface AgentBackgroundPanelProps {
 type Tone = 'green' | 'amber' | 'red' | 'gray';
 
 const STRIP_TONE: Record<Tone, string> = {
-  green: 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30',
-  amber: 'border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30',
-  red: 'border-rose-200 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30',
+  green: 'border-success/30 bg-success-subtle',
+  amber: 'border-warning/40 bg-warning-subtle',
+  red: 'border-destructive/30 bg-danger-subtle',
   gray: 'bg-muted/40',
 };
 
 const ICON_TONE: Record<Tone, string> = {
-  green: 'text-emerald-600 dark:text-emerald-400',
-  amber: 'text-amber-600 dark:text-amber-400',
-  red: 'text-rose-600 dark:text-rose-400',
+  green: 'text-success-subtle-foreground',
+  amber: 'text-warning-subtle-foreground',
+  red: 'text-danger-subtle-foreground',
   gray: 'text-muted-foreground',
 };
 
@@ -196,10 +196,10 @@ const REASON_KEY: Record<AiAgentBackgroundNotRunningReason, string> = {
 };
 
 const ACCOUNT_STATE_TONE = {
-  ok: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300',
-  suspended: 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300',
-  retired: 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300',
-  no_seat: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300',
+  ok: 'border-success/30 bg-success-subtle text-success-subtle-foreground',
+  suspended: 'border-destructive/30 bg-danger-subtle text-danger-subtle-foreground',
+  retired: 'border-destructive/30 bg-danger-subtle text-danger-subtle-foreground',
+  no_seat: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
 } as const;
 
 const ACCOUNT_STATE_KEY = {
@@ -422,7 +422,7 @@ export function AgentBackgroundPanel({
       )}
       {data?.lastRefusal && (
         <div
-          className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+          className="flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-subtle-foreground"
           data-testid="agent-background-refusal"
         >
           <AlertCircle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -475,7 +475,7 @@ export function AgentBackgroundPanel({
       )}
       {strip}
       {writeError && !bindOpen && (
-        <p className="text-xs text-rose-700 dark:text-rose-400" role="alert" data-testid="agent-background-write-error">
+        <p className="text-xs text-danger-subtle-foreground" role="alert" data-testid="agent-background-write-error">
           {writeError}
         </p>
       )}
@@ -497,11 +497,11 @@ export function AgentBackgroundPanel({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-sm font-medium">{account.name}</span>
-                      <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300">
+                      <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-2xs text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300">
                         {tr('engine.agentBackground.account.kind', locale)}
                       </span>
                       <span
-                        className={cn('rounded-full border px-2 py-0.5 text-[11px]', ACCOUNT_STATE_TONE[account.state])}
+                        className={cn('rounded-full border px-2 py-0.5 text-2xs', ACCOUNT_STATE_TONE[account.state])}
                         data-testid="agent-background-account-state"
                       >
                         {tr(ACCOUNT_STATE_KEY[account.state], locale)}
@@ -524,7 +524,7 @@ export function AgentBackgroundPanel({
                     </Button>
                   )}
                 </div>
-                <div className="flex flex-col gap-1.5 border-t bg-muted/30 px-4 py-2.5 text-[13px] sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="flex flex-col gap-1.5 border-t bg-muted/30 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <span className="flex items-start gap-1.5">
                     <ShieldCheck aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     <span data-testid="agent-background-permission-sets">
@@ -639,7 +639,7 @@ function StatusStrip({
         <Icon aria-hidden className={cn('mt-0.5 h-5 w-5 shrink-0', ICON_TONE[tone])} />
         <div className="min-w-0 space-y-1.5">
           <div className="text-sm font-semibold">{title}</div>
-          <p className="text-[13px] leading-relaxed text-muted-foreground">{body}</p>
+          <p className="text-sm leading-relaxed text-muted-foreground">{body}</p>
           {children}
         </div>
       </div>
@@ -737,7 +737,7 @@ function TriggerCard({
   onEdit: () => void;
   locale?: string;
 }) {
-  const row = 'grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 border-t px-4 py-2.5 text-[13px] sm:grid-cols-[7rem_minmax(0,1fr)] sm:px-5';
+  const row = 'grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 border-t px-4 py-2.5 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:px-5';
   return (
     <Card
       icon={Zap}
@@ -747,7 +747,7 @@ function TriggerCard({
           <span>{tr('engine.agentBackground.trigger.description', locale)}</span>
           {change && (
             <span
-              className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+              className="rounded-full border border-warning/40 bg-warning-subtle px-2 py-0.5 text-2xs text-warning-subtle-foreground"
               data-testid="agent-background-draft-changed"
             >
               {tr(`engine.agentBackground.trigger.draftChanged.${change}`, locale)}
@@ -756,7 +756,7 @@ function TriggerCard({
         </span>
       }
       aside={
-        <button type="button" onClick={onEdit} className="shrink-0 text-[13px] text-primary hover:underline" data-testid="agent-background-edit-trigger">
+        <button type="button" onClick={onEdit} className="shrink-0 text-sm text-primary hover:underline" data-testid="agent-background-edit-trigger">
           {tr('engine.agentBackground.trigger.edit', locale)}
         </button>
       }
@@ -794,7 +794,7 @@ function TriggerCard({
           </div>
         </dl>
       ) : (
-        <p className="border-t px-4 py-3 text-[13px] text-muted-foreground sm:px-5" data-testid="agent-background-no-trigger">
+        <p className="border-t px-4 py-3 text-sm text-muted-foreground sm:px-5" data-testid="agent-background-no-trigger">
           {tr('engine.agentBackground.trigger.none', locale)}
         </p>
       )}
