@@ -57,7 +57,8 @@ import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions, useFieldPermissions } from '@object-ui/permissions';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
 import { optionDisplayLabel, parentRelationshipFieldDef, resolveAffordance, resolveFilterPlaceholders, type SchemaLike } from '@object-ui/core';
-import { normalizeFilterOperator, ViewFilterRuleSchema } from '@objectstack/spec/ui';
+import { ViewFilterRuleSchema } from '@objectstack/spec/ui';
+import { normalizeFilterOperator } from '@objectstack/spec/browser-safe';
 import type { ViewFilterRule } from '@objectstack/spec/ui';
 import {
   parseUserFilterParams,

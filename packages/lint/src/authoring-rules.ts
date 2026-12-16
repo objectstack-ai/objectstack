@@ -1683,6 +1683,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   },
   // ADR-0065 — a styled node's responsiveStyles must be scopable (needs an
   // `id`), name real CSS properties + design tokens, and carry a `large` base.
+  // [#41438] Also the scale (ADR-0167 D6): an off-scale `fontSize` and a
+  // status token's raw hex, warnings here; `{ strict: true }` makes them
+  // errors for a caller judging first-party pages only, never on this registry.
+  // CLI only by the maintainer's ruling on #41438 (first-party pages only): a
+  // customer's page save shows none of these findings and is refused by none.
   {
     name: 'validateResponsiveStyles',
     tier: 'gating',

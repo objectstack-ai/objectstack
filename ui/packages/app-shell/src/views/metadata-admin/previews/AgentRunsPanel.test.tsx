@@ -2,14 +2,22 @@
 
 /**
  * #40905 — the run history of a customer agent (frame 5) and the reads behind
- * it. Fixtures are parsed by the contract's `AiAgentRunsResponseSchema` first.
+ * it; #40917 — what started each run, the skipped status with its reason and
+ * chain start, and the filter chips as the route's own filters. Fixtures are
+ * parsed by the contract's `AiAgentRunsResponseSchema` first.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { AiAgentRunErrorSchema, AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
-import { AgentRunsPanel, RECENT_RUNS_COUNT, filterAgentRuns } from './AgentRunsPanel';
-import { fetchAgentRuns, type AgentRunsState } from './agent-run-api';
+import { AgentRunsPanel, RECENT_RUNS_COUNT } from './AgentRunsPanel';
+import {
+  AGENT_RUNS_FILTERS,
+  fetchAgentRuns,
+  runsQueryFor,
+  type AgentRunsSelection,
+  type AgentRunsState,
+} from './agent-run-api';
 
 afterEach(() => {
   cleanup();
@@ -64,36 +72,43 @@ const ready = (runs: AiAgentRun[], nextCursor?: string): AgentRunsState => ({
 const rows = () => screen.getAllByTestId('agent-runs-row');
 
 describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
-  it('shows one row per run with who, which record, which version, what it wrote and how long', () => {
+  it('shows one row per run: status, start, what started it, whose identity, record, version, write, duration', () => {
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
     expect(rows()).toHaveLength(RUNS.length);
     const first = within(rows()[0]).getAllByRole('cell').map((c) => c.textContent);
+    expect(first).toHaveLength(8);
     expect(first[0]).toContain('Done');
-    expect(first[2]).toBe('Elon');
-    expect(first[3]).toBe('T-1024');
-    expect(first[4]).toBe('Published v3');
-    expect(first[5]).toBe('Written');
-    expect(first[6]).toBe('4.2 s');
-    expect(within(rows()[1]).getAllByRole('cell')[4].textContent).toBe('Draft');
-    expect(within(rows()[4]).getAllByRole('cell')[6].textContent).toBe('—');
+    expect(first[2]).toBe('Test run');
+    expect(first[3]).toBe('Elon');
+    expect(first[4]).toBe('T-1024');
+    expect(first[5]).toBe('Published v3');
+    expect(first[6]).toBe('Written');
+    expect(first[7]).toBe('4.2 s');
+    expect(within(rows()[1]).getAllByRole('cell')[5].textContent).toBe('Draft');
+    expect(within(rows()[4]).getAllByRole('cell')[7].textContent).toBe('—');
   });
 
-  it('filters by what a run wrote, and by failure', () => {
-    render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(rows().map((r) => within(r).getAllByRole('cell')[3].textContent)).toEqual(['T-1019', 'T-0997']);
-    fireEvent.click(screen.getByRole('button', { name: 'Failed' }));
-    expect(rows().map((r) => within(r).getAllByRole('cell')[3].textContent)).toEqual(['T-0998', 'T-0990']);
-    fireEvent.click(screen.getByRole('button', { name: 'Written' }));
-    expect(rows()).toHaveLength(2);
-    expect(filterAgentRuns(RUNS, 'all')).toHaveLength(RUNS.length);
+  it('asks the host for the chip’s selection instead of narrowing the loaded rows', () => {
+    const onSelectionChange = vi.fn();
+    render(<AgentRunsPanel state={ready(RUNS)} variant="full" onSelectionChange={onSelectionChange} />);
+    const chips = within(screen.getByRole('group', { name: 'Filter runs' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['All', 'Background', 'Test runs', 'Written', 'Skipped', 'Failed']);
+    fireEvent.click(screen.getByRole('button', { name: 'Skipped' }));
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ filter: 'skipped' });
+    // The rows on screen are the read's: a chip alone never hides one.
+    expect(rows()).toHaveLength(RUNS.length);
   });
 
-  it('expands a failed row to the run record’s reason, and never shows a reply', () => {
+  it('marks the chip of the selection it was given', () => {
+    render(<AgentRunsPanel state={ready([])} variant="full" selection={{ filter: 'background' }} />);
+    expect(screen.getByRole('button', { name: 'Background' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('puts a failed run’s reason on a line under its row, and never shows a reply', () => {
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
-    expect(screen.queryByTestId('agent-runs-reason')).toBeNull();
-    fireEvent.click(screen.getAllByRole('button', { name: /show why/i })[0]);
-    expect(screen.getByTestId('agent-runs-reason').textContent).toBe('Why: You may not edit the field ai_summary.');
+    const reasons = screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
+    expect(reasons).toEqual(['Why: You may not edit the field ai_summary.', 'Why: The model call timed out.']);
   });
 
   it('carries the same runs as stacked rows for phone width, a failed one with its reason', () => {
@@ -118,8 +133,7 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     const { unmount } = render(<AgentRunsPanel state={ready([])} variant="full" />);
     expect(screen.getByTestId('agent-runs-empty')).toBeTruthy();
     unmount();
-    render(<AgentRunsPanel state={ready([run('1')])} variant="full" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Failed' }));
+    render(<AgentRunsPanel state={ready([])} variant="full" selection={{ filter: 'failed' }} />);
     expect(screen.getByTestId('agent-runs-filtered-empty')).toBeTruthy();
   });
 
@@ -127,6 +141,87 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     render(<AgentRunsPanel state={{ status: 'not_configured' }} variant="full" />);
     expect(screen.getByTestId('agent-run-not-configured')).toBeTruthy();
     expect(screen.queryByTestId('agent-runs-empty')).toBeNull();
+  });
+});
+
+describe('#40917 AgentRunsPanel — background runs', () => {
+  const BACKGROUND = AiAgentRunsResponseSchema.parse({
+    runs: [
+      run('2001', {
+        trigger: 'record_update',
+        startedBy: { id: 'usr_ai', name: 'Ticket AI' },
+        status: 'skipped',
+        skipReason: 'chain_cap',
+        chainRootRunId: '1990',
+        writeBack: 'none',
+        durationMs: undefined,
+      }),
+      run('2000', { trigger: 'record_create', startedBy: { id: 'usr_ai', name: 'Ticket AI' } }),
+      run('1999', {
+        trigger: 'record_update',
+        startedBy: undefined,
+        status: 'skipped',
+        skipReason: 'no_account',
+        writeBack: 'none',
+        durationMs: undefined,
+      }),
+    ],
+  }).runs as AiAgentRun[];
+
+  it('shows what started a background run and the account it ran as', () => {
+    render(<AgentRunsPanel state={ready(BACKGROUND)} variant="full" />);
+    const created = within(rows()[1]).getAllByRole('cell').map((c) => c.textContent);
+    expect(created[2]).toBe('Record created');
+    expect(created[3]).toBe('Ticket AI');
+  });
+
+  it('shows a skipped run as skipped, with no write and no duration, and its reason under the row', () => {
+    render(<AgentRunsPanel state={ready(BACKGROUND)} variant="full" />);
+    const skipped = within(rows()[0]).getAllByRole('cell').map((c) => c.textContent);
+    expect(skipped[0]).toContain('Skipped');
+    expect(skipped[2]).toBe('Record updated');
+    expect(skipped[6]).toBe('—');
+    expect(skipped[7]).toBe('—');
+    const reasons = screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
+    expect(reasons[0]).toContain('the chain reached its limit of 5 runs');
+    expect(reasons[1]).toContain('no AI service account is bound');
+    // A no_account skip ran as nobody.
+    expect(within(rows()[2]).getAllByRole('cell')[3].textContent).toBe('—');
+  });
+
+  it('links a run a bound refused to its chain start, and asks for that chain', () => {
+    const onSelectionChange = vi.fn();
+    render(<AgentRunsPanel state={ready(BACKGROUND)} variant="full" onSelectionChange={onSelectionChange} />);
+    const links = within(screen.getByTestId('agent-runs-table')).getAllByTestId('agent-runs-chain-root');
+    // Only the chain-cap row: a no_account skip has no chain.
+    expect(links).toHaveLength(1);
+    expect(links[0].textContent).toBe('run 1990');
+    fireEvent.click(links[0]);
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ filter: 'all', chainRootRunId: '1990' });
+  });
+
+  it('shows the chain being read as a chip that clears back to every run', () => {
+    const onSelectionChange = vi.fn();
+    render(
+      <AgentRunsPanel
+        state={ready(BACKGROUND)}
+        variant="full"
+        selection={{ filter: 'all', chainRootRunId: '1990' }}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+    expect(screen.getByTestId('agent-runs-chain-filter').textContent).toContain('Chain from run 1990');
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Show every run again' }));
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ filter: 'all' });
+  });
+
+  it('carries the skip reason and the chain start on the phone rows too', () => {
+    render(<AgentRunsPanel state={ready(BACKGROUND)} variant="full" />);
+    const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
+    expect(items[0].textContent).toContain('the chain reached its limit of 5 runs');
+    expect(items[0].textContent).toContain('chain start');
+    expect(items[0].textContent).toContain('Record updated');
   });
 });
 
@@ -157,6 +252,29 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
     const url = new URL(String((spy.mock.calls[0] as unknown[])[0]), 'http://x');
     expect(url.pathname).toMatch(/\/api\/v1\/ai\/agents\/ticket_summarizer\/runs$/);
     expect([...url.searchParams.keys()].sort()).toEqual(['cursor', 'limit']);
+  });
+
+  it('sends each chip as the route’s own filter', async () => {
+    const asked: Record<string, string>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = new URL(String(input), 'http://x');
+        asked.push(Object.fromEntries(url.searchParams));
+        return new Response(JSON.stringify(page({ runs: [] })), { status: 200 });
+      }),
+    );
+    for (const filter of AGENT_RUNS_FILTERS) await fetchAgentRuns('a', runsQueryFor({ filter }));
+    await fetchAgentRuns('a', runsQueryFor({ filter: 'all', chainRootRunId: '1990' } satisfies AgentRunsSelection));
+    expect(asked).toEqual([
+      {},
+      { trigger: 'background' },
+      { trigger: 'test_panel' },
+      { writeBack: 'written' },
+      { status: 'skipped' },
+      { status: 'failed' },
+      { chainRootRunId: '1990' },
+    ]);
   });
 
   it('escapes the agent name into one path segment', async () => {

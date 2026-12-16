@@ -42,8 +42,8 @@ reason where `AiAgentRunRefusalReasonSchema` names one; it costs nothing.
 ## TypeScript Usage
 
 ```typescript
-import { AiAgentRunSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunStatusSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema } from '@objectstack/spec/api';
-import type { AiAgentRun, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunStatus, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse } from '@objectstack/spec/api';
+import { AiAgentRunSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter } from '@objectstack/spec/api';
 
 // Validate data
 const result = AiAgentRunSchema.parse(data);
@@ -64,20 +64,41 @@ const result = AiAgentRunSchema.parse(data);
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
-| **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
+| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
-| **status** | `Enum<'running' \| 'succeeded' \| 'failed'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error |
+| **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error; skipped: a background run a check stopped before the model was called, see skipReason |
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| 'same_agent' \| … +6 more>` | optional | Why the run was skipped; present when status is skipped |
+| **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
+
+### Allowed Values: `AiAgentRun.skipReason`
+
+* `no_account`
+* `account_suspended`
+* `account_retired`
+* `agent_disabled`
+* `agent_inactive`
+* `agent_changed`
+* `paused`
+* `record_not_readable`
+* `same_agent`
+* `chain_cap`
+* `rate`
+* `free_plan`
+* `no_seat`
+* `budget_exhausted`
+* `check_unavailable`
 
 ### Nested Shape: `AiAgentRun.startedBy`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **id** | `string` | ✅ | User id of the person who ran it: the subject of every read and of the write |
+| **id** | `string` | ✅ | User id of the run's subject, the subject of every read and of the write: the person who ran it from the test panel, or the agent's AI service account for a background run |
 | **name** | `string` | optional | Display name, when the store resolved one |
 
 ### Nested Shape: `AiAgentRun.error`
@@ -205,27 +226,65 @@ This schema accepts one of the following structures:
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
-| **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
+| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
-| **status** | `Enum<'running' \| 'succeeded' \| 'failed'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error |
+| **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error; skipped: a background run a check stopped before the model was called, see skipReason |
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
+| **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
+
+
+---
+
+## AiAgentRunSkipReason
+
+### Allowed Values
+
+* `no_account`
+* `account_suspended`
+* `account_retired`
+* `agent_disabled`
+* `agent_inactive`
+* `agent_changed`
+* `paused`
+* `record_not_readable`
+* `same_agent`
+* `chain_cap`
+* `rate`
+* `free_plan`
+* `no_seat`
+* `budget_exhausted`
+* `check_unavailable`
 
 
 ---
 
 ## AiAgentRunStatus
 
-running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error
+running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error; skipped: a background run a check stopped before the model was called, see skipReason
 
 ### Allowed Values
 
 * `running`
 * `succeeded`
 * `failed`
+* `skipped`
+
+
+---
+
+## AiAgentRunTrigger
+
+### Allowed Values
+
+* `test_panel`
+* `record_create`
+* `record_update`
 
 
 ---
@@ -260,6 +319,10 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | :--- | :--- | :--- | :--- |
 | **limit** | `integer` | optional | Page size, 1 to 100 (the producer's default when absent) |
 | **cursor** | `string` | optional | The nextCursor of the previous page |
+| **trigger** | `Enum<'background' \| 'test_panel'>` | optional | Keep background runs (record_create, record_update) or test-panel runs only |
+| **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | optional | Keep runs with this status only (e.g. skipped, failed) |
+| **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | optional | Keep runs with this write outcome only (e.g. written) |
+| **chainRootRunId** | `string` | optional | Keep this agent's runs in the agent chain this run started (ADR-0165 D6): the runs whose chainRootRunId is it |
 
 
 ---
@@ -284,14 +347,27 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
-| **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
+| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
-| **status** | `Enum<'running' \| 'succeeded' \| 'failed'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error |
+| **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error; skipped: a background run a check stopped before the model was called, see skipReason |
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
+| **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
+
+
+---
+
+## AiAgentRunsTriggerFilter
+
+### Allowed Values
+
+* `background`
+* `test_panel`
 
 
 ---

@@ -26,7 +26,8 @@
 
 import { inMenuOrder } from '../views/metadata-admin/previews/AppNavCanvas.js';
 import { clearedLabel, renamedLabel } from '../views/metadata-admin/previews/navItemLabel.js';
-import { AI_CHAT_COMPONENT_REF, AiChatNavParamsSchema, type AiChatNavParams, type I18nLabel } from '@objectstack/spec/ui';
+import { AiChatNavParamsSchema, type AiChatNavParams, type I18nLabel } from '@objectstack/spec/ui';
+import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
 
 /** One menu entry, as the app document holds it. */
 export type MenuEntry = Readonly<Record<string, unknown>> & { readonly id?: unknown; readonly type?: unknown };

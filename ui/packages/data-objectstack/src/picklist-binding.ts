@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { FieldType as SpecFieldType, REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
+import { FieldType as SpecFieldType } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 /**
  * The served form of a picklist-bound field, turned back into the authored

@@ -13,7 +13,7 @@
  * get here. The rules are in `SubmittedRecord.tsx`'s header.
  */
 
-import { FILE_REFERENCE_TYPES } from '@objectstack/spec/data';
+import { FILE_REFERENCE_TYPES } from '@objectstack/spec/browser-safe';
 import { isSystemManagedField } from '@object-ui/types';
 
 /** One field's declaration as the object definition serves it. */

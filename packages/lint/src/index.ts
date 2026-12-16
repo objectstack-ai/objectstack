@@ -265,9 +265,13 @@ export {
   STYLE_RESPONSIVE_NO_BASE,
   STYLE_UNKNOWN_CSS_PROPERTY,
   STYLE_UNKNOWN_TOKEN,
+  STYLE_FONT_SIZE_OFF_SCALE,
+  STYLE_RAW_STATUS_COLOR,
   SDUI_DESIGN_TOKENS,
+  SDUI_FONT_SIZE_SCALE,
+  SDUI_STATUS_HEX,
 } from './validate-responsive-styles.js';
-export type { StyleFinding, StyleSeverity } from './validate-responsive-styles.js';
+export type { StyleFinding, StyleSeverity, ResponsiveStyleOptions } from './validate-responsive-styles.js';
 export { validateJsxPages } from './validate-jsx-pages.js';
 export type { JsxPageFinding, JsxPageSeverity } from './validate-jsx-pages.js';
 export { validateReactPages } from './validate-react-pages.js';
