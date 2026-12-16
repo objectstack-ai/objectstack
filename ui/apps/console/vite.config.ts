@@ -1411,6 +1411,22 @@ export default defineConfig({
             // population as before, with the ONE group narrowed. A future group
             // taking this flag should re-check that rather than inherit the
             // reading.
+            //
+            // ## The api answer schemas stay off `data-adapter` (objectstack#40029)
+            //
+            // `data-objectstack/src/specApiSchemas.ts` is reached ONLY through
+            // `import()` (the metadata client loads the `@objectstack/spec/api`
+            // answer schemas when an answer arrives). A group claims by module
+            // ID, not by reachability, so the `data-adapter` test below would
+            // put that module in the eager `data-adapter` chunk. The `import()`
+            // then resolves to a chunk already loaded, and the chunk's static
+            // import of the schemas pulls the zod-built api schemas, and the
+            // lazy chunk they share, onto the first load. Measured with the
+            // spec, formula and client cuts taken (the counterfactual harness of
+            // #40029): 1,923,290 gzipped bytes with the module in `data-adapter`.
+            // This group, one tier above, gives the module a chunk of its own,
+            // so the `import()` stays a real load.
+            { name: 'data-adapter-spec-schemas', test: /[\\/]packages[\\/]data-objectstack[\\/]src[\\/]specApiSchemas\.ts$/, priority: 85, includeDependenciesRecursively: false },
             { name: 'data-adapter', test: /[\\/]packages[\\/]data-objectstack[\\/]/, priority: 84, includeDependenciesRecursively: false },
             //
             // ## The zod validators leave the eager line (objectui#10065)
