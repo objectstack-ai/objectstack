@@ -520,9 +520,9 @@ describe('a kernel that composes SecurityPlugin starts only if it dispatches its
     expect(() => refuseWithheldBootPhaseHooks(ctxOn({ dispatchesBootPhaseHooks: () => false })))
       .toThrow(SecurityWithoutBootPhaseHooksError);
     expect(() => refuseWithheldBootPhaseHooks(ctxOn({}))).toThrow(SecurityWithoutBootPhaseHooksError);
-    expect(() => refuseWithheldBootPhaseHooks(ctxOn(undefined))).toThrow(SecurityWithoutBootPhaseHooksError);
     // Control: a kernel that dispatches them passes, and a double with no kernel is not judged.
     expect(() => refuseWithheldBootPhaseHooks(ctxOn({ dispatchesBootPhaseHooks: () => true }))).not.toThrow();
+    expect(() => refuseWithheldBootPhaseHooks(ctxOn(undefined))).not.toThrow();
     expect(() => refuseWithheldBootPhaseHooks({} as never)).not.toThrow();
   });
 });

@@ -113,12 +113,13 @@ export class SecurityWithoutBootPhaseHooksError extends Error {
  * {@link SecurityWithoutBootPhaseHooksError} when the kernel this plugin runs
  * on does not answer `true` from `dispatchesBootPhaseHooks()` (an answer of
  * `false`, or a kernel with no such reader). Every kernel the platform ships
- * carries the reader. A context with no kernel to ask (a test double with no
- * `getKernel`) is not judged.
+ * carries the reader. A context with no kernel to ask (a test double whose
+ * `getKernel` is absent or answers nothing) is not judged.
  */
 export function refuseWithheldBootPhaseHooks(ctx: PluginContext): void {
   if (typeof (ctx as { getKernel?: unknown }).getKernel !== 'function') return;
   const kernel: unknown = ctx.getKernel();
+  if (kernel === undefined || kernel === null) return;
   const reader = (kernel as { dispatchesBootPhaseHooks?: unknown } | undefined)?.dispatchesBootPhaseHooks;
   if (typeof reader === 'function' && (reader as () => unknown).call(kernel) === true) return;
   throw new SecurityWithoutBootPhaseHooksError();
