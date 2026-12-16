@@ -4665,9 +4665,15 @@ describe('HttpDispatcher — MCP action bridge (list_actions / run_action)', () 
     const { bridge } = makeBridge({ userId: 'u1', systemPermissions: [] });
     // [#31923] The bridge runs the REST door's admitted sequence under the
     // ai posture: the `ai.exposed` gate comes before the type check, so this
-    // never-exposed modal action is refused there (still a 400, nothing ran)
-    // instead of with the old "cannot be invoked via MCP" sentence.
-    await expect(bridge.runAction('defer_task', { recordId: 't1' })).rejects.toThrow(/is not exposed to AI/i);
+    // never-exposed modal action is refused there (403 PERMISSION_DENIED, an
+    // authorization verdict; nothing ran) instead of with the old "cannot be
+    // invoked via MCP" sentence. The bridge throws the refusal's `code` and
+    // `status`, so the envelope is asserted with the sentence.
+    await expect(bridge.runAction('defer_task', { recordId: 't1' })).rejects.toMatchObject({
+      status: 403,
+      code: 'PERMISSION_DENIED',
+      message: expect.stringMatching(/is not exposed to AI/i),
+    });
   });
 
   // ── flow dispatch (type:'flow' → automation flow runner) ──
