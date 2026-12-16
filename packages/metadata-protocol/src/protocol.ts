@@ -178,6 +178,7 @@ import {
     runUpdateManyLoop,
     updateManyData,
 } from './protocol-batch-data.js';
+import type { MatchFieldsUpsertPlan } from './protocol-batch-upsert-match.js';
 // [#25467 cut 2] The metadata diagnostics sweep (`getMetaDiagnostics`); the method of
 // the same name below hands the body the members it reads (`MetaDiagnosticsHost`).
 import { getMetaDiagnostics } from './protocol-meta-diagnostics.js';
@@ -5750,6 +5751,7 @@ export class ObjectStackProtocolImplementation implements
         options: BatchUpdateRequest['options'];
         batchSchema: any;
         context: any;
+        matchPlan?: MatchFieldsUpsertPlan;
     }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const host: ThisParameterType<typeof runAtomicBatchData> = {
@@ -5823,6 +5825,7 @@ export class ObjectStackProtocolImplementation implements
         batchSchema: any;
         context: any;
         atomic: boolean;
+        matchPlan?: MatchFieldsUpsertPlan;
     }): Promise<BatchDataLoopOutcome> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;

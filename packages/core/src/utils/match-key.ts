@@ -216,3 +216,22 @@ export function multiValueMatchKeyRefusal(
       + 'Match on single-value fields (a code, a name, an email) instead.',
   };
 }
+
+/** The row refusals a match-keyed write answers, as the import's row codes spell them. */
+export type MatchRowRefusalCode = 'AMBIGUOUS_MATCH' | 'BLANK_MATCH_KEY' | 'DUPLICATE_MATCH_KEY';
+
+/**
+ * A row refusal of a match-keyed write as a thrown error: the import's row
+ * code (`AMBIGUOUS_MATCH`, `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, registered
+ * for this package in the ADR-0112 ledger) with an HTTP status, for a door
+ * whose per-row report is built from a thrown error (the batch upsert's row
+ * builder). Nothing was written for the row. The import reports the same
+ * codes on its own row shape and does not throw them.
+ *
+ * Status: `409` for a key that matches more than one record (the stored data
+ * conflicts with the request), `400` for the two that are facts about the
+ * request alone.
+ */
+export function matchRowRefusal(code: MatchRowRefusalCode, message: string): Error & { code: MatchRowRefusalCode; status: number } {
+  return Object.assign(new Error(message), { code, status: code === 'AMBIGUOUS_MATCH' ? 409 : 400 });
+}
