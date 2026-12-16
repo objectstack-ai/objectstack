@@ -13,7 +13,8 @@
  *  (a) a match the caller cannot read (row-level policy) is no match: the row
  *      takes the create arm, and on a unique key it gets exactly the refusal a
  *      plain batch create of the same row gets — nothing more;
- *  (b) a key field the caller cannot read is refused, and nothing is written;
+ *  (b) a key field the caller cannot read (hidden) or reads only masked is
+ *      refused, and nothing is written;
  *  (c) a match with create but no edit is refused (no insert instead), and a
  *      miss with edit but no create is refused;
  *  (d) the same key in another organization is not matched;
@@ -79,6 +80,8 @@ async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEd
           batch_code: { name: 'batch_code', type: 'text', label: 'Batch code' },
           email: { name: 'email', type: 'text', label: 'Email' },
           secret_ref: { name: 'secret_ref', type: 'text', label: 'Secret reference' },
+          // Masked for every non-system caller (no unmask gate declared).
+          bank_ref: { name: 'bank_ref', type: 'text', label: 'Bank reference', maskingRule: 'bank_account' },
           tags: { name: 'tags', type: 'multiselect', options: [{ label: 'A', value: 'a' }] },
           amount: { name: 'amount', type: 'number' },
           owner: { name: 'owner', type: 'text' },
@@ -91,7 +94,7 @@ async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEd
   await installDefaultOrganization(engine as never);
   await engine.getDriverForObject('sys_organization')!.create('sys_organization', { id: OTHER_ORG, name: 'Other' });
   await engine.insert(INVOICE, [
-    { id: 'inv_mine', erp_ref: 'ERP-MINE', batch_code: 'B-1', amount: 1, owner: ME, hidden: false, secret_ref: 'S-1' },
+    { id: 'inv_mine', erp_ref: 'ERP-MINE', batch_code: 'B-1', amount: 1, owner: ME, hidden: false, secret_ref: 'S-1', bank_ref: 'BANK-0001' },
     { id: 'inv_twin', erp_ref: 'ERP-TWIN', batch_code: 'B-1', amount: 2, owner: ME, hidden: false },
     { id: 'inv_hidden', erp_ref: 'ERP-HIDDEN', batch_code: 'B-HIDDEN', amount: 3, owner: OTHER, hidden: true },
   ], { context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID } } as never);
@@ -203,6 +206,15 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
     expect(await r.stored({})).toEqual(before);
   });
 
+  it('(b) a key field the caller reads only masked is refused, and nothing is written', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({ operation: 'upsert', matchFields: ['bank_ref'], records: [{ data: { bank_ref: 'BANK-0001', amount: 51 } }] });
+    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
   it('(c) a match the caller may read but not edit is refused, and no record is inserted instead', async () => {
     const r = await boot({ allowRead: true, allowCreate: true, allowEdit: false });
     const before = await r.stored({});
@@ -216,6 +228,20 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
     const r = await boot({ allowRead: true, allowCreate: false, allowEdit: true });
     const before = await r.stored({});
     const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-NOWHERE', amount: 61 } }] });
+    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  // ⚠ Contract review E1 (#41663), with the maintainer beside (h): matching
+  // reads, so a caller with no read access to the object fails every row
+  // rather than falling to the create arm (the by-id arm inserts instead).
+  it('a create-only caller (no read on the object) fails the row, and nothing is written', async () => {
+    // Edit without read is refused at parse (ADR-0049), so a write-only
+    // integration account is create-only.
+    const r = await boot({ allowRead: false, allowCreate: true, allowEdit: false });
+    const before = await r.stored({});
+    const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-NOREAD', amount: 62 } }] });
     expect(res).toMatchObject({ succeeded: 0, failed: 1 });
     expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
     expect(await r.stored({})).toEqual(before);
@@ -323,6 +349,21 @@ describe('[#41614] batch upsert by matchFields — request and row refusals', ()
     const r = await boot();
     const before = await r.stored({});
     await expect(r.batch(body)).rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(g) in the default mode the first such row fails DUPLICATE_MATCH_KEY naming every row, the rest are not attempted, none is written', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({
+      operation: 'upsert',
+      matchFields: ['erp_ref'],
+      records: [{ data: { erp_ref: 'ERP-G', amount: 1 } }, { data: { erp_ref: 'ERP-G', amount: 2 } }],
+    });
+    expect(res).toMatchObject({ succeeded: 0, failed: 2 });
+    expect(row(res, 0).errors[0]).toMatchObject({ code: 'DUPLICATE_MATCH_KEY', httpStatus: 400 });
+    expect(row(res, 0).errors[0].message).toContain('Rows 1, 2');
+    expect(row(res, 1).errors[0]).toMatchObject({ code: 'NOT_ATTEMPTED' });
     expect(await r.stored({})).toEqual(before);
   });
 });
