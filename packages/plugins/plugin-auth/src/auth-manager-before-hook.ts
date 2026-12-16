@@ -129,6 +129,38 @@ function authorizeRequestClientIds(ctx: any): string[] {
 }
 
 /**
+ * The parameters the OAuth provider reads for this `/oauth2/authorize` pass,
+ * picked the way `@better-auth/oauth-provider` picks them: the form body of a
+ * `POST` that arrives at the endpoint itself (no `authorizeSettings`, so the
+ * provider's own default `{ isAuthorize: true }`), and the query on every other
+ * pass — a `GET`, and each pass the provider re-dispatches after a sign-in or
+ * a consent, which carries `authorizeSettings` and whatever method and body
+ * the dispatching request had.
+ */
+function authorizeRequestProviderParameters(ctx: any): unknown {
+  const settings = ctx?.authorizeSettings ?? { isAuthorize: true };
+  const method = typeof ctx?.method === 'string' ? ctx.method.toUpperCase() : 'GET';
+  return method === 'POST' && settings?.isAuthorize === true ? ctx?.body : ctx?.query;
+}
+
+/**
+ * Whether one parameter source carries a `prompt`, every value of which names
+ * `login` among its space-separated values, and no pushed or signed request
+ * object (`request_uri`, `request`, whose parameters the provider reads in
+ * place of these).
+ */
+function parametersAskForSignIn(source: unknown): boolean {
+  if (typeof source !== 'object' || source === null || Array.isArray(source)) return false;
+  const record = source as Record<string, unknown>;
+  if (record.request_uri !== undefined || record.request !== undefined) return false;
+  const value = record.prompt;
+  if (value === undefined) return false;
+  const prompts = Array.isArray(value) ? value : [value];
+  return prompts.length > 0
+    && prompts.every((one) => typeof one === 'string' && one.split(' ').includes('login'));
+}
+
+/**
  * Whether an `/oauth2/authorize` request asks the provider to sign the person
  * in again (OIDC Core 1.0 §3.1.2.1 `prompt=login`), so that this pass can only
  * end on the sign-in page and never hands out a code: the provider sends a
@@ -136,24 +168,24 @@ function authorizeRequestClientIds(ctx: any): string[] {
  * holds, and drops `login` only on the pass that resumes after a sign-in newer
  * than the signed request — a pass the D5.1 gate judges like any other.
  *
- * Every `prompt` the request carries — the query's and the body's, each a
- * string or an array of them — must name `login` among its space-separated
- * values; one that does not, a request that carries none, or one that also
- * names a pushed or signed request object (`request_uri`, `request`, whose
- * parameters the provider reads in place of these) is not such a request.
+ * Two conditions, both required:
+ * - the source the provider reads on this pass
+ *   ({@link authorizeRequestProviderParameters}) asks for sign-in
+ *   ({@link parametersAskForSignIn});
+ * - so does every other source (query, body) that names a client, a prompt or
+ *   a request object — so a source the provider does not read can never
+ *   decide the skip, even if the provider's choice of source changes.
  */
 function authorizeRequestAsksForSignIn(ctx: any): boolean {
-  const prompts: unknown[] = [];
+  if (!parametersAskForSignIn(authorizeRequestProviderParameters(ctx))) return false;
   for (const source of [ctx?.query, ctx?.body]) {
     if (typeof source !== 'object' || source === null || Array.isArray(source)) continue;
     const record = source as Record<string, unknown>;
-    if (record.request_uri !== undefined || record.request !== undefined) return false;
-    const value = record.prompt;
-    if (value === undefined) continue;
-    prompts.push(...(Array.isArray(value) ? value : [value]));
+    const names = record.client_id !== undefined || record.prompt !== undefined
+      || record.request_uri !== undefined || record.request !== undefined;
+    if (names && !parametersAskForSignIn(record)) return false;
   }
-  return prompts.length > 0
-    && prompts.every((one) => typeof one === 'string' && one.split(' ').includes('login'));
+  return true;
 }
 
 /**

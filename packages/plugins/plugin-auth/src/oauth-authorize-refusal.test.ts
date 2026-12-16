@@ -663,6 +663,26 @@ describe('a /oauth2/authorize with prompt=login is sent to the sign-in page befo
     expect(await codeIn(res)).toBeNull();
   });
 
+  it('a form POST is decided from its body, the source the provider reads: prompt=login in the body alone lands on the sign-in page', async () => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    const res = await rig.authorizeForm({}, { ...codeRequest(clientId, ENV_CALLBACK), prompt: 'login' }, NAVIGATION);
+
+    expect(rig.gate.calls).toHaveLength(0);
+    expect(landsOnSignIn(res), `${res.status} ${res.headers.get('location')}`).not.toBeNull();
+  });
+
+  it('a form POST whose body carries no prompt is judged, even when its query says prompt=login', async () => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    // A client that skips consent: the provider would hand this pass a code.
+    rig.clientRow(clientId).skip_consent = true;
+    const res = await rig.authorizeForm({ prompt: 'login' }, codeRequest(clientId, ENV_CALLBACK), NAVIGATION);
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(res)).toBeNull();
+  });
+
   it('a request that also names a request_uri is judged: its parameters are not the ones read here', async () => {
     const { rig, clientId, res } = await promptRequest({ prompt: 'login', request_uri: 'urn:ietf:params:oauth:request_uri:x' });
 
@@ -690,6 +710,51 @@ describe('a /oauth2/authorize with prompt=login is sent to the sign-in page befo
       else await expectRefusalEnvelope(resumed);
     });
   }
+
+  it('the pass a sign-in resumes is judged even when the sign-in request carries its own prompt=login', async () => {
+    const { rig, clientId, res } = await promptRequest({ prompt: 'login' });
+    const signIn = landsOnSignIn(res);
+    expect(signIn).not.toBeNull();
+    rig.clientRow(clientId).skip_consent = true;
+    rig.gate.admitted.clear();
+
+    const resumed = await rig.call('/sign-in/email', {
+      body: { email: EMAIL, password: PASSWORD, oauth_query: signIn!.search, prompt: 'login' },
+      headers: CONSOLE_FETCH,
+    });
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(resumed)).toBeNull();
+    await expectRefusalEnvelope(resumed);
+  });
+
+  it('the pass a consent resumes is judged even when the consent request carries its own prompt=login', async () => {
+    const { rig, clientId, res } = await promptRequest({ prompt: 'login' });
+    const signIn = landsOnSignIn(res);
+    expect(signIn).not.toBeNull();
+    // Admitted on the sign-in pass, which then stops at the consent page.
+    rig.gate.admitted.clear();
+    rig.gate.admitted.add(clientId);
+    const resumed = await rig.call('/sign-in/email', {
+      body: { email: EMAIL, password: PASSWORD, oauth_query: signIn!.search },
+      headers: CONSOLE_FETCH,
+    });
+    const consentPage = new URL(await nextUrl(resumed.clone()), ORIGIN);
+    expect(consentPage.searchParams.get('client_id'), consentPage.toString()).toBe(clientId);
+    expect(consentPage.searchParams.has('code')).toBe(false);
+
+    // Refused by the time the consent is given.
+    rig.gate.admitted.clear();
+    rig.gate.calls.length = 0;
+    const cookie = cookieFrom(resumed) || rig.cookie;
+    const consented = await rig.call('/oauth2/consent', {
+      body: { accept: true, oauth_query: consentPage.search.slice(1), prompt: 'login' },
+      headers: { ...CONSOLE_FETCH, cookie },
+    });
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(consented)).toBeNull();
+  });
 });
 
 describe("a refused /oauth2/authorize carries the host's reason when the gate answers a refusal object", () => {
