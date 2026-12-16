@@ -208,32 +208,29 @@ which clients are meant to see, acknowledged — a note:
 
 ## Inline Editing (Master-Detail Entry)
 
-The parent's standard create/edit form enters a child's rows where **a
+Where a child's table sits is the parent's layout, never a key on the child's field.
+The parent's standard create/edit form enters a `master_detail` child's rows where **a
 field group of the parent names that child** (`relatedList`): the group draws
-the child's table at its place in the record's details and in the parent's
+the child's table at its place in the record's details and in the
 entry form (below the form's fields when its sections name no field group),
 and parent + children save in **one atomic transaction**. A parent or child
 declaring `enable.apiMethods` must list `'bulk'`, or that save is refused `405 OBJECT_API_METHOD_NOT_ALLOWED`.
 
 ```typescript
-// PARENT `invoice`: the group holds no fields
-fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line' }],
-
-// CHILD `invoice_line`: its master_detail FK, declaring no `relatedList`
-invoice: {
-  type: 'master_detail',
-  reference: 'invoice',
-  inlineTitle: 'Line Items',   // optional grid title
-  // inlineColumns / inlineAmountField — optional overrides; columns are
-  // otherwise derived from this object's fields.
-},
+// PARENT `invoice`: the group holds no fields; its `label` heads the grid
+fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', initialRows: 1 }],
+fieldTabs: [{ key: 'lines', groups: ['lines'] }],  // when asked
 ```
 
-Name only true line-item / composition children (invoice lines, order items,
-expense lines); leave associations (comments, attachments, activity, audit) as
-tabs.
+- `initialRows` (a whole number, when asked; grid only): the New form alone opens
+  with that many blank lines on child defaults; untouched ones are not saved.
+- The table keeps its tab unless `relatedLists` omits it or a field tab names
+  the group and draws it there, so the record page keeps details | tabs.
 
-The rendering side: objectstack-ui → Master-Detail Forms.
+Name only true line items (invoice lines, order items), and only when asked;
+leave associations (comments, attachments) as tabs.
+
+The rendering side: objectstack-ui → Master-Detail Forms, Record Page.
 
 #### Inline-edit form factor
 
@@ -255,8 +252,8 @@ file / image / avatar fields, or more than 8 editable fields, else `grid`.
 tax_rate: Field.number({ label: 'Tax Rate (%)' }),  // → live Subtotal/Tax/Total stack
 total: Field.summary({ summaryOperations: {
   object: 'invoice_line', field: 'amount', function: 'sum' } }),
-// CHILD `invoice_line`
-invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid' }),
+// CHILD `invoice_line`: a total is drawn only where declared, never derived
+invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid', inlineAmountField: 'amount' }),
 position: Field.number({ defaultValue: 0 }),
 product:  Field.lookup('product', { required: true }),
 description: Field.text(),
@@ -288,32 +285,31 @@ amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
 
 ### Detail-page related lists (the read-side mirror)
 
-On the parent's record detail page every child relationship is a **related list**,
-shown **by default** as a tab with its count, a `master_detail` child too:
+On the parent's record page every child relationship is a **related list**,
+**by default** a tab with its count, a `master_detail` child too:
 
 ```typescript
+// PARENT `project`
+relatedLists: [{ list: 'task', label: 'Tasks' }, '*'],
+// CHILD FKs (`false`: never listed)
 project: {
   type: 'master_detail',
   reference: 'project',
-  relatedListTitle: 'Tasks',
   relatedListColumns: ['title', 'status', 'priority', 'due_date'],
 },
 audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
 ```
 
-- `relatedList: false` — the child object is not shown on the parent record page.
-- `'primary'` — a full-width table in the record's details, with no tab. A parent field
-  group naming a `master_detail` child (`relatedList: 'quote_line'`, written only when asked)
-  places its table there too; its tab stays unless `relatedLists` omits it.
 - A tab's **Add** (pick existing records, where offered) and bulk delete are
   `/api/v1/batch` writes, as the inline save above: a child declaring
   `enable.apiMethods` without `'bulk'` gets neither on the tab (row delete
-  stays); with no `apiMethods` it keeps both.
+  stays).
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
   only the named lists show, in order, built-ins by name
-  (`sys_attachment`, `sys_approval_request`, `sys_activity`). An entry is the child,
-  `object.field` or `{ list, label, columns }`; its `label` translates at
-  `objects.{parent}._relatedLists.{list}.label` (none: no key). A `.custom`
+  (`sys_attachment`, `sys_approval_request`, `sys_activity`); a bare `'*'`, once,
+  is every list no entry names, as if undeclared. An entry is the child,
+  `object.field` or `{ list, label, columns }`; its `label` (none: the child's plural
+  label, and no key) translates at `objects.{parent}._relatedLists.{list}.label`. A `.custom`
   arrangement re-stating the entry with no `label`, or hiding it, leaves none (a
   bare child's name, labelled or not, covers each of its `child.field` lists too) and
   `os validate` refuses the key: drop it, or re-state the entry, shown, with the
@@ -330,8 +326,8 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
   pointer `child.field`. No field group places one (never a body table;
   `related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
-`relatedListTitle` / `relatedListColumns` override the derived title / columns
-(columns: the child's `highlightFields`); an entry's `label` / `columns` win. Audit FKs
+`relatedListColumns` overrides the derived columns (the child's
+`highlightFields`); an entry's `columns` wins. Audit FKs
 (`created_by`/`updated_by`/`owner_id`) never become related lists. A child that
 references the parent through several FKs yields **one related list per FK**; a self-referential FK
 surfaces a "children" list.
