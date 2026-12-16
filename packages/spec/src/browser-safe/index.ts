@@ -56,6 +56,10 @@ export {
   FIELD_UNSORTABLE_VIRTUAL_TYPE,
 } from '../api/sortability-reasons';
 export { STANDARD_ERROR_CODES } from '../api/standard-error-codes';
+export { WELL_KNOWN_CAPABILITY_KEYS } from '../api/well-known-capability-keys';
+// Type only, erased from the JS: `WELL_KNOWN_CAPABILITY_KEYS` is a list of its keys
+// (`check:entry-nameability`).
+export type { WellKnownCapabilities } from '../api/discovery.zod';
 
 // ── automation ──────────────────────────────────────────────────────────────
 export { APPROVER_VALUE_SOURCES } from '../automation/approver-value-sources';
@@ -164,16 +168,33 @@ export {
 
 // ── kernel ──────────────────────────────────────────────────────────────────
 export {
+  ENVIRONMENT_ADDRESS_SEGMENT,
+  NAMESPACE_PATTERN,
+  NAMESPACE_POSITION_LITERALS,
+  isManifestPackageId,
+  type AddressDoor,
+  type NamespacePosition,
+} from '../kernel/address-grammar';
+export {
   customizationBasePackageId,
+  customizationNamespace,
   customizationPackageId,
   isCustomizationPackage,
+  isOverridableMetadataType,
   type CustomizationDerivation,
+  type CustomizationNamespaceRefusal,
   type CustomizationPackageIdRefusal,
 } from '../kernel/customization-package';
+export {
+  FIELD_SUMMARY_WITHOUT_OPERATIONS,
+  checkFieldCompleteness,
+  type CompletenessFinding,
+} from '../kernel/functional-completeness';
 export { INSTALL_MODES } from '../kernel/install-modes';
-export { getMetadataCreateSeed } from '../kernel/metadata-create-seeds';
+export { getMetadataCreateSeed, listMetadataCreateSeedTypes } from '../kernel/metadata-create-seeds';
 export { stripReadDecorations } from '../kernel/metadata-read-decorations';
 export { deriveNamespaceFromPackageId, validateObjectNamespacePrefix } from '../kernel/namespace-prefix';
+export { METADATA_PROTECTION_FIELD_KEYS, OVERRIDE_DECLARATION_FIELD_KEYS } from '../kernel/protection-field-keys';
 
 // ── meta-spelling ───────────────────────────────────────────────────────────
 export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
@@ -196,6 +217,18 @@ export {
   PLATFORM_LOCALE_TAGS,
   platformLocaleTagOf,
 } from '../system/platform-locales';
+export {
+  FLOW_SCREEN_FIELD_COPY_KEYS,
+  TRANSLATABLE_METADATA_TYPES,
+  resolveBundleLocale,
+  resolveFlowApprovalStepLabel,
+  resolveFlowScreenFieldOptions,
+  resolveLocaleAmong,
+  resolveMetadataFormLabels,
+  translateFlow,
+  type FlowScreenFieldLike,
+  type FlowScreenFieldOptionLike,
+} from '../system/i18n-resolver';
 
 // ── ui ──────────────────────────────────────────────────────────────────────
 export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS } from '../ui/action-locations';

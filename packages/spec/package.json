@@ -279,6 +279,7 @@
     "src/api/dataset-query-batch-limit.ts",
     "src/api/record-timeline-undrawn-activity-types.ts",
     "src/api/sortability-reasons.ts",
+    "src/api/well-known-capability-keys.ts",
     "src/automation/approver-value-sources.ts",
     "src/automation/screen-field-record-link-type.ts",
     "src/identity/builtin-identity-names.ts",

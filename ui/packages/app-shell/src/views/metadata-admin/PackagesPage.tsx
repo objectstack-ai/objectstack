@@ -106,7 +106,7 @@ import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assemb
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
 import { PackageCustomizationsPanel } from '../studio-design/PackageCustomizationsPanel.js';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import {
   PACKAGE_SOURCES,
   PACKAGES_ADMIN_FACE,
