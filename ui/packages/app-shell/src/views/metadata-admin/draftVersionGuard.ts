@@ -18,7 +18,6 @@
 
 import type * as React from 'react';
 import type { MetadataClient, MetadataClientSaveOptions } from '@object-ui/data-objectstack';
-import { GetMetaItemLayeredResponseSchema, GetMetaItemResponseSchema, MetadataConflictErrorSchema } from '@objectstack/spec/api';
 import { errorCodeIs } from '@object-ui/types';
 
 /**
@@ -85,6 +84,34 @@ export function isDraftVersionConflict(err: unknown): boolean {
 export type DraftPin = { readonly ifMatch: string } | { readonly ifNoneMatch: '*' };
 
 /**
+ * #40029 — the three `@objectstack/spec/api` schemas the pin readers below
+ * judge an answer with. They load with `import()` ({@link loadDraftPinSchemas}),
+ * never statically: a static import puts the api schema graph, and zod with it,
+ * on the console's first load. Every pin is read off an answer the caller has
+ * just awaited, so the caller awaits the schemas too and passes them in.
+ *
+ * ⛔ They are a PARAMETER, never module state: a reader called without them
+ * does not compile, and throws if forced (`draftVersionGuard.schemas-40029`
+ * test), so no pin is ever read unparsed.
+ */
+export type DraftPinSchemas = Pick<
+  typeof import('../../specApiSchemas.js'),
+  'GetMetaItemResponseSchema' | 'GetMetaItemLayeredResponseSchema' | 'MetadataConflictErrorSchema'
+>;
+
+/** Load the schemas the pin readers take ({@link DraftPinSchemas}). */
+export function loadDraftPinSchemas(): Promise<DraftPinSchemas> {
+  return import('../../specApiSchemas.js');
+}
+
+function requireSchemas(schemas: DraftPinSchemas, reader: string): DraftPinSchemas {
+  if (!schemas || typeof schemas !== 'object' || !('MetadataConflictErrorSchema' in schemas)) {
+    throw new TypeError(`${reader}: called without the loaded pin schemas — await loadDraftPinSchemas() and pass them first.`);
+  }
+  return schemas;
+}
+
+/**
  * A served `version` — a token, or `null` for "no row at this address" — as the
  * pin a save to that address sends. An empty token pins nothing: the client
  * sends no `If-Match` for it.
@@ -105,7 +132,8 @@ function pinOfVersion(version: string | null): DraftPin | null {
  *  - an envelope that carries no `version` (a server from before the read
  *    served one) pins nothing, and the save goes unpinned as it always did.
  */
-export function draftPinOf(answer: unknown): DraftPin | null {
+export function draftPinOf(schemas: DraftPinSchemas, answer: unknown): DraftPin | null {
+  const { GetMetaItemResponseSchema } = requireSchemas(schemas, 'draftPinOf');
   if (answer === null) return { ifNoneMatch: '*' };
   if (!answer || typeof answer !== 'object' || !('version' in answer)) return null;
   const version = GetMetaItemResponseSchema.shape.version.safeParse((answer as { version: unknown }).version);
@@ -121,7 +149,8 @@ export function draftPinOf(answer: unknown): DraftPin | null {
  * that carries no `overlayVersion` (a server from before it was served) pins
  * nothing, and the publish goes unpinned as it always did.
  */
-export function publishedPinOf(layered: unknown): DraftPin | null {
+export function publishedPinOf(schemas: DraftPinSchemas, layered: unknown): DraftPin | null {
+  const { GetMetaItemLayeredResponseSchema } = requireSchemas(schemas, 'publishedPinOf');
   if (!layered || typeof layered !== 'object' || !('overlayVersion' in layered)) return null;
   const version = GetMetaItemLayeredResponseSchema.shape.overlayVersion.safeParse(
     (layered as { overlayVersion: unknown }).overlayVersion,
@@ -135,7 +164,8 @@ export function publishedPinOf(layered: unknown): DraftPin | null {
  * kept. A body that does not carry one (a server from before the field)
  * pins nothing, and the overwrite is sent unpinned, as it was before.
  */
-function pinOfConflict(err: unknown): DraftPin | null {
+function pinOfConflict(schemas: DraftPinSchemas, err: unknown): DraftPin | null {
+  const { MetadataConflictErrorSchema } = requireSchemas(schemas, 'pinOfConflict');
   const body = MetadataConflictErrorSchema.safeParse((err as { body?: unknown } | null | undefined)?.body);
   return body.success ? pinOfVersion(body.data.currentVersion) : null;
 }
@@ -197,7 +227,7 @@ export async function readDraftForSave<T = unknown>(
       ...(packageId ? { packageId } : {}),
       ...(member ? { member } : {}),
     });
-    return { answer, pin: draftPinOf(answer) };
+    return { answer, pin: draftPinOf(await loadDraftPinSchemas(), answer) };
   } catch (err) {
     if (isDraftReadRefused(err)) return { answer: null, pin: null, refused: err };
     // A 404 is the server's "no pending draft" (`NO_DRAFT`), never a failure.
@@ -249,7 +279,8 @@ export function settleDraftRead<T>(
 ): DraftReadForSave<T> | null {
   if (!('failed' in read)) return read;
   const servesNone = !isDraftReadUnresolved(read, layers) && (layers as { draft?: unknown }).draft === null;
-  return sameAddress && servesNone ? { answer: null, pin: draftPinOf(null) } : null;
+  // No pending draft: the first-write pin, the one `draftPinOf` answers for `null`.
+  return sameAddress && servesNone ? { answer: null, pin: { ifNoneMatch: '*' } } : null;
 }
 
 function itemKey(type: string, name: string, packageId: string | null | undefined): string {
@@ -287,7 +318,9 @@ async function draftStillAt(
   draftVersion: string,
 ): Promise<boolean> {
   try {
+    const schemas = await loadDraftPinSchemas();
     const pin = draftPinOf(
+      schemas,
       await client.getDraft(type, name, {
         ...(options.packageId ? { packageId: options.packageId } : {}),
         ...(options.member ? { member: options.member } : {}),
@@ -459,7 +492,7 @@ export class DraftVersionGuard {
         // author has seen the live row move and chose this buffer over it:
         // that is the re-confirmation rule 9 waits for.
         this.unconfirmed.delete(key);
-        pin = pinOfConflict(err);
+        pin = pinOfConflict(await loadDraftPinSchemas(), err);
         if (pin) this.published.set(key, pin);
         else this.published.delete(key);
       }
@@ -543,7 +576,7 @@ export class DraftVersionGuard {
         // refused again and asked about, never overwritten. Held, too, so a
         // refusal of the re-send for another reason (a destructive change the
         // caller confirms) retries over the same version.
-        pin = pinOfConflict(err);
+        pin = pinOfConflict(await loadDraftPinSchemas(), err);
         this.pin(key, pin);
       }
     }
