@@ -609,6 +609,163 @@ describe('the environment-access gate judges every pass that resumes an authoriz
   }
 });
 
+describe('a /oauth2/authorize with prompt=login is sent to the sign-in page before the gate judges the session', () => {
+  /** A signed-in navigation the gate would refuse, carrying `extra`. */
+  const promptRequest = async (extra: Record<string, string>) => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    const res = await rig.authorize({ ...codeRequest(clientId, ENV_CALLBACK), ...extra }, NAVIGATION);
+    return { rig, clientId, res };
+  };
+  const landsOnSignIn = (res: Response): URL | null => {
+    const location = res.headers.get('location') ?? '';
+    return res.status === 302 && location.startsWith(`${ORIGIN}/_console/login?`) ? new URL(location) : null;
+  };
+
+  it('the wrong account\'s session with prompt=login lands on the sign-in page with the signed request, unjudged and with no code', async () => {
+    const { rig, clientId, res } = await promptRequest({ prompt: 'login' });
+
+    expect(rig.gate.calls).toHaveLength(0);
+    const signIn = landsOnSignIn(res);
+    expect(signIn, `${res.status} ${res.headers.get('location')}`).not.toBeNull();
+    expect(signIn!.searchParams.get('prompt')).toBe('login');
+    expect(signIn!.searchParams.get('client_id')).toBe(clientId);
+    expect(signIn!.searchParams.get('sig')).toBeTruthy();
+    expect(signIn!.searchParams.has('code')).toBe(false);
+    expect(signIn!.searchParams.has('error')).toBe(false);
+  });
+
+  it('prompt naming login beside another value (login consent) is sent to the sign-in page too', async () => {
+    const { rig, res } = await promptRequest({ prompt: 'login consent' });
+
+    expect(rig.gate.calls).toHaveLength(0);
+    expect(landsOnSignIn(res), `${res.status} ${res.headers.get('location')}`).not.toBeNull();
+  });
+
+  it('control: the same session without prompt, or with a prompt that does not name login, is judged and refused', async () => {
+    for (const extra of [{}, { prompt: 'consent' }] as Record<string, string>[]) {
+      const { rig, clientId, res } = await promptRequest(extra);
+      expect(rig.gate.calls, JSON.stringify(extra)).toEqual([{ userId: rig.userId, clientId }]);
+      expect(res.status).toBe(302);
+      const location = new URL(res.headers.get('location') ?? '');
+      expect(`${location.origin}${location.pathname}`).toBe(ENV_CALLBACK);
+      expect(location.searchParams.get('error')).toBe(OAUTH_ACCESS_DENIED_ERROR);
+      expect(location.searchParams.has('code')).toBe(false);
+    }
+  });
+
+  it('a form POST whose body prompt does not name login is judged, whatever the query says', async () => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    const res = await rig.authorizeForm({ prompt: 'login' }, { ...codeRequest(clientId, ENV_CALLBACK), prompt: 'consent' }, NAVIGATION);
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(res)).toBeNull();
+  });
+
+  it('a form POST is decided from its body, the source the provider reads: prompt=login in the body alone lands on the sign-in page', async () => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    const res = await rig.authorizeForm({}, { ...codeRequest(clientId, ENV_CALLBACK), prompt: 'login' }, NAVIGATION);
+
+    expect(rig.gate.calls).toHaveLength(0);
+    expect(landsOnSignIn(res), `${res.status} ${res.headers.get('location')}`).not.toBeNull();
+  });
+
+  it('a form POST whose body carries no prompt is judged, even when its query says prompt=login', async () => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    // A client that skips consent: the provider would hand this pass a code.
+    rig.clientRow(clientId).skip_consent = true;
+    const res = await rig.authorizeForm({ prompt: 'login' }, codeRequest(clientId, ENV_CALLBACK), NAVIGATION);
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(res)).toBeNull();
+  });
+
+  it('a form POST whose body says prompt=login is judged when its query names a client without prompt=login', async () => {
+    const rig = await arrange();
+    const clientId = await rig.register(ENV_CALLBACK, 'web');
+    const res = await rig.authorizeForm({ client_id: clientId }, { ...codeRequest(clientId, ENV_CALLBACK), prompt: 'login' }, NAVIGATION);
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(res)).toBeNull();
+  });
+
+  it('a request that also names a request_uri is judged: its parameters are not the ones read here', async () => {
+    const { rig, clientId, res } = await promptRequest({ prompt: 'login', request_uri: 'urn:ietf:params:oauth:request_uri:x' });
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(res)).toBeNull();
+  });
+
+  for (const admitted of [false, true]) {
+    it(`the sign-in on that page resumes the authorization, and the gate judges that pass (${admitted ? 'admitted: a code' : 'refused: no code'})`, async () => {
+      const { rig, clientId, res } = await promptRequest({ prompt: 'login' });
+      const signIn = landsOnSignIn(res);
+      expect(signIn).not.toBeNull();
+      // An environment's client skips consent, as the platform registers it.
+      rig.clientRow(clientId).skip_consent = true;
+      rig.gate.admitted.clear();
+      if (admitted) rig.gate.admitted.add(clientId);
+
+      const resumed = await rig.call('/sign-in/email', {
+        body: { email: EMAIL, password: PASSWORD, oauth_query: signIn!.search },
+        headers: CONSOLE_FETCH,
+      });
+
+      expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+      if (admitted) expect(await codeIn(resumed), await resumed.clone().text()).toBeTruthy();
+      else await expectRefusalEnvelope(resumed);
+    });
+  }
+
+  it('the pass a sign-in resumes is judged even when the sign-in request carries its own prompt=login', async () => {
+    const { rig, clientId, res } = await promptRequest({ prompt: 'login' });
+    const signIn = landsOnSignIn(res);
+    expect(signIn).not.toBeNull();
+    rig.clientRow(clientId).skip_consent = true;
+    rig.gate.admitted.clear();
+
+    const resumed = await rig.call('/sign-in/email', {
+      body: { email: EMAIL, password: PASSWORD, oauth_query: signIn!.search, prompt: 'login' },
+      headers: CONSOLE_FETCH,
+    });
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(resumed)).toBeNull();
+    await expectRefusalEnvelope(resumed);
+  });
+
+  it('the pass a consent resumes is judged even when the consent request carries its own prompt=login', async () => {
+    const { rig, clientId, res } = await promptRequest({ prompt: 'login' });
+    const signIn = landsOnSignIn(res);
+    expect(signIn).not.toBeNull();
+    // Admitted on the sign-in pass, which then stops at the consent page.
+    rig.gate.admitted.clear();
+    rig.gate.admitted.add(clientId);
+    const resumed = await rig.call('/sign-in/email', {
+      body: { email: EMAIL, password: PASSWORD, oauth_query: signIn!.search },
+      headers: CONSOLE_FETCH,
+    });
+    const consentPage = new URL(await nextUrl(resumed.clone()), ORIGIN);
+    expect(consentPage.searchParams.get('client_id'), consentPage.toString()).toBe(clientId);
+    expect(consentPage.searchParams.has('code')).toBe(false);
+
+    // Refused by the time the consent is given.
+    rig.gate.admitted.clear();
+    rig.gate.calls.length = 0;
+    const cookie = cookieFrom(resumed) || rig.cookie;
+    const consented = await rig.call('/oauth2/consent', {
+      body: { accept: true, oauth_query: consentPage.search.slice(1), prompt: 'login' },
+      headers: { ...CONSOLE_FETCH, cookie },
+    });
+
+    expect(rig.gate.calls).toEqual([{ userId: rig.userId, clientId }]);
+    expect(await codeIn(consented)).toBeNull();
+  });
+});
+
 describe("a refused /oauth2/authorize carries the host's reason when the gate answers a refusal object", () => {
   /** The cloud control plane's answer for a signed-in account that is not a member of the organization. */
   const NOT_MEMBER = {
