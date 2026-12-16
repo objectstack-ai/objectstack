@@ -911,6 +911,13 @@ export type ResultDialogHandler = (
 ) => Promise<void>;
 
 /**
+ * The listeners `ActionRunner.onResultDialogOpen` registered, keyed by the
+ * dispatched def itself. Module-wide so a scoped runner (`scopedTo`) reaches
+ * the registration made on the runner it was scoped from.
+ */
+const resultDialogOpenListeners = new WeakMap<ActionDef, () => void>();
+
+/**
  * One entry of a param's option list, as the RESOLVED param carries it.
  *
  * `label` / `value` are the two keys this layer itself reads and rewrites (i18n
@@ -1724,6 +1731,22 @@ export class ActionRunner {
     this.resultDialogHandler = handler;
   }
 
+  /**
+   * Call `listener` when the dispatch of `action` — this very object, as it
+   * is handed to `execute` — opens its result dialog: the request has
+   * answered, and `execute` now waits on the person's acknowledgement before
+   * `refreshAfter`, the chain and `onSuccess` run. A surface that draws a
+   * busy face across `execute` ends it here, so it does not spin behind the
+   * dialog. Never called for a run that opens no result dialog. Answers the
+   * function that removes the listener.
+   */
+  onResultDialogOpen(action: ActionDef, listener: () => void): () => void {
+    resultDialogOpenListeners.set(action, listener);
+    return () => {
+      if (resultDialogOpenListeners.get(action) === listener) resultDialogOpenListeners.delete(action);
+    };
+  }
+
   registerHandler(actionName: string, handler: ActionRunnerHandler): void {
     this.handlers.set(actionName, handler);
   }
@@ -2482,6 +2505,7 @@ export class ActionRunner {
     // than to silently re-toast and dismiss it.
     if (hasResultDialog) {
       if (this.resultDialogHandler) {
+        resultDialogOpenListeners.get(action)?.();
         try {
           await this.resultDialogHandler(action.resultDialog!, result.data, action);
         } catch (err) {

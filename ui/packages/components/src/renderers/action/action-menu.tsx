@@ -310,8 +310,13 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           // An address opens a dialog or a confirmation, never runs an action
           // directly: `addressOpens` judges the exact object the runner receives
           // (`runnerExecute`), the payload literal below.
-          const execute = (def: ActionDef) =>
-            fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
+          // The trigger's face ends once the request has answered — see
+          // action-button.tsx.
+          const execute = async (def: ActionDef) => {
+            if (fromAddress && !addressOpens(def, runner)) return;
+            const release = runner.onResultDialogOpen(def, () => setLoading(false));
+            try { await runnerExecute(def); } finally { release(); }
+          };
           await execute({
             type: action.type,
             name: action.name,

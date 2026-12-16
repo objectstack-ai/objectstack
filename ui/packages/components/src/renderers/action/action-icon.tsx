@@ -12,7 +12,7 @@
  * Renders a Shadcn Button (size="icon") with tooltip and ActionRunner integration.
  */
 
-import React, { forwardRef, useCallback, useState } from 'react';
+import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
@@ -108,6 +108,7 @@ const ActionIconRenderer = forwardRef<
 
     const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
+    const inFlight = useRef(false);
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
     const recordData = usePredicateRecordContext(data);
@@ -142,7 +143,9 @@ const ActionIconRenderer = forwardRef<
 
     // `fromAddress`: the auto-trigger's open-only mode — see action-button.tsx.
     const runAction = useCallback(async (fromAddress: boolean) => {
-      if (loading) return;
+      // The ref guards a second run — see action-button.tsx.
+      if (inFlight.current) return;
+      inFlight.current = true;
       setLoading(true);
       try {
         // UI-local escape hatch: direct callback, bypass ActionEngine — the
@@ -252,13 +255,18 @@ const ActionIconRenderer = forwardRef<
         // An address opens a dialog or a confirmation, never runs an action
         // directly: `addressOpens` judges the exact object the runner receives
         // (`runnerExecute`), the payload literal below.
-        const execute = (def: ActionDef) =>
-          fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
+        // The face ends once the request has answered — see action-button.tsx.
+        const execute = async (def: ActionDef) => {
+          if (fromAddress && !addressOpens(def, runner)) return;
+          const release = runner.onResultDialogOpen(def, () => setLoading(false));
+          try { await runnerExecute(def); } finally { release(); }
+        };
         await execute({ ...forwarded, ...localContext });
       } finally {
+        inFlight.current = false;
         setLoading(false);
       }
-    }, [schema, runnerExecute, runner, loading, localContext]);
+    }, [schema, runnerExecute, runner, localContext]);
     const handleClick = useCallback(() => runAction(false), [runAction]);
     const openFromAddress = useCallback(() => runAction(true), [runAction]);
 
