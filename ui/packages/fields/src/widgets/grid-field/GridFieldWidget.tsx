@@ -1371,6 +1371,9 @@ function GridFieldBody({
   const hostFailedEmpty = !!error && rows.length === 0;
   const hasGhost = !isList && allowAdd && hostFailedEmpty && (maxRows == null || maxRows > 0);
   const displayRows: Row[] = hasGhost ? [...rows, blankRow()] : rows;
+  // objectstack#41552 — the one-line hint under the grid, while any line is
+  // still drawn muted as untouched.
+  const hasUntouchedLine = !isList && rows.some(isUntouchedNewRow);
   const addLabel = cfg.addLabel || t('fields.grid.addLine', { defaultValue: 'Add line' });
 
   /**
@@ -1760,6 +1763,12 @@ function GridFieldBody({
                 // copied, still held, named with the code it was copied under
                 // once the line's differs. A currency change writes no amount.
                 const withheldPick = withheldFills.get(rowIdx);
+                // objectstack#41552 — a line started on its defaults and not
+                // edited yet is left out of the total and the save
+                // (`isUntouchedNewRow`), so its cells read muted until its
+                // first edit takes the mark off; the hint under the grid
+                // says why. What is counted or stored does not change here.
+                const untouched = !isGhost && !isList && isUntouchedNewRow(row);
                 const pickStands =
                   !!withheldPick && !isList && String(row[withheldPick.lookup] ?? '') === String(withheldPick.picked ?? '');
                 const lineCurrencyNow = pickStands
@@ -1780,6 +1789,7 @@ function GridFieldBody({
                   <React.Fragment key={rowIdx}>
                   <tr
                     className={cn('group', !isGhost && 'hover:bg-muted/30')}
+                    data-untouched={untouched ? '' : undefined}
                     {...(allowReorder && !isGhost
                       ? {
                           onDragOver: (e: React.DragEvent) => { if (dragIndex.current != null) e.preventDefault(); },
@@ -1805,7 +1815,7 @@ function GridFieldBody({
                             <GripVertical className="h-3.5 w-3.5" />
                           </span>
                         )}
-                        <span className={cn(isGhost && 'opacity-30')}>{rowIdx + 1}</span>
+                        <span className={cn(isGhost && 'opacity-30', untouched && 'opacity-60')}>{rowIdx + 1}</span>
                       </span>
                     </td>
                     {columns.map((c, colIdx) => {
@@ -1850,6 +1860,7 @@ function GridFieldBody({
                             'border-r border-border/40 px-1 py-0.5 align-middle last:border-r-0',
                             isList && 'px-2 py-1.5',
                             invalid && 'bg-destructive/5 ring-1 ring-inset ring-destructive/50',
+                            untouched && 'opacity-60',
                           )}
                         >
                           {renderCellInput(c, colIdx, rowIdx, row, invalid)}
@@ -1971,6 +1982,14 @@ function GridFieldBody({
           )}
         </table>
       </div>
+
+      {hasUntouchedLine && (
+        <p className="px-1 text-xs text-muted-foreground" data-testid="line-items-untouched-hint">
+          {t('fields.grid.untouchedHint', {
+            defaultValue: 'Dimmed lines aren’t counted or saved until you edit them.',
+          })}
+        </p>
+      )}
 
       {allowAdd && (
         <Button

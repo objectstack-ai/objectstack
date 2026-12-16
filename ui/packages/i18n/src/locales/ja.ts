@@ -602,6 +602,7 @@ const ja = {
       duplicateRow: "行を複製",
       removeRow: "行を削除",
       columnHelp: "ヘルプ",
+      untouchedHint: "薄く表示された行は、編集するまで合計に含まれず、保存もされません。",
     },
   },
   table: {

@@ -606,6 +606,7 @@ const pt = {
       duplicateRow: "Duplicar linha",
       removeRow: "Remover linha",
       columnHelp: "Ajuda",
+      untouchedHint: "Linhas esmaecidas não são contadas nem salvas até que você as edite.",
     },
   },
   table: {
