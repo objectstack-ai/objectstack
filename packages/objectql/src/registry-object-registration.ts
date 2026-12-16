@@ -1002,9 +1002,9 @@ export class ObjectRegistrationFacet {
           return childOwner.packageId ?? null;
         },
         // [#41412] Who adds a child's lookup: a list placement's `child.field` is that package's.
-        lookupPackageOf: (child, field) => {
+        lookupPackageOf: (child, field, parent) => {
           const fqn = this.resolveObjectKey(child);
-          return fieldAdderOf(fqn === undefined ? undefined : this.objectContributors.get(fqn), field);
+          return fieldAdderOf(fqn === undefined ? undefined : this.objectContributors.get(fqn), field, parent);
         },
       });
       merged = placed.object;

@@ -549,9 +549,9 @@ export class PlatformGlobalFacet {
         return childOwner.packageId ?? null;
       },
       // [#41412] Who adds a child's lookup: a list placement's `child.field` is that package's.
-      (child, field) => {
+      (child, field, parent) => {
         const childKey = this.resolveObjectKey(child);
-        return fieldAdderOf(childKey === undefined ? undefined : this.objectContributors.get(childKey), field);
+        return fieldAdderOf(childKey === undefined ? undefined : this.objectContributors.get(childKey), field, parent);
       },
     );
     if (!extended && addedFields === undefined && placedLists === undefined) return owner.definition;
@@ -836,7 +836,7 @@ function packagedPlacedRelatedLists(
   owner: ServiceObject,
   extenders: readonly ObjectContributor[],
   childPackageOf: (child: string) => string | null | undefined,
-  lookupPackageOf: (child: string, field: string) => string | null | undefined,
+  lookupPackageOf: (child: string, field: string, parent: string) => string | null | undefined,
 ): unknown[] | undefined {
   const placing = placementContributorsOf(extenders, ownFieldNamesOf(owner));
   if (placing.length === 0) return undefined;

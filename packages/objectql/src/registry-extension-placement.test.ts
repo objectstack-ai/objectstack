@@ -217,9 +217,10 @@ describe('#41412 — where the owner names the list, its entry wins and a key it
     expect(withContract([own, 'crm_contact'])).toEqual([own, 'crm_contact']);
   });
 
-  it('A names one relationship of the child, B places the bare child: that entry takes B\'s label', () => {
-    expect(withContract(['acme_contract.account_id'])).toEqual([
-      { list: 'acme_contract.account_id', label: 'Contracts', columns: ['account_id', 'name'] },
+  it('A names the list as { list } by the same name: that entry is filled too', () => {
+    expect(withContract([{ list: 'acme_contract' }, 'crm_contact'])).toEqual([
+      { list: 'acme_contract', label: 'Contracts', columns: ['account_id', 'name'] },
+      'crm_contact',
     ]);
   });
 
@@ -236,6 +237,52 @@ describe('#41412 — where the owner names the list, its entry wins and a key it
     extend(reg, [PLACEMENT]);
     const body = served(reg);
     expect((reg.foldObjectExtendersOnto(OBJ, structuredClone(body)) as any).relatedLists).toEqual(body.relatedLists);
+  });
+});
+
+describe('#41412 — an entry that only covers the placed list keeps its own display, named', () => {
+  // Fill only on the same name: a covering entry draws other lists too (the bare
+  // child) or is only part of the placed one (a relationship of the child).
+  const coverNote = (list: string, covering: string): string =>
+    `[Registry] An extension of object "${OBJ}" from package "${EXT_PKG}" places list '${list}' (place[0]), ` +
+    `which keeps the position "${OBJ}" gives it: its \`relatedLists\` names it as ${covering}, so this entry's ` +
+    '`label` / `columns` are not applied.';
+  const lines = (warn: { mock: { calls: unknown[][] } }): string[] => warn.mock.calls.map((c) => String(c[0]));
+  const twoLookups = {
+    name: 'acme_contract',
+    label: 'Contract',
+    fields: {
+      a: { name: 'a', type: 'lookup', label: 'Account A', reference: OBJ },
+      b: { name: 'b', type: 'lookup', label: 'Account B', reference: OBJ },
+    },
+  };
+
+  it('A writes the bare child, B places child.field: A\'s bare entry is untouched, the note names it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
+    reg.registerObject(twoLookups as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract.a', label: 'Contracts (A)', columns: ['a'] }]);
+    expect(served(reg).relatedLists).toEqual(['acme_contract', 'crm_contact']);
+    expect(lines(warn)).toContain(coverNote('acme_contract.a', "'acme_contract'"));
+  });
+
+  it('A writes two relationships of the child, B places the bare child: neither entry is filled, both named', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const own = [{ list: 'acme_contract.a', columns: ['a'] }, 'acme_contract.b', 'crm_contact'];
+    const reg = withVendor(vendorAccount({ relatedLists: own }));
+    reg.registerObject(twoLookups as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract', label: 'Contracts', columns: ['b'] }]);
+    expect(served(reg).relatedLists).toEqual(own);
+    expect(lines(warn)).toContain(coverNote('acme_contract', "'acme_contract.a', 'acme_contract.b'"));
+  });
+
+  it('a covering entry and a placement with no label / columns: untouched and not named (control)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = withVendor(vendorAccount({ relatedLists: ['acme_contract', 'crm_contact'] }));
+    reg.registerObject(twoLookups as any, EXT_PKG, undefined, 'own');
+    extend(reg, [{ list: 'acme_contract.a', after: 'crm_contact' }]);
+    expect(served(reg).relatedLists).toEqual(['acme_contract', 'crm_contact']);
+    expect(lines(warn).some((l) => l.includes("places list 'acme_contract.a'"))).toBe(false);
   });
 });
 

@@ -25,14 +25,14 @@ function registry(): SchemaRegistry {
   return reg;
 }
 
-/** A's parent (declaring `relatedLists: ['*']`) and B's child, which has no lookup to it. */
-function threePackages(): SchemaRegistry {
+/** A's parent (declaring `relatedLists`, `['*']` by default) and B's child, which has no lookup to it. */
+function threePackages(relatedLists: unknown[] = ['*']): SchemaRegistry {
   const reg = registry();
   reg.registerObject({
     name: PARENT,
     label: 'Milestone',
     fields: { name: { name: 'name', type: 'text', label: 'Name' } },
-    relatedLists: ['*'],
+    relatedLists,
   } as never, A, undefined, 'own');
   reg.registerObject({
     name: CHILD,
@@ -42,11 +42,11 @@ function threePackages(): SchemaRegistry {
   return reg;
 }
 
-/** D: adds the lookup to B's child. */
-function addLookup(reg: SchemaRegistry, pkg = D): void {
+/** D: adds the lookup to B's child (or, given `def`, some other field named parent_a). */
+function addLookup(reg: SchemaRegistry, pkg = D, def: Record<string, unknown> = { type: 'lookup', reference: PARENT }): void {
   reg.registerObject({
     name: CHILD,
-    fields: { parent_a: { name: 'parent_a', type: 'lookup', label: 'Milestone', reference: PARENT } },
+    fields: { parent_a: { name: 'parent_a', label: 'Milestone', ...def } },
   } as never, pkg, undefined, 'extend');
 }
 
@@ -89,6 +89,41 @@ describe('#41412 — a package that adds the lookup places child.field', () => {
     );
   });
 
+  it.each([
+    ['a text field', { type: 'text' }],
+    ['a lookup to another object', { type: 'lookup', reference: 'elsewhere' }],
+  ])('[N1] D adds parent_a as %s: not D\'s list, skipped and named as the child owner\'s, as defineStack refuses it', (_label, def) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = threePackages();
+    addLookup(reg, D, def);
+    placeList(reg, D);
+    expect((reg.getObject(PARENT) as any).relatedLists).toEqual(['*']);
+    expect((reg.getPackagedObjectBase(PARENT) as any)?.relatedLists).toEqual(['*']);
+    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toContain(
+      `places list '${LIST}' (place[0]), whose object '${CHILD}' is package "${B}"'s, not a child object this package defines`,
+    );
+  });
+
+  it('A names the bare child (every child_b list), D places child_b.parent_a: A\'s entry keeps its display, named', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = threePackages([CHILD, '*']);
+    addLookup(reg);
+    placeList(reg, D);
+    expect((reg.getObject(PARENT) as any).relatedLists).toEqual([CHILD, '*']);
+    expect(warn.mock.calls.map((c) => String(c[0]))).toContain(
+      `[Registry] An extension of object "${PARENT}" from package "${D}" places list '${LIST}' (place[0]), which keeps ` +
+      `the position "${PARENT}" gives it: its \`relatedLists\` names it as '${CHILD}', so this entry's \`label\` / ` +
+      '`columns` are not applied.',
+    );
+  });
+
+  it('A names child_b.parent_a by the same name: D\'s label and columns fill A\'s entry (control)', () => {
+    const reg = threePackages([LIST, '*']);
+    addLookup(reg);
+    placeList(reg, D);
+    expect((reg.getObject(PARENT) as any).relatedLists).toEqual([{ list: LIST, label: 'Expenses', columns: ['name', 'amount'] }, '*']);
+  });
+
   it('the bare child is still the child owner\'s: D placing child_b is skipped', () => {
     const reg = threePackages();
     addLookup(reg);
@@ -108,5 +143,13 @@ describe('#41412 — fieldAdderOf reads who adds a field', () => {
     expect(fieldAdderOf([contributor('own', B, {})], 'parent_a')).toBeUndefined();
     expect(fieldAdderOf([contributor('own', B, {}), contributor('extend', undefined, lookup)], 'parent_a')).toBeNull();
     expect(fieldAdderOf(undefined, 'parent_a')).toBeUndefined();
+  });
+
+  it('[N1] with a reference: only a lookup / master_detail to it answers', () => {
+    const own = contributor('own', B, {});
+    expect(fieldAdderOf([own, contributor('extend', D, { parent_a: { type: 'lookup', reference: PARENT } })], 'parent_a', PARENT)).toBe(D);
+    expect(fieldAdderOf([own, contributor('extend', D, { parent_a: { type: 'master_detail', reference: PARENT } })], 'parent_a', PARENT)).toBe(D);
+    expect(fieldAdderOf([own, contributor('extend', D, { parent_a: { type: 'lookup', reference: 'other' } })], 'parent_a', PARENT)).toBeUndefined();
+    expect(fieldAdderOf([own, contributor('extend', D, { parent_a: { type: 'text' } })], 'parent_a', PARENT)).toBeUndefined();
   });
 });
