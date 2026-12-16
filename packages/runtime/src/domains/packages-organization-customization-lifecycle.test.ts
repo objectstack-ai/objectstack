@@ -126,6 +126,17 @@ describe('the five refused acts (merge question 21): 409 RESOURCE_CONFLICT, noth
         expectHeld(await call(d, `/${ID}`, 'PATCH', {}), d, 1, 'manifest is fixed');
     });
 
+    it('the protocol verbs refuse duplicate-as-source and manifest edit too, for an in-process caller', async () => {
+        const d = await withPackage();
+        await expect(d.protocol.duplicatePackage({ sourcePackageId: ID, targetPackageId: 'com.acme.copy' } as any))
+            .rejects.toMatchObject({ statusCode: 409, code: 'RESOURCE_CONFLICT', act: 'duplicate' });
+        await expect(d.protocol.updatePackage({ packageId: ID, patch: { name: 'Renamed' } }))
+            .rejects.toMatchObject({ statusCode: 409, code: 'RESOURCE_CONFLICT', act: 'edit-manifest' });
+        expect(d.registry.getPackage('com.acme.copy')).toBeUndefined();
+        expect(d.registry.getPackage(ID)?.manifest).toMatchObject({ name: 'Organization customization' });
+        expect(d.published).toHaveLength(1);
+    });
+
     it('the install primitive refuses enableOnInstall: false on it', async () => {
         const d = door();
         await expect(d.protocol.installPackage({

@@ -128,7 +128,7 @@ async function ensureOnce(
             throw refusal(409, `Package '${id}' is installed but is not the organization customization package: it `
                 + `declares ${typeof declaredNamespace === 'string' && declaredNamespace !== '' ? `namespace '${declaredNamespace}'` : 'no namespace'}, `
                 + `not '${namespace}'. It is not adopted or rewritten — delete it, then ensure the package again `
-                + '(ADR-0146 D3).');
+                + '(ADR-0146 D3).', 'RESOURCE_CONFLICT');
         }
         return { packageId: id, namespace, created: false, writable: isWritablePackage(this.engine, id) };
     }

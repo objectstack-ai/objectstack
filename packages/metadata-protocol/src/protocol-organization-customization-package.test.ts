@@ -73,7 +73,7 @@ describe('ensureOrganizationCustomizationPackage', () => {
 
     it('never adopts a package under the id that declares another namespace: 409', async () => {
         const { h, calls } = host({ [ID]: { manifest: { id: ID, namespace: 'orgcust' } } });
-        await expect(run(h)).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining("declares namespace 'orgcust'") });
+        await expect(run(h)).rejects.toMatchObject({ statusCode: 409, code: 'RESOURCE_CONFLICT', message: expect.stringContaining("declares namespace 'orgcust'") });
         expect(calls).toHaveLength(0);
     });
 

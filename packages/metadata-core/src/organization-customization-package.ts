@@ -38,6 +38,7 @@
 import {
     ORGANIZATION_CUSTOMIZATION_NAMESPACE,
     ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+    ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
 } from '@objectstack/spec/kernel';
 
 /** The ensure door's route, named in every sentence that sends an administrator to it. */
@@ -52,6 +53,38 @@ export function isOrganizationCustomizationManifest(manifest: unknown): boolean 
     if (!manifest || typeof manifest !== 'object') return false;
     const m = manifest as { id?: unknown; namespace?: unknown };
     return m.id === ORGANIZATION_CUSTOMIZATION_PACKAGE_ID && m.namespace === ORGANIZATION_CUSTOMIZATION_NAMESPACE;
+}
+
+/** The manifest keys the ensure door writes, and the only ones an install of the package may carry. */
+const ENSURED_MANIFEST_KEYS: ReadonlySet<string> = new Set(['id', 'name', 'version', 'type', 'scope', 'namespace']);
+
+/** The version the ensure door writes. */
+const ENSURED_MANIFEST_VERSION = '0.1.0';
+
+/**
+ * Why an install door that admits the package refuses `manifest`, or
+ * `undefined` when it is exactly the manifest the ensure door writes: the id,
+ * the namespace, the English name, version `0.1.0`, `type: 'module'`, `scope`
+ * `project` or absent, and no other key. The manifest is the platform's
+ * (merge question 21), so an install — an export of the package arriving in
+ * another environment — carries it unchanged; any other name, version, type,
+ * dependency or key would be an edit the manifest door refuses. Asked only
+ * for a manifest {@link isOrganizationCustomizationManifest} holds.
+ */
+export function organizationCustomizationManifestRefusal(manifest: unknown): string | undefined {
+    if (!isOrganizationCustomizationManifest(manifest)) return undefined;
+    const m = manifest as Record<string, unknown>;
+    const differs: string[] = [];
+    for (const key of Object.keys(m)) if (!ENSURED_MANIFEST_KEYS.has(key)) differs.push(`\`${key}\` (not written by its ensure door)`);
+    if (m.name !== ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME) differs.push(`\`name\` (must be '${ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME}')`);
+    if (m.version !== ENSURED_MANIFEST_VERSION) differs.push(`\`version\` (must be '${ENSURED_MANIFEST_VERSION}')`);
+    if (m.type !== 'module') differs.push("`type` (must be 'module')");
+    if (m.scope !== undefined && m.scope !== 'project') differs.push("`scope` (must be 'project')");
+    if (differs.length === 0) return undefined;
+    return `Package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}' is the deployment's organization customization package `
+        + '(ADR-0146 D3), and its manifest is fixed by the platform: it installs only as its ensure door writes it. '
+        + `This manifest differs in ${differs.join(', ')}. Install the package's own export unchanged, or create it `
+        + `with \`POST ${ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE}\`. Nothing was installed.`;
 }
 
 /**

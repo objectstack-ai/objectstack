@@ -216,6 +216,42 @@ describe('the install doors admit the package only as its ensure door writes it'
         expect(d.published).toHaveLength(0);
     });
 
+    it('a first install with a manifest other than the ensure door\'s is refused 400, nothing written', async () => {
+        for (const manifest of [
+            { ...EXPORTED, name: 'Renamed' },
+            { ...EXPORTED, version: '2.0.0' },
+            { ...EXPORTED, type: 'app' },
+            { ...EXPORTED, dependencies: { 'com.acme.crm': '^1' } },
+            { ...EXPORTED, description: 'extra key' },
+        ]) {
+            const d = door();
+            const r = await install(d, { manifest });
+            expectRefusal(r, 400, 'INVALID_REQUEST', 'installs only as its ensure door writes it');
+            expect(d.registry.getPackage(ID)).toBeUndefined();
+            expect(d.published).toHaveLength(0);
+        }
+    });
+
+    it('an overwrite of the installed package is a manifest edit: 409, nothing changed', async () => {
+        const d = door();
+        expect((await ensure(d)).response.status).toBe(201);
+        for (const manifest of [EXPORTED, { ...EXPORTED, name: 'Renamed', version: '9.9.9' }]) {
+            const r = await install(d, { manifest, overwrite: true });
+            expectRefusal(r, 409, 'RESOURCE_CONFLICT', 'manifest is fixed');
+        }
+        expect(d.registry.getPackage(ID)?.manifest).toMatchObject(EXPORTED);
+        expect(d.published).toHaveLength(1);
+    });
+
+    it('an overwrite of a same-id package under another namespace never adopts it: 409', async () => {
+        const d = door();
+        d.registry.installPackage({ ...EXPORTED, name: 'Hand-made', namespace: 'orgcust' } as any, 'authored');
+        const r = await install(d, { manifest: EXPORTED, overwrite: true });
+        expectRefusal(r, 409, 'RESOURCE_CONFLICT', 'manifest is fixed');
+        expect(d.registry.getPackage(ID)?.manifest).toMatchObject({ namespace: 'orgcust', name: 'Hand-made' });
+        expect(d.published).toHaveLength(0);
+    });
+
     it('a duplicate onto the id is refused: the target is not admitted', async () => {
         const d = door();
         expect((await install(d, { manifest: { id: 'com.acme.src', name: 'Src', version: '1.0.0', type: 'module' } })).response.status).toBe(201);

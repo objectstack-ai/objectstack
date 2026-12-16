@@ -11,6 +11,7 @@ import {
     isInstalledOrganizationCustomizationPackage,
     isOrganizationCustomizationManifest,
     isOrganizationCustomizationRefusalError,
+    organizationCustomizationManifestRefusal,
     organizationCustomizationRefusalError,
     organizationCustomizationRefusalMessage,
     type OrganizationCustomizationRefusedAct,
@@ -78,5 +79,34 @@ describe('the five refused acts: one sentence each, thrown 409 RESOURCE_CONFLICT
     it('another error is not the carrier', () => {
         expect(isOrganizationCustomizationRefusalError(new Error('x'))).toBe(false);
         expect(isOrganizationCustomizationRefusalError(Object.assign(new Error('x'), { statusCode: 409 }))).toBe(false);
+    });
+});
+
+describe('organizationCustomizationManifestRefusal: only the manifest its ensure door writes installs', () => {
+    const ENSURED = { id: ID, name: 'Organization customization', version: '0.1.0', type: 'module', scope: 'project', namespace: NS };
+
+    it('the ensured manifest, with or without scope, is admitted', () => {
+        expect(organizationCustomizationManifestRefusal(ENSURED)).toBeUndefined();
+        const { scope: _scope, ...noScope } = ENSURED;
+        expect(organizationCustomizationManifestRefusal(noScope)).toBeUndefined();
+    });
+
+    it('any other name, version, type, scope, dependency or key is refused, naming it', () => {
+        const cases: Array<[Record<string, unknown>, string]> = [
+            [{ ...ENSURED, name: 'X' }, '`name`'],
+            [{ ...ENSURED, version: '1.0.0' }, '`version`'],
+            [{ ...ENSURED, type: 'app' }, '`type`'],
+            [{ ...ENSURED, scope: 'cloud' }, '`scope`'],
+            [{ ...ENSURED, dependencies: {} }, '`dependencies`'],
+        ];
+        for (const [manifest, named] of cases) {
+            const refusal = organizationCustomizationManifestRefusal(manifest);
+            expect(refusal, named).toContain(named);
+            expect(refusal).toContain('Nothing was installed.');
+        }
+    });
+
+    it('is silent for any manifest that is not the package', () => {
+        expect(organizationCustomizationManifestRefusal({ ...ENSURED, namespace: 'x', name: 'Y' })).toBeUndefined();
     });
 });

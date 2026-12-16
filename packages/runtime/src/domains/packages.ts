@@ -217,7 +217,7 @@ import {
     organizationCustomizationActRefusal,
     refuseOrganizationCustomizationAct,
 } from './package-organization-customization.js';
-import { isOrganizationCustomizationManifest } from '@objectstack/metadata-core';
+import { isOrganizationCustomizationManifest, organizationCustomizationManifestRefusal } from '@objectstack/metadata-core';
 
 /**
  * [#13598] The `protocol` service slot **as this domain reaches it** — one
@@ -2954,10 +2954,21 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     response: deps.error(reservedRefusal.message, 400, { code: 'INVALID_REQUEST', ...reservedRefusal.details }),
                 };
             }
-            // [#40333, ADR-0146 D3 merge question 21] …and never installs it
-            // disabled: refused `409` before either limb writes.
-            if (request?.enableOnInstall === false && isOrganizationCustomizationManifest(manifest)) {
-                return organizationCustomizationActRefusal(deps, 'install-disabled');
+            // [#40333, ADR-0146 D3 merge question 21] …only as its ensure door
+            // writes it: the manifest is the platform's, so an install over an
+            // installed package under the id (`overwrite: true`) would be the
+            // edit `PATCH /:id` refuses, or would adopt a package the ensure
+            // door refuses to adopt — refused `409` as a manifest edit; and a
+            // fresh install carrying any other name, version, type,
+            // dependency or key is refused `400`. Never installed disabled
+            // either. All before either limb writes.
+            if (isOrganizationCustomizationManifest(manifest)) {
+                if (registry.getPackage(pkgId)) return organizationCustomizationActRefusal(deps, 'edit-manifest');
+                const manifestRefused = organizationCustomizationManifestRefusal(manifest);
+                if (manifestRefused !== undefined) {
+                    return { handled: true, response: deps.error(manifestRefused, 400, { code: 'INVALID_REQUEST' }) };
+                }
+                if (request?.enableOnInstall === false) return organizationCustomizationActRefusal(deps, 'install-disabled');
             }
             // ⚠️ The MANIFEST handed on is the one the caller sent, ⛔ not the
             // parsed copy. `ManifestSchema` applies defaults at parse time

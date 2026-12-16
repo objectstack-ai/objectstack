@@ -50,6 +50,7 @@ import { packagePersistFailureError } from './protocol.js';
 import {
     assertDeclaredDependencies,
     assertProtocolCompat,
+    isInstalledOrganizationCustomizationPackage,
     isOrganizationCustomizationManifest,
     organizationCustomizationRefusalError,
     platformReservedMarkerError,
@@ -236,8 +237,11 @@ export interface InstallPackageDoorMembers {
      * (ADR-0146 D3): its id under the platform prefix is then not refused when
      * the manifest declares the package's namespace (`@objectstack/metadata-core`'s
      * reserved-marker predicate). Set by the package's ensure door and the
-     * HTTP install door; absent everywhere else, so a duplicate's target and
-     * the unmanaged import still refuse the id.
+     * HTTP install door (for that manifest only); absent everywhere else, so a
+     * duplicate's target and the unmanaged import still refuse the id. The
+     * `sys_packages` boot hydration (`@objectstack/service-package`) admits it
+     * too, on the reserved-marker predicate itself rather than through this
+     * primitive.
      */
     admitOrganizationCustomization?: boolean;
 }
@@ -557,6 +561,11 @@ export async function updatePackage(
     packageId: string;
     patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> };
 }): Promise<{ package: any; message: string }> {
+    // [#40333, ADR-0146 D3 merge question 21] The organization customization
+    // package's manifest is the platform's: refused before the registry edit.
+    if (isInstalledOrganizationCustomizationPackage(request.packageId, (id) => this.engine.registry.getPackage?.(id))) {
+        throw organizationCustomizationRefusalError('edit-manifest');
+    }
     // [#21243] The row as it stood before the patch — copied, because
     // `updatePackageManifest` edits the row and its manifest IN PLACE.
     const prior = snapshotPackageRow(this.engine.registry.getPackage?.(request.packageId));
