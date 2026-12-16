@@ -96,8 +96,8 @@ export const zhCN: TranslationData = {
         nav_scim_credentials: { label: 'SCIM 凭据' },
         nav_api_keys: { label: 'API 密钥' },
         nav_access_overview: { label: '访问总览' },
-        nav_access_positions: { label: '岗位' },
-        nav_access_permission_sets: { label: '权限集' },
+        nav_access_positions: { label: '岗位', keywords: ['岗位成员'] },
+        nav_access_permission_sets: { label: '权限集', keywords: ['权限集授权'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

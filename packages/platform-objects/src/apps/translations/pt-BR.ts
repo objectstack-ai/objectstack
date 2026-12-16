@@ -97,8 +97,8 @@ export const ptBR: TranslationData = {
         nav_scim_credentials: { label: 'Credenciais SCIM' },
         nav_api_keys: { label: 'Chaves de API' },
         nav_access_overview: { label: 'Visão geral de acesso' },
-        nav_access_positions: { label: 'Cargos' },
-        nav_access_permission_sets: { label: 'Conjuntos de permissões' },
+        nav_access_positions: { label: 'Cargos', keywords: ['Membros de cargos'] },
+        nav_access_permission_sets: { label: 'Conjuntos de permissões', keywords: ['Concessões de conjuntos de permissões'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

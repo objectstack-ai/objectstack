@@ -97,8 +97,8 @@ export const ko: TranslationData = {
         nav_scim_credentials: { label: 'SCIM 자격 증명' },
         nav_api_keys: { label: 'API 키' },
         nav_access_overview: { label: '액세스 개요' },
-        nav_access_positions: { label: '직위' },
-        nav_access_permission_sets: { label: '권한 세트' },
+        nav_access_positions: { label: '직위', keywords: ['직위 구성원'] },
+        nav_access_permission_sets: { label: '권한 세트', keywords: ['권한 세트 부여'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

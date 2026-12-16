@@ -111,8 +111,11 @@ const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[
 
 // ── Renamed entries: the former and the new label in every locale ────────────
 //
-// The first twelve are this package's entries; the last two are contributed
-// by capability plugins and only labelled here. Their English label is the
+// The first fourteen are this package's entries; the last two are contributed
+// by capability plugins and only labelled here. Positions and Permission Sets
+// (#41584) are new entries that took over the retired plugin-security entries
+// Position Members and Permission Set Grants: each keeps the retired entry's
+// name, in every locale, as its alias (the seat's call on that card). Their English label is the
 // plugin's own literal (each plugin's tests hold the English bundle to it); the
 // literal took the `en` column's name with #39204, and the plugin's item
 // carries the former English name as its search alias.
@@ -130,6 +133,8 @@ const NEW_LABEL: Record<string, Record<Locale, string>> = {
   nav_settings_lifecycle: { 'en': 'Data Retention', 'zh-CN': '数据保留', 'zh-Hant': '資料保留', 'ja-JP': 'データ保持', 'ko': '데이터 보존', 'es-ES': 'Retención de datos', 'fr': 'Conservation des données', 'pt-BR': 'Retenção de dados', 'ru': 'Хранение данных', 'de': 'Datenaufbewahrung', 'ar': 'الاحتفاظ بالبيانات' },
   nav_notifications: { 'en': 'Delivery Log', 'zh-CN': '发送记录', 'zh-Hant': '傳送記錄', 'ja-JP': '送信履歴', 'ko': '발송 기록', 'es-ES': 'Registro de envíos', 'fr': 'Journal des envois', 'pt-BR': 'Registro de envios', 'ru': 'Журнал отправки', 'de': 'Versandprotokoll', 'ar': 'سجل الإرسال' },
   nav_sessions: { 'en': 'Active Sessions', 'zh-CN': '在线会话', 'zh-Hant': '線上工作階段', 'ja-JP': 'アクティブなセッション', 'ko': '활성 세션', 'es-ES': 'Sesiones activas', 'fr': 'Sessions actives', 'pt-BR': 'Sessões ativas', 'ru': 'Активные сеансы', 'de': 'Aktive Sitzungen', 'ar': 'الجلسات النشطة' },
+  nav_access_positions: { 'en': 'Positions', 'zh-CN': '岗位', 'zh-Hant': '職位', 'ja-JP': '役職', 'ko': '직위', 'es-ES': 'Puestos', 'fr': 'Postes', 'pt-BR': 'Cargos', 'ru': 'Должности', 'de': 'Positionen', 'ar': 'المناصب' },
+  nav_access_permission_sets: { 'en': 'Permission Sets', 'zh-CN': '权限集', 'zh-Hant': '權限集', 'ja-JP': '権限セット', 'ko': '권한 세트', 'es-ES': 'Conjuntos de permisos', 'fr': 'Ensembles d’autorisations', 'pt-BR': 'Conjuntos de permissões', 'ru': 'Наборы разрешений', 'de': 'Berechtigungssätze', 'ar': 'مجموعات الأذونات' },
   nav_record_shares: { 'en': 'Sharing Details', 'zh-CN': '共享明细', 'zh-Hant': '共用明細', 'ja-JP': '共有の明細', 'ko': '공유 내역', 'es-ES': 'Detalle de uso compartido', 'fr': 'Détail des partages', 'pt-BR': 'Detalhes de compartilhamento', 'ru': 'Сведения о доступе', 'de': 'Freigabedetails', 'ar': 'تفاصيل المشاركة' },
   nav_queues: { 'en': 'Work Queues', 'zh-CN': '工作队列', 'zh-Hant': '工作佇列', 'ja-JP': '作業キュー', 'ko': '작업 대기열', 'es-ES': 'Colas de trabajo', 'fr': 'Files de travail', 'pt-BR': 'Filas de trabalho', 'ru': 'Рабочие очереди', 'de': 'Arbeitswarteschlangen', 'ar': 'قوائم انتظار العمل' },
 };
@@ -147,6 +152,8 @@ const FORMER_LABEL: Record<string, Record<Locale, string>> = {
   nav_settings_lifecycle: { 'en': 'Data Lifecycle', 'zh-CN': '数据生命周期', 'zh-Hant': '資料生命週期', 'ja-JP': 'データライフサイクル', 'ko': '데이터 수명 주기', 'es-ES': 'Ciclo de vida de los datos', 'fr': 'Cycle de vie des données', 'pt-BR': 'Ciclo de vida dos dados', 'ru': 'Жизненный цикл данных', 'de': 'Datenlebenszyklus', 'ar': 'دورة حياة البيانات' },
   nav_notifications: { 'en': 'Notifications', 'zh-CN': '通知', 'zh-Hant': '通知', 'ja-JP': '通知', 'ko': '알림', 'es-ES': 'Notificaciones', 'fr': 'Notifications', 'pt-BR': 'Notificações', 'ru': 'Уведомления', 'de': 'Benachrichtigungen', 'ar': 'الإشعارات' },
   nav_sessions: { 'en': 'Sessions', 'zh-CN': '会话', 'zh-Hant': '工作階段', 'ja-JP': 'セッション', 'ko': '세션', 'es-ES': 'Sesiones', 'fr': 'Sessions', 'pt-BR': 'Sessões', 'ru': 'Сеансы', 'de': 'Sitzungen', 'ar': 'الجلسات' },
+  nav_access_positions: { 'en': 'Position Members', 'zh-CN': '岗位成员', 'zh-Hant': '職位成員', 'ja-JP': 'ポジションのメンバー', 'ko': '직위 구성원', 'es-ES': 'Miembros de posiciones', 'fr': 'Membres des postes', 'pt-BR': 'Membros de cargos', 'ru': 'Участники должностей', 'de': 'Positionsmitglieder', 'ar': 'أعضاء المناصب' },
+  nav_access_permission_sets: { 'en': 'Permission Set Grants', 'zh-CN': '权限集授权', 'zh-Hant': '權限集授權', 'ja-JP': '権限セットの付与', 'ko': '권한 세트 부여', 'es-ES': 'Concesiones de conjuntos de permisos', 'fr': 'Octroi des ensembles d’autorisations', 'pt-BR': 'Concessões de conjuntos de permissões', 'ru': 'Предоставление наборов разрешений', 'de': 'Vergabe von Berechtigungssätzen', 'ar': 'منح مجموعات الأذونات' },
   nav_record_shares: { 'en': 'Record Shares', 'zh-CN': '记录共享', 'zh-Hant': '記錄共用', 'ja-JP': 'レコード共有', 'ko': '레코드 공유', 'es-ES': 'Registros Compartidos', 'fr': 'Partages d’enregistrements', 'pt-BR': 'Compartilhamentos de registros', 'ru': 'Общий доступ к записям', 'de': 'Datensatzfreigaben', 'ar': 'مشاركات السجلات' },
   nav_queues: { 'en': 'Queues', 'zh-CN': '队列', 'zh-Hant': '佇列', 'ja-JP': 'キュー', 'ko': '대기열', 'es-ES': 'Colas', 'fr': 'Files d’attente', 'pt-BR': 'Filas', 'ru': 'Очереди', 'de': 'Warteschlangen', 'ar': 'قوائم الانتظار' },
 };
@@ -182,6 +189,8 @@ const SOURCE_KEYWORDS: Record<string, string[]> = {
   // search for it finds that entry, not the Delivery Log.
   nav_notifications: ['Notifications'],
   nav_sessions: ['Sessions'],
+  nav_access_positions: ['Position Members'],
+  nav_access_permission_sets: ['Permission Set Grants'],
 };
 
 /** Ruling D4: Business Units keeps its name; these are its search aliases. */
@@ -358,9 +367,23 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
 // phase 1) draws the group as 访问总览 / 岗位 / 权限集 / 共享规则 / 共享明细.
 // This package contributes the first three; plugin-sharing the last two. No
 // directory hub sits between the entries and the lists they open, and neither
-// Position Members nor Permission Set Grants is an entry any more.
+// Position Members nor Permission Set Grants is an entry any more: their names
+// are aliases of the entries that took the job over (the alias table above).
 describe('Access & Sharing: direct Positions and Permission Sets entries (#41584)', () => {
   const DIRECTORY = '/apps/setup/component/security/access-directory';
+
+  it('the retired entries\' names find only the entry that took each job over, in every locale', () => {
+    const all = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items as NavItem[]);
+    const holders = (name: string) => all.filter((i) => (i.keywords ?? []).includes(name)).map((i) => i.id);
+    expect(holders('Position Members')).toEqual(['nav_access_positions']);
+    expect(holders('Permission Set Grants')).toEqual(['nav_access_permission_sets']);
+    for (const locale of TRANSLATED) {
+      const nodes = Object.entries((BUNDLES[locale].apps?.setup?.navigation ?? {}) as Record<string, BundleNode>);
+      const found = (name: string) => nodes.filter(([, n]) => (n.keywords ?? []).includes(name)).map(([id]) => id);
+      expect({ locale, ids: found(FORMER_LABEL.nav_access_positions![locale]) }).toEqual({ locale, ids: ['nav_access_positions'] });
+      expect({ locale, ids: found(FORMER_LABEL.nav_access_permission_sets![locale]) }).toEqual({ locale, ids: ['nav_access_permission_sets'] });
+    }
+  });
 
   it('Positions and Permission Sets open their lists below the directory, in the environment scope', () => {
     expect(platformItem('nav_access_positions')).toMatchObject({

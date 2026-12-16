@@ -96,8 +96,8 @@ export const ar: TranslationData = {
         nav_scim_credentials: { label: 'بيانات اعتماد SCIM' },
         nav_api_keys: { label: 'مفاتيح API' },
         nav_access_overview: { label: 'نظرة عامة على الوصول' },
-        nav_access_positions: { label: 'المناصب' },
-        nav_access_permission_sets: { label: 'مجموعات الأذونات' },
+        nav_access_positions: { label: 'المناصب', keywords: ['أعضاء المناصب'] },
+        nav_access_permission_sets: { label: 'مجموعات الأذونات', keywords: ['منح مجموعات الأذونات'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

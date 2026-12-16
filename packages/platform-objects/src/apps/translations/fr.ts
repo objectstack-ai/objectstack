@@ -97,8 +97,8 @@ export const fr: TranslationData = {
         nav_scim_credentials: { label: 'Identifiants SCIM' },
         nav_api_keys: { label: 'Clés API' },
         nav_access_overview: { label: "Vue d'ensemble des accès" },
-        nav_access_positions: { label: 'Postes' },
-        nav_access_permission_sets: { label: 'Ensembles d’autorisations' },
+        nav_access_positions: { label: 'Postes', keywords: ['Membres des postes'] },
+        nav_access_permission_sets: { label: 'Ensembles d’autorisations', keywords: ['Octroi des ensembles d’autorisations'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

@@ -137,9 +137,12 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // Capabilities are not listed in Setup (ruled: they stay in Studio, and
       // on a permission set's system-functions tab). Who holds a position and
       // who carries a set are the position's Members tab and the set's Usage
-      // tab; plugin-security contributes no separate entry for either.
-      { id: 'nav_access_positions', type: 'url', label: 'Positions', url: '/apps/setup/component/security/access-directory/position?scope=environment', icon: 'user-check', requiredPermissions: ['studio.access'] },
-      { id: 'nav_access_permission_sets', type: 'url', label: 'Permission Sets', url: '/apps/setup/component/security/access-directory/permission?scope=environment', icon: 'key-round', requiredPermissions: ['studio.access'] },
+      // tab; plugin-security contributes no separate entry for either. Each
+      // keeps the name of the retired entry it took over as a search alias
+      // (Position Members, Permission Set Grants), so an administrator who
+      // searches the old name lands on the page that now does that job.
+      { id: 'nav_access_positions', type: 'url', label: 'Positions', url: '/apps/setup/component/security/access-directory/position?scope=environment', icon: 'user-check', requiredPermissions: ['studio.access'], keywords: ['Position Members'] },
+      { id: 'nav_access_permission_sets', type: 'url', label: 'Permission Sets', url: '/apps/setup/component/security/access-directory/permission?scope=environment', icon: 'key-round', requiredPermissions: ['studio.access'], keywords: ['Permission Set Grants'] },
     ],
   },
   {

@@ -96,8 +96,8 @@ export const jaJP: TranslationData = {
         nav_scim_credentials: { label: 'SCIM 資格情報' },
         nav_api_keys: { label: 'API キー' },
         nav_access_overview: { label: 'アクセス概要' },
-        nav_access_positions: { label: '役職' },
-        nav_access_permission_sets: { label: '権限セット' },
+        nav_access_positions: { label: '役職', keywords: ['ポジションのメンバー'] },
+        nav_access_permission_sets: { label: '権限セット', keywords: ['権限セットの付与'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in
