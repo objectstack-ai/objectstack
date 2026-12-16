@@ -1008,31 +1008,38 @@ export const PageRenderer: React.FC<{
             `title` is the objectui spelling; the spec's PageNodeSchema declares
             `label` (required), so dual-read it — mirrors the fallback
             DashboardRenderer already uses (framework#1878 §3 recheck). */}
-        {(showPageTitle || drawDescriptionHere) && (columnPage ? (
+        {(showPageTitle || drawDescriptionHere) && (
           // ADR-0167 D3 — a column page's title: 24px with a 32px line (20 /
           // 28 below 768px), semibold, the first thing in the column; the
           // description under it at 14px in the muted colour. The size lives
           // in ONE stylesheet rule, `.page-title`, beside the type tokens.
-          <div className="space-y-1" data-page-title-block="">
+          // Other pages keep their larger title. ONE `h1` element either way.
+          <div
+            className={columnPage ? 'space-y-1' : 'space-y-2'}
+            data-page-title-block={columnPage ? '' : undefined}
+          >
             {showPageTitle && (
-              <h1 className="page-title text-foreground">{pageTitle}</h1>
-            )}
-            {drawDescriptionHere && (
-              <p className="text-sm leading-sm-prose text-muted-foreground">{pageDescription}</p>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {showPageTitle && (
-              <h1 className="text-3xl font-bold tracking-tight text-foreground">
+              <h1
+                className={
+                  columnPage
+                    ? 'page-title text-foreground'
+                    : 'text-3xl font-bold tracking-tight text-foreground'
+                }
+              >
                 {pageTitle}
               </h1>
             )}
             {drawDescriptionHere && (
-              <p className="text-muted-foreground">{pageDescription}</p>
+              <p
+                className={
+                  columnPage ? 'text-sm leading-sm-prose text-muted-foreground' : 'text-muted-foreground'
+                }
+              >
+                {pageDescription}
+              </p>
             )}
           </div>
-        ))}
+        )}
 
         {/* Page body — type-specific layout */}
         <PageDescriptionContext.Provider value={headerDrawsDescription ? pageDescription : null}>
