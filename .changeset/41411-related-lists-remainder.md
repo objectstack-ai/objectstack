@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/objectql': minor
+'@objectstack/lint': patch
 '@object-ui/app-shell': minor
 '@object-ui/plugin-detail': minor
 '@object-ui/i18n': minor
