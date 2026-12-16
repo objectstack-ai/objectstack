@@ -191,6 +191,15 @@ export const zhHant: TranslationData = {
     },
   },
 
+  // The package-name overlay Setup's installed-apps list and Studio's package
+  // switcher draw (`TranslationData.packages`). The workbench: same word as
+  // `apps.workbench.label`. Tasks and Notes: this bundle's sys_task and sys_note
+  // plural labels, joined as the language says "X and Y".
+  packages: {
+    'com.objectstack.workbench': { name: '工作台' },
+    'com.objectstack.platform-objects.work': { name: '任務與備忘' },
+  },
+
   dashboards: {
     system_overview: {
       label: '系統概覽',

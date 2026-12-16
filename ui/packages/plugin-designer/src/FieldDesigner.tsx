@@ -16,7 +16,7 @@
 
 import React, { useState, useCallback, useMemo } from 'react';
 import { DESIGNER_FIELD_TYPES, type DesignerFieldDefinition, type DesignerFieldType } from '@object-ui/types';
-import { resolveFieldHistory } from '@objectstack/spec/data';
+import { resolveFieldHistory } from '@objectstack/spec/browser-safe';
 import type { ObjectGridSchema, ListColumn } from '@object-ui/types';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { DrawerForm } from '@object-ui/plugin-form';

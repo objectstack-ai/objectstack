@@ -4355,7 +4355,7 @@ export class AuthManager {
    */
   handleVendorRequest(request: Request, transport?: { remoteAddress?: string }): Promise<Response> {
     // [#25224 cut 10] The body moved to `auth-manager-request-routing.ts` (see `RequestRoutingHost`).
-    const host: Pick<RequestRoutingHost, 'config' | 'betterAuthEndpointPath' | 'getOrCreateAuth' | 'resolveClientAddress' | 'runSubjectErasureAtomically' | 'answerOAuthTokenRevocation' | 'runSsoCallback' | 'runSsoLogout' | 'runSsoDiscoveryEgress' | 'resolveAuthSecret'> = {
+    const host: Pick<RequestRoutingHost, 'config' | 'betterAuthEndpointPath' | 'getOrCreateAuth' | 'resolveClientAddress' | 'runSubjectErasureAtomically' | 'answerOAuthTokenRevocation' | 'runSsoCallback' | 'runSsoLogout' | 'runSsoDiscoveryEgress' | 'resolveAuthSecret' | 'rerunScimCleanupAfterUnchangedWrite'> = {
       config: this.config,
       betterAuthEndpointPath: (...a) => this.betterAuthEndpointPath(...a),
       getOrCreateAuth: (...a) => this.getOrCreateAuth(...a),
@@ -4366,6 +4366,7 @@ export class AuthManager {
       runSsoLogout: (...a) => this.runSsoLogout(...a),
       runSsoDiscoveryEgress: (...a) => this.runSsoDiscoveryEgress(...a),
       resolveAuthSecret: (...a) => this.resolveAuthSecret(...a),
+      rerunScimCleanupAfterUnchangedWrite: (...a) => this.rerunScimCleanupAfterUnchangedWrite(...a),
     };
     return handleRequest.call(host, request, transport);
   }
@@ -5310,6 +5311,31 @@ export class AuthManager {
     await markDirectoryProvisionedUsers(engine as never, [state.userId]);
     if (!liftsDirectoryBan) return;
     await applyUserUnban(writer, state.userId);
+  }
+
+  /**
+   * Re-run the deactivation clean-up for a SCIM Users PATCH or PUT the vendor
+   * served without the lifecycle callback (one that changed nothing), when the
+   * person behind it is inactive (`scim-unchanged-write-cleanup.ts`, called from
+   * the SCIM request arm of `handleRequest`, inside the request's scope). The
+   * answer the identity provider already has is never changed. Never throws.
+   */
+  private async rerunScimCleanupAfterUnchangedWrite(target: { scimUserId: string; connectionId: string }): Promise<void> {
+    const { rerunCleanupAfterUnchangedScimWrite } = await import('./scim-unchanged-write-cleanup.js');
+    await rerunCleanupAfterUnchangedScimWrite(
+      {
+        getContext: async () => {
+          const context = await this.getAuthContext();
+          return {
+            adapter: context.adapter,
+            deleteUserSessions: (userId: string) => context.internalAdapter.deleteUserSessions(userId),
+          };
+        },
+        reconcile: (state, context) => this.reconcileScimUserLifecycle(state, context),
+        logger: this.config.logger as never,
+      },
+      target,
+    );
   }
 
   /**

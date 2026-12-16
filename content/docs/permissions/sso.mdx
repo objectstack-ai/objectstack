@@ -913,7 +913,11 @@ the Console home page. The query takes three names, each at most once:
 provider echoes it when the door is its post-logout redirect); and `prompt`,
 with the single value `login`. `prompt=login` is handed to the provider's
 start, so the identity provider asks for the sign-in again even while it holds
-a session of its own. It works for an OpenID Connect provider only: on a SAML
+a session of its own. When that provider is another ObjectStack server (an
+environment signing in through the cloud that hosts it), its sign-in page shows
+the form even to a browser already signed in there, including one signed in as
+an account its access gate would refuse; that gate judges the sign-in that
+follows. It works for an OpenID Connect provider only: on a SAML
 provider the request is refused **400 `VALIDATION_ERROR`** and nothing starts.
 Any other name, any of the three sent twice, or another `prompt` value
 (`none`, `select_account`, `consent`, empty) is refused

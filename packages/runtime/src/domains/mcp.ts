@@ -1608,6 +1608,27 @@ export function buildMcpBridge(
             await callData('update', { object, id, data }, driver, envId, ec),
         remove: async (object: string, id: string) =>
             await callData('delete', { object, id }, driver, envId, ec),
+        // [ADR-0151 D3 rule 3] Who this request runs as, for the MCP delete
+        // tools' caller gate (`McpDataBridge.callerPrincipal`): the kind and the
+        // `onBehalfOf` delegator of the context the host admitted, the two
+        // members `actionExec.isAiServiceAccountCaller` reads for `run_action`,
+        // and nothing a client sent. No context answers `undefined`, which
+        // those tools refuse.
+        callerPrincipal: async () => {
+            if (!ec) return undefined;
+            const behalf = ec.onBehalfOf;
+            return {
+                ...(ec.principalKind !== undefined ? { principalKind: ec.principalKind } : {}),
+                ...(behalf && typeof behalf.userId === 'string'
+                    ? {
+                        onBehalfOf: {
+                            userId: behalf.userId,
+                            ...(behalf.principalKind !== undefined ? { principalKind: behalf.principalKind } : {}),
+                        },
+                    }
+                    : {}),
+            };
+        },
 
         // ── Business-action surface (McpActionBridge) ──────────────
         // Resolution + dispatch flow through the framework's own action

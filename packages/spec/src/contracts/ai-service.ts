@@ -413,8 +413,9 @@ export interface ActionConfirmationRequiredDetails {
      * it. What the caller does with it depends on the gate that refused:
      *
      * - A member gate (no `reason`: the MCP `delete_record` / `delete_records`
-     *   gate, or a door before the amendment): a caller acting for a person
-     *   sets it to `true` and retries, once its human approves.
+     *   gate for every caller but an AI service account, or a door before the
+     *   amendment): a caller acting for a person sets it to `true` and retries,
+     *   once its human approves.
      * - A refusal under the amended contract ({@link AI_ACTION_CONFIRMATION_CAPABILITY},
      *   `reason` set): the member confers nothing, and no retry with it runs
      *   the action; `reason` says what the caller can do. At the MCP
@@ -433,7 +434,9 @@ export interface ActionConfirmationRequiredDetails {
      * contract sets it on a declared-gated refusal, the AI service account's
      * included on every door. A refusal without it comes from a member gate:
      * a door before the implementing change, or the MCP `delete_record` /
-     * `delete_records` gate.
+     * `delete_records` gate. Those two tools refuse an AI service account
+     * acting for itself whatever it sends, with `service_account` (ADR-0151 D3
+     * rule 3, extended to them by the maintainer's decision).
      */
     reason?: ActionConfirmationRefusalReason;
 }
@@ -1274,6 +1277,32 @@ export interface ToolExecutionContext {
         positions?: string[];
         permissions?: string[];
     };
+    /**
+     * What KIND of principal {@link actor} is: a person (`'human'`), an
+     * agent (`'agent'`) and the rest of the ADR-0090 D10 taxonomy, in the
+     * same words and value set as `ExecutionContext.principalKind`. An AI
+     * service account (ADR-0151) acting for itself is `'agent'` with no
+     * {@link onBehalfOf}; an agent acting for a person is `'agent'` with
+     * {@link onBehalfOf} naming that person.
+     *
+     * A producer that sets {@link actor} from an `ExecutionContext` writes
+     * this member beside it, for a person too: on this context the kind is
+     * stated, never inferred from its absence. A consumer that decides
+     * anything by who is acting — a rule that holds for a person and not
+     * for an agent acting for itself (ADR-0151 D3) — reads it here and does
+     * not re-derive it from {@link actor}'s id. Absent with an actor present
+     * means the producer did not say; a consumer whose rule depends on the
+     * kind treats that as unknown, never as a person.
+     */
+    principalKind?: ExecutionContext['principalKind'];
+    /**
+     * The person (or other principal) an agent {@link actor} acts for — the
+     * ADR-0090 D10 delegation link, in the same words and shape as
+     * `ExecutionContext.onBehalfOf`. Written by the same producer, on the
+     * same branch, as {@link principalKind}; absent when the actor acts for
+     * itself.
+     */
+    onBehalfOf?: ExecutionContext['onBehalfOf'];
     /**
      * Explicit, deliberate elevation: run tool handlers with a
      * system-level (RLS-bypassing) `ExecutionContext` — the same

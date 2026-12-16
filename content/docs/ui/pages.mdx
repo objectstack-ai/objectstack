@@ -225,10 +225,20 @@ keys nothing changes.
   `sys_approval_request` (approvals: when unlisted, after the listed tabs) and `sys_activity`
   (the activity stream: when unlisted, last). An entry `{ list, label, columns }` gives one list
   its own title and child-field columns, winning over the child field's `relatedListTitle` /
-  `relatedListColumns`; a built-in is written only as its bare name. To put one tab first, list
-  every tab the page keeps with that one first. A child list another package adds is not hidden
-  by a `relatedLists` that does not name it: it shows where that package's extension places it
-  (below), or at the end of the tabs, before the approvals and activity-stream tabs.
+  `relatedListColumns`; a built-in is written only as its bare name.
+- **`'*'` is "the remaining lists".** The bare entry `'*'`, written once, draws every list the
+  undeclared page would show that no other entry names at its place, in registration order and
+  as the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
+  no entry names keeps its undeclared place, attachments included when files are on. So
+  `['*']` is the undeclared page (except that a list another package places is placed, right
+  before `'*'` when it has no anchor), and `[{ list: 'opportunity', label: 'Deals' }, '*']` puts one
+  tab first with its own title without hiding the others, also a list a child adds later. A
+  record pointer list (`sys_task`, `sys_note`) still needs its own entry. `'*'` is refused
+  anywhere one list is named: as `{ list: '*' }`, a group's `relatedList`, an extension's
+  `place` anchor, or in a `.custom` package's `relatedLists`.
+- A child list another package adds is not hidden by a `relatedLists` that does not name it: it
+  shows where that package's extension places it (below), or at `'*'`, or else at the end of
+  the tabs, before the approvals and activity-stream tabs.
   `relatedList: false` on the child's reference field still hides a list.
 - **A field group lists its fields.** `fieldGroups` are the Details sections, in array order.
   A group lists its members, in order, in `fields`; without `fields`, its members are the fields
@@ -236,7 +246,7 @@ keys nothing changes.
 - **A group can place a child table among the fields.** A group that names a child list
   (`relatedList: 'quote_line'`, with no `fields`) draws that list's table at its position in the
   details, and the record's create and edit forms enter the child rows with the record. The
-  list keeps its tab as well unless a declared `relatedLists` leaves it out. A field tab that
+  list keeps its tab as well unless a declared `relatedLists` leaves it out (and holds no `'*'`). A field tab that
   names the group (`fieldTabs`, below) draws the table in that tab instead, and the list then
   has no tab of its own. Write such a group only where the table belongs among the fields;
   without one the list is only a tab.

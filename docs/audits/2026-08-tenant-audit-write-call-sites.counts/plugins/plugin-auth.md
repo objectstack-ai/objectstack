@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 116 |
-| Object name statically decidable | 64 |
+| Write call sites | 117 |
+| Object name statically decidable | 65 |
 | Object name chosen at run time | 52 |
 | Object name spelled inline | 48 |
-| Object name spelled through a `const` | 16 |
+| Object name spelled through a `const` | 17 |
 | Object name is an `object: string` parameter | 4 |
 | Object name is some other run-time expression | 48 |
-| Against a tenancy-enabled object | 62 |
+| Against a tenancy-enabled object | 63 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 70 |
+| Threading a tenant context | 71 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
 | Threading a decidably elevated (`isSystem`) context | 48 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 51 |
-| Receiver carried a readable engine type | 86 |
+| Threading a context of undecidable elevation | 52 |
+| Receiver carried a readable engine type | 87 |
 | Receiver erased, placed by the object NAME | 27 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -121,6 +121,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/scim-group-projection.ts` | `delete` | `sys_user_permission_set` | enabled | PROVABLY NONE | 1 |
 | `packages/plugins/plugin-auth/src/scim-group-projection.ts` | `insert` | `sys_user_permission_set` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/scim-identity-source.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
+| `packages/plugins/plugin-auth/src/service-account-disabled-owner-sweep.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/service-account-doors.ts` | `insert` | `sys_api_key` | disabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/service-account-doors.ts` | `insert` | `USER_OBJECT` | undecidable | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/service-account-lifecycle.ts` | `update` | `API_KEY_OBJECT` | undecidable | context, elevation undecidable | 3 |

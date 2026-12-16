@@ -506,7 +506,12 @@ How each door answers:
 - **Deactivation.** It never fails the SCIM request. A credential it revoked is
   reported once in the server log at `error`, naming the credential and the
   remedy; one it could not end is reported at `error` too, and the next SCIM
-  write that leaves the user inactive ends what remains.
+  write to the user that leaves them inactive ends what remains, an identical
+  `active: false` the identity provider sends again included. A write that
+  leaves an already-inactive user inactive runs every step of the
+  deactivation again (the API keys, the AI service accounts, the OAuth
+  applications, the SCIM credentials and the local password); each step that
+  already finished changes nothing.
 
 Known trade: a SCIM credential belongs to the administrator who minted it.
 When that administrator is banned, deactivated or removed, the credential is
@@ -1853,6 +1858,8 @@ like any banned account's, with one field added:
   resume it, and `resume` refuses while the owner is still deactivated; once the
   owner is re-activated, or a new owner is named, an administrator resumes it
   (see [AI service account](/docs/ai/agents#connect-your-ai-byo-ai-over-mcp)).
+  An account whose owner was deactivated before this rule shipped is
+  suspended once at the first boot of the release that adds that pass.
 - It also disables every OAuth application the user registered and revokes
   every SCIM credential the user minted, recorded against the connection; a
   re-activation restores none of them, and a credential it revoked is reported

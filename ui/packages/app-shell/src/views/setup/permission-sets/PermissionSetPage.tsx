@@ -46,6 +46,7 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
+import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
@@ -192,6 +193,10 @@ export function PermissionSetPage(): React.ReactElement {
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<'edit' | 'similar' | 'template' | 'delete' | null>(null);
+  // objectstack#41585 — the sidebar's expand button leads the crumb row while
+  // the sidebar is collapsed; placing it keeps the shell's corner fallback
+  // from covering the crumbs.
+  const renderSidebarExpand = useShellSidebarExpandSlot();
 
   // A different set, or a re-read after a save, starts clean.
   React.useEffect(() => {
@@ -320,12 +325,15 @@ export function PermissionSetPage(): React.ReactElement {
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="permission-set-page" data-set={set.name}>
       <div className="border-b px-4 pt-4 sm:px-6">
-        <nav className="text-xs">
-          <Link to={paths.list} className="text-primary hover:underline" data-testid="permission-set-page-crumb">
-            {c('page.crumb')}
-          </Link>
-          <span className="text-muted-foreground"> /</span>
-        </nav>
+        <div className="flex items-center gap-2" data-testid="permission-set-page-crumb-row">
+          {renderSidebarExpand?.()}
+          <nav className="text-xs">
+            <Link to={paths.list} className="text-primary hover:underline" data-testid="permission-set-page-crumb">
+              {c('page.crumb')}
+            </Link>
+            <span className="text-muted-foreground"> /</span>
+          </nav>
+        </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="permission-set-page-title">
             {label}

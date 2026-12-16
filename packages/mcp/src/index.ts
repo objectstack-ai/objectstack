@@ -72,6 +72,9 @@ export type {
   McpBusinessUnitFact,
   McpCallerLocation,
 } from './mcp-http-tools.js';
+// [ADR-0151 D3 rule 3] What `McpDataBridge.callerPrincipal` answers, for an
+// outside bridge implementer: the delete tools refuse without it.
+export type { McpCallerPrincipal } from './delete-caller-gate.js';
 // [#33712] Step 1 of the amended confirmation contract: the person asked in their client.
 export {
   ACTION_CONFIRMATION_ELICITATION_TIMEOUT_MS,

@@ -451,6 +451,62 @@ describe('#40399 the restore at every transition that ends a request without its
     expect(await restoreRows(first.id)).toHaveLength(1);
   });
 
+  /**
+   * [ADR-0165 D6] The carries: each write the approval makes on the record
+   * at a recall, a send-back nobody marked, the dead-run sweep and the
+   * abandonment at a refused step carries the run's agent chain, as the
+   * request kept it (`requestAgentChain`). None of them is a person's
+   * decision, so none ends it.
+   */
+  describe('[ADR-0165 D6] the recall, send-back, sweep and refused-step writes carry the run\'s agent chain', () => {
+    const CHAIN = { rootRunId: 'run_a0', runId: 'run_a1', agentId: 'drafter', length: 2 };
+    const chainsOf = (field: string, value?: unknown) => fake.writes
+      .filter((w) => field in w.data && (value === undefined || w.data[field] === value))
+      .map((w) => w.options?.context?.agentChain);
+
+    it('a recall: the `recalled` mirror and the restore', async () => {
+      await start({ agentChain: CHAIN });
+      await service.recall((await pending()).id, {} as any, asUser('submitter'));
+      expect(chainsOf('approval_state', 'recalled')).toEqual([CHAIN]);
+      expect(chainsOf('amount')).toEqual([CHAIN]);
+    });
+
+    it('a send-back its door did not mark: the `returned` mirror', async () => {
+      await start({ agentChain: CHAIN });
+      await service.sendBack((await pending()).id, { actorId: 'u1' } as any, asUser('u1'));
+      expect(chainsOf('approval_state', 'returned')).toEqual([CHAIN]);
+    });
+
+    it('the dead-run sweep: the `recalled` mirror and the restore', async () => {
+      await start({ agentChain: CHAIN });
+      service.attachAutomation({ ...automation, getRun: async () => ({ status: 'failed' }) } as any);
+      await service.releaseDeadRunRequests();
+      expect(chainsOf('approval_state', 'recalled')).toEqual([CHAIN]);
+      expect(chainsOf('amount')).toEqual([CHAIN]);
+    });
+
+    it('the abandonment at a refused step: the restore', async () => {
+      await start({ agentChain: CHAIN });
+      const first = await pending();
+      await service.decide(first.id, { decision: 'approve', actorId: 'u1' } as any, asUser('u1'));
+      const latest = (await fake.find('sys_approval_request', { where: { id: first.id } }))[0];
+      fake.tables.set('sys_approval_request', fake.tables.get('sys_approval_request')!.filter((r) => r.id === first.id));
+      const answer = await service.abandonAtRefusedStep({
+        runId: latest.flow_run_id, nodeId: 'final', object: OBJECT, recordId: 'x1', runStatus: 'failed',
+        rootRunId: latest.root_run_id,
+      });
+      expect(answer).toBe('abandoned');
+      expect(chainsOf('amount')).toEqual([CHAIN]);
+    });
+
+    it('CONTROL: a run with no chain carries none at the same writes', async () => {
+      await start();
+      await service.recall((await pending()).id, {} as any, asUser('submitter'));
+      expect(chainsOf('approval_state', 'recalled')).toEqual([undefined]);
+      expect(chainsOf('amount')).toEqual([undefined]);
+    });
+  });
+
   it('N8: a request whose set is not recorded restores nothing, and the outcome says why', async () => {
     await start();
     const req = await pending();
