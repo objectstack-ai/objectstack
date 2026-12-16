@@ -230,6 +230,39 @@ export interface PositionObjectAccessEntry {
    * verdict — the attribution `explain` reports — in that list's order.
    */
   grantedBy: string[];
+  /**
+   * [#41447] The object's field mask for these sets, by field name: the
+   * field-level merge the permission evaluator answers for the object
+   * (`getFieldPermissions`, row-blind, so a row-conditioned entry reads as its
+   * lock) with the object's per-field capability requirements folded in — the
+   * mask `explain` reports as its field layer. A field no set names and no
+   * capability gates is absent: it follows the object grant.
+   */
+  fields: PositionObjectAccessField[];
+}
+
+/** One field in {@link PositionObjectAccessEntry.fields}. */
+export interface PositionObjectAccessField {
+  /** The field's machine name, as the sets and the object name it. */
+  field: string;
+  /** Whether the mask lets a holder read the field. */
+  readable: boolean;
+  /**
+   * Whether the mask lets a holder write the field. A write also needs the
+   * object's create or edit verb: the field mask never grants one.
+   */
+  editable: boolean;
+}
+
+/** One capability in {@link PositionObjectAccess.capabilities}. */
+export interface PositionCapabilityAccess {
+  /** The capability's name (`systemPermissions`). */
+  name: string;
+  /**
+   * The sets in {@link PositionObjectAccess.permissionSets} that carry it, in
+   * that list's order.
+   */
+  grantedBy: string[];
 }
 
 /** Return shape of {@link ISecurityService.describePositionObjectAccess}. */
@@ -254,6 +287,13 @@ export interface PositionObjectAccess {
    * is not listed.
    */
   objects: PositionObjectAccessEntry[];
+  /**
+   * [#41447] The capabilities the sets grant together: the union of their
+   * `systemPermissions` the permission evaluator reads for a caller holding
+   * them (`getSystemPermissions`), each once, in the order the sets first
+   * name them.
+   */
+  capabilities: PositionCapabilityAccess[];
 }
 
 /** One position in {@link AccessOverview.positions}. */
@@ -1198,8 +1238,9 @@ export interface ISecurityService {
    * through the ONE effective object-permission merge
    * ({@link getEffectiveObjectPermissions}' map, same schema source), and the
    * record depth and the per-set attribution are the permission evaluator's
-   * own readings. Nothing here is a second copy of a rule, and nothing reads
-   * or counts a holder.
+   * own readings, as are each object's field mask and the capabilities the
+   * sets grant (#41447). Nothing here is a second copy of a rule, and nothing
+   * reads or counts a holder.
    *
    * Admits only a holder of `studio.access` — the capability the Setup
    * access pages ask — or a system caller, and refuses anyone else before

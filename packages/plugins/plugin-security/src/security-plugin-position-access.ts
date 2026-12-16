@@ -30,7 +30,12 @@
  *    default record visibility widens from. So `null` here reads "the
  *    object's default decides", which is what a holder gets;
  *  - the attribution: `PermissionEvaluator.checkObjectPermission` per set, the
- *    per-set verdict `explain` lists as its grant sources.
+ *    per-set verdict `explain` lists as its grant sources;
+ *  - the field mask (#41447): `PermissionEvaluator.getFieldPermissions` with
+ *    the object's per-field capability requirements folded in
+ *    (`foldFieldRequiredPermissions`), the field layer `explain` reports;
+ *  - the capabilities (#41447): `PermissionEvaluator.getSystemPermissions`,
+ *    the union a holder's `requiredPermissions` gates are judged against.
  *
  * No holder is read or counted, and no grant row: the description is the
  * position's, not a person's.
@@ -72,8 +77,10 @@ import type {
   AccessOverview,
   AccessOverviewObject,
   AccessOverviewPosition,
+  PositionCapabilityAccess,
   PositionObjectAccess,
   PositionObjectAccessEntry,
+  PositionObjectAccessField,
   PositionObjectAccessSet,
   PositionObjectAccessSetVia,
 } from '@objectstack/spec/contracts';
@@ -81,6 +88,7 @@ import { objectPermissionGrants, type EffectiveObjectPermission, type Permission
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { PermissionDeniedError } from './errors.js';
+import { foldFieldRequiredPermissions } from './security-plugin-object-inputs.js';
 
 /**
  * The `SecurityPlugin` members this module reads — every one of them, and no
@@ -210,7 +218,8 @@ export async function describeObjectAccessOfSets(
     const allowExport = grants('allowExport');
     const allowTransfer = grants('allowTransfer');
     if (!allowRead && !allowCreate && !allowEdit && !allowDelete && !allowExport && !allowTransfer) continue;
-    const { isPrivate } = await this.getObjectSecurityMeta(object);
+    const meta = await this.getObjectSecurityMeta(object);
+    const { isPrivate } = meta;
     const evaluator = this.permissionEvaluator;
     const grantedBy = sets
       .filter((set) => ['find', 'insert', 'update', 'delete', 'transfer'].some(
@@ -230,9 +239,54 @@ export async function describeObjectAccessOfSets(
         ? (evaluator.getDeclaredScope('write', object, [...sets], { isPrivate }) ?? null)
         : null,
       grantedBy,
+      fields: fieldMaskOf.call(this, object, sets, meta.fieldRequiredPermissions),
     });
   }
   return entries;
+}
+
+/**
+ * [#41447] One object's field mask for `sets`: the evaluator's field merge
+ * (`getFieldPermissions`, row-blind: no row is held, so a row-conditioned
+ * entry is its lock) with the object's per-field capability requirements
+ * folded in (`foldFieldRequiredPermissions`) — the two steps the access
+ * explanation's field layer takes (`getFieldMask`), in that order. Sorted by
+ * field name; a field neither step names is absent (it follows the object).
+ */
+function fieldMaskOf(
+  this: Pick<PositionAccessHost, 'permissionEvaluator'>,
+  object: string,
+  sets: readonly PermissionSet[],
+  fieldRequiredPermissions: Record<string, string[]> | undefined,
+): PositionObjectAccessField[] {
+  const held = [...sets];
+  const mask = foldFieldRequiredPermissions.call(
+    this,
+    this.permissionEvaluator.getFieldPermissions(object, held),
+    fieldRequiredPermissions ?? {},
+    held,
+  );
+  return Object.keys(mask).sort().map((field) => ({
+    field,
+    readable: mask[field].readable === true,
+    editable: mask[field].editable === true,
+  }));
+}
+
+/**
+ * [#41447] The capabilities `sets` grant together — the evaluator's union
+ * (`getSystemPermissions`), in the order the sets first name them — each with
+ * the sets that carry it, asked of the evaluator one set at a time.
+ */
+export function describeCapabilitiesOfSets(
+  this: Pick<PositionAccessHost, 'permissionEvaluator'>,
+  sets: readonly PermissionSet[],
+): PositionCapabilityAccess[] {
+  const evaluator = this.permissionEvaluator;
+  return [...evaluator.getSystemPermissions([...sets])].map((name) => ({
+    name,
+    grantedBy: sets.filter((set) => evaluator.getSystemPermissions([set]).has(name)).map((set) => set.name),
+  }));
 }
 
 /**
@@ -278,7 +332,8 @@ export async function describePositionObjectAccess(
     : await resolvePositionPrincipalSets.call(this, name, options?.includeEveryone === true, context);
   const permissionSets: PositionObjectAccessSet[] = sets.map(({ set, via }) => ({ name: set.name, via }));
   const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set));
-  return { position: name, includesEveryone, permissionSets, objects };
+  const capabilities = describeCapabilitiesOfSets.call(this, sets.map((s) => s.set));
+  return { position: name, includesEveryone, permissionSets, objects, capabilities };
 }
 
 /** The `platform_admin` built-in identity: may always access everything, said once, not per object. */

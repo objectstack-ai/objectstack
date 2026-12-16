@@ -25,8 +25,14 @@ import type { ISecurityService, PositionObjectAccess } from '@objectstack/spec/c
 
 const ORG = 'org_a';
 
-function set(name: string, objects: Record<string, unknown> = {}): PermissionSet {
-  return { name, label: name, objects, fields: {}, systemPermissions: [], tabPermissions: {} } as any;
+function set(
+  name: string,
+  objects: Record<string, unknown> = {},
+  extra: { fields?: Record<string, unknown>; systemPermissions?: string[] } = {},
+): PermissionSet {
+  return {
+    name, label: name, objects, fields: extra.fields ?? {}, systemPermissions: extra.systemPermissions ?? [], tabPermissions: {},
+  } as any;
 }
 
 const SETS: PermissionSet[] = [
@@ -37,12 +43,20 @@ const SETS: PermissionSet[] = [
   set('crm_sales_user', {
     account: { allowRead: true, allowCreate: true, allowEdit: true, readScope: 'unit', writeScope: 'own' },
     opportunity: { allowRead: true, allowEdit: true, allowExport: true },
+  }, {
+    // [#41447] A hidden field and a read-only one.
+    fields: { 'opportunity.cost': { readable: false, editable: false }, 'opportunity.discount': { readable: true, editable: false } },
+    systemPermissions: ['approve_discount'],
   }),
   // A plain wildcard: covers every PUBLIC object it does not name, never a private one.
   set('wide_reader', { '*': { allowRead: true } }),
   // A super-user wildcard: covers private objects too.
   set('auditor', { '*': { viewAllRecords: true } }),
-  set('forecasting', { forecast: { allowRead: true, allowEdit: true, allowDelete: true } }),
+  set('forecasting', { forecast: { allowRead: true, allowEdit: true, allowDelete: true } }, {
+    // [#41447] Opens the field crm_sales_user locks: the merge is most permissive.
+    fields: { 'opportunity.discount': { readable: true, editable: true } },
+    systemPermissions: ['approve_discount', 'view_forecast'],
+  }),
 ];
 
 const POSITIONS = [
@@ -55,7 +69,8 @@ const POSITIONS = [
 /** The registered objects: `forecast` is private (`access.default: 'private'`). */
 const OBJECTS = [
   { name: 'account', fields: {} },
-  { name: 'opportunity', fields: {} },
+  // [#41447] `margin` is gated by a capability only `forecasting` grants.
+  { name: 'opportunity', fields: { margin: { requiredPermissions: ['view_forecast'] } } },
   { name: 'note', fields: {} },
   { name: 'forecast', fields: {}, access: { default: 'private' } },
 ];
@@ -213,6 +228,7 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
       const out = await svc.describePositionObjectAccess!(position, {}, ADMIN);
       expect(out.permissionSets).toEqual([]);
       expect(out.objects).toEqual([]);
+      expect(out.capabilities).toEqual([]);
     }
   });
 
@@ -259,5 +275,63 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
     const admitted = { userId: 'u_access_admin', tenantId: ORG, systemPermissions: ['studio.access'] } as any;
     expect(await svc.describePositionObjectAccess!('sales_rep', {}, admitted))
       .toEqual(await svc.describePositionObjectAccess!('sales_rep', {}, ADMIN));
+  });
+});
+
+describe('[#41447] describePositionObjectAccess — field mask and capabilities', () => {
+  it('each object\'s field mask is the evaluator\'s field merge with the capability fold, over the request path\'s sets', async () => {
+    const { svc, plugin: booted } = await boot();
+    const plugin = booted as any;
+    for (const position of ['sales_rep', 'sales_manager']) {
+      const out = await svc.describePositionObjectAccess!(position, {}, ADMIN);
+      const permissions = out.permissionSets.map((s) => s.name);
+      const sets = await svc.resolvePermissionSetsForContext!(
+        { userId: 'u_probe', tenantId: ORG, positions: [position], permissions } as any,
+      );
+      for (const e of out.objects) {
+        const meta = await plugin.getObjectSecurityMeta(e.object);
+        const mask = plugin.foldFieldRequiredPermissions(
+          plugin.permissionEvaluator.getFieldPermissions(e.object, sets),
+          meta.fieldRequiredPermissions,
+          sets,
+        );
+        expect(Object.fromEntries(e.fields.map((f) => [f.field, { readable: f.readable, editable: f.editable }])), `${position} · ${e.object}`)
+          .toEqual(Object.fromEntries(Object.entries(mask).map(([k, v]: [string, any]) => [k, { readable: v.readable, editable: v.editable }])));
+      }
+    }
+  });
+
+  it('reads hidden, read-only and capability-gated fields, merged most permissively across the sets', async () => {
+    const { svc } = await boot();
+    const rep = await svc.describePositionObjectAccess!('sales_rep', {}, ADMIN);
+    expect(entry(rep, 'opportunity')?.fields).toEqual([
+      { field: 'cost', readable: false, editable: false },
+      { field: 'discount', readable: true, editable: false },
+      // No set grants `view_forecast`: the field is withheld.
+      { field: 'margin', readable: false, editable: false },
+    ]);
+    // An object no set names a field of follows its object grant.
+    expect(entry(rep, 'account')?.fields).toEqual([]);
+    const mgr = await svc.describePositionObjectAccess!('sales_manager', {}, ADMIN);
+    expect(entry(mgr, 'opportunity')?.fields).toEqual([
+      { field: 'cost', readable: false, editable: false },
+      { field: 'discount', readable: true, editable: true },
+    ]);
+  });
+
+  it('the capabilities are the evaluator\'s union, each with the sets that carry it', async () => {
+    const { svc, plugin: booted } = await boot();
+    const plugin = booted as any;
+    const rep = await svc.describePositionObjectAccess!('sales_rep', {}, ADMIN);
+    expect(rep.capabilities).toEqual([{ name: 'approve_discount', grantedBy: ['crm_sales_user'] }]);
+    const mgr = await svc.describePositionObjectAccess!('sales_manager', {}, ADMIN);
+    expect(mgr.capabilities).toEqual([
+      { name: 'approve_discount', grantedBy: ['crm_sales_user', 'forecasting'] },
+      { name: 'view_forecast', grantedBy: ['forecasting'] },
+    ]);
+    const sets = await svc.resolvePermissionSetsForContext!(
+      { userId: 'u_probe', tenantId: ORG, positions: ['sales_manager'], permissions: mgr.permissionSets.map((s) => s.name) } as any,
+    );
+    expect(new Set(mgr.capabilities.map((c) => c.name))).toEqual(plugin.permissionEvaluator.getSystemPermissions(sets));
   });
 });
