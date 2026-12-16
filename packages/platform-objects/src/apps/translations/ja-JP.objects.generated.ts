@@ -192,6 +192,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "利用停止",
         description: "このユーザーを利用停止にしますか？利用停止になるとサインアウトされ、解除されるまでサインインできず、API キーも拒否されます。OAuth アクセストークンとトークンの更新も同様に拒否されます。解除後はキーが再び使えるようになります。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止を解除してもこれらは元に戻りません。",
         successMessage: "ユーザーを利用停止にしました",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "利用停止の理由"
@@ -206,6 +209,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "ユーザーを無効化",
         description: "このユーザーを無効にしますか？すぐにサインアウトされ、ホスト組織から削除されてシートが解放されます。再有効化すると新しい招待が送信されます。本人の AI サービスアカウント、OAuth アプリ、SCIM 資格情報も無効になり、再有効化しても元に戻りません。",
         successMessage: "ユーザーを無効化しました",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "理由"
