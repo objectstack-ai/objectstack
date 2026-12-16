@@ -1010,7 +1010,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       inlineEdit: {
         label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: picked from this object's fields.",
+        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
         options: {
           grid: "表格（在表格中編輯各列）",
           form: "表單（在完整表單中開啟每列）"
@@ -3375,6 +3375,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       writeBack: {
         label: "Write Back",
         helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+      },
+      "writeBack.object": {
+        label: "Object",
+        helpText: "The object whose records a run writes its answer to."
+      },
+      "writeBack.field": {
+        label: "Field",
+        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
         label: "Trigger",

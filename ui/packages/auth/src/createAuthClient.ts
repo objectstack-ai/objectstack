@@ -15,6 +15,7 @@ import type {
 } from './types.js';
 import { AUTH_INVITATION_STATUSES, isAuthInvitationStatus } from './invitation-status.js';
 import { markSignOutRoundTrip } from './signOutRoundTrip.js';
+import { linkedAccountsMethods } from './linkedAccounts.js';
 
 const TOKEN_STORAGE_KEY = 'auth-session-token';
 
@@ -1136,6 +1137,9 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
         throw toAuthError({ ...body, status: response.status }, `Set password failed with status ${response.status}`);
       }
     },
+
+    // ADR-0166 D5 — the person's own ways of signing in (`./linkedAccounts`).
+    ...linkedAccountsMethods({ authUrl: `${origin}${basePath}`, fetch: bearerFetch, toError: toAuthError }),
 
     async hasLocalPassword() {
       // /list-accounts is provided by better-auth and returns the linked

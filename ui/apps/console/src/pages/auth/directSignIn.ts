@@ -85,13 +85,14 @@ export function decideDirectSignIn(input: {
 /**
  * The start door's URL for this page. The return address is the document's
  * own path and query with the return mark set, and without `local` or a
- * previous attempt's `error`.
+ * previous attempt's `error` (and the provider it named, `link`).
  */
 export function directSignInStartUrl(authUrl: string, pathname: string, search: string): string {
   const params = new URLSearchParams(search);
   params.delete('local');
   params.delete('error');
   params.delete('error_description');
+  params.delete('link');
   params.set(DIRECT_SIGN_IN_RETURN_PARAM, DIRECT_SIGN_IN_RETURN_VALUE);
   const returnPath = `${pathname}?${params.toString()}`;
   return `${authUrl}/sign-in/direct?callbackURL=${encodeURIComponent(returnPath)}`;

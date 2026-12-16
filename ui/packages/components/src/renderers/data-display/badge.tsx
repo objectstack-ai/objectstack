@@ -25,6 +25,7 @@ ComponentRegistry.register('badge',
     return (
     <Badge 
         variant={schema.variant} 
+        tone={schema.tone}
         className={schema.className} 
         {...badgeProps}
         // Apply designer props
@@ -43,6 +44,12 @@ ComponentRegistry.register('badge',
         name: 'variant',
         type: 'enum',
         enum: ['default', 'secondary', 'destructive', 'outline']      },
+      {
+        name: 'tone',
+        type: 'enum',
+        enum: ['neutral', 'info', 'success', 'warning', 'danger'],
+        description: 'The status colour pair the chip is drawn in; when set it decides the colours over `variant`'
+      },
       { name: 'className', type: 'string' },
       // The label slot's rich form, read when `label` is not set
       // (objectui#6771 converged it onto `children`). Declared so the tier's

@@ -38,24 +38,47 @@ type AnyRec = Record<string, unknown>;
 
 const BREAKPOINTS = ['large', 'medium', 'small', 'xsmall'] as const;
 
-/** SDUI design-token palette (ADR-0065) + base theme tokens, referenced as
- * `var(--name)`. Authors should resolve values against these. Kept in sync with
- * `apps/console/src/index.css` / `@object-ui/components` `:root`. */
-const KNOWN_TOKENS = new Set<string>([
+/**
+ * The SDUI design-token table (ADR-0065): every custom property page metadata
+ * may reference as `var(--name)` inside `responsiveStyles` — the SDUI tokens
+ * plus the base theme tokens. Both shipped theme sheets
+ * (`ui/apps/console/src/index.css` and `ui/packages/components/src/index.css`)
+ * declare each one; `ui/apps/console/src/design-token-sync.test.ts` holds the
+ * two sheets and this table equal, so a token added to one of the three and
+ * not the others is red there.
+ *
+ * The type scale offered here stops at 11px (`font-size-2xs`). The sheets also
+ * carry a 10px step, `text-3xs`, as a Tailwind class for dense framework UI
+ * only; it is deliberately absent from this table, so page metadata that
+ * reaches for it is told the token is unknown.
+ */
+export const SDUI_DESIGN_TOKENS: readonly string[] = Object.freeze([
   // SDUI tokens
   'space-1', 'space-2', 'space-3', 'space-4', 'space-5', 'space-6', 'space-8', 'space-10', 'space-12',
   'radius', 'radius-sm', 'radius-md', 'radius-lg', 'radius-xl',
   'shadow-sm', 'shadow-md', 'shadow-lg',
   'surface', 'surface-sunken', 'text-strong', 'text-muted', 'brand', 'brand-foreground', 'hairline',
+  // Type scale: 30 / 24 / 16 / 14 / 12 / 11 px, each with its paired line height.
+  'font-size-3xl', 'font-size-2xl', 'font-size-base', 'font-size-sm', 'font-size-xs', 'font-size-2xs',
+  'line-height-3xl', 'line-height-2xl', 'line-height-base', 'line-height-sm', 'line-height-xs', 'line-height-2xs',
+  // Prose line heights: 14px and 12px text that wraps to two or more lines (descriptions,
+  // callouts) takes 22px / 18px; single-line text keeps line-height-sm / line-height-xs.
+  'line-height-sm-prose', 'line-height-xs-prose',
   // Base theme tokens (shadcn) — usually wrapped as hsl(var(--x)).
   'background', 'foreground', 'card', 'card-foreground', 'popover', 'popover-foreground',
   'primary', 'primary-foreground', 'secondary', 'secondary-foreground',
   'muted', 'muted-foreground', 'accent', 'accent-foreground',
   'destructive', 'destructive-foreground', 'border', 'input', 'ring',
-  'success', 'success-foreground', 'warning', 'warning-foreground',
+  'success', 'success-foreground', 'warning', 'warning-foreground', 'info', 'info-foreground',
+  // Status pairs: a light background and its dark text (dark theme: the reverse).
+  'neutral-subtle', 'neutral-subtle-foreground', 'info-subtle', 'info-subtle-foreground',
+  'success-subtle', 'success-subtle-foreground', 'warning-subtle', 'warning-subtle-foreground',
+  'danger-subtle', 'danger-subtle-foreground',
   'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5',
   'chart-6', 'chart-7', 'chart-8', 'chart-9', 'chart-10',
 ]);
+
+const KNOWN_TOKENS = new Set<string>(SDUI_DESIGN_TOKENS);
 
 /** Common CSS properties (camelCase) an SDUI block realistically sets. Generous
  * on purpose: an unknown property is only a *warning* (typo catcher), never a

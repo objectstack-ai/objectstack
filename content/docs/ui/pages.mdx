@@ -74,13 +74,20 @@ const homePage = {
 | Type | Description | Use Case |
 | :--- | :--- | :--- |
 | `record` | Tied to a specific object record | Custom detail pages |
-| `home` | Region page at the widest content width | Overviews and start pages |
-| `app` | Region page at app content width | Custom layouts |
-| `utility` | Region page at the narrowest content width, inline in the main column | Tools, settings, wizards |
+| `home` | Column region page | Overviews and start pages |
+| `app` | Column region page | Custom layouts |
+| `utility` | Column region page, inline in the main column | Tools, settings, wizards |
 | `list` | Record list/interface surface | Data-driven interface pages |
 
-`home`, `app` and `utility` render the same way — the page's regions, laid out by its
-`template` — and differ only in how wide the content runs. **A `home` page is not a landing
+`home`, `app` and `utility` render the same way, as **column pages** (ADR-0167): the page's
+title, description and regions, laid out by its `template`, sit in one centred column. The
+type does not choose the width; the blocks do. The column is 720px wide, or 960px when the
+page holds a table anywhere in its tree, a table in a hidden tab included. A `main` region
+declared `width: 'full'` is the one way out, and makes the page full-bleed. The page's
+`title` is the column's one `h1`, 24px semibold (20px below 768px), drawn first in the
+column; a titled `page:header` block takes its place. A source page (`kind: 'html'` or
+`'react'`) composes its own layout and keeps its type's width cap instead of the column.
+**A `home` page is not a landing
 declaration:** an app opens on its **first navigation item** (by `order`), so to make a page
 the one an app opens, put its navigation entry first; the root landing follows the app's own
 `isDefault`. A `utility` page is an ordinary inline page — there is no floating panel or
@@ -229,8 +236,10 @@ keys nothing changes.
 - **A group can place a child table among the fields.** A group that names a child list
   (`relatedList: 'quote_line'`, with no `fields`) draws that list's table at its position in the
   details, and the record's create and edit forms enter the child rows with the record. The
-  list keeps its tab as well unless a declared `relatedLists` leaves it out. Write such a group
-  only where the table belongs among the fields; without one the list is only a tab.
+  list keeps its tab as well unless a declared `relatedLists` leaves it out. A field tab that
+  names the group (`fieldTabs`, below) draws the table in that tab instead, and the list then
+  has no tab of its own. Write such a group only where the table belongs among the fields;
+  without one the list is only a tab.
 
 {/* os:check */}
 ```typescript
@@ -325,7 +334,7 @@ An object can also move some of its field groups out of the details into tabs of
 after **Details**, in the order they are declared, before the related lists, and on a pinned page
 the first of them is the tab open beside the details. A tab takes its title and icon from its
 first group, and a tab with one group draws no second heading under the title. **Details** keeps
-the groups no tab names, the fields in no group, the related tables and the approval band.
+the groups no tab names, the fields in no group, the related tables no tab takes and the approval band.
 Each tab counts its own empty fields. A tab whose groups are all hidden (their `visibleWhen`) is
 not drawn, and a link to a cited section inside a tab opens that tab first. The reader cannot
 move or hide these tabs. Only the standard record page reads the key: the entry form, print pages
@@ -349,9 +358,24 @@ export const Policy = ObjectSchema.create({
 });
 ```
 
-The parse refuses a group the object does not declare, a group two tabs name, a group that holds
-a related list (body tables stay in **Details**), and a repeated `key`; an object extension cannot
-write the key. This is not the form-level `fieldTabs` of a form view, which lists field names.
+A tab may also name a group that places a child (`fieldGroups[].relatedList`). The parent's New
+and Edit forms still show the child's grid at that group; the record page draws the child's table
+in the tab instead of **Details**, and the child's own related-list tab merges into it, so the
+child has one tab, which carries its count when the tab holds that one table. In the record's
+Edit state the table is edited in that tab, and its edited lines are kept when the reader opens
+another tab before saving; the page keeps its layout until Save or Cancel. Once every such table sits in a tab, the wide page pins **Details**
+beside the tabs again:
+
+```ts
+fieldGroups: [
+  { key: 'basic', label: 'Basic' },
+  { key: 'lines', label: 'Products', relatedList: 'opportunity_line_item' },
+],
+fieldTabs: [{ key: 'products', groups: ['lines'] }],
+```
+
+The parse refuses a group the object does not declare, a group two tabs name, and a repeated
+`key`; an object extension cannot write the key. This is not the form-level `fieldTabs` of a form view, which lists field names.
 `os lint` warns when the tabs take every field out of **Details**.
 
 The related lists load in steps, and the details never wait for them. The page asks every

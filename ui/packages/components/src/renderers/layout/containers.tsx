@@ -66,7 +66,7 @@ import { PageHeaderTrailingContext } from './page-header-trailing-context';
 import { PageHeaderPhoneContext } from './page-header-phone-context';
 import { RecordHeaderBarContext, RecordHeaderStateContext, type RecordHeaderState } from './record-header-bar-context';
 import { renderBlockChildren } from './page-block-grid';
-import { isFileIdToken } from '@objectstack/spec/data';
+import { isFileIdToken } from '@objectstack/spec/browser-safe';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useObjectLabel, useSafeFieldLabel, useObjectTranslation, useSafeTranslate, createSafeTranslation, pickLocalized, useDisplayLocale, resolveBuiltInLanguage } from '@object-ui/i18n';
 import { Loader2, MoreHorizontal, RefreshCw } from 'lucide-react';
@@ -3790,11 +3790,13 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
       {...headerAria}
     >
       <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-1">
           {explicitTitle && (titleDemoted ? (
             <h2 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h2>
           ) : (
-            <h1 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h1>
+            // ADR-0167 D3 — the authored title takes the frame title's place
+            // at the same size (`.page-title`: 24px, 20px below 768px).
+            <h1 className="page-title">{explicitTitle}</h1>
           ))}
           {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
           {explicitTitle && pageDescription && (

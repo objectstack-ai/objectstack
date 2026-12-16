@@ -43,7 +43,7 @@ import { AutomationEngine, InMemorySuspendedRunStore, ObjectStoreSuspendedRunSto
 // [#4550] The engine double below routes its write verbs through ObjectQL's OWN
 // dispatch predicates rather than a hand-mirrored copy.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
-import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+import { APPROVAL_DECIDER_CREDENTIAL, RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { strandedDecisionDetails } from '@objectstack/types';
 import { ApprovalService } from './approval-service.js';
@@ -950,7 +950,7 @@ describe('ruling A — a decision resumes the run as the person who decided', ()
 
   let data: ReturnType<typeof makeFakeEngine>;
   let service: ApprovalService;
-  let seen: Record<string, { userId?: string; permissions?: string[]; isSystem?: boolean; impersonatedBy?: string }>;
+  let seen: Record<string, { userId?: string; permissions?: string[]; isSystem?: boolean; impersonatedBy?: string; agentChain?: unknown }>;
   let rejectThrowsOnce: boolean;
 
   function boot() {
@@ -970,6 +970,8 @@ describe('ruling A — a decision resumes the run as the person who decided', ()
           ...(ctx?.isSystem ? { isSystem: true } : {}),
           // Present only on a write the audit writer would stamp `impersonated_by`.
           ...((ctx as any)?.impersonatedBy !== undefined ? { impersonatedBy: (ctx as any).impersonatedBy } : {}),
+          // [ADR-0165 D6] Present only on a write that carries an agent chain.
+          ...((ctx as any)?.agentChain !== undefined ? { agentChain: (ctx as any).agentChain } : {}),
         };
         return { success: true };
       },
@@ -1123,6 +1125,72 @@ describe('ruling A — a decision resumes the run as the person who decided', ()
     );
     expect(out.resumed, JSON.stringify(out)).toBe(true);
     expect(seen.after_approve).toEqual({ userId: 'u1', permissions: ['deal_manager'] });
+  });
+
+  // [ADR-0165 D6] The door's credential rides the hand-off beside the
+  // decider: a session's decision ends the run's agent chain, a key's keeps
+  // it, and an unmarked context (the door said nothing) keeps it.
+  const CHAIN = { rootRunId: 'run_0', runId: 'run_1', agentId: 'deal_scorer', length: 1 };
+  const marked = (ctx: any, credential: 'session' | 'action_link' | 'api_key') => ({ ...ctx, [APPROVAL_DECIDER_CREDENTIAL]: credential });
+
+  async function parkedWithChain(automation: AutomationEngine) {
+    await automation.execute('who_flow', {
+      object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter', agentChain: { ...CHAIN },
+    } as never);
+    expect(seen.before?.agentChain, 'premise: the run carries the chain before the decision').toEqual(CHAIN);
+    return (await data.find('sys_approval_request', { where: { status: 'pending' } }))[0];
+  }
+
+  it.each(['approve', 'reject'] as const)('[ADR-0165 D6] %s in a signed-in session ends the agent chain: the decider\'s segment carries none', async (decision) => {
+    const automation = boot();
+    const req = await parkedWithChain(automation);
+    const out = await service.decide(req.id, { decision, actorId: 'u1', comment: decision }, marked(DECIDER_CTX, 'session'));
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen[`after_${decision}`]).toEqual({ userId: 'u1', permissions: ['deal_manager'] });
+  });
+
+  it('[ADR-0165 D6] a decision made with an API key keeps the agent chain', async () => {
+    const automation = boot();
+    const req = await parkedWithChain(automation);
+    await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, marked(DECIDER_CTX, 'api_key'));
+    expect(seen.after_approve).toEqual({ userId: 'u1', permissions: ['deal_manager'], agentChain: CHAIN });
+  });
+
+  it('[ADR-0165 D6] CONTROL: a context the door did not mark keeps the chain, and so does a delegated agent\'s session-marked decision', async () => {
+    const a = boot();
+    const r1 = await parkedWithChain(a);
+    await service.decide(r1.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, DECIDER_CTX);
+    expect(seen.after_approve?.agentChain).toEqual(CHAIN);
+
+    seen = {};
+    data = makeFakeEngine();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger });
+    const b = boot();
+    const r2 = await parkedWithChain(b);
+    await service.decide(r2.id, { decision: 'approve', actorId: 'u1', comment: 'ok' }, marked(DELEGATED_DECIDER_CTX, 'session'));
+    expect(seen.after_approve?.agentChain).toEqual(CHAIN);
+  });
+
+  it('[ADR-0165 D6] a credential named in the decision INPUT is not the door\'s, and ends nothing', async () => {
+    const automation = boot();
+    const req = await parkedWithChain(automation);
+    await service.decide(req.id, { decision: 'approve', actorId: 'u1', comment: 'ok', deciderCredential: 'session' } as any, DECIDER_CTX);
+    expect(seen.after_approve?.agentChain).toEqual(CHAIN);
+  });
+
+  it('[ADR-0165 D6] a stranded session decision is replayed ending the chain, as the decision did', async () => {
+    const automation = boot();
+    const req = await parkedWithChain(automation);
+    rejectThrowsOnce = true;
+    const err = await service.decide(req.id, { decision: 'reject', actorId: 'u1', comment: 'no' }, marked(DECIDER_CTX, 'session'))
+      .then(() => null, (e: Error) => e);
+    expect(err?.message).toMatch(/^RESUME_FAILED/);
+    const journal = JSON.parse((await rowOf(req.id)).node_config_json).__strandedContinuation;
+    expect(journal).toMatchObject({ decision: 'reject', resumedBy: 'u1', deciderCredential: 'session' });
+    expect((await automation.restoreConsumedSuspension(req.flow_run_id)).restored).toBe(true);
+    const out = await service.continueRestoredRun(req.id, { requestedBy: 'ops', reason: 'fixed the record' });
+    expect(out.resumed, JSON.stringify(out)).toBe(true);
+    expect(seen.after_reject).toEqual({ userId: 'u1', permissions: ['deal_manager'] });
   });
 });
 

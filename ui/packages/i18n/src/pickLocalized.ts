@@ -1,4 +1,4 @@
-import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from '@objectstack/spec/system';
+import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from '@objectstack/spec/browser-safe';
 
 /**
  * The platform table tag `lang` means, when the table splits its base language

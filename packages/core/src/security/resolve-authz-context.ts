@@ -63,7 +63,7 @@ import {
 } from '@objectstack/spec';
 import { SystemObjectName } from '@objectstack/spec/system';
 import type { AuthzPosture, TenancyPosture } from '@objectstack/spec/security';
-import { postureEnforcesWall } from '@objectstack/spec/security';
+import { isSystemPermissionSetGrant, postureEnforcesWall } from '@objectstack/spec/security';
 import { isValueDomainMember } from '@objectstack/spec/shared';
 import type { AuthSessionApi, EffectivePermissionSetOrigin } from '@objectstack/spec/contracts';
 
@@ -2150,9 +2150,21 @@ export async function countPositionHolders(
  *    stale column beside a bound grant dropped, and switched off asked at the
  *    holder it resolved to ({@link permissionSetSwitchedOff}). A person reached
  *    both ways is counted once.
- *  - `directHolders` — the people the direct grants alone reach.
+ *  - `directHolders` — the people a personal exception reaches: a direct grant
+ *    an administrator gave by hand, never one the platform maintains
+ *    (`isSystemPermissionSetGrant`, objectstack#41281).
  *
- * Both counts are `null` when no count is a fact: no active organization, or a
+ * With `exceptionPeople`, also:
+ *
+ *  - `exceptionPeople` — per person `directHolders` counts who is an active
+ *    member of the organization, neither an AI service account nor a platform
+ *    administrator ({@link PermissionSetExceptionHolder}): the positions they
+ *    hold (the `everyone` anchor as above) and the addresses of the sets their
+ *    personal exceptions confer. Read for the whole population in a fixed
+ *    number of reads — never one resolution per person — for the access
+ *    overview's per-object exception count (objectstack#41282).
+ *
+ * Every count is `null` when no count is a fact: no active organization, or a
  * read that came back at its limit (a truncated read is not a count). A set is
  * named by its NAME: two packages holding one name share a row here. A read
  * that fails throws, as the resolver's does.
@@ -2160,11 +2172,12 @@ export async function countPositionHolders(
 export async function describePermissionSetReach(
   ql: any,
   tenantId: string | undefined,
-  opts: { nowMs?: number; limit?: number } = {},
+  opts: { nowMs?: number; limit?: number; exceptionPeople?: boolean } = {},
 ): Promise<{
   positionsBySet: Map<string, string[]>;
   holders: Map<string, number> | null;
   directHolders: Map<string, number> | null;
+  exceptionPeople?: Map<string, PermissionSetExceptionHolder> | null;
 }> {
   const catalog = securityCatalogReaderOf(ql);
   const positions = (catalog ? await catalog.list('position') : [])
@@ -2179,16 +2192,17 @@ export async function describePermissionSetReach(
       positionsBySet.set(set, list);
     }
   }
-  if (!tenantId) return { positionsBySet, holders: null, directHolders: null };
+  const unknown = opts.exceptionPeople ? { exceptionPeople: null } : {};
+  if (!tenantId) return { positionsBySet, holders: null, directHolders: null, ...unknown };
   const limit = opts.limit ?? 10000;
   const nowMs = opts.nowMs ?? Date.now();
   const [members, userPositionRows, grantRows] = await Promise.all([
     tryFind(ql, 'sys_member', { organization_id: tenantId }, limit, undefined, MEMBER_HOLDER_ROW_COLUMNS),
     tryFind(ql, 'sys_user_position', { organization_id: tenantId }, limit),
-    tryFind(ql, 'sys_user_permission_set', { organization_id: tenantId }, limit, undefined, ['user_id', ...GRANT_ROW_COLUMNS]),
+    tryFind(ql, 'sys_user_permission_set', { organization_id: tenantId }, limit, undefined, ['user_id', 'granted_by', 'reason', ...GRANT_ROW_COLUMNS]),
   ]);
   if (members.length >= limit || userPositionRows.length >= limit || grantRows.length >= limit) {
-    return { positionsBySet, holders: null, directHolders: null };
+    return { positionsBySet, holders: null, directHolders: null, ...unknown };
   }
   const userOf = (row: any): string | undefined => {
     const id = row?.user_id ?? row?.userId;
@@ -2222,6 +2236,11 @@ export async function describePermissionSetReach(
   };
   const boundByUser = new Map([...group(grantRows)].map(([userId, rows]) => [userId, boundGrantPackages(rows)]));
   const grantsByUser = new Map<string, string[]>();
+  // [objectstack#41281] The sets each person holds by a grant an administrator
+  // gave by hand: the personal exceptions. A grant the platform maintains
+  // (`isSystemPermissionSetGrant`) still reaches its holder, and is never one.
+  const exceptionsByUser = new Map<string, string[]>();
+  const exceptionAddressesByUser = new Map<string, PermissionSetAddressParsed[]>();
   for (const row of directGrants) {
     const userId = userOf(row);
     if (!userId) continue;
@@ -2230,9 +2249,16 @@ export async function describePermissionSetReach(
     if (staleGrantBesideBoundGrant(row, body.packageId, boundByUser.get(userId) ?? new Map())) continue;
     if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
     grantsByUser.set(userId, [...(grantsByUser.get(userId) ?? []), body.name]);
+    if (!isSystemPermissionSetGrant(row)) {
+      exceptionsByUser.set(userId, [...(exceptionsByUser.get(userId) ?? []), body.name]);
+      const addresses = exceptionAddressesByUser.get(userId) ?? [];
+      if (!addresses.some((a) => a.packageId === body.packageId && a.name === body.name)) addresses.push({ packageId: body.packageId, name: body.name });
+      exceptionAddressesByUser.set(userId, addresses);
+    }
   }
   const reached = new Map<string, Set<string>>();
   const direct = new Map<string, Set<string>>();
+  const heldByUser = new Map<string, string[]>();
   const add = (into: Map<string, Set<string>>, set: string, userId: string) => {
     if (!into.has(set)) into.set(set, new Set());
     into.get(set)!.add(userId);
@@ -2242,16 +2268,104 @@ export async function describePermissionSetReach(
     const held = heldPositionNames(memberRows, positionRowsByUser.get(userId) ?? [], tenantId, nowMs);
     // §5b, as countPositionHolders reads it: every active member but an external one holds `everyone`.
     if (memberRows.some((m) => isGrantActive(m, nowMs)) && !holdsExternalIdentity(held)) held.push(EVERYONE_POSITION);
+    heldByUser.set(userId, held);
     for (const position of held) {
       for (const set of inForce.get(position) ?? []) add(reached, set, userId);
     }
-    for (const set of grantsByUser.get(userId) ?? []) {
-      add(reached, set, userId);
-      add(direct, set, userId);
-    }
+    for (const set of grantsByUser.get(userId) ?? []) add(reached, set, userId);
+    for (const set of exceptionsByUser.get(userId) ?? []) add(direct, set, userId);
   }
   const counts = (from: Map<string, Set<string>>) => new Map([...from].map(([set, users]) => [set, users.size]));
-  return { positionsBySet, holders: counts(reached), directHolders: counts(direct) };
+  if (!opts.exceptionPeople) return { positionsBySet, holders: counts(reached), directHolders: counts(direct) };
+  // The people `directHolders` counts, as members: an active membership here.
+  const candidates = [...exceptionsByUser.keys()]
+    .filter((userId) => (membersByUser.get(userId) ?? []).some((m) => isGrantActive(m, nowMs)))
+    .sort();
+  const administrators = await readPlatformAdministratorsAmong(ql, candidates, { catalog, nowMs, limit });
+  if (!administrators) return { positionsBySet, holders: counts(reached), directHolders: counts(direct), exceptionPeople: null };
+  const exceptionPeople = new Map<string, PermissionSetExceptionHolder>();
+  for (const userId of candidates) {
+    if (administrators.agents.has(userId) || administrators.platformAdmins.has(userId)) continue;
+    exceptionPeople.set(userId, {
+      positions: heldByUser.get(userId) ?? [],
+      sets: exceptionAddressesByUser.get(userId) ?? [],
+    });
+  }
+  return { positionsBySet, holders: counts(reached), directHolders: counts(direct), exceptionPeople };
+}
+
+/**
+ * One person in {@link describePermissionSetReach}'s `exceptionPeople`: the
+ * positions they hold in the organization, and the addresses (`packageId`,
+ * `name`) of the sets their personal exceptions confer, each once.
+ */
+export interface PermissionSetExceptionHolder {
+  positions: string[];
+  sets: PermissionSetAddressParsed[];
+}
+
+/**
+ * Among `userIds`, the AI service accounts ([ADR-0151 D1]
+ * {@link isAgentAccountRow}) and the platform administrators — read for the
+ * whole list in two reads, by the two routes the resolver derives standing
+ * from: [ADR-0068 D2] an anchoring `admin_full_access` grant (any
+ * organization's row the anchor reads, inside its window, resolved through the
+ * catalog at its stored column to the PLATFORM's set, not switched off, a
+ * stale column beside a bound grant dropped), and [#11663] the configured
+ * administrator address on the person's own stored, verified row. An agent is
+ * never an administrator. `undefined` when a read came back at its limit.
+ */
+async function readPlatformAdministratorsAmong(
+  ql: any,
+  userIds: readonly string[],
+  opts: { catalog: SecurityCatalogReader | undefined; nowMs: number; limit: number },
+): Promise<{ agents: Set<string>; platformAdmins: Set<string> } | undefined> {
+  const agents = new Set<string>();
+  const platformAdmins = new Set<string>();
+  if (userIds.length === 0) return { agents, platformAdmins };
+  const ids = [...userIds];
+  const [userRows, adminGrantRows] = await Promise.all([
+    tryFind(ql, 'sys_user', { id: { $in: ids } }, opts.limit),
+    tryFind(
+      ql,
+      'sys_user_permission_set',
+      { user_id: { $in: ids }, permission_set: ADMIN_FULL_ACCESS },
+      opts.limit,
+      undefined,
+      ['user_id', ...GRANT_ROW_COLUMNS],
+    ),
+  ]);
+  if (userRows.length >= opts.limit || adminGrantRows.length >= opts.limit) return undefined;
+  const config = resolvePlatformAdminEmails();
+  for (const row of userRows) {
+    const id = typeof row?.id === 'string' ? row.id : undefined;
+    if (!id) continue;
+    if (isAgentAccountRow(row)) agents.add(id);
+    else if (matchesConfiguredPlatformAdmin(row, config)) platformAdmins.add(id);
+  }
+  const active = adminGrantRows.filter((row) => isGrantActive(row, opts.nowMs));
+  if (active.length === 0) return { agents, platformAdmins };
+  const walled = postureEnforcesWall(resolveTenancyPosture());
+  const defaultOrganizationId = !walled && active.some((r) => grantOrganizationOf(r) !== null)
+    ? await memoisedDefaultOrganizationId(ql)
+    : undefined;
+  const disabled = await readDisabledCatalogNames(ql, [], [ADMIN_FULL_ACCESS]);
+  const rowsByUser = new Map<string, any[]>();
+  for (const row of adminGrantRows) {
+    const id = row?.user_id ?? row?.userId;
+    if (typeof id === 'string' && id !== '') rowsByUser.set(id, [...(rowsByUser.get(id) ?? []), row]);
+  }
+  for (const row of active) {
+    const userId = row?.user_id ?? row?.userId;
+    if (typeof userId !== 'string' || agents.has(userId) || platformAdmins.has(userId)) continue;
+    if (!grantAnchorsPlatformStanding(row, { walled, defaultOrganizationId })) continue;
+    const body = await catalogSetBody(opts.catalog, ADMIN_FULL_ACCESS, undefined, storedPermissionSetScope((row as Record<string, unknown>).permission_set_package));
+    if (!body || !permissionSetHolderIsPlatform(ql, body.packageId)) continue;
+    if (staleGrantBesideBoundGrant(row, body.packageId, boundGrantPackages(rowsByUser.get(userId) ?? []))) continue;
+    if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
+    platformAdmins.add(userId);
+  }
+  return { agents, platformAdmins };
 }
 
 type TabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';

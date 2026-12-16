@@ -91,7 +91,7 @@
 import { useEffect, useRef } from 'react';
 import { matchRoutes, useLocation } from 'react-router-dom';
 import { isRecordPageOf, useAdapter, useMetadata, type AnsweredLoadFailure, type MetadataContextValue } from '@object-ui/react';
-import { defaultRecordPageObject } from '@objectstack/spec/ui';
+import { defaultRecordPageObject } from '@objectstack/spec/browser-safe';
 import { APP_ROUTE_METADATA_READS } from './appRouteMetadataReads.js';
 import { matchAppBySegment } from '../utils/appRoute.js';
 import { COMMAND_PALETTE_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';

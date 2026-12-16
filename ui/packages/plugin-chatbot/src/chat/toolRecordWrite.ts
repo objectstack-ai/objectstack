@@ -9,7 +9,7 @@
 /**
  * What the record-write tool card reads from a write result.
  */
-import { FILE_REFERENCE_TYPES, isFileIdToken } from '@objectstack/spec/data';
+import { FILE_REFERENCE_TYPES, isFileIdToken } from '@objectstack/spec/browser-safe';
 import type { RecordWriteField } from '../mapMessages';
 import type { ToolDecisionState } from './types';
 

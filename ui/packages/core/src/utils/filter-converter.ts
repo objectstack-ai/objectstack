@@ -19,8 +19,9 @@ import {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
-} from '@objectstack/spec/ui';
-import { isAcceptedFilterComparand, ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE } from '@objectstack/spec/data';
+  isAcceptedFilterComparand,
+  ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE,
+} from '@objectstack/spec/browser-safe';
 import { isRefusedTextComparand, textComparandRefusalReason } from './text-comparand.js';
 import { isForeignRealmPlainObject } from './foreign-realm-object.js';
 

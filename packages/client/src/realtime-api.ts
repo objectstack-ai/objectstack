@@ -8,12 +8,16 @@
  */
 
 import type { RealtimeEventPayload } from '@objectstack/spec/contracts';
+import { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '@objectstack/spec/browser-safe';
+// The three event schemas every delivered payload is parsed by stay a static
+// import: an `import()` of `/api` cannot leave the console's first load while
+// other first-load modules import `/api` statically, and the console build's
+// ineffective-dynamic-import ledger refuses one that cannot (#40029). They move
+// behind an on-demand load once `/api` has no other first-load reader.
 import {
   MetadataEventSchema,
   DataEventSchema,
   BulkDataEventSchema,
-  DataEventType,
-  BulkDataEventType,
   type MetadataEvent,
   type MetadataEventSubject,
   type MetadataEventType,
@@ -144,11 +148,12 @@ export class RealtimeAPI {
       filter: {
         type: object,
         recordId: options?.recordId,
-        // [#31473] Read from the spec's enum, never hand-listed: a hand list
-        // of created / updated / deleted silently dropped
+        // [#31473] Read from the spec's enum values, never hand-listed: a hand
+        // list of created / updated / deleted silently dropped
         // `data.record.restored` when #31220 added it, so a row restored from
-        // the recycle bin never reached the subscriber.
-        eventTypes: [...DataEventType.options]
+        // the recycle bin never reached the subscriber. `DATA_EVENT_TYPES` is
+        // the array `DataEventType` is built from (#40029).
+        eventTypes: [...DATA_EVENT_TYPES]
       },
       handler: (event) => {
         if (!event.type.startsWith('data.') || event.object !== object) return;
@@ -226,8 +231,8 @@ export class RealtimeAPI {
     this.subscriptions.set(subscriptionId, {
       filter: {
         type: object,
-        // [#31473] Read from the spec's enum, like subscribeData's list.
-        eventTypes: [...BulkDataEventType.options]
+        // [#31473] Read from the spec's enum values, like subscribeData's list.
+        eventTypes: [...BULK_DATA_EVENT_TYPES]
       },
       handler: (event) => {
         if (!event.type.startsWith('data.records.') || event.object !== object) return;

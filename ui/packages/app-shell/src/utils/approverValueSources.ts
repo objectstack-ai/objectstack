@@ -41,7 +41,7 @@
  * and the strict faces are unchanged.
  */
 
-import { APPROVER_VALUE_SOURCES } from '@objectstack/spec/automation';
+import { APPROVER_VALUE_SOURCES } from '@objectstack/spec/browser-safe';
 
 /** One entry of `APPROVER_VALUE_SOURCES`, as the installed spec types it. */
 export type ApproverValueSource = (typeof APPROVER_VALUE_SOURCES)[keyof typeof APPROVER_VALUE_SOURCES];

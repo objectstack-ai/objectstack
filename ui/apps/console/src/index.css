@@ -172,6 +172,64 @@
   --color-success-foreground: hsl(var(--success-foreground));
   --color-warning: hsl(var(--warning));
   --color-warning-foreground: hsl(var(--warning-foreground));
+  --color-info: hsl(var(--info));
+  --color-info-foreground: hsl(var(--info-foreground));
+
+  /* Status pairs: a subtle background and the text drawn on it, one per tone
+     (badges, callouts, row-table status cells). Light theme is a pale tint with
+     dark text, dark theme a deep tint with light text; every pair clears 4.5:1
+     (`apps/console/src/design-token-sync.test.ts`). */
+  --color-neutral-subtle: hsl(var(--neutral-subtle));
+  --color-neutral-subtle-foreground: hsl(var(--neutral-subtle-foreground));
+  --color-info-subtle: hsl(var(--info-subtle));
+  --color-info-subtle-foreground: hsl(var(--info-subtle-foreground));
+  --color-success-subtle: hsl(var(--success-subtle));
+  --color-success-subtle-foreground: hsl(var(--success-subtle-foreground));
+  --color-warning-subtle: hsl(var(--warning-subtle));
+  --color-warning-subtle-foreground: hsl(var(--warning-subtle-foreground));
+  --color-danger-subtle: hsl(var(--danger-subtle));
+  --color-danger-subtle-foreground: hsl(var(--danger-subtle-foreground));
+
+  /* Type scale 30 / 24 / 16 / 14 / 12 / 11 / 10 px. The first five are
+     Tailwind's own text-3xl / 2xl / base / sm / xs, whose sizes and line
+     heights already match it; these name the two steps below text-xs, which
+     were written as text-[11px] / text-[10px]. text-3xs (10px) is for dense
+     framework UI only: page metadata is not offered it (the SDUI token table in
+     `@objectstack/lint` stops at font-size-2xs). */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(0.875 / 0.6875);
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: calc(0.875 / 0.625);
+
+  /* Prose leading: the line height for 14px and 12px text that wraps to two
+     or more lines (descriptions, callouts, help text). Chinese glyphs fill the
+     em box, so 20px / 16px read dense once text wraps; single-line UI (pills,
+     cells, labels, buttons) keeps text-sm / text-xs' own 20 / 16. Write
+     `text-sm leading-sm-prose` (14 / 22) or `text-xs leading-xs-prose`
+     (12 / 18). */
+  --leading-sm-prose: 1.375rem;
+  --leading-xs-prose: 1.125rem;
+}
+
+/* The page title (ADR-0167 D3 / D6 / D7, objectstack#41435): the one `h1` a
+   column page (`utility`, `home`, `app`) draws first in its content column.
+   24px with a 32px line from 768px up; 20px with a 28px line below it, the
+   phone. 20px is not a step of the type scale, so it is written here, in this
+   one named rule, and never as a utility class at a call site. Held equal in
+   both sheets (`apps/console/src/page-title-rule-41435.test.ts`). */
+@layer components {
+  .page-title {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+  @media (min-width: 768px) {
+    .page-title {
+      font-size: 1.5rem;
+      line-height: 2rem;
+    }
+  }
 }
 
 /* CSS custom properties for theme.
@@ -183,7 +241,9 @@
  * `index-css-theme-baseline.test.ts` holds the two sheets equal on those.
  * The console's own additions are the brand accent (`--primary`, `--ring`,
  * `--sidebar-primary`, `--sidebar-ring`, defined here and nowhere else in
- * this sheet), its chart palette and its status colours. */
+ * this sheet) and its chart palette. The status colours, the status pairs and
+ * the type scale are shared too, and `design-token-sync.test.ts` holds them
+ * equal in both sheets and in the SDUI token table of `@objectstack/lint`. */
 @layer base {
   :root {
     /* Render native controls (date/time picker indicators, scrollbars) in
@@ -261,6 +321,22 @@
     --warning: 38 92% 50%;
     --warning-foreground: 0 0% 100%;
 
+    /* Info fill, beside success and warning (white text on it). */
+    --info: 221.2 83.2% 53.3%;
+    --info-foreground: 0 0% 100%;
+
+    /* Status pairs, light: a pale background and dark text. */
+    --neutral-subtle: 240 15.6% 91.2%; /* #e5e5ec */
+    --neutral-subtle-foreground: 215.3 19.3% 34.5%; /* #475569 */
+    --info-subtle: 214.3 94.6% 92.7%; /* #dbeafe */
+    --info-subtle-foreground: 224.3 76.3% 48%; /* #1d4ed8 */
+    --success-subtle: 140.6 84.2% 92.5%; /* #dcfce7 */
+    --success-subtle-foreground: 142.8 64.2% 24.1%; /* #166534 */
+    --warning-subtle: 48 96.5% 88.8%; /* #fef3c7 */
+    --warning-subtle-foreground: 22.7 82.5% 31.4%; /* #92400e */
+    --danger-subtle: 0 93.3% 94.1%; /* #fee2e2 */
+    --danger-subtle-foreground: 0 73.7% 41.8%; /* #b91c1c */
+
     /* SDUI design tokens (ADR-0065) — the curated palette author
        `responsiveStyles` resolve against. Spacing/radius/shadow are
        theme-independent; the semantic color tokens alias the theme so they
@@ -285,6 +361,29 @@
     --brand: hsl(var(--primary));
     --brand-foreground: hsl(var(--primary-foreground));
     --hairline: hsl(var(--border));
+
+    /* Type scale, as metadata reads it: 30 / 24 / 16 / 14 / 12 / 11 px, each
+       with its line height. Body and descriptions are font-size-sm (14px), a
+       page title font-size-2xl (24px). The 10px step (text-3xs) is framework
+       UI only and has no token here. */
+    --font-size-3xl: 1.875rem;
+    --line-height-3xl: 2.25rem;
+    --font-size-2xl: 1.5rem;
+    --line-height-2xl: 2rem;
+    --font-size-base: 1rem;
+    --line-height-base: 1.5rem;
+    --font-size-sm: 0.875rem;
+    --line-height-sm: 1.25rem;
+    --font-size-xs: 0.75rem;
+    --line-height-xs: 1rem;
+    --font-size-2xs: 0.6875rem;
+    --line-height-2xs: 0.875rem;
+
+    /* Prose line heights for 14px and 12px text that wraps to two or more
+       lines (descriptions, callouts): 22px and 18px. Single-line text keeps
+       line-height-sm / line-height-xs. */
+    --line-height-sm-prose: 1.375rem;
+    --line-height-xs-prose: 1.125rem;
   }
 
   .dark {
@@ -354,6 +453,22 @@
     --success-foreground: 0 0% 100%;
     --warning: 38 92% 55%;
     --warning-foreground: 0 0% 10%;
+
+    /* Info fill (dark mode): dark text on it, as on warning. */
+    --info: 217.2 91.2% 59.8%;
+    --info-foreground: 0 0% 10%;
+
+    /* Status pairs, dark: a deep tint and light text. */
+    --neutral-subtle: 240 5% 20%; /* #303036 */
+    --neutral-subtle-foreground: 212.7 26.8% 83.9%; /* #cbd5e1 */
+    --info-subtle: 219 47% 20%; /* #1b2c4b */
+    --info-subtle-foreground: 211 98% 83%; /* #a9d2fe */
+    --success-subtle: 148 45% 14%; /* #143423 */
+    --success-subtle-foreground: 143 68% 73%; /* #8be9af */
+    --warning-subtle: 35 66% 15%; /* #3f2a0d */
+    --warning-subtle-foreground: 43 89% 70%; /* #f7d06e */
+    --danger-subtle: 0 43% 19%; /* #451c1c */
+    --danger-subtle-foreground: 1 100% 85%; /* #ffb4b3 */
   }
 
   * {

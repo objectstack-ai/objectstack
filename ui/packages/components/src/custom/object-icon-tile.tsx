@@ -24,7 +24,8 @@
  */
 
 import * as React from 'react';
-import { OBJECT_COLORS, type ObjectColor } from '@objectstack/spec/data';
+import { OBJECT_COLORS } from '@objectstack/spec/browser-safe';
+import type { ObjectColor } from '@objectstack/spec/data';
 import { LazyIcon } from '../lib/lazy-icon';
 import { cn } from '../lib/utils';
 

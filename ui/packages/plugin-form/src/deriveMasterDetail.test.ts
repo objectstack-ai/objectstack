@@ -368,59 +368,50 @@ describe('deriveDetail hydrates explicit-but-untyped override columns', () => {
   });
 });
 
-describe('resolveInlineMode (grid vs form)', () => {
-  const thin = { fields: { name: { type: 'text' }, amount: { type: 'currency' }, parent: { type: 'master_detail', reference: 'p' } } };
-  const rich = { fields: { name: { type: 'text' }, notes: { type: 'textarea' }, parent: { type: 'master_detail', reference: 'p' } } };
-  // The entry type is written out because the nine plain fields and the tenth
-  // relation field do NOT have the same shape — only the relation carries
-  // `reference`. Left to inference the `.map()` produces `{ type: string }`
-  // entries and `.concat()` then rejects the relation for the extra key, which
-  // reads as "the fixture is wrong" when the fixture is exactly right.
-  type FieldEntry = [string, Record<string, string>];
-  const wide = {
-    fields: Object.fromEntries(
-      ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']
-        .map((n): FieldEntry => [n, { type: 'text' }])
-        .concat([['parent', { type: 'master_detail', reference: 'p' }]]),
-    ),
+// objectstack#41410 (ruling Q2 of 7732150933 on objectstack#41407): the form
+// factor is the DECLARED one, else the grid. These replace the smart-default
+// pins that picked `form` from the child's shape (a long-text / JSON / address
+// field, two or more file-family fields, or more than 8 editable fields).
+describe('resolveInlineMode (declared, else grid)', () => {
+  const parent = { type: 'master_detail', reference: 'p' };
+  const thin = { fields: { name: { type: 'text' }, amount: { type: 'currency' }, parent } };
+  const withTextarea = { fields: { name: { type: 'text' }, notes: { type: 'textarea' }, parent } };
+  const withJson = { fields: { name: { type: 'text' }, spec: { type: 'json' }, parent } };
+  const twoFiles = { fields: { receipt: { type: 'file' }, photo: { type: 'image' }, parent } };
+  // Twelve editable business fields — past the retired threshold of eight.
+  const twelve = {
+    fields: {
+      ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`f${i}`, { type: 'text' }])),
+      parent,
+    },
   };
+  const shapes = { thin, withTextarea, withJson, twoFiles, twelve };
 
-  it('honors explicit grid/form', () => {
-    expect(resolveInlineMode(thin, 'grid', { relationshipField: 'parent' })).toBe('grid');
-    expect(resolveInlineMode(rich, 'grid', { relationshipField: 'parent' })).toBe('grid'); // explicit wins over heuristic
-    expect(resolveInlineMode(thin, 'form', { relationshipField: 'parent' })).toBe('form');
+  it.each(Object.entries(shapes))('a %s child with no declared form factor is a grid', (_name, child) => {
+    expect(resolveInlineMode(child, undefined, { relationshipField: 'parent' })).toBe('grid');
   });
 
-  it('smart default: thin child → grid', () => {
-    expect(resolveInlineMode(thin, true, { relationshipField: 'parent' })).toBe('grid');
-    expect(resolveInlineMode(thin, undefined, { relationshipField: 'parent' })).toBe('grid');
+  it.each(Object.entries(shapes))("a %s child declaring 'form' is the per-row form", (_name, child) => {
+    expect(resolveInlineMode(child, 'form', { relationshipField: 'parent' })).toBe('form');
   });
 
-  it('smart default: child with a rich/form-only type → form', () => {
-    expect(resolveInlineMode(rich, true, { relationshipField: 'parent' })).toBe('form');
+  it.each(Object.entries(shapes))("a %s child declaring 'grid' is a grid", (_name, child) => {
+    expect(resolveInlineMode(child, 'grid', { relationshipField: 'parent' })).toBe('grid');
   });
 
-  it('smart default: many business fields → form', () => {
-    expect(resolveInlineMode(wide, true, { relationshipField: 'parent' })).toBe('form'); // 9 fields > 8
+  it('a boolean the spec refuses reads as undeclared: the grid', () => {
+    expect(resolveInlineMode(withTextarea, true, { relationshipField: 'parent' })).toBe('grid');
+    expect(resolveInlineMode(withTextarea, false, { relationshipField: 'parent' })).toBe('grid');
   });
 
-  // #2654: file-family fields render a compact upload cell in the grid now, so a
-  // LONE one no longer forces the per-row form ("attach a receipt per line").
-  it('smart default: a single file/image field stays a grid', () => {
-    const oneFile = { fields: { name: { type: 'text' }, receipt: { type: 'file' }, parent: { type: 'master_detail', reference: 'p' } } };
-    const oneImage = { fields: { name: { type: 'text' }, photo: { type: 'image' }, parent: { type: 'master_detail', reference: 'p' } } };
-    expect(resolveInlineMode(oneFile, true, { relationshipField: 'parent' })).toBe('grid');
-    expect(resolveInlineMode(oneImage, true, { relationshipField: 'parent' })).toBe('grid');
-  });
-
-  it('smart default: several rich file fields (≥2) tip to form', () => {
-    const twoFiles = { fields: { receipt: { type: 'file' }, photo: { type: 'image' }, parent: { type: 'master_detail', reference: 'p' } } };
-    expect(resolveInlineMode(twoFiles, true, { relationshipField: 'parent' })).toBe('form');
-  });
-
-  it('smart default: a file field alongside a truly form-only field → form', () => {
-    const mixed = { fields: { receipt: { type: 'file' }, notes: { type: 'textarea' }, parent: { type: 'master_detail', reference: 'p' } } };
-    expect(resolveInlineMode(mixed, true, { relationshipField: 'parent' })).toBe('form');
+  it('deriveDetail draws a placed textarea / twelve-field child as a grid unless its FK writes form', () => {
+    const fk = { type: 'master_detail', reference: 'order' };
+    for (const fields of [{ notes: { type: 'textarea' } }, twelve.fields]) {
+      const child = { fields: { ...fields, order: fk } };
+      expect(deriveDetail('order_line', child, 'order', { booleanLabel }).mode).toBe('grid');
+      const declared = { fields: { ...fields, order: { ...fk, inlineEdit: 'form' } } };
+      expect(deriveDetail('order_line', declared, 'order', { booleanLabel }).mode).toBe('form');
+    }
   });
 });
 

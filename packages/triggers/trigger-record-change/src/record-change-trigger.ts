@@ -652,6 +652,12 @@ export class RecordChangeTrigger implements FlowTrigger {
             // the run's own writes name them too. Attribution only — the run
             // still resolves `userId`'s grants, and no gate reads it.
             ...impersonatedByOf(ctx),
+            // [ADR-0165 D6] The agent chain the triggering write descended
+            // from, copied unchanged off the write's provenance: the run
+            // persists it through a pause, hands it to its children and
+            // carries it on every data operation, so an agent its writes
+            // start is bounded by the chain, not started afresh.
+            ...agentChainOf(ctx),
             // [#28251] The write this run was dispatched inside, for its
             // `save_notice` nodes: the hook face of the write's own listener
             // (`ctx.notice`, bound by the engine on every insert / update
@@ -925,6 +931,19 @@ function guestOriginOf(
     ...(!sessionOrganizationId && tenantId ? { tenantId } : {}),
     ...(Array.isArray(orgIds) && orgIds.every((id) => typeof id === 'string') ? { accessible_org_ids: [...orgIds] } : {}),
   };
+}
+
+/**
+ * [ADR-0165 D6] The triggering write's agent chain, as a context fragment:
+ * `{ agentChain }` when the engine surfaced one on the hook's provenance —
+ * copied as it is, so a malformed value still reaches the agent record
+ * trigger that fails closed on it — and `{}` otherwise.
+ */
+function agentChainOf(ctx: { provenance?: { agentChain?: unknown } }): { agentChain?: AutomationContext['agentChain'] } {
+  const chain = ctx.provenance?.agentChain;
+  if (chain === undefined) return {};
+  const carried = chain !== null && typeof chain === 'object' && !Array.isArray(chain) ? { ...chain } : chain;
+  return { agentChain: carried as AutomationContext['agentChain'] };
 }
 
 /**

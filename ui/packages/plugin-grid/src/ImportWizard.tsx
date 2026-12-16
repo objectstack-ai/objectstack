@@ -17,9 +17,13 @@ import { resolveAffordance, sanitizeFileNameBase } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
-  BOOLEAN_VALUE_TYPES, MULTI_OPTION_TYPES, NUMERIC_VALUE_TYPES, SINGLE_OPTION_TYPES, STRUCTURED_JSON_TYPES,
+  BOOLEAN_VALUE_TYPES,
+  MULTI_OPTION_TYPES,
+  NUMERIC_VALUE_TYPES,
+  SINGLE_OPTION_TYPES,
+  STRUCTURED_JSON_TYPES,
   isMultiValueField,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 import {
   BOOLEAN_IMPORT_TOKENS, REFERENCE_IMPORT_TYPES, isIdentityEmail, isImportableDateCell, isImportableTimeCell,
   isRecordEmail,

@@ -97,6 +97,7 @@ export const jaJP: TranslationData = {
         // the same case as the entry above; see `en.ts` (#31123).
         nav_scim_credentials: { label: 'SCIM 資格情報' },
         nav_api_keys: { label: 'API キー' },
+        nav_access_overview: { label: 'アクセス概要' },
         nav_access_directory: { label: '役職と権限' },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left

@@ -73,7 +73,7 @@
  * @module
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { draftReceiptVersion, isDraftVersionConflict, publishedPinOf, type DraftPin } from '../views/metadata-admin/draftVersionGuard.js';
 import { overrideDraftBody } from '../views/studio-design/customizeOverride.js';
@@ -304,7 +304,7 @@ export async function prepareAppMenuSave(
   let target = packageId;
   let publishPin = publishedPinOf(layers);
   if (!listed.writable) {
-    body = overrideDraftBody(body, packageId, listedPackageVersion(manifests, packageId));
+    body = await overrideDraftBody(body, packageId, listedPackageVersion(manifests, packageId));
     if (body === null) throw new Error(texts.noVersion);
     const pair = await doors.ensureCustomization(packageId);
     if (!pair.writable) throw new Error(texts.notWritable);

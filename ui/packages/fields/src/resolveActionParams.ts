@@ -59,7 +59,7 @@ import type { I18nLabel } from '@objectstack/spec/ui';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // (renamed `resolveKeyedI18nLabel` by objectui#4167) over the translation-KEY
 // vocabulary, which does not accept the inline per-locale map this resolves.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 
 /**
  * The bundler-replaced `process.env.NODE_ENV` idiom the dev-only warnings below

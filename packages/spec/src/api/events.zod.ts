@@ -1,6 +1,11 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+// The two data event vocabularies' values, declared zod-free so `@objectstack/spec/browser-safe`
+// can serve them (#40029); re-exported here so `./api` serves the same arrays.
+import { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from './data-event-types';
+
+export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from './data-event-types';
 
 /**
  * Metadata Event Types
@@ -141,12 +146,7 @@ export type MetadataEventSubject = MetadataEventSubjectOf<MetadataEventType>;
  * If a genuine per-field stream is ever needed it gets its own honest contract
  * — the precedent #4639 set for bulk writes — rather than an empty member here.
  */
-export const DataEventType = z.enum([
-  'data.record.created',
-  'data.record.updated',
-  'data.record.deleted',
-  'data.record.restored',
-]);
+export const DataEventType = z.enum(DATA_EVENT_TYPES);
 
 export type DataEventType = z.input<typeof DataEventType>;
 
@@ -176,10 +176,7 @@ export type DataEventType = z.input<typeof DataEventType>;
  * events for it (each with its own event id) — a count would be strictly less
  * information than the contract already delivers.
  */
-export const BulkDataEventType = z.enum([
-  'data.records.updated',
-  'data.records.deleted',
-]);
+export const BulkDataEventType = z.enum(BULK_DATA_EVENT_TYPES);
 
 export type BulkDataEventType = z.input<typeof BulkDataEventType>;
 

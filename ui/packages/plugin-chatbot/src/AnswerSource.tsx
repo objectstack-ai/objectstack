@@ -34,7 +34,7 @@ import {
 import { builtinAggregateLabels, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { referencedRecordTitle } from '@object-ui/core';
 import { useAdapter } from '@object-ui/react';
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf } from '@objectstack/spec/browser-safe';
 import { CalculatorIcon, ChevronDownIcon } from 'lucide-react';
 import type { DatasetProvenance, ObjectQuerySource } from '@objectstack/spec/ai';
 import type { AnswerSource } from './mapMessages';

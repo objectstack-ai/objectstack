@@ -670,6 +670,12 @@ export const CEILINGS = new Map([
   // description's "not by authoring `*.agent.ts`" sentence. The file is 8940 bytes before and
   // after (8920 priced), so the row does not move and the entry stays under the 9 KB router
   // target.
+  // 2230 -> 2230 (#41472): the same pointer bullet says how a package's agent starts, ", by
+  // hand or by `trigger`," (+26 bytes), now that `references/agents.md` (row below) teaches the
+  // agent `trigger` key. PAID IN FULL in this file: the heading "## Context packs — one record's
+  // material" drops its tagline (-26 bytes; home: the section's first sentence, "A context pack
+  // (...) is the material of one record that `get_record_context` hands a model"). The file is
+  // 8940 bytes before and after (8920 priced), so the row does not move.
   ['skills/objectstack-ai/SKILL.md', 2230],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
@@ -2775,7 +2781,7 @@ export const CEILINGS = new Map([
   // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
   // letter B); PAID DOWN FIRST by the intro's and `record:highlights` row's Salesforce
   // restatements, ceiling at the measurement (22712 bytes).
-  ['skills/objectstack-ui/rules/pages.md', 5678],
+  ['skills/objectstack-ui/rules/pages.md', 5677],
   // objectstack-ui `rules/record-page.md` — the sixth rules file, ordered by card #27059
   // (record-page epic #26676 child 8, dispatched by ui seat 1 2026-11-01, with the seat's
   // ruling that the record page gets its own rules file rather than rows in the files
@@ -3420,7 +3426,36 @@ export const CEILINGS = new Map([
   // and the whole +302 bytes is raised at the measurement under ruling 6513306068 letter B
   // 「A:先削重复,余额按实测提高」.
   //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2516 / 4)
-  ['skills/objectstack-ai/references/agents.md', 629],
+  // RAISED 629 -> 924 (#41472): the page teaches the agent `trigger` key (ADR-0165 D1) as main
+  // ships it: `on` and the object it watches, `condition`, the two refusals at build, publish and
+  // install, the update of the write-back field alone that starts no run, that no other chain
+  // bound exists yet, what the open edition does with a trigger, and the identity of a triggered
+  // run ("it acts as the person who runs it" was true only of a run a person starts). PAID DOWN
+  // FIRST in this file: the last bullet's lead "**Not a chat agent.** It is not offered in chat,"
+  // is now "**Not offered in chat**:" (-21 bytes; home: the opening paragraph's "It is a job, not
+  // a chat persona"), and the two trigger refusals join the `agent-authoring-withdrawn` bullet
+  // instead of restating its three doors and its rule id. No other line on the page restates
+  // another, so the remainder is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」: 2516 -> 3694 bytes (+1178) -> 924 tokens, zero headroom.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(3694 / 4)
+  // RAISED 924 -> 1062 (#41531): the page said "No other chain bound exists yet", which stopped
+  // being true when the chain bounds of ADR-0165 D6 landed. It now names what main ships: a run's
+  // write, directly or through a hook, flow or approval step, does not start that agent again; a
+  // chain holds at most five runs; a save that a bound stops is handed to the host as a refusal; a
+  // decision that names a person (signed-in session or action link) ends the chain and one by API
+  // key keeps it; the cap is per chain and a person's edit starts a chain for each agent it
+  // triggers, so two agents on one object answer each other for up to ten runs on each edit (the
+  // count D6 gives; the bullet first said "up to that cap on each edit", which read as five); and
+  // what still needs a `condition` (those two agents, and a chain that spreads across records,
+  // which no bound here covers). PAID DOWN FIRST in this file: the replaced sentence itself
+  // (-183 bytes; its `condition` advice closes the new bullet), and "Every other key may be
+  // omitted." (-34 bytes; home: the same bullet's "**Required**: `name`, `label` and
+  // `instructions`", which says it by listing the three). No other line on the page restates
+  // another, so the remainder is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」: the new bullet is 771 bytes against those 217, 3694 -> 4248
+  // bytes (+554) -> 1062 tokens, zero headroom.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(4248 / 4)
+  ['skills/objectstack-ai/references/agents.md', 1062],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the

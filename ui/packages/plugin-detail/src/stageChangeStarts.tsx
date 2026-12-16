@@ -38,7 +38,7 @@ import * as React from 'react';
 import { SchemaRendererContext } from '@object-ui/react';
 import { activeFlowsBundle, flowsResolveOptions, useObjectTranslation } from '@object-ui/i18n';
 import { RecordUpdateStartsResponseSchema, type RecordUpdateStart } from '@objectstack/spec/api';
-import { translateFlow } from '@objectstack/spec/system';
+import { translateFlow } from '@objectstack/spec/browser-safe';
 import { useDetailTranslation } from './useDetailTranslation';
 
 /** The route of the declared `listRecordUpdateStarts` contract. */

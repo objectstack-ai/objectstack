@@ -39,7 +39,7 @@
  */
 
 import { RuntimeCreateTaken, isCreateConflict, isRuntimeCreateTaken } from './runtimeCreateTaken.js';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { MetadataConflictErrorSchema } from '@objectstack/spec/api';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { slugify } from './metadata-admin/createDerive.js';
@@ -912,10 +912,10 @@ export const ensureDashboardSaveTarget = ensureInPlaceSaveTarget;
  * version to declare it at: the editor is refused up front for that
  * (`'no-version'`), as Studio's Customize is.
  */
-export function inPlaceSaveBody(
+export async function inPlaceSaveBody(
   doc: Record<string, unknown>,
   target: Exclude<InPlaceEditTarget, { kind: 'refused' }> | InPlaceSaveTarget,
-): Record<string, unknown> | null {
+): Promise<Record<string, unknown> | null> {
   if (target.kind === 'customization') return overrideDraftBody(doc, target.base, target.basedOn);
   const body: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(doc)) {

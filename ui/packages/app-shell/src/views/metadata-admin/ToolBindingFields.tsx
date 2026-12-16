@@ -45,7 +45,11 @@ import {
   Button,
   Switch,
 } from '@object-ui/components';
-import { customizationBasePackageId, isCustomizationPackage, stripReadDecorations } from '@objectstack/spec/kernel';
+import {
+  customizationBasePackageId,
+  isCustomizationPackage,
+  stripReadDecorations,
+} from '@objectstack/spec/browser-safe';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useMetadataLocale, t, tFormat } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';

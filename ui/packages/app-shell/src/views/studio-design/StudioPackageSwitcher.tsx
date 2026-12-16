@@ -50,7 +50,7 @@ import { useMetadata } from '@object-ui/react';
 import { Boxes, Check, ChevronsUpDown, KeyRound, Lock, Plus, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { I18nLabel } from '@objectstack/spec/ui';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';

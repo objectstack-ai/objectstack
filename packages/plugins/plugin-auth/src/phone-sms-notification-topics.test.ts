@@ -20,6 +20,7 @@ import { createMemoryI18n } from '@objectstack/core';
 import { PHONE_SMS_TOPICS } from './phone-sms-texts.js';
 import { AuthTranslations, loadAuthTranslations } from './translations/index.js';
 import { enPhoneSmsTopicMessages } from './translations/phone-sms-topics.js';
+import { enIdentityUnlinkNoticeMessages } from './translations/identity-unlink-notice.js';
 import { deliverPhoneOtp, renderPhoneSmsBody, sendPhoneInviteSms } from './auth-manager-email-sms-delivery.js';
 import { PHONE_SMS_NOTIFICATION_TOPICS, registerPhoneSmsNotificationTopics } from './phone-sms-notification-topics.js';
 
@@ -72,10 +73,14 @@ describe('[#39647] the auth SMS topics read in the package\'s own 11-language ca
 
   it('the bundle carries every English id in each of its eleven locales, and no other', () => {
     expect(Object.keys(AuthTranslations).sort()).toEqual([...LOCALES].sort());
-    const ids = Object.keys(enPhoneSmsTopicMessages).sort();
+    // The `messages` group also carries the administrator-unlink notice's
+    // texts (`identity-unlink-notice.test.ts` pins those ids are used).
+    const ids = [...Object.keys(enPhoneSmsTopicMessages), ...Object.keys(enIdentityUnlinkNoticeMessages)].sort();
     for (const locale of LOCALES) expect(Object.keys(messagesOf(locale)).sort(), locale).toEqual(ids);
-    // Every catalog id is named by a descriptor: no text is carried for nothing.
-    expect([...new Set(texts.map((t) => t.key.replace(/^messages\./, '')))].sort()).toEqual(ids);
+    // Every SMS catalog id is named by a descriptor: no text is carried for nothing.
+    expect([...new Set(texts.map((t) => t.key.replace(/^messages\./, '')))].sort()).toEqual(
+      Object.keys(enPhoneSmsTopicMessages).sort(),
+    );
   });
 
   it('every text a descriptor names is a messages.* id, its fallback the English entry', () => {

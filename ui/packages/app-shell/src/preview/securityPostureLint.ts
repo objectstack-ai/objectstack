@@ -55,7 +55,7 @@
  * pull the whole lint bundle onto the eager console graph.
  */
 
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 
 interface PendingDraft {
   type: string;

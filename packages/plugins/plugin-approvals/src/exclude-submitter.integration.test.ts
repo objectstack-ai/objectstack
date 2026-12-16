@@ -53,7 +53,9 @@ import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { ApprovalsTranslations } from './translations/index.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
-import { reassignSubmitterRefusalUserMessage } from './reassign-refusal-user-message.js';
+import {
+  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage,
+} from './reassign-refusal-user-message.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 
@@ -652,6 +654,64 @@ describe('[#25573] excludeSubmitter keeps the submitter from approving their own
       expect(reassignSubmitterRefusalUserMessage('excludeSubmitter', {}, undefined)).toBe('You cannot reassign this '
         + 'request to its submitter: this approval step does not let the submitter approve their own request. '
         + 'Choose someone else.');
+    });
+  });
+
+  // The reassign door's refusal of a target already pending on the request's
+  // step, as the administrator reads it: the error's `userMessage`, in the
+  // caller's language, naming the person by display name (a position by its
+  // label) and never by id, and saying what to do. The `message` keeps its
+  // English, the address included, for the developer and the log.
+  describe('the reassign refusal of an approver already pending, in the administrator\'s language', () => {
+    let localized: ApprovalService;
+    const refusalOf = (requestId: string, to: string, context: any): Promise<any> =>
+      localized.reassign(requestId, { actorId: 'u_owner', to } as any, context).then(
+        () => { throw new Error('expected a refusal'); }, (err) => err);
+    const admin = (locale: string) => ({ ...as('u_owner', ORG, ['organization_admin']), locale });
+
+    beforeAll(async () => {
+      await engine.update('sys_user', { id: 'u_bob', name: '周静' }, { context: SYSTEM } as any);
+      const i18n = createMemoryI18n();
+      for (const [locale, data] of Object.entries(ApprovalsTranslations)) {
+        i18n.loadTranslations(locale, data as Record<string, unknown>);
+      }
+      i18n.loadTranslations('zh-CN', { positions: { buyer: { label: '采购员' } } });
+      localized = new ApprovalService({
+        engine: engine as any,
+        clock: { now: () => new Date(now += 1000) },
+        logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
+        i18nServiceSource: () => i18n,
+      });
+    });
+    afterAll(async () => {
+      await engine.update('sys_user', { id: 'u_bob', name: 'u_bob' }, { context: SYSTEM } as any);
+    });
+
+    it('names the pending person by display name in the reader\'s language; the message is unchanged', async () => {
+      const row = await open('reassign_already_pending', [
+        { type: 'user', value: 'u_bob' }, { type: 'user', value: 'u_alice' },
+      ]);
+      const zh = await refusalOf(row.id, 'u_bob', admin('zh-CN'));
+      expect(zh.message).toBe("VALIDATION_FAILED: 'u_bob' is already a pending approver");
+      expect(zh.userMessage).toBe('周静已是该步骤的待审批人，请选择其他人。');
+      expect((await refusalOf(row.id, 'u_bob', admin('en'))).userMessage)
+        .toBe('周静 is already a pending approver on this step. Choose someone else.');
+      // A position is named by its label in the reader's language.
+      const held = await open('reassign_already_pending_position', [{ type: 'user', value: 'u_bob' }]);
+      await svc.reassign(held.id, { actorId: 'u_bob', to: 'position:buyer' } as any, as('u_bob', ORG));
+      const position = await refusalOf(held.id, 'position:buyer', admin('zh-CN'));
+      expect(position.message).toBe("VALIDATION_FAILED: 'position:buyer' is already a pending approver");
+      expect(position.userMessage).toBe('岗位「采购员」已是该步骤的待审批人，请选择其他人。');
+      // A caller who asked in no language, on a service with no i18n, reads the English.
+      await expect(svc.reassign(row.id, { actorId: 'u_owner', to: 'u_bob' } as any, as('u_owner', ORG, ['organization_admin'])))
+        .rejects.toMatchObject({ userMessage: '周静 is already a pending approver on this step. Choose someone else.' });
+      expect((await svc.getRequest(row.id, SYSTEM))?.pending_approvers).toEqual(['u_bob', 'u_alice']);
+      expect((await svc.getRequest(held.id, SYSTEM))?.pending_approvers).toEqual(['position:buyer']);
+    });
+
+    it('a pending person whose name cannot be read is "the person you chose", never an id', () => {
+      expect(reassignAlreadyPendingUserMessage({ person: undefined })).toBe('The person you chose is already a '
+        + 'pending approver on this step. Choose someone else.');
     });
   });
 });

@@ -50,8 +50,15 @@ export const Article = ObjectSchema.create({
     }),
   },
 
-  // The one Details section of the record page and of the create and edit form.
+  // The Details section of the record page and of the create and edit form,
+  // then the body in a section of its own.
   fieldGroups: [
-    { key: 'basic', label: 'Article', fields: ['title', 'category', 'status', 'body'] },
+    { key: 'basic', label: 'Article', fields: ['title', 'category', 'status'] },
+    { key: 'content', label: 'Body', fields: ['body'] },
   ],
+
+  // The body is what a reader opens an article for, so the record page draws
+  // it in a tab of its own, right after the overview. A long-text field gets a
+  // tab only where the object declares one, as here.
+  fieldTabs: [{ key: 'content', groups: ['content'] }],
 });

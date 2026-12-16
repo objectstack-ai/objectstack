@@ -101,21 +101,19 @@
  */
 
 import { z } from 'zod';
+import { EXPRESSION_BINDABLE_TEXT_KEYS } from './expression-bindable-text-key-vocabulary';
 
-/**
- * The closed key vocabulary, per the 08-17 ruling's terms. Order is the
- * ruling's own listing order; the enum is CLOSED — growing it is a maintainer
- * decision (a new ruling), not a patch.
- */
-export const EXPRESSION_BINDABLE_TEXT_KEYS = [
-  'title',
-  'label',
-  'value',
-  'description',
-] as const;
-
-export type ExpressionBindableTextKey =
-  (typeof EXPRESSION_BINDABLE_TEXT_KEYS)[number];
+// [#40029] The vocabulary, the per-component carriage and its lookup are
+// declared in the zod-free `./expression-bindable-text-key-vocabulary`, so the
+// console's first load (`SchemaRenderer`) reads them without the schema graph;
+// served from here as before, and the schema below is built from the same list.
+export {
+  EXPRESSION_BINDABLE_TEXT_KEYS,
+  EXPRESSION_BINDABLE_TEXT_KEYS_BY_COMPONENT,
+  expressionBindableTextKeysFor,
+  isExpressionBindableTextKey,
+  type ExpressionBindableTextKey,
+} from './expression-bindable-text-key-vocabulary';
 
 /** Validating face of the closed vocabulary. */
 export const ExpressionBindableTextKeySchema = z
@@ -123,51 +121,3 @@ export const ExpressionBindableTextKeySchema = z
   .describe(
     'One of the closed set of expression-bindable text keys — the top-level node keys a SchemaRenderer evaluation memo may evaluate (Direction 1; carriage per component type is EXPRESSION_BINDABLE_TEXT_KEYS_BY_COMPONENT).'
   );
-
-export function isExpressionBindableTextKey(
-  key: string
-): key is ExpressionBindableTextKey {
-  return (EXPRESSION_BINDABLE_TEXT_KEYS as readonly string[]).includes(key);
-}
-
-/**
- * Component type → the subset of {@link EXPRESSION_BINDABLE_TEXT_KEYS} its
- * renderer both evaluates and reads back. Runtime-readable on purpose: the
- * objectui memo consumes this map (via {@link expressionBindableTextKeysFor}),
- * it does not keep a twin list. Frozen — the map IS the contract, and a
- * consumer mutating its copy would fork it silently.
- */
-export const EXPRESSION_BINDABLE_TEXT_KEYS_BY_COMPONENT = Object.freeze({
-  statistic: Object.freeze(['label', 'value', 'description'] as const),
-  card: Object.freeze(['title', 'description'] as const),
-  button: Object.freeze(['label'] as const),
-}) satisfies Readonly<
-  Record<string, readonly ExpressionBindableTextKey[]>
->;
-
-const NO_EXPRESSION_BINDABLE_TEXT_KEYS: readonly ExpressionBindableTextKey[] =
-  Object.freeze([]);
-
-/**
- * The mechanical per-component answer: which of the closed keys does the
- * evaluation memo evaluate for `componentType`? Unlisted types get the frozen
- * empty set — that IS the contract for them (closed, never inferred), not a
- * tolerant fallback. Guarded with an own-property check so prototype-chain
- * names (`'constructor'`, `'toString'`, …) arriving as author-controlled type
- * strings cannot answer with a function off `Object.prototype`.
- */
-export function expressionBindableTextKeysFor(
-  componentType: string
-): readonly ExpressionBindableTextKey[] {
-  if (
-    Object.prototype.hasOwnProperty.call(
-      EXPRESSION_BINDABLE_TEXT_KEYS_BY_COMPONENT,
-      componentType
-    )
-  ) {
-    return EXPRESSION_BINDABLE_TEXT_KEYS_BY_COMPONENT[
-      componentType as keyof typeof EXPRESSION_BINDABLE_TEXT_KEYS_BY_COMPONENT
-    ];
-  }
-  return NO_EXPRESSION_BINDABLE_TEXT_KEYS;
-}

@@ -44,7 +44,7 @@ import { useLocalization, useDisplayLocale } from '@object-ui/i18n';
 // `string | I18nLabel` form `BaseSchema` has carried since objectui#4580: the
 // two reads below put the label in STRING positions, so a map-valued label used
 // to reach them as an object and the compiler could not say so.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/ui';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';

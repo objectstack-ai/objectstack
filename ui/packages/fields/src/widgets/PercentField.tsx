@@ -1,5 +1,5 @@
 import React from 'react';
-import { resolveFieldScale, percentScaleOf } from '@objectstack/spec/data';
+import { resolveFieldScale, percentScaleOf } from '@objectstack/spec/browser-safe';
 import { Input, Slider, EmptyValue, cn } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { FieldWidgetComponentProps } from './types.js';

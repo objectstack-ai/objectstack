@@ -55,7 +55,7 @@
 
 import { createTakenText, isCreateConflict } from '../runtimeCreateTaken.js';
 import * as React from 'react';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import {
   authoredBuffer,
   extractDraftBody,
