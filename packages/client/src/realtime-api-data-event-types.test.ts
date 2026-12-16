@@ -50,12 +50,9 @@ function bulkEvent(type: string): RealtimeEventPayload {
 describe('#31473 — the data subscriptions follow the spec event enums', () => {
   let api: RealtimeAPI;
 
-  beforeEach(async () => {
-    api = new RealtimeAPI('http://localhost:3000');
-    // The event schemas load on demand (#40029): wait for them on real timers,
-    // so the poll tick each test advances delivers.
-    await api._eventSchemasLoaded();
+  beforeEach(() => {
     vi.useFakeTimers();
+    api = new RealtimeAPI('http://localhost:3000');
   });
 
   afterEach(() => {

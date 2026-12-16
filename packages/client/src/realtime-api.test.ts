@@ -47,12 +47,9 @@ function envelopeOf(payload: Record<string, unknown>, type = 'metadata.object.cr
 describe('#4602 — RealtimeAPI.subscribeMetadata contract boundary', () => {
   let api: RealtimeAPI;
 
-  beforeEach(async () => {
-    api = new RealtimeAPI('http://localhost:3000');
-    // The event schemas load on demand (#40029): wait for them on real timers,
-    // so the poll tick each test advances delivers.
-    await api._eventSchemasLoaded();
+  beforeEach(() => {
     vi.useFakeTimers();
+    api = new RealtimeAPI('http://localhost:3000');
   });
 
   afterEach(() => {
@@ -234,40 +231,6 @@ describe('#4627 — subscribeMetadata narrows `type` to the event vocabulary', (
     const off = api.subscribeMetadata(fromConfig, callback);
     expect(off).toBeTypeOf('function');
     off();
-    api.disconnect();
-  });
-});
-
-describe('#40029 — the event schemas load on demand, and the poll holds events until they have', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  it('delivers nothing before the schemas load, then parses and delivers what was held', async () => {
-    // A fresh module instance: its schemas have not been loaded by any other
-    // test in this file. Only the interval is faked, so the module load is real.
-    vi.resetModules();
-    const { RealtimeAPI: FreshRealtimeAPI } = await import('./realtime-api');
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const api = new FreshRealtimeAPI('http://localhost:3000');
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const seen: unknown[] = [];
-    api.subscribeMetadata('object', (event) => seen.push(event));
-
-    api._bufferEvent(envelopeOf({ ...VALID_EVENT }));
-    api._bufferEvent(envelopeOf({ ...VALID_EVENT, id: 'not-a-uuid' }));
-    vi.advanceTimersByTime(2000); // the load has not settled: both stay buffered
-    expect(seen).toHaveLength(0);
-
-    await api._eventSchemasLoaded();
-    vi.advanceTimersByTime(2000);
-
-    // The valid event is delivered, parsed; the off-contract one is still
-    // refused by the schema, loudly — validation was deferred, never skipped.
-    expect(seen).toHaveLength(1);
-    expect((seen[0] as typeof VALID_EVENT).id).toBe(VALID_EVENT.id);
-    expect(String(errorSpy.mock.calls.map((c) => c.join(' ')).join('\n'))).toContain('MetadataEventSchema');
     api.disconnect();
   });
 });
