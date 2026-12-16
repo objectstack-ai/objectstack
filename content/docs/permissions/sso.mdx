@@ -383,6 +383,42 @@ const corpIm: OidcProviderEntry = {
 };
 ```
 
+### Add a provider from a plugin
+
+An `auth:configure` handler is heard only when its plugin is registered before
+`@objectstack/plugin-auth`, because the hook fires while the auth plugin starts.
+A plugin that comes later declares a dependency on the auth plugin and adds its
+entry from its own `init` with `addOidcProvider`, on the `auth` service:
+
+```ts
+import type { Plugin, PluginContext } from '@objectstack/core';
+import type { AuthManager } from '@objectstack/plugin-auth';
+
+export class CorpImSignInPlugin implements Plugin {
+  name = 'com.example.corp-im.sign-in';
+  version = '1.0.0';
+  dependencies = ['com.objectstack.auth']; // runs after the auth plugin
+
+  async init(ctx: PluginContext) {
+    const { served } = ctx.getService<AuthManager>('auth').addOidcProvider(corpIm);
+    if (!served) ctx.logger.warn('Corp IM sign-in: the deployment configures its own "corp-im" provider');
+  }
+}
+```
+
+- The entry is checked like an entry in the plugin's `oidcProviders` option, and
+  refused with the same error. An entry with no `providerId`, or one whose id
+  another plugin already added, is refused too.
+- It is served after the deployment's own providers. A later change to the
+  deployment's `oidcProviders` keeps it.
+- **The deployment's own entry wins.** When the deployment's `oidcProviders`
+  has an entry with the same `providerId`, that entry is served and the
+  plugin's is not: `addOidcProvider` answers `served: false`, and the server
+  logs it once.
+- The sign-in method floor counts it as a way in when it has a client ID and a
+  client secret. That is the rule that keeps email and password from being
+  turned off while no other sign-in method is left.
+
 ### Domain verification (opt-in)
 
 A provider can claim an email **domain**, so that anyone signing in with an
