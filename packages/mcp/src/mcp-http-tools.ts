@@ -5178,8 +5178,7 @@ export function registerObjectTools(
               .describe(
                 'Set to true only when the human in the loop has approved deleting THIS record. '
                 + `${DELETE_NAMED_RECORD_IS_APPROVAL} ${DELETE_AMBIGUOUS_ASKS_FIRST} `
-                + 'Without it the call is refused and nothing is deleted. It does not count for an AI service '
-                + 'account acting for itself, whose call is refused either way.',
+                + 'Without it the call is refused and nothing is deleted.',
               ),
           },
         ),
@@ -5284,8 +5283,7 @@ export function registerObjectTools(
                 .optional()
                 .describe(
                   'Set to true only when the human in the loop has approved deleting the records this selection '
-                    + 'matches. Without it nothing is deleted: the call answers a preview. It does not count for an AI '
-                    + 'service account acting for itself, whose call is refused either way, with no preview.',
+                    + 'matches. Without it nothing is deleted: the call answers a preview.',
                 ),
             },
           ),

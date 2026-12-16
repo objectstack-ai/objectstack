@@ -44,9 +44,7 @@ export type McpCallerPrincipal = Pick<McpToolCallPrincipal, 'principalKind' | 'o
  * cannot disagree.
  */
 export const DELETE_AI_SERVICE_ACCOUNT_REFUSED =
-  'An AI service account acting for itself, for no person, cannot delete with this tool: its call is refused '
-  + '(ACTION_CONFIRMATION_REQUIRED, reason service_account) whatever it sends, confirm: true included, and a person '
-  + 'deletes instead.';
+  'An AI service account acting for no person is refused whatever it sends (reason service_account): a person deletes.';
 
 /**
  * Project an `ExecutionContext` the host admitted onto {@link McpCallerPrincipal}:
