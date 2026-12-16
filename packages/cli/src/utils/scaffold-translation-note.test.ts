@@ -85,3 +85,40 @@ describe('os g object: the translations the new object needs', () => {
     expect(note.lines).toEqual(["Add these keys to each one's bundle in the stack's `translations`:"]);
   });
 });
+
+describe('os g view: only the label of the list view it wrote', () => {
+  // The object already lacks its own keys and those of a view it ships
+  // (`listViews.mine`); `os g view` names only the view it just added.
+  const list = (label: string) => ({ label, type: 'grid', columns: [{ field: 'name' }] });
+  const withViews = (container: Record<string, unknown>) => ({
+    ...stack(['zh-Hans', 'en']),
+    objects: [{ ...TICKET, listViews: { mine: list('Mine') } }],
+    views: [{ object: 'acme_ticket', ...container }],
+  });
+
+  it.each([
+    ['the default `list`', { list: list('All Tickets') }, 'default'],
+    ['a named `listViews` entry', { listViews: { open_tickets: list('Open Tickets') } }, 'open_tickets'],
+  ])('%s: names its label key alone, which the strict check reports', (_, container, view) => {
+    const config = withViews(container);
+    const key = `objects.acme_ticket._views.${view}.label`;
+    const [note, ...rest] = objectTranslationNotes('acme_ticket', config, allFiles, [view]);
+    expect(rest).toEqual([]);
+    expect(note.headline).toBe(
+      'zh-Hans has no translation of the acme_ticket list view label yet: its tab and title show the en label there',
+    );
+    expect(note.lines).toEqual(['Add these keys to `src/translations/zh-Hans.translation.ts`:']);
+    expect(note.keys).toEqual([key]);
+    expect(errorsOf(config).map((i) => i.key)).toContain(key);
+    // Control: unfiltered, the same stack names the object's and `mine`'s keys too.
+    expect(objectTranslationNotes('acme_ticket', config, allFiles)[0].keys).toEqual(
+      expect.arrayContaining([...KEYS, 'objects.acme_ticket._views.mine.label', key]),
+    );
+  });
+
+  it('a view label already translated gets no note', () => {
+    const config = withViews({ list: list('All Tickets') });
+    config.translations = [{ en: {}, 'zh-Hans': translated(['objects.acme_ticket._views.default.label']) }];
+    expect(objectTranslationNotes('acme_ticket', config, allFiles, ['default'])).toEqual([]);
+  });
+});

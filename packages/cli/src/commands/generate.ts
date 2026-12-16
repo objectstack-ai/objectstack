@@ -441,9 +441,7 @@ export const ${scaffoldBinding('object', name)} = ObjectSchema.create({
       bindings?.object?.name ?? objectNameFor(name, namespace),
     generate: (name: string, namespace?: string, bindings?: ScaffoldBindings) => {
       const object = requireBinding('view', bindings, 'object');
-      // The name names the object (`os g view task`), or — with `--object`
-      // naming another — the view itself.
-      const ownName = objectNameFor(name, namespace) !== object.name ? toSnakeCase(name) : undefined;
+      const ownName = viewOwnName(name, namespace, object.name);
       const list = renderListView(object, ownName ? toTitleCase(ownName) : `All ${objectPluralLabel(object)}`, ownName ? 6 : 4);
       const slot = ownName
         ? `  // A named list view, served as '${object.name}.${ownName}'. More named views
@@ -1519,6 +1517,15 @@ function declarativeUpdateField(object: ScaffoldObjectBinding): string {
  * when it has one. Shared by the default `list` slot and a named `listViews`
  * entry (#32153), so the two cannot write different lists.
  */
+/**
+ * The name of the list view `os g view NAME` writes, when it has one: the name
+ * names the object (`os g view task`, the container's default `list`), or —
+ * with `--object` naming another — the view itself, under `listViews`.
+ */
+function viewOwnName(name: string, namespace: string | undefined, objectName: string): string | undefined {
+  return objectNameFor(name, namespace) !== objectName ? toSnakeCase(name) : undefined;
+}
+
 function renderListView(object: ScaffoldObjectBinding, label: string, indent: number): string {
   const pad = ' '.repeat(indent);
   const columns = object.fields.map((field) => `${pad}  { field: ${tsString(field)} },`).join('\n');
@@ -2371,6 +2378,12 @@ async function runMetadataGeneration(
     if (type === 'object') {
       reportObjectPermissionNote(itemName, project.kind === 'loaded' ? project.config : undefined);
       if (reach.kind === 'loaded') await reportObjectTranslationNote(itemName, reach.configPath);
+    }
+    if (type === 'view' && reach.kind === 'loaded') {
+      // Only the label of the view just written: the default `list` is the
+      // view key `default` (`expandViewContainerWithDiagnostics`).
+      const viewKey = viewOwnName(name, namespace, itemName) ?? 'default';
+      await reportObjectTranslationNote(itemName, reach.configPath, [viewKey]);
     }
     reportGenerateLocaleHint(project.kind === 'loaded' ? project.config : undefined);
 }
