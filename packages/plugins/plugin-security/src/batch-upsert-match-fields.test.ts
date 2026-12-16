@@ -22,7 +22,13 @@
  *      every row back;
  *  (f) two visible matches fail the row `AMBIGUOUS_MATCH`;
  *  (g) one key twice in a request fails every such row `DUPLICATE_MATCH_KEY`,
- *      and none of them is written.
+ *      and none of them is written;
+ *  (h) record 7787639223: a key set the object does not declare unique (a
+ *      unique field, or the exact fields of a unique index) is refused before
+ *      any row, and a blank key is a row error, never a create.
+ *
+ * E1, record 7787619400: matching needs object read — a caller without it
+ * fails every row and nothing is written.
  *
  * Plus the card's own repro: the same row sent twice creates, then updates.
  */
@@ -74,14 +80,20 @@ async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEd
         name: INVOICE,
         label: 'Invoice',
         sharingModel: 'public_read_write',
+        indexes: [{ fields: ['region', 'local_no'], unique: 'organization' }],
         fields: {
           id: { name: 'id', type: 'text', primaryKey: true },
           erp_ref: { name: 'erp_ref', type: 'text', label: 'ERP reference', unique: true },
           batch_code: { name: 'batch_code', type: 'text', label: 'Batch code' },
-          email: { name: 'email', type: 'text', label: 'Email' },
-          secret_ref: { name: 'secret_ref', type: 'text', label: 'Secret reference' },
+          email: { name: 'email', type: 'text', label: 'Email', unique: true },
+          // Declared unique AFTER rows that share a value were stored (see
+          // boot): the only way two visible records can carry one key.
+          legacy_code: { name: 'legacy_code', type: 'text', label: 'Legacy code' },
+          region: { name: 'region', type: 'text', label: 'Region' },
+          local_no: { name: 'local_no', type: 'text', label: 'Local number' },
+          secret_ref: { name: 'secret_ref', type: 'text', label: 'Secret reference', unique: true },
           // Masked for every non-system caller (no unmask gate declared).
-          bank_ref: { name: 'bank_ref', type: 'text', label: 'Bank reference', maskingRule: 'bank_account' },
+          bank_ref: { name: 'bank_ref', type: 'text', label: 'Bank reference', maskingRule: 'bank_account', unique: true },
           tags: { name: 'tags', type: 'multiselect', options: [{ label: 'A', value: 'a' }] },
           amount: { name: 'amount', type: 'number' },
           owner: { name: 'owner', type: 'text' },
@@ -94,13 +106,16 @@ async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEd
   await installDefaultOrganization(engine as never);
   await engine.getDriverForObject('sys_organization')!.create('sys_organization', { id: OTHER_ORG, name: 'Other' });
   await engine.insert(INVOICE, [
-    { id: 'inv_mine', erp_ref: 'ERP-MINE', batch_code: 'B-1', amount: 1, owner: ME, hidden: false, secret_ref: 'S-1', bank_ref: 'BANK-0001' },
-    { id: 'inv_twin', erp_ref: 'ERP-TWIN', batch_code: 'B-1', amount: 2, owner: ME, hidden: false },
+    { id: 'inv_mine', erp_ref: 'ERP-MINE', batch_code: 'B-1', legacy_code: 'L-1', amount: 1, owner: ME, hidden: false, secret_ref: 'S-1', bank_ref: 'BANK-0001' },
+    { id: 'inv_twin', erp_ref: 'ERP-TWIN', batch_code: 'B-1', legacy_code: 'L-1', amount: 2, owner: ME, hidden: false },
     { id: 'inv_hidden', erp_ref: 'ERP-HIDDEN', batch_code: 'B-HIDDEN', amount: 3, owner: OTHER, hidden: true },
   ], { context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID } } as never);
   await engine.insert(INVOICE, [
     { id: 'inv_other_org', erp_ref: 'ERP-ELSEWHERE', amount: 4, owner: OTHER, hidden: false, organization_id: OTHER_ORG },
   ], { context: { isSystem: true, tenantId: OTHER_ORG } } as never);
+  // `legacy_code` becomes unique in the metadata only now, over rows that
+  // already share 'L-1' (a declaration added before its data was cleaned).
+  (engine.registry.getObject(INVOICE) as any).fields.legacy_code.unique = true;
 
   const set = PermissionSetSchema.parse({
     name: 'qa_bu_set',
@@ -188,14 +203,6 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
     expect(await r.stored({ erp_ref: 'ERP-HIDDEN' })).toEqual([expect.objectContaining({ id: 'inv_hidden', amount: 3 })]);
   });
 
-  it('(a) on a key with no unique constraint, a hidden match takes the create arm and a second record is created (the documented cost)', async () => {
-    const r = await boot();
-    const res = await r.batch({ operation: 'upsert', matchFields: ['batch_code'], records: [{ data: { batch_code: 'B-HIDDEN', amount: 8 } }] });
-    expect(res).toMatchObject({ succeeded: 1, failed: 0 });
-    const both = await r.stored({ batch_code: 'B-HIDDEN' });
-    expect(both.map((x) => x.id).sort()).toEqual([row(res).id, 'inv_hidden'].sort());
-    expect(both.find((x) => x.id === 'inv_hidden')).toMatchObject({ amount: 3 });
-  });
 
   it('(b) a key field the caller cannot read is refused, and nothing is written', async () => {
     const r = await boot();
@@ -233,9 +240,9 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
     expect(await r.stored({})).toEqual(before);
   });
 
-  // ⚠ Contract review E1 (#41663), with the maintainer beside (h): matching
-  // reads, so a caller with no read access to the object fails every row
-  // rather than falling to the create arm (the by-id arm inserts instead).
+  // Ruling record 7787619400 (E1): matching needs object read, so a caller
+  // without it fails every row rather than falling to the create arm (the
+  // by-id arm inserts instead, ruling 5985885287).
   it('a create-only caller (no read on the object) fails the row, and nothing is written', async () => {
     // Edit without read is refused at parse (ADR-0049), so a write-only
     // integration account is create-only.
@@ -284,10 +291,10 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
     const before = await r.stored({});
     const res = await r.batch({
       operation: 'upsert',
-      matchFields: ['batch_code'],
+      matchFields: ['legacy_code'],
       records: [
-        { data: { batch_code: 'B-NEW', erp_ref: 'ERP-E-2', amount: 1 } },
-        { data: { batch_code: 'B-1', amount: 2 } }, // two visible records: AMBIGUOUS_MATCH
+        { data: { legacy_code: 'L-NEW', erp_ref: 'ERP-E-2', amount: 1 } },
+        { data: { legacy_code: 'L-1', amount: 2 } }, // two visible records: AMBIGUOUS_MATCH
       ],
       options: { atomic: true },
     });
@@ -300,10 +307,10 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
   it('(f) a key that matches two visible records fails the row AMBIGUOUS_MATCH, and nothing is written', async () => {
     const r = await boot();
     const before = await r.stored({});
-    const res = await r.batch({ operation: 'upsert', matchFields: ['batch_code'], records: [{ data: { batch_code: 'B-1', amount: 70 } }] });
+    const res = await r.batch({ operation: 'upsert', matchFields: ['legacy_code'], records: [{ data: { legacy_code: 'L-1', amount: 70 } }] });
     expect(res).toMatchObject({ succeeded: 0, failed: 1 });
     expect(row(res).errors[0]).toMatchObject({ code: 'AMBIGUOUS_MATCH', httpStatus: 409 });
-    expect(row(res).errors[0].message).toContain('Batch code');
+    expect(row(res).errors[0].message).toContain('Legacy code');
     expect(await r.stored({})).toEqual(before);
   });
 
@@ -326,12 +333,35 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
 });
 
 describe('[#41614] batch upsert by matchFields — request and row refusals', () => {
-  it('(h, interim) a row blank on every key set fails BLANK_MATCH_KEY and is not created', async () => {
+  // Ruling record 7787639223 (h): the batch's own rules — a key set must be
+  // declared unique, and a blank key is a row error, never a create.
+  it('(h) a row blank on every key set fails BLANK_MATCH_KEY and is not created (one key set too, unlike the import)', async () => {
     const r = await boot();
     const before = await r.stored({});
     const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { amount: 1 } }] });
     expect(row(res).errors[0]).toMatchObject({ code: 'BLANK_MATCH_KEY', httpStatus: 400 });
     expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(h) a key set the object does not declare unique is refused before any row, and nothing is written', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    for (const matchFields of [['batch_code'], [['erp_ref'], ['batch_code']], ['region'], ['region', 'local_no', 'erp_ref']]) {
+      await expect(r.batch({ operation: 'upsert', matchFields, records: [{ data: { batch_code: 'B-X', region: 'EU', local_no: '7', erp_ref: 'ERP-X' } }] }))
+        .rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400, message: expect.stringContaining('not declared unique') });
+    }
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('(h) the exact field set of a unique index is a match key, in any order', async () => {
+    const r = await boot();
+    const body = (amount: number) => ({ operation: 'upsert', matchFields: ['local_no', 'region'], records: [{ data: { region: 'EU', local_no: '7', amount } }] });
+    const first = await r.batch(body(1));
+    expect(first).toMatchObject({ succeeded: 1, failed: 0 });
+    const second = await r.batch(body(2));
+    expect(second).toMatchObject({ succeeded: 1, failed: 0 });
+    expect(row(second).id).toBe(row(first).id);
+    expect(await r.stored({ region: 'EU', local_no: '7' })).toEqual([expect.objectContaining({ id: row(first).id, amount: 2 })]);
   });
 
   it('a row that also carries `id` is refused', async () => {

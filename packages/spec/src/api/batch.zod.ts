@@ -191,7 +191,9 @@ export const BatchUpdateRequestSchema = lazySchema(() => z.object({
     + '`AMBIGUOUS_MATCH`. Rows of one request that carry the same key fail with `DUPLICATE_MATCH_KEY` and '
     + 'none of them is written: under `continueOnError` each such row fails, otherwise the first one '
     + 'fails, naming the others, and the run stops there. A row blank on every key set fails with '
-    + '`BLANK_MATCH_KEY`, with one key set too (the import creates such a row). Only within '
+    + '`BLANK_MATCH_KEY`, with one key set too (the import creates such a row). Each key set must be '
+    + 'declared unique on the object (a unique field, or exactly the fields of a unique index), or the '
+    + 'request is refused with `400 INVALID_REQUEST` before any row; the import does not require this. Only within '
     + 'the caller\'s organization. A key naming a field that holds a list or a structured value is refused '
     + 'with `400 INVALID_REQUEST` before any row. Refused with any other `operation`, and on a row that '
     + 'also carries `id`. Absent: upsert matches by `id`, as before.',
