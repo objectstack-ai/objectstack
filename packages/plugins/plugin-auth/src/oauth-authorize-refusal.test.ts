@@ -643,7 +643,7 @@ describe('a /oauth2/authorize with prompt=login is sent to the sign-in page befo
   });
 
   it('control: the same session without prompt, or with a prompt that does not name login, is judged and refused', async () => {
-    for (const extra of [{}, { prompt: 'consent' }]) {
+    for (const extra of [{}, { prompt: 'consent' }] as Record<string, string>[]) {
       const { rig, clientId, res } = await promptRequest(extra);
       expect(rig.gate.calls, JSON.stringify(extra)).toEqual([{ userId: rig.userId, clientId }]);
       expect(res.status).toBe(302);
