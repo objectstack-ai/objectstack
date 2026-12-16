@@ -32,9 +32,9 @@
  *     in scope is network-first with a cached fallback. Both cache on fetch.
  *     Every cache entry is keyed by its URL string and read with
  *     `ignoreVary`: a module request carries an `Origin` header and a server
- *     may answer `Vary: Origin`, and a lookup by the page's request would
- *     then never match an entry the message handler stored by URL (or the
- *     other way round), so the cache would only ever be written.
+ *     may answer `Vary: Origin`, so an entry keyed by the page's request and
+ *     one the message handler keys by URL never match each other, and the
+ *     cache would only ever be written.
  *  5. A page can post `{ type: 'objectui:cache-urls', urls }` to cache the
  *     in-scope files it loaded before the worker controlled it.
  *  6. It installs with `skipWaiting()` and claims its clients on activation.
@@ -218,9 +218,11 @@ function storable(res) {
   return !!res && res.ok && res.type === 'basic' && !res.redirected;
 }
 
-// One key per file: its URL string. A lookup ignores \`Vary\`, so the page's
-// own request (which carries \`Origin\`) and the message handler's bare URL
-// read the same entry, and a put replaces it rather than adding a twin.
+// One key per file, its URL string, for the fetch handler and the message
+// handler alike. A page's module request carries \`Origin\`; under
+// \`Vary: Origin\` an entry keyed by that request never matches the bare URL
+// (nor the reverse), so the two writers would evict each other on every load.
+// Lookups also ignore \`Vary\`, so an entry stored with request headers still hits.
 const MATCH = { ignoreVary: true };
 
 self.addEventListener('install', (event) => {

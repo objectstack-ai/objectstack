@@ -48,8 +48,7 @@ interface CacheEntry {
 /**
  * The Cache API's request match (Service Workers, "Query Cache"): the URL, then,
  * unless `ignoreVary`, every header the stored response names in `Vary` must
- * carry the same value on both requests. A `put` replaces only the entries its
- * own request matches this way, so a bare-URL put beside an `Origin` entry adds a twin.
+ * carry the same value on both requests.
  */
 function varyMatches(entry: CacheEntry, query: RequestLike, ignoreVary = false): boolean {
   if (ignoreVary) return true;
@@ -70,7 +69,18 @@ function basic(body: string, init: ResponseInit = {}): Response {
 }
 
 /** A fake worker global running the generated source. */
-function bootWorker(source: string, options: { network?: NetworkAnswer; caches?: Record<string, Record<string, string>> } = {}) {
+/**
+ * What a `put` replaces. `'vary'` is the specification: only the entries its own
+ * request matches, so a bare-URL put beside an `Origin` entry adds a twin.
+ * `'url'` is Chromium's store, one entry per URL: a put overwrites whatever the
+ * URL held, so two writers keying the same URL differently keep evicting each other.
+ */
+type PutModel = 'vary' | 'url';
+
+function bootWorker(
+  source: string,
+  options: { network?: NetworkAnswer; caches?: Record<string, Record<string, string>>; put?: PutModel } = {},
+) {
   const listeners = new Map<string, Listener[]>();
   // cache name -> URL -> the entries stored under that URL (more than one only through Vary).
   const store = new Map<string, Map<string, CacheEntry[]>>();
@@ -95,7 +105,8 @@ function bootWorker(source: string, options: { network?: NetworkAnswer; caches?:
   const lookup = (entries: Map<string, CacheEntry[]> | undefined, req: RequestLike, opts: MatchOptions) =>
     entries?.get(keyOf(req))?.find((entry) => varyMatches(entry, req, opts.ignoreVary))?.res.clone();
   const store1 = (entries: Map<string, CacheEntry[]>, req: RequestLike, res: Response) => {
-    const kept = (entries.get(keyOf(req)) ?? []).filter((entry) => !varyMatches(entry, req));
+    const kept =
+      options.put === 'url' ? [] : (entries.get(keyOf(req)) ?? []).filter((entry) => !varyMatches(entry, req));
     entries.set(keyOf(req), [...kept, { headers: headersOf(req), res }]);
   };
 
@@ -372,19 +383,27 @@ describe("'app-shell' worker — cache hits under `Vary: Origin`", () => {
   const PAGE = { headers: { Origin: ORIGIN } };
   const varyOrigin = (url: string) => basic(`network:${url}`, { headers: { Vary: 'Origin' } });
 
-  it('serves a cached asset to a repeated page request: a reload fetches nothing it holds', async () => {
-    const sw = bootWorker(appShell('b1'), { network: varyOrigin });
-    const chunks = [`${SCOPE}assets/studioBuilder-Ee555555.js`, `${SCOPE}assets/vendor-Ff666666.js`];
-    for (const load of [1, 2, 3]) {
-      for (const chunk of chunks) {
-        const { answer } = await sw.fetch(chunk, PAGE);
-        expect(await (answer as Response).text(), `load ${load}`).toBe(`network:${chunk}`);
+  it.each<PutModel>(['vary', 'url'])(
+    'a reload fetches nothing it holds: each page load and its cache-urls post fetch every asset once (put model %s)',
+    async (put) => {
+      const sw = bootWorker(appShell('b1'), { network: varyOrigin, put });
+      const chunks = [`${SCOPE}assets/studioBuilder-Ee555555.js`, `${SCOPE}assets/vendor-Ff666666.js`];
+      const perLoad: number[] = [];
+      for (const load of [1, 2, 3]) {
+        const before = sw.requested.length;
+        // A load: the page's module requests, then `cacheLoadedResources` posting what it loaded.
+        for (const chunk of chunks) {
+          const { answer } = await sw.fetch(chunk, PAGE);
+          expect(await (answer as Response).text(), `load ${load}`).toBe(`network:${chunk}`);
+        }
+        await sw.message({ type: SERVICE_WORKER_CACHE_URLS_MESSAGE, urls: chunks });
+        perLoad.push(sw.requested.length - before);
       }
-    }
-    expect(sw.requested).toEqual(chunks);
-    // One entry per file, however many loads asked for it.
-    expect(chunks.map((c) => sw.store.get(cacheOf('b1'))!.get(c)!.length)).toEqual([1, 1]);
-  });
+      expect(perLoad).toEqual([chunks.length, 0, 0]);
+      // One entry per file, however many loads and writers touched it.
+      expect(chunks.map((c) => sw.store.get(cacheOf('b1'))!.get(c)!.length)).toEqual([1, 1]);
+    },
+  );
 
   it("the message handler's refetch skips what the page already cached, and the page reads what it cached", async () => {
     const sw = bootWorker(appShell('b1'), { network: varyOrigin });
