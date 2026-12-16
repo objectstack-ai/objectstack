@@ -418,6 +418,15 @@ export class CorpImSignInPlugin implements Plugin {
 - The sign-in method floor counts it as a way in when it has a client ID and a
   client secret. That is the rule that keeps email and password from being
   turned off while no other sign-in method is left.
+- Like every `oidcProviders` entry, it never meets the audience gate, so
+  `disableSignUp: true` is its only stop on creating people (see
+  [OIDC provider fields](#oidc-provider-fields)).
+- It is a candidate for [direct sign-in](#skip-the-sign-in-page-direct-sign-in).
+  With direct sign-in on and no provider named, a second provider means the
+  choice is no longer unique: visitors see the sign-in page instead of going
+  straight to the identity provider. Name the provider with
+  `directSignIn.provider` or `OS_AUTH_DIRECT_SIGN_IN_PROVIDER` when a plugin
+  adds one beside yours.
 
 ### Domain verification (opt-in)
 
