@@ -724,12 +724,13 @@ describe('[#31605] bridgeTools passes the stdio principal as the execution conte
     });
   });
 
-  it('a person is stated as human, also when the host left the kind unset; no user, no actor and no kind', async () => {
+  it('a kind the host left unset is not defaulted: the context carries no kind; no user, no actor and no kind', async () => {
     const { principalKind: _unset, ...withoutKind } = STDIO_EC;
-    expect(await contextFor(withoutKind as ExecutionContext)).toEqual({
+    const context = await contextFor(withoutKind as ExecutionContext);
+    expect(context).toEqual({
       actor: { id: 'usr_ops', positions: ['admin'], permissions: ['records:write'] },
-      principalKind: 'human',
     });
+    expect(context).not.toHaveProperty('principalKind');
     expect(toolExecutionContextOf({ userId: '', principalKind: 'agent' })).toEqual({});
   });
 
