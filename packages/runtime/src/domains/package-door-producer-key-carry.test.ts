@@ -101,12 +101,15 @@ const DELIBERATELY_NOT_SERVED: readonly string[] = [];
  *    #28318). Not a record field either, for the same reason: it is computed
  *    per read by `isDisableablePackage`, the predicate `PATCH
  *    /packages/:id/disable` asks, and never stored.
+ *  - `uninstallable` — the uninstall door's verdict (`withUninstallableVerdict`,
+ *    #40333): computed per read by `isUninstallablePackage`, the predicate
+ *    `DELETE /packages/:id` asks, and never stored.
  *
  * Compared by SET EQUALITY against the measured `served − record`, so both
  * directions are loud: a stamp that stops reaching the wire (the reorder this
  * card is about) and a stamp that arrives without a decision.
  */
-const DOOR_COMPUTED_STAMPS: readonly string[] = ['writable', 'disableable'];
+const DOOR_COMPUTED_STAMPS: readonly string[] = ['writable', 'disableable', 'uninstallable'];
 
 /** Authenticated caller holding the ADR-0106 D4 read capability. */
 const reader = (): any => ({

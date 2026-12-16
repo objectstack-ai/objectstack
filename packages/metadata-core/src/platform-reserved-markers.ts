@@ -31,8 +31,16 @@
  *   namespace and scope are judged like any other's. ADR-0146 D3 also fixes
  *   the organization customization package's id under the prefix
  *   (`com.objectstack.organization-customization`, card #40333), created by
- *   its own ensure door and exported and installed through these doors; no
- *   door exists for it yet, so it is refused here until that card admits it.
+ *   its own ensure door. Its id is exempt only where the door says it admits
+ *   that package ({@link PlatformReservedMarkerOptions.admitOrganizationCustomization})
+ *   and only with the namespace the ensure door writes (`org_customization`,
+ *   declared, never derived): the id AND the namespace, so a package under
+ *   the id with any other namespace stays refused. The doors that admit it
+ *   are the install doors that keep it a writable, authored package — the
+ *   ensure door, `POST /packages` and the boot hydration of `sys_packages`;
+ *   a publish door, `os doctor`, a duplicate's target, the unmanaged import
+ *   and (until its routing lands) the marketplace's local install admit
+ *   nothing, and their refusal names the ensure door.
  *
  * Readers trust these markers: the framework treats `namespace: 'sys'` as the
  * kernel's (permission-set holders), and the control plane keeps a platform
@@ -47,7 +55,8 @@
  * report them.
  */
 
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/kernel';
+import { ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE, isOrganizationCustomizationManifest } from './organization-customization-package.js';
 
 /**
  * The platform-reserved namespaces (`ManifestSchema.namespace`'s rule:
@@ -96,6 +105,13 @@ export interface PlatformReservedMarkerOptions {
      * as it is, and anything else reads as not installed.
      */
     installed?: (packageId: string) => unknown;
+    /**
+     * [#40333] `true` at a door that admits the organization customization
+     * package: its id is then not a finding when the manifest also declares
+     * its namespace (module header). Absent or `false` ⇒ the id is refused
+     * like any other under the prefix.
+     */
+    admitOrganizationCustomization?: boolean;
 }
 
 /**
@@ -135,6 +151,7 @@ export function platformReservedMarkersOf(
         typeof m.id === 'string'
         && m.id.startsWith(PLATFORM_PACKAGE_ID_PREFIX)
         && !isPlatformPairId(m.id, options.installed)
+        && !(options.admitOrganizationCustomization === true && isOrganizationCustomizationManifest(m))
     ) {
         out.push({ marker: 'id', value: m.id });
     }
@@ -182,9 +199,25 @@ export function platformReservedMarkerRefusal(
             + 'for the platform\'s own packages, which load with the runtime and never arrive through this door. A '
             + `package carrying one would be read as the platform's, so it is not ${action}. Give the package a `
             + `namespace, scope and id of its own (\`scope: 'project'\`, an id under your own reverse domain), `
-            + `rebuild it, and try again. Nothing was ${action}.`,
+            + `rebuild it, and try again.${organizationCustomizationClause(markers, options.admitOrganizationCustomization === true)} `
+            + `Nothing was ${action}.`,
         details: { marker: markers[0]!.marker, markers },
     };
+}
+
+/**
+ * [#40333] The sentence a refusal of the organization customization package's
+ * id adds, or `''` when no finding is that id. At a door that admits the
+ * package the manifest lacked its namespace; at any other door the package is
+ * not this door's to bring in.
+ */
+function organizationCustomizationClause(markers: PlatformReservedMarkerFinding[], admitted: boolean): string {
+    if (!markers.some((f) => f.marker === 'id' && f.value === ORGANIZATION_CUSTOMIZATION_PACKAGE_ID)) return '';
+    return admitted
+        ? ` The organization customization package is admitted here only with \`namespace: 'org_customization'\`, `
+            + `declared in its manifest; create it with \`POST ${ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE}\`.`
+        : ' The organization customization package does not arrive through this door: create it with '
+            + `\`POST ${ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE}\`.`;
 }
 
 /** Brands the thrown carrier of a refusal, so a door recognises it across package copies. */

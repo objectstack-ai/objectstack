@@ -158,6 +158,7 @@ import type {
   MoveIntoPackageResponse,
   DuplicatePackageResponse,
   EnsureCustomizationPackageResponse,
+  EnsureOrganizationCustomizationPackageResponse,
   CloneFlowRequest,
   CloneFlowResponse,
   // [#35928] The record-update preview's request and its payload.
@@ -3738,6 +3739,29 @@ export class ObjectStackClient {
             method: 'POST',
         });
         return this.unwrapResponse<EnsureCustomizationPackageResponse>(res);
+    },
+
+    /**
+     * [#40333] ADR-0146 D3 (as amended 2026-12-09): ensure the deployment's
+     * one organization customization package
+     * (`com.objectstack.organization-customization`, namespace
+     * `org_customization`), which holds the positions and permission sets an
+     * administrator creates. The server answers the package, creating it when
+     * absent (`created: true`, HTTP 201) or returning it unchanged (`created:
+     * false`, HTTP 200); its id, namespace and name are the platform's, never
+     * sent.
+     *
+     * Refused, with nothing written: a package installed under the id that
+     * does not declare the namespace — never adopted (409); another package
+     * owning the namespace (422 `NAMESPACE_CONFLICT`). Under a walled tenancy
+     * posture only the platform operator may call it.
+     */
+    ensureOrganizationCustomization: async (): Promise<EnsureOrganizationCustomizationPackageResponse> => {
+        const route = this.getRoute('packages');
+        const res = await this.fetch(`${this.baseUrl}${route}/ensure-organization-customization`, {
+            method: 'POST',
+        });
+        return this.unwrapResponse<EnsureOrganizationCustomizationPackageResponse>(res);
     },
   };
 

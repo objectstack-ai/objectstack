@@ -104,6 +104,21 @@ describe('[#40601] boot rehydration reports a stored package carrying a platform
     expect(reserved[0]).toContain("id 'com.objectstack.nowhere.custom'");
   });
 
+  it('[#40333] the organization customization package its ensure door created is not reported, and hydrates', async () => {
+    const org = { id: 'com.objectstack.organization-customization', name: 'Organization customization', version: '0.1.0', type: 'module', scope: 'project', namespace: 'org_customization', engines: ENGINES };
+    const { registry, reserved, errors } = await boot([org as any]);
+    expect(registry.installPackage).toHaveBeenCalledWith(expect.objectContaining({ id: org.id }), 'authored');
+    expect(errors).not.toHaveBeenCalled();
+    expect(reserved).toEqual([]);
+  });
+
+  it('[#40333] the id under another namespace is still reported (the id AND the namespace)', async () => {
+    const other = { id: 'com.objectstack.organization-customization', name: 'Hand-made', version: '1.0.0', type: 'module', namespace: 'orgcust', engines: ENGINES };
+    const { reserved } = await boot([other as any]);
+    expect(reserved).toHaveLength(1);
+    expect(reserved[0]).toContain("id 'com.objectstack.organization-customization'");
+  });
+
   it('CONTROL: a package with its own namespace and id is not reported', async () => {
     const { reserved } = await boot([{ id: 'com.acme.helpdesk', name: 'Helpdesk', version: '1.0.0', type: 'app', namespace: 'helpdesk', engines: ENGINES } as any]);
     expect(reserved).toEqual([]);

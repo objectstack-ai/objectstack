@@ -138,4 +138,20 @@ describe('client.packages lifecycle (#3563 PR-4)', () => {
         await client.packages.ensureCustomization('a b');
         expect(String(fetchMock.mock.calls[1][0])).toBe(`${BASE}/a%20b/ensure-customization`);
     });
+
+    it('[#40333] ensureOrganizationCustomization POSTs to its literal door with no body and returns the answer', async () => {
+        const answer = {
+            packageId: 'com.objectstack.organization-customization',
+            namespace: 'org_customization',
+            created: true,
+            writable: true,
+        };
+        const { client, fetchMock } = createMockClient({ success: true, data: answer }, 201);
+        const out = await client.packages.ensureOrganizationCustomization();
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(String(url)).toBe(`${BASE}/ensure-organization-customization`);
+        expect(init.method).toBe('POST');
+        expect(init.body).toBeUndefined();
+        expect(out).toEqual(answer);
+    });
 });

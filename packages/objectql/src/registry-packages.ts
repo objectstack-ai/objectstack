@@ -36,7 +36,7 @@
  * this module.
  */
 
-import { isTenantAuthored } from '@objectstack/metadata-core';
+import { isOrganizationCustomizationManifest, isTenantAuthored } from '@objectstack/metadata-core';
 import { InstalledPackageSourceSchema, findNamespaceObjectNameClashes, validateNamespaceNotAddressLiteral } from '@objectstack/spec/kernel';
 import type { InstalledPackage, InstalledPackageSource, NamespaceHolder, ObjectNameHolder, ObjectStackManifest } from '@objectstack/spec/kernel';
 import { artifactPackageId, declaredDependencyIds } from '@objectstack/core';
@@ -280,7 +280,18 @@ export class PackagesFacet {
     // unreachable once a row exists — and a row always exists by the time an
     // operator can have acted on it.
     const existing = this.getPackage(manifest.id);
-    const seeded = this.initialDisabledPackageIds.has(manifest.id);
+    let seeded = this.initialDisabledPackageIds.has(manifest.id);
+    // [#40333, ADR-0146 D3 merge question 21] The organization customization
+    // package is never disabled, so a durable disable record for it (written
+    // by hand, or before the doors refused the act) is not replayed: the
+    // package boots enabled, and the record is reported rather than obeyed.
+    if (seeded && !existing && isOrganizationCustomizationManifest(manifest)) {
+      seeded = false;
+      console.warn(
+        `[Registry] Package '${manifest.id}' is the organization customization package, which is never disabled; `
+        + 'the disable record for it is not replayed, and it boots enabled (ADR-0146 D3).',
+      );
+    }
     const lifecycle: Pick<InstalledPackage, 'status' | 'enabled' | 'statusChangedAt'> = existing
       ? {
           status: existing.status,

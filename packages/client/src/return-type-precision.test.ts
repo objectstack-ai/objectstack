@@ -116,6 +116,7 @@ import type {
     MoveIntoPackageResponse,
     DuplicatePackageResponse,
     EnsureCustomizationPackageResponse,
+    EnsureOrganizationCustomizationPackageResponse,
 } from '@objectstack/spec/api';
 import type { ResolvedBook } from '@objectstack/spec/system';
 // [#16325] `Environment` — the camelCase row type that used to be the
@@ -447,6 +448,7 @@ export async function returnTypePrecisionPins12038(): Promise<void> {
     expectTypeOf(await client.packages.moveIn('com.acme.crm', { items: [{ type: 'flow', name: 'f' }] })).toEqualTypeOf<MoveIntoPackageResponse>();
     expectTypeOf(await client.packages.duplicate('com.acme.crm', 'com.acme.copy')).toEqualTypeOf<DuplicatePackageResponse>();
     expectTypeOf(await client.packages.ensureCustomization('com.acme.crm')).toEqualTypeOf<EnsureCustomizationPackageResponse>();
+    expectTypeOf(await client.packages.ensureOrganizationCustomization()).toEqualTypeOf<EnsureOrganizationCustomizationPackageResponse>();
 
     // ── direction 2: a WRONG shape must now be rejected ───────────────────
     // Each suppression is unused — a TS2578 error — while the method still
@@ -657,9 +659,9 @@ export async function returnTypePrecisionPins12034(): Promise<void> {
 
 // A SERVED row is the registry record plus the read door's own verdicts,
 // `writable` (#23972 declared it on the served row, not on the record) and
-// `disableable` (#28318, declared beside it).
-declare const authoringRow: InstalledPackage & { writable: boolean; disableable: boolean };
-declare const assembledRow: AssembledInstalledPackage & { writable: boolean; disableable: boolean };
+// `disableable` (#28318, declared beside it), and `uninstallable` (#40333).
+declare const authoringRow: InstalledPackage & { writable: boolean; disableable: boolean; uninstallable: boolean };
+declare const assembledRow: AssembledInstalledPackage & { writable: boolean; disableable: boolean; uninstallable: boolean };
 
 /**
  * [#17536] The four `/packages` READ members declare the stage the DOOR is

@@ -492,7 +492,12 @@ export const ManifestSchema = strictObject({
    * `com.objectstack.custom` (base `com.objectstack`) is never exempt.
    * ADR-0146 D3 also fixes one more id under the prefix, the organization
    * customization package `com.objectstack.organization-customization`
-   * (card #40333): refused until that card's own ensure door admits it.
+   * (card #40333): admitted only with `namespace: 'org_customization'`, and
+   * only at the doors that keep it the writable package its own ensure door
+   * (`POST /api/v1/packages/ensure-organization-customization`) creates —
+   * that door, `POST /api/v1/packages` and the boot's `sys_packages`
+   * hydration. The publish doors, `os doctor`, a duplicate's target, the
+   * unmanaged import and the marketplace install-local door refuse it.
    *
    * Both examples below are held against the pattern by `manifest.test.ts` via
    * {@link MANIFEST_ID_EXAMPLES}.

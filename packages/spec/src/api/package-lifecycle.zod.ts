@@ -25,10 +25,10 @@
  * door of a base's paired `.custom` package — see their own docblocks. A third
  * pair, `EnsureOrganizationCustomizationPackageRequestSchema` /
  * `EnsureOrganizationCustomizationPackageResponseSchema` (ADR-0146 D3, as
- * amended 2026-12-09), declares the contract of the organization customization
- * package's ensure door AHEAD of its producer: no protocol verb or route
- * serves it yet, and the producer that will parse its request arrives in a
- * later slice of the card that declared it.
+ * amended 2026-12-09), declares the organization customization package's
+ * ensure door, `POST /api/v1/packages/ensure-organization-customization`,
+ * whose producer (`ensureOrganizationCustomizationPackage`,
+ * `@objectstack/metadata-protocol`) parses its request through it.
  *
  * `packages.publish`'s contract is NOT here: its producer
  * (`MetadataManager.publishPackage`) already has an exact published schema,
@@ -860,13 +860,12 @@ export const EnsureCustomizationPackageResponseSchema = lazySchema(() => z.objec
  * contract: it creates the package on the first ask and answers it after, and
  * writes nothing else.
  *
- * Declared AHEAD of its producer: no protocol verb or route serves it yet.
- * The contract it states is that the producer (`@objectstack/metadata-protocol`)
- * parses its request through it, like `EnsureCustomizationPackageRequestSchema`,
- * so any key is refused rather than ignored, and that `POST
- * /api/v1/packages/ensure-organization-customization` reads no body, no query
- * and no path parameter — the path segment is a literal, never a package id
- * (an id has at least one dot). The actor is never stated here: creating the
+ * Its producer (`ensureOrganizationCustomizationPackage`,
+ * `@objectstack/metadata-protocol`) parses its request through it, like
+ * `EnsureCustomizationPackageRequestSchema`, so any key is refused rather than
+ * ignored, and `POST /api/v1/packages/ensure-organization-customization` reads
+ * no body, no query and no path parameter — the path segment is a literal,
+ * never a package id (an id has at least one dot). The actor is never stated here: creating the
  * package records none, as every package install does.
  *
  * Everything the package is made of is a FIXED CONSTANT of the spec, never
@@ -885,8 +884,8 @@ export const EnsureOrganizationCustomizationPackageRequestSchema = lazySchema(()
  * `POST /api/v1/packages/ensure-organization-customization` (`201` when it
  * created the package, `200` when the package was already there).
  *
- * The contract its producer is held to, once one serves it: every refusal is
- * a thrown ADR-0112 error raised before anything is written, so a returned
+ * Every refusal of its producer is a thrown ADR-0112 error raised before
+ * anything is written, so a returned
  * answer always names a package that exists. An existing package is returned
  * UNCHANGED — never rewritten, never adopted: one that does not declare
  * {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} is refused, and so is the ask
