@@ -18,6 +18,15 @@ import { describe, expect, it } from 'vitest';
 
 import { StrictAnyComponentSchema } from '../zod/index.zod.js';
 
+type Issue = { code: string; path: PropertyKey[]; values?: unknown[]; errors?: Issue[][] };
+
+/** A union's issues sit under `errors`, one list per arm; read them all. */
+const flatIssues = (issues: readonly Issue[]): Issue[] =>
+  issues.flatMap((issue) => [issue, ...(issue.errors ?? []).flatMap((arm) => flatIssues(arm))]);
+
+const pathIs = (path: PropertyKey[], expected: PropertyKey[]) =>
+  path.length === expected.length && path.every((key, i) => key === expected[i]);
+
 const alert = (extra: Record<string, unknown>) => ({ type: 'alert', title: 'Heads up', ...extra });
 
 describe('alert severity', () => {
@@ -26,10 +35,17 @@ describe('alert severity', () => {
     expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
   });
 
-  it.each(['danger', 'neutral', 'Error', ''])('refuses severity %j', (severity) => {
+  // The refusal is the enum's, not the unknown-key one the strict face gave
+  // before `severity` was declared: an `invalid_value` issue at `severity`
+  // that lists the four words.
+  it.each(['danger', 'neutral', 'Error', ''])('refuses severity %j as a value outside the enum', (severity) => {
     const result = StrictAnyComponentSchema.safeParse(alert({ severity }));
     expect(result.success).toBe(false);
-    expect(JSON.stringify(result.error?.issues)).toContain('severity');
+    const issues = flatIssues(result.error?.issues ?? []);
+    expect(issues.some((issue) => issue.code === 'unrecognized_keys')).toBe(false);
+    const atSeverity = issues.find((issue) => issue.code === 'invalid_value' && pathIs(issue.path, ['severity']));
+    expect(atSeverity, JSON.stringify(result.error?.issues)).toBeDefined();
+    expect(atSeverity?.values).toEqual(['info', 'warning', 'error', 'success']);
   });
 
   it('accepts variant and severity together', () => {

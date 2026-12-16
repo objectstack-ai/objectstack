@@ -46,9 +46,16 @@ ComponentRegistry.register('alert',
         <AlertDescription>{schema.description || renderChildren(schema.children)}</AlertDescription>
       </>
     );
-    const severity = schema.severity;
+    // Own-key check, not a bare index: a stored page that skipped both gates
+    // can carry a word outside the four (or `toString`, which a plain object
+    // inherits). That word is read as no severity, so the alert keeps drawing
+    // in its `variant` colours instead of in none at all.
+    const severity = typeof schema.severity === 'string'
+      && Object.prototype.hasOwnProperty.call(SEVERITY_CLASSES, schema.severity)
+      ? schema.severity
+      : undefined;
     if (!severity) {
-      // No severity: `variant` draws exactly as before, `destructive` included.
+      // No (known) severity: `variant` draws exactly as before, `destructive` included.
       return <Alert variant={schema.variant} className={className} {...rest}>{body}</Alert>;
     }
     // Severity set: it alone picks the colours (ADR-0167 D5). A handed-down

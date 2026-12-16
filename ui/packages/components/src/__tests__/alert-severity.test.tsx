@@ -15,8 +15,10 @@
 
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
+import { ComponentRegistry } from '@object-ui/core';
 import { SchemaRenderer } from '@object-ui/react';
 import type { AlertSchema } from '@object-ui/types';
+import { AlertSchema as AlertMirror } from '@object-ui/types/zod';
 import '../renderers/data-display/alert';
 
 function drawAlert(schema: Omit<AlertSchema, 'type'>): string[] {
@@ -67,5 +69,22 @@ describe('alert severity', () => {
     const classes = drawAlert({});
     expect(classes).toEqual(expect.arrayContaining(['bg-background', 'text-foreground']));
     expect(classes.join(' ')).not.toMatch(/-subtle/);
+  });
+
+  // A stored page that skipped both gates can carry a word outside the four,
+  // or one a plain object inherits. It is read as no severity, so the alert
+  // draws in its `variant` colours rather than in none at all.
+  it.each(['danger', 'neutral', 'toString', 'constructor'])(
+    'falls back to the variant path for an unknown severity %s',
+    (severity) => {
+      const classes = drawAlert({ variant: 'destructive', severity } as unknown as Omit<AlertSchema, 'type'>);
+      expect(classes).toEqual(expect.arrayContaining(['border-destructive/50', 'text-destructive']));
+      expect(classes.join(' ')).not.toMatch(/-subtle/);
+    },
+  );
+
+  it("offers in the designer exactly the mirror's severity words", () => {
+    const input = ComponentRegistry.getMeta('alert', 'ui')?.inputs?.find((i) => i.name === 'severity');
+    expect(input?.enum).toEqual(AlertMirror.shape.severity.unwrap().options);
   });
 });
