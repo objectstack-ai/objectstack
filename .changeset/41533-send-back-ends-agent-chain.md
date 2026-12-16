@@ -13,7 +13,7 @@ Metadata-protocol: none
 
 ADR-0165 D6 says a person who sends a draft back may start the agent that wrote it. Before, a send-back (revise) kept the run's agent chain, so an agent that drafted a record and is started by the `returned` status was refused `same_agent`.
 
-Now a send-back made in a signed-in session or through an action link ends the chain, as an approve or reject decision does:
+Now a send-back made in a signed-in session ends the chain, as an approve or reject decision does (the engine also honours an action-link credential, but no send-back door marks one today):
 
 - The `returned` status write carries no agent chain, so the drafting agent starts as the first run of a new chain.
 - The revise window's segment carries none either: the writes the run makes after the resubmission, and the resubmitted step's `pending` write, start agents afresh.
