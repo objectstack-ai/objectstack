@@ -8,6 +8,7 @@ feat(ai): a customer agent's Background tab binds its AI service account, switch
 
 Clause-②: yes
 Metadata-protocol: added
+Skills-docs: follow-up #41616 — skills/objectstack-ai/references/agents.md
 
 **Contract (`@objectstack/spec/api`).** A new pair of routes, `GET` and `PUT /api/v1/ai/agents/:agentName/background` (`ai-agent-background.zod.ts`):
 
