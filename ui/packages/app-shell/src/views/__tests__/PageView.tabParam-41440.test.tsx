@@ -122,8 +122,12 @@ let navigateTo: NavigateFunction = () => undefined;
 let currentLocation: ReturnType<typeof useLocation> | null = null;
 
 function RouterProbe() {
-  navigateTo = useNavigate();
-  currentLocation = useLocation();
+  const navigate = useNavigate();
+  const location = useLocation();
+  React.useEffect(() => {
+    navigateTo = navigate;
+    currentLocation = location;
+  });
   return null;
 }
 

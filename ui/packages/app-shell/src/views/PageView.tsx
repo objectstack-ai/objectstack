@@ -29,7 +29,7 @@
  * group on its right. Every other page type keeps the header above.
  */
 
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useParams, useSearchParams, useNavigate, useLocation, useHref } from 'react-router-dom';
 import {
   ElementApiRereadScope,
@@ -388,19 +388,18 @@ function usePageTabsAddress(): { defaultTab: string | undefined; onTabChange: (v
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const tab = searchParams.get(RECORD_DETAIL_TAB_PARAM) ?? undefined;
-  // The value this page last wrote, until the address carrying it commits.
-  // Read during render, written only in the handler and an effect, so a
-  // double render reads the same answer.
+  // The value this page last wrote, until the address carrying it lands.
   const ownWrite = useRef<string | undefined>(undefined);
-  const [address, setAddress] = useState<{ tab: string | undefined; generation: number }>(() => ({ tab, generation: 0 }));
-  let current = address;
-  if (address.tab !== tab) {
+  // The address the mounted strips were opened at, or last wrote.
+  const opened = useRef(tab);
+  const [generation, setGeneration] = useState(0);
+  // A layout effect, so a page opened again never paints its old tab first.
+  useLayoutEffect(() => {
+    if (opened.current === tab) return;
+    opened.current = tab;
     const own = tab !== undefined && ownWrite.current === tab;
-    current = { tab, generation: own ? address.generation : address.generation + 1 };
-    setAddress(current);
-  }
-  useEffect(() => {
     ownWrite.current = undefined;
+    if (!own) setGeneration((n) => n + 1);
   }, [tab]);
   const onTabChange = (value: string) => {
     if (value === tab) return;
@@ -410,7 +409,7 @@ function usePageTabsAddress(): { defaultTab: string | undefined; onTabChange: (v
     // Without `state`, the navigation would drop the entry's history state.
     setSearchParams(next, { replace: true, state: location.state });
   };
-  return { defaultTab: tab, onTabChange, generation: current.generation };
+  return { defaultTab: tab, onTabChange, generation };
 }
 
 /**
