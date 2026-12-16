@@ -87,7 +87,7 @@ describe('validateRelatedListRefs', () => {
     expect(validateRelatedListRefs({})).toEqual([]);
   });
 
-  it('a field group naming a side card is related-list-group-not-body; a body table is its control (#27478)', () => {
+  it('a field group naming a suppressed list is related-list-group-not-body; any other lookup or master_detail is its control (#27478, #41413)', () => {
     const line = {
       name: 'rlo_line',
       label: 'Line',
@@ -96,27 +96,25 @@ describe('validateRelatedListRefs', () => {
     const groups = (relatedList: string) => [{ key: 'basics', label: 'Basics' }, { key: 'lines', label: 'Lines', relatedList }];
     const stack = (relatedList: string, child: Record<string, unknown> = task) =>
       ({ objects: [lead({ fieldGroups: groups(relatedList) }), child, line] });
-    expect(rules(stack('rlo_task'))).toEqual([[RELATED_LIST_GROUP_NOT_BODY, 'objects[0].fieldGroups[1].relatedList']]);
-    const finding = validateRelatedListRefs(stack('rlo_task'))[0]!;
+    const hiddenTask = { ...task, fields: { lead_id: { ...task.fields.lead_id, relatedList: false } } };
+    expect(rules(stack('rlo_task', hiddenTask))).toEqual([[RELATED_LIST_GROUP_NOT_BODY, 'objects[0].fieldGroups[1].relatedList']]);
+    const finding = validateRelatedListRefs(stack('rlo_task', hiddenTask))[0]!;
     expect(finding.severity).toBe('error');
     expect(finding.where).toBe('object "rlo_lead" › fieldGroups');
-    expect(finding.message).toContain("'rlo_task.lead_id' is a side card");
-    // Controls: the same group naming a body table, and the side card once marked primary.
+    expect(finding.message).toContain("'rlo_task.lead_id' declares relatedList: false");
+    // Controls: the same group naming a plain lookup (#41413), a master_detail, and a plain master_detail.
+    expect(rules(stack('rlo_task'))).toEqual([]);
     expect(rules(stack('rlo_line'))).toEqual([]);
-    // #35597 / #35889: a group may name a master_detail with no relatedList, inlineEdit or not.
     const plainLine = { ...line, name: 'rlo_step', fields: { lead_id: { type: 'master_detail', label: 'Lead', reference: 'rlo_lead' } } };
     expect(rules(stack('rlo_step', plainLine))).toEqual([]);
-    const primaryTask = { ...task, fields: { lead_id: { ...task.fields.lead_id, relatedList: 'primary' } } };
-    expect(rules(stack('rlo_task', primaryTask))).toEqual([]);
-    // A hidden list is not a body table either.
-    const hiddenTask = { ...task, fields: { lead_id: { ...task.fields.lead_id, relatedList: false } } };
-    expect(validateRelatedListRefs(stack('rlo_task', hiddenTask))[0]?.message).toContain('hidden (relatedList: false)');
-    // relatedLists entries order side cards as well; they are not judged this way.
-    expect(rules({ objects: [lead({ relatedLists: ['rlo_task', 'rlo_line'] }), task, line] })).toEqual([]);
+    // relatedLists entries are not judged this way.
+    expect(rules({ objects: [lead({ relatedLists: ['rlo_task', 'rlo_line'] }), hiddenTask, line] })).toEqual([]);
   });
 
   it('writes the sentence defineStack writes for the same entry, word for word', () => {
     const manifest = { id: 'com.example.rlo', namespace: 'rlo', name: 'rlo', version: '1.0.0', type: 'module' as const };
+    const hiddenTask = { ...task, fields: { lead_id: { ...task.fields.lead_id, relatedList: false } } };
+    const hiddenEvent = { ...event, fields: { ...event.fields, who_id: { ...event.fields.who_id, relatedList: false } } };
     const stack = stackOf(lead({
       relatedLists: ['rlo_task', 'rlo_task.nope'],
       fieldGroups: [
@@ -125,6 +123,7 @@ describe('validateRelatedListRefs', () => {
         { key: 'events', label: 'Events', relatedList: 'rlo_event' },
       ],
     }));
+    stack.objects = [stack.objects[0], hiddenTask, hiddenEvent, note] as never;
     let issues: readonly string[] = [];
     try {
       defineStack({ manifest, ...stack } as never);
@@ -328,7 +327,7 @@ describe('validateRelatedListRefs — a child that points here through a record 
           { key: 'memos', label: 'Memos', relatedList: 'rlo_memo' },
           { key: 'calls', label: 'Calls', relatedList: 'rlo_call' },
         ],
-      }), task, memo(), call({ relatedList: true })],
+      }), task, memo(), call({ relatedList: false })],
     };
     let issues: readonly string[] = [];
     try {
@@ -340,7 +339,7 @@ describe('validateRelatedListRefs — a child that points here through a record 
     expect(messages).toHaveLength(3);
     expect(messages[0]).toContain("'rlo_task', 'rlo_call.lead_id', 'rlo_memo', 'rlo_call.record_id'");
     expect(messages[1]).toContain('names a record pointer list');
-    expect(messages[2]).toContain("'rlo_call.lead_id' is a side card");
+    expect(messages[2]).toContain("'rlo_call.lead_id' declares relatedList: false");
     expect(issues).toEqual(messages);
   });
 });

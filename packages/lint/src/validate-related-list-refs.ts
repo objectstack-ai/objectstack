@@ -67,12 +67,12 @@
  *
  * ## A field group names body tables only (#27478)
  *
- * A field group's `relatedList` places a BODY TABLE: it positions a `'primary'`
- * list, or makes a plain `master_detail` list one (#35889); it never promotes a
- * side card (ruling B on #27055, `isGroupPlaceableRelationship` in
- * `@objectstack/spec/data`). So a group whose
- * entry names a relationship that is not one — a side card, or a list hidden by
- * `relatedList: false` — is `related-list-group-not-body` at `error`: the
+ * A field group's `relatedList` places a BODY TABLE: it makes the list of any
+ * `lookup` / `master_detail` FK one at the group (#35889, #41413: where a
+ * child's table sits is the parent's declaration, `isGroupPlaceableRelationship`
+ * in `@objectstack/spec/data`). So a group whose entry names a relationship
+ * that derives no list — one suppressed by `relatedList: false` — is
+ * `related-list-group-not-body` at `error`: the
  * record page would draw nothing at the group. Judged on the same children as
  * the name check above (a child the stack holds, whose FK keys are known), and
  * the sentence is `fieldGroupBodyTableRefusal`'s, the one `defineStack` writes.
@@ -187,8 +187,8 @@ const HINT =
   'or object.field to pick one FK of a child with several; remove the entry otherwise.';
 
 const NOT_BODY_HINT =
-  "Mark the relationship relatedList: 'primary' on the child's FK (or leave relatedList off an inline-edited " +
-  "master_detail), name only a body table as object.field, or remove the group's relatedList.";
+  "Remove relatedList: false from the child's FK, name only a list it may place as object.field, or remove " +
+  "the group's relatedList.";
 
 const POINTER_NOT_BODY_HINT =
   "Remove the group's relatedList: a record pointer list (a text field declaring referenceVia) is never a body " +
