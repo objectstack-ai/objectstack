@@ -13,8 +13,9 @@
  *  3. loading, empty, failed (with a retry), unserved (501) and the platform
  *     administrator each say so;
  *  4. the tab offers no write control: the read-only admin sees the same tab;
- *  5. [#41447] the 字段 column counts the fields the served mask restricts
- *     (「N 个受限」, else 「全部」), and 系统功能 lists the served capabilities
+ *  5. [#41447] the 字段 column counts the fields the server serves hidden or
+ *     masked, or locks where the object is writable (「N 个受限」, else
+ *     「全部」), and 系统功能 lists the served capabilities
  *     by their catalog label with the sets they come from, everyone's marked.
  */
 
@@ -72,9 +73,10 @@ function answer(over: Partial<PositionObjectAccessAnswer> = {}): PositionObjectA
         allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false, allowExport: true, allowTransfer: false,
         readScope: null, writeScope: null, grantedBy: ['crm_sales_user'],
         fields: [
-          { field: 'cost', readable: false, editable: false },
-          { field: 'discount', readable: true, editable: false },
-          { field: 'notes', readable: true, editable: true },
+          { field: 'cost', read: 'hidden', editable: false },
+          { field: 'discount', read: 'readable', editable: false },
+          { field: 'notes', read: 'readable', editable: true },
+          { field: 'phone', read: 'masked', editable: true },
         ],
       },
     ],
@@ -197,16 +199,34 @@ describe('[#41279] 能做什么 draws the server answer', () => {
 });
 
 describe('[#41447] 字段 and 系统功能 draw the server answer', () => {
-  it('the 字段 column counts the fields the mask hides or locks; a row the mask names none of reads 全部', async () => {
+  it('the 字段 column counts the fields served hidden or masked; a row the server lists none of reads 全部', async () => {
     held.describe.mockResolvedValue(answer());
     renderTab(REP);
     const table = await screen.findByTestId('position-what-table');
     expect(within(table).getByRole('columnheader', { name: ZH['what.colFields'] })).toBeInTheDocument();
     const fields = (object: string) => within(within(table).getByTestId(`position-what-row-${object}`)).getByTestId('position-what-fields');
     expect(fields('crm_account')).toHaveTextContent(ZH['what.fieldsAll']);
-    // `cost` hidden and `discount` read-only restrict; `notes` is fully open.
+    // `cost` hidden and `phone` masked restrict; `crm_opportunity` grants no
+    // create or edit, so the `discount` lock restricts nothing; `notes` is open.
     expect(fields('crm_opportunity')).toHaveAttribute('data-restricted', '2');
     expect(fields('crm_opportunity')).toHaveTextContent('2 个受限');
+  });
+
+  it('a lock counts where the object grants a write; a masked field counts on its own', async () => {
+    const base = answer();
+    held.describe.mockResolvedValue(answer({
+      objects: [
+        { ...base.objects[0], fields: [{ field: 'discount', read: 'readable', editable: false }] },
+        { ...base.objects[1], fields: [{ field: 'phone', read: 'masked', editable: true }] },
+      ],
+    }));
+    renderTab(REP);
+    const table = await screen.findByTestId('position-what-table');
+    const fields = (object: string) => within(within(table).getByTestId(`position-what-row-${object}`)).getByTestId('position-what-fields');
+    // `crm_account` grants create and edit: the locked `discount` is restricted.
+    expect(fields('crm_account')).toHaveAttribute('data-restricted', '1');
+    // A field served masked is restricted though the server names no lock on it.
+    expect(fields('crm_opportunity')).toHaveAttribute('data-restricted', '1');
   });
 
   it('系统功能 lists each served capability by its catalog label, with its sets', async () => {

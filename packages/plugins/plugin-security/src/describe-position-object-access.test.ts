@@ -69,8 +69,22 @@ const POSITIONS = [
 /** The registered objects: `forecast` is private (`access.default: 'private'`). */
 const OBJECTS = [
   { name: 'account', fields: {} },
-  // [#41447] `margin` is gated by a capability only `forecasting` grants.
-  { name: 'opportunity', fields: { margin: { requiredPermissions: ['view_forecast'] } } },
+  {
+    name: 'opportunity',
+    fields: {
+      // [#41447] Gated by a capability only `forecasting` grants; no rule.
+      margin: { requiredPermissions: ['view_forecast'] },
+      // A masking rule with no gate: served masked to every holder.
+      phone: { maskingRule: 'phone' },
+      // A masking rule gated on a capability no set grants: served masked, not hidden.
+      tax_id: { maskingRule: 'id_card', requiredPermissions: ['view_pii'] },
+      // A masking rule on a field `crm_sales_user` explicitly denies: stays hidden.
+      cost: { maskingRule: 'bank_account' },
+      // Computed fields reading a hidden and a masked field on the same record: withheld.
+      cost_ratio: { type: 'formula', returnType: 'number', expression: { dialect: 'cel', source: 'record.cost * 1.0' } },
+      phone_copy: { type: 'formula', returnType: 'text', expression: { dialect: 'cel', source: 'record.phone' } },
+    },
+  },
   { name: 'note', fields: {} },
   { name: 'forecast', fields: {}, access: { default: 'private' } },
 ];
@@ -278,44 +292,80 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
   });
 });
 
-describe('[#41447] describePositionObjectAccess — field mask and capabilities', () => {
-  it('each object\'s field mask is the evaluator\'s field merge with the capability fold, over the request path\'s sets', async () => {
-    const { svc, plugin: booted } = await boot();
-    const plugin = booted as any;
+/**
+ * Explain's field layer (`fls`) for `context` on `object`, as per-field read
+ * states and edit channels: the hidden and partially-masked lists its report
+ * names, and the edit channel each field entry carries.
+ */
+async function explainFieldReads(svc: ISecurityService, object: string, context: Record<string, unknown>) {
+  const decision: any = await svc.explain({ object, operation: 'read' } as any, context as any);
+  const fls = decision.layers.find((l: any) => l.layer === 'fls');
+  const listed = (pattern: RegExp): string[] => {
+    const m = pattern.exec(fls.detail);
+    return m ? [...m[1].matchAll(/(\w+)(?: \([^)]*\))?/g)].map((x) => x[1]) : [];
+  };
+  const hidden = new Set(listed(/masked from responses: \[([^\]]*)\]/));
+  const masked = new Set(listed(/value replaced: \[([^\]]*)\]/));
+  const out = new Map<string, { read: string; editable: boolean }>();
+  for (const entry of fls.fieldChannels as Array<{ field: string; read?: unknown; edit?: unknown }>) {
+    const read = hidden.has(entry.field) ? 'hidden' : masked.has(entry.field) ? 'masked' : 'readable';
+    // The report's read channel is absent exactly when the field is hidden or masked.
+    expect(entry.read === undefined, `${object}.${entry.field} read channel`).toBe(read !== 'readable');
+    out.set(entry.field, { read, editable: entry.edit !== undefined });
+  }
+  for (const field of [...hidden, ...masked]) if (!out.has(field)) out.set(field, { read: hidden.has(field) ? 'hidden' : 'masked', editable: false });
+  return out;
+}
+
+describe('[#41447] describePositionObjectAccess — field reads and capabilities', () => {
+  it('each field\'s read state and edit agree with explain\'s field layer for a probe holding exactly the position\'s sets', async () => {
+    const { svc } = await boot();
     for (const position of ['sales_rep', 'sales_manager']) {
       const out = await svc.describePositionObjectAccess!(position, {}, ADMIN);
       const permissions = out.permissionSets.map((s) => s.name);
-      const sets = await svc.resolvePermissionSetsForContext!(
-        { userId: 'u_probe', tenantId: ORG, positions: [position], permissions } as any,
-      );
+      const probe = { userId: 'u_probe', tenantId: ORG, positions: [position], permissions };
       for (const e of out.objects) {
-        const meta = await plugin.getObjectSecurityMeta(e.object);
-        const mask = plugin.foldFieldRequiredPermissions(
-          plugin.permissionEvaluator.getFieldPermissions(e.object, sets),
-          meta.fieldRequiredPermissions,
-          sets,
-        );
-        expect(Object.fromEntries(e.fields.map((f) => [f.field, { readable: f.readable, editable: f.editable }])), `${position} · ${e.object}`)
-          .toEqual(Object.fromEntries(Object.entries(mask).map(([k, v]: [string, any]) => [k, { readable: v.readable, editable: v.editable }])));
+        const explained = await explainFieldReads(svc, e.object, probe);
+        const listed = new Map(e.fields.map((f) => [f.field, { read: f.read, editable: f.editable }]));
+        for (const [field, state] of listed) {
+          expect(state, `${position} · ${e.object}.${field}`).toEqual(explained.get(field) ?? { read: 'readable', editable: true });
+        }
+        // A field the answer leaves out is one explain serves whole and leaves writable.
+        for (const [field, state] of explained) {
+          if (!listed.has(field)) expect(state, `${position} · ${e.object}.${field} (not listed)`).toEqual({ read: 'readable', editable: true });
+        }
       }
     }
   });
 
-  it('reads hidden, read-only and capability-gated fields, merged most permissively across the sets', async () => {
+  it('reads hidden, masked, read-only, capability-gated and withheld computed fields, merged most permissively across the sets', async () => {
     const { svc } = await boot();
     const rep = await svc.describePositionObjectAccess!('sales_rep', {}, ADMIN);
     expect(entry(rep, 'opportunity')?.fields).toEqual([
-      { field: 'cost', readable: false, editable: false },
-      { field: 'discount', readable: true, editable: false },
-      // No set grants `view_forecast`: the field is withheld.
-      { field: 'margin', readable: false, editable: false },
+      // A rule never softens an explicit deny.
+      { field: 'cost', read: 'hidden', editable: false },
+      // Computed from the hidden `cost`.
+      { field: 'cost_ratio', read: 'hidden', editable: false },
+      { field: 'discount', read: 'readable', editable: false },
+      // No set grants `view_forecast` and no rule softens it: withheld.
+      { field: 'margin', read: 'hidden', editable: false },
+      // No gate: masked for every holder, though no set names the field.
+      { field: 'phone', read: 'masked', editable: true },
+      // Computed from the masked `phone`.
+      { field: 'phone_copy', read: 'hidden', editable: false },
+      // The unmask gate is unmet: served masked, and the gate locks the write.
+      { field: 'tax_id', read: 'masked', editable: false },
     ]);
-    // An object no set names a field of follows its object grant.
+    // An object with no field rule and no set naming a field follows its object grant.
     expect(entry(rep, 'account')?.fields).toEqual([]);
     const mgr = await svc.describePositionObjectAccess!('sales_manager', {}, ADMIN);
     expect(entry(mgr, 'opportunity')?.fields).toEqual([
-      { field: 'cost', readable: false, editable: false },
-      { field: 'discount', readable: true, editable: true },
+      { field: 'cost', read: 'hidden', editable: false },
+      { field: 'cost_ratio', read: 'hidden', editable: false },
+      { field: 'discount', read: 'readable', editable: true },
+      { field: 'phone', read: 'masked', editable: true },
+      { field: 'phone_copy', read: 'hidden', editable: false },
+      { field: 'tax_id', read: 'masked', editable: false },
     ]);
   });
 

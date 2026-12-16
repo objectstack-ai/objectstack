@@ -87,14 +87,16 @@ export function sourcesOf(
 }
 
 /**
- * [#41447] The fields the server's mask does not leave fully open — the 字段
- * column's count, the mockup's 「N 个受限」. The mask is the server's
- * (`fields`: the evaluator's field merge with the capability fold, every field
- * it names); this only counts the ones it names as hidden or not editable. A
- * field the mask does not name follows the object grant.
+ * [#41447] The fields a holder is not served whole — the 字段 column's count,
+ * the mockup's 「N 个受限」. The read states are the server's (`fields`: hidden,
+ * masked or readable, as `explain`'s field layer reports them); this counts a
+ * field it serves hidden or masked, and a field it locks where the object
+ * grants a write at all (create or edit) — on a read-only object a lock
+ * restricts nothing. A field the server does not list follows the object grant.
  */
 export function restrictedFieldsOf(row: PositionObjectAccessRow): PositionObjectAccessRow['fields'] {
-  return row.fields.filter((f) => !f.readable || !f.editable);
+  const writable = row.allowCreate || row.allowEdit;
+  return row.fields.filter((f) => f.read !== 'readable' || (writable && !f.editable));
 }
 
 /**

@@ -289,7 +289,7 @@ export function WhatTable({
   );
 }
 
-/** [#41447] The 字段 cell: how many fields the server's mask restricts, or 全部. */
+/** [#41447] The 字段 cell: how many fields a holder is not served whole (`restrictedFieldsOf`), or 全部. */
 function FieldsCell({ row }: { row: PositionObjectAccessRow }): React.ReactElement {
   const { c } = usePositionsCopy();
   const restricted = restrictedFieldsOf(row).length;

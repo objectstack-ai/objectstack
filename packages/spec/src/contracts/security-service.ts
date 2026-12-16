@@ -231,12 +231,26 @@ export interface PositionObjectAccessEntry {
    */
   grantedBy: string[];
   /**
-   * [#41447] The object's field mask for these sets, by field name: the
-   * field-level merge the permission evaluator answers for the object
-   * (`getFieldPermissions`, row-blind, so a row-conditioned entry reads as its
-   * lock) with the object's per-field capability requirements folded in — the
-   * mask `explain` reports as its field layer. A field no set names and no
-   * capability gates is absent: it follows the object grant.
+   * [#41447] The object's fields a holder of these sets is not simply served
+   * by the object grant, sorted by field name. Each field's read state is the
+   * one `explain`'s field layer reports for a principal holding exactly these
+   * sets, read from the same compositions:
+   *
+   *  - the binary mask: the permission evaluator's field merge
+   *    (`getFieldPermissions`, row-blind, so a row-conditioned entry reads as
+   *    its lock) with the object's per-field capability requirements folded in;
+   *  - the masking rules the read path serves: a field with a `maskingRule`
+   *    whose unmask gate (`requiredPermissions`) the sets do not satisfy, or
+   *    that has no gate, is served masked — unless a set explicitly denies
+   *    reading it, which keeps it hidden;
+   *  - computed fields that read a hidden or masked field ON THE SAME RECORD,
+   *    which are withheld (hidden).
+   *
+   * Not reported: a computed field withheld only for what it reads through a
+   * reference. That depends on the reader's grants on the other object, which
+   * a position alone does not fix; `explain` reports it for a named user.
+   *
+   * A field none of these names is absent: it follows the object grant.
    */
   fields: PositionObjectAccessField[];
 }
@@ -245,11 +259,15 @@ export interface PositionObjectAccessEntry {
 export interface PositionObjectAccessField {
   /** The field's machine name, as the sets and the object name it. */
   field: string;
-  /** Whether the mask lets a holder read the field. */
-  readable: boolean;
   /**
-   * Whether the mask lets a holder write the field. A write also needs the
-   * object's create or edit verb: the field mask never grants one.
+   * What a holder reads: `readable` (the value), `masked` (the key with its
+   * value replaced by the field's masking rule) or `hidden` (no key).
+   */
+  read: 'readable' | 'masked' | 'hidden';
+  /**
+   * Whether a holder may write the field, as the field gate judges a write: the
+   * mask's `editable`, and not a computed field the holder is not served whole.
+   * A write also needs the object's create or edit verb: this never grants one.
    */
   editable: boolean;
 }
@@ -1238,8 +1256,8 @@ export interface ISecurityService {
    * through the ONE effective object-permission merge
    * ({@link getEffectiveObjectPermissions}' map, same schema source), and the
    * record depth and the per-set attribution are the permission evaluator's
-   * own readings, as are each object's field mask and the capabilities the
-   * sets grant (#41447). Nothing here is a second copy of a rule, and nothing
+   * own readings, as are each object's field read states and the capabilities
+   * the sets grant (#41447). Nothing here is a second copy of a rule, and nothing
    * reads or counts a holder.
    *
    * Admits only a holder of `studio.access` — the capability the Setup
