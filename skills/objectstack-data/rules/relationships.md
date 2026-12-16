@@ -208,7 +208,7 @@ which clients are meant to see, acknowledged — a note:
 
 ## Inline Editing (Master-Detail Entry)
 
-The parent's standard create/edit form enters a child's rows where **a
+The parent's standard create/edit form enters a `master_detail` child's rows where **a
 field group of the parent names that child** (`relatedList`): the group draws
 the child's table at its place in the record's details and in the parent's
 entry form (below the form's fields when its sections name no field group),
@@ -217,19 +217,15 @@ declaring `enable.apiMethods` must list `'bulk'`, or that save is refused `405 O
 
 ```typescript
 // PARENT `invoice`: the group holds no fields; its `label` heads the grid
-fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line' }],
-
-// CHILD `invoice_line`: its master_detail FK, declaring no `relatedList`
-invoice: {
-  type: 'master_detail',
-  reference: 'invoice',
-  inlineAmountField: 'amount',  // a total: only where declared, never derived
-},
+fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', initialRows: 1 }],
 ```
 
-Name only true line-item / composition children (invoice lines, order items,
-expense lines); leave associations (comments, attachments, activity, audit) as
-tabs.
+- `initialRows` (a whole number, when asked): the New form alone opens with that
+  many blank lines on child defaults; untouched ones are not saved.
+- The table keeps its tab unless `relatedLists` omits it.
+
+Name only true line items (invoice lines, order items), and only when asked;
+leave associations (comments, attachments) as tabs.
 
 The rendering side: objectstack-ui → Master-Detail Forms.
 
@@ -253,7 +249,7 @@ file / image / avatar fields, or more than 8 editable fields, else `grid`.
 tax_rate: Field.number({ label: 'Tax Rate (%)' }),  // → live Subtotal/Tax/Total stack
 total: Field.summary({ summaryOperations: {
   object: 'invoice_line', field: 'amount', function: 'sum' } }),
-// CHILD `invoice_line`
+// CHILD `invoice_line`: a total is drawn only where declared, never derived
 invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid', inlineAmountField: 'amount' }),
 position: Field.number({ defaultValue: 0 }),
 product:  Field.lookup('product', { required: true }),
@@ -286,13 +282,13 @@ amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
 
 ### Detail-page related lists (the read-side mirror)
 
-On the parent's record detail page every child relationship is a **related list**,
-shown **by default** as a tab with its count, a `master_detail` child too:
+On the parent's record page every child relationship is a **related list**,
+**by default** a tab with its count, a `master_detail` child too:
 
 ```typescript
-// PARENT `project`: titles one list; `'*'` keeps every other list
+// PARENT `project`
 relatedLists: [{ list: 'task', label: 'Tasks' }, '*'],
-// CHILD FKs
+// CHILD FKs (`false`: never listed)
 project: {
   type: 'master_detail',
   reference: 'project',
@@ -301,17 +297,14 @@ project: {
 audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
 ```
 
-- `relatedList: false` — the child object is not shown on the parent record page.
-- A table a parent field group places (Inline Editing, above; written only when
-  asked) keeps its tab unless `relatedLists` omits it.
 - A tab's **Add** (pick existing records, where offered) and bulk delete are
   `/api/v1/batch` writes, as the inline save above: a child declaring
   `enable.apiMethods` without `'bulk'` gets neither on the tab (row delete
-  stays); with no `apiMethods` it keeps both.
+  stays).
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
   only the named lists show, in order, built-ins by name
   (`sys_attachment`, `sys_approval_request`, `sys_activity`); a bare `'*'`, once,
-  is every list no entry names, drawn as if undeclared. An entry is the child,
+  is every list no entry names, as if undeclared. An entry is the child,
   `object.field` or `{ list, label, columns }`; its `label` (none: the child's plural
   label, and no key) translates at `objects.{parent}._relatedLists.{list}.label`. A `.custom`
   arrangement re-stating the entry with no `label`, or hiding it, leaves none (a

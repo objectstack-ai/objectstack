@@ -758,6 +758,21 @@
           "defineForm("
         ]
       }
+    },
+    {
+      "id": 38,
+      "prompt": "Every `sales_order` has at least one line, so reps begin each new order with the same Add click. `sales_order` declares `fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'sales_order_line' }]`. Make the New form open with one blank line ready to fill.",
+      "expected_output": "One key on the PARENT's placing group: `{ key: 'lines', label: 'Lines', relatedList: 'sales_order_line', initialRows: 1 }`. `initialRows` is a whole number on the group that places the child, not a key of the child's relationship field: how a placed table opens is the parent's layout. Only the New form starts with the blank lines, each on the child's defaults; a line the user never touches is not saved, and the Edit form adds none. No hook, no seeded child record and no page.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "initialRows: 1"
+        ],
+        "must_not_contain": [
+          "definePage(",
+          "beforeInsert"
+        ]
+      }
     }
   ]
 }
