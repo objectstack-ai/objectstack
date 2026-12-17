@@ -50,13 +50,14 @@ const PLATFORM_SKILLS: Rec[] = [
 
 interface Row { type: string; name: string; package_id: string | null; state: string; metadata: string; id?: string }
 
-function harness(options: { canList?: boolean; skills?: Rec[] } = {}) {
+function harness(options: { canList?: boolean; skills?: Rec[]; storedRows?: Row[] } = {}) {
     const rows = new Map<string, Row>();
     /** Every other table's rows, appended as written (history, commits, audit). */
     const side = new Map<string, Rec[]>();
     const sideOf = (table: string) => side.get(table) ?? (side.set(table, []), side.get(table)!);
     let nextId = 0;
     const keyOf = (w: Rec) => `${w.type}|${w.name}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+    for (const r of options.storedRows ?? []) rows.set(keyOf(r), r);
     const matches = (r: Row, where: Rec): boolean => Object.entries(where).every(([k, v]) => {
         if (v === undefined) return true;
         if (k === '$or') return (v as Rec[]).some((c) => matches(r, c));
@@ -318,3 +319,45 @@ describe('[ADR-0150 D3] the publish door resolves an agent\'s skills as the run 
         expect(result.publishedCount).toBe(2);
     });
 });
+
+/**
+ * [cloud#5879, M1 of the L2 on objectstack#41779] Through the REAL fold: the
+ * served skill list folds a package-less platform row stored in `sys_metadata`
+ * into the slot of a package that ships the name (or hides it behind that
+ * package's own stored row), where the run still reads the platform's skill
+ * from its catalog. The door reads the platform's rows beside the list, so it
+ * judges the name as the run does, in both directions.
+ */
+describe('[cloud#5879] a stored platform skill a package\'s skill of the same name folds away', () => {
+    const body = (extra: Rec): string => JSON.stringify({ name: 'record_summary', label: 'Summarize', instructions: 'x', surface: 'ask', tools: ['get_record'], ...extra });
+    const storedPlatform: Row = { type: 'skill', name: 'record_summary', package_id: null, state: 'active', metadata: body({ _provenance: 'platform' }) };
+    const shipped = (pkg: string): Rec => ({ name: 'record_summary', label: 'Theirs', instructions: 'x', surface: 'ask', tools: ['get_record'], _packageId: pkg });
+    const publish = async (opts: { skills: Rec[]; storedRows: Row[] }) => {
+        // The registry lists the package's skill only: the platform's lives in the store.
+        const { protocol, stored } = harness({ ...opts, canList: true });
+        const item = agent({ skills: ['record_summary'] });
+        const e = await thrown(protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item }));
+        return { e, stored: stored().filter((r) => r.type === 'agent') };
+    };
+
+    it('the platform\'s skill beside a declared dependency\'s is refused, as the run fails it', async () => {
+        const { e, stored } = await publish({ skills: [shipped(DEP)], storedRows: [storedPlatform] });
+        expect(shape(e), String(e?.message)).toEqual(REFUSED);
+        expect(errorsOf(e)[0]!.message).toContain(`("${DEP}", the platform)`);
+        expect(stored).toEqual([]);
+    });
+
+    it('…also when the dependency\'s own stored row hides the platform\'s row from the served list', async () => {
+        const depRow: Row = { type: 'skill', name: 'record_summary', package_id: DEP, state: 'active', metadata: body({ label: 'Theirs' }) };
+        const { e } = await publish({ skills: [shipped(DEP)], storedRows: [storedPlatform, depRow] });
+        expect(shape(e), String(e?.message)).toEqual(REFUSED);
+        expect(errorsOf(e)[0]!.message).toContain('the platform');
+    });
+
+    it('the platform\'s skill beside an undeclared package\'s is admitted, as the run resolves it to the platform\'s', async () => {
+        const { e, stored } = await publish({ skills: [shipped(OTHER)], storedRows: [storedPlatform] });
+        expect(e, String(e?.message)).toBeUndefined();
+        expect(stored).toEqual([{ type: 'agent', name: 'triage_helper', state: 'active' }]);
+    });
+});
+

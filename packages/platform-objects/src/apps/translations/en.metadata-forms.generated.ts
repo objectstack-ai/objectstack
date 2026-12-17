@@ -3691,7 +3691,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       skills: {
         label: "Skills",
-        helpText: "Skill names (Agent→Skill→Tool architecture)"
+        helpText: "Skills this agent uses. Only skills its app can use are offered; a skill flagged with a reason would fail its runs."
       },
       webSearch: {
         label: "Web Search",

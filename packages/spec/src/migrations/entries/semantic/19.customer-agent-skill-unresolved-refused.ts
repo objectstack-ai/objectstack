@@ -11,11 +11,12 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'customer-agent-skill-unresolved-refused',
   surface:
-    'agents[].skills[] of an agent bound to a package, at the metadata publish door for agent writes: a name '
+    'agents[].skills[] at the metadata publish door for agent writes. For an agent bound to a package: a name '
     + 'only a package outside the agent package\'s declared dependencies holds; a name more than one package in '
     + 'reach holds, or a built-in skill beside a package holder in reach; a name whose skill the agent\'s own '
-    + 'package (or its customization pair) holds with active: false; a name resolving to a skill whose surface '
-    + 'is not ask or both. Each is one finding at agents[i].skills[j]',
+    + 'package (or its customization pair, for a module its App\'s pair) holds with active: false. For an agent '
+    + 'bound to no package, judged environment-wide: a name more than one package holds. For either: a name '
+    + 'resolving to a skill whose surface is not ask or both. Each is one finding at agents[i].skills[j]',
   replacement:
     'Declare the holding package as a dependency of the agent\'s package; rename one of two same-named skills; '
     + 'switch the own skill back on (active: true); or remove the name from skills[]',
@@ -27,7 +28,7 @@ export const entry: SemanticMigration = {
     + 'name stands in for it. No conversion is registered: the fix is the author\'s choice.',
   acceptanceCriteria:
     'Publishing the agent reports no customer agent skill finding: every name in skills[] resolves for the '
-    + 'agent\'s package to one active ask-surface (or both) skill, its own, its pair\'s, a single declared '
-    + 'dependency\'s, or a built-in one.',
+    + 'agent\'s package (environment-wide for an agent bound to none) to one active ask-surface (or both) '
+    + 'skill: its own, its pair\'s, a single declared dependency\'s, the environment\'s, or a built-in one.',
   relevantWhen: { kind: 'stack-declares', keys: ['agents'] },
 };

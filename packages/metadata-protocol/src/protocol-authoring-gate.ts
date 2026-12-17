@@ -365,6 +365,14 @@ type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 
      * state it gets no `subflow` / `map` target judgement at the publish gate.
      */
     servicesRegistry?: () => (() => Map<string, any>) | undefined;
+    /**
+     * [cloud#5879] The platform's own skill rows, unfolded
+     * ({@link platformSkillHolderRows}): read beside the served skill list on
+     * an agent write, so a platform skill the list folds into a package's slot
+     * still holds its name for the agent-skill check. Optional: a host that
+     * does not state it judges against the served list alone.
+     */
+    platformSkillRows?: () => Promise<unknown[]>;
 };
 
 /** The body of `ObjectStackProtocolImplementation#assertRuntimeAuthoringRules`; the method's docblock there is its contract. */
@@ -657,7 +665,13 @@ export async function judgeRuntimeAuthoringRules(
         readsToolTargets ? listCollection('action', 'actions') : undefined,
         readsToolTargets ? listCollection('flow', 'flows') : undefined,
         // [ADR-0164 D1] The deployment's skills, on an agent write only.
-        readsAgentSkills ? listCollection('skill', 'skills') : undefined,
+        // [cloud#5879] …and the platform's own rows beside them, unfolded: the
+        // served list folds a package-less row into a package's slot of the
+        // same name, where the run still reads the platform's skill.
+        readsAgentSkills
+            ? Promise.all([listCollection('skill', 'skills'), this.platformSkillRows?.() ?? []])
+                .then(([served, platform]) => [...served, ...platform])
+            : undefined,
     ]);
     // [ADR-0150 D3] With the agent's package and the registry its closure is
     // read from, the rules judge each skill name by the rule the run resolves

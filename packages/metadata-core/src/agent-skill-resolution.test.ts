@@ -38,7 +38,7 @@ const REG = registry(
   { id: `${APP}.custom` },
 );
 
-const skill = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, instructions: 'x', ...extra });
+const skill = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, instructions: 'x', tools: [], ...extra });
 const judge = (name: string, rows: unknown[], caller: string | null = APP, reg = REG) =>
   resolveAgentSkillName(name, agentSkillHoldersFromRows(rows)(name), agentSkillCallerScope(caller, reg));
 
@@ -142,5 +142,72 @@ describe('resolveAgentSkillNames', () => {
     const rows = [skill('a', { _packageId: APP }), skill('b', { _packageId: OTHER })];
     const out = resolveAgentSkillNames(['a', 'b', 'a'], agentSkillHoldersFromRows(rows), agentSkillCallerScope(APP, REG));
     expect(out.map((r) => [r.name, r.status])).toEqual([['a', 'resolved'], ['b', 'unresolved']]);
+  });
+});
+
+describe('agentSkillHoldersFromRows — the holders the run reads (L2 of objectstack#41779)', () => {
+  it("prefers a package's active row over its switched-off one, in either order (N1)", () => {
+    for (const rows of [
+      [skill('triage', { _packageId: APP, active: false }), skill('triage', { _packageId: APP })],
+      [skill('triage', { _packageId: APP }), skill('triage', { _packageId: APP, active: false })],
+    ]) {
+      expect(judge('triage', rows)).toMatchObject({ status: 'resolved', via: 'own' });
+    }
+  });
+
+  it('drops a row the skill schema does not parse, as the run does (N1)', () => {
+    const broken = { name: 'triage', label: 'triage', _packageId: DEP }; // no `tools`
+    expect(judge('triage', [broken])).toMatchObject({ status: 'unresolved', reason: 'not-found' });
+    expect(judge('triage', [skill('triage', { _packageId: APP, active: false, unknown_key: 1 }), skill('triage', { _packageId: DEP })]))
+      .toMatchObject({ status: 'resolved', packageId: DEP });
+  });
+
+  it('reads a served REST row, which carries `_diagnostics` and other read decorations, as its skill', () => {
+    const served = skill('triage', { _packageId: APP, active: false, _diagnostics: { valid: true }, _draft: false });
+    expect(judge('triage', [served])).toMatchObject({ status: 'unresolved', reason: 'inactive' });
+    expect(judge('triage', [skill('triage', { _packageId: DEP, _diagnostics: { valid: true } })])).toMatchObject({ status: 'resolved', packageId: DEP });
+  });
+
+  it("reads a stored row's `package_id` column as its package, not as a key the schema refuses", () => {
+    expect(judge('triage', [skill('triage', { package_id: DEP })])).toMatchObject({ status: 'resolved', packageId: DEP });
+  });
+
+  // The served list folds a package-less platform row into the slot of a
+  // package that ships the name: the row keeps the platform's stamp under the
+  // package's id. The run reads the package's slot from the list and the
+  // platform's skill from its catalog, so the row holds the name for both (M1).
+  it('a platform row folded into a declared dependency\'s slot is two holders in reach: refused (M1)', () => {
+    const folded = skill('triage', { _packageId: DEP, _provenance: 'platform' });
+    expect(judge('triage', [folded])).toMatchObject({ status: 'unresolved', reason: 'ambiguous-in-closure' });
+  });
+
+  it("a platform row folded into an undeclared package's slot resolves to the platform's skill (M1)", () => {
+    const folded = skill('triage', { _packageId: OTHER, _provenance: 'platform' });
+    expect(judge('triage', [folded])).toMatchObject({ status: 'resolved', via: 'platform' });
+  });
+});
+
+describe('the pair group of an agent in a module package (ADR-0146 D3, M2 of the L2)', () => {
+  // A module that depends on its App: its pair is the App's pair, `<App>.custom`.
+  const APPX = 'com.acme.ops';
+  const MOD = 'com.acme.opstasks';
+  const reg = registry(
+    { id: APPX, type: 'app' },
+    { id: MOD, type: 'module', dependencies: { [APPX]: '^1' } },
+    { id: `${APPX}.custom` },
+  );
+  const of = (rows: unknown[]) => resolveAgentSkillName('triage', agentSkillHoldersFromRows(rows)('triage'), agentSkillCallerScope(MOD, reg));
+
+  it("the App's pair holds the name for the module's agent", () => {
+    expect(of([skill('triage', { _packageId: `${APPX}.custom` })])).toMatchObject({ status: 'resolved', via: 'pair', packageId: `${APPX}.custom` });
+  });
+
+  it("the App's pair switched off still holds it (ruling A); the platform's does not take its place", () => {
+    expect(of([skill('triage', { _packageId: `${APPX}.custom`, active: false }), skill('triage', { _provenance: 'platform' })]))
+      .toMatchObject({ status: 'unresolved', reason: 'inactive', candidates: [`${APPX}.custom`] });
+  });
+
+  it('a legacy `<module>.custom` holder with no package record is outside the group and the closure', () => {
+    expect(of([skill('triage', { _packageId: `${MOD}.custom` })])).toMatchObject({ status: 'unresolved', reason: 'outside-closure' });
   });
 });

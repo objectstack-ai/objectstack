@@ -33,6 +33,8 @@ export interface AgentSkillCatalog {
   readonly options: RegistryItemOption[];
   readonly sources: ReadonlyMap<string, AgentSkillSource>;
   readonly refused: ReadonlyMap<string, AgentSkillUnresolvedReason>;
+  /** The display label of every listed name that has one, offered or refused, so a flagged chip names the skill too. */
+  readonly labels: ReadonlyMap<string, string>;
 }
 
 type RuleModule = Pick<
@@ -58,9 +60,12 @@ export function agentSkillCatalogOf(
   const scope = rule.agentSkillCallerScope(packageId, registry);
   const holdersOf = rule.agentSkillHoldersFromRows(skillRows);
   const names = new Set<string>();
+  const labels = new Map<string, string>();
   for (const row of skillRows) {
-    const name = (row as { name?: unknown } | null)?.name;
-    if (typeof name === 'string' && name !== '') names.add(name);
+    const { name, label } = (row ?? {}) as { name?: unknown; label?: unknown };
+    if (typeof name !== 'string' || name === '') continue;
+    names.add(name);
+    if (typeof label === 'string' && label !== '' && label !== name && !labels.has(name)) labels.set(name, label);
   }
   const options: RegistryItemOption[] = [];
   const sources = new Map<string, AgentSkillSource>();
@@ -81,7 +86,7 @@ export function agentSkillCatalogOf(
       sources.set(name, { kind: 'package', packageId: r.packageId, ...(packageName ? { packageName } : {}) });
     }
   }
-  return { options, sources, refused };
+  return { options, sources, refused, labels };
 }
 
 /** Read the two lists and the rule, then {@link agentSkillCatalogOf}. A failed read rejects: the picker shows it. */

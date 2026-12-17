@@ -1012,6 +1012,8 @@ interface RefMultiRegistry {
    * generic flag.
    */
   flag?: (name: string, context: WidgetContext | undefined, locale: SupportedLocale) => string | undefined;
+  /** The label of a flagged name the catalog does not offer, drawn before its machine name (the skill picker). */
+  flaggedLabel?: (name: string, context: WidgetContext | undefined) => string | undefined;
   /**
    * A CLOSED list (objectstack#34908): no typed-name box on any arm. A catalog
    * nobody fed says `unreadKey`, a completed read that found nothing says
@@ -1127,6 +1129,10 @@ function RefMultiWidget({
                 }
               >
                 {entry?.label && entry.label !== name && <span>{entry.label}</span>}
+                {notFound && (() => {
+                  const label = registry.flaggedLabel?.(name, context);
+                  return label ? <span>{label}</span> : null;
+                })()}
                 <code className="font-mono">{name}</code>
                 {notFound && (
                   <span className="text-amber-700" data-testid={`${testId}-flag`}>
@@ -1249,6 +1255,33 @@ const SKILL_REGISTRY: RefMultiRegistry = {
     if (state?.status !== 'loaded') return undefined;
     const reason = state.data.refused.get(name);
     return reason ? t(`engine.form.skillRefused.${reason}`, locale) : undefined;
+  },
+  flaggedLabel: (name, context) => {
+    const state = context?.agentSkills;
+    return state?.status === 'loaded' ? state.data.labels.get(name) : undefined;
+  },
+  // Each flagged pick, in plain words, with the one thing the author can do about it.
+  footer: (selected, context, locale) => {
+    const state = context?.agentSkills;
+    if (state?.status !== 'loaded') return null;
+    const flagged = selected.flatMap((name) => {
+      const reason = state.data.refused.get(name)
+        ?? (state.data.options.some((o) => o.name === name) ? undefined : 'not-found');
+      return reason ? [{ name, reason }] : [];
+    });
+    if (flagged.length === 0) return null;
+    return (
+      <ul className="space-y-1 text-xs text-amber-800" data-testid="ref-multi-skill-hints">
+        {flagged.map(({ name, reason }) => (
+          <li key={name}>
+            {tFormat('engine.form.skillFlagged', locale, {
+              skill: state.data.labels.get(name) ?? name,
+              hint: t(`engine.form.skillRefusedHint.${reason}`, locale),
+            })}
+          </li>
+        ))}
+      </ul>
+    );
   },
 };
 

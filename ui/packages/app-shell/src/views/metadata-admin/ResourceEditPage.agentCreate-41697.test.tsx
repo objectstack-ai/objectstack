@@ -111,8 +111,8 @@ const TICKET = {
  * first and not the second, as the publish door judges them.
  */
 const SKILL_LIST = [
-  { name: 'ticket_summary', label: 'Ticket summary', _packageId: 'app.test' },
-  { name: 'leave_policy', label: 'Leave policy', _packageId: 'other.test' },
+  { name: 'ticket_summary', label: 'Ticket summary', instructions: 'x', tools: [], _packageId: 'app.test' },
+  { name: 'leave_policy', label: 'Leave policy', instructions: 'x', tools: [], _packageId: 'other.test' },
 ];
 
 const server = {

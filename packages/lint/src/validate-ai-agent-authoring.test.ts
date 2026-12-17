@@ -438,7 +438,7 @@ describe('[ADR-0150 D3] the publish door judges skills by the run\'s rule', () =
       { agents: [{ name: 'triage_helper', label: 'Triage', skills: names }] },
       { agentSkills: { skills, complete: true, packages: { callerPackageId: APP, registry } } },
     ).map((f) => [f.path, f.message]);
-  const sk = (name: string, extra: Record<string, unknown> = {}) => ({ name, ...extra });
+  const sk = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, instructions: 'x', tools: [], ...extra });
 
   it('admits a dependency holder, the own skill, and a platform skill no package in reach holds', () => {
     expect(judged([sk('a', { _packageId: DEP })], ['a'])).toEqual([]);
@@ -474,6 +474,22 @@ describe('[ADR-0150 D3] the publish door judges skills by the run\'s rule', () =
     const unresolved = rule.filter((r) => r.status === 'unresolved').map((r) => `agents[0].skills[${names.indexOf(r.name)}]`);
     expect(judged(skills, names).map(([path]) => path)).toEqual(unresolved);
     expect(unresolved).toEqual(['agents[0].skills[1]', 'agents[0].skills[2]', 'agents[0].skills[3]', 'agents[0].skills[4]', 'agents[0].skills[6]']);
+  });
+
+  it('judges an agent bound to no package environment-wide: one holder admitted, two package holders refused', () => {
+    const unbound = (skills: Record<string, unknown>[]) => validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: ['a'] }] },
+      { agentSkills: { skills, complete: true, packages: { callerPackageId: undefined, registry } } },
+    ).map((f) => f.message);
+    expect(unbound([sk('a', { _packageId: OTHER })])).toEqual([]);
+    expect(unbound([sk('a')])).toEqual([]);
+    const two = unbound([sk('a', { _packageId: DEP }), sk('a', { _packageId: OTHER })]);
+    expect(two).toHaveLength(1);
+    expect(two[0]).toContain('more than one holder');
+  });
+
+  it('a row the skill schema refuses holds nothing, as the run drops it', () => {
+    expect(judged([{ name: 'a', _packageId: DEP }], ['a']).map(([, m]) => m)).toEqual([expect.stringContaining('does not exist here')]);
   });
 
   it('without the registry, a complete catalog still refuses only a name no skill carries', () => {

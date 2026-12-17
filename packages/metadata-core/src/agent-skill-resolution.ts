@@ -66,7 +66,8 @@
  * caller already holds).
  */
 
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { SkillSchema } from '@objectstack/spec/ai';
+import { customizationBasePackageId, stripReadDecorations } from '@objectstack/spec/kernel';
 import { installedManifestsOf, pairsOf } from './customization-pair-lookup.js';
 import { packageResolutionClosure, type PackageClosureRegistry } from './package-closure.js';
 import { resolvePackageScopedHolders } from './package-scoped-resolution.js';
@@ -270,34 +271,42 @@ export function resolveAgentSkillNames<T>(
 const PLATFORM_PROVENANCE = 'platform';
 
 /**
- * The holders of every skill name in `rows`, as a served skill list carries
- * them: a row's `_packageId` (or the stored `package_id`) is its package; a
- * package-less row stamped `_provenance: 'platform'` is the platform's; any
- * other package-less row is the environment's. `active: false` switches a row
- * off. A holder holds a name once: its first row wins.
+ * The holders of every skill name in `rows`, as the run reads them: a row's
+ * `_packageId` (or the stored `package_id`) is its package; a package-less row
+ * stamped `_provenance: 'platform'` is the platform's; any other package-less
+ * row is the environment's. `active: false` switches a row off.
+ *
+ * - A row the skill schema does not parse holds nothing: the run drops it
+ *   before it reads a holder.
+ * - A holder holds a name once, and an active row of it wins over a
+ *   switched-off one (one package's off-then-on rows read as on, as the run
+ *   reads them); otherwise its first row wins.
+ * - A row carrying both a package and the platform's stamp is the platform's
+ *   skill served in that package's slot: the served list folds a package-less
+ *   platform row into the slot of a package that ships the name. It holds the
+ *   name for both, as the run reads the package's slot from the list and the
+ *   platform's skill from its own catalog.
  */
 export function agentSkillHoldersFromRows(rows: readonly unknown[]): (name: string) => AgentSkillHolders<Record<string, unknown>> {
-  const byName = new Map<string, {
-    packages: Map<string, AgentSkillHolding<Record<string, unknown>>>;
-    platform?: AgentSkillHolding<Record<string, unknown>>;
-    environment?: AgentSkillHolding<Record<string, unknown>>;
-  }>();
+  type Holding = AgentSkillHolding<Record<string, unknown>>;
+  const byName = new Map<string, { packages: Map<string, Holding>; platform?: Holding; environment?: Holding }>();
+  const better = (held: Holding | undefined, next: Holding): Holding => (held === undefined || (!held.active && next.active) ? next : held);
   for (const row of rows) {
     if (row === null || typeof row !== 'object' || Array.isArray(row)) continue;
     const r = row as Record<string, unknown>;
     const name = typeof r.name === 'string' && r.name !== '' ? r.name : undefined;
     if (name === undefined) continue;
+    // A served row carries read decorations (`_diagnostics` on every REST list row) and a stored
+    // row its `package_id` column, read below as its package; neither is the skill's body.
+    const { package_id: _column, ...body } = stripReadDecorations(r) as Record<string, unknown>;
+    if (!SkillSchema.safeParse(body).success) continue;
     let h = byName.get(name);
     if (!h) byName.set(name, (h = { packages: new Map() }));
     const holding = { item: r, active: r.active !== false };
     const packageId = agentSkillPackageOf(r._packageId) ?? agentSkillPackageOf(r.package_id);
-    if (packageId !== undefined) {
-      if (!h.packages.has(packageId)) h.packages.set(packageId, holding);
-    } else if (r._provenance === PLATFORM_PROVENANCE) {
-      h.platform ??= holding;
-    } else {
-      h.environment ??= holding;
-    }
+    if (packageId !== undefined) h.packages.set(packageId, better(h.packages.get(packageId), holding));
+    if (r._provenance === PLATFORM_PROVENANCE) h.platform = better(h.platform, holding);
+    else if (packageId === undefined) h.environment = better(h.environment, holding);
   }
   const none: AgentSkillHolders<Record<string, unknown>> = { packages: new Map() };
   return (name) => byName.get(name) ?? none;

@@ -60,7 +60,8 @@ const MANIFESTS: ReadonlyMap<string, ListedPackageManifest> = new Map([
   listed(OTHER, 'Acme Other'),
 ]);
 
-const skill = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name.replace(/_/g, ' '), instructions: 'x', ...extra });
+// Every row the REST list serves carries `_diagnostics`; the picker must read it as a skill all the same.
+const skill = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name.replace(/_/g, ' '), instructions: 'x', tools: [], _diagnostics: { valid: true }, ...extra });
 
 /** One row per case, as `GET /meta/skill` serves them. */
 const ROWS = [
@@ -122,6 +123,18 @@ describe('the skill catalog is the shared rule\'s answer (cloud#5879)', () => {
     expect(c.refused.get('dup')).toBe('ambiguous-in-closure');
   });
 
+  it('a built-in skill the served list folds into a package\'s slot still counts as built-in (M1 of the L2)', () => {
+    // The served list keeps the platform's stamp on the package's slot it folds into.
+    const rows = [
+      skill('folded_dep', { _packageId: DEP, _provenance: 'platform' }),
+      skill('folded_other', { _packageId: OTHER, _provenance: 'platform' }),
+    ];
+    const c = agentSkillCatalogOf(rule, rows, MANIFESTS, APP);
+    expect(c.refused.get('folded_dep')).toBe('ambiguous-in-closure');
+    expect(c.options.map((o) => o.name)).toEqual(['folded_other']);
+    expect(c.sources.get('folded_other')).toEqual({ kind: 'platform' });
+  });
+
   it('the loader reads the two lists and hands them to the rule', async () => {
     const c = await loadAgentSkillCatalog(async () => ROWS, APP, {
       fetchManifests: async () => MANIFESTS,
@@ -179,12 +192,30 @@ describe('`ref-multi:skill` — the agent form offers only the skills its runs c
     expect(flagOf(4)).toBe(t('engine.form.notFound', 'en-US'));
   });
 
+  it('a flagged pick shows its label and, under the list, the reason in plain words with what to do', () => {
+    renderRow(CTX, ['own_triage', 'own_off', 'undeclared', 'gone']);
+    const items = within(screen.getByRole('group', { name: LABEL })).getAllByRole('listitem');
+    expect(items[1]!.textContent).toContain('own off');
+    const hints = within(screen.getByTestId('ref-multi-skill-hints')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(hints).toEqual([
+      tFormat('engine.form.skillFlagged', 'en-US', { skill: 'own off', hint: t('engine.form.skillRefusedHint.inactive', 'en-US') }),
+      tFormat('engine.form.skillFlagged', 'en-US', { skill: 'undeclared', hint: t('engine.form.skillRefusedHint.outside-closure', 'en-US') }),
+      tFormat('engine.form.skillFlagged', 'en-US', { skill: 'gone', hint: t('engine.form.skillRefusedHint.not-found', 'en-US') }),
+    ]);
+  });
+
+  it('no hint list when every pick resolves', () => {
+    renderRow(CTX, ['own_triage', 'dep_summary']);
+    expect(screen.queryByTestId('ref-multi-skill-hints')).toBeNull();
+  });
+
   it('every refusal reason the rule can answer has its own flag, in both catalogues', () => {
     const reasons = ['not-found', 'inactive', 'outside-closure', 'ambiguous-in-closure', 'wrong-surface', 'unreadable'];
     for (const reason of reasons) {
-      const key = `engine.form.skillRefused.${reason}`;
-      expect(t(key, 'en-US'), key).not.toBe(key);
-      expect(t(key, 'zh-CN'), key).not.toBe(t(key, 'en-US'));
+      for (const key of [`engine.form.skillRefused.${reason}`, `engine.form.skillRefusedHint.${reason}`]) {
+        expect(t(key, 'en-US'), key).not.toBe(key);
+        expect(t(key, 'zh-CN'), key).not.toBe(t(key, 'en-US'));
+      }
     }
   });
 
