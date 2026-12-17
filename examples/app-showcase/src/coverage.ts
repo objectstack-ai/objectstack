@@ -85,17 +85,17 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
       'Named import mapping resolved via mappingName at POST /data/:object/import (#2611); promoted to a registry kind per the ADR-0088 admission test.',
   },
   picklist: {
-    status: 'waived',
-    reason:
-      'The kind is declared ahead of its runtime reader: until the server resolves a picklist reference, a picklist-bound field is served with no options, so a demo would draw a select with nothing to choose. Demonstrate it (one list on two objects, an extension, a translated option) with the runtime layer.',
-    issue: 'https://github.com/objectstack-ai/objectstack/issues/19519',
+    status: 'demonstrated',
+    files: ['src/data/picklists/lead-source.picklist.ts'],
+    notes:
+      'One shared list (`showcase_lead_source`) bound by `showcase_inquiry.lead_source` and `showcase_contact.lead_source`; each field is served with the resolved options and `picklist` kept.',
   },
   // [#39536] The stored twin of `objectExtensions` for a shared list: a
   // writable package's item adding values to a picklist another package owns.
   picklist_extension: {
     status: 'waived',
     reason:
-      'An item of this kind adds values to a picklist another package owns, and the showcase ships no picklist and depends on no package that does (`picklist` and `picklistExtensions` are waived above), so there is no list to extend. Its code half is `picklistExtensions`; the item itself is written at runtime through `/api/v1/meta/picklist_extension/<list>?package=<pkg>`. Demonstrate it with the picklist kind.',
+      'An item of this kind is STORED: a writable package adds values (each ending in `__c`) to an installed package\'s picklist at runtime, through `/api/v1/meta/picklist_extension/<list>?package=<pkg>`. A code package cannot ship a stored item, so the showcase demonstrates only its code half, the `picklistExtensions` entry on `showcase_lead_source` (see `STACK_COLLECTION_COVERAGE.picklistExtensions`); the item\'s body is that same shape.',
     issue: 'https://github.com/objectstack-ai/objectstack/issues/39699',
   },
 
@@ -261,10 +261,10 @@ export const STACK_COLLECTION_COVERAGE: Record<string, KindCoverage> = {
     notes: 'Merged into showcase_account by the ObjectQL engine at registerApp (priority overlay).',
   },
   picklistExtensions: {
-    status: 'waived',
-    reason:
-      'Declared with the picklist kind, ahead of the runtime merge that adds an extension\'s options to the list it extends; demonstrated alongside `KIND_COVERAGE.picklist` when that layer lands.',
-    issue: 'https://github.com/objectstack-ai/objectstack/issues/19519',
+    status: 'demonstrated',
+    files: ['src/data/picklists/lead-source.picklist.ts'],
+    notes:
+      'Appends `trade_show` to `showcase_lead_source` at registration; both bound fields are served with the merged list (test/shared-picklist-served.test.ts).',
   },
   // `apis` is NOT listed here any more: as of #5271 it is a registry kind, so
   // its coverage lives in `KIND_COVERAGE.api` above. Leaving a duplicate row in

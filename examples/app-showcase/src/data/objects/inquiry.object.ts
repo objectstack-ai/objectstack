@@ -46,5 +46,9 @@ export const Inquiry = ObjectSchema.create({
       ],
     }),
     source: Field.text({ label: 'Source', maxLength: 40 }),
+    // How the person first reached us — bound to the SHARED list
+    // `showcase_lead_source` (src/data/picklists), the one `showcase_contact`
+    // binds too, so the inbox and the contact it becomes offer one set.
+    lead_source: Field.select({ label: 'Lead Source', picklist: 'showcase_lead_source' }),
   },
 });
