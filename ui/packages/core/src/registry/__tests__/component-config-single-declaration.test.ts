@@ -162,7 +162,7 @@ describe('ComponentConfig — the name this package publishes IS the canonical o
 });
 
 describe('ComponentConfig — the registry-only keys were rehomed, not dropped', () => {
-  it('adds exactly the five registry-only keys on the entry type, named', () => {
+  it('adds exactly the registry-only keys on the entry type, named', () => {
     // The convergence had to move the extras somewhere: the bare canonical
     // declaration does not carry them, and `Registry.getNamespaceComponents`
     // filters on `config.namespace`. They live on the named extension, and
@@ -171,7 +171,7 @@ describe('ComponentConfig — the registry-only keys were rehomed, not dropped',
     // by construction.
     const registryOnlyKeys: Exact<
       Exclude<keyof RegistryComponentConfig, keyof ComponentConfig>,
-      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated'
+      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated' | 'drawsQuietFace'
     > = true;
     const extrasSupplyThem: Exact<
       Exclude<keyof RegistryComponentConfig, keyof ComponentConfig>,

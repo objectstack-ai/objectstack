@@ -143,12 +143,14 @@ describe('stat', () => {
 });
 
 describe('stat with a quiet binding keeps its label and hint (objectstack#41762)', () => {
-  const QUIET = { ...BINDING, face: 'quiet' } as const;
+  // Each case reads its own URL: a read that never answers stays in the
+  // binding's in-flight table, and a shared URL would hand it to the next case.
+  const quiet = (url: string) => ({ provider: 'api', read: { url }, path: 'data', face: 'quiet' }) as const;
   const pending = () => new Promise<Response>(() => {});
 
   it('draws its label and hint while the read is in flight, and only its value as the dash', () => {
     renderBlock(
-      { type: 'stat', dataSource: QUIET, properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
+      { type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-loading'), properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
       vi.fn(pending),
     );
     expect(screen.getByTestId('stat-block')).toBeInTheDocument();
@@ -164,7 +166,7 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
 
   it('keeps its label and hint on a failed read; the failure is the dash\'s title and screen-reader text', async () => {
     renderBlock(
-      { type: 'stat', dataSource: QUIET, properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
+      { type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-503'), properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
       vi.fn(async () => new Response('{}', { status: 503 })),
     );
     const face = await screen.findByTestId('stat-datasource-quiet');
@@ -185,7 +187,7 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
             value={{ dataSource: null, apiFetch: vi.fn(async () => new Response('{}', { status: 503 })) }}
           >
             <SchemaRenderer
-              schema={{ type: 'stat', dataSource: QUIET, properties: { label: { en: 'Seats', 'zh-CN': '席位' }, value: '${data.members.count}' } }}
+              schema={{ type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-zh-503'), properties: { label: { en: 'Seats', 'zh-CN': '席位' }, value: '${data.members.count}' } }}
             />
           </SchemaRendererContext.Provider>
         </MemoryRouter>
@@ -200,7 +202,7 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
 
   it('draws no hint that reads the binding before the binding answers', () => {
     renderBlock(
-      { type: 'stat', dataSource: QUIET, properties: { label: 'Seats', value: '${data.members.count}', hint: 'of ${data.storage.limitMb}' } },
+      { type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-hint'), properties: { label: 'Seats', value: '${data.members.count}', hint: 'of ${data.storage.limitMb}' } },
       vi.fn(pending),
     );
     expect(screen.getByText('Seats')).toBeInTheDocument();
@@ -208,7 +210,7 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
   });
 
   it('draws its bound value once the read answers', async () => {
-    renderBlock({ type: 'stat', dataSource: QUIET, properties: { label: 'Members', value: '${data.members.count}', hint: 'active' } });
+    renderBlock({ type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-ready'), properties: { label: 'Members', value: '${data.members.count}', hint: 'active' } });
     await waitFor(() => expect(screen.getByTestId('stat-value')).toHaveTextContent('3'));
     expect(screen.queryByTestId('stat-datasource-quiet')).toBeNull();
     expect(screen.getByText('active')).toBeInTheDocument();
@@ -216,7 +218,7 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
 
   it('CONTROL: the default panel face still draws the loading block in the stat\'s place', () => {
     renderBlock(
-      { type: 'stat', dataSource: BINDING, properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
+      { type: 'stat', dataSource: { provider: 'api', read: { url: '/api/v1/cloud/stat-panel-loading' }, path: 'data' }, properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
       vi.fn(pending),
     );
     expect(screen.getByRole('status')).toBeInTheDocument();
@@ -226,7 +228,7 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
 
   it('CONTROL: a block that does not declare it still gets the whole-block dash', () => {
     renderBlock(
-      { type: 'usage-bar', dataSource: QUIET, properties: { label: 'Storage', used: '${data.storage.usedMb}' } },
+      { type: 'usage-bar', dataSource: quiet('/api/v1/cloud/usage-bar-quiet-loading'), properties: { label: 'Storage', used: '${data.storage.usedMb}' } },
       vi.fn(pending),
     );
     expect(screen.getByTestId('usage-bar-datasource-quiet')).toBeInTheDocument();

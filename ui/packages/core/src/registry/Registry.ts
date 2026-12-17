@@ -152,8 +152,9 @@ export type ComponentDeprecation = {
 /**
  * The keys the REGISTRY adds on top of the one `ComponentMeta` declaration:
  * registration mechanics (`tier` / `namespace` / `skipFallback`), the
- * host-labelling contract (`labelling`), and the authoring-time
- * `deprecated` declaration. None of the five has a counterpart on
+ * host-labelling contract (`labelling`), the authoring-time
+ * `deprecated` declaration, and the quiet-face hand-off (`drawsQuietFace`).
+ * None of them has a counterpart on
  * the general type in `@object-ui/types`, and none is being moved there —
  * publishing registry mechanics on the general type was the alternative
  * objectui#6067 weighed and rejected.
@@ -247,6 +248,19 @@ export type RegistryComponentMetaExtras = {
    * type is registered.
    */
   deprecated?: ComponentDeprecation;
+  /**
+   * That this block draws an API binding's QUIET face itself (objectstack#41762).
+   * Absent ⇒ `SchemaRenderer` draws it: while a binding that declares
+   * `face: 'quiet'` is loading, refused or failed, an inline dash stands in the
+   * node's place. A block that draws one figure beside static copy, such as a
+   * labelled `stat`, declares `true` and is rendered in that place instead,
+   * handed `elementApiPending: { state, message, face }`, where `face` is the
+   * renderer's dash for that state: it keeps its static copy and draws `face`
+   * where its bound figure goes. Only the quiet face is handed over; the panel
+   * face replaces every block, and both are drawn before `visibleWhen` is
+   * decided.
+   */
+  drawsQuietFace?: boolean;
 };
 
 /**

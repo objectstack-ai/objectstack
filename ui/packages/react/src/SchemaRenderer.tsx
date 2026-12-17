@@ -2267,16 +2267,29 @@ export const SchemaRenderer: ForwardRefExoticComponent<
   // A binding that declares `face: 'quiet'` (objectstack#41762) draws an inline
   // dash in every one of these states instead, at the same place in this
   // order, so it precedes `visibleWhen` exactly as the panels do; the failure
-  // rides on the dash as its title and screen-reader text.
+  // rides on the dash as its title and screen-reader text. A block whose
+  // registration declares `drawsQuietFace` is drawn here instead, unevaluated
+  // and handed the state and the dash, so it keeps its static copy and puts the
+  // dash where its bound figure goes; this is still before `visibleWhen`.
   if (
     (apiStatus === 'loading' || apiStatus === 'refused' || apiStatus === 'error')
     && isQuietElementApiFace(schema)
   ) {
-    return (
+    const face = (
       <ElementApiDataSourceQuietFace
         testId={String(evaluatedSchema.type)}
         state={apiStatus}
         message={apiBinding.error}
+      />
+    );
+    const registration = ComponentRegistry.getConfig(evaluatedSchema.type);
+    const OwnFace = registration?.drawsQuietFace ? registration.component : undefined;
+    if (!OwnFace) return face;
+    return (
+      <OwnFace
+        schema={evaluatedSchema}
+        className={evaluatedSchema.className}
+        elementApiPending={{ state: apiStatus, message: apiBinding.error, face }}
       />
     );
   }
