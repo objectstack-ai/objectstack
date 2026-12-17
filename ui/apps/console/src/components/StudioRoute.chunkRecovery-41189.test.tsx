@@ -20,6 +20,12 @@
  *     reloads);
  *  5. where sessionStorage cannot keep the counter, nothing reloads.
  *
+ * The second `describe` (objectstack#41544) pins the fallback a chunk failure
+ * draws: `lazy()` keeps its rejection for the page's life, so Try again would
+ * remount a subtree that throws the same error at once. A chunk failure offers
+ * Refresh instead, which clears the counter and reloads; drawing the fallback
+ * clears nothing, so only a click buys the next automatic reload.
+ *
  * ## The instrument
  *
  * `vi.mock('./studioBuilder')` answers a module whose exports are GETTERS read
@@ -36,7 +42,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Routes } from 'react-router-dom';
 
@@ -228,5 +234,73 @@ describe('/studio/* — a builder chunk that fails to load (objectstack#41189)',
 
     expect(await findFallback()).toHaveLength(2);
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+// No I18nProvider is mounted, so a button's name is its translation key: the
+// pins name the keys, which also pins that Refresh reuses a translated string.
+const REFRESH = 'common.refresh';
+const TRY_AGAIN = 'console.errors.tryAgain';
+const GO_HOME = 'console.errors.goHome';
+
+describe('/studio/* — the fallback for a chunk that failed to load offers Refresh (objectstack#41544)', () => {
+  it('offers Refresh and Go Home, not Try Again, and drawing it clears nothing', async () => {
+    window.sessionStorage.setItem(RELOAD_KEY, '1');
+    builder.mode = 'chunk';
+    await renderStudio('/studio');
+
+    expect(await screen.findByRole('button', { name: REFRESH })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: GO_HOME })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: TRY_AGAIN })).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem(RELOAD_KEY)).toBe('1');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('Refresh clears the counter and reloads once', async () => {
+    window.sessionStorage.setItem(RELOAD_KEY, '1');
+    builder.mode = 'chunk';
+    await renderStudio('/studio');
+
+    fireEvent.click(await screen.findByRole('button', { name: REFRESH }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem(RELOAD_KEY)).toBeNull();
+  });
+
+  it('one click buys at most one automatic reload: the next failure after it draws the fallback again', async () => {
+    window.sessionStorage.setItem(RELOAD_KEY, '1');
+    builder.mode = 'chunk';
+    await renderStudio('/studio');
+    fireEvent.click(await screen.findByRole('button', { name: REFRESH }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // The reloaded page: the chunk fails again, the guard allows its one reload.
+    await renderStudio('/studio');
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+    expect(window.sessionStorage.getItem(RELOAD_KEY)).toBe('1');
+    cleanup();
+
+    // The page after that: the guard is spent, so the fallback draws and nothing reloads.
+    await renderStudio('/studio');
+    expect(await screen.findByRole('button', { name: REFRESH })).toBeInTheDocument();
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('a later chunk failure, not the builder loader, also offers Refresh and never reloads by itself', async () => {
+    builder.mode = 'render-chunk-message';
+    await renderStudio('/studio');
+
+    expect(await screen.findByRole('button', { name: REFRESH })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: TRY_AGAIN })).not.toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('any other error keeps Try Again and Go Home, with no Refresh', async () => {
+    builder.mode = 'render-error';
+    await renderStudio('/studio');
+
+    expect(await screen.findByRole('button', { name: TRY_AGAIN })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: GO_HOME })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: REFRESH })).not.toBeInTheDocument();
   });
 });

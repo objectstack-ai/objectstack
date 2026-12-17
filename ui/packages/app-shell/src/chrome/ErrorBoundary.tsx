@@ -13,16 +13,29 @@
  *   <ErrorBoundary fallback={<MyError />}>
  *     <SomeComponent />
  *   </ErrorBoundary>
+ *
+ * An error that remounting cannot clear (a `lazy()` chunk that failed to load
+ * keeps its rejection for the page's life) gets a page reload instead of
+ * Try Again, through `reloadFor`.
  */
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button, Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
-import { AlertTriangle, RotateCcw, Home } from 'lucide-react';
+import { AlertTriangle, RotateCcw, RefreshCw, Home } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { captureError } from '../observability/index.js';
 
 /** Inner fallback component that uses the i18n hook */
-function DefaultErrorFallback({ error, onReset }: { error: Error; onReset: () => void }) {
+function DefaultErrorFallback({
+  error,
+  onReset,
+  onReload,
+}: {
+  error: Error;
+  onReset: () => void;
+  /** Present when remounting cannot clear `error`: Refresh replaces Try Again. */
+  onReload?: () => void;
+}) {
   const { t } = useObjectTranslation();
 
   return (
@@ -37,15 +50,22 @@ function DefaultErrorFallback({ error, onReset }: { error: Error; onReset: () =>
             {error.message || t('console.errors.unexpectedError')}
           </EmptyDescription>
           <div className="flex items-center justify-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onReset}
-              className="gap-2"
-            >
-              <RotateCcw className="h-4 w-4" />
-              {t('console.errors.tryAgain')}
-            </Button>
+            {onReload ? (
+              <Button variant="outline" size="sm" onClick={onReload} className="gap-2">
+                <RefreshCw className="h-4 w-4" />
+                {t('common.refresh')}
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onReset}
+                className="gap-2"
+              >
+                <RotateCcw className="h-4 w-4" />
+                {t('console.errors.tryAgain')}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -78,6 +98,13 @@ interface ErrorBoundaryProps {
   fallback?: ReactNode | ((props: { error: Error; reset: () => void }) => ReactNode);
   /** Callback when an error is caught */
   onError?: (error: Error, errorInfo: ErrorInfo) => void;
+  /**
+   * The page reload the default fallback offers in place of Try Again, for an
+   * error that remounting the children cannot clear; `undefined` keeps
+   * Try Again. Called while the fallback renders, so it must only answer:
+   * whatever it returns runs on the user's click, never on its own.
+   */
+  reloadFor?: (error: Error) => (() => void) | undefined;
 }
 
 interface ErrorBoundaryState {
@@ -121,7 +148,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
       // Default fallback UI
       return (
-        <DefaultErrorFallback error={this.state.error} onReset={this.resetErrorBoundary} />
+        <DefaultErrorFallback
+          error={this.state.error}
+          onReset={this.resetErrorBoundary}
+          onReload={this.props.reloadFor?.(this.state.error)}
+        />
       );
     }
 

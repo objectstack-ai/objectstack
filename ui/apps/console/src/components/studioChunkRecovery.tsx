@@ -24,14 +24,24 @@
  *  - A second chunk failure within the guard, a storage that cannot keep the
  *    counter, or any other error: the app-shell `ErrorBoundary`'s own fallback,
  *    whose strings are already translated. Never an empty root.
+ *  - That fallback, for any chunk fetch error: Refresh in place of Try Again.
+ *    `lazy()` keeps its rejection for the page's life, so Try Again would
+ *    remount a subtree that throws the same error at once. Refresh clears the
+ *    counter, then reloads ({@link reloadClearingGuard}).
+ *
+ * ## Why clearing the counter cannot loop
+ *
+ * Only the click clears it: drawing the fallback, mounting it, or failing again
+ * leaves the counter alone. So each click buys at most one automatic reload,
+ * after which a failure draws the fallback again and waits for the next click.
  *
  * ## Why only the builder loader's own rejection reloads
  *
  * The counter is cleared when the builder mounts. A chunk the builder loads
  * LATER (a designer, a lazy page) could fail after that clear, on every load:
  * reloading for it would reload forever. So only a rejection of
- * {@link loadStudioBuilder} is recovered by a reload; any later chunk failure
- * renders the fallback, whose Try again remounts the subtree.
+ * {@link loadStudioBuilder} is recovered by an automatic reload; any later
+ * chunk failure renders the fallback, whose Refresh reloads only when clicked.
  */
 
 import { Component, useEffect, type ComponentType, type ReactNode } from 'react';
@@ -82,6 +92,21 @@ function canReloadFor(error: unknown): boolean {
 }
 
 /**
+ * The fallback's Refresh: clears the counter, so the reloaded page may reload
+ * once more by itself, then reloads. Runs only on the user's click; a storage
+ * that cannot clear still reloads, since the user asked for it.
+ */
+function reloadClearingGuard(): void {
+  writeReloads(0);
+  window.location.reload();
+}
+
+/** A chunk fetch error's fallback offers Refresh; any other error keeps Try Again. */
+function reloadForChunkFailure(error: Error): (() => void) | undefined {
+  return isChunkFetchError(error) ? reloadClearingGuard : undefined;
+}
+
+/**
  * `loader` (the builder's `import()`), with its rejection marked as the
  * builder's own for the boundary below.
  */
@@ -115,7 +140,8 @@ interface ReloadBoundaryState {
  * Catches the subtree's errors; a recoverable chunk failure reloads, anything
  * else is rethrown from `render` so the app-shell `ErrorBoundary` above draws
  * its fallback. That boundary unmounts this one while it shows the fallback, so
- * its Try again mounts a fresh one.
+ * its Try again, offered for an error that is not a chunk failure, mounts a
+ * fresh one.
  */
 class ChunkReloadBoundary extends Component<{ children: ReactNode }, ReloadBoundaryState> {
   state: ReloadBoundaryState = { error: null, reloading: false };
@@ -142,10 +168,13 @@ class ChunkReloadBoundary extends Component<{ children: ReactNode }, ReloadBound
   }
 }
 
-/** The `/studio` element's error boundary: one guarded reload for a failed builder chunk, else the fallback. */
+/**
+ * The `/studio` element's error boundary: one guarded reload for a failed
+ * builder chunk, else the fallback, which offers Refresh for a chunk failure.
+ */
 export function StudioChunkRecovery({ children }: { children: ReactNode }) {
   return (
-    <ErrorBoundary>
+    <ErrorBoundary reloadFor={reloadForChunkFailure}>
       <ChunkReloadBoundary>{children}</ChunkReloadBoundary>
     </ErrorBoundary>
   );
