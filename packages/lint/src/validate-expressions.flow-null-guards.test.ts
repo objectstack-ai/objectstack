@@ -333,6 +333,27 @@ describe('a flow or hook condition over an injected system column is judged by w
     }
   });
 
+  it('⭐ LIT — on a synced object an unguarded ordering over each `_sync_` provenance column is refused at every flow slot and at a hook, at both doors (#41005)', () => {
+    // Measured on the engine: a hook `condition` on a row a system-context
+    // write created (not the pull) read all five `_sync_` columns as `null`,
+    // on every insert and update event; on the pull's own writes
+    // `_sync_deleted_at` was `null` on every one, and `_sync_run_id` where no
+    // ledger keeps the run. So none of the five is left out at these sites.
+    const synced = { ...account, name: 'crm_synced_account', managedBy: 'synced' };
+    for (const [column, condition] of [
+      ['_sync_source', "record._sync_source > 'a'"],
+      ['_sync_external_id', "record._sync_external_id > 'a'"],
+      ['_sync_pulled_at', "record._sync_pulled_at > timestamp('2025-01-01T00:00:00Z')"],
+      ['_sync_run_id', "record._sync_run_id > 'a'"],
+      ['_sync_deleted_at', "record._sync_deleted_at > timestamp('2025-01-01T00:00:00Z')"],
+    ] as const) {
+      for (const write of writes(condition, 'crm_synced_account')) {
+        expect(atBuild(write, [synced]).filter(nullGuardOn(column)), label(write, condition)).toHaveLength(1);
+        expect(atDoor(write, [applyInjectedSystemColumns(synced)]).filter(nullGuardOn(column)), label(write, condition)).toHaveLength(1);
+      }
+    }
+  });
+
   it('⭐ LIT — an unguarded ordering over an injected column a stored row can hold null in is still refused at the door', () => {
     for (const column of ['owner_id', 'created_by', 'updated_by', 'owning_business_unit_id', 'queue']) {
       const condition = `record.${column} > 'a'`;
@@ -653,11 +674,13 @@ describe('a validation rule or requiredWhen over an injected system column is ju
   });
 
   // A `managedBy: 'synced'` object also carries the five `_sync_` provenance
-  // columns (ADR-0153 D4). Whether a rule on such an object reads one of them
-  // as `null` was never measured: the pull stamps `_sync_source`,
-  // `_sync_external_id` and `_sync_pulled_at` before the import runner writes
-  // the row, and no member write reaches the bucket. So the two rule sites
-  // leave all five out, and judge only the measured columns the object carries.
+  // columns (ADR-0153 D4). [#41005] Measured on the engine: a system-context
+  // write is not the pull and may create a synced row, and the engine refuses
+  // a `_sync_` key in any write but the pull's, so such a row holds `null` in
+  // all five, and a validation rule ordering any of them unguarded refused the
+  // create; `_sync_run_id` is also `null` on a pull no ledger keeps the run
+  // of, and `_sync_deleted_at` on every row no delete has marked. So the two
+  // rule sites judge all five, as the flow and hook sites do.
   const synced: Rec = { ...account, name: 'crm_synced_account', managedBy: 'synced' };
   const SYNC_COLUMN_READS: ReadonlyArray<[string, string]> = [
     ['_sync_source', "record._sync_source > 'a'"],
@@ -667,10 +690,24 @@ describe('a validation rule or requiredWhen over an injected system column is ju
     ['_sync_deleted_at', "record._sync_deleted_at > timestamp('2025-01-01T00:00:00Z')"],
   ];
 
-  it('⭐ CONTROL — on a synced object an unguarded ordering over each `_sync_` provenance column builds and publishes: unmeasured, so not judged at these two sites', () => {
+  it('⭐ LIT — on a synced object an unguarded ordering over each `_sync_` provenance column is refused at both doors, with the same finding (#41005)', () => {
+    const noPath = ({ rule, where, message }: { rule: string; where: string; message: string }) => ({ rule, where, message });
     for (const [column, condition] of SYNC_COLUMN_READS) {
       for (const site of SITES) {
         const obj = objectWith(site, condition, synced);
+        const build = atBuild(obj);
+        expect(build.filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);
+        expect(build, `${site}: ${column}`).toHaveLength(1);
+        expect(atDoor(obj).map(noPath), `${site}: ${column}`).toEqual(build.map(noPath));
+      }
+    }
+  });
+
+  it('⭐ CONTROL — on a synced object the guarded spelling of each `_sync_` column builds and publishes (#41005)', () => {
+    for (const [column, condition] of SYNC_COLUMN_READS) {
+      const guarded = `record.${column} != null && ${condition}`;
+      for (const site of SITES) {
+        const obj = objectWith(site, guarded, synced);
         expect(atBuild(obj), `${site}: ${column}`).toEqual([]);
         expect(atDoor(obj), `${site}: ${column}`).toEqual([]);
       }
@@ -693,5 +730,134 @@ describe('a validation rule or requiredWhen over an injected system column is ju
     });
     expect(judged("record.owner_id > 'a'").filter(nullGuardOn('owner_id'))).toHaveLength(1);
     expect(judged("record.owner_id != null && record.owner_id > 'a'")).toEqual([]);
+  });
+});
+
+describe('a field an objectExtensions entry adds gets the field-rule verdicts a declared field gets, at os build and at the object_extension door (#41004)', () => {
+  // Measured on the engine: the registry folds an extension's field into its
+  // target, and a `requiredWhen: 'record.amount > 1000'` on it refused the
+  // create with `amount` empty ("could not be evaluated … dyn<null> > int"),
+  // exactly as on a declared field, while `os validate` and the
+  // `object_extension` door returned no finding for the extension's field.
+  const account = {
+    name: 'crm_account',
+    label: 'Account',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      amount: { type: 'number', label: 'Amount' },
+      parent_acct: { type: 'lookup', label: 'Parent', reference: 'crm_account' },
+    },
+  };
+  const note = (requiredWhen: string) => ({ type: 'text', label: 'Note', requiredWhen });
+  const shape = (f: { rule: string; where: string; message: string }) => ({ rule: f.rule, where: f.where, message: f.message });
+  const atBuild = (stack: Rec) => runAuthoringRules('build', { normalized: stack, parsed: stack })
+    .filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+  const declaredAtBuild = (requiredWhen: string) => atBuild({ objects: [{ ...account, fields: { ...account.fields, note: note(requiredWhen) } }] });
+  const extendedAtBuild = (requiredWhen: string) => atBuild({ objects: [account], objectExtensions: [{ extend: 'crm_account', fields: { note: note(requiredWhen) } }] });
+  const extendedAtDoor = (requiredWhen: string) => {
+    const { errors, advisories } = runRuntimeAuthoringRules({
+      type: 'object_extension',
+      item: { extend: 'crm_account', fields: { note: note(requiredWhen) } },
+      context: { objects: [applyInjectedSystemColumns(account)] },
+    });
+    return [...errors, ...advisories].filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+  };
+  /** The declared field's finding, relocated to the extension entry. */
+  const atEntry = (findings: Array<{ rule: string; where: string; message: string }>) => findings.map((f) => ({
+    ...f, where: f.where.replace("object 'crm_account' · field", "object 'crm_account' · objectExtensions[0] · field"),
+  }));
+
+  for (const [title, source] of [
+    ['an unguarded ordering over a nullable field (the null guard)', 'record.amount > 1000'],
+    ['an unguarded ordering over an injected column', "record.owner_id > 'a'"],
+    ['a read through a reference (the #20078 traversal refusal)', "record.parent_acct.name == 'x'"],
+    ['a bare field reference', 'amount > 1000'],
+    ['an unknown field', 'record.amout > 1000'],
+    ['a `parent` read on an object with no master', 'parent.amount > 1000'],
+  ] as const) {
+    it(`⭐ LIT — ${title}: the declared field's finding, located at the entry, at both doors`, () => {
+      const declared = declaredAtBuild(source);
+      expect(declared, source).toHaveLength(1);
+      expect(declared[0]!.where).toBe("object 'crm_account' · field 'note' requiredWhen");
+      expect(extendedAtBuild(source), source).toEqual(atEntry(declared));
+      expect(extendedAtDoor(source), source).toEqual(atEntry(declared));
+    });
+  }
+
+  it('⭐ LIT — the traversal refusal judges an added field\'s `readonlyWhen` too', () => {
+    const stack = { objects: [account], objectExtensions: [{ extend: 'crm_account', fields: { note: { type: 'text', label: 'Note', readonlyWhen: "record.parent_acct.name == 'x'" } } }] };
+    const found = atBuild(stack);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.where).toBe("object 'crm_account' · objectExtensions[0] · field 'note' readonlyWhen");
+  });
+
+  it('⭐ CONTROL — the guarded spelling builds and publishes', () => {
+    const guarded = 'record.amount != null && record.amount > 1000';
+    expect(extendedAtBuild(guarded)).toEqual([]);
+    expect(extendedAtDoor(guarded)).toEqual([]);
+  });
+
+  it('⭐ CONTROL — on a target the stack does not declare, the `parent` gate is not decided and no field is refused as unknown', () => {
+    const stack = { objectExtensions: [{ extend: 'other_pkg_account', fields: { note: note('parent.amount > 1000 || record.amout > 1') } }] };
+    expect(atBuild(stack)).toEqual([]);
+  });
+});
+
+describe('a validation rule or formula reading through an injected lookup is judged as through a declared one (#34195)', () => {
+  // Measured on the engine: a validation rule reading `record.owner_id.nmae`
+  // refused every write ("'sys_user' declares no 'nmae'"), whatever
+  // `owner_id` held; `record.owner_id != null && record.owner_id.name ==
+  // 'Ann'` refused every write ("reads a reference field both through the
+  // relationship and as a value"); a formula reading `record.owner_id.nmae`
+  // read null on every row, and one reading `record.owner_id.name` read the
+  // owner's name. Both doors accepted all of them.
+  const user = { name: 'sys_user', label: 'User', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+  const account = { name: 'crm_account', label: 'Account', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+  const withRule = (rule: Rec) => ({ ...account, validations: [{ name: 'probe_rule', message: 'Probe', severity: 'error', ...rule }] });
+  const withFormula = (expression: string) => ({ ...account, fields: { ...account.fields, owner_name: { type: 'formula', label: 'Owner name', returnType: 'text', expression } } });
+  const messages = (objects: Rec[]) => {
+    const stack = { objects };
+    return runAuthoringRules('build', { normalized: stack, parsed: stack })
+      .filter((f) => f.rule === EXPRESSION_INVALID).map((f) => f.message);
+  };
+  const atDoor = (obj: Rec) => {
+    const { errors, advisories } = runRuntimeAuthoringRules({
+      type: 'object', item: obj, context: { objects: [applyInjectedSystemColumns(obj), applyInjectedSystemColumns(user)] },
+    });
+    return [...errors, ...advisories].filter((f) => f.rule === EXPRESSION_INVALID).map((f) => f.message);
+  };
+  const unknownLeaf = (m: string) => m.startsWith('unknown field `nmae` on `sys_user`');
+  const both = (m: string) => m.includes('`record.owner_id` is read BOTH through the relationship');
+
+  it('⭐ LIT — a leaf the target does not declare is refused at a validation rule, at both doors', () => {
+    const obj = withRule({ type: 'script', condition: "record.owner_id.nmae == 'x'" });
+    expect(messages([obj, user]).filter(unknownLeaf)).toHaveLength(1);
+    expect(atDoor(obj).filter(unknownLeaf)).toHaveLength(1);
+  });
+
+  it('⭐ LIT — a leaf the target does not declare is refused at a formula field', () => {
+    expect(messages([withFormula('record.owner_id.nmae'), user]).filter((m) => m.startsWith('unknown field `nmae` on `sys_user`: this formula'))).toHaveLength(1);
+  });
+
+  it('⭐ LIT — the reference read both through the hop and as a plain value is refused, whatever the target', () => {
+    const obj = withRule({ type: 'script', condition: "record.owner_id != null && record.owner_id.name == 'x'" });
+    expect(messages([obj, user]).filter(both)).toHaveLength(1);
+    expect(messages([obj]).filter(both)).toHaveLength(1);
+    expect(atDoor(obj).filter(both)).toHaveLength(1);
+  });
+
+  it('⭐ CONTROL — a declared leaf, and the guard as a `conditional` rule\'s `when`, build and publish', () => {
+    const obj = withRule({
+      type: 'conditional', when: 'record.owner_id != null',
+      then: { name: 'probe_then', type: 'script', condition: "record.owner_id.name == 'x'", message: 'Probe', severity: 'error' },
+    });
+    expect(messages([obj, user])).toEqual([]);
+    expect(atDoor(obj)).toEqual([]);
+    expect(messages([withFormula('record.owner_id.name'), user])).toEqual([]);
+  });
+
+  it('⭐ CONTROL — with the target outside the stack the leaf is not judged, as for a declared lookup', () => {
+    expect(messages([withRule({ type: 'script', condition: "record.owner_id.nmae == 'x'" })]).filter(unknownLeaf)).toEqual([]);
   });
 });
