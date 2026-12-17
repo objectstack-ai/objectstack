@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@object-ui/react': minor
+'@object-ui/core': minor
 ---
 
 Clause-②: yes (widening)
@@ -11,5 +12,9 @@ A page element's API binding may declare `face: 'quiet'`. While the read is in f
 ```ts
 dataSource: { provider: 'api', read: { url: '/api/v1/cloud/home' }, path: 'data.seats', face: 'quiet' }
 ```
+
+A console `stat` with a quiet binding keeps its label and hint and draws only its value as the dash, so a stat can bind its value without the placeholder replacing its copy. A label or hint that itself reads the binding is left out until the binding answers. Every other block is replaced by the dash.
+
+For renderer authors: a registration may declare `drawsQuietFace: true` (`RegistryComponentMeta`, `@object-ui/core`). `SchemaRenderer` then draws that block in a quiet binding's loading, refused and failed states instead of the dash, unevaluated, and hands it `elementApiPending: { state, message, face }`, where `face` is the dash to draw in place of its bound figure. The panel face is unchanged for every block.
 
 A navigation entry's `dataSource` takes the same binding by reference and draws no face for it, so `face` changes nothing there.

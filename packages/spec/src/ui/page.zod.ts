@@ -438,7 +438,9 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * takes the binding (the product blocks' `dataSource` reads this schema by
  * reference) takes the key with it, and the object binding, whose states the
  * view gate draws, gains nothing. The face is drawn before `visibleWhen` is
- * decided, like the panels, because that predicate may read `data`.
+ * decided, like the panels, because that predicate may read `data`. A block
+ * that draws one figure beside static copy, the console's `stat`, keeps that
+ * copy and draws only its figure as the dash (its label and hint stay).
  *
  * The one other door that takes this schema by reference, a navigation
  * entry's `dataSource` (`app.zod.ts`), draws nothing for its binding: it reads
@@ -517,7 +519,7 @@ export const ElementApiDataSourceSchema = lazySchema(() => strictObject({
     .describe('Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response'),
   face: z.enum(['panel', 'quiet'])
     .optional()
-    .describe('What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text; the failure is not dropped, it is the dash\'s hover title and its screen-reader text, in the page\'s language. Either way the element\'s `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there.'),
+    .describe('What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash\'s hover title and its screen-reader text, in the page\'s language. Either way the element\'s `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there.'),
 }).describe('API binding of a page element: `{ provider: \'api\', read: { url }, path?, face? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the element reads as `data` in its expression holes and its `visibleWhen`. The console renders it on every page element: the value is `data` on that element and on every element nested inside it, the element\'s `visibleWhen` is decided once the read answers, and while the read is in flight, or when the binding is refused or the read fails, the element draws a loading or error panel instead, or an inline dash with `face: \'quiet\'`. The console\'s generic `stat`, `usage-bar` and `checklist` blocks are built to take it.'));
 
 /**
