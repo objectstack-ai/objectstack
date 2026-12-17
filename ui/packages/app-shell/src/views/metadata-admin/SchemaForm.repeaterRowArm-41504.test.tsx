@@ -498,8 +498,8 @@ describe('every enumerated repeater of every registered form shows no schema des
       const node = nodeAt(root, path);
       expect(node, `${id}: no schema node at the path`).toBeDefined();
       const declared = declaredTexts(form);
-      // A describe a form also declares as text may show; short ones read as words, not prose.
-      const prose = [...descriptionsUnder(node, defs)].filter((d) => d.length >= 24 && !declared.has(d));
+      // A describe a form also declares as its own text may show.
+      const prose = new Set([...descriptionsUnder(node, defs)].filter((d) => !declared.has(d)));
       const childFields = (spec.fields ?? []).map((c) => (typeof c === 'string' ? c : c.field!)).filter(Boolean);
       const rows = rowsFor(node!, defs, childFields);
       const { container } = render(
@@ -512,9 +512,12 @@ describe('every enumerated repeater of every registered form shows no schema des
       );
       const toggles = screen.queryAllByRole('button', { name: /^#\d+\b/ });
       const leaks = new Set<string>();
+      // A help line is the muted line under a row's label (`FieldRow`).
       const read = () => {
-        const text = container.textContent ?? '';
-        for (const d of prose) if (text.includes(d)) leaks.add(d);
+        for (const el of container.querySelectorAll('div.text-xs.text-muted-foreground')) {
+          const text = el.textContent?.trim() ?? '';
+          if (prose.has(text)) leaks.add(text);
+        }
       };
       if (toggles.length === 0) read();
       for (const toggle of toggles) {
