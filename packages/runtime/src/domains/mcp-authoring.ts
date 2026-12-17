@@ -161,7 +161,9 @@ import { createRequire } from 'node:module';
 import { resolveUserAuthzGrants, userTextLocalesOf } from '@objectstack/core';
 import {
     authoredKnowledgeSourceRefusal,
+    isOrganizationCustomizationManifest,
     metaWriteCapabilityVerdict,
+    organizationCustomizationTypeRefusalMessage,
     walledCatalogWriteVerdict,
 } from '@objectstack/metadata-core';
 import { listSlotNameOf, OBJECT_EXTENSION_TYPE } from '@objectstack/metadata-protocol';
@@ -1053,7 +1055,7 @@ export function createOpenAuthoringRegistry(opts: {
                         }
                         const pkg = requiredString(input.package);
                         // Seat ruling D4: Studio's Changes review is per package.
-                        if (!pkg) return refuse(VALIDATION_ERROR, await packageRequiredMessage(protocol), 400);
+                        if (!pkg) return refuse(VALIDATION_ERROR, await packageRequiredMessage(protocol, type), 400);
                         const ifMatch = input.ifMatch === undefined ? undefined : requiredString(input.ifMatch);
                         if (input.ifMatch !== undefined && !ifMatch) {
                             return refuse(VALIDATION_ERROR, '`ifMatch` is the `version` a read or a save answered.', 400);
@@ -1580,9 +1582,12 @@ const NAMED_PACKAGES_CAP = 20;
 /**
  * The refusal of a save naming no package (seat ruling D4), naming the
  * packages it may name: the protocol's own writability verdict on each
- * installed package (`getMetaItems({ type: 'package' })`'s `writable`).
+ * installed package (`getMetaItems({ type: 'package' })`'s `writable`), less
+ * [#40333, ADR-0146 D3 merge question 18] the organization customization
+ * package for a type it does not take.
  */
-async function packageRequiredMessage(protocol: OpenAuthoringProtocol): Promise<string> {
+async function packageRequiredMessage(protocol: OpenAuthoringProtocol, type: string): Promise<string> {
+    const admitsType = organizationCustomizationTypeRefusalMessage(type, '_', 'save') === undefined;
     const head = 'Name the package to save the draft into as `package`: Studio reviews and publishes drafts per package. Nothing was saved.';
     let writable: string[] | undefined;
     try {
@@ -1590,6 +1595,7 @@ async function packageRequiredMessage(protocol: OpenAuthoringProtocol): Promise<
         if (listed && Array.isArray(listed.items)) {
             writable = listed.items
                 .filter((p: any) => p?.writable === true)
+                .filter((p: any) => admitsType || !isOrganizationCustomizationManifest(p?.manifest))
                 .map((p: any) => p?.manifest?.id ?? p?.id)
                 .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
         }

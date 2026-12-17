@@ -286,3 +286,21 @@ describe('[#38174, ruling 7380917604 (A)] the fifth exemption: the organization-
         expect(await rows('position', 'legacy_clerk2')).toEqual([]);
     });
 });
+
+describe('[#40333, ADR-0146 D3 merge question 18] a refused create names the organization customization package only for a type it takes', () => {
+    const ORG = 'com.objectstack.organization-customization';
+
+    it('a view create names the writable packages less the organization customization package', async () => {
+        const { protocol } = await boot();
+        await protocol.ensureOrganizationCustomizationPackage({});
+        await expect(protocol.saveMetaItem({ type: 'view', name: 'probe_grid', item: viewBody('probe_grid', 'A') }))
+            .rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, writablePackages: [PKG] });
+    });
+
+    it('a position create names it beside the other writable packages', async () => {
+        const { protocol } = await boot();
+        await protocol.ensureOrganizationCustomizationPackage({});
+        await expect(protocol.saveMetaItem({ type: 'position', name: 'probe_clerk', item: { name: 'probe_clerk', label: 'Probe clerk' } }))
+            .rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, writablePackages: [PKG, ORG].sort() });
+    });
+});
