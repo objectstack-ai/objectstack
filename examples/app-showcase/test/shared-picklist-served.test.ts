@@ -4,7 +4,7 @@
  * The showcase's shared picklist is SERVED, not just declared.
  *
  * `showcase_lead_source` (src/data/picklists/lead-source.picklist.ts) is one
- * option list that `showcase_inquiry.lead_source` and
+ * option list that `showcase_account.lead_source` and
  * `showcase_contact.lead_source` reference by name, and one
  * `picklistExtensions` entry appends `trade_show` to it. Neither field authors
  * `options`; what a client reads is what the runtime resolves at registration.
@@ -59,14 +59,14 @@ describe('showcase shared picklist — served with the extension merged', () => 
     // The extension adds a value the list does not already carry — the merge is visible.
     for (const v of ADDED) expect(OWN).not.toContain(v);
     const objects = (stack as any).objects as any[];
-    for (const name of ['showcase_inquiry', 'showcase_contact']) {
+    for (const name of ['showcase_account', 'showcase_contact']) {
       const field = objects.find((o) => o.name === name)?.fields?.lead_source;
       expect(field?.picklist, name).toBe('showcase_lead_source');
       expect(field?.options, name).toBeUndefined();
     }
   });
 
-  it.each(['showcase_inquiry', 'showcase_contact'])(
+  it.each(['showcase_account', 'showcase_contact'])(
     '%s.lead_source is served with the list\'s options followed by the extension\'s',
     (objectName) => {
       const field: any = objectql.registry.getObject(objectName)?.fields?.lead_source;

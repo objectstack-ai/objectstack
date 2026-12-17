@@ -66,7 +66,7 @@ export const Contact = ObjectSchema.create({
       ],
     }),
     // Bound to the SHARED list `showcase_lead_source` (src/data/picklists),
-    // the one `showcase_inquiry` binds too: no copied `options` array.
+    // the one `showcase_account` binds too: no copied `options` array.
     lead_source: Field.select({ label: 'Lead source', picklist: 'showcase_lead_source', group: 'status', showOnCreate: false }),
     lead_score: Field.number({ label: 'Lead score', readonly: true, group: 'status', showOnCreate: false, inlineHelpText: 'Computed by scoring rules — not user-editable.' }),
 

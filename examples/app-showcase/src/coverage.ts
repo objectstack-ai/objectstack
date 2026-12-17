@@ -88,7 +88,7 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
     status: 'demonstrated',
     files: ['src/data/picklists/lead-source.picklist.ts'],
     notes:
-      'One shared list (`showcase_lead_source`) bound by `showcase_inquiry.lead_source` and `showcase_contact.lead_source`; each field is served with the resolved options and `picklist` kept.',
+      'One shared list (`showcase_lead_source`) bound by `showcase_account.lead_source` and `showcase_contact.lead_source`; each field is served with the resolved options and `picklist` kept.',
   },
   // [#39536] The stored twin of `objectExtensions` for a shared list: a
   // writable package's item adding values to a picklist another package owns.

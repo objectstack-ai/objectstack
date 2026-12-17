@@ -7,9 +7,10 @@ import { definePicklist, type PicklistExtension } from '@objectstack/spec/data';
  * reference by name, instead of each field copying an `options` array
  * (Salesforce's Global Value Set, Dataverse's global choice).
  *
- * "Where did this person come from?" is asked twice in the showcase: on the
- * web-to-lead inbox (`showcase_inquiry.lead_source`) and on the contact the
- * inquiry becomes (`showcase_contact.lead_source`). Both fields author
+ * "How did they first reach us?" is asked twice in the showcase: of an account
+ * (`showcase_account.lead_source`) and of a contact
+ * (`showcase_contact.lead_source`), the way Salesforce shares one lead-source
+ * value set across its objects. Both fields author
  * `Field.select({ picklist: 'showcase_lead_source' })`, so the two can never
  * drift apart: add a channel here and both forms offer it.
  *
@@ -20,7 +21,7 @@ import { definePicklist, type PicklistExtension } from '@objectstack/spec/data';
 export const LeadSourcePicklist = definePicklist({
   name: 'showcase_lead_source',
   label: 'Lead Source',
-  description: 'How a person first reached us — shared by inquiries and contacts.',
+  description: 'How a person first reached us — shared by accounts and contacts.',
   options: [
     { label: 'Website', value: 'web', color: 'blue' },
     { label: 'Referral', value: 'referral', color: 'green' },
