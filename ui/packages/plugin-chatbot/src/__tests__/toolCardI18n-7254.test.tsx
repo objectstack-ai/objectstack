@@ -67,3 +67,53 @@ describe('tool cards under a zh console (objectui#7254)', () => {
     expect(screen.getByText(/Forecast revenue/)).toBeInTheDocument();
   });
 });
+
+// objectstack#41702 — a flow action run that paused on a form is drawn as
+// waiting on it (「待填写表单」), never 「已完成」; a finished run still is.
+describe('a flow action run paused on a form, under a zh console', () => {
+  const run = (id: string, result: unknown): ChatbotEnhancedMessage => ({
+    id,
+    role: 'assistant',
+    content: '',
+    toolInvocations: [{ toolCallId: `${id}-t`, toolName: 'run_action', state: 'output-available', result }],
+  });
+  const paused = run('p1', {
+    ok: true,
+    action: 'reassign',
+    objectName: 'crm_task',
+    result: {
+      success: true,
+      status: 'paused',
+      runId: 'run-1',
+      screen: { nodeId: 'collect', title: 'New Assignee', fields: [{ name: 'owner' }] },
+    },
+  });
+  const completed = run('c1', {
+    ok: true,
+    action: 'reassign',
+    objectName: 'crm_task',
+    result: { success: true, status: 'completed' },
+  });
+
+  it('the step row says it waits on a form, not 已完成', () => {
+    renderZh(<ChatbotEnhanced messages={[paused]} onSendMessage={vi.fn()} />);
+    expect(screen.getByText('待填写表单')).toBeInTheDocument();
+    expect(screen.queryByText('已完成')).not.toBeInTheDocument();
+  });
+
+  it('control: a completed run still reads 已完成', () => {
+    renderZh(<ChatbotEnhanced messages={[completed]} onSendMessage={vi.fn()} />);
+    expect(screen.queryByText('待填写表单')).not.toBeInTheDocument();
+  });
+
+  it('the debug card badge waits on the form too', () => {
+    renderZh(<ChatbotEnhanced messages={[paused]} onSendMessage={vi.fn()} processVisibility="debug" />);
+    expect(screen.getByText('待填写表单')).toBeInTheDocument();
+    expect(screen.queryByText('已完成')).not.toBeInTheDocument();
+  });
+
+  it('control: the debug card badge of a completed run reads 已完成', () => {
+    renderZh(<ChatbotEnhanced messages={[completed]} onSendMessage={vi.fn()} processVisibility="debug" />);
+    expect(screen.getByText('已完成')).toBeInTheDocument();
+  });
+});

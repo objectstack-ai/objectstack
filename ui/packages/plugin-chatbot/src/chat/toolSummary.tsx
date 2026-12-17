@@ -17,6 +17,7 @@ import { Clock3, CheckCircle2, ChevronDown, XCircle, WifiOff } from 'lucide-reac
 import { humanizeToolName, type ToolTitleTranslator } from '../tool-display';
 import { MessageResponse } from '../elements/message';
 import { ToolOutput } from '../elements/tool';
+import { parseResultEnvelope } from '../toolResultParsers';
 import type { ChatbotEnhancedToolInvocation } from './types';
 import { formatElapsed, useIsOffline } from './liveness';
 
@@ -38,7 +39,43 @@ function looksLikeJson(text: string): boolean {
   }
 }
 
-type ToolSummaryState = 'running' | 'awaiting' | 'completed' | 'failed';
+/**
+ * `awaiting` is a call held for a person's approval; `awaiting-form` is a call
+ * that RETURNED, but whose answer is a flow run parked on a screen
+ * ({@link isPausedScreenRun}): the action is not done until someone fills in
+ * that form, so the step never reads as completed.
+ */
+type ToolSummaryState = 'running' | 'awaiting' | 'awaiting-form' | 'completed' | 'failed';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Is this tool result a flow action run that paused on a screen, waiting for
+ * someone to fill in a form?
+ *
+ * The run is the automation engine's own answer (`AutomationResult`,
+ * `@objectstack/spec/contracts`): `status: 'paused'` with the `screen` to
+ * render. It reaches a tool result in the two shapes the platform's action
+ * doors serve it, and in no other:
+ *
+ *  - bare, as the host action door (`dispatchAction`, the REST `/actions`
+ *    door's answer for a flow action, which an in-product AI tool calls)
+ *    serves it as its `data`: `{ success, status: 'paused', runId, screen }`;
+ *  - under `result` in the MCP `run_action` / `resume_run` envelope:
+ *    `{ ok, action, objectName, recordId?, result: { status: 'paused', runId, screen } }`.
+ *
+ * A run paused on any other node (a timer `wait`) carries no `screen` and is
+ * not this state: nobody is asked for a form.
+ */
+export function isPausedScreenRun(result: unknown): boolean {
+  const envelope = parseResultEnvelope(result);
+  if (!envelope) return false;
+  const run =
+    envelope.status === undefined && isPlainObject(envelope.result) ? envelope.result : envelope;
+  return run.status === 'paused' && isPlainObject(run.screen);
+}
 
 interface ToolSummaryGroup {
   key: string;
@@ -65,7 +102,7 @@ export function getToolState(tool: ChatbotEnhancedToolInvocation): ToolSummarySt
     return 'awaiting';
   }
   if (state === 'output-available') {
-    return 'completed';
+    return isPausedScreenRun(tool.result) ? 'awaiting-form' : 'completed';
   }
   return 'running';
 }
@@ -85,14 +122,16 @@ export function shouldRenderDetailedTool(tool: ChatbotEnhancedToolInvocation): b
  * or failed, with none running or waiting on a person? The phase line then
  * reads completed (`ToolPhaseSummary`), while a turn that is still streaming
  * has its answer yet to write. A turn with no tools is not this state; the
- * empty-turn thinking dots cover it.
+ * empty-turn thinking dots cover it. A call that answered with a run paused on
+ * a form (`awaiting-form`) HAS returned: the turn goes on to its answer, and
+ * the form is filled in outside it.
  */
 export function toolsSettled(tools: readonly ChatbotEnhancedToolInvocation[]): boolean {
   return (
     tools.length > 0 &&
     tools.every((tool) => {
       const state = getToolState(tool);
-      return state === 'completed' || state === 'failed';
+      return state === 'completed' || state === 'failed' || state === 'awaiting-form';
     })
   );
 }
@@ -122,8 +161,10 @@ export function AnswerWritingIndicator({ label }: { label: string }) {
 function getToolStateRank(state: ToolSummaryState): number {
   switch (state) {
     case 'failed':
-      return 4;
+      return 5;
     case 'awaiting':
+      return 4;
+    case 'awaiting-form':
       return 3;
     case 'running':
       return 2;
@@ -330,9 +371,19 @@ export function ToolPhaseSummary({
     ? 'failed'
     : has('awaiting')
       ? 'awaiting'
-      : has('running')
-        ? 'running'
-        : 'completed';
+      : has('awaiting-form')
+        ? 'awaiting-form'
+        : has('running')
+          ? 'running'
+          : 'completed';
+  // The paused-run word is read here rather than handed in: no host passes a
+  // label for it, and the pack carries it beside the other tool states.
+  const rowLabels: ToolActivitySummaryLabels = {
+    ...labels,
+    toolAwaitingForm:
+      labels.toolAwaitingForm ??
+      t('chatbot.toolState.awaitingForm', { defaultValue: 'Waiting on a form' }),
+  };
   const [toggled, setToggled] = React.useState<boolean | null>(null);
   const expanded = toggled ?? lineState !== 'completed';
   const elapsed = usePhaseElapsed(phaseKey, streaming || lineState === 'running');
@@ -356,7 +407,7 @@ export function ToolPhaseSummary({
         data-testid="tool-phase-line"
       >
         <ToolSummaryIcon state={lineState} />
-        {!expanded ? <span className="sr-only">{getToolSummaryStatus(lineState, labels)}</span> : null}
+        {!expanded ? <span className="sr-only">{getToolSummaryStatus(lineState, rowLabels)}</span> : null}
         <span className="shrink-0 font-medium text-foreground" data-testid="tool-phase-headline">
           {headline}
         </span>
@@ -391,7 +442,7 @@ export function ToolPhaseSummary({
               {note}
             </p>
           ))}
-          <ToolActivitySummary groups={groups} labels={labels} />
+          <ToolActivitySummary groups={groups} labels={rowLabels} />
         </div>
       ) : null}
     </div>
@@ -402,6 +453,8 @@ interface ToolActivitySummaryLabels {
   toolCompleted: string;
   toolRunning: string;
   toolAwaitingApproval: string;
+  /** A step whose flow run paused on a form; defaults to the pack's word. */
+  toolAwaitingForm?: string;
   toolFailed: string;
   connectionOfflineLabel: string;
 }
@@ -478,6 +531,8 @@ function getToolSummaryStatus(
       return labels.toolFailed;
     case 'awaiting':
       return labels.toolAwaitingApproval;
+    case 'awaiting-form':
+      return labels.toolAwaitingForm ?? 'Waiting on a form';
     case 'running':
       return labels.toolRunning;
     case 'completed':
