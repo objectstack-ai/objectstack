@@ -192,6 +192,15 @@ import {
   __resetFirstPaint,
   __markFirstPainted,
 } from '../../hooks/sharedUserFeeds';
+import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+
+// This suite pins behaviour under a LOADED permissions answer, not the lazy
+// load of the adapter that binds it (objectstack#40029), so the adapter is
+// loaded in the import phase. The window before it lands is pinned in
+// `app-shell/src/providers/evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
 
 // From 768 px up the bell opens the full-page inbox instead of a panel
 // (objectstack#36741); the panel these pins read is the phone's, so the

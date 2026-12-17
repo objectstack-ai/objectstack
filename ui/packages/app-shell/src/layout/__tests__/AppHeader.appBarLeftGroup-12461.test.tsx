@@ -148,6 +148,15 @@ vi.mock('../../providers/AdapterProvider', () => ({
 
 import { AppHeader } from '../AppHeader';
 import { CommandPaletteProvider } from '../../context/CommandPaletteProvider';
+import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+
+// This suite pins the header's behaviour under a LOADED permissions answer,
+// not the lazy load of the adapter that binds it (objectstack#40029), so the
+// adapter is loaded in the import phase. The window before it lands is
+// pinned in `providers/evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
 
 const AUTHOR: MePermissionsAuthenticatedResponse = {
   authenticated: true,

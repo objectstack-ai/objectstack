@@ -152,6 +152,15 @@ import { AppHeader } from '../AppHeader';
 // the header draws no search trigger (objectui#11912), and the first case below
 // reads that trigger as its "the header rendered" control.
 import { CommandPaletteProvider } from '../../context/CommandPaletteProvider';
+import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+
+// This suite pins behaviour under a LOADED permissions answer, not the lazy
+// load of the adapter that binds it (objectstack#40029), so the adapter is
+// loaded in the import phase. The window before it lands is pinned in
+// `app-shell/src/providers/evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
 
 function mePermissions(systemPermissions: string[]): MePermissionsAuthenticatedResponse {
   return {
