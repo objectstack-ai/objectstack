@@ -18,7 +18,7 @@
  * The same live stack carries the import door's half of ruling 7792937708
  * (#39764 R-c): a row whose match value is an object or an array fails
  * `NON_SCALAR_MATCH_KEY` and is never matched or created, on a dry run as on
- * the import.
+ * the import — in a typed (number, date) key column as in a text one.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -68,6 +68,7 @@ async function boot(grant: Grant) {
       id: { name: 'id', type: 'text', primaryKey: true },
       erp_ref: { name: 'erp_ref', type: 'text', label: 'ERP reference', unique: true },
       amount: { name: 'amount', type: 'number', label: 'Amount' },
+      due: { name: 'due', type: 'date', label: 'Due' },
     },
   } as any);
   await engine.syncSchemas();
@@ -196,5 +197,30 @@ describe('[#39764 R-c] import by matchFields: a match value that is an object or
 
     expect(body.results.map((r: any) => [r.action, r.code])).toEqual([['failed', 'NON_SCALAR_MATCH_KEY'], ['updated', undefined]]);
     expect((await door.stored()).map((r) => [r.erp_ref, r.amount])).toEqual([['ERP-1', 11]]);
+  });
+});
+
+describe('[#39764 R-c N3] import by matchFields: an object or an array in a typed key column (number, date)', () => {
+  // Measured at 2a745661: cell coercion passes an object or an array in a
+  // number or date column through without a cell error, so the row reaches
+  // the match step and carries NON_SCALAR_MATCH_KEY, never a coercion code.
+  const FULL: Grant = { allowRead: true, allowCreate: true, allowEdit: true };
+
+  it.each([
+    ['number', 'amount'],
+    ['date', 'due'],
+  ] as const)('a %s key: the row fails NON_SCALAR_MATCH_KEY, and nothing is matched or created', async (_type, field) => {
+    const door = await boot(FULL);
+    const before = await door.stored();
+    const { body } = await door.imp({
+      format: 'json', writeMode: 'upsert', matchFields: [field],
+      rows: [{ erp_ref: 'ERP-9', [field]: { $ne: null } }, { erp_ref: 'ERP-8', [field]: ['2026-01-02'] }],
+    });
+    expect(body.results).toHaveLength(2);
+    for (const result of body.results) {
+      expect(result).toMatchObject({ ok: false, action: 'failed', code: 'NON_SCALAR_MATCH_KEY', field });
+    }
+    expect(body).toMatchObject({ created: 0, updated: 0 });
+    expect(await door.stored()).toEqual(before);
   });
 });

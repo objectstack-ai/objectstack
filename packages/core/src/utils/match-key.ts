@@ -30,7 +30,8 @@ import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-fi
  * ⛔ A key value is one plain value per field, never an object or an array
  * (ruling 7792937708 on #39764): handed to the lookup as sent, an object reads
  * as a filter operator and an array as a list, so the row would match by a
- * condition it never stated. Such a row is answered `'non_scalar'` before any
+ * condition it never stated. A `Date` is the one object that is a key value
+ * (`isNonScalarMatchValue`). Such a row is answered `'non_scalar'` before any
  * lookup, is no key for {@link rowsSharingKey}, and each door refuses it with
  * its own row code, `NON_SCALAR_MATCH_KEY`: it never matches and never creates.
  */
@@ -42,16 +43,17 @@ export function matchKeySetsOf(matchFields: string[] | string[][]): string[][] {
 
 /**
  * [#39764 R-c] Is this key value an object or an array, which no key compares
- * as one value? A plain object (an operator-shaped `{ $ne: null }` included)
- * and any array are; a `Date` and every primitive are not, so a value the
- * import's own cell coercion or an in-process caller hands as a `Date` stays a
- * key. `null`, `undefined` and `''` are blank ({@link keySetOf}), not this.
+ * as one value? Every array and every object is, except a `Date`: the one
+ * object the engine reads as a single value (a date or datetime key, as an
+ * in-process caller may hand it). A plain object (an operator-shaped
+ * `{ $ne: null }` included) and a class instance from an in-process caller (a
+ * `Map`, a `Set`, a `Buffer`, a `RegExp`, a boxed string) are not one value
+ * the lookup could compare. `null`, `undefined` and `''` are blank
+ * ({@link keySetOf}), not this.
  */
 function isNonScalarMatchValue(value: unknown): boolean {
-  if (Array.isArray(value)) return true;
   if (value === null || typeof value !== 'object') return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  return !(value instanceof Date);
 }
 
 /**
