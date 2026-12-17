@@ -3,9 +3,9 @@
 '@objectstack/spec': minor
 ---
 
-fix(lint): refuse a hook condition that reads through a reference field
+fix(lint)!: refuse a hook condition that reads through a reference field
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: none — no skill or doc teaches a hook condition that reads through a reference field, and the finding carries its own repair
 
