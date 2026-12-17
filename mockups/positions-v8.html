@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>岗位与权限集 · 完整稿（v8）</title>
+<style>
+  :root{
+    --primary:hsl(243 75% 59%);--border:hsl(240 16% 90%);--muted:hsl(240 18% 94%);--muted-fg:hsl(215.4 16.3% 46.9%);
+    --fg:rgb(2,8,23);--green:hsl(152 60% 36%);--green-bg:hsl(150 60% 95%);
+    --amber-fg:hsl(28 85% 30%);--amber-bg:hsl(48 100% 96%);--amber-border:hsl(43 90% 76%);
+    --red:hsl(0 72% 45%);--note-bg:#fff8d6;--note-border:#ecd77a;--note-fg:#5c4a00;--pin:#e8590c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"SF Pro Text","PingFang SC",system-ui,sans-serif;color:var(--fg);background:#ececf0;font-size:13px}
+  button{font:inherit;cursor:pointer}
+  a{color:var(--primary);text-decoration:none;cursor:pointer}
+  .legend{display:flex;gap:14px;align-items:center;padding:10px 16px;font-size:12px;color:#444;flex-wrap:wrap}
+  .seg{display:inline-flex;border:1px solid #c9ccd4;border-radius:8px;overflow:hidden;background:#fff}
+  .seg button{border:none;background:#fff;padding:5px 14px;font-size:12.5px}
+  .seg button.on{background:var(--fg);color:#fff}
+  .legend .r{margin-left:auto;display:flex;gap:14px}
+  .stage{display:grid;grid-template-columns:1fr 330px;gap:14px;padding:0 16px 24px;align-items:start}
+  body.hide-notes .stage{grid-template-columns:1fr}
+  body.hide-notes .notes,body.hide-notes .pin{display:none}
+  .app{background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;min-height:720px;position:relative;display:flex}
+  .side{width:190px;background:hsl(240 10% 98%);border-right:1px solid var(--border);padding:10px 8px;flex-shrink:0;font-size:12.5px}
+  .side .grp{color:var(--muted-fg);font-size:11px;padding:10px 8px 4px}
+  .side .item{padding:6px 8px;border-radius:8px;color:#333;display:flex;justify-content:space-between}
+  .side .item.on{background:var(--muted);font-weight:600}
+  .side .item small{color:var(--muted-fg)}
+  .main{flex:1;min-width:0}
+  .head{display:flex;align-items:center;gap:8px;padding:12px 16px 2px;font-size:12px;color:var(--muted-fg);flex-wrap:wrap}
+  .head h1{font-size:16px;margin:0;color:var(--fg)}
+  .chip{border-radius:6px;padding:1px 7px;background:var(--muted);font-size:11px}
+  .lockb{background:var(--amber-bg);color:var(--amber-fg);border:1px solid var(--amber-border);border-radius:7px;padding:2px 8px;font-size:11.5px}
+  .btn{border:1px solid var(--border);border-radius:8px;padding:4px 10px;background:#fff;font-size:12px;color:var(--fg)}
+  .btn.sm{padding:2px 7px;font-size:11.5px}
+  .btn:disabled{opacity:.45;cursor:default}
+  .subl{padding:0 16px 0 16px;font-size:11px;color:var(--muted-fg)}
+  .tabs{display:flex;gap:16px;padding:8px 16px 0;border-bottom:1px solid var(--border);font-size:12.5px}
+  .tabs span{padding:7px 0;color:#555;border-bottom:2px solid transparent;cursor:pointer}
+  .tabs span.on{color:var(--fg);font-weight:600;border-bottom-color:var(--fg)}
+  .tabs .sep{width:1px;background:var(--border);margin:6px 0;padding:0;cursor:default}
+  .body{padding:12px 16px}
+  .ronly{font-size:12px;color:var(--muted-fg);background:hsl(240 10% 98%);border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .tools{display:flex;gap:10px;align-items:center;margin-bottom:8px;font-size:12px;color:var(--muted-fg)}
+  .tools input{border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12px;width:170px}
+  .sw{position:relative;width:28px;height:16px;border-radius:999px;background:#d4d6dd;display:inline-block;cursor:pointer}
+  .sw.on{background:var(--primary)}
+  .sw::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:999px;background:#fff}
+  .sw.on::after{left:14px}
+  table.m{width:100%;border-collapse:collapse;font-size:12.5px}
+  .m th{color:var(--muted-fg);font-weight:500;padding:7px 6px;text-align:center;border-bottom:1px solid var(--border);border-top:1px solid var(--border);white-space:nowrap;position:relative}
+  .m td{padding:7px 6px;border-bottom:1px solid var(--border);text-align:center;vertical-align:middle;position:relative}
+  .m .l{text-align:left}
+  .owd{display:inline-block;background:var(--green-bg);color:var(--green);border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+  .cb{width:16px;height:16px;border-radius:4px;border:1.5px solid #b8bcc6;display:inline-grid;place-items:center;font-size:11px;color:#fff;cursor:pointer;background:#fff;vertical-align:middle}
+  .cb.on{background:var(--primary);border-color:var(--primary)}
+  .cb.ro{cursor:default}
+  .cb.ro.on{background:#9aa0ab;border-color:#9aa0ab}
+  .cb.inh-now{background:#e4e5ea;border-color:#e4e5ea;color:#8a8f99}
+  .cb.inh-new{background:#fff;border:1.5px dashed #9aa0ab;color:#6b7080}
+  .chev{cursor:pointer;color:var(--muted-fg);display:inline-block;width:14px;transition:transform .15s}
+  .chev.open{transform:rotate(90deg)}
+  .more{font-size:12px;color:var(--muted-fg);white-space:nowrap}
+  .more.btnish{cursor:pointer;border:1px solid transparent;border-radius:6px;padding:1px 6px}
+  .more.btnish:hover{border-color:var(--border)}
+  .menu{position:absolute;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:4px;z-index:20;font-size:12.5px;min-width:150px;text-align:left;right:6px;top:30px}
+  .menu .mi{padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+  .menu .mi:hover{background:var(--muted)}
+  .menu .mi small{display:block;color:var(--muted-fg);font-size:11px}
+  .xp td{background:hsl(240 10% 98.5%);text-align:left;padding:10px 14px}
+  .xrow{display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin-bottom:10px;position:relative}
+  .xrow label{display:flex;gap:6px;align-items:center}
+  select{font:inherit;font-size:12px;border:1px solid var(--border);border-radius:7px;padding:3px 6px;background:#fff;max-width:240px}
+  select:disabled{background:var(--muted);color:var(--muted-fg)}
+  .hint{font-size:11.5px;color:var(--muted-fg);line-height:1.6}
+  .hint.warn{color:var(--amber-fg)}
+  .ftools{display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:12px;position:relative}
+  .ftools input{border:1px solid var(--border);border-radius:7px;padding:3px 8px;font-size:12px}
+  .ft{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}
+  .ft th{color:var(--muted-fg);font-weight:500;text-align:center;padding:5px;border-bottom:1px solid var(--border);position:relative}
+  .ft td{padding:5px;border-bottom:1px solid var(--border);text-align:center}
+  .ft th:first-child,.ft td:first-child{text-align:left}
+  .ft td.w{text-align:left}
+  .api{color:var(--muted-fg)}
+  .addc{color:#b0b4bd;font-size:12px}
+  .cond{width:100%;border:1px solid var(--border);border-radius:6px;padding:3px 6px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+  .warnline{color:var(--amber-fg);font-size:11px;display:block}
+  .pin{position:absolute;min-width:18px;height:18px;border-radius:999px;background:var(--pin);color:#fff;font-size:10.5px;font-weight:700;display:inline-grid;place-items:center;padding:0 4px;box-shadow:0 0 0 2px rgba(232,89,12,.25);z-index:5;font-style:normal}
+  .pin.inl{position:static;margin-left:4px;vertical-align:1px}
+  .notes{position:sticky;top:10px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 20px);overflow:auto}
+  .sticky{background:var(--note-bg);border:1px solid var(--note-border);border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.6;color:var(--note-fg)}
+  .sticky b{color:#3d3100}
+  .chg{display:grid;grid-template-columns:22px 1fr;gap:6px;padding:6px 0;border-top:1px dashed var(--note-border)}
+  .chg:first-of-type{border-top:none}
+  .chg .k{width:18px;height:18px;border-radius:999px;background:var(--pin);color:#fff;font-size:10.5px;font-weight:700;display:grid;place-items:center}
+  .chg s{color:#8c7a2e}
+  .toast{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:#fff;border-radius:8px;padding:7px 14px;font-size:12px;z-index:40}
+  .sp{position:relative;border:1px solid var(--border);border-radius:10px}
+  .sp::after{content:"";position:absolute;top:0;right:0;bottom:0;width:36px;pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),rgba(2,8,23,.10));border-radius:0 10px 10px 0;opacity:0;transition:.15s}
+  .sp.cut::after{opacity:1}
+  .scroll{overflow-x:auto;border-radius:10px}
+  table.v4{min-width:1060px}
+  .v4 tr.grp th{font-size:11px;padding:4px 6px;color:#9aa0ab;font-weight:500;text-align:left}
+  .v4 th{border-top:none;background:hsl(240 10% 98%)}
+  .v4 .stick{position:sticky;left:0;background:#fff;z-index:3;min-width:190px;box-shadow:none}
+  .v4 th.stick{background:hsl(240 10% 98%)}
+  .sp.scrolled .v4 .stick{box-shadow:4px 0 6px -4px rgba(0,0,0,.18)}
+  .v4 .gs{border-left:1px solid var(--border)}
+  .v4 th.danger{color:hsl(28 85% 38%);background:hsl(40 100% 97%)}
+  .v4 th.colb{cursor:pointer}
+  .v4 th.colb:hover{color:var(--primary)}
+  .v4 tr.wild td{background:hsl(243 75% 98.5%)}
+  .v4 tr.wild td.stick{background:hsl(243 75% 98.5%)}
+  .v4 .scc{position:relative;white-space:nowrap;min-width:86px}
+  .g{color:var(--muted-fg)}
+  .scbtn{cursor:pointer;border:1px solid transparent;border-radius:6px;padding:1px 5px}
+  .scbtn:hover{border-color:var(--border)}
+  .dim{color:var(--muted-fg)}
+  .xin{position:sticky;left:0;max-width:860px}
+  .v4 tr.xp td{background:hsl(240 10% 98.5%)}
+  .legend.ctrl{background:#2b2f3a;color:#d7dae0;border-radius:0 0 10px 10px;margin:0 16px}
+  .legend.ctrl .seg{border-color:#4a4f5c}
+  .legend.ctrl .tag{font-size:11px;background:#4a4f5c;color:#fff;border-radius:5px;padding:2px 7px}
+  .legend.ctrl label{color:#d7dae0}
+  .key{display:flex;gap:18px;flex-wrap:wrap;padding:8px 16px 10px;font-size:12px;color:#333}
+  .key .k1{display:inline-block;width:14px;height:14px;border:1px solid var(--border);background:#fff;border-radius:3px;vertical-align:-2px;margin-right:6px}
+  .key .k2{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:999px;background:var(--pin);color:#fff;font-size:10px;font-weight:700;margin-right:6px;vertical-align:-2px}
+  .key .k3{display:inline-block;width:14px;height:14px;border:1px solid var(--note-border);background:var(--note-bg);border-radius:3px;vertical-align:-2px;margin-right:6px}
+  .key .k4{display:inline-block;width:14px;height:14px;background:#2b2f3a;border-radius:3px;vertical-align:-2px;margin-right:6px}
+  .app{outline:2px solid hsl(243 75% 59% / .25);outline-offset:3px}
+  .copy li{margin-bottom:3px}
+  .copy q{quotes:"「" "」";color:#1d2433;background:#fff;border:1px solid var(--note-border);border-radius:4px;padding:0 4px}
+</style>
+</head>
+<body>
+<style>
+  .lst{width:100%;border-collapse:collapse;font-size:12.5px}
+  .lst th{color:var(--muted-fg);font-weight:500;text-align:left;padding:8px;border-bottom:1px solid var(--border);background:hsl(240 10% 98%)}
+  .lst td{padding:9px 8px;border-bottom:1px solid var(--border);vertical-align:top;position:relative}
+  .lst tr.click:hover td{background:hsl(240 10% 98.5%);cursor:pointer}
+  .src{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11px;white-space:nowrap}
+  .src.s-app{background:hsl(210 80% 95%);color:hsl(210 70% 35%)}
+  .src.s-own{background:var(--green-bg);color:var(--green)}
+  .src.s-builtin{background:var(--muted);color:#555}
+  .src.s-platform{background:var(--muted);color:#555}
+  .setchip{display:inline-block;border:1px solid var(--border);border-radius:6px;padding:1px 7px;margin:0 4px 4px 0;font-size:11.5px;background:#fff}
+  .setchip.copy{border-style:dashed}
+  .card{border:1px solid var(--border);border-radius:10px;margin-bottom:8px;padding:10px 12px;display:flex;gap:12px;align-items:flex-start;position:relative;background:#fff}
+  .card .nm{font-weight:600;font-size:13px}
+  .card .sm{font-size:12px;color:var(--muted-fg);margin-top:3px}
+  .card .st{font-size:11.5px;color:var(--muted-fg);margin-top:4px}
+  .card .acts{margin-left:auto;display:flex;gap:6px;align-items:center;white-space:nowrap}
+  .card.pend{background:hsl(48 100% 98%);border-color:var(--amber-border)}
+  .sec{font-size:12px;color:var(--muted-fg);margin:14px 0 6px;font-weight:600;position:relative}
+  .banner{border-radius:8px;padding:8px 11px;font-size:12px;margin-bottom:10px;display:flex;gap:10px;align-items:center;position:relative}
+  .banner.ok{background:var(--green-bg);color:hsl(152 60% 24%);border:1px solid hsl(150 45% 80%)}
+  .banner.up{background:var(--amber-bg);color:var(--amber-fg);border:1px solid var(--amber-border)}
+  .banner .r{margin-left:auto;display:flex;gap:6px}
+  .modal-bg{position:absolute;inset:0;background:rgba(2,8,23,.35);display:grid;place-items:center;z-index:30}
+  .modal{background:#fff;border-radius:12px;width:520px;padding:16px 18px;box-shadow:0 20px 50px rgba(0,0,0,.25);position:relative}
+  .modal h3{margin:0 0 10px;font-size:15px}
+  .modal .row{margin:8px 0;font-size:12.5px;line-height:1.65}
+  .modal input[type=text]{width:100%;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12.5px}
+  .modal ol{margin:4px 0;padding-left:20px}
+  .modal .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .btn.pri{background:var(--fg);color:#fff;border-color:var(--fg)}
+  .pick{border:1px solid var(--border);border-radius:8px;margin:6px 0;padding:8px 10px;display:flex;gap:10px;align-items:flex-start}
+  .pick.dis{opacity:.55}
+  .pick .why{font-size:11.5px;color:var(--red)}
+  .sub2{padding:2px 16px 0;font-size:12px;color:var(--muted-fg);position:relative}
+  .now-lock{background:hsl(40 100% 95%);border:1px solid var(--amber-border);color:var(--amber-fg);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px}
+  .form .f{margin-bottom:10px}
+  .form .f label{display:block;font-size:12px;font-weight:600;margin-bottom:3px}
+  .form .f .in{border:1px solid var(--border);border-radius:7px;padding:5px 8px;font-size:12px;background:var(--muted);color:#555}
+  .form .f small{color:var(--muted-fg);font-size:11px}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+  .proto{display:inline-flex;gap:6px;align-items:center}
+  .proto button{border:1px solid #4a4f5c;background:#3a3f4b;color:#fff;border-radius:7px;padding:3px 9px;font-size:12px}
+  .proto select{background:#3a3f4b;color:#fff;border-color:#4a4f5c}
+  .ox{width:100%;border-collapse:collapse;font-size:12.5px}
+  .ox th{color:var(--muted-fg);font-weight:500;padding:6px;border-bottom:1px solid var(--border);text-align:center;background:hsl(240 10% 98%)}
+  .ox td{padding:7px 6px;border-bottom:1px solid var(--border);text-align:center}
+  .ox td:first-child,.ox th:first-child{text-align:left}
+  .crumb{font-size:12px;color:var(--muted-fg);padding:10px 16px 0}
+</style>
+<style>
+  .filt{display:flex;gap:6px;padding:10px 16px 0}
+  .filt span{border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;background:#fff}
+  .filt span.on{background:var(--fg);color:#fff;border-color:var(--fg)}
+  .cust{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11px;background:hsl(270 70% 95%);color:hsl(270 50% 38%);white-space:nowrap}
+  .hd-acts{margin-left:auto;display:flex;gap:6px;align-items:center;position:relative}
+  .menu{position:absolute;right:0;top:30px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:20;min-width:150px;padding:4px}
+  .menu div{padding:6px 10px;font-size:12.5px;border-radius:6px;cursor:pointer}
+  .menu div:hover{background:var(--muted)}
+  .menu div.danger{color:var(--red)}
+  .diff td.chg{background:var(--amber-bg)}
+  .adjc{outline:2px solid hsl(270 60% 60%);outline-offset:1px}
+</style>
+<style>
+  .tb{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+  .tb input[type=text]{border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12.5px;width:240px}
+  .pillf span{border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;background:#fff;margin-right:4px}
+  .pillf span.on{background:var(--fg);color:#fff;border-color:var(--fg)}
+  .soon{color:var(--amber-fg)}
+  .tagd{display:inline-block;border-radius:6px;padding:0 6px;font-size:11px;background:hsl(200 70% 94%);color:hsl(200 60% 30%)}
+  .sel{border:1px solid var(--border);border-radius:6px;padding:2px 4px;font-size:12px;background:#fff}
+  .sel:disabled{background:var(--muted);color:#666}
+  .ox th.hi{color:var(--red)}
+  .ox td.l,.ox th.l{text-align:left}
+  .frow td{background:hsl(240 10% 98.5%);font-size:12px}
+  .sysrow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--border)}
+  .sysrow .d{font-size:11.5px;color:var(--muted-fg)}
+  .sw2{width:30px;height:17px;border-radius:999px;background:#c9ccd4;position:relative;cursor:pointer;flex:none;margin-left:auto}
+  .sw2.on{background:var(--primary)}
+  .sw2::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:.15s}
+  .sw2.on::after{left:15px}
+  .sw2.ro{opacity:.55;cursor:default}
+  .hitag{font-size:11px;color:var(--red);border:1px solid hsl(0 70% 85%);border-radius:5px;padding:0 5px}
+  .grp2{font-size:12px;font-weight:600;color:#555;margin:12px 0 2px}
+  .modal label.f{display:block;font-size:12px;font-weight:600;margin:10px 0 3px}
+  .modal textarea{width:100%;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12.5px;font:inherit}
+  .modal select{border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12.5px}
+  .modal .where{font-size:11.5px;color:var(--muted-fg);margin-top:10px}
+  .mlist{max-height:170px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:4px 8px}
+  .mlist label{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:12.5px}
+  .stat{font-size:12px;color:var(--muted-fg)}
+</style>
+<div class="legend ctrl">
+  <span class="tag">原型控制 · 不开发</span>
+  <span class="seg"><button id="mNow">现状</button><button id="mNew" class="on">改后</button></span>
+  <span class="proto">入门应用来自 <select id="starterSrc"><option value="install">已安装的应用</option><option value="code">本项目代码</option></select></span>
+  <span class="proto">阶段 <select id="phase"><option value="1">阶段一：只做界面</option><option value="2">阶段二：原地调整</option></select></span><span class="proto">跳到 <select id="jump"><option value="">选择界面…</option><option value="ao">访问总览</option><option value="plist">岗位清单</option><option value="pos:sales_rep:sets">岗位 · 销售代表 · 权限集</option><option value="pos:sales_rep:members">岗位 · 销售代表 · 成员</option><option value="pos:sales_mgr:members">岗位 · 销售经理 · 成员（含代理）</option><option value="pos:sales_rep:what">岗位 · 销售代表 · 能做什么</option><option value="pos:everyone:sets">岗位 · 全体成员</option><option value="slist">权限集清单</option><option value="set:crm_sales_user:obj">权限集 · CRM 销售用户（应用自带）</option><option value="set:region_export:obj">权限集 · 华东导出（自建）</option><option value="set:crm_sales_mgr:used">权限集 · CRM 销售经理 · 使用情况</option></select></span><span class="proto">身份 <select id="who"><option value="full">可修改的管理员</option><option value="ro">只读管理员</option></select></span><span class="proto"><button id="simUp">模拟：HotCRM 升级到 2.3</button><button id="reset">重置</button></span>
+  <span class="r"><label><input type="checkbox" id="hideNotes"> 只看界面（隐藏编号和说明）</label></span>
+</div>
+<div class="key">
+  <span><span class="k1"></span><b>白底框内</b>：真实界面，每个字都是要开发的文案</span>
+  <span><span class="k2">3</span><b>橙色圆点</b>：改动编号，不开发</span>
+  <span><span class="k3"></span><b>黄色便签</b>（右侧）：设计说明，不开发</span>
+  <span><span class="k4"></span><b>深色条</b>：原型开关，不开发</span>
+  <span class="dim">示例数据（HotCRM、人名、部门、人数等）不是文案</span>
+</div>
+<div class="stage">
+  <div class="app" id="app"></div>
+  <div class="notes" id="notes"></div>
+</div>
+<script>
+const P=(n,st)=>`<i class="pin" style="${st||'right:6px;top:6px'}">${n}</i>`;
+const TODAY='2026-12-14';
+const SCOPES=[['','按对象默认'],['self','本人'],['self_sub','本人及下属'],['dept','本部门'],['dept_sub','本部门及下级'],['org','全组织']];
+const SYS=[
+ ['setup.access','进入设置','打开「设置」应用。具体能改什么由其他功能决定。',''],
+ ['setup.write','保存设置','在「设置」的各页面保存修改。',''],
+ ['manage_org_users','管理本组织成员','邀请、停用本组织的成员，给人添加或移除岗位。',''],
+ ['manage_sharing','管理共享','编写共享规则，管理别人记录的共享。',''],
+ ['view_all_audit_log','查看全部审计日志','看到本组织所有人的操作记录。',''],
+ ['manage_mailboxes','管理收件箱','查看所有收到的邮件及其关联的记录。',''],
+ ['studio.access','使用 Studio','打开开发工具，修改应用定义。',''],
+ ['hotcrm.approve_discount','审批折扣','超过销售折扣上限的报价由持有人审批。','HotCRM']
+];
+const R=(o,r,c,e,d,x,t,va,ma,rs,f)=>({o,r,c,e,d,x:x||0,t:t||0,va:va||0,ma:ma||0,rs:rs||'',ws:'',f:f||[]});
+const OBJ0={
+ member_default:[R('个人资料',1,0,1,0),R('通知',1,0,1,0)],
+ attach_member:[R('附件',1,1,0,0)],
+ guest_basic:[R('公开表单',0,1,0,0),R('知识文章',1,0,0,0)],
+ starter_member:[R('公司',1,1,1,0),R('联系人',1,1,1,0),R('知识文章',1,0,0,0)],
+ crm_sales_user:[R('客户',1,1,1,1,0,0,0,0,'self_sub'),R('商机',1,1,1,1,0,0,0,0,'self_sub',[['成本价',0,0],['折扣率',1,0]]),R('联系人',1,1,1,0),R('报价',1,0,0,0)],
+ crm_sales_mgr:[R('商机',1,0,1,0,1,1,1,0),R('报表',1,1,1,0,1)],
+ crm_finance:[R('合同',1,0,1,0,1),R('发票',1,1,1,0,1)],
+ crm_readonly:[R('客户',1,0,0,0),R('商机',1,0,0,0)],
+ region_export:[R('客户',1,0,0,0,1,0,0,0,'dept_sub'),R('商机',1,0,0,0,1,0,0,0,'dept_sub')],
+ audit_all:[R('所有对象',1,0,0,0,0,0,1,0)]
+};
+const SALES23=[R('客户',1,1,1,1,0,0,0,0,'self'),R('商机',1,1,1,1,0,0,0,0,'self_sub',[['成本价',0,0],['折扣率',1,0]]),R('联系人',1,1,1,0),R('报价',1,1,1,0),R('报价单行',1,1,1,0)];
+const SYS0={crm_sales_mgr:['hotcrm.approve_discount'],audit_all:['view_all_audit_log','setup.access']};
+const RLS0={region_export:[{o:'客户',k:'读取',c:'区域 等于 当前用户的区域'},{o:'商机',k:'读取',c:'客户.区域 等于 当前用户的区域'}],crm_finance:[{o:'发票',k:'修改',c:'状态 不等于 已开票'}]};
+const APPS=['HotCRM','入门应用','设置'];
+const MENU0={crm_sales_user:{HotCRM:'visible'},crm_sales_mgr:{HotCRM:'default_on'},crm_finance:{HotCRM:'visible'},starter_member:{入门应用:'visible'},audit_all:{设置:'visible'}};
+const MENUL=[['','不设置'],['hidden','隐藏'],['visible','显示'],['default_on','显示，并在首次登录时打开'],['default_off','显示，不默认打开']];
+const SETS0={
+ member_default:{label:'成员 — 标准访问',src:'platform',sum:'个人资料、通知、附件等平台基础功能'},
+ attach_member:{label:'附件：读取与添加',src:'platform',sum:'附件：读、建'},
+ guest_basic:{label:'访客 — 公开页面',src:'platform',sum:'公开表单、公开知识文章'},
+ starter_member:{label:'入门示例成员',src:'app',app:'入门应用',sum:'公司、联系人、知识文章：读、建、改'},
+ crm_sales_user:{label:'CRM 销售用户',src:'app',app:'HotCRM',sum:'客户、商机、联系人：读、建、改、删；报价：读'},
+ crm_sales_mgr:{label:'CRM 销售经理',src:'app',app:'HotCRM',sum:'商机：查看全部；报表：导出',high:true},
+ crm_finance:{label:'CRM 财务',src:'app',app:'HotCRM',sum:'合同、发票：读、改、导出'},
+ crm_readonly:{label:'CRM 只读',src:'app',app:'HotCRM',sum:'客户、商机：读'},
+ region_export:{label:'华东导出',src:'own',sum:'客户、商机：导出（本部门及下级）'},
+ audit_all:{label:'审计查看',src:'own',sum:'所有对象：查看全部；审计日志',high:true}
+};
+const ORG=[['王芳','华东销售部'],['李娜','华东销售部'],['张伟','华东销售部'],['刘洋','华南销售部'],['陈静','财务部'],['杨磊','华南销售部'],['赵敏','华东销售部'],['黄强','华南销售部'],['周婷','华东销售部'],['吴昊','华东销售部'],['徐丽','财务部'],['孙涛','华南销售部'],['马超','华南销售部'],['朱琳','华东销售部'],['胡军','华南销售部'],['郭敏','华东销售部'],['何平','华南销售部'],['林峰','华东销售部'],['罗兰','市场部'],['高翔','市场部']];
+const mail=n=>({王芳:'wangfang',李娜:'lina',张伟:'zhangwei',刘洋:'liuyang',陈静:'chenjing',杨磊:'yanglei',赵敏:'zhaomin',黄强:'huangqiang',周婷:'zhouting',吴昊:'wuhao',徐丽:'xuli',孙涛:'suntao',马超:'machao',朱琳:'zhulin',胡军:'hujun',郭敏:'guomin',何平:'heping',林峰:'linfeng',罗兰:'luolan',高翔:'gaoxiang'}[n]||'user')+'@acme.cn';
+const dept=n=>(ORG.find(x=>x[0]===n)||[0,'—'])[1];
+const Mm=(n,o)=>Object.assign({n,dept:'',until:'',reason:'',deleg:'',by:'管理员 林峰',at:'2026-09-02'},o||{});
+const MEM0={
+ sales_rep:['王芳','李娜','赵敏','周婷','朱琳','郭敏','杨磊','黄强','孙涛','胡军','何平'].map(n=>Mm(n)).concat([Mm('吴昊',{until:'2026-12-31',reason:'试用期，转正后改为长期',at:'2026-10-01'}),Mm('马超',{until:'2026-11-30',reason:'调岗前',at:'2026-06-01'})]),
+ sales_mgr:[Mm('张伟'),Mm('刘洋'),Mm('吴昊',{until:'2026-12-20',deleg:'张伟',reason:'张伟休假期间代理',by:'张伟',at:'2026-12-10'})],
+ fin:[Mm('陈静'),Mm('徐丽')],
+ region_mgr:[Mm('张伟'),Mm('赵敏'),Mm('周婷'),Mm('林峰',{dept:'华南销售部',reason:'兼管华南'})]
+};
+const EX0={crm_sales_mgr:[{n:'周婷',until:'2026-12-31',reason:'年底冲刺期间查看全部商机',by:'管理员 林峰',at:'2026-12-01'},{n:'何平',until:'',reason:'',by:'管理员 林峰',at:'2026-05-10'}],audit_all:[{n:'林峰',until:'',reason:'',by:'系统',at:'2026-03-01',sysg:true}],region_export:[{n:'罗兰',until:'2027-01-15',reason:'市场活动名单导出',by:'管理员 林峰',at:'2026-12-08'}]};
+const POS0=[
+ {id:'everyone',label:'全体成员',src:'builtin',sets:['member_default','attach_member','starter_member'],pending:['crm_readonly'],declined:[],note:'每位登录成员都有'},
+ {id:'guest',label:'访客',src:'builtin',sets:['guest_basic'],note:'未登录的访问者'},
+ {id:'sales_rep',label:'销售代表',src:'app',app:'HotCRM',sets:['crm_sales_user'],base:['crm_sales_user'],desc:'负责客户开发和商机跟进'},
+ {id:'sales_mgr',label:'销售经理',src:'app',app:'HotCRM',sets:['crm_sales_user','crm_sales_mgr'],base:['crm_sales_user','crm_sales_mgr'],deleg:true,desc:'管理销售团队，查看团队全部商机'},
+ {id:'fin',label:'财务审批',src:'app',app:'HotCRM',sets:['crm_sales_user','crm_finance'],base:['crm_sales_user','crm_finance'],desc:'审批合同和发票'},
+ {id:'region_mgr',label:'华东区域经理',src:'own',sets:['region_export'],desc:'华东区数据导出与汇报'}
+];
+let S,POS,MEM,EX,mode='new',screen='plist',cur=null,modal=null,toast=null,upgraded=false,starter='install',q='',menu=false,ptab='sets',stab='obj',mf='all',withE=true,openF=null,nowPick='sales_rep',ro=false,dirty=false;
+const W=h=>ro?'':h;
+const clone=x=>JSON.parse(JSON.stringify(x));
+let PH='1';
+function init(){S=clone(SETS0);Object.keys(S).forEach(k=>{S[k].objs=clone(OBJ0[k]);S[k].sys=clone(SYS0[k]||[]);S[k].rls=clone(RLS0[k]||[]);S[k].menu=clone(MENU0[k]||{});});POS=clone(POS0);MEM=clone(MEM0);EX=clone(EX0);screen='plist';cur=null;modal=null;upgraded=false;q='';menu=false;ptab='sets';stab='obj';mf='all';openF=null;norm();}
+function norm(){if(PH==='1'){Object.values(S).forEach(o=>{o.cust=false;o.just=false;});POS.forEach&&POS.forEach(p=>{if(p.base)p.sets=clone(p.base);});}}
+init();
+const pos=id=>POS.find(p=>p.id===id);
+const HI=sid=>{const o=S[sid];if(!o)return '';if(o.sys.some(k=>!(SYS.find(x=>x[0]===k)||[])[3]))return '系统功能';for(const r of o.objs){if(r.va||r.ma)return `「${r.o}」的查看全部或修改全部`;if(r.d||r.t)return `「${r.o}」的删除或转移`;if(r.x)return `「${r.o}」的导出`;}return '';};
+const GHI=sid=>HI(sid)||(S[sid].objs.some(r=>r.e)?'编辑':'');
+const anchorBlock=sid=>{const u=usedBy(sid);if(u.some(p=>p.id==='everyone')&&HI(sid))return `这个权限集在「全体成员」中，不能含${HI(sid)}`;if(u.some(p=>p.id==='guest')&&GHI(sid))return `这个权限集在「访客」中，不能含${GHI(sid)}`;return '';};
+const usedBy=sid=>POS.filter(p=>p.sets.includes(sid));
+const adj=p=>PH==='2'&&p.base&&(p.sets.length!==p.base.length||p.sets.some(s=>!p.base.includes(s)));
+const active=m=>!m.until||m.until>=TODAY;
+const hc=p=>p.id==='everyone'?49:p.id==='guest'?null:(MEM[p.id]||[]).filter(active).length;
+const people=sid=>{const u=usedBy(sid);if(u.some(p=>p.id==='everyone'))return 49;const set=new Set();u.forEach(p=>(MEM[p.id]||[]).filter(active).forEach(m=>set.add(m.n)));return set.size;};
+const daysTo=d=>Math.round((new Date(d)-new Date(TODAY))/864e5);
+const srcChip=o=>o.src==='app'?`<span class="src s-app">${o.app} 自带</span>`:o.src==='own'?`<span class="src s-own">自建</span>`:o.src==='builtin'?`<span class="src s-builtin">内置</span>`:`<span class="src s-platform">平台</span>`;
+const KS=['r','c','e','d','x','t','va','ma','rs','ws'];
+const baseOf=sid=>(upgraded&&sid==='crm_sales_user')?SALES23:(OBJ0[sid]||[]);
+const cellDiff=(sid,ro,k)=>{const b=baseOf(sid).find(x=>x.o===ro.o);return !b||(ro[k]||0)!==(b[k]||0);};
+function diffs(sid){const o=S[sid];if(!o||o.src!=='app'||PH!=='2')return [];const b=baseOf(sid),out=[];
+ o.objs.forEach(r=>{const br=b.find(x=>x.o===r.o);if(!br){out.push(`「${r.o}」（本组织添加）`);return;}KS.forEach(k=>{if((r[k]||0)!==(br[k]||0))out.push(`${r.o} · ${KL[k]}`);});if(JSON.stringify(r.f)!==JSON.stringify(br.f))out.push(`${r.o} · 字段`);});
+ b.forEach(br=>{if(!o.objs.find(x=>x.o===br.o))out.push(`「${br.o}」（本组织移除）`);});
+ if(o.sys.slice().sort().join()!==(SYS0[sid]||[]).slice().sort().join())out.push('系统功能');return out;}
+const KL={r:'读取',c:'创建',e:'编辑',d:'删除',x:'导出',t:'转移',va:'查看全部',ma:'修改全部',rs:'记录范围（看）',ws:'记录范围（改）'};
+const custChip=o=>{const sid=Object.keys(S).find(k=>S[k]===o);const n=sid?diffs(sid).length:0;return n?` <span class="cust">已调整 ${n} 项</span>${o.conf&&o.conf.length&&!o.ack?' <span style="color:var(--red)" title="应用也改了你调整过的项">●</span>':''}`:'';};
+const codeDeclared=sid=>sid==='starter_member'&&starter==='code';
+const canEdit=sid=>{const o=S[sid];return !ro&&(o.src==='own'||(PH==='2'&&o.src==='app'&&o.cust))&&!codeDeclared(sid);};
+const WHERE=`<div class="where">保存在「组织定制」。</div>`;
+function side(){const onP=screen==='plist'||screen==='pos',onS=screen==='slist'||screen==='set';
+ if(mode==='now')return `<div class="side"><div class="grp">权限与共享</div><div class="item ${screen==='ao'?'on':''}" onclick="go('ao')">访问总览</div><div class="item ${screen!=='nowHolders'&&!onS?'on':''}" onclick="go('plist')">岗位</div><div class="item ${screen==='nowHolders'?'on':''}" onclick="go('nowHolders')">岗位成员</div><div class="item ${onS?'on':''}" onclick="go('slist')">权限集</div><div class="item">权限集授权</div></div>`;
+ return `<div class="side"><div class="grp">权限与共享</div>
+ <div class="item ${screen==='ao'?'on':''}" onclick="go('ao')">访问总览</div><div class="item ${onP?'on':''}" onclick="from=null;go('plist')">岗位</div><div class="item ${onS?'on':''}" onclick="go('slist')">权限集</div><div class="item">共享规则</div><div class="item">共享明细</div></div>`;}
+/* ================= NOW ================= */
+function nowList(){
+ const rows=[['全体成员','everyone','内置受众锚点：每位已登录成员都隐式担任此岗位。绑定到此岗位的权限集就是租户的默认授权。','49'],['访客','guest','内置受众锚点：未登录的访问者隐式且唯一地担任此岗位。','—'],['销售代表','crm_sales_rep','Sales representative','12'],['销售经理','crm_sales_manager','Sales manager','3'],['财务审批','crm_finance_approver','Finance approver','2'],['华东区域经理','region_mgr','—','4']];
+ return `<div class="head"><h1>岗位</h1><span class="chip">可新增</span><span>6 个条目</span><span style="margin-left:auto"><button class="btn">新建</button></span></div>
+ <div class="body"><table class="lst"><tr><th>显示名称</th><th>描述</th><th>持有人数</th><th>启用</th></tr>
+ ${rows.map(r=>`<tr><td>${r[0]}<div class="api mono">${r[1]}</div></td><td style="max-width:360px">${r[2]}</td><td>${r[3]}</td><td><span class="sw on"></span></td></tr>`).join('')}
+ </table><div class="hint" style="margin-top:8px">现状：列表看不出岗位用了哪些权限集；点进去跳到 Studio，整页锁定。人在另一个「岗位成员」页面管。</div></div>`;}
+function nowHolders(){
+ const names=['everyone','guest','crm_sales_rep','crm_sales_manager','crm_finance_approver','region_mgr'],map={crm_sales_rep:'sales_rep',crm_sales_manager:'sales_mgr',crm_finance_approver:'fin',region_mgr:'region_mgr'};
+ const ms=(MEM[map[nowPick]]||[]);
+ return `<div class="head"><h1>Position holders</h1></div><div class="sub2">Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.</div>
+ <div class="body" style="display:flex;gap:14px"><div style="width:190px;border:1px solid var(--border);border-radius:8px;padding:6px"><input class="in" placeholder="Filter positions" style="width:100%;border:1px solid var(--border);border-radius:6px;padding:4px 6px;font-size:12px">${names.map(n=>`<div onclick="nowPick='${n}';render()" style="padding:5px 6px;border-radius:6px;cursor:pointer;${nowPick===n?'background:var(--muted);font-weight:600':''}" class="mono">${n}</div>`).join('')}</div>
+ <div style="flex:1"><div style="display:flex;align-items:center;margin-bottom:8px"><b>Position holders</b><button class="btn sm" style="margin-left:auto">Add holder</button></div>
+ ${map[nowPick]?`<table class="lst"><tr><th>Name</th><th>Email</th><th></th></tr>${ms.map(m=>`<tr><td>${m.n}</td><td>${mail(m.n)}</td><td><button class="btn sm">Remove</button></td></tr>`).join('')}</table>`:'<div class="hint">Nobody holds this position yet.</div>'}
+ <div class="hint" style="margin-top:8px">现状：英文；只有姓名和邮箱，看不到部门、到期时间、代理和原因（这些字段库里都有）；已到期的人仍混在列表里；要看岗位给了什么权限得去另一个页面。</div></div></div>`;}
+function nowAo(){return `<div class="head"><h1>访问总览</h1></div><div class="body"><div class="hint">现状：设置里没有这个页面。Studio 每个应用包里有一个「谁能看到哪些记录」页（按包），对象的默认可见范围分散在对象设计器里；要看全公司，只能一个包一个包地看。</div></div>`;}
+function nowSet(){return `<div class="head"><h1>CRM Sales User</h1><span class="chip mono">crm_sales_user</span><span class="chip mono">com.hotcrm</span></div>
+ <div class="tabs"><span class="on">对象权限</span><span>系统功能</span><span>数据范围规则</span><span>菜单可见</span><span>委派管理</span><span>被引用</span><span>历史</span><span>源码</span></div>
+ <div class="body"><div class="now-lock">🔒 Shipped by a package: read-only here. Duplicate it to make an editable copy.　<button class="btn sm">复制</button></div>
+ <div class="hint">现状：复制后跳到另一条记录「CRM Sales User (copy)」，存在「Acme Crm (custom)」包里（#41215）；岗位仍用原版，需要自己去每个岗位上替换。</div></div>`;}
+/* ================= NEW: position list ================= */
+function plist(){
+ const rows=POS.filter(p=>!q||p.label.includes(q)||(p.app||'').toLowerCase().includes(q.toLowerCase())||p.sets.some(s=>S[s].label.includes(q)));
+ return `<div class="head"><h1>岗位</h1><span style="margin-left:auto;position:relative">${W(`<button class="btn" onclick="modal={k:'newPos'};render()">新建岗位</button>${P(7,'right:-10px;top:-10px')}`)}</span></div>
+ <div class="sub2">岗位决定谁拿到哪些权限。一个人可以有多个岗位，拿到的是所有岗位权限之和。${P(1,'right:-8px;top:-2px')}</div>
+ <div class="filt" style="position:relative">${searchBox('搜索岗位或权限集')}${P(2,'left:280px;top:14px')}</div>
+ <div class="body"><table class="lst"><tr><th>岗位</th><th>来源</th><th>人数</th><th style="position:relative">使用的权限集${P(3,'left:86px;top:4px')}</th></tr>
+ ${rows.map(p=>`<tr class="click" onclick="openPos('${p.id}')"><td><b>${p.label}</b>${adj(p)?' <span class="cust">已调整</span>':''}${p.note?`<div class="hint">${p.note}</div>`:p.desc?`<div class="hint">${p.desc}</div>`:''}</td><td>${srcChip(p)}</td><td>${hc(p)??'—'}</td>
+ <td>${p.sets.map(s=>`<span class="setchip">${S[s].label}${custChip(S[s])}</span>`).join('')||'<span class="hint">无</span>'}${p.pending&&p.pending.length?`<span class="src" style="background:var(--amber-bg);color:var(--amber-fg)">${p.pending.length} 条应用建议待确认</span>`:''}</td></tr>`).join('')}
+ ${rows.length?'':`<tr><td colspan="4" class="hint">没有匹配的岗位。</td></tr>`}
+ </table></div>`;}
+function searchBox(ph){return `<input type="text" placeholder="${ph}" value="${q}" oninput="q=this.value;render();const e=document.querySelector('.filt input');e.focus();e.setSelectionRange(q.length,q.length)" style="border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12.5px;width:260px">`;}
+/* ================= NEW: position page ================= */
+function setCard(p,sid){
+ const o=S[sid],others=usedBy(sid).filter(x=>x.id!==p.id);
+ let st='',acts='';
+ if(o.src==='platform'){st=p.id==='guest'?'平台提供，访客的基础权限':'平台基础权限，所有人都需要，不能移除';}
+ else if(codeDeclared(sid)){st='在项目代码中声明：修改 <span class="mono">src/security/member.permission.ts</span>';}
+ else{
+  acts+=`<button class="btn sm" onclick="openSet('${sid}')">${canEdit(sid)?'编辑':'查看'}</button>`;
+  if(PH==='2'||p.src!=='app')acts+=W(`<button class="btn sm" onclick="modal={k:'rmSet',pid:'${p.id}',sid:'${sid}'};render()">移除</button>`);
+  if(p.id==='everyone'&&o.src==='app')st='应用建议给全体成员，已接受';
+  else if(o.only)st='只给这个岗位用 · 你加的';
+  else if(p.base&&!p.base.includes(sid))st='你加的';
+  else if(others.length)st=`也用于：${others.map(x=>x.label).join('、')}`;
+ }
+ return `<div class="card"><div style="flex:1;min-width:0"><div class="nm"><a onclick="openSet('${sid}')">${o.label}</a> ${srcChip(o)}${custChip(o)}</div><div class="sm">${o.sum}</div>${st?`<div class="st">${st}</div>`:''}</div><div class="acts">${acts}</div></div>`;}
+function posPage(p){
+ const isE=p.id==='everyone',isG=p.id==='guest',n=hc(p);
+ const intro=isE?'每位登录成员都有这个岗位。这里的权限集给所有人；删除、导出、查看全部、系统功能这类高权限不能放在这里。':isG?'未登录的访问者。只放公开页面需要的只读和提交权限。':p.src==='app'?(PH==='1'?`名称、说明和权限集由 ${p.app} 维护，只读；谁担任由你决定。要多给权限，可以让担任者同时担任你创建的岗位。`:`名称和说明由 ${p.app} 维护；使用哪些权限集、谁担任由你决定。`):'你创建的岗位，可以修改全部内容。';
+ if((isE||isG)&&ptab==='members')ptab='sets';
+ let acts='';
+ if(p.src==='own')acts=W(`<button class="btn" onclick="modal={k:'editPos',pid:'${p.id}'};render()">编辑</button><button class="btn" onclick="menu=!menu;render()">更多 ▾</button>${menu?`<div class="menu"><div class="danger" onclick="menu=false;modal={k:'delPos',pid:'${p.id}'};render()">删除岗位</div></div>`:''}`);
+ else if(adj(p))acts=W(`<button class="btn" onclick="menu=!menu;render()">更多 ▾</button>${menu?`<div class="menu"><div class="danger" onclick="menu=false;modal={k:'restorePos',pid:'${p.id}'};render()">恢复为应用默认</div></div>`:''}`);
+ let h=`<div class="crumb">${from==='ao'?`<a onclick="from=null;go('ao')">访问总览</a> /`:`<a onclick="go('plist')">岗位</a> /`}</div>
+ <div class="head" style="padding-top:4px"><h1>${p.label}</h1>${srcChip(p)}${adj(p)?' <span class="cust">已调整</span>':''}${n!=null?`<span>${n} 人</span>`:''}<span class="hd-acts">${acts}</span></div>
+ <div class="sub2">${p.desc&&!isE&&!isG?p.desc+' · ':''}${intro}${P(isE?30:4,'right:-8px;top:-2px')}</div>
+ <div class="tabs">${tab('sets','权限集','ptab')}${isE||isG?'':tab('members',`成员（${n}）`,'ptab',P(10,'right:-22px;top:0'))}${tab('what','能做什么','ptab',P(20,'right:-22px;top:0'))}</div>
+ <div class="body">`;
+ if(ptab==='sets')h+=posSets(p);else if(ptab==='members')h+=posMembers(p);else h+=posWhat(p);
+ return h+'</div>';}
+const tab=(k,l,v,pin)=>`<span class="${(v==='ptab'?ptab:stab)===k?'on':''}" style="position:relative" onclick="${v}='${k}';openF=null;menu=false;render()">${l}${pin||''}</span>`;
+function posSets(p){
+ const isE=p.id==='everyone';let h='';
+ if(isE)h+=`<div class="banner" style="background:hsl(240 10% 98%);border:1px solid var(--border);color:#555">每个对象默认谁能看到记录，在 <a onclick="go('ao')">访问总览</a> 中设置。</div>`;
+ if(adj(p)){const add=p.sets.filter(s=>!p.base.includes(s)),rm=p.base.filter(s=>!p.sets.includes(s));
+  h+=`<div class="banner" style="background:hsl(270 70% 97%);border:1px solid hsl(270 50% 88%);color:hsl(270 40% 30%);position:relative">与 ${p.app} 的默认相比：${add.length?`加了 ${add.map(s=>`「${S[s].label}」`).join('')}`:''}${add.length&&rm.length?'；':''}${rm.length?`去了 ${rm.map(s=>`「${S[s].label}」`).join('')}`:''}。${p.app} 升级时新加的权限集仍会加到这个岗位。${P(8,'right:-8px;top:-8px')}</div>`;}
+ h+=`<div class="sec">${isE?'正在给全体成员的权限集':'这个岗位的人拿到下面所有权限集之和'}${isE?P(31,'left:150px;top:-3px'):''}</div>`;
+ h+=p.sets.map(s=>setCard(p,s)).join('')||`<div class="hint" style="margin:6px 0">还没有权限集。担任这个岗位的人目前只有全体成员的权限。</div>`;
+ if(isE&&p.pending&&p.pending.length){
+  h+=`<div class="sec">应用建议给全体成员，等你确认${P(32,'left:180px;top:-3px')}</div>`;
+  h+=p.pending.map(s=>`<div class="card pend"><div style="flex:1"><div class="nm">${S[s].label} ${srcChip(S[s])}</div><div class="sm">${S[s].sum}</div><div class="st">${S[s].app} 建议把它给所有成员。接受前不会生效。</div></div><div class="acts">${W(`<button class="btn sm pri" onclick="accept('${s}')">接受</button><button class="btn sm" onclick="decline('${s}')">不接受</button>`)}</div></div>`).join('');
+ }
+ if(isE&&p.declined&&p.declined.length){
+  h+=`<div class="sec" style="position:relative"><a onclick="showDec=!showDec;render()">${showDec?'▾':'▸'} 已不接受（${p.declined.length}）</a>${P(33,'left:110px;top:-3px')}</div>`;
+  if(showDec)h+=p.declined.map(s=>`<div class="card"><div style="flex:1"><div class="nm">${S[s].label} ${srcChip(S[s])}</div><div class="sm">${S[s].sum}</div></div><div class="acts">${W(`<button class="btn sm" onclick="reconsider('${s}')">重新考虑</button>`)}</div></div>`).join('');
+ }
+ if(PH==='2'||p.src==='own')h+=W(`<div style="margin-top:10px;position:relative;display:inline-block"><button class="btn" onclick="modal={k:'pick',pid:'${p.id}'};render()">＋ 添加权限集</button>${P(6,'right:-14px;top:-8px')}</div>`);
+ return h;}
+function posMembers(p){
+ const all=MEM[p.id]||[];
+ const F=[['all','当前有效'],['soon','30 天内到期'],['deleg','代理'],['ended','已结束']];
+ let rows=all.filter(m=>mf==='ended'?!active(m):active(m));
+ if(mf==='soon')rows=rows.filter(m=>m.until&&daysTo(m.until)<=30);
+ if(mf==='deleg')rows=rows.filter(m=>m.deleg);
+ if(q)rows=rows.filter(m=>m.n.includes(q)||(m.dept||dept(m.n)).includes(q));
+ const cnt=k=>k==='all'?all.filter(active).length:k==='ended'?all.filter(m=>!active(m)).length:k==='soon'?all.filter(m=>active(m)&&m.until&&daysTo(m.until)<=30).length:all.filter(m=>active(m)&&m.deleg).length;
+ let h=`<div class="tb" style="position:relative"><span class="pillf">${F.map(f=>`<span class="${mf===f[0]?'on':''}" onclick="mf='${f[0]}';render()">${f[1]} ${cnt(f[0])}</span>`).join('')}</span>${P(11,'left:330px;top:-6px')}
+ <input type="text" placeholder="搜索姓名或部门" value="${q}" oninput="q=this.value;render();const e=document.querySelector('.tb input');e.focus();e.setSelectionRange(q.length,q.length)">
+ <span style="margin-left:auto;position:relative">${W(`<button class="btn pri" onclick="modal={k:'addMem',pid:'${p.id}'};render()">＋ 添加成员</button>${P(12,'right:-10px;top:-10px')}`)}</span></div>
+ <table class="lst"><tr><th>成员</th><th style="position:relative">所属部门${P(13,'left:58px;top:4px')}</th><th style="position:relative">有效期${P(14,'left:46px;top:4px')}</th><th>说明</th><th>添加人</th><th></th></tr>
+ ${rows.map(m=>{const i=all.indexOf(m);const d=m.until?daysTo(m.until):null;
+  const v=!m.until?'长期':!active(m)?`<span class="hint">已于 ${m.until} 结束</span>`:`至 ${m.until}${d<=30?` <span class="soon">（还剩 ${d} 天）</span>`:''}`;
+  const ex=m.deleg?`<span class="tagd">代理</span> 替 ${m.deleg}${m.reason?'，'+m.reason.replace(m.deleg,''):''}`:m.reason;
+  const dp=m.dept?m.dept:`<span class="hint">跟随本人（${dept(m.n)}）</span>`;
+  return `<tr><td><b>${m.n}</b><div class="hint">${mail(m.n)}</div></td><td>${dp}</td><td>${v}</td><td style="max-width:200px">${ex||'<span class="hint">—</span>'}</td><td><span class="hint">${m.by}<br>${m.at}</span></td>
+  <td style="white-space:nowrap">${W(`${m.deleg||PH==='1'?'':`<button class="btn sm" onclick="modal={k:'editMem',pid:'${p.id}',i:${i}};render()">${active(m)?'修改':'重新添加'}</button>`}${active(m)?` <button class="btn sm" onclick="modal={k:'rmMem',pid:'${p.id}',i:${i}};render()">${m.deleg?'提前结束':'移除'}</button>`:''}`)}</td></tr>`}).join('')}
+ ${rows.length?'':`<tr><td colspan="6" class="hint">${mf==='all'&&!q?'还没有人担任这个岗位。点「添加成员」开始。':'没有符合条件的成员。'}</td></tr>`}
+ </table>
+ <div class="hint" style="margin-top:8px;position:relative">${p.deleg?`这个岗位允许代理：担任者可以在「我的岗位」中把它临时交给别人，最长 30 天，到期自动结束；这里只能提前结束。`:`这个岗位不允许代理。`}${P(15,'right:-8px;top:-4px')}</div>`;
+ return h;}
+function effObjs(p){
+ const sets=p.sets.slice();if(withE&&p.id!=='everyone'&&p.id!=='guest')pos('everyone').sets.forEach(s=>{if(!sets.includes(s))sets.push(s)});
+ const map={},rk=v=>SCOPES.findIndex(z=>z[0]===v);
+ sets.forEach(s=>S[s].objs.forEach(r=>{const m=map[r.o]||(map[r.o]={o:r.o,r:0,c:0,e:0,d:0,x:0,t:0,va:0,ma:0,rs:'',ws:'',fl:0,from:[]});['r','c','e','d','x','t','va','ma'].forEach(k=>{if(r[k])m[k]=1});if(rk(r.rs)>rk(m.rs))m.rs=r.rs;if(rk(r.ws)>rk(m.ws))m.ws=r.ws;m.fl+=r.f.length;m.from.push(S[s].label)}));
+ const sys=[];sets.forEach(s=>S[s].sys.forEach(k=>{if(!sys.find(x=>x[0]===k))sys.push([k,S[s].label])}));
+ return {objs:Object.values(map),sys,sets};}
+const scopeTxt=(r,k)=>(k==='rs'?r.va:r.ma)?'<span style="color:var(--red)">全部</span>':SCOPES.find(z=>z[0]===r[k])[1];
+function posWhat(p){
+ const E=effObjs(p),ck=v=>v?'✓':'<span class="hint">—</span>';
+ let h=`<div class="tb">${p.id!=='everyone'&&p.id!=='guest'?`<label style="font-size:12.5px"><input type="checkbox" ${withE?'checked':''} onchange="withE=this.checked;render()"> 包含全体成员的权限</label>`:''}<span class="hint" style="margin-left:auto">只读汇总。要改，到「权限集」页签。</span></div>
+ <table class="ox"><tr><th class="l">对象</th><th>读取</th><th>创建</th><th>编辑</th><th>删除</th><th>导出</th><th>转移</th><th class="l">记录范围（看）</th><th class="l">记录范围（改）</th><th class="l">字段</th><th class="l">来自</th></tr>
+ ${E.objs.map(r=>`<tr><td class="l">${r.o}</td><td>${ck(r.r)}</td><td>${ck(r.c)}</td><td>${ck(r.e)}</td><td>${ck(r.d)}</td><td>${ck(r.x)}</td><td>${ck(r.t)}</td><td class="l">${scopeTxt(r,'rs')}</td><td class="l">${r.e||r.d?scopeTxt(r,'ws'):'<span class="hint">—</span>'}</td><td class="l hint">${r.fl?r.fl+' 个受限':'全部'}</td><td class="l hint">${r.from.join('、')}</td></tr>`).join('')}</table>
+ <div class="hint" style="margin-top:4px">记录范围再叠加各权限集的「记录范围规则」，规则之间取并集。</div>
+ <div class="grp2">系统功能</div>${E.sys.length?E.sys.map(x=>`<div class="hint" style="color:#333">· ${SYS.find(s=>s[0]===x[0])[1]} <span class="hint">（来自 ${x[1]}）</span></div>`).join(''):'<div class="hint">没有额外的系统功能。</div>'}
+ <div class="hint" style="margin-top:10px">某个人实际能做什么，还要加上这个人的其他岗位和个人例外：在用户页查看。</div>`;
+ return h;}
+/* ================= NEW: permission sets ================= */
+function slist(){
+ const ids=Object.keys(S).filter(s=>!q||S[s].label.includes(q)||(S[s].app||'').toLowerCase().includes(q.toLowerCase()));
+ return `<div class="head"><h1>权限集</h1><span style="margin-left:auto;position:relative">${W(`<button class="btn" onclick="modal={k:'newSet'};render()">新建权限集</button>${P(41,'right:-10px;top:-10px')}`)}</span></div>
+ <div class="sub2">权限集是一组权限，通过岗位给到人。${PH==='1'?'应用自带的权限集只读，需要调整时新建相似。':'应用自带的权限集可以直接调整，名称不变；只记下你改的项，其余随应用升级更新。'}${P(40,'right:-8px;top:-2px')}</div>
+ <div class="filt">${searchBox('搜索权限集或应用')}</div>
+ <div class="body"><table class="lst"><tr><th>权限集</th><th>来源</th><th>用于岗位</th><th>人数</th></tr>
+ ${ids.map(s=>{const o=S[s],u=usedBy(s),ex=(EX[s]||[]).length;return `<tr class="click" onclick="openSet('${s}')"><td><b>${o.label}</b>${custChip(o)}${HI(s)?' <span class="hitag">高权限</span>':''}<div class="hint">${o.sum}</div></td><td>${srcChip(o)}</td><td>${u.map(x=>x.label).join('、')||'<span class="hint">未使用</span>'}${ex?`<div class="hint">个人例外 ${ex} 人</div>`:''}</td><td>${u.some(x=>x.id==='guest')?'—':people(s)+ex}</td></tr>`}).join('')}
+ ${ids.length?'':`<tr><td colspan="4" class="hint">没有匹配的权限集。</td></tr>`}
+ </table></div>`;}
+function setPage(sid){
+ const o=S[sid],u=usedBy(sid),n=people(sid),ex=EX[sid]||[],ed=canEdit(sid);
+ let acts='';
+ if(o.wasHi===undefined&&!dirty)o.wasHi=!!HI(sid);
+ const nd=diffs(sid).length;
+ if(o.src==='app'&&!codeDeclared(sid)&&PH==='1')acts=W(`<button class="btn" onclick="modal={k:'newSet',from:'${sid}'};render()">新建相似</button>`);
+ else if(o.src==='app'&&!codeDeclared(sid))acts=`${o.cust?'':W(`<button class="btn pri" onclick="S['${sid}'].cust=true;render()">调整</button>${P(50,'right:-10px;top:-10px')}`)}<button class="btn" onclick="menu=!menu;render()">更多 ▾</button>${menu?`<div class="menu"><div onclick="menu=false;modal={k:'orig',sid:'${sid}'};render()">对照应用默认</div>${W(`<div onclick="menu=false;modal={k:'newSet',from:'${sid}'};render()">新建相似</div>${nd?`<div class="danger" onclick="menu=false;modal={k:'restore',sid:'${sid}'};render()">全部恢复为应用默认</div>`:''}`)}</div>`:''}${P(52,'right:-10px;top:-10px')}`;
+ else if(o.src==='own')acts=W(`<button class="btn" onclick="modal={k:'editSet',sid:'${sid}'};render()">编辑</button><button class="btn" onclick="menu=!menu;render()">更多 ▾</button>${menu?`<div class="menu"><div onclick="menu=false;modal={k:'newSet',from:'${sid}'};render()">以此为模板新建</div><div class="danger" onclick="menu=false;modal={k:'delSet',sid:'${sid}'};render()">删除权限集</div></div>`:''}`);
+ const sub=PH==='2'&&o.src==='app'&&nd?`在 ${o.app} ${upgraded&&sid==='crm_sales_user'?'2.3':'2.2'} 默认之上调整了 ${nd} 项 · `:'';
+ let h=`<div class="crumb"><a onclick="go('slist')">权限集</a> /</div>
+ <div class="head" style="padding-top:4px"><h1>${o.label}</h1>${srcChip(o)}${custChip(o)}${HI(sid)?` <span class="hitag" title="含${HI(sid)}">高权限</span>`:''}<span class="hd-acts">${acts}</span></div>
+ <div class="sub2" style="position:relative">${sub}${o.desc?o.desc+' · ':''}用于 ${u.length} 个岗位${u.some(x=>x.id==='guest')?'':`、${n} 人`}${ex.length?`，个人例外 ${ex.length} 人`:''}${nd?P(51,'right:-8px;top:-2px'):''}</div>
+ <div class="tabs">${tab('obj','对象权限','stab')}${tab('sys','系统功能','stab',P(60,'right:-20px;top:0'))}${tab('rls','记录范围规则','stab',P(61,'right:-20px;top:0'))}${tab('menu','应用可见','stab',P(62,'right:-20px;top:0'))}${tab('used',`使用情况（${u.length+ex.length}）`,'stab',P(63,'right:-20px;top:0'))}</div><div class="body">`;
+ if(PH==='2'&&o.src==='app'&&o.cust)h+=`<div class="banner ok">正在调整。只记下你改动的格子（紫色框）；没改的格子继续随 ${o.app} 升级更新。名称不变，用到它的岗位、审批、共享照常。<span class="r">${dirty?'':`<button class="btn sm" onclick="S['${sid}'].cust=false;render()">完成</button>`}</span></div>`;
+ if(PH==='2'&&upgraded&&sid==='crm_sales_user'&&!o.ack&&(o.upd||[]).length)h+=`<div class="banner up" style="position:relative;display:block">${o.app} 已升级到 2.3。<b>已自动生效</b>：${o.upd.join('；')}。${(o.conf||[]).length?`<div style="margin-top:6px"><b style="color:var(--red)">应用也改了你调整过的项，按你的设置继续生效：</b>${o.conf.map((c,ci)=>`<div style="margin-top:4px">· ${c.o} · ${KL[c.k]}：应用改为「${vtxt(c.k,c.nv)}」，你的「${vtxt(c.k,c.mine)}」继续生效 ${W(`<button class="btn sm" onclick="adopt('${sid}',${ci})">采用应用新值</button>`)}</div>`).join('')}</div>`:''}<div style="margin-top:6px"><button class="btn sm" onclick="modal={k:'orig',sid:'${sid}'};render()">对照应用默认</button> ${W(`<button class="btn sm" onclick="S['${sid}'].ack=true;render()">知道了</button>`)}</div>${P(53,'right:-8px;top:-8px')}</div>`;
+ if(stab!=='used'){
+  if(o.src==='app'&&!(PH==='2'&&o.cust)&&!codeDeclared(sid))h+=`<div class="ronly">随 ${o.app} 提供，随应用升级更新。${ro?'':PH==='1'?'需要调整时点右上角「新建相似」，改好后把新权限集加到你的岗位上。':'可以点右上角「调整」直接修改：名称不变，只记下你改的格子，其余继续随应用升级更新。'}</div>`;
+  if(codeDeclared(sid))h+=`<div class="ronly">在项目代码中声明，在这里只读：修改 <span class="mono">src/security/member.permission.ts</span></div>`;
+  if(o.src==='platform')h+=`<div class="ronly">平台提供，不能修改。</div>`;
+ }
+ h+=({obj:setObj,sys:setSys,rls:setRls,menu:setMenu,used:setUsed})[stab](sid,ed);
+ if(ed&&dirty){const blk=anchorBlock(sid);
+  h+=`<div class="banner ${blk?'up':''}" style="position:sticky;bottom:0;margin-top:12px;${blk?'':'background:hsl(240 10% 97%);border:1px solid var(--border);color:#333'}">${blk?`不能保存：${blk}。去掉它，或先把这个权限集从全体成员中移除。`:`有未保存的修改，保存后 ${n+ex.length} 人立即生效。${trap(sid)}${HI(sid)&&!o.wasHi?` <b style="color:var(--red)">这次修改让它变成了高权限（含${HI(sid)}）。</b>`:''}`}<span class="r"><button class="btn sm" onclick="discard('${sid}')">放弃修改</button>${blk?'':`<button class="btn sm pri" onclick="save('${sid}')">保存</button>`}</span>${P(56,'right:-8px;top:-8px')}</div>`;}
+ return h+'</div>';}
+function setObj(sid,ed){
+ const o=S[sid],dis=ed?'':'disabled';
+ const mk=(i,k)=>PH==='2'&&o.src==='app'&&cellDiff(sid,o.objs[i],k)?' adjc':'';
+ const cb=(i,k)=>`<span title="${mk(i,k)?'已调整，应用默认：'+((baseOf(sid).find(x=>x.o===o.objs[i].o)||{})[k]?'✓':'不勾'):''}" class="cb ${o.objs[i][k]?'on':''} ${ed?'':'ro'}${mk(i,k)}" onclick="${ed?`tog('${sid}',${i},'${k}')`:''}">${o.objs[i][k]?'✓':''}</span>`;
+ const sc=(r,i,k,all)=>all?'<span class="hint">全部</span>':`<select class="sel${mk(i,k)}" ${dis} onchange="S['${sid}'].objs[${i}].${k}=this.value;dirty=true;render()">${SCOPES.map(z=>`<option value="${z[0]}" ${r[k]===z[0]?'selected':''}>${z[1]}</option>`).join('')}</select>`;
+ let h=`<table class="ox"><tr><th class="l">对象</th><th>读取</th><th>创建</th><th>编辑</th><th>删除</th><th class="l" style="position:relative">记录范围（看）${P(54,'right:-4px;top:-6px')}</th><th class="l">记录范围（改）</th><th>导出</th><th>转移</th><th class="hi" title="不受共享规则限制">查看全部</th><th class="hi" title="不受共享规则限制">修改全部</th><th class="l" style="position:relative">字段${P(55,'left:30px;top:-6px')}</th></tr>`;
+ o.objs.forEach((r,i)=>{
+  const rowAdj=PH==='2'&&o.src==='app'&&(KS.some(k=>cellDiff(sid,r,k))||JSON.stringify(r.f)!==JSON.stringify((baseOf(sid).find(x=>x.o===r.o)||{}).f));
+  h+=`<tr><td class="l">${r.o}${rowAdj?`<div class="hint" style="color:hsl(270 50% 40%)">${baseOf(sid).find(x=>x.o===r.o)?'已调整':'本组织添加'}${ed?` · <a onclick="restoreRow('${sid}',${i})">恢复</a>`:''}</div>`:''}</td><td>${cb(i,'r')}</td><td>${cb(i,'c')}</td><td>${cb(i,'e')}</td><td>${cb(i,'d')}</td>
+  <td class="l">${sc(r,i,'rs',r.va)}</td><td class="l">${r.e||r.d?sc(r,i,'ws',r.ma):'<span class="hint">—</span>'}</td>
+  <td>${cb(i,'x')}</td><td>${cb(i,'t')}</td><td>${cb(i,'va')}</td><td>${cb(i,'ma')}</td>
+  <td class="l"><a onclick="openF=openF===${i}?null:${i};render()">${r.f.length?`${r.f.length} 个字段受限`:'全部可见'}</a></td></tr>`;
+  if(openF===i){
+   h+=`<tr class="frow"><td colspan="12" class="l"><table class="ox" style="margin:4px 0 4px 16px;width:60%"><tr><th class="l">字段</th><th>可读</th><th>可编辑</th></tr>
+   ${(r.f.length?r.f:[['（未单独设置的字段按对象权限）',1,1]]).map(f=>`<tr><td class="l">${f[0]}</td><td><span class="cb ro ${f[1]?'on':''}">${f[1]?'✓':''}</span></td><td><span class="cb ro ${f[2]?'on':''}">${f[2]?'✓':''}</span></td></tr>`).join('')}</table>
+   ${ed?'<button class="btn sm" style="margin-left:16px">＋ 限制一个字段</button>':''}</td></tr>`;}
+ });
+ h+=`</table>${ed?`<div style="margin-top:8px"><button class="btn sm">＋ 添加对象</button></div>`:''}
+ <div class="hint" style="margin-top:6px">「按对象默认」= 访问总览里这个对象的「默认谁能看到记录」。勾选联动、批量设置、按应用分组等交互见「对象权限 v5」设计稿。</div>`;
+ return h;}
+function setSys(sid,ed){const o=S[sid];
+ return `<div class="hint" style="margin-bottom:6px">系统功能都算高权限，不能放进会给全体成员或访客的权限集；应用声明的功能除外。清单来自平台和已安装应用声明的功能。</div>`+SYS.map(s=>`<div class="sysrow"><div><b>${s[1]}</b> ${s[3]?`<span class="src s-app">${s[3]} 声明</span>`:''}<div class="d">${s[2]}</div></div><span class="sw2 ${o.sys.includes(s[0])?'on':''} ${ed?'':'ro'}" onclick="${ed?`togSys('${sid}','${s[0]}')`:''}"></span></div>`).join('');}
+function setRls(sid,ed){const o=S[sid];
+ let h=`<div class="hint" style="margin-bottom:8px">按条件放开记录：满足条件的记录，持有人可以看到。一个人有多个权限集时，各权限集放开的记录合在一起；所以这里只能放宽，不能收紧别的权限集已经给的。「写入时检查」在保存记录时校验条件，不满足就拒绝。</div>`;
+ h+=o.rls.length?`<table class="lst"><tr><th>对象</th><th>类型</th><th>条件</th><th></th></tr>${o.rls.map((r,i)=>`<tr><td>${r.o}</td><td>${r.k}</td><td>${r.c}</td><td>${ed?`<button class="btn sm" onclick="modal={k:'rule',sid:'${sid}',i:${i}};render()">修改</button> <button class="btn sm" onclick="modal={k:'delRule',sid:'${sid}',i:${i}};render()">删除</button>`:''}</td></tr>`).join('')}</table>`:`<div class="hint" style="padding:10px 0">没有记录范围规则。</div>`;
+ if(ed)h+=`<div style="margin-top:8px"><button class="btn sm" onclick="modal={k:'rule',sid:'${sid}',i:-1};render()">＋ 添加规则</button></div>`;
+ return h;}
+function setMenu(sid,ed){const o=S[sid];
+ return `<div class="hint" style="margin-bottom:8px">决定应用是否出现在持有人的应用列表里，不授予数据权限。一个人有多个权限集时取最宽松的：隐藏 &lt; 显示 &lt; 显示并首次打开。</div>
+ <table class="lst"><tr><th>应用</th><th>可见</th></tr>${APPS.map(a=>`<tr><td>${a}</td><td><select class="sel" ${ed?'':'disabled'} onchange="S['${sid}'].menu['${a}']=this.value;dirty=true;render()">${MENUL.map(m=>`<option value="${m[0]}" ${(o.menu[a]||'')===m[0]?'selected':''}>${m[1]}</option>`).join('')}</select></td></tr>`).join('')}</table>`;}
+function setUsed(sid){const u=usedBy(sid),ex=EX[sid]||[];
+ let h=`<div class="sec">岗位（${u.length}）</div>`;
+ h+=u.length?`<table class="lst"><tr><th>岗位</th><th>来源</th><th>人数</th></tr>${u.map(p=>`<tr class="click" onclick="openPos('${p.id}')"><td>${p.label}</td><td>${srcChip(p)}</td><td>${hc(p)??'—'}</td></tr>`).join('')}</table>`:'<div class="hint">还没有岗位使用。到岗位上「添加权限集」。</div>';
+ h+=`<div class="sec" style="position:relative">个人例外（${ex.length}）${P(64,'left:90px;top:-3px')}</div><div class="hint" style="margin-bottom:6px">不通过岗位、直接给某个人。用于临时情况，新加的必须填到期时间。</div>`;
+ h+=ex.length?`<table class="lst"><tr><th>成员</th><th>到期</th><th>原因</th><th>添加人</th><th></th></tr>${ex.map((m,i)=>`<tr><td><b>${m.n}</b><div class="hint">${dept(m.n)}</div></td><td>${m.sysg?'<span class="hint">长期（系统授予）</span>':!m.until?`<span class="soon">长期 · 没有到期时间</span>`:`至 ${m.until}${daysTo(m.until)<=30?` <span class="soon">（还剩 ${daysTo(m.until)} 天）</span>`:''}`}</td><td>${m.reason||'<span class="hint">—</span>'}</td><td class="hint">${m.by}<br>${m.at}</td><td style="white-space:nowrap">${m.sysg?'<span class="hint">由平台维护</span>':W(`${!m.until?`<button class="btn sm" onclick="modal={k:'fixEx',sid:'${sid}',i:${i}};render()">补填到期</button> `:''}<button class="btn sm" onclick="modal={k:'endEx',sid:'${sid}',i:${i}};render()">提前结束</button>`)}</td></tr>`).join('')}</table>`:'';
+ h+=W(`<div style="margin-top:8px"><button class="btn sm" onclick="modal={k:'addEx',sid:'${sid}'};render()">＋ 给某个人单独开</button></div>`);
+ return h;}
+/* ================= modals ================= */
+const MB=(t,body,ok,okFn,danger,w)=>`<div class="modal-bg"><div class="modal" ${w?`style="width:${w}px"`:''}><h3>${t}</h3>${body}<div class="foot"><button class="btn" onclick="modal=null;render()">取消</button><button class="btn pri" ${danger?'style="background:var(--red);border-color:var(--red)"':''} onclick="${okFn}">${ok}</button></div></div></div>`;
+const KEY=(v,ph)=>`<details style="margin-top:10px;font-size:12px"><summary class="hint" style="cursor:pointer">系统名称：${v}（自动生成）</summary><input type="text" value="${v}" placeholder="${ph}" style="margin-top:4px"><div class="hint">用于导入导出和代码引用，创建后不能修改。</div></details>`;
+function custModal(){const o=S[modal.sid],u=usedBy(modal.sid),n=people(modal.sid),ex=(EX[modal.sid]||[]).length;
+ return MB(`定制「${o.label}」`,`<div class="row">定制后，这个权限集可以直接修改。名称不变，仍在原来的位置。</div>
+ <div class="row">正在使用它的：${u.map(x=>`「${x.label}」`).join('')}${ex?`，以及 ${ex} 个个人例外`:''}，共 ${n+ex} 人。这些都会一起改用定制版；定制的那一刻内容与原来相同，没有人会丢失权限。</div>
+ <div class="row">以后 ${o.app} 更新原版时会提醒你，不会自动修改你的定制。随时可以恢复为应用默认。</div>`,'定制','doCust()');}
+function restoreModal(){const o=S[modal.sid],n=people(modal.sid);
+ const d=diffs(modal.sid);return MB(`「${o.label}」全部恢复为应用默认？`,`<div class="row">你调整的 ${d.length} 项改回 ${o.app} 的默认：${d.join('、')}。使用它的 ${n} 人立即按应用默认生效。以后随应用升级更新。</div>`,'全部恢复','doRestore()',true);}
+function restorePosModal(){const p=pos(modal.pid);
+ return MB(`把「${p.label}」恢复为 ${p.app} 的默认？`,`<div class="row">权限集改回：${p.base.map(s=>`「${S[s].label}」`).join('')}。你加的会被移除，去掉的会加回来。${hc(p)} 人立即生效。</div>`,'恢复为应用默认','doRestorePos()',true);}
+function pickModal(){const p=pos(modal.pid),isE=p.id==='everyone',isG=p.id==='guest';
+ const cands=Object.keys(S).filter(s=>!p.sets.includes(s)&&!(p.pending||[]).includes(s)&&S[s].src!=='platform');
+ return MB(`给「${p.label}」添加权限集`,`<input type="text" placeholder="搜索权限集" style="margin-bottom:4px">`+cands.map(s=>{const o=S[s],why=isE?HI(s):isG?GHI(s):'';return `<label class="pick ${why?'dis':''}"><input type="radio" name="pk" value="${s}" ${why?'disabled':''}><div><b>${o.label}</b> ${srcChip(o)}${custChip(o)}${!why&&HI(s)?' <span class="hitag">高权限</span>':''}<div class="hint">${o.sum}</div>${why?`<div class="why">含${why}，不能给${p.label}</div>`:''}</div></label>`}).join('')+(PH==='2'&&!isE&&!isG?`<div class="sec" style="margin-top:12px">或者只加单项权限</div><div style="display:flex;gap:6px;align-items:center"><select id="sgo" class="sel">${[...new Set(Object.values(OBJ0).flat().map(r=>r.o).filter(x=>x!=='所有对象'))].map(x=>`<option>${x}</option>`).join('')}</select><select id="sgk" class="sel">${['r','c','e','d','x'].map(k=>`<option value="${k}">${KL[k]}</option>`).join('')}</select><button class="btn sm" onclick="doSingle()">添加这一项</button></div><div class="hint">会放进「${p.label} · 补充权限」（只给这个岗位用，在权限集列表里能看到）。</div>`:'')+`<div class="where">${hc(p)?`添加后 ${hc(p)} 人立即生效。`:''}</div>`,'添加','doPick()');}
+function origModal(){const o=S[modal.sid];const src=baseOf(modal.sid);const K=['r','c','e','d','x','t','va','ma'];
+ const names=[...new Set(src.map(r=>r.o).concat(o.objs.map(r=>r.o)))];
+ return `<div class="modal-bg"><div class="modal" style="width:680px"><h3>对照应用默认：${o.label}</h3><div class="row">左边是现在生效的（含你的调整），右边是 ${o.app} ${upgraded?'2.3':'2.2'} 的默认。只读。</div>
+ <table class="ox diff"><tr><th class="l">对象</th><th colspan="8">现在生效</th><th colspan="8">应用默认</th></tr><tr><th></th>${['读','建','改','删','导','转','看全','改全'].concat(['读','建','改','删','导','转','看全','改全']).map(x=>`<th style="font-size:11px">${x}</th>`).join('')}</tr>
+ ${names.map(nm=>{const m=o.objs.find(x=>x.o===nm),r=src.find(x=>x.o===nm);return `<tr><td class="l">${nm}${!r?' <span class="hint">（本组织添加）</span>':!m?' <span class="hint">（本组织移除）</span>':''}</td>${K.map(k=>`<td><span class="cb ro ${m&&m[k]?'on':''}">${m&&m[k]?'✓':''}</span></td>`).join('')}${K.map(k=>`<td class="${(m?m[k]:0)!==(r?r[k]:0)?'chg':''}"><span class="cb ro ${r&&r[k]?'on':''}">${r&&r[k]?'✓':''}</span></td>`).join('')}</tr>`}).join('')}</table>
+ <div class="row">${o.sys.join()!==(SYS0[modal.sid]||[]).join()?'系统功能：有不同。':'系统功能：相同。'}记录范围规则：相同。应用可见：相同。<span class="hint">黄色格子表示两边不同。</span></div>
+ <div class="foot"><button class="btn" onclick="modal=null;render()">关闭</button></div></div></div>`;}
+function addMemModal(){const p=pos(modal.pid),have=(MEM[p.id]||[]).filter(active).map(m=>m.n);const c=ORG.filter(x=>!have.includes(x[0]));
+ return MB(`给「${p.label}」添加成员`,`<label class="f">成员</label><input type="text" placeholder="搜索姓名或部门" style="margin-bottom:4px"><div class="mlist">${c.map(x=>`<label><input type="checkbox" value="${x[0]}" class="am"> ${x[0]} <span class="hint">${x[1]}</span></label>`).join('')}</div>
+ <label class="f">有效期</label><label style="font-size:12.5px"><input type="radio" name="vt" value="" checked> 长期</label>　<label style="font-size:12.5px"><input type="radio" name="vt" value="2027-03-31"> 到 <input type="date" value="2027-03-31" style="font-size:12px"> 当天结束</label>
+ <label class="f">说明（可选）</label><input type="text" id="amr" placeholder="例如：新入职、兼任">
+ <div class="where">所属部门默认跟随每个人自己的部门，调部门后自动跟着变；需要时可单独指定。只能选择本组织的成员。</div>`,'添加','doAddMem()');}
+function editMemModal(){const p=pos(modal.pid),m=MEM[p.id][modal.i];
+ return MB(`修改 ${m.n} 在「${p.label}」中的设置`,`<label class="f">所属部门</label><label style="font-size:12.5px"><input type="radio" name="ed" value="" ${!m.dept?'checked':''}> 跟随本人（${dept(m.n)}）</label><br><label style="font-size:12.5px"><input type="radio" name="ed" value="x" ${m.dept?'checked':''}> 指定为 <select id="emd">${['华东销售部','华南销售部','财务部','市场部'].map(d=>`<option ${m.dept===d?'selected':''}>${d}</option>`).join('')}</select></label><div class="hint">决定「本部门」「本部门及下级」从哪个部门算。</div>
+ <label class="f">有效期</label><label style="font-size:12.5px"><input type="radio" name="evt" value="" ${!m.until?'checked':''}> 长期</label>　<label style="font-size:12.5px"><input type="radio" name="evt" value="x" ${m.until?'checked':''}> 到 <input type="date" id="emu" value="${m.until&&m.until>=TODAY?m.until:'2027-03-31'}" style="font-size:12px"> 当天结束</label>
+ <label class="f">说明</label><input type="text" id="emr" value="${m.reason}">`,active(m)?'保存':'重新添加','doEditMem()');}
+function rmMemModal(){const p=pos(modal.pid),m=MEM[p.id][modal.i];
+ const other=Object.keys(MEM).filter(k=>k!==p.id&&MEM[k].some(x=>x.n===m.n&&active(x))).map(k=>pos(k)?.label).filter(Boolean);
+ return MB(m.deleg?`提前结束 ${m.n} 的代理？`:`把 ${m.n} 从「${p.label}」移除？`,`<div class="row">${m.n} 将立即失去这个岗位带来的权限：${p.sets.map(s=>`「${S[s].label}」`).join('')}。${other.length?`其他岗位（${other.join('、')}）不受影响。`:''}记录会保留在「已结束」里。</div>`,m.deleg?'提前结束':'移除','doRmMem()',true);}
+function rmSetModal(){const p=pos(modal.pid),o=S[modal.sid];
+ return MB(`从「${p.label}」移除「${o.label}」？`,`<div class="row">${p.id==='everyone'?'所有成员':`${hc(p)} 人`}将立即失去这个权限集给的权限，除非他们从别的岗位也拿到它。${p.base&&p.base.includes(modal.sid)?`这是 ${p.app} 默认给这个岗位的，以后可以「恢复为应用默认」。`:''}</div>`,'移除','doRmSet()',true);}
+function newPosModal(){
+ return MB('新建岗位',`<label class="f">名称</label><input type="text" id="npn" placeholder="例如：华南区域经理">
+ <label class="f">说明</label><input type="text" id="npd" placeholder="这个岗位的人负责什么">
+ <label class="f">权限集（可以稍后再加）</label><div class="mlist">${Object.keys(S).filter(s=>S[s].src!=='platform').map(s=>`<label><input type="checkbox" value="${s}" class="nps"> ${S[s].label} ${srcChip(S[s])}${HI(s)?' <span class="hitag">高权限</span>':''}</label>`).join('')}</div>
+ <label style="display:block;margin-top:10px;font-size:12.5px"><input type="checkbox" id="npg"> 允许担任者把这个岗位临时代理给别人（最长 30 天）</label>
+ ${KEY('position_south_region_mgr','小写字母、数字和下划线')}${WHERE}`,'创建','doNewPos()');}
+function editPosModal(){const p=pos(modal.pid);
+ return MB('编辑岗位',`<label class="f">名称</label><input type="text" id="epn" value="${p.label}"><label class="f">说明</label><input type="text" id="epd" value="${p.desc||''}"><label style="display:block;margin-top:10px;font-size:12.5px"><input type="checkbox" id="epg" ${p.deleg?'checked':''}> 允许担任者把这个岗位临时代理给别人（最长 30 天）</label>`,'保存','doEditPos()');}
+function delPosModal(){const p=pos(modal.pid);
+ return MB(`删除岗位「${p.label}」？`,`<div class="row">${hc(p)} 人将立即失去这个岗位带来的权限，他们的岗位记录一并删除。权限集本身不会删除。删除后无法恢复。</div>`,'删除岗位','doDelPos()',true);}
+function newSetModal(){const from=modal.from||'';
+ return MB('新建权限集',`<label class="f">名称</label><input type="text" id="nsn" value="${from?S[from].label+'（新）':''}" placeholder="例如：华南导出">
+ <label class="f">说明</label><input type="text" id="nsd">
+ <label class="f">起点</label><select id="nsf"><option value="">空白</option>${Object.keys(S).map(s=>`<option value="${s}" ${s===from?'selected':''}>复制「${S[s].label}」的内容</option>`).join('')}</select>
+ <div class="hint">复制只是起点：新权限集和原来的没有关联，原来的更新不会提醒。${PH==='2'?'只想在应用权限集上改几项，用它右上角的「调整」，不用复制。':''}</div>${KEY('permset_south_export','小写字母、数字和下划线')}${WHERE}`,'创建','doNewSet()');}
+function editSetModal(){const o=S[modal.sid];
+ return MB('编辑权限集',`<label class="f">名称</label><input type="text" id="esn" value="${o.label}"><label class="f">说明</label><input type="text" id="esd" value="${o.desc||''}">`,'保存','doEditSet()');}
+function delSetModal(){const o=S[modal.sid],u=usedBy(modal.sid),ex=EX[modal.sid]||[];
+ return MB(`删除权限集「${o.label}」？`,`<div class="row">${u.length||ex.length?`正在被 ${u.map(x=>`「${x.label}」`).join('')}${ex.length?`和 ${ex.length} 个个人例外`:''} 使用，共 ${people(modal.sid)+ex.length} 人。删除后他们立即失去这些权限，相关的岗位引用和个人例外一并删除。`:'没有岗位或个人在用。'}删除后无法恢复。</div>`,'删除权限集','doDelSet()',true);}
+function ruleModal(){const o=S[modal.sid],r=modal.i>=0?o.rls[modal.i]:{o:o.objs[0]?.o||'',k:'可以看到',c:''};
+ return MB(modal.i>=0?'修改记录范围规则':'添加记录范围规则',`<label class="f">对象</label><select id="ro">${o.objs.map(x=>`<option ${x.o===r.o?'selected':''}>${x.o}</option>`).join('')}</select>
+ <label class="f">类型</label><select id="rk"><option ${r.k==='可以看到'?'selected':''}>可以看到</option><option ${r.k==='写入时检查'?'selected':''}>写入时检查</option></select>
+ <label class="f">条件</label><div style="display:flex;gap:6px"><select><option>区域</option><option>状态</option><option>负责人</option></select><select><option>等于</option><option>不等于</option></select><select><option>当前用户的区域</option><option>当前用户</option><option>固定值…</option></select></div>
+ <div class="hint" style="margin-top:6px">${r.c?'当前：'+r.c:''}</div>`,'保存',`doRule()`);}
+function delRuleModal(){const r=S[modal.sid].rls[modal.i];
+ return MB('删除这条规则？',`<div class="row">「${r.o}：${r.c}」。${r.k==='可以看到'?'删除后，持有人不再通过这条规则看到这些记录。':'删除后，保存记录时不再检查这个条件，可能放宽了修改。'}</div>`,'删除','doDelRule()',true);}
+function addExModal(){const o=S[modal.sid];
+ return MB(`给某个人单独开「${o.label}」`,`<label class="f">成员</label><select id="exn">${ORG.map(x=>`<option>${x[0]}</option>`).join('')}</select>
+ <label class="f">到期（必填）</label><input type="date" id="exu" value="2027-01-13" style="font-size:12px"> <span class="hint">当天结束，默认 30 天</span>
+ <label class="f">原因（必填）</label><input type="text" id="exr" placeholder="为什么这个人需要单独开">
+ ${HI(modal.sid)?`<div class="why" style="margin-top:8px">这是高权限权限集（含${HI(modal.sid)}），请确认确有必要。</div>`:''}
+ <div class="where">长期需要的话，应该把这个人放进对应的岗位。</div>`,'添加','doAddEx()');}
+function fixExModal(){const m=EX[modal.sid][modal.i];
+ return MB(`给 ${m.n} 的个人例外补填到期`,`<div class="row">这条个人例外是以前加的，没有到期时间。</div><label class="f">到期</label><input type="date" id="fxu" value="2027-01-13" style="font-size:12px"><label class="f">原因</label><input type="text" id="fxr">`,'保存','doFixEx()');}
+function endExModal(){const m=EX[modal.sid][modal.i];
+ return MB(`提前结束 ${m.n} 的个人例外？`,`<div class="row">${m.n} 将立即失去「${S[modal.sid].label}」，除非从岗位也拿到它。</div>`,'提前结束','doEndEx()',true);}
+/* ================= actions ================= */
+let showDec=false;
+function go(s,id){if(s!==screen)q='';if(s!==screen||id!==cur)dirty=false;screen=s;cur=id||null;menu=false;render();}
+function openPos(id){ptab='sets';mf='all';go('pos',id);}
+function openSet(id){stab='obj';openF=null;go('set',id);if(S[id])S[id].snap=clone({objs:S[id].objs,sys:S[id].sys,rls:S[id].rls,menu:S[id].menu}),S[id].wasHi=!!HI(id);}
+function vtxt(k,v){return k==='rs'||k==='ws'?(SCOPES.find(z=>z[0]===(v||''))||['',v])[1]:(v?'✓':'不勾');}
+function restoreRow(sid,i){const o=S[sid],r=o.objs[i],b=baseOf(sid).find(x=>x.o===r.o);if(b)o.objs[i]=clone(b);else o.objs.splice(i,1);dirty=true;render();}
+function adopt(sid,ci){const o=S[sid],c=o.conf[ci],r=o.objs.find(x=>x.o===c.o);if(r)r[c.k]=c.nv;o.conf.splice(ci,1);toast=`已采用应用新值：${c.o} · ${KL[c.k]}`;render();}
+function trap(sid){if(PH!=='2'||S[sid].src!=='app')return '';const b=baseOf(sid),rm=[];S[sid].objs.forEach(r=>{const br=b.find(x=>x.o===r.o);if(br)['r','c','e','d','x','t','va','ma'].forEach(k=>{if(br[k]&&!r[k])rm.push([r.o,k])});});if(!rm.length)return '';
+ const holders=new Set();usedBy(sid).forEach(p=>(MEM[p.id]||[]).filter(active).forEach(m=>holders.add(m.n)));const still=new Map();
+ holders.forEach(n=>{Object.keys(MEM).forEach(pid=>{if(!(MEM[pid]||[]).some(m=>m.n===n&&active(m)))return;const pp=pos(pid);pp.sets.filter(x=>x!==sid).forEach(os=>{if(rm.some(([ob,k])=>S[os].objs.some(r=>r.o===ob&&r[k])))still.set(n,`「${pp.label}」→「${S[os].label}」`)})})});
+ return ` 你去掉了 ${rm.map(([ob,k])=>`${ob} · ${KL[k]}`).join('、')}${still.size?`；<b>其中 ${still.size} 人还能通过别的岗位拿到</b>（如 ${[...still.values()][0]}），保存后他们不受影响`:'，没有人能从别的岗位拿到'}。`;}
+function doCust(){const o=S[modal.sid];o.cust=true;o.just=true;o.ack=false;o.custVer=upgraded?'2.3':'2.2';modal=null;render();}
+function doRestore(){const o=S[modal.sid];o.cust=false;o.just=false;o.conf=[];o.objs=clone(baseOf(modal.sid));o.sys=clone(SYS0[modal.sid]||[]);dirty=false;toast='已恢复为应用默认';modal=null;render();}
+function doRestorePos(){const p=pos(modal.pid);p.sets=p.base.slice();modal=null;menu=false;toast='已恢复为应用默认';render();}
+function doPick(){const v=document.querySelector('input[name=pk]:checked');if(!v)return;const p=pos(modal.pid);p.sets.push(v.value);toast=`已添加「${S[v.value].label}」${hc(p)?`，${hc(p)} 人立即生效`:''}`;modal=null;render();}
+function doSingle(){const p=pos(modal.pid),ob=document.getElementById('sgo').value,k=document.getElementById('sgk').value,id='sup_'+p.id;
+ if(!S[id]){S[id]={label:`${p.label} · 补充权限`,src:'own',only:p.id,sum:'',objs:[],sys:[],rls:[],menu:{}};p.sets.push(id);}
+ let r=S[id].objs.find(x=>x.o===ob);if(!r){r=R(ob,0,0,0,0);S[id].objs.push(r);}r[k]=1;if(k!=='r')r.r=1;
+ S[id].sum=S[id].objs.map(x=>`${x.o}：${['r','c','e','d','x'].filter(q=>x[q]).map(q=>KL[q]).join('、')}`).join('；');
+ toast=`已给「${p.label}」加上 ${ob} · ${KL[k]}，${hc(p)} 人立即生效`;modal=null;render();}
+function doRmSet(){const p=pos(modal.pid);p.sets=p.sets.filter(s=>s!==modal.sid);if(p.id==='everyone'&&S[modal.sid].src==='app'){p.declined=p.declined||[];p.declined.push(modal.sid);}toast=`已移除「${S[modal.sid].label}」`;modal=null;render();}
+function accept(s){const p=pos('everyone');p.pending=p.pending.filter(x=>x!==s);p.sets.push(s);toast=`已接受，所有成员现在拥有「${S[s].label}」`;render();}
+function decline(s){const p=pos('everyone');p.pending=p.pending.filter(x=>x!==s);p.declined.push(s);toast='已不接受。可以在「已不接受」里重新考虑';render();}
+function reconsider(s){const p=pos('everyone');p.declined=p.declined.filter(x=>x!==s);p.pending.push(s);render();}
+function tog(sid,i,k){const r=S[sid].objs[i];r[k]=r[k]?0:1;if(k==='r'&&!r.r){r.c=r.e=r.d=r.x=r.t=r.va=r.ma=0;}if(['e','d','x','t','va','ma'].includes(k)&&r[k])r.r=1;if(k==='ma'&&r.ma){r.va=1;r.e=1;r.d=1;}dirty=true;render();}
+function togSys(sid,k){const a=S[sid].sys;const i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);dirty=true;render();}
+function save(sid){const n=people(sid)+(EX[sid]||[]).length;dirty=false;S[sid].snap=clone({objs:S[sid].objs,sys:S[sid].sys,rls:S[sid].rls,menu:S[sid].menu});S[sid].wasHi=!!HI(sid);toast=`已保存，${n} 人立即生效`;render();}
+function discard(sid){const o=S[sid];if(o.snap)Object.assign(o,clone(o.snap));dirty=false;render();}
+function doAddMem(){const sel=[...document.querySelectorAll('.am:checked')].map(e=>e.value);if(!sel.length)return;const vt=document.querySelector('input[name=vt]:checked').value;const r=document.getElementById('amr').value;
+ sel.forEach(n=>MEM[modal.pid].unshift(Mm(n,{until:vt,reason:r,at:TODAY})));toast=`已添加 ${sel.length} 人，立即生效`;modal=null;mf='all';render();}
+function doEditMem(){const m=MEM[modal.pid][modal.i];m.dept=document.querySelector('input[name=ed]:checked').value?document.getElementById('emd').value:'';m.until=document.querySelector('input[name=evt]:checked').value?document.getElementById('emu').value:'';m.reason=document.getElementById('emr').value;toast='已保存';modal=null;render();}
+function doRmMem(){const m=MEM[modal.pid][modal.i];m.until='2026-12-13';toast=`${m.n} 已${m.deleg?'结束代理':'移除'}`;modal=null;render();}
+function doNewPos(){const n=document.getElementById('npn').value||'华南区域经理';const id='p'+Date.now();POS.push({id,label:n,src:'own',deleg:document.getElementById('npg').checked,desc:document.getElementById('npd').value,sets:[...document.querySelectorAll('.nps:checked')].map(e=>e.value)});MEM[id]=[];modal=null;toast='已创建。下一步：添加成员';openPos(id);ptab='members';render();}
+function doEditPos(){const p=pos(modal.pid);p.label=document.getElementById('epn').value;p.desc=document.getElementById('epd').value;p.deleg=document.getElementById('epg').checked;modal=null;toast='已保存';render();}
+function doDelPos(){const p=pos(modal.pid);POS=POS.filter(x=>x!==p);modal=null;toast=`已删除岗位「${p.label}」`;go('plist');}
+function doNewSet(){const n=document.getElementById('nsn').value||'华南导出';const f=document.getElementById('nsf').value;const id='s'+Date.now();
+ S[id]={label:n,src:'own',desc:document.getElementById('nsd').value,sum:f?S[f].sum:'还没有权限',objs:f?clone(S[f].objs):[],sys:f?clone(S[f].sys):[],rls:f?clone(S[f].rls):[],menu:f?clone(S[f].menu):{}};modal=null;toast='已创建。下一步：设置权限，再到岗位上添加它';openSet(id);}
+function doEditSet(){const o=S[modal.sid];o.label=document.getElementById('esn').value;o.desc=document.getElementById('esd').value;modal=null;toast='已保存';render();}
+function doDelSet(){const sid=modal.sid,l=S[sid].label;POS.forEach(p=>p.sets=p.sets.filter(s=>s!==sid));delete S[sid];delete EX[sid];modal=null;toast=`已删除权限集「${l}」`;go('slist');}
+function doRule(){const o=S[modal.sid];const r={o:document.getElementById('ro').value,k:document.getElementById('rk').value,c:'区域 等于 当前用户的区域'};if(modal.i>=0)o.rls[modal.i]=r;else o.rls.push(r);modal=null;dirty=true;render();}
+function doDelRule(){S[modal.sid].rls.splice(modal.i,1);modal=null;dirty=true;render();}
+function doAddEx(){const r=document.getElementById('exr').value;if(!r){toast='请填写原因';render();return;}(EX[modal.sid]=EX[modal.sid]||[]).push({n:document.getElementById('exn').value,until:document.getElementById('exu').value,reason:r,by:'管理员 林峰',at:TODAY});modal=null;toast='已添加个人例外';render();}
+function doFixEx(){const m=EX[modal.sid][modal.i];m.until=document.getElementById('fxu').value;m.reason=document.getElementById('fxr').value;modal=null;toast='已补填到期';render();}
+function doEndEx(){const m=EX[modal.sid][modal.i];EX[modal.sid].splice(modal.i,1);modal=null;toast=`已结束 ${m.n} 的个人例外`;render();}
+/* ================= NEW: access overview ================= */
+const OWDL=[['private','只有负责人能看','每个人只看到自己负责的记录。'],['read','所有人能看','能用这个对象的人都能看到全部记录，只能改自己负责的。'],['edit','所有人都能看和改','能用这个对象的人都能看到并修改全部记录。'],['parent','跟随所属的主记录','能看到主记录，就能看到它下面的这条记录。']];
+const OWDW={private:0,read:1,edit:2};
+const OBJS0=[['客户','HotCRM','private'],['商机','HotCRM','private'],['联系人','HotCRM','read'],['报价','HotCRM','parent'],['报表','HotCRM','read'],['合同','HotCRM','private'],['发票','HotCRM','private'],['销售目标','HotCRM','private'],['公司','入门应用','read'],['知识文章','入门应用','read'],['附件','平台','parent']];
+let OBJS=clone(OBJS0).map(o=>o.concat([o[2]])),aof='all',sysOpen=false,from=null;
+const owdTxt=k=>OWDL.find(x=>x[0]===k)[1];
+function whoUses(o){const ps=POS.filter(p=>p.id!=='guest'&&p.sets.some(s=>S[s]&&S[s].objs.some(r=>(r.o===o||r.o==='所有对象')&&r.r)));
+ const ex=[];Object.keys(EX).forEach(s=>{if(S[s]&&S[s].objs.some(r=>(r.o===o||r.o==='所有对象')&&r.r))EX[s].forEach(m=>{if(m.sysg)return;if(!ps.some(p=>(MEM[p.id]||[]).some(x=>x.n===m.n&&active(x)))&&!ex.includes(m.n))ex.push(m.n)})});
+ return {ps,ex};}
+function ao(){
+ const rows=OBJS.filter(o=>!q||o[0].includes(q)||o[1].toLowerCase().includes(q.toLowerCase())).map(o=>({o,w:whoUses(o[0])}));
+ const adminOnly=rows.filter(r=>!r.w.ps.length&&!r.w.ex.length);
+ const shown=aof==='admin'?adminOnly:rows;
+ let h=`<div class="head"><h1>访问总览</h1><span style="margin-left:auto;position:relative"><button class="btn" onclick="modal={k:'explain'};render()">查某个人能否访问</button>${P(81,'right:-10px;top:-10px')}</span></div>
+ <div class="sub2">每个对象谁能用、默认谁能看到记录。管理员始终可以访问，不在此列出。${P(80,'right:-8px;top:-2px')}</div>
+ <div class="filt" style="display:flex;gap:8px;align-items:center;position:relative">${searchBox('搜索对象或应用')}
+ <span class="pillf"><span class="${aof==='all'?'on':''}" onclick="aof='all';render()">全部 ${rows.length}</span><span class="${aof==='admin'?'on':''}" onclick="aof='admin';render()">仅管理员 ${adminOnly.length}</span></span>${P(82,'left:470px;top:2px')}
+ <select class="sel" style="margin-left:auto" onchange="if(this.value){from='ao';ptab='what';go('pos',this.value)}"><option value="">按岗位查看…</option>${POS.map(p=>`<option value="${p.id}">${p.label}${hc(p)!=null?` · ${hc(p)} 人`:''}</option>`).join('')}</select>${P(83,'right:-8px;top:-4px')}</div>
+ <div class="body"><table class="lst"><tr><th style="width:24%">对象</th><th style="position:relative">谁能用${P(84,'left:46px;top:4px')}</th><th style="position:relative;width:30%">默认谁能看到记录${P(85,'left:116px;top:4px')}</th></tr>
+ ${shown.map(({o,w})=>`<tr><td><b>${o[0]}</b><div class="hint">${o[1]}</div></td>
+  <td>${w.ps.length||w.ex.length?w.ps.map(p=>`<a class="setchip" style="cursor:pointer" onclick="from='ao';ptab='what';go('pos','${p.id}')">${p.label} <span class="hint">${hc(p)??''}</span></a>`).join('')+(w.ex.length?`<span class="hint">另有 ${w.ex.length} 人（个人例外）</span>`:''):`<span class="src" style="background:var(--amber-bg);color:var(--amber-fg)">仅管理员</span> <span class="hint">还没有给任何岗位。在权限集里添加这个对象。</span>`}</td>
+  <td>${owdTxt(o[2])}${PH==='2'&&o[2]!==o[3]?` <span class="cust">已调整</span><div class="hint">${o[1]} 默认：${owdTxt(o[3])} · ${W(`<a onclick="owdBack('${o[0]}')">恢复应用默认</a>`)}</div>`:''} ${W(o[1]==='平台'||PH==='1'||o[2]==='parent'?'':`<button class="btn sm" onclick="modal={k:'owd',o:'${o[0]}'};render()">修改</button>`)}${o[1]==='平台'?'<div class="hint">平台对象，不能修改</div>':o[2]==='parent'?'<div class="hint">跟随主记录：要改，改它的主记录</div>':''}</td></tr>`).join('')}
+ ${shown.length?'':`<tr><td colspan="3" class="hint">没有符合条件的对象。</td></tr>`}
+ <tr><td colspan="3"><a onclick="sysOpen=!sysOpen;render()">${sysOpen?'▾':'▸'} 另有 43 个系统对象</a>${sysOpen?'<div class="hint" style="margin-top:4px">用户、岗位成员、通知、审计日志……（平台维护，默认谁能看到记录不能修改）</div>':''}</td></tr>
+ </table></div>`;
+ return h;}
+function owdModal(){const o=OBJS.find(x=>x[0]===modal.o);const cur=modal.v||o[2];
+ const w=whoUses(o[0]).ps;
+ const aff=[],not=[];w.forEach(p=>{const r=p.sets.flatMap(s=>S[s].objs.filter(x=>x.o===o[0]||x.o==='所有对象'));const widen=r.find(x=>x.va||x.rs);if(widen)not.push([p,widen.va?'查看全部':SCOPES.find(z=>z[0]===widen.rs)[1]]);else aff.push(p)});
+ const chg=cur!==o[2];
+ return MB(`${o[0]} · 默认谁能看到记录`,`<div class="row">能用这个对象的人，默认能看到哪些记录。权限集的记录范围和共享规则可以在此基础上放宽。</div>
+ ${OWDL.filter(x=>x[0]!=='parent').map(x=>`<label class="pick" style="cursor:pointer"><input type="radio" name="owd" value="${x[0]}" ${cur===x[0]?'checked':''} onchange="modal.v='${x[0]}';render()"><div><b>${x[1]}</b>${o[2]===x[0]?' <span class="hint">当前</span>':''}${o[3]===x[0]?' <span class="hint">应用默认</span>':''}<div class="hint">${x[2]}</div></div></label>`).join('')}
+ ${chg&&OWDW[cur]>OWDW[o[2]]?`<div class="banner up" style="position:relative;background:hsl(0 80% 97%);border-color:hsl(0 60% 85%)"><b>这是放宽。</b>改为「${owdTxt(cur)}」后，${w.map(p=>`「${p.label}」`).join('')}的人都能看到${cur==='edit'?'并修改':''}全部${o[0]}。外部成员和访客不受影响。确认后立即生效，并记入审计。${P(86,'right:-8px;top:-8px')}</div>`:''}${chg&&OWDW[cur]<OWDW[o[2]]?`<div class="banner up" style="position:relative">改为「${owdTxt(cur)}」后：${aff.length?`${aff.map(p=>`「${p.label}」`).join('')}按新的默认生效。`:''}${not.length?`${not.map(([p,s])=>`「${p.label}」`).join('')}不受影响：他们的权限集已放宽到${[...new Set(not.map(x=>x[1]))].join('、')}。`:''}${P(86,'right:-8px;top:-8px')}</div>`:''}`,'保存',`doOwd()`);}
+function owdBack(n){const o=OBJS.find(x=>x[0]===n);o[2]=o[3];toast=`「${n}」已恢复为应用默认：${owdTxt(o[2])}`;render();}
+function doOwd(){const o=OBJS.find(x=>x[0]===modal.o);if(modal.v)o[2]=modal.v;toast=`已保存，「${o[0]}」默认${owdTxt(o[2])}`;modal=null;render();}
+function explainModal(){const e=modal.e||{n:'王芳',o:'商机',op:'e'};
+ const OPS=[['r','查看'],['c','创建'],['e','修改'],['d','删除'],['x','导出']];
+ const ps=Object.keys(MEM).filter(k=>MEM[k].some(m=>m.n===e.n&&active(m))).map(pos).filter(Boolean).concat([pos('everyone')]);
+ const hits=[];ps.forEach(p=>p.sets.forEach(s=>S[s].objs.forEach(r=>{if((r.o===e.o||r.o==='所有对象')&&r[e.op])hits.push([`岗位「${p.label}」`,S[s].label,r])})));
+ Object.keys(EX).forEach(s=>EX[s].forEach(m=>{if(m.n===e.n&&S[s])S[s].objs.forEach(r=>{if((r.o===e.o||r.o==='所有对象')&&r[e.op])hits.push([`个人例外（至 ${m.until||'长期'}）`,S[s].label,r])})}));
+ const ob=OBJS.find(x=>x[0]===e.o);const opl=OPS.find(x=>x[0]===e.op)[1];
+ let res;
+ if(hits.length){const wide=hits.find(h=>h[2].va||h[2].ma);const sc=hits.map(h=>h[2].rs).filter(Boolean);
+  res=`<div class="banner ok"><b>能${opl}。</b></div><div class="row">来自：${hits.map(h=>`${h[0]} → 权限集「${h[1]}」`).join('；')}。</div>
+  <div class="row">能${opl}哪些记录：${wide?'全部（查看全部）':sc.length?SCOPES.find(z=>z[0]===sc[0])[1]+'负责的，加上默认可见的':ob?`按默认：${owdTxt(ob[2])}`:'—'}。共享规则可能再放宽，选一条具体记录可以查到底。</div>`;}
+ else res=`<div class="banner up"><b>不能${opl}。</b></div><div class="row">${e.n} 的岗位（${ps.map(p=>p.label).join('、')}）和个人例外里，没有任何权限集给了「${e.o}」的${opl}。要放开，把含这项权限的权限集加到这个人的岗位上。</div>`;
+ return `<div class="modal-bg"><div class="modal" style="width:560px"><h3>查某个人能否访问</h3>
+ <div style="display:flex;gap:6px;flex-wrap:wrap"><select onchange="modal.e={...(modal.e||{n:'王芳',o:'商机',op:'e'}),n:this.value};render()">${ORG.map(x=>`<option ${x[0]===e.n?'selected':''}>${x[0]}</option>`).join('')}</select>
+ <select onchange="modal.e={...(modal.e||{n:'王芳',o:'商机',op:'e'}),o:this.value};render()">${OBJS.map(x=>`<option ${x[0]===e.o?'selected':''}>${x[0]}</option>`).join('')}</select>
+ <select onchange="modal.e={...(modal.e||{n:'王芳',o:'商机',op:'e'}),op:this.value};render()">${OPS.map(x=>`<option value="${x[0]}" ${x[0]===e.op?'selected':''}>${x[1]}</option>`).join('')}</select>
+ <input type="text" placeholder="具体记录（可选）" style="width:150px"></div>
+ <div style="margin-top:10px">${res}</div>
+ <div class="foot"><button class="btn" onclick="modal=null;render()">关闭</button></div></div></div>`;}
+/* ================= notes ================= */
+const CH={
+ plist:[[1,'页面说明讲清模型','无','→ 「岗位决定谁拿到哪些权限……所有岗位权限之和」'],[2,'搜索，不按软件包切换','只有「启用」开关','→ 列出全部软件包的岗位（含「访客」）；可搜岗位、应用名、权限集'],[3,'使用的权限集列','看不到','→ 直接列出；权限集「已定制」、岗位「已调整」都标出'],[7,'新建岗位','跳 Studio 填 snake_case','→ 弹窗：名称、说明、可选权限集、是否允许代理；系统名称自动生成（收在「系统名称」里）']],
+ 'pos-sets':[[4,'头部说明谁管什么','整页「已锁定」','→ 应用自带岗位：名称和说明归应用，用哪些权限集、谁担任由你决定'],[6,'添加 / 移除权限集','填 snake_case 名称','→ 从列表选，带搜索；移除要确认并写影响人数'],[8,'调整过的应用岗位','—','→ 「已调整」+ 与默认相比加了 / 去了什么；可只加单项权限（生成「〈岗位〉· 补充权限」）；「更多 → 恢复为应用默认」']],
+ 'pos-members':[[10,'成员并入岗位页','独立的「岗位成员」页面，英文','→ 岗位页的「成员」页签；侧栏去掉「岗位成员」'],[11,'按状态筛选','全部混在一起','→ 当前有效 / 30 天内到期 / 代理 / 已结束'],[12,'添加成员','一次一人，只有姓名','→ 一次多人；长期或到期日（当天结束）；可写说明'],[13,'所属部门','不显示','→ 默认「跟随本人」，调部门自动跟着变；需要时单独指定（见林峰在「华东区域经理」）'],[14,'有效期','不显示','→ 长期 / 至某日（30 天内标剩余天数）/ 已结束'],[15,'代理','不显示','→ 写明岗位是否允许代理；代理行只能提前结束']],
+ 'pos-what':[[20,'能做什么','无','→ 汇总本岗位最终权限：读建改删导转、看和改的记录范围、字段、来源；可选含全体成员']],
+ everyone:[[30,'全体成员','英文描述、锁定的表单','→ 写明哪些高权限不能放'],[31,'每行写清状态','只有名字','→ 平台基础 / 应用建议，已接受 / 在项目代码中声明'],[32,'应用建议在这里确认','在别处','→ 接受 / 不接受；不符合的在选择时置灰，并写出原因'],[33,'已不接受','不接受后找不回来','→ 折叠区，可「重新考虑」']],
+ slist:[[40,'权限集只有一行','定制会多出「(copy)」一行','→ 调整后还是同一行，标「已调整 N 项」；高权限按平台规则标出；个人例外人数'],[41,'新建权限集','跳 Studio','→ 弹窗：名称、说明、起点（空白 / 复制内容）；说明复制和定制的区别']],
+ 'set-obj':[[50,'右上角「调整」','「复制」→ 另一条记录','→ 原地变可编辑，名称不变；只记下改的格子（紫框），其余随升级更新'],[51,'副标题','—','→ 在哪个版本默认之上调整了几项；用于几个岗位、多少人'],[52,'更多：对照 / 恢复','—','→ 对照应用默认、全部恢复；单行在对象名下「恢复」'],[53,'升级提醒','—','→ 先调整「客户 · 记录范围」，再点「模拟升级」：自动生效的项 + 冲突项「采用应用新值」'],[54,'记录范围（看 / 改）','「读取范围」','→ 对象默认 / 本人 / 本人及下属 / 本部门 / 本部门及下级 / 全组织；看、改分开'],[55,'字段','另一个页签','→ 在对象行内展开'],[56,'整页一个保存','每个页签各自保存','→ 底部保存条：影响人数；变成高权限时提示；在全体成员中的权限集变成高权限时不能保存。试：阶段二 → 权限集 → CRM 销售用户 → 调整 → 去掉商机的删除，看「还有几人能从别的岗位拿到」']],
+ 'set-sys':[[60,'系统功能','英文 key 列表','→ 中文名称 + 说明 + 开关；清单来自平台和应用声明的功能；全部算高权限，应用声明的除外']],
+ 'set-rls':[[61,'记录范围规则','写表达式；没说多条规则怎么合并','→ 写明各权限集的规则取并集、只能放宽；「写入时检查」另算；删除要确认']],
+ 'set-menu':[[62,'应用可见','英文枚举，看起来像菜单项','→ 每个应用一行：不设置 / 隐藏 / 显示 / 显示并首次打开']],
+ ao:[[80,'放进设置，全公司一页','Studio 里每个应用包一页（v5 稿）','→ 设置里一页，列出所有应用的对象；用搜索，不按应用切换'],[81,'查某个人能否访问','Studio 的「解释访问权限」侧栏','→ 弹窗：选人、对象、操作，回答能不能、来自哪个岗位和权限集、能碰到哪些记录'],[82,'仅管理员','—','→ 没给任何岗位的对象单独筛出来'],[83,'按岗位查看','打开侧栏','→ 直接进岗位页的「能做什么」，面包屑可回访问总览；不再弹侧栏'],[84,'谁能用','—','→ 岗位名 + 人数，点击进岗位；个人例外单独算人数'],[85,'默认谁能看到记录','分散在对象设计器','→ 只读文字 +「修改」；四个选项不变'],[86,'修改时写清影响','—','→ 改「商机」试试：列出按新默认生效的岗位，以及因权限集已放宽而不受影响的岗位']],
+ 'set-used':[[63,'使用情况','「被引用」页签','→ 岗位 + 个人例外两段'],[64,'个人例外','在「权限集授权」页面，无到期','→ 新加的必填到期和原因；以前没到期的标黄，可「补填到期」；系统授予的单独标出、不能改']]
+};
+const DONE=`<div class="sticky"><b>已确认（2026-12-17）</b><br>· 「以客户为准」：放宽、收紧都按客户的设置，不取较窄者。<br>· 原地同名调整，标「已调整」，可逐行或全部恢复。<br>· 只记下客户改的格子；没改的格子随应用升级更新。<br>· 升级新增的权限集、新增的对象行，自动到达调整过的岗位和权限集，提示页告知。<br>· 应用也改了客户调整过的格：客户值继续生效，强提示 + 一键「采用应用新值」。<br>· 岗位上只加单项权限：自动建一份可见的「〈岗位〉· 补充权限」，每岗位一份。<br>· 对象默认可见范围可放宽可收紧；放宽要确认并留痕。<br>· 平台底线五类拒绝（全体成员 / 访客不能有高权限、平台内置不可调、子表跟主表、无负责人字段不设、自相矛盾）。<br>· 调整读不出：整份权限集不授予。<br>· 顶部不按软件包切换；个人例外须填到期。</div>`;
+const RULE=`<div class="sticky"><b>阶段一 · 只做界面</b><br>应用自带的权限集和岗位只读：权限集上是「新建相似」；访问总览只读。<br><b>阶段二 · 原地调整</b><br>权限集右上角「调整」→ 改过的格子紫框标出（悬停看应用默认）→ 保存条写明「其中几人还能从别的岗位拿到」。岗位可加减权限集或只加单项权限。访问总览可改默认可见范围。点深色条「模拟升级」看：客户→记录范围应用从「本人及下属」收紧为「本人」、报价新增建/改、新增报价单行。</div>`;
+const STORE=`<div class="sticky"><b>存储与后端 · 不开发</b><br>差异存在应用的配对定制包 &lt;应用&gt;.custom：object_extension.sharingModel、position_extension（加 / 减权限集）、permission_extension（逐格补丁，= 改后 − 应用默认）。在目录读取处合成，30 个读取点见方案 §6.2。<br>「恢复」= 删掉对应补丁项。客户自建的岗位、权限集仍存「组织定制」。<br>需修订 ADR-0146 D6 / D10 与对象默认「只许收紧」规则。<br>二期不考虑：仅此岗位减权、行级规则开关、克隆副本转换、合规冻结。</div>`;
+const NOT=`<div class="sticky"><b>本稿不画</b><br>用户页（某人的全部岗位与个人例外）、「我的岗位」里发起代理、卸载应用前的引用检查、历史记录、批量移除和延期、到期提醒、导出成员名单、对象权限的完整交互（见 v5）。<br>记录范围的「本部门 / 本部门及下级」需要企业版的层级解析，开源版退回「本人」。</div>`;
+function noteKey(){if(screen==='ao')return 'ao';if(screen==='pos')return cur==='everyone'?'everyone':'pos-'+ptab;if(screen==='set')return 'set-'+stab;return screen;}
+function notes(){
+ let n=`<div class="sticky"><b>设计说明 · 不开发</b><br>v8：阶段二改为原地逐格调整（以客户为准、只存差异、未改的格随升级）；单项权限补充集；默认可见范围可放宽。v6：深色条新增「阶段」。v5：新增访问总览；深色条「跳到」可直达任一界面（成员页签：跳到 → 岗位 · 销售代表 · 成员）。「身份」可切换只读管理员。<br>试试：岗位 → 销售代表 → 成员 → 筛「30 天内到期」/ 添加成员；销售经理 → 成员（代理）；权限集 → CRM 销售用户 → 定制 → 各页签。</div>`;
+ if(mode==='now')return n+`<div class="sticky">现状：侧栏「岗位」「岗位成员」「权限集」看现在的页面。</div>`;
+ const c=CH[noteKey()]||[];
+ if(c.length)n+=`<div class="sticky"><b>改动清单（本屏）</b>${c.map(x=>`<div class="chg"><span class="k">${x[0]}</span><div><b>${x[1]}</b><br><s>${x[2]}</s><br>${x[3]}</div></div>`).join('')}</div>`;
+ return n+RULE+DONE+STORE+NOT;}
+function render(){
+ let main='';
+ if(mode==='now'){main=screen==='ao'?nowAo():screen==='nowHolders'?nowHolders():(screen==='slist'||screen==='set')?nowSet():nowList();}
+ else{if(screen==='nowHolders')screen='plist';main=screen==='ao'?ao():screen==='plist'?plist():screen==='slist'?slist():screen==='set'?setPage(cur):posPage(pos(cur));}
+ const MM={cust:custModal,restore:restoreModal,restorePos:restorePosModal,pick:pickModal,orig:origModal,addMem:addMemModal,editMem:editMemModal,rmMem:rmMemModal,rmSet:rmSetModal,newPos:newPosModal,editPos:editPosModal,delPos:delPosModal,newSet:newSetModal,editSet:editSetModal,delSet:delSetModal,rule:ruleModal,delRule:delRuleModal,addEx:addExModal,owd:owdModal,explain:explainModal,fixEx:fixExModal,endEx:endExModal};
+ const m=modal&&mode==='new'?MM[modal.k]():'';
+ if(ro&&mode==='new')main=`<div class="banner" style="margin:10px 16px 0;background:hsl(240 10% 97%);border:1px solid var(--border);color:#444;position:relative">你可以查看，但不能修改。修改岗位和权限集、管理成员都需要相应的管理权限。${P(70,'right:-8px;top:-8px')}</div>`+main;
+ document.getElementById('app').innerHTML=side()+`<div class="main">${main}</div>`+m+(toast?`<div class="toast">${toast}</div>`:'');
+ if(toast){const t=toast;setTimeout(()=>{if(toast===t){toast=null;render();}},2200);}
+ document.getElementById('notes').innerHTML=notes();
+}
+const segM=m=>{mode=m;modal=null;document.getElementById('mNow').classList.toggle('on',m==='now');document.getElementById('mNew').classList.toggle('on',m==='new');render();};
+document.getElementById('mNow').onclick=()=>segM('now');document.getElementById('mNew').onclick=()=>segM('new');
+document.getElementById('hideNotes').onchange=e=>document.body.classList.toggle('hide-notes',e.target.checked);
+document.getElementById('starterSrc').onchange=e=>{starter=e.target.value;render();};
+document.getElementById('simUp').onclick=()=>{if(upgraded)return;const o=S.crm_sales_user,old=OBJ0.crm_sales_user,patch=[];
+ o.objs.forEach(r=>{const b=old.find(x=>x.o===r.o);if(!b){patch.push({row:clone(r)});return;}KS.forEach(k=>{if((r[k]||0)!==(b[k]||0))patch.push({o:r.o,k,v:r[k]})});});
+ const nw=clone(SALES23),conf=[],upd=[];
+ patch.forEach(pt=>{if(pt.row){nw.push(pt.row);return;}const r=nw.find(x=>x.o===pt.o);if(!r)return;const ov=(old.find(x=>x.o===pt.o)||{})[pt.k]||0,nv=r[pt.k]||0;if(nv!==ov&&nv!==pt.v)conf.push({o:pt.o,k:pt.k,nv,mine:pt.v});r[pt.k]=pt.v;});
+ SALES23.forEach(r=>{const b=old.find(x=>x.o===r.o);if(!b){upd.push(`新增「${r.o}」`);return;}KS.forEach(k=>{if((r[k]||0)!==(b[k]||0)&&!patch.some(pt=>pt.o===r.o&&pt.k===k))upd.push(`${r.o} · ${KL[k]}改为「${vtxt(k,r[k])}」`)});});
+ o.objs=nw;o.conf=conf;o.upd=upd;o.sum='客户、商机、联系人：读、建、改、删；报价、报价单行：读、建、改';o.ack=false;upgraded=true;toast='已模拟 HotCRM 升级到 2.3';render();};
+document.getElementById('jump').onchange=e=>{const v=e.target.value.split(':');e.target.value='';if(mode==='now')segM('new');from=null;if(v[0]==='pos'){openPos(v[1]);ptab=v[2];render();}else if(v[0]==='set'){openSet(v[1]);stab=v[2];render();}else if(v[0])go(v[0]);};
+document.getElementById('phase').onchange=e=>{PH=e.target.value;document.getElementById('simUp').style.display=PH==='1'?'none':'';init();render();};
+document.getElementById('simUp').style.display='none';
+document.getElementById('who').onchange=e=>{ro=e.target.value==='ro';render();};
+document.getElementById('reset').onclick=()=>{init();OBJS=clone(OBJS0).map(o=>o.concat([o[2]]));from=null;render();};
+render();
+
+// ── Deep link (prototype only): #phase=1&go=pos:sales_rep:members&modal={"k":"addMem","pid":"sales_rep"}&who=ro&pkg=hot&stab=adm&ptab=what
+(function(){const h=new URLSearchParams(location.hash.slice(1));if(![...h.keys()].length)return;
+ const set=(id,v)=>{const e=document.getElementById(id);if(e&&v!=null){e.value=v;e.onchange({target:e});}};
+ set('phase',h.get('phase'));set('pkg',h.get('pkg'));set('who',h.get('who'));
+ if(h.get('go'))document.getElementById('jump').onchange({target:{value:h.get('go')}});
+ if(h.get('set'))openSet(h.get('set')); if(h.get('pos'))go('pos',h.get('pos'));
+ if(h.get('ptab')){ptab=h.get('ptab');} if(h.get('stab')){stab=h.get('stab');}
+ if(h.get('modal'))modal=JSON.parse(h.get('modal'));
+ if(h.get('clean')){const c=document.querySelector('input[type=checkbox]');if(c&&!c.checked)c.click();}
+ render();})();
+</script>
+</body>
+</html>
