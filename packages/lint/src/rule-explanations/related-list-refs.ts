@@ -99,6 +99,10 @@ export const EXTENSION_PLACEMENT_NOT_APPLIED_EXPLANATION: RuleExplanation = {
     "A list entry's `label` and `columns` are not applied either. They apply, with the position, once the " +
       "extended object declares `relatedLists`: `['*']` keeps every other list in the automatic order and places " +
       "this one first among them. Ask the extended object's owner to declare it when the object is not yours.",
+    "Where the extended object's `relatedLists` already covers the list (its bare child entry for `child.field`, " +
+      "or a relationship of the child for a bare child placement), that entry's position and display stand, and " +
+      "the placement's `label` and `columns` are not applied. An entry naming the list itself takes the " +
+      "`label` / `columns` it leaves out from the placement.",
     'A warning: the placement applies, unchanged, once the extended object declares its tab list or groups. ' +
       'This check sees the extended object only when it is in the same stack; the boot log names the same ' +
       'placement wherever the object comes from.',

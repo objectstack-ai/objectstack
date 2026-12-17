@@ -163,8 +163,9 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // and each package card's Manage, unchanged.
       //
       // It replaces the marketplace-filtered "Installed Apps" entry
-      // (`nav_marketplace_installed`, retired from
-      // `@objectstack/cloud-connection`'s `MARKETPLACE_INSTALLED_UI_BUNDLE`):
+      // (`nav_marketplace_installed`, which `@objectstack/cloud-connection`'s
+      // install-local plugin contributed; that plugin no longer ships a Setup
+      // UI bundle):
       // marketplace installs are this list under Source = marketplace, and an
       // old `?source=marketplace` link still opens that face filtered. The
       // entry took that name over when Setup was regrouped (epic #39050).

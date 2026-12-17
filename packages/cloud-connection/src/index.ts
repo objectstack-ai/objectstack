@@ -145,4 +145,4 @@ export { PREBOOT_CREDENTIAL_TIMEOUT_MS, readCloudBindingCredentialBeforeBoot } f
 export type { CloudBindingCredentialBeforeBoot, CloudBindingCredentialBeforeBootOptions } from './connection-credential-preboot.js';
 export { SysCloudBindingCredential } from './sys-cloud-binding-credential.object.js';
 export { CloudConnectionSettingsPage, CLOUD_CONNECTION_UI_BUNDLE } from './cloud-connection-ui.js';
-export { MARKETPLACE_BROWSE_UI_BUNDLE, MARKETPLACE_INSTALLED_UI_BUNDLE } from './marketplace-ui.js';
+export { MARKETPLACE_BROWSE_UI_BUNDLE } from './marketplace-ui.js';

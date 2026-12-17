@@ -487,7 +487,6 @@ const CONTRIBUTORS = [
         manifests: [
           mod.CLOUD_CONNECTION_UI_BUNDLE,
           mod.MARKETPLACE_BROWSE_UI_BUNDLE,
-          mod.MARKETPLACE_INSTALLED_UI_BUNDLE,
         ],
       };
     },

@@ -17,10 +17,30 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       }
+    },
+    "./eval-permissions": {
+      "import": {
+        "types": "./dist/eval-permissions.d.mts",
+        "default": "./dist/eval-permissions.mjs"
+      },
+      "require": {
+        "types": "./dist/eval-permissions.d.ts",
+        "default": "./dist/eval-permissions.js"
+      }
+    },
+    "./formula-return": {
+      "import": {
+        "types": "./dist/formula-return.d.mts",
+        "default": "./dist/formula-return.mjs"
+      },
+      "require": {
+        "types": "./dist/formula-return.d.ts",
+        "default": "./dist/formula-return.js"
+      }
     }
   },
   "scripts": {
-    "build": "tsup --config ../../tsup.config.ts && node ../../scripts/check-dts-emitted.mjs",
+    "build": "tsup && node ../../scripts/check-dts-emitted.mjs",
     "check:test-typecheck": "tsx ../../scripts/check-test-typecheck.mts --self-test && tsx ../../scripts/check-test-typecheck.mts --package packages/formula --project tsconfig.test.json",
     "gen:test-typecheck-debt": "tsx ../../scripts/check-test-typecheck.mts --update --package packages/formula --project tsconfig.test.json",
     "test": "vitest run",

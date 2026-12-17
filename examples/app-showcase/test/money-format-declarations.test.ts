@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { inferFormulaReturn } from '@objectstack/formula';
+import { inferFormulaReturn } from '@objectstack/formula/formula-return';
 
 import { Account, ExpenseReport, Project } from '../src/data/objects/index.js';
 import { ShowcaseProjectDataset } from '../src/ui/datasets/index.js';

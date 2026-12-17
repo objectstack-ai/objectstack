@@ -313,11 +313,17 @@ export function placementContributorsOf(
  * same ownership {@link placementContributorsOf} gives a field. With
  * `reference`, also `undefined` unless that contribution's field is a
  * `lookup` / `master_detail` whose `reference` is it (`defineStack`'s test).
+ *
+ * [#41664] `withheld` names the `extend` contributions the child's served fold
+ * leaves out (a disabled package's): they add no field the child serves, so
+ * they are skipped, and the field is the first KEPT extension's, as the fold
+ * that serves the child gives it.
  */
 export function fieldAdderOf(
   contributors: readonly ObjectContributor[] | undefined,
   field: string,
   reference?: string,
+  withheld?: (contributor: ObjectContributor) => boolean,
 ): string | null | undefined {
   if (contributors === undefined) return undefined;
   const declared = (contributor: ObjectContributor): unknown => {
@@ -325,7 +331,8 @@ export function fieldAdderOf(
     return isRecord(fields) && Object.prototype.hasOwnProperty.call(fields, field) ? fields[field] : undefined;
   };
   if (contributors.some((contributor) => contributor.ownership === 'own' && declared(contributor) !== undefined)) return undefined;
-  const adder = contributors.find((contributor) => contributor.ownership === 'extend' && declared(contributor) !== undefined);
+  const adder = contributors.find((contributor) => contributor.ownership === 'extend' && declared(contributor) !== undefined
+    && withheld?.(contributor) !== true);
   if (adder === undefined) return undefined;
   if (reference !== undefined) {
     const def = declared(adder);

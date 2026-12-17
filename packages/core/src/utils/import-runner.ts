@@ -14,7 +14,7 @@ import { isMatchKeySets } from '@objectstack/spec/api';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
   findExisting as findExistingRecord, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
-  multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf,
+  multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, type MatchVerdict,
 } from './match-key.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
@@ -260,6 +260,9 @@ export interface RunImportOptions {
    * matched by the first set whose fields are all non-blank on it, and a row
    * blank on every set fails with `BLANK_MATCH_KEY` (`skipBlankMatchKey` is
    * not consulted for that form). One key set keeps its own blank handling.
+   * In `update` / `upsert`, a row whose value for any of these fields is an
+   * object or an array fails with `NON_SCALAR_MATCH_KEY` and is neither
+   * matched nor created (ruling 7792937708 on #39764).
    */
   matchFields: string[] | string[][];
   /**
@@ -1007,15 +1010,15 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
 
   // Locate an existing record for update/upsert by matchFields: the shared
   // rule (`match-key.ts`), read through this import's own `findData`, as the
-  // caller. Answers the record or a sentinel ('blank', 'none', 'ambiguous')
-  // and the key set the row was matched by.
+  // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'none',
+  // 'ambiguous') and the key set the row was matched by.
   const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data);
   // The organization the match lookup is scoped to ({@link loadMatchScope}),
   // read from the target's declaration once per import, on the first lookup.
   let matchScope: Promise<{ field: string; organization: string } | null> | undefined;
   const findExisting = async (
     data: Record<string, any>,
-  ): Promise<{ match: Record<string, any> | 'blank' | 'none' | 'ambiguous'; keySet: string[] }> =>
+  ): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[] }> =>
     findExistingRecord({
       keySets,
       data,
@@ -1090,6 +1093,17 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const multiValueMatchKeyMessage = (fields: readonly string[]): string =>
     renderValidationMessage(
       { messageKey: 'import_multi_value_match_key', label: fields.map(fieldLabel).join(', '), field: fields.join(', ') },
+      { locale: coerceCtx.locale, translate: coerceCtx.translate },
+    );
+  /**
+   * [#39764 R-c, ruling 7792937708] The ROW refusal for a row whose value for
+   * a match key field is an object or an array (`NON_SCALAR_MATCH_KEY`), read
+   * the same way: `validation.field.import_non_scalar_match_key`, those fields
+   * by LABEL joined with `, ` in `{{label}}`, their API names in `{{field}}`.
+   */
+  const nonScalarMatchKeyMessage = (fields: readonly string[]): string =>
+    renderValidationMessage(
+      { messageKey: 'import_non_scalar_match_key', label: fields.map(fieldLabel).join(', '), field: fields.join(', ') },
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
   /**
@@ -1615,12 +1629,24 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           // [#22183] This row's write context: the kept option values ride along.
           const rowCtx = writeCtxFor([keptOptionValues]);
           // 2. Decide create vs update vs skip.
-          let existing: Record<string, any> | 'blank' | 'none' | 'ambiguous' = 'none';
+          let existing: MatchVerdict = 'none';
           let matchedKeySet: string[] = [];
+          let nonScalarFields: string[] | undefined;
           let handled = false;
           if (writeMode !== 'insert') {
-            ({ match: existing, keySet: matchedKeySet } = await findExisting(data));
-            if (existing === 'ambiguous') {
+            ({ match: existing, keySet: matchedKeySet, nonScalarFields } = await findExisting(data));
+            if (existing === 'non_scalar') {
+              // [#39764 R-c] A key value that is an object or an array: never
+              // matched (it would read as a filter) and never created.
+              const fields = nonScalarFields ?? [];
+              errCount++;
+              results[i] = {
+                row: rowNo, ok: false, action: 'failed', code: 'NON_SCALAR_MATCH_KEY',
+                ...(fields[0] !== undefined ? { field: fields[0] } : {}),
+                error: nonScalarMatchKeyMessage(fields),
+              };
+              handled = true;
+            } else if (existing === 'ambiguous') {
               errCount++;
               results[i] = { row: rowNo, ok: false, action: 'failed', code: 'AMBIGUOUS_MATCH', error: ambiguousMatchMessage(matchedKeySet) };
               handled = true;

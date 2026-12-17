@@ -108,13 +108,14 @@ export {
 export type { MailHtmlHole, MailHtmlHolePlacement, MailHtmlHoleJudgeOptions } from './mail-html-hole-placement';
 export { registerStdLib, buildScope, registerPermissionPredicate, registerCapabilityPredicate, declaresOptions, declaresOptionsOnceServed, isUnparseableDate } from './stdlib';
 export type { PermissionBinding } from './stdlib';
-// objectui#4421 / batch #147 — the permission predicate's data door. `can` reads
-// `EvalContext.permissions` and nothing else, and this is how that map is built
-// from the published `/auth/me/permissions` response. Exported rather than left
-// to each caller because the conversion looks trivial enough to hand-roll, and a
-// hand-rolled permission map has no shape of its own to be wrong against: it
-// parses, `can` answers from it, and the answer is a confident silent denial.
-export { toEvalPermissions } from './eval-permissions';
+// objectui#4421 / batch #147 — the permission predicate's data door,
+// `toEvalPermissions`, is served by `@objectstack/formula/eval-permissions`, NOT
+// by this entry. It parses with `EffectiveObjectPermissionSchema`, and a static
+// import of `@objectstack/spec/security` here is an edge a browser bundle follows
+// whether or not anything calls the function (#40029): it put that subpath and
+// zod's schema graph on the console's first load. `main-entry-spec-edges.test.ts`
+// holds this entry's import graph to that. ⛔ No re-export here, not even a
+// deprecated one: it would put the edge back.
 // #18682 — relationship traversal in predicates. The static half: which
 // reference fields an authored predicate reads through, and which shapes cannot
 // be served as written. Published because two layers ask the same question and
@@ -193,10 +194,12 @@ export { findHopListEquality } from './validate';
 export { listMembershipSource } from './validate';
 export type { ListSubjectRead } from './validate';
 export type { FieldRole, ExprInput, ExprSchemaHint, ExprFaultOutcome, ExprValidationError, ExprValidationResult, InferredValueType } from './validate';
-// #22727 — the declaration authoring stamps onto a formula field: its
-// `returnType`, and for a provably-money result its currency, copied from the
-// source field's own `currencyConfig`. The producer behind `returnType: 'currency'`.
-export { inferFormulaReturn } from './formula-return';
+// #22727 — the declaration authoring stamps onto a formula field (its
+// `returnType`, and for a provably-money result its currency), `inferFormulaReturn`,
+// is served by `@objectstack/formula/formula-return`, NOT by this entry: it reads
+// `CurrencyConfigSchema`, and a static `@objectstack/spec/data` import here is the
+// same first-load edge as the one above (#40029). ⛔ No re-export here. The types
+// carry no edge and stay.
 export type { FormulaReturnDeclaration, FormulaSourceField } from './formula-return';
 // ADR-0144 D5 — the home-amount conversion arithmetic: the engine's write-time
 // home projection (`@objectstack/objectql`) and the form's live "≈ home amount"

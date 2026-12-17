@@ -56,7 +56,7 @@ import { BUILTIN_MEMBERSHIP_ROLES } from '@objectstack/spec';
 import { fieldGroupsPlaceRelationship, isBodyTableRelationship } from '@objectstack/spec/data';
 import { collectCelRootIdentifiers } from '@objectstack/formula';
 import { flowDisplayLabel, flowNodeLabel, walkFlowNodes } from './flow-walk.js';
-import { recordsOf } from './object-graph.js';
+import { recordsOf, servedFieldGroupsByObject } from './object-graph.js';
 import type { UserTextParams } from './finding-user-text.js';
 
 export const APPROVAL_APPROVER_NOT_MEMBERSHIP_TIER = 'approval-approver-not-membership-tier';
@@ -101,10 +101,14 @@ function flowStartObjectName(flow: AnyRec): string | undefined {
  * under approval while anyone may still change them. A `lookup` child that is
  * not a body table is a related record, not the record's detail, and is not
  * reported; nor is a multi-value lookup, which a body table never draws.
+ * [#41714] `groups` are the parent's SERVED field groups
+ * ({@link servedFieldGroupsByObject}): a group an extension places, or the
+ * `.custom` arrangement, draws the table as the parent's own group does.
  */
 function unlockedDetailTablesOf(
   objects: readonly AnyRec[],
   parent: AnyRec,
+  groups: unknown,
 ): Array<{ child: string; field: string }> {
   const out: Array<{ child: string; field: string }> = [];
   const parentName = parent.name;
@@ -115,7 +119,7 @@ function unlockedDetailTablesOf(
       if (field.type !== 'lookup' || field.multiple === true || field.reference !== parentName) continue;
       const name = typeof field.name === 'string' ? field.name : '';
       if (!name) continue;
-      const placedByGroup = fieldGroupsPlaceRelationship(parent.fieldGroups, child.name, name);
+      const placedByGroup = fieldGroupsPlaceRelationship(groups, child.name, name);
       if (isBodyTableRelationship(field, { placedByGroup })) out.push({ child: child.name, field: name });
     }
   }
@@ -482,7 +486,8 @@ export function validateApprovalApprovers(
         const parent = objectName ? objects.find((o) => o.name === objectName) : undefined;
         if (parent) {
           detailTablesReported = true;
-          for (const { child, field } of unlockedDetailTablesOf(objects, parent)) {
+          const groups = servedFieldGroupsByObject(stack).get(objectName as string);
+          for (const { child, field } of unlockedDetailTablesOf(objects, parent, groups)) {
             findings.push({
               severity: 'warning',
               rule: APPROVAL_DETAIL_EDITABLE_WHILE_PENDING,

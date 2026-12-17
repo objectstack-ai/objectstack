@@ -3078,6 +3078,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.access.suggestReopen': 'Reconsider',
   'engine.studio.access.suggestReopening': 'Reopening…',
   'engine.studio.access.suggestReopenedToast': 'Suggestion for “{set}” reopened: members do not get it until it is granted.',
+  // objectstack#41723 (objectstack#39472 item 6, ruling A) — the question Grant
+  // asks before every signed-in user gets the set; the position in words, never
+  // the anchor's name (objectstack#34795). Cancel reuses engine.studio.cancel.
+  'engine.studio.access.suggestGrantConfirmTitle': 'Grant “{set}” to every member by default?',
+  'engine.studio.access.suggestGrantConfirmBody':
+    'Every signed-in user in this environment gets the “{set}” permission set from {package} at once, and new members get it automatically. You can stop granting it by default here afterwards.',
+  'engine.studio.access.suggestGrantConfirmAction': 'Grant to every member',
   'engine.studio.access.heading': 'Permission sets',
   'engine.studio.access.search': 'Search permissions…',
   'engine.studio.access.none': 'No permission sets yet — click “+” above to create one',
@@ -3447,12 +3454,17 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.skip.agentChanged': 'the agent or its trigger changed after the save',
   'engine.agentRun.skip.paused': 'background runs are paused',
   'engine.agentRun.skip.recordNotReadable': 'the record is gone, or the account cannot read it',
+  'engine.agentRun.skip.conditionNotMet': 'the trigger’s condition no longer held when the run started',
+  'engine.agentRun.skip.fieldLocked': 'the field it writes to was read-only on the record when the run started',
+  'engine.agentRun.skip.expired': 'it waited too long after the save and was not run',
   'engine.agentRun.skip.sameAgent': 'the save came from this agent’s own run',
   'engine.agentRun.skip.chainCap': 'the chain reached its limit of {count} runs',
   'engine.agentRun.skip.rate': 'this agent ran on this record too often; it is rate-limited',
   'engine.agentRun.skip.freePlan': 'the free plan does not run agents in the background',
   'engine.agentRun.skip.noSeat': 'the AI service account has no seat',
   'engine.agentRun.skip.budgetExhausted': 'the AI budget is used up',
+  'engine.agentRun.skip.agentRunCap': 'this agent reached its limit of background runs for now',
+  'engine.agentRun.skip.webSearchUnavailable': 'this agent uses web search, which is not available for this run',
   'engine.agentRun.skip.checkUnavailable': 'a check before the run could not be read, so nothing ran',
   'engine.agentBackground.tab': 'Background',
   'engine.agentBackground.tabIdle': 'Not running',

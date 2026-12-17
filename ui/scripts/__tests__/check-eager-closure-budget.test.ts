@@ -873,9 +873,10 @@ describe('ceiling sensitivity, judged live (objectui#5924)', () => {
     // when the spec's module-scope initializers became droppable, and its second
     // cut down to 1848.8 when the chat UI left the first load again, and
     // objectstack#39937 down to 1824.6 when the package chunk groups stopped
-    // claiming lazy modules) — a rendering derived in the test would agree with
+    // claiming lazy modules, and objectstack#40029 batch 11 down to 1344.5 when
+    // the formula engine's two spec-reading helpers left its main entry) — a rendering derived in the test would agree with
     // the renderer by construction and pin nothing.
-    expect(result.message).toContain('1824.6');
+    expect(result.message).toContain('1344.5');
   });
 
   it('is exactly one regression wide, from either side of the line', () => {
@@ -1815,7 +1816,7 @@ describe('main', () => {
     // about the FIXTURE while the gate under test behaved correctly. The number
     // this case is actually about is "the report's chunk count, echoed".
     expect(outputs.closure_chunks).toBe(String(fixture.files.length));
-    expect(outputs.closure_gzip_kb).toBe('1824.6');
+    expect(outputs.closure_gzip_kb).toBe('1344.5');
   });
 
   it('exits 1 — a verdict about the BUNDLE — when over budget', () => {
@@ -2919,8 +2920,9 @@ describe('the prose attached to the baselines (objectui#7046)', () => {
    * objectstack#37572's back-fill did exactly that: the branch commit
    * `003fde60` and the squash `50b4bf82` that landed it. Its second cut moved
    * the constant onto the branch commit `686c9993` and left the one-commit
-   * shape again, and objectstack#39937 onto `4768bde3` the same way:
-   * `squashMerge` null until a back-fill names that merge.
+   * shape again, objectstack#39937 onto `4768bde3` the same way, and
+   * objectstack#40029 batch 11 onto `270c0fd5`: `squashMerge` null until a
+   * back-fill names that merge.
    */
   it('records what each baseline carries as data, so the pin cannot go vacuous', () => {
     expect(commitsCarriedBy(BASELINE)).toEqual([BASELINE.commit]);

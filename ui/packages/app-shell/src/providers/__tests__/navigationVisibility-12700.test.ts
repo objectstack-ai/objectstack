@@ -16,7 +16,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
-import { toEvalPermissions } from '@objectstack/formula';
+import { toEvalPermissions } from '@objectstack/formula/eval-permissions';
 import { __resetVisibilityPredicateWarnings } from '../../../../react/src/utils/visibilityDiagnostic';
 import {
   createExpressionEvaluator,

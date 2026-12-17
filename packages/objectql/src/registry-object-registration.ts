@@ -896,7 +896,7 @@ export class ObjectRegistrationFacet {
    * {@link foldObjectExtendersOnto} can apply it to a body that never came
    * from this registry without growing a second copy of the merge.
    */
-  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'objectContributors' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
+  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'isPackageDisabled' | 'objectContributors' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
     // [ADR-0029 D9.2a] Computed ONCE, over the base the fold starts from — never
     // re-derived from the running `merged`, which would make an extender's own
     // scalar look "authored" to the next extender and silently invert
@@ -992,6 +992,7 @@ export class ObjectRegistrationFacet {
     // anchors an extension names are the object's as served.
     const placing = placementContributorsOf(contributors, ownFields);
     if (placing.length > 0) {
+      const folding = new Set(contributors.map((c) => c.packageId));
       const placed = applyExtensionPlacements(merged, placing, {
         objectName: String(merged.name ?? baseDefinition.name ?? ''),
         ownerGroupKeys: fieldGroupKeysOf(owner),
@@ -1002,9 +1003,13 @@ export class ObjectRegistrationFacet {
           return childOwner.packageId ?? null;
         },
         // [#41412] Who adds a child's lookup: a list placement's `child.field` is that package's.
+        // [#41664] Read off the child's contributors as its served fold keeps them: a
+        // disabled package's extension adds no field there, unless this fold carries
+        // that package itself (the storage fold, an `asEnabled` preview).
         lookupPackageOf: (child, field, parent) => {
           const fqn = this.resolveObjectKey(child);
-          return fieldAdderOf(fqn === undefined ? undefined : this.objectContributors.get(fqn), field, parent);
+          return fieldAdderOf(fqn === undefined ? undefined : this.objectContributors.get(fqn), field, parent,
+            (c) => this.isPackageDisabled(c.packageId) && !folding.has(c.packageId));
         },
       });
       merged = placed.object;
