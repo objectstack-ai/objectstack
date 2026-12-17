@@ -132,7 +132,7 @@
  */
 
 import { ITEM_KEY_DISCRIMINATORS, itemDiscriminator } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { operatorFacingErrorText } from '@objectstack/types';
 // The shared "which driver read errors are benign" vocabulary (#4867).
 import { isMissingTableError } from '@objectstack/metadata/errors';
@@ -509,7 +509,7 @@ function reportDegradation(
  * `undefined` for every type whose identity is `name` alone.
  */
 function overlayDiscriminatorOf(type: string): { field: string; canonical: string } | undefined {
-    return ITEM_KEY_DISCRIMINATORS[PLURAL_TO_SINGULAR[type] ?? type];
+    return ITEM_KEY_DISCRIMINATORS[pluralToSingular(type)];
 }
 
 /** The body field that names `type`'s bundle member (`email_template`: `locale`), or `undefined` for a type with none. */
@@ -545,7 +545,7 @@ export function overlayMemberValue(type: string, member?: string | null): string
  * {@link overlayMemberValue}.
  */
 export function overlayMemberOfBody(type: string, body: unknown): string | null | undefined {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const declared = itemDiscriminator(singular, body);
     if (declared === undefined) return undefined;
     return overlayMemberValue(singular, declared);

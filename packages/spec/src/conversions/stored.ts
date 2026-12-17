@@ -46,7 +46,7 @@
  */
 
 import { applyConversions, type ApplyConversionsOptions } from './apply.js';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '../shared/metadata-collection.zod.js';
+import { pluralToSingular, singularToPlural } from '../shared/metadata-collection.zod.js';
 
 /**
  * Stored row types whose conversions walk a stack collection the
@@ -182,8 +182,11 @@ export function applyConversionsToStoredItem<T>(
   options: StoredConversionOptions = {},
 ): T | undefined {
   if (item == null || typeof item !== 'object' || Array.isArray(item)) return item;
-  const singular = PLURAL_TO_SINGULAR[type] ?? type;
-  const collection = SINGULAR_TO_PLURAL[singular] ?? STORED_ONLY_COLLECTIONS[singular];
+  const singular = pluralToSingular(type);
+  const plural = singularToPlural(singular);
+  const collection = plural !== singular
+    ? plural
+    : Object.prototype.hasOwnProperty.call(STORED_ONLY_COLLECTIONS, singular) ? STORED_ONLY_COLLECTIONS[singular] : undefined;
   if (!collection) return item;
   const converted = applyConversions(
     { [collection]: [item as Record<string, unknown>] },

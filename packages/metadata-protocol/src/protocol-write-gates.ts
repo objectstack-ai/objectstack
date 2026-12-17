@@ -39,7 +39,7 @@ import { managedItemSealedSentence } from './packaged-base-regime.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { itemDiscriminator, pairsOf } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { baseAddressServesMember, readOnlyShippingPackages, shippingPackageIds } from './protocol-environment-rows.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
@@ -80,7 +80,7 @@ export class ProtocolWriteGatesFacet {
      * update. See the call site for the ruling that licenses the asymmetry.
      */
     static mergesOverlayAtRead(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'OVERLAY_CAPABLE_TYPES'>, type: string): boolean {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         return this.OVERLAY_CAPABLE_TYPES.has(singular)
             || this.OVERLAY_CAPABLE_TYPES.has(type);
     }
@@ -95,7 +95,7 @@ export class ProtocolWriteGatesFacet {
      * `OS_METADATA_WRITABLE` hatch has no say in it.
      */
     static registryAllowsOverlay(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'OVERLAY_ALLOWED_TYPES'>, type: string): boolean {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         return this.OVERLAY_ALLOWED_TYPES.has(singular)
             || this.OVERLAY_ALLOWED_TYPES.has(type);
     }
@@ -112,7 +112,7 @@ export class ProtocolWriteGatesFacet {
      */
     static isOverlayAllowed(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'envWritableTypes' | 'registryAllowsOverlay'>, type: string): boolean {
         if (this.registryAllowsOverlay(type)) return true;
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         const env = this.envWritableTypes();
         return env.has(singular) || env.has(type);
     }
@@ -159,7 +159,7 @@ export class ProtocolWriteGatesFacet {
      * not close anything; it would only make residue unclearable.
      */
     static isRuntimeCreateAllowed(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'RUNTIME_CREATE_ALLOWED_TYPES' | 'STATIC_REGISTRY_TYPES'>, type: string): boolean {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         if (this.RUNTIME_CREATE_ALLOWED_TYPES.has(singular)
             || this.RUNTIME_CREATE_ALLOWED_TYPES.has(type)) {
             return true;
@@ -181,7 +181,7 @@ export class ProtocolWriteGatesFacet {
      * except the types {@link CODE_ONLY_TYPE_REMEDY} names explicitly.
      */
     static codeOnlySourceHint(type: string): string {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         const named = ObjectStackProtocolImplementation.CODE_ONLY_TYPE_REMEDY[singular];
         if (named) return named;
         const entry = DEFAULT_METADATA_TYPE_REGISTRY.find((e) => e.type === singular);
@@ -213,7 +213,7 @@ export class ProtocolWriteGatesFacet {
             // bound either way (`sharing_rule`: 473).
             + (packagedBaseRegimeRow(type)?.regime === 'C'
                 ? ''
-                : ` An operator may set OS_METADATA_WRITABLE=${PLURAL_TO_SINGULAR[type] ?? type} to grant a runtime escape hatch. `
+                : ` An operator may set OS_METADATA_WRITABLE=${pluralToSingular(type)} to grant a runtime escape hatch. `
                     + `See docs/adr/0005-metadata-customization-overlay.md.`)
         );
         (err as any).code = 'NOT_CREATABLE';
@@ -416,7 +416,7 @@ export class ProtocolWriteGatesFacet {
      *    declaration has two tiers and this closes only the overlay one.
      */
     static isNestedArtifactField(host: Pick<ProtocolHost, 'lookupArtifactItem'>, type: string, name: string): boolean {
-        if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'field') return false;
+        if (pluralToSingular(type) !== 'field') return false;
         // `<object>.<field>` — both halves are snake_case and carry no dot of
         // their own, so the FIRST separator is the only one.
         const sep = name.indexOf('.');

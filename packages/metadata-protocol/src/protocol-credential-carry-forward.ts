@@ -46,7 +46,7 @@
 import type { MetadataCredentialChannel, ObjectStackProtocolImplementation } from './protocol.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { carryForwardRedactedValuesReportingDrops, hasMetadataRedactor, redactedPathsCarriedForward } from './metadata-redaction.js';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { pluralToSingular, singularToPlural } from '@objectstack/spec/shared';
 import type { RuntimeAuthoringIssue } from '@objectstack/spec/api';
 
 /**
@@ -85,8 +85,8 @@ export function droppedWithheldKeyNotices(args: {
     dropped: readonly string[];
 }): RuntimeAuthoringIssue[] {
     if (args.dropped.length === 0) return [];
-    const singular = PLURAL_TO_SINGULAR[args.type] ?? args.type;
-    const root = `${SINGULAR_TO_PLURAL[singular] ?? singular}[0]`;
+    const singular = pluralToSingular(args.type);
+    const root = `${singularToPlural(singular)}[0]`;
     return args.dropped.map((dotted) => ({
         rule: WITHHELD_KEY_DROPPED,
         severity: 'warning' as const,
@@ -124,7 +124,7 @@ export interface CredentialCarryForwardHost {
 export function credentialChannelFor(
     this: Pick<CredentialCarryForwardHost, 'credentialChannels'>,
     type: string): MetadataCredentialChannel | undefined {
-    return this.credentialChannels.get(PLURAL_TO_SINGULAR[type] ?? type);
+    return this.credentialChannels.get(pluralToSingular(type));
 }
 
 /**

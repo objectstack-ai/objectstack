@@ -53,7 +53,7 @@ import {
     organizationCustomizationTypeRefusalMessage,
     type OrganizationCustomizationTypeVerb,
 } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { InstallPackageDoorMembers } from './protocol-package-install.js';
 
 /** The version the created package starts at: the default `installPackage` gives a versionless package. */
@@ -190,7 +190,7 @@ export function organizationCustomizationTypeRefusal(
         ? (id: string) => registry.getPackage!(id)
         : undefined;
     if (!isInstalledOrganizationCustomizationPackage(packageId, lookup)) return null;
-    const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+    const type = pluralToSingular(request.type);
     const message = organizationCustomizationTypeRefusalMessage(type, request.name, verb);
     if (message === undefined) return null;
     return Object.assign(new Error(message), {

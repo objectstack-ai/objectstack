@@ -39,7 +39,7 @@
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { bundleMemberDiscriminator, isItemOfDisabledPackage } from './protocol.js';
 import { packageIsInstalled } from './protocol-meta-diagnostics.js';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { I18nLabel } from '@objectstack/spec/ui';
 
 /**
@@ -82,7 +82,7 @@ export async function listDrafts(
     // [ADR-0131 D6] The environment's pending drafts.
     const repo = this.getOverlayRepo();
     const drafts = await repo.listDrafts({
-        ...(request?.type ? { type: PLURAL_TO_SINGULAR[request.type] ?? request.type } : {}),
+        ...(request?.type ? { type: pluralToSingular(request.type) } : {}),
         ...(request?.packageId ? { packageId: request.packageId } : {}),
     });
     // [#29180] A package filter that names no package scoped the list to

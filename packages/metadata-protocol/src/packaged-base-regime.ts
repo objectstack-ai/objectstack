@@ -136,7 +136,7 @@
  * so it names none, and no lookup is added to find one.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 
 /**
  * An ADR-0126 customization regime a packaged-base refusal speaks for — only the
@@ -233,7 +233,7 @@ export const PACKAGED_BASE_REGIME: Readonly<Record<string, PackagedBaseRegimeRow
 
 /** The type's row, read on the canonical type, or `undefined` when it declares no regime. */
 export function packagedBaseRegimeRow(type: string): PackagedBaseRegimeRow | undefined {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     return Object.prototype.hasOwnProperty.call(PACKAGED_BASE_REGIME, singular)
         ? PACKAGED_BASE_REGIME[singular]
         : undefined;
@@ -333,7 +333,7 @@ export function isOriginGatedType(type: string): boolean {
 export function packagedBaseRegimeSentence(
     type: string, name: string, operation: 'save' | 'delete',
 ): string | undefined {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const row = packagedBaseRegimeRow(singular);
     if (row === undefined) return undefined;
     const lock = row.regime === 'origin-gated'
@@ -359,7 +359,7 @@ export function packagedBaseRegimeSentence(
  * (pinned beside the other rows).
  */
 export function regimeCDeclaredSaveSentence(type: string, name: string, declare: string): string | undefined {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const row = packagedBaseRegimeRow(singular);
     if (row?.regime !== 'C') return undefined;
     const switchOff = row.routes.switchOff ? `, or switch it off (${row.routes.switchOff})` : '';
@@ -406,7 +406,7 @@ export type SealedItemOperation = 'save' | 'delete';
  * outside the item's type and name is 113 / 275 characters, write / removal (measured).
  */
 export function managedItemSealedSentence(type: string, name: string, operation: SealedItemOperation): string {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const regime = packagedBaseRegimeSentence(singular, name, operation);
     if (regime !== undefined) return regime;
     if (operation === 'save') {

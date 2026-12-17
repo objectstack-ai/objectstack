@@ -31,7 +31,7 @@
  */
 
 import { isTenantAuthored } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { canonicalMetaType } from './protocol.js';
 
@@ -82,7 +82,7 @@ export async function readItemFromMetadataService(
 
     const primary = await read(type);
     if (primary.data !== undefined && primary.data !== null) return primary;
-    const alt = PLURAL_TO_SINGULAR[type] ?? SINGULAR_TO_PLURAL[type];
+    const alt = otherCollectionSpelling(type);
     if (!alt) return { data: undefined, degraded: primary.degraded, errors: primary.errors };
     const secondary = await read(alt);
     if (secondary.data !== undefined && secondary.data !== null) return secondary;

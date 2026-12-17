@@ -10,6 +10,7 @@ import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget.js';
 import { useUploadingSignal } from './useUploadingSignal.js';
 import { useUploadingScopeHold } from './uploadingScope.js';
 import { maxSizeError, type TranslateFn } from './file-size-guard.js';
+import { acceptError } from './file-accept-guard.js';
 import { uploadErrorMessage } from './upload-error-message.js';
 import {
   fileValueForSubmit,
@@ -24,52 +25,6 @@ import { pickNativeImage, useNativeImagePickOffered } from './nativeImagePick.js
 // The one view/download affordance every `file` surface renders
 // (objectui#9161) — shared with `FileCellRenderer` rather than copied.
 import { FileValueAffordance, useRestrictedFileText } from './file-affordance.js';
-
-/**
- * Does a pick satisfy one `accept` entry? The vocabulary the native picker and
- * the server's own `accept` check share: an exact MIME type, a `type/*`
- * wildcard, a `.ext` suffix matched against the file NAME, or an any-type
- * wildcard.
- */
-function matchesAcceptEntry(entry: string, mime: string, name: string): boolean {
-  if (entry === '*' || entry === '*/*') return true;
-  if (entry.startsWith('.')) return name.toLowerCase().endsWith(entry);
-  if (entry.endsWith('/*')) return mime.startsWith(entry.slice(0, -1));
-  return mime === entry;
-}
-
-/**
- * The hint for a pick whose type the field's `accept` list does not admit, or
- * `null` when the pick is admitted — so a caller reads it as `if (err) reject`.
- *
- * Judged the way the server judges the same file on save (`service-storage`'s
- * `accept` check), so the widget refuses exactly the picks the save would:
- * an entry is only weighed against what the pick reports — a MIME entry needs
- * a reported type, a `.ext` entry needs a name with an extension — and a pick
- * no entry can be weighed against is admitted, because "we cannot tell" is not
- * "not accepted". Without this, the picker's own `accept` filter was the only
- * hint: a file chosen past it (the dialog's "All files", a drop) uploaded
- * silently and the save was then refused with a sentence the form did not
- * show at the field.
- */
-function acceptError(
-  t: TranslateFn,
-  pick: { name: string; type: string },
-  accept: string | undefined,
-): string | null {
-  if (!accept) return null;
-  const entries = accept.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
-  const mime = (pick.type || '').toLowerCase();
-  const hasExtension = pick.name.includes('.');
-  const testable = entries.filter((e) => (e.startsWith('.') ? hasExtension : !!mime));
-  if (testable.length === 0 || testable.some((e) => matchesAcceptEntry(e, mime, pick.name))) return null;
-  const allowed = entries.join(', ');
-  return t('fields.file.typeNotAccepted', {
-    defaultValue: `"${pick.name}" is not an accepted file type (${allowed})`,
-    name: pick.name,
-    accept: allowed,
-  });
-}
 
 /**
  * Shared upload pipeline for the file widgets: validates type and size,
@@ -114,8 +69,8 @@ function useFileUploads(opts: {
     const newErrors: string[] = [];
 
     // The type first, then the size (shared with ImageField — see
-    // `file-size-guard`): a pick of the wrong type is refused for that, not
-    // also for its size.
+    // `file-accept-guard` and `file-size-guard`): a pick of the wrong type is
+    // refused for that, not also for its size.
     const validFiles = selectedFiles.filter(file => {
       const rejection =
         acceptError(t as TranslateFn, file, accept) ?? maxSizeError(t as TranslateFn, file, maxSize);

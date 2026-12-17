@@ -34,7 +34,7 @@
 // [#23183] The app item read's package-id key — the one spelling of the arm
 // `GetMetaItemRequestSchema.name` declares ({@link resolveAppPackageIdKey}).
 import { isAppPackageIdKey } from '@objectstack/spec/api';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 // [#7560] ADR-0070's read-only-package rule, shared with the `/packages`
 // lifecycle gate in `@objectstack/runtime` — see `./package-writability.js`.
 import { isWritablePackage as isWritablePackageShared } from './package-writability.js';
@@ -107,7 +107,7 @@ export function uninstalledNamedBaseRefusal(
     const namedBase = request.packageId;
     if (!namedBase || namedBase === 'sys_metadata') return null;
     if (this.resolveWritePackageScope(namedBase) !== undefined) return null;
-    const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+    const type = pluralToSingular(request.type);
     // Kept under the REST door's client-message bound (`truncateClientMessage`)
     // for ordinary names, so the last sentence reaches the caller.
     // [#38174] Never "with no package": a new item names a writable package
@@ -148,7 +148,7 @@ export function isWritablePackage(this: Pick<PackageScopeHost, 'engine'>, packag
 /** The body of `ObjectStackProtocolImplementation#shouldDropStorage`; the method's docblock there is its contract. */
 export function shouldDropStorage(type: string, name: string, dropStorage: boolean | undefined, state: 'active' | 'draft'): boolean {
     if (!dropStorage) return false;
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (singular !== 'object') return false;
     if (state !== 'active') return false;
     if (name.startsWith('sys_')) return false;

@@ -37,7 +37,8 @@
  */
 
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL, unrecognisedMetaTypeRefusal } from '@objectstack/spec/shared';
+import { unrecognisedMetaTypeRefusal, pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { TranslationBundle } from '@objectstack/spec/system';
 import { deepMerge, engineCanRollBack, readAuthoredTranslationLayer } from '@objectstack/core';
 import { restoreTranslatedEchoes } from './protocol-translated-echo.js';
@@ -658,7 +659,7 @@ export class ProtocolDiscoveryAndBasesFacet {
         );
 
         const entries = allTypes.map((type) => {
-            const singular = (PLURAL_TO_SINGULAR[type] ?? type) as string;
+            const singular = pluralToSingular(type) as string;
             // Phase 3a-schema: emit a JSON Schema per type so the generic
             // metadata admin UI can render real forms (no more raw-JSON
             // textareas for new resources). The canonical schema for every
@@ -1327,7 +1328,7 @@ export class ProtocolDiscoveryAndBasesFacet {
             && !(atAddress && codeLayerOfAnotherPackage(host, address, fromService.data))) return fromService.data;
         let item: unknown = host.lookupArtifactItem(type, name, pkg) ?? host.engine.registry.getItem(type, name, pkg);
         if (item === undefined) {
-            const alt = PLURAL_TO_SINGULAR[type] ?? SINGULAR_TO_PLURAL[type];
+            const alt = otherCollectionSpelling(type);
             if (alt) item = host.engine.registry.getItem(alt, name, pkg);
         }
         if (atAddress) item = registryAnswerAtAddress(host, address, item, undefined, () => true);

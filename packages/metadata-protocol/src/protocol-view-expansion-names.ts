@@ -35,7 +35,7 @@
  * surface does not move.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import type { ObjectStackProtocolImplementation, RowlessExpandedView } from './protocol.js';
 import { servedViewExpansion } from './protocol.js';
@@ -63,7 +63,7 @@ export async function resolveRowlessExpandedView(
     this: Pick<ViewExpansionNamesHost, 'expandStoredViewContainers' | 'namesWithOwnStoredRow' | 'readActiveOverlayRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'storedOverlayEntries'>,
     request: { type: string; name: string; packageId?: string },
 ): Promise<RowlessExpandedView | undefined> {
-    if ((PLURAL_TO_SINGULAR[request.type] ?? request.type) !== 'view') return undefined;
+    if (pluralToSingular(request.type) !== 'view') return undefined;
     let records: any[] = [];
     // [#21967] Naming a package, the package-less rows in scope stand in,
     // read as the list scoped to that package reads them (the

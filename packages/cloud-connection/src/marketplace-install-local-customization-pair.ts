@@ -58,7 +58,7 @@ import {
     UNMANAGED_INSTALL_KEY_DISPOSITIONS,
     unmanagedInstallValueCarries,
 } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { ITEM_KEY_DISCRIMINATORS, itemDiscriminator } from '@objectstack/metadata-core';
 import { ASSEMBLED_VIEW_ITEMS_KEY, deriveViewContainerObject, isAggregatedViewContainer } from '@objectstack/spec/ui';
 
@@ -162,7 +162,7 @@ export function planCustomizationPairInstall(
                 ? PAIR_OBJECT_EXTENSION_TYPE
                 : key === PAIR_PICKLIST_EXTENSIONS_KEY
                     ? PAIR_PICKLIST_EXTENSION_TYPE
-                    : (Object.prototype.hasOwnProperty.call(PLURAL_TO_SINGULAR, key) ? PLURAL_TO_SINGULAR[key] : undefined);
+                    : (pluralToSingular(key) !== key ? pluralToSingular(key) : undefined);
         if (type === undefined) {
             if (!unmanagedInstallValueCarries(value)) return;
             const disposition = Object.prototype.hasOwnProperty.call(UNMANAGED_INSTALL_KEY_DISPOSITIONS, key)

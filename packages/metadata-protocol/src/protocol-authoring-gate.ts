@@ -65,7 +65,8 @@ import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.j
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
 import { isMissingTableError } from '@objectstack/metadata/errors';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
@@ -146,7 +147,7 @@ export function restoredBodyWriter(
         const extensionRefusal = this.objectExtensionItemRefusal(type, historyBody, name, binding);
         if (extensionRefusal) throw extensionRefusal;
         // [#39536] …and a `picklist_extension` version, against the list as it stands now.
-        const picklistRefusal = picklistExtensionItemRefusal(PLURAL_TO_SINGULAR[type] ?? type, {
+        const picklistRefusal = picklistExtensionItemRefusal(pluralToSingular(type), {
             item: historyBody, name, binding,
             registry: (this.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
         });
@@ -228,13 +229,13 @@ export async function runAuthoringGate(
     type: string; name: string; state: 'draft' | 'active'; body: unknown;
     userTextLocales?: readonly (string | undefined)[]; packageId?: string | null;
 }): Promise<void> {
-    const singular = PLURAL_TO_SINGULAR[evt.type] ?? evt.type;
+    const singular = pluralToSingular(evt.type);
     const gate = this.authoringGates.get(singular);
     if (!gate) return;
     const artifactBacked = this.isArtifactBacked(evt.type, evt.name);
     let declaredBody: unknown;
     if (artifactBacked && typeof this.engine.registry?.getItem === 'function') {
-        const alt = PLURAL_TO_SINGULAR[evt.type] ?? SINGULAR_TO_PLURAL[evt.type];
+        const alt = otherCollectionSpelling(evt.type);
         declaredBody = this.engine.registry.getItem(evt.type, evt.name)
             ?? (alt ? this.engine.registry.getItem(alt, evt.name) : undefined);
     }
@@ -485,7 +486,7 @@ export async function judgeRuntimeAuthoringRules(
         return {
             error: null,
             advisories: evaluateRuntimeAuthoringGate({
-                type: PLURAL_TO_SINGULAR[evt.type] ?? evt.type,
+                type: pluralToSingular(evt.type),
                 name: evt.name,
                 state: evt.state,
                 body: evt.body,
@@ -509,7 +510,7 @@ export async function judgeRuntimeAuthoringRules(
     // deliberately NOT here — it mints brand-new rows under new names, and
     // a copy of a broken flow is a new broken flow.
     if (evt.source === 'migrate-stored') return clean;
-    const singular = PLURAL_TO_SINGULAR[evt.type] ?? evt.type;
+    const singular = pluralToSingular(evt.type);
 
     // Resolution context. Best-effort: a host without a registry (a
     // metadata-only test double) still writes, it just gets the rules that
@@ -1056,7 +1057,7 @@ export async function draftPublishJudgement(
         packageClosures?: Map<string, Promise<RuntimePendingDeclarations | undefined>>;
     },
 ): Promise<DraftPublishJudgement> {
-    const singular = PLURAL_TO_SINGULAR[draft.type] ?? draft.type;
+    const singular = pluralToSingular(draft.type);
     // [#34766] No body handed: the stored draft at the address, as stored.
     let body = draft.body;
     if (body === undefined) {

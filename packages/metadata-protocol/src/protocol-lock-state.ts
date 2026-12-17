@@ -61,7 +61,7 @@ import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { isCodeArtifactBody } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import {
     extractProtection,
     evaluateLockForWrite,
@@ -142,7 +142,7 @@ export function servedLockState(
 export function isShippedFlowName(
     this: Pick<LockStateHost, 'packagedArtifactOwner'>,
     type: string, name: unknown): boolean {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'flow') return false;
+    if (pluralToSingular(type) !== 'flow') return false;
     if (typeof name !== 'string' || name === '') return false;
     return this.packagedArtifactOwner({ type: 'flow', name }) !== undefined;
 }

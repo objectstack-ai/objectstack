@@ -7,7 +7,7 @@
 // A MOVE, not a redesign: every declaration below is byte-identical to the text that stood
 // above `ObjectStackProtocolImplementation`; only the imports and the export list at the foot
 // are new. `protocol.ts` re-exports what it exported.
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { z } from 'zod';
 
@@ -42,7 +42,7 @@ import { z } from 'zod';
  * bodies are left untouched — `expandViewContainer` derives identity itself.
  */
 export function normalizeViewMetadata(type: string, item: unknown, saveName: string, baseline?: unknown): unknown {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (singular !== 'view') return item;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
     const it = item as Record<string, unknown>;
@@ -401,7 +401,7 @@ export function projectStorableViewBody(
  * when nothing is filled.
  */
 export function withDeclaredPageTypeDefault(type: string, item: unknown): unknown {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'page') return item;
+    if (pluralToSingular(type) !== 'page') return item;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
     if ((item as Record<string, unknown>).type !== undefined) return item;
     const pageSchema = getMetadataTypeSchema('page') as { shape?: Record<string, z.ZodTypeAny> } | undefined;
