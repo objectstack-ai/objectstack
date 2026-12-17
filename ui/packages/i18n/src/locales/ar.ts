@@ -1632,6 +1632,7 @@ const ar = {
     undo: "تراجع",
     redo: "إعادة",
     canvasMinimap: "الخريطة المصغرة للوحة",
+    relatedListsRemainder: "القوائم المتبقية",
   },
   detail: {
     editInlineHint: "انقر نقرًا مزدوجًا للتحرير",

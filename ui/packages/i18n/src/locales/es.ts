@@ -1532,6 +1532,7 @@ const es = {
     undo: "Deshacer",
     redo: "Rehacer",
     canvasMinimap: "Minimapa del lienzo",
+    relatedListsRemainder: "Listas restantes",
   },
   detail: {
     editInlineHint: "Haga doble clic para editar",

@@ -1495,6 +1495,7 @@ const de = {
     undo: "Rückgängig",
     redo: "Wiederholen",
     canvasMinimap: "Minikarte der Arbeitsfläche",
+    relatedListsRemainder: "Übrige Listen",
   },
   detail: {
     editInlineHint: "Zum Bearbeiten doppelklicken",

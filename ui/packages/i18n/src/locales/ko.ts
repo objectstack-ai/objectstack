@@ -1495,6 +1495,7 @@ const ko = {
     undo: "실행 취소",
     redo: "다시 실행",
     canvasMinimap: "캔버스 미니맵",
+    relatedListsRemainder: "나머지 목록",
   },
   detail: {
     editInlineHint: "더블클릭하여 편집",

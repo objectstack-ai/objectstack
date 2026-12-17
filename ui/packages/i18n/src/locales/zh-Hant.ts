@@ -1522,6 +1522,7 @@ const zhHant = {
     undo: '撤銷',
     redo: '重做',
     canvasMinimap: '畫布縮圖',
+    relatedListsRemainder: '其餘列表',
   },
   detail: {
     back: '返回',

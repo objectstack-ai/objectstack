@@ -46,7 +46,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { OBJECT_COLORS, resolveFieldHistory } from '@objectstack/spec/browser-safe';
-import type { ObjectColor } from '@objectstack/spec/data';
+import { isRelatedListsRemainder, type ObjectColor } from '@objectstack/spec/data';
 import type { RegistryComponentMeta } from '@object-ui/core';
 import { builderRulesOfSpecFilter } from '@object-ui/core';
 import { AlertTriangle, ChevronDown, ChevronsUpDown, ChevronUp, Eye, EyeOff, Plus, Search, Trash2 } from 'lucide-react';
@@ -2036,7 +2036,12 @@ function RelatedListEntriesWidget(props: WidgetProps) {
   return <RelatedListNameEntries {...props} />;
 }
 
-/** The object form's `relatedLists` face: names and `{ list, … }` entries as chips. */
+/**
+ * The object form's `relatedLists` face: names and `{ list, … }` entries as chips.
+ * The bare `'*'` entry (objectstack#41411, the remaining lists) is named in
+ * words beside its `*` (objectstack#41620), from the shared locale packs so
+ * every shipped locale reads it, as Studio's Record page tabs row does.
+ */
 function RelatedListNameEntries({
   id,
   ariaLabelledBy,
@@ -2046,9 +2051,11 @@ function RelatedListNameEntries({
   readOnly,
 }: WidgetProps) {
   const locale = useMetadataLocale();
+  const { t: tr } = useObjectTranslation();
   const entries = Array.isArray(value) ? (value as unknown[]) : [];
   const [draft, setDraft] = React.useState('');
   const names = entries.map(relatedListEntryChipName);
+  const remainderWords = tr('designer.relatedListsRemainder');
 
   function add(raw: string) {
     const parts = raw
@@ -2075,19 +2082,21 @@ function RelatedListNameEntries({
           const details = entry && typeof entry === 'object' ? (entry as { label?: unknown; columns?: unknown }) : undefined;
           const label = typeof details?.label === 'string' ? details.label : undefined;
           const columns = Array.isArray(details?.columns) ? details.columns.filter((c): c is string => typeof c === 'string') : [];
+          const remainder = isRelatedListsRemainder(entry);
           return (
             <span
               key={i}
               data-testid={`related-list-entry-${name}`}
               className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs"
             >
-              <span className="font-mono">{name}</span>
+              {remainder && <span>{remainderWords}</span>}
+              <span className={remainder ? 'font-mono text-muted-foreground' : 'font-mono'}>{name}</span>
               {label && <span>{label}</span>}
               {columns.length > 0 && <span className="font-mono text-[10px] text-muted-foreground">[{columns.join(', ')}]</span>}
               {!readOnly && (
                 <button
                   type="button"
-                  aria-label={tFormat('engine.form.removeNamed', locale, { name })}
+                  aria-label={tFormat('engine.form.removeNamed', locale, { name: remainder ? remainderWords : name })}
                   onClick={() => remove(i)}
                   className="text-muted-foreground hover:text-destructive"
                 >

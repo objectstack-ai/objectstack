@@ -1495,6 +1495,7 @@ const ja = {
     undo: "元に戻す",
     redo: "やり直す",
     canvasMinimap: "キャンバスのミニマップ",
+    relatedListsRemainder: "残りのリスト",
   },
   detail: {
     editInlineHint: "ダブルクリックで編集",
