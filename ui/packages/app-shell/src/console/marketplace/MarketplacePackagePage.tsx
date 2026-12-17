@@ -214,7 +214,16 @@ function versionEntryId(version: string): string {
  * serves them. The read is made on mount, as the panel's own read of the
  * suggestions is, so a mount drawn after an install reads what it registered.
  */
-function PackageSuggestedBindings({ packageId, className }: { packageId: string; className?: string }) {
+function PackageSuggestedBindings({
+  packageId,
+  packageName,
+  className,
+}: {
+  packageId: string;
+  /** The package as this page names it; the Grant question names it (objectstack#39472). */
+  packageName: string;
+  className?: string;
+}) {
   const { t } = useObjectTranslation();
   const sets = usePackagePermissionSets(packageId);
   const set = (s: SuggestedBinding) => suggestedSetLabel(s, sets);
@@ -239,6 +248,14 @@ function PackageSuggestedBindings({ packageId, className }: { packageId: string;
     reopen: t('marketplace.suggestedBindings.reopen'),
     reopening: t('marketplace.suggestedBindings.reopening'),
     reopenedToast: (s) => t('marketplace.suggestedBindings.reopenedToast', { set: set(s) }),
+    // Grant gives every signed-in user the set at once, so it asks first and
+    // names the position in words and the package (objectstack#39472, ruled A).
+    grantConfirm: {
+      title: (s) => t('marketplace.suggestedBindings.grantConfirmTitle', { set: set(s) }),
+      body: (s) => t('marketplace.suggestedBindings.grantConfirmBody', { set: set(s), package: packageName }),
+      confirm: t('marketplace.suggestedBindings.grantConfirmAction'),
+      cancel: t('common.cancel'),
+    },
   };
   return <SuggestedBindingsPanel packageId={packageId} strings={strings} className={className} />;
 }
@@ -1287,12 +1304,18 @@ function MarketplacePackagePageBody() {
   // Not drawn while the install dialog is open, or while a local install's
   // result banner carries its own panel: one panel per package on screen.
   // Mounted again when either closes, so it reads what the install left.
+  // The package as the Grant question names it: the listing's localized name
+  // when the listing is this package, else its manifest id.
+  const suggestedPackageName = (manifestId: string) =>
+    (data?.package && data.package.manifest_id === manifestId
+      ? localizePackage(data.package as any, language).displayName
+      : '') || manifestId;
   const installedSuggestions = (manifestId: string | null, resultCarriesPanel: boolean) =>
     manifestId
     && ((localInstall !== null && !localInstall.notLoaded) || cloudInstall !== null)
     && !installOpen
     && !resultCarriesPanel ? (
-      <PackageSuggestedBindings packageId={manifestId} />
+      <PackageSuggestedBindings packageId={manifestId} packageName={suggestedPackageName(manifestId)} />
     ) : null;
 
   // objectstack#30616 — the runtime's count of the sample rows a purge of this
@@ -1629,7 +1652,7 @@ function MarketplacePackagePageBody() {
             its suggested audience bindings are confirmable right here. Not
             for an unmanaged copy: nothing is registered under the package. */}
         {localResult.ok && suggestFor && !localResult.unmanaged ? (
-          <PackageSuggestedBindings packageId={suggestFor} className="mt-2" />
+          <PackageSuggestedBindings packageId={suggestFor} packageName={suggestedPackageName(suggestFor)} className="mt-2" />
         ) : null}
         {/* The package's connector credentials that still need an
             administrator: set each one here, or skip it for Setup. */}
@@ -2592,7 +2615,7 @@ function MarketplacePackagePageBody() {
           {deploy?.phase === 'served'
             && getRuntimeConfig().defaultEnvironmentId
             && getRuntimeConfig().defaultEnvironmentId === selectedEnv && (
-            <PackageSuggestedBindings packageId={pkg.manifest_id} />
+            <PackageSuggestedBindings packageId={pkg.manifest_id} packageName={suggestedPackageName(pkg.manifest_id)} />
           )}
 
           {/* The package's connector credentials, read from this runtime's

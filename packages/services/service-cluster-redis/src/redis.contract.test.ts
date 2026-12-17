@@ -100,6 +100,7 @@ import {
     runLockContract,
     runKVContract,
     runCounterContract,
+    runLeaseContract,
 } from '@objectstack/service-cluster/testing';
 // Load the driver entrypoint at module eval — importing it registers the
 // 'redis' cluster driver as a side-effect, which `defineCluster({ driver:
@@ -130,6 +131,14 @@ runKVContract('redis(mock)', async () =>
 runCounterContract('redis(mock)', async () =>
     new RedisCounter({ client: makeClient(), keyPrefix: uniquePrefix() }),
 );
+// Two replicas: two clients and two lock instances over one store (the mock
+// shares state across instances), under one key prefix as one deployment has.
+runLeaseContract('redis(mock)', async () => {
+    const keyPrefix = uniquePrefix();
+    const a = new RedisLock({ client: makeClient(), keyPrefix, nodeId: 'replica-a' });
+    const b = new RedisLock({ client: makeClient(), keyPrefix, nodeId: 'replica-b' });
+    return { a, b, close: async () => { await a.close(); await b.close(); } };
+});
 
 // PubSub: Redis delivery is async (network roundtrip even for mock), so
 // we can't reuse the synchronous contract suite. Cover the same surface

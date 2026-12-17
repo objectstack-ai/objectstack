@@ -102,3 +102,31 @@ describe('os package install — a paired customization package', () => {
     expect(out).not.toContain('Package installed into the running kernel');
   });
 });
+
+// [#40333, ADR-0146 D3] The organization customization package's export
+// answers `organizationCustomization`: its items written into the runtime's
+// own such package, never a kernel registration.
+describe('os package install — the organization customization package', () => {
+  const ORG = 'com.objectstack.organization-customization';
+
+  it('prints the package its items were written into, and none of the managed lines', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'os-install-org-'));
+    const file = join(dir, 'objectstack.json');
+    writeFileSync(file, JSON.stringify({
+      positions: [{ name: 'sales_rep', label: 'Sales rep' }],
+      id: ORG, name: 'Organization customization', version: '0.1.0', namespace: 'org_customization',
+    }));
+    stubRuntime({
+      manifestId: ORG, version: '0.1.0', versionId: 'local', installedAt: '2026-12-16T00:00:00.000Z',
+      organizationCustomization: { packageId: ORG, namespace: 'org_customization', created: true, writable: true },
+      writtenCount: 1, written: [{ type: 'position', name: 'sales_rep' }],
+    });
+    const { out, exit } = await runInstall([file]);
+    expect(exit).toBeUndefined();
+    expect(out).toContain('Organization customization installed');
+    expect(out).toContain(`${ORG} (created by this install)`);
+    expect(out).toMatch(/Items written:?\s+1/);
+    expect(out).not.toContain('running kernel');
+    expect(out).not.toContain('installed-packages');
+  });
+});

@@ -96,6 +96,8 @@ export function describeComparand(target: unknown): string {
  * a spec name is one release away from drifting). Both faces still import them
  * from here, so the ONE-place property this module exists for is unchanged; the
  * one place is now the spec. `describeComparand` above stays local: the spec
- * does not export it.
+ * does not export it. They are read through `@objectstack/spec/browser-safe`,
+ * which serves the same two objects without the `data` schema graph, so this
+ * first-load module does not put zod on the console's first load (#40029).
  */
 export { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/browser-safe';

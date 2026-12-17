@@ -80,15 +80,18 @@ function declaredFields(batchSchema: any): Record<string, any> | undefined {
  * unique, so at most one record carries a given key? Yes for one field whose
  * `unique` declares a constraint (`isUniqueDeclared`), for an `autonumber`
  * that leaves `unique` unset (unique per organization by the spec's contract),
- * for the primary key, and for any set that a unique declared index covers
- * exactly (same fields, in any order). A unique index over MORE fields does
- * not make a subset unique, and one over fewer does not either: the key the
- * row is matched by must be the constraint's own.
+ * and for any set that a unique declared index covers exactly (same fields,
+ * in any order). A unique index over MORE fields does not make a subset
+ * unique, and one over fewer does not either: the key the row is matched by
+ * must be the constraint's own. Read off the declaration's own keys only:
+ * `FieldSchema` declares no `primaryKey`, so a hand-set one proves nothing,
+ * and the primary key `id` never reaches here (refused in the plan, with the
+ * by-id upsert as its remedy).
  */
 function isUniqueKeySet(keySet: readonly string[], fields: Record<string, any>, indexes: unknown): boolean {
     if (keySet.length === 1) {
         const def = fields[keySet[0]!];
-        if (isUniqueDeclared(def?.unique) || def?.primaryKey === true) return true;
+        if (isUniqueDeclared(def?.unique)) return true;
         if (def?.type === 'autonumber' && def?.unique === undefined) return true;
     }
     const wanted = new Set(keySet);
@@ -105,12 +108,18 @@ function isUniqueKeySet(keySet: readonly string[], fields: Record<string, any>, 
  * rows. `undefined` when the request sends no `matchFields` — the by-id upsert,
  * unchanged.
  *
- * Refused with `400 INVALID_REQUEST`: `matchFields` on any operation but
- * `upsert`; a key that names no field; a field the object does not declare
- * (a filter on an unknown column is not a key); a field holding a list or a
- * structured value (the import's refusal, word for word); a key set the
- * object does not declare unique ({@link isUniqueKeySet}). The REST door's
- * schema refuses the first two already; an in-process caller meets them here.
+ * Refused with `400 INVALID_REQUEST`, in this order: `matchFields` on any
+ * operation but `upsert`; a key that names no field; a key naming the primary
+ * key `id` (a row is matched by its id without `matchFields`, by the by-id
+ * upsert and its own rule, ruling 5985885287 — a second by-id path here would
+ * answer the same row two ways); an object whose declaration cannot be read
+ * (nothing could be judged unique, so nothing is let through); a field the
+ * object does not declare (a filter on an unknown column is not a key); a
+ * field holding a list or a structured value (the import's refusal, word for
+ * word, asked before uniqueness so a list field is told what it is, not to be
+ * declared unique); a key set the object does not declare unique
+ * ({@link isUniqueKeySet}). The REST door's schema refuses the first two
+ * already; an in-process caller meets them here.
  */
 export function planMatchFieldsUpsert(args: {
     object: string;
@@ -128,34 +137,42 @@ export function planMatchFieldsUpsert(args: {
         throw invalidRequest('matchFields names no field: name at least one field of the object that identifies a record.');
     }
     const keySets = matchKeySetsOf(matchFields);
-    const fields = declaredFields(batchSchema);
-    if (fields) {
-        const unknown = [...new Set(keySets.flat())].filter((f) => !Object.prototype.hasOwnProperty.call(fields, f));
-        if (unknown.length > 0) {
-            throw invalidRequest(
-                `matchFields names ${unknown.map((f) => `"${f}"`).join(', ')}, which '${object}' does not declare: `
-                + 'a match key is made of the object\'s own fields.',
-            );
-        }
+    if (keySets.some((set) => set.includes('id'))) {
+        throw invalidRequest(
+            `matchFields names "id" on '${object}': a row is matched by its id without matchFields — `
+            + 'send the batch without matchFields and give each row its `id`.',
+        );
     }
-    if (fields) {
-        const notUnique = keySets.filter((set) => !isUniqueKeySet(set, fields, batchSchema?.indexes));
-        if (notUnique.length > 0) {
-            throw invalidRequest(
-                `matchFields ${notUnique.map((set) => `[${set.map((f) => `"${f}"`).join(', ')}]`).join(', ')} `
-                + `${notUnique.length === 1 ? 'is' : 'are'} not declared unique on '${object}': a match key must be a field `
-                + 'declared unique, or the exact field set of a unique index, so that a retried row updates its record '
-                + 'instead of creating a second one.',
-            );
-        }
+    const fields = declaredFields(batchSchema);
+    if (!fields) {
+        throw invalidRequest(
+            `matchFields cannot be used on '${object}' here: its declaration cannot be read, so no key can be `
+            + 'judged unique. Send the batch without matchFields and give each row its `id`.',
+        );
+    }
+    const unknown = [...new Set(keySets.flat())].filter((f) => !Object.prototype.hasOwnProperty.call(fields, f));
+    if (unknown.length > 0) {
+        throw invalidRequest(
+            `matchFields names ${unknown.map((f) => `"${f}"`).join(', ')}, which '${object}' does not declare: `
+            + 'a match key is made of the object\'s own fields.',
+        );
     }
     const metaMap = new Map<string, MatchKeyFieldMeta>(
-        Object.entries(fields ?? {}).map(([name, def]) => [name, { type: def?.type, multiple: def?.multiple }]),
+        Object.entries(fields).map(([name, def]) => [name, { type: def?.type, multiple: def?.multiple }]),
     );
     const refused = multiValueMatchKeyRefusal(matchFields, metaMap);
     if (refused) throw invalidRequest(refused.message);
+    const notUnique = keySets.filter((set) => !isUniqueKeySet(set, fields, batchSchema?.indexes));
+    if (notUnique.length > 0) {
+        throw invalidRequest(
+            `matchFields ${notUnique.map((set) => `[${set.map((f) => `"${f}"`).join(', ')}]`).join(', ')} `
+            + `${notUnique.length === 1 ? 'is' : 'are'} not declared unique on '${object}': a match key must be a field `
+            + 'declared unique, or the exact field set of a unique index, so that a retried row updates its record '
+            + 'instead of creating a second one.',
+        );
+    }
     const fieldLabel = (f: string): string => {
-        const label = fields?.[f]?.label;
+        const label = fields[f]?.label;
         return typeof label === 'string' && label.trim() ? label.trim() : f;
     };
     return {

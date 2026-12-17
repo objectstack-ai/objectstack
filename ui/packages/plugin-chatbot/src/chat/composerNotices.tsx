@@ -110,9 +110,9 @@ export function formatSizeLimit(bytes: number, locale: string): string {
  *
  * The title and the action follow the refusal's own next-step flags, never a
  * default: `topUp` offers a credit pack, `upgrade` offers the plan upgrade, and
- * a refusal with neither (a paid plan's five-hour pace, a developer
- * organization) gets a neutral title and NO action — waiting is the only exit,
- * and the server's sentence already says when it frees up.
+ * a refusal with neither (a developer organization) gets a neutral title and
+ * NO action — waiting is the only exit, and the server's sentence already says
+ * when it frees up.
  */
 function useAiQuotaCopy(
   error: unknown,

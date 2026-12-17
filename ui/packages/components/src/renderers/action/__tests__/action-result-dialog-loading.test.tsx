@@ -34,13 +34,19 @@
  * rows press again while the run is still in flight and read that nothing was
  * dispatched a second time; once the run has settled, a press dispatches again
  * (the guard is released, not stuck).
+ *
+ * Its PARAM dialog (name, expiry) is the other side of the same request: it
+ * opens before anything is sent, and the runner awaits it inside `execute`
+ * too. The face is off while that dialog waits on the person, comes on when
+ * the collected values go out, and ends at the answer as above; a cancelled
+ * dialog leaves it idle (see the last `describe`s).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import type { ActionDef, ActionResult, ResultDialogHandler } from '@object-ui/core';
+import type { ActionDef, ActionResult, ParamCollectionHandler, ResultDialogHandler } from '@object-ui/core';
 import { ActionProvider } from '@object-ui/react';
 // Module-scope side-effect imports: these renderers register themselves with
 // the ComponentRegistry (AGENTS.md §测试纪律).
@@ -227,5 +233,112 @@ describe('action:menu — the press guard does not reach the auto-trigger path',
     await act(async () => { answer({ success: true }); acks.forEach((a) => a()); });
     fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
     await waitFor(() => expect(script).toHaveBeenCalledTimes(4));
+  });
+});
+
+describe('the busy face is off while the param dialog is open, and on once the values go out', () => {
+  const PARAMS = [{ name: 'name', label: 'Name', type: 'text', required: true }];
+  const withParams = (extra: Record<string, unknown> = {}) => declaration({ params: PARAMS, ...extra });
+
+  let close: (values: Record<string, unknown> | null) => void;
+  let paramDialog: ReturnType<typeof vi.fn<ParamCollectionHandler>>;
+
+  beforeEach(() => {
+    paramDialog = vi.fn<ParamCollectionHandler>(
+      () => new Promise<Record<string, any> | null>((resolve) => { close = resolve; }),
+    );
+  });
+
+  const providerProps = (): ProviderProps => ({
+    handlers: { script },
+    onParamCollection: paramDialog,
+    onResultDialog: resultDialog,
+    onToast: vi.fn(),
+  });
+
+  it.each(SURFACES)('%s — not busy while the param dialog is open', async (kind) => {
+    const face = await mountAndFire(kind, withParams(), providerProps());
+
+    // Positive control: the run reached the param dialog, and nothing is sent yet.
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+    expect(script).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(isBusy(face), `${kind} busy behind the open param dialog`).toBe(false));
+
+    await act(async () => { close(null); });
+  });
+
+  it.each(SURFACES)('%s — busy once the collected values go out, and not behind the result dialog the answer opens', async (kind) => {
+    let answer!: (result: ActionResult) => void;
+    script.mockImplementation(() => new Promise<ActionResult>((resolve) => { answer = resolve; }));
+    const face = await mountAndFire(
+      kind,
+      withParams({ resultDialog: { title: 'Key created', fields: [{ path: 'key' }] } }),
+      providerProps(),
+    );
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+
+    await act(async () => { close({ name: 'ci' }); });
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(1));
+    expect(script.mock.calls[0][0].params).toEqual(expect.objectContaining({ name: 'ci' }));
+    expect(isBusy(face), `${kind} not busy while the collected values are in flight`).toBe(true);
+
+    await act(async () => { answer({ success: true, data: { key: KEY } }); });
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isBusy(face), `${kind} still busy behind the open result dialog`).toBe(false));
+    await act(async () => { acknowledge(); });
+    expect(isBusy(face)).toBe(false);
+  });
+
+  it.each(SURFACES)('%s — a cancelled param dialog leaves the face idle', async (kind) => {
+    const face = await mountAndFire(kind, withParams(), providerProps());
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+
+    await act(async () => { close(null); });
+    expect(script).not.toHaveBeenCalled();
+    expect(isBusy(face)).toBe(false);
+  });
+
+  it.each(SURFACES)('%s — session run: busy while its request is pending, off again when a refusal hands the dialog back', async (kind) => {
+    // The handler-driven session (objectui#13161): the dialog sends the values
+    // through `run` and stays open to show a refusal beside them.
+    let answer!: (result: ActionResult) => void;
+    script.mockImplementation(() => new Promise<ActionResult>((resolve) => { answer = resolve; }));
+    let send!: (values: Record<string, any>) => Promise<ActionResult>;
+    paramDialog.mockImplementation((_params, _action, _interpolate, run) => {
+      send = run!;
+      return new Promise<Record<string, any> | null>((resolve) => { close = resolve; });
+    });
+    const face = await mountAndFire(kind, withParams(), providerProps());
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isBusy(face)).toBe(false));
+
+    let attempt!: Promise<ActionResult>;
+    await act(async () => { attempt = send({ name: 'taken' }); });
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(1));
+    expect(isBusy(face), `${kind} not busy while the session's request is pending`).toBe(true);
+
+    await act(async () => { answer({ success: false, error: 'Name already in use' }); });
+    await expect(attempt).resolves.toMatchObject({ success: false });
+    await waitFor(() => expect(isBusy(face), `${kind} busy behind the param dialog a refusal handed back`).toBe(false));
+
+    await act(async () => { close(null); });
+    expect(isBusy(face)).toBe(false);
+  });
+
+  it.each(SURFACES)('%s — a second press while the param dialog is open does not dispatch again', async (kind) => {
+    const face = await mountAndFire(kind, withParams(), providerProps());
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+
+    await pressAgain(kind);
+    await act(async () => {});
+    expect(paramDialog, `${kind} opened a second param dialog while the first was open`).toHaveBeenCalledTimes(1);
+
+    // Released once the dialog is cancelled: a press opens it again.
+    await act(async () => { close(null); });
+    expect(isBusy(face)).toBe(false);
+    await pressAgain(kind);
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(2));
+    await act(async () => { close(null); });
   });
 });

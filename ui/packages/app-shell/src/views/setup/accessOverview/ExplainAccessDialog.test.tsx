@@ -16,7 +16,9 @@
  *  4. picking a person and an object asks the server and draws its answer;
  *     a 403 says the caller may not check other people;
  *  5. (#41642) 导出 is offered and asked as `export`, and a personal
- *     exception says the day it ends, or 「长期」 when it has none.
+ *     exception says the day it ends, or 「长期」 when it has none;
+ *  6. (#41687) the groups are drawn in the order the objects arrive, a later
+ *     run of a name never merged into an earlier one.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -275,5 +277,36 @@ describe('[#41583] the dialog', () => {
     expect((screen.getByTestId('explain-access-person') as HTMLSelectElement).value).toBe('u_admin');
     expect(screen.getByTestId('explain-access-pick')).toHaveTextContent('选好人员和对象，这里会回答能不能。');
     expect(held.explain).not.toHaveBeenCalled();
+  });
+});
+
+describe('[#41687] the picker draws its groups in the order given', () => {
+  it('groups follow the objects\' order; a later run under the same name stays its own group', () => {
+    render(
+      <ExplainAccessDialog
+        open
+        onOpenChange={() => {}}
+        objects={[
+          { name: 'crm_account', label: '客户', app: 'HotCRM' },
+          { name: 'sys_user', label: '用户', app: '平台' },
+          { name: 'sys_scim_user', label: 'SCIM User', app: '其他系统对象（2）' },
+          { name: 'sys_jwks', label: 'JWKS', app: '其他系统对象（2）' },
+          { name: 'x_late', label: '晚到', app: '平台' },
+        ]}
+        positionLabel={positionLabel}
+        setLabel={setLabel}
+      />,
+    );
+    const select = screen.getByTestId('explain-access-object') as HTMLSelectElement;
+    const groups = [...select.querySelectorAll('optgroup')].map((g) => [
+      g.getAttribute('label'),
+      [...g.querySelectorAll('option')].map((o) => o.getAttribute('value')),
+    ]);
+    expect(groups).toEqual([
+      ['HotCRM', ['crm_account']],
+      ['平台', ['sys_user']],
+      ['其他系统对象（2）', ['sys_scim_user', 'sys_jwks']],
+      ['平台', ['x_late']],
+    ]);
   });
 });

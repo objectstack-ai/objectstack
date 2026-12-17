@@ -129,19 +129,17 @@ describe('free-plan 429 banner — the reset promise nobody makes (objectui#7587
 
 /**
  * cloud#4853 — the banner's title and action follow the refusal's own
- * next-step flags. The usage door (`GET /api/v1/ai/usage`) names a paid
- * team's five-hour wall `{planType:'paid', resetKind:'fiveHour', upgrade:false,
- * topUp:false}`; the 429 the composer actually receives carries no
+ * next-step flags. The 429 the composer actually receives carries no
  * planType/resetKind, only the flags in `error.details` beside the server's
  * sentence. Each fixture below is the cloud guardrail's body for that plan and
  * window, so the card's acceptance reads 1:1 against what reaches the banner.
  */
 describe('quota banner — title and action follow upgrade / topUp (cloud#4853)', () => {
-  const FIVE_HOUR_ZH = '近五小时的 AI 用量已达上限，五小时内恢复后即可继续。';
-  const FIVE_HOUR_EN =
-    "You've hit the five-hour AI usage limit. It resets within five hours — then you're good to go.";
+  const DEVELOPER_ZH = '本周的 AI 额度已用完，将于 9 月 13 日重置。开发者组织不提供升级。';
+  const DEVELOPER_EN =
+    "You've used this week's AI allowance. It resets on September 13. A developer organization has no upgrade.";
 
-  function refusal(details: Record<string, unknown>, message = FIVE_HOUR_ZH): Error {
+  function refusal(details: Record<string, unknown>, message = DEVELOPER_ZH): Error {
     const e = new Error(
       JSON.stringify({
         success: false,
@@ -162,21 +160,13 @@ describe('quota banner — title and action follow upgrade / topUp (cloud#4853)'
     return screen.getByRole('alert');
   }
 
-  it("paid plan, resetKind fiveHour ({planType:'paid', resetKind:'fiveHour', upgrade:false, topUp:false}): no 「需要升级」 heading, no 「升级方案」 button", () => {
-    const banner = renderZh(
-      refusal({ messageEn: FIVE_HOUR_EN, upgrade: false, topUp: false, resetsTonight: false, resetsAt: RESETS_AT }),
-    );
+  it('developer plan (upgrade:false, no topUp key): neutral title and no action', () => {
+    const banner = renderZh(refusal({ messageEn: DEVELOPER_EN, upgrade: false, resetsTonight: false, resetsAt: RESETS_AT }));
     expect(banner).not.toHaveTextContent('需要升级');
     expect(screen.queryByRole('button', { name: '升级方案' })).toBeNull();
     expect(banner.querySelectorAll('button')).toHaveLength(0);
     // The notice still says when it frees up: the server's sentence, verbatim.
-    expect(banner.textContent).toBe(`AI 额度已用尽${FIVE_HOUR_ZH}`);
-  });
-
-  it('developer plan (upgrade:false, no topUp key): neutral title and no action', () => {
-    const banner = renderZh(refusal({ messageEn: FIVE_HOUR_EN, upgrade: false, resetsTonight: false, resetsAt: RESETS_AT }));
-    expect(banner).not.toHaveTextContent('需要升级');
-    expect(banner.querySelectorAll('button')).toHaveLength(0);
+    expect(banner.textContent).toBe(`AI 额度已用尽${DEVELOPER_ZH}`);
   });
 
   it('paid plan, weekly allowance (topUp:true): a top-up action, not an upgrade', () => {

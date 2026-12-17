@@ -25,6 +25,10 @@
  * name the set by the label the package's own sets carry (read through the
  * metadata client, stubbed here), the machine name only when the set has no
  * label (CONTROL).
+ *
+ * objectstack#39472 — Grant asks first: the page's question names the set by
+ * its label, the Everyone position (its own key) and the package by its
+ * listing name; Cancel makes no accept call.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -273,7 +277,10 @@ describe('objectstack#34094 — the prompt and the toasts name the set by its la
     await waitFor(() => expect(row).toHaveTextContent('"set":"CRM user"'));
 
     fireEvent.click(within(row).getByTestId('suggested-binding-confirm-crm_user'));
+    // objectstack#39472 — Grant asks first; the dialog's own button grants.
+    fireEvent.click(await screen.findByTestId('suggested-binding-grant-confirm-accept'));
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(api.confirm).toHaveBeenCalledTimes(1);
     // objectstack#39472 — the toast's copy names the Everyone position in
     // words; the machine anchor is no longer handed to it.
     expect(successTexts()[0]).toBe('«marketplace.suggestedBindings.confirmedToast» {"set":"CRM user"}');
@@ -282,6 +289,29 @@ describe('objectstack#34094 — the prompt and the toasts name the set by its la
     fireEvent.click(within(row).getByTestId('suggested-binding-revoke-crm_user'));
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
     expect(successTexts()[1]).toBe('«marketplace.suggestedBindings.revokedToast» {"set":"CRM user"}');
+  });
+
+  it('objectstack#39472 — Grant asks first, naming the set, the position and the package; Cancel grants nothing', async () => {
+    installed();
+    meta.list.mockResolvedValue(SETS);
+    api.list.mockResolvedValue([PENDING]);
+    await boot();
+    render(<MarketplacePackagePage />);
+    const row = await screen.findByTestId('suggested-binding-crm_user', undefined, { timeout: 8000 });
+    await waitFor(() => expect(row).toHaveTextContent('"set":"CRM user"'));
+
+    fireEvent.click(within(row).getByTestId('suggested-binding-confirm-crm_user'));
+    const dialog = await screen.findByTestId('suggested-binding-grant-confirm-dialog');
+    expect(dialog).toHaveTextContent('«marketplace.suggestedBindings.grantConfirmTitle» {"set":"CRM user"}');
+    expect(dialog).toHaveTextContent('«marketplace.suggestedBindings.grantConfirmBody» {"set":"CRM user","package":"Example CRM"}');
+    expect(within(dialog).getByTestId('suggested-binding-grant-confirm-accept')).toHaveTextContent('«marketplace.suggestedBindings.grantConfirmAction»');
+    expect(api.confirm).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByTestId('suggested-binding-grant-confirm-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('suggested-binding-grant-confirm-dialog')).toBeNull());
+    expect(api.confirm).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(row).toHaveTextContent('«marketplace.suggestedBindings.promptEveryone»');
   });
 
   it('Dismiss: the toast names the label', async () => {

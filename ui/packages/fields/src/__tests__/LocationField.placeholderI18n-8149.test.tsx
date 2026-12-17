@@ -52,7 +52,8 @@
  *   control fails too and no negative assertion here could be read as a pass.
  */
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { loadSpecDataValueSchemas } from '../loadSpecDataValueSchemas';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
@@ -61,6 +62,11 @@ import { builtInLocales } from '@object-ui/i18n/locales';
 import { LocationField } from '../widgets/LocationField';
 import { AddressField } from '../widgets/AddressField';
 import { latitudeBox } from './locationPairBoxes';
+
+// The widget judges a typed pair with the spec's location schema, which loads on
+// first need (#40029); load it before any test, as a page that has been open a
+// moment has.
+beforeAll(() => loadSpecDataValueSchemas());
 
 type LocationFieldMeta = React.ComponentProps<typeof LocationField>['field'];
 

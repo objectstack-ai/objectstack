@@ -691,6 +691,8 @@ test regenerate; the wrapper reports each of them every run rather than staying 
 | `content/docs/**` | Technical Writer | Respect auto-gen boundaries |
 | `ui/**` | Studio UI Engineer | React + Shadcn + Tailwind, dark mode default; `ui/AGENTS.md` applies on top |
 
+Every page, block and UI example follows the [UI spec](content/docs/ui/ui-spec.mdx).
+
 ---
 
 ## Skills (`skills/`)
