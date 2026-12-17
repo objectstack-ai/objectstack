@@ -21,7 +21,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ComponentRegistry, ExpressionEvaluator, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
-import type { ComponentInput } from '@object-ui/core';
+import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
@@ -2606,7 +2606,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // a development warning, and the stash alone rides `params`.
   const record = ctx?.data;
   const dispatchHeaderAction = React.useCallback((action: any, setQuiet: (quiet: boolean) => void) => {
-    const run = (def: any) => {
+    const run = (def: ActionDef) => {
       const releaseAnswer = runner.onResultDialogOpen(def, () => setQuiet(true));
       const releaseParams = runner.onParamDialog(def, setQuiet);
       return execute(def).finally(() => { releaseAnswer(); releaseParams(); });
