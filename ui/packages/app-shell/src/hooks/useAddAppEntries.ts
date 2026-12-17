@@ -15,7 +15,8 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useCanAuthorMetadata } from './useCanAuthorMetadata.js';
 import { isAiStudioEnabled, isMarketplaceEnabled } from '../runtime-config.js';
-import { useNewPackageDoorPath } from './useNewPackageDoorPath.js';
+import { useNewPackageDoor } from './useNewPackageDoorPath.js';
+import { openInPlaceClick } from './newPackageDialogContext.js';
 
 /** The marketplace, where apps are installed from. */
 const MARKETPLACE_PATH = '/apps/setup/system/marketplace';
@@ -24,6 +25,13 @@ const MARKETPLACE_PATH = '/apps/setup/system/marketplace';
 export interface AddAppEntry {
   key: string;
   to: string;
+  /**
+   * Set when the entry acts in place instead of following `to`: 「New blank
+   * app」 opens the New Package dialog over the current page
+   * (`NewPackageDialogHost`). A link drawing the entry passes it as its
+   * `onClick` ({@link addAppEntryClick}); a button calls it.
+   */
+  onSelect?: () => void;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }
@@ -61,12 +69,13 @@ export function useMayAddApp(): boolean {
  */
 export function useAddAppEntries(): AddAppEntry[] {
   const { t } = useObjectTranslation();
-  const newPackagePath = useNewPackageDoorPath();
+  const newPackageDoor = useNewPackageDoor();
   const entries: AddAppEntry[] = [];
   if (isAiStudioEnabled()) {
     entries.push({
       key: 'new-in-studio',
-      to: newPackagePath,
+      to: newPackageDoor.to,
+      onSelect: newPackageDoor.open,
       label: t('home.build.inStudio', { defaultValue: 'New blank app' }),
       icon: Hammer,
     });
@@ -80,4 +89,9 @@ export function useAddAppEntries(): AddAppEntry[] {
     });
   }
   return entries;
+}
+
+/** The `onClick` a link drawing `entry` takes: in place when it has `onSelect`. */
+export function addAppEntryClick(entry: AddAppEntry): ((e: React.MouseEvent) => void) | undefined {
+  return entry.onSelect ? openInPlaceClick(entry.onSelect) : undefined;
 }

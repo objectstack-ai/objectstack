@@ -11,7 +11,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { Route, useParams, useLocation, Navigate } from 'react-router-dom';
-import { AccountMenuSlotProvider, DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
+import { AccountMenuSlotProvider, DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, EvalPermissionsAdapterGate, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
 import { AdapterCtx } from '@object-ui/react';
 import { MePermissionsProvider, ServerReadScope, releaseMePermissionsRequest, startMePermissionsRequest, usePermissions } from '@object-ui/permissions';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
@@ -482,7 +482,9 @@ function accountMenuEntries() {
  *
  * The loading and error posture is the one `/apps` always had: nothing below
  * renders until the answer arrives, and a failure shows the console's error
- * splash with its Retry.
+ * splash with its Retry. The lazily loaded adapter that binds the answer to
+ * `current_user.can(...)` / `hasCapability(...)` is held to the same posture
+ * (`EvalPermissionsAdapterGate`, objectstack#40029).
  *
  * Its first attempt is the request `ConsolePermissionsRequest` already asked
  * for the same user and organization, when there is one (objectstack#29114).
@@ -525,7 +527,21 @@ export function ConsolePermissionsScope({ children }: { children: ReactNode }) {
         <FirstRunChecklistProvider>
           <FirstRunChecklistLookBack>
             <AccountMenuSlotProvider value={accountMenuEntries}>
-              <SidebarFooterSlotProvider value={sidebarFooterPill}>{children}</SidebarFooterSlotProvider>
+              <SidebarFooterSlotProvider value={sidebarFooterPill}>
+                {/* objectstack#40029 — the adapter `current_user.can(...)` /
+                    `hasCapability(...)` bind through is loaded with `import()`
+                    (started at boot, `main.tsx`). The shell stays behind the
+                    same fallbacks as the answer above until it has landed too,
+                    so no navigation gate, landing or form rule is evaluated
+                    against a scope that cannot answer them; a failed load is
+                    the error splash with its Retry. */}
+                <EvalPermissionsAdapterGate
+                  loadingFallback={<LoadingFallback />}
+                  errorFallback={(err, retry) => <LoadingScreen error={err.message} onRetry={retry} />}
+                >
+                  {children}
+                </EvalPermissionsAdapterGate>
+              </SidebarFooterSlotProvider>
             </AccountMenuSlotProvider>
           </FirstRunChecklistLookBack>
         </FirstRunChecklistProvider>

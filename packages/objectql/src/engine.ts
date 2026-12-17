@@ -14,7 +14,7 @@ import {
   EngineCountOptions,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 // The validate-only result IS the protocol's response shape (commit 18189983d): the
 // engine is what `metadata-protocol.validateData` returns, so letting the two
 // drift would put a translation layer between a verdict and its contract.
@@ -4862,7 +4862,7 @@ export class ObjectQL implements IObjectQLEngine {
    * `catch` also sees the `afterUpdate` dispatch and the roll-up recompute, and
    * a violation raised by a nested driver call in there is not this object's.
    */
-  update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions): Promise<Record<string, any> | number | null> {
+  update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<Record<string, any> | number | null> {
     // [#29986 codemod] The body moved to `engine-update.ts` (see `UpdateHost`).
     return UpdateFacet.update.call(updateHost.of(this), object, data, options);
   }

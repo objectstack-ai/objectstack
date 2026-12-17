@@ -54,7 +54,9 @@ import { engineCanRollBack, recordNotFoundError } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { staleSummaryAnswerLines, staleSummaryRefusalOrThrow, withEarnedAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
-import { matchFieldsUpsertArm, planMatchFieldsUpsert, type MatchFieldsUpsertPlan } from './protocol-batch-upsert-match.js';
+import {
+    matchFieldsUpsertArm, planMatchFieldsUpsert, refuseMatchFieldsWithoutRead, type MatchFieldsUpsertPlan,
+} from './protocol-batch-upsert-match.js';
 
 /**
  * [#3455] Collapse a batch's per-row `DroppedFieldsEvent`s into one event per
@@ -174,7 +176,7 @@ export interface BatchDataHost {
 
 /** The body of `ObjectStackProtocolImplementation#batchData`; the method's docblock there is its contract. */
 export async function batchData(
-    this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildBatchDataResponse' | 'engine' | 'runAtomicBatchData' | 'runBatchDataLoop'>,
+    this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildBatchDataResponse' | 'engine' | 'getServicesRegistry' | 'runAtomicBatchData' | 'runBatchDataLoop'>,
     request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
     const { object, request: batchReq, context } = request;
     this.assertObjectRegistered(object); // [#3770]
@@ -194,8 +196,21 @@ export async function batchData(
     // [#41614] A request-level `matchFields` is judged before any row runs (a
     // refusal here writes nothing), then planned once: the rows that share a
     // key, the key sets. Absent, `matchPlan` is undefined and the upsert
-    // matches by `id` exactly as before.
-    const matchPlan = planMatchFieldsUpsert({ object, operation, matchFields: batchReq.matchFields, records, batchSchema });
+    // matches by `id` exactly as before. [#39764 R-a] The read check comes
+    // first: a caller who may not read the object is refused once, before
+    // the planning.
+    const readableFields = await refuseMatchFieldsWithoutRead({
+        object,
+        operation,
+        matchFields: batchReq.matchFields,
+        context,
+        security: this.getServicesRegistry?.().get('security') as Partial<ISecurityService> | undefined,
+        mayReadObject: () => callerMayReadObject.call(this, object, context),
+    });
+    const matchPlan = planMatchFieldsUpsert({
+        object, operation, matchFields: batchReq.matchFields, records, batchSchema,
+        ...(readableFields ? { readableFields } : {}),
+    });
 
     // ADR-0119 D4 — `atomic` is REAL or REFUSED, never silent best-effort.
     // This flag used to only `break` the loop: every write before the

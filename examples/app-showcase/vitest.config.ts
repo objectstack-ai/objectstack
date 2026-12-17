@@ -83,6 +83,8 @@ export default defineConfig({
     // store the showcase's knowledge source names.
     alias: [
       { find: /^@objectstack\/formula$/, replacement: path.resolve(__dirname, '../../packages/formula/src/index.ts') },
+      // [#40029 batch 11] `inferFormulaReturn` is served by its own entry (`./formula-return`).
+      { find: /^@objectstack\/formula\/formula-return$/, replacement: path.resolve(__dirname, '../../packages/formula/src/formula-return.ts') },
       { find: /^@objectstack\/plugin-email$/, replacement: path.resolve(__dirname, '../../packages/plugins/plugin-email/src/index.ts') },
       { find: /^@objectstack\/lint$/, replacement: path.resolve(__dirname, '../../packages/lint/src/index.ts') },
       { find: /^@objectstack\/service-print$/, replacement: path.resolve(__dirname, '../../packages/services/service-print/src/index.ts') },

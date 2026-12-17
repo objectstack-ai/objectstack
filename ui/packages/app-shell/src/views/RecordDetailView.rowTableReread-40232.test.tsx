@@ -253,8 +253,10 @@ describe('a row-table on a record page reads again after its own api row action 
     await waitFor(() => expect(reads).toEqual({ rows: 2, count: 2 }));
     await waitFor(() => expect(screen.queryByTestId('row-table-row-1')).toBeNull());
     await waitFor(() => expect(screen.getByTestId('stat-value')).toHaveTextContent('1'));
-    expect(screen.getByText('Beta')).toBeInTheDocument();
-    expect(screen.queryByText('Alpha')).toBeNull();
+    // The block draws each row twice since #41731 (a table face, and a card face below `md`): read the table face.
+    const tableFace = screen.getByTestId('row-table-table-face');
+    expect(within(tableFace).getByText('Beta')).toBeInTheDocument();
+    expect(screen.queryAllByText('Alpha')).toHaveLength(0);
   });
 
   it('a refused action reads nothing again', async () => {

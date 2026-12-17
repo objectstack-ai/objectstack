@@ -27,6 +27,8 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.agent.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.agent.fields.trigger.helpText": "301720dd32823730",
   "metadataForms.agent.fields.trigger.label": "22ee7cba8919cf05",
+  "metadataForms.agent.fields.webSearch.helpText": "000bead1f17f6ed8",
+  "metadataForms.agent.fields.webSearch.label": "ec34aa63bd0aca6e",
   "metadataForms.agent.fields.writeBack.field.helpText": "11e1928c01d6a4ea",
   "metadataForms.agent.fields.writeBack.field.label": "e21c314685cd95ca",
   "metadataForms.agent.fields.writeBack.helpText": "c8c651844e585a57",

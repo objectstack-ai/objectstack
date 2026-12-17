@@ -9,9 +9,11 @@
  * got there first" (the optimistic-lock refusal of the data door), so one
  * condition carries one 409 (ADR-0112 D1). `@objectstack/types`' error
  * classification answers it by `code` / `name`, as it answers the data door's.
- * Two users today: the claim of an unowned record (`{ owner_id: null }`, set by
- * the ownership gate) — whose loser reads "the record was taken" — and the
- * assignment cursor's advance (`{ version }`), which re-reads and retries.
+ * Users: the claim of an unowned record (`{ owner_id: null }`, set by the
+ * ownership gate) — whose loser reads "the record was taken" — the assignment
+ * cursor's advance (`{ version }`), which re-reads and retries, and an
+ * in-process caller's `expect` (`UpdatePreconditionOptions`), whose loser reads
+ * "the record changed since it was read".
  *
  * ⛔ Not exported from the package entry: an in-process caller branches on
  * `code`, which survives the dual build where `instanceof` does not.
@@ -29,8 +31,19 @@ export class ConcurrentUpdateError extends Error {
     public readonly object: string,
     /** The record the write addressed. */
     public readonly recordId: string,
+    /**
+     * Which precondition lost: `taken`, the engine's or a middleware's own (a
+     * claim, the assignment cursor), or `changed`, a caller's `expect`
+     * (`UpdatePreconditionOptions`) — the record changed since it was read.
+     * Only the sentence differs; the code and status are one.
+     */
+    public readonly precondition: 'taken' | 'changed' = 'taken',
   ) {
-    super('The record was taken: another user changed it first. Reload it to see who has it now.');
+    super(
+      precondition === 'changed'
+        ? 'The record changed since it was read: another user updated it first. Reload it and try again.'
+        : 'The record was taken: another user changed it first. Reload it to see who has it now.',
+    );
     this.name = 'ConcurrentUpdateError';
   }
 }

@@ -410,7 +410,9 @@ export function StudioPermissionSetPage({
       <SuggestedBindingsPanel
         packageId={packageId}
         className="mx-3 mt-2"
-        strings={accessSuggestionStrings(locale, (s) => suggestedSetLabel(s, read?.sets ?? []))}
+        // objectstack#41723 — Grant asks first and names the package; this page
+        // reads no package label (its header names the package by id too).
+        strings={accessSuggestionStrings(locale, (s) => suggestedSetLabel(s, read?.sets ?? []), packageId)}
       />
       {shownStrip && <NewSimilarStripNotice strip={shownStrip} locale={locale} onDismiss={() => setStrip(null)} />}
       {aiDraft && (

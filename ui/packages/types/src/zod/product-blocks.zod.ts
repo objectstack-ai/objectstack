@@ -266,6 +266,34 @@ export const TileGridBlockSchema = BaseSchema.extend({
  */
 const ROW_PATH_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 
+/** A copy string that is not blank: a translation map, or a string with a non-space character. */
+const isBlankCopy = (value: unknown): boolean => typeof value === 'string' && value.trim() === '';
+
+/**
+ * One part of a `row-table` column's second line (objectstack#41731): a row
+ * value, led by an optional word, as text or as an instant. The block's reader
+ * (`readRowTable`, `@object-ui/app-shell`) refuses the same keys at render.
+ */
+export const RowTableSecondaryPartSchema = z
+  .strictObject({
+    path: z
+      .string()
+      .regex(ROW_PATH_RE, {
+        error: () => 'A second-line part `path` is a dotted path into one row, such as `disabled.byName`.',
+      })
+      .describe('Dotted path into one row, e.g. `disabled.byName`.'),
+    label: label('The word drawn before the value, e.g. `Turned off by`.').optional(),
+    format: z
+      .enum(['text', 'datetime'])
+      .optional()
+      .describe('`text` as written (the default), or `datetime` as an instant in the viewer\'s locale and time zone.'),
+  })
+  .superRefine((part, ctx) => {
+    if (isBlankCopy(part.label)) {
+      ctx.addIssue({ code: 'custom', path: ['label'], message: 'A second-line part\'s `label` is blank: write the word, or drop `label`.' });
+    }
+  });
+
 /**
  * One `row-table` column. `path` / `label` / `format` are `resultDialog.fields`'
  * vocabulary (`@objectstack/spec` `ActionSchema`), with `text` shared and
@@ -303,6 +331,15 @@ export const RowTableColumnSchema = z
       .describe(
         'For `format: \'badge\'`: each value\'s chip colour, one of `neutral`, `info`, `success`, `warning` or '
         + '`danger` (ADR-0167 D5). A value the map does not name is drawn `neutral`.',
+      ),
+    secondary: z
+      .array(RowTableSecondaryPartSchema)
+      .min(1)
+      .max(4)
+      .optional()
+      .describe(
+        'A muted second line under the value: 1 to 4 parts joined by " · ". A part whose value is missing is left '
+        + 'out, and the line is drawn only when one part has a value.',
       ),
   })
   .superRefine((column, ctx) => {
@@ -348,8 +385,46 @@ const ROW_ACTION_API_TARGET_RE = /^(?:\/(?![/\\])|https?:\/\/)/i;
  */
 const isReservedValuesKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
 
-/** A copy string that is not blank: a translation map, or a string with a non-space character. */
-const isBlankCopy = (value: unknown): boolean => typeof value === 'string' && value.trim() === '';
+/** An input's `name`: the request body key it fills. */
+const ROW_ACTION_PARAM_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/**
+ * One input a `row-table` row action collects (objectstack#41731), drawn by
+ * the page's action runner in the action's dialog. A closed set of three
+ * kinds: a page whose rows come from an API answer has no object a
+ * field-backed or lookup input could resolve against.
+ */
+export const RowTableRowActionParamSchema = z
+  .strictObject({
+    name: z
+      .string()
+      .regex(ROW_ACTION_PARAM_NAME_RE, {
+        error: () => 'A row action input `name` is the request key it fills: letters, digits and `_`, starting with a letter.',
+      })
+      .refine((name) => !isReservedValuesKey(name), {
+        error: () => '`recordId` is a key the action runner keeps for itself: name the input otherwise.',
+      })
+      .describe('The request body key the input fills.'),
+    label: label('The input\'s label.'),
+    type: z
+      .enum(['text', 'textarea', 'tags'])
+      .describe('`text` one line, `textarea` several lines, `tags` a list of strings (sent as a list).'),
+    required: z.boolean().optional().describe('An empty required input holds the dialog open, naming it.'),
+    placeholder: label('Shown in the empty input.').optional(),
+    helpText: label('Shown under the input.').optional(),
+    defaultFrom: z
+      .string()
+      .regex(ROW_PATH_RE, { error: () => 'A row action input `defaultFrom` is a dotted path into the row.' })
+      .optional()
+      .describe('A dotted path into the row whose value the input starts with: a list of strings for `tags`, a string or number for `text` / `textarea`.'),
+  })
+  .superRefine((param, ctx) => {
+    for (const slot of ['label', 'placeholder', 'helpText'] as const) {
+      if (isBlankCopy(param[slot])) {
+        ctx.addIssue({ code: 'custom', path: [slot], message: `A row action input's \`${slot}\` is blank: write it, or drop it.` });
+      }
+    }
+  });
 
 /**
  * One `row-table` row action (objectstack#40180): an entry of the row's
@@ -393,7 +468,17 @@ export const RowTableRowActionSchema = z
         + 'an action\'s `params` (the input list a dialog collects). A key opening with `_` and `recordId` are the '
         + 'runner\'s own and are refused.',
       ),
-    confirmText: label('Asked before the action runs.').optional(),
+    confirmText: label(
+      'Asked before the action runs. With `params`, the question heading the dialog the inputs are drawn in.',
+    ).optional(),
+    params: z
+      .array(RowTableRowActionParamSchema)
+      .min(1)
+      .optional()
+      .describe(
+        'For `type: \'api\'`: inputs the person fills in before the action runs, in one dialog headed by '
+        + '`confirmText`; what they type is sent beside `values`.',
+      ),
   })
   .superRefine((action, ctx) => {
     const blank = (path: string, what: string) =>
@@ -423,6 +508,31 @@ export const RowTableRowActionSchema = z
         path: ['values'],
         message: '`values` is read only by a row action of `type: \'api\'`.',
       });
+    }
+    if (action.params !== undefined && action.type !== 'api') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['params'],
+        message: '`params` is read only by a row action of `type: \'api\'`.',
+      });
+    }
+    const paramNames = new Set<string>();
+    for (const [index, param] of (action.params ?? []).entries()) {
+      if (paramNames.has(param.name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['params', index, 'name'],
+          message: `Input name "${param.name}" names an earlier input too.`,
+        });
+      }
+      paramNames.add(param.name);
+      if (action.values && Object.prototype.hasOwnProperty.call(action.values, param.name)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['params', index, 'name'],
+          message: `Input name "${param.name}" is a \`values\` key too: the request body would hold only one of them.`,
+        });
+      }
     }
     for (const key of Object.keys(action.values ?? {})) {
       if (isReservedValuesKey(key)) {

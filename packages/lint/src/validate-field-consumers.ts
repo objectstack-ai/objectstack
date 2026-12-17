@@ -242,6 +242,7 @@ import {
   joinablePrefixes,
   recordsOf,
   resolveFieldPath,
+  servedFieldGroupsByObject,
   type FieldPathVerdict,
 } from './object-graph.js';
 import { injectedColumnsFor } from './system-fields.js';
@@ -707,10 +708,12 @@ class ConsumerLedger {
   /** object → its declared field map, the shape the spec's derivations read */
   readonly fieldMapByObject = new Map<string, Record<string, AnyRec>>();
   /**
-   * object → its declared `fieldGroups`: a parent's group naming a child list
+   * object → its served `fieldGroups`: a parent's group naming a child list
    * is what inlines that child's grid in the parent's form (objectstack#35889).
+   * [#41714] Served, not declared: the groups an extension places and a
+   * `.custom` arrangement count ({@link servedFieldGroupsByObject}).
    */
-  readonly fieldGroupsByObject = new Map<string, unknown>();
+  fieldGroupsByObject: ReadonlyMap<string, unknown> = new Map();
   /** `object.field` → sites */
   readonly sites = new Map<string, Site[]>();
   /**
@@ -1580,6 +1583,7 @@ export function validateFieldConsumers(stack: AnyRec): FieldConsumerFinding[] {
   if (!hasConsumerRoot) return findings;
 
   const ledger = new ConsumerLedger();
+  ledger.fieldGroupsByObject = servedFieldGroupsByObject(stack);
   const declared: Declared[] = [];
 
   const objectEntries = collectionEntries(stack.objects, 'objects');
@@ -1590,7 +1594,6 @@ export function validateFieldConsumers(stack: AnyRec): FieldConsumerFinding[] {
     const injected = injectedColumnsFor(obj);
     const titleField = resolveDisplayField(displayMetaOf(obj, fields));
     creditFieldGroupLayout(ledger, obj, objectName, fields);
-    if (!ledger.fieldGroupsByObject.has(objectName)) ledger.fieldGroupsByObject.set(objectName, obj.fieldGroups);
     for (const { rec: field, path: fieldPath } of fields) {
       const fieldName = strName(field.name);
       if (!fieldName) continue;
