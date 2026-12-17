@@ -50,6 +50,21 @@ export default defineAgent({
   each other for up to ten runs on each edit. No bound here stops a chain that
   spreads across records (the rate on one record and any budget are the
   host's ☁️). Give each agent a `condition` the other's answer leaves false.
+- **A background run needs an account and the switch** ☁️. On the agent's
+  **Background** tab in Studio an organization administrator binds an AI
+  service account (kind `agent`, never a person) and turns background runs
+  on; the switch starts off, and a save made while it is off never runs.
+  Binding grants nothing. Its route is
+  `GET` / `PUT /api/v1/ai/agents/:agentName/background`; `notRunningReason`
+  names the first blocker, in fixing order: `not_configured` (no runner: the
+  open edition), `free_plan`, `agent_disabled`, `agent_inactive`,
+  `no_trigger`, `no_account`, `account_suspended`, `account_retired`,
+  `no_seat`, `paused`; `free_plan` and `no_seat` are the host's.
+- **The Runs tab** ☁️ shows each run's `trigger`: `record_create` or
+  `record_update` in the background. A run a check stopped is `skipped`,
+  called no model and carries a `skipReason`; for a bound that is
+  `same_agent`, `chain_cap` or `rate`, and `chainRootRunId` names the chain's
+  first run.
 - **`skills`** take `ask`-surface skills (`surface` `'ask'` or `'both'`); a name
   no skill carries is refused at publish and at install.
 - **Refused on a package's agent**, at build, publish and install
