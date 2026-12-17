@@ -75,6 +75,7 @@ const result = AiAgentRunSchema.parse(data);
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +12 more>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
+| **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
 
 ### Allowed Values: `AiAgentRun.skipReason`
 
@@ -174,6 +175,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `draft_outside_bounds`
 * `agent_has_no_write_back`
 * `record_not_of_write_back_object`
+* `web_search_unavailable`
 
 
 ---
@@ -242,6 +244,7 @@ This schema accepts one of the following structures:
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
+| **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
 
 
 ---
@@ -368,6 +371,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
+| **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
 
 
 ---
