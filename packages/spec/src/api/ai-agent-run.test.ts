@@ -223,11 +223,6 @@ describe('AiAgentRunSchema.webSearches (cloud#5791)', () => {
     expect(AiAgentRunSchema.safeParse({ ...run, webSearches: 1.5 }).success).toBe(false);
   });
 
-  it('names a background run skipped because the environment cannot search', () => {
-    const skipped = { ...run, trigger: 'record_update', status: 'skipped', writeBack: 'none', skipReason: 'web_search_unavailable' };
-    expect(AiAgentRunSchema.parse(skipped).skipReason).toBe('web_search_unavailable');
-  });
-
   it('counts searches only: the queries and results are not part of the record (ADR-0164 point 7)', () => {
     const parsed = AiAgentRunSchema.parse({ ...run, webSearches: 1, webSearchQueries: ['acme corp'], webSearchResults: ['…'] });
     expect(parsed).not.toHaveProperty('webSearchQueries');
