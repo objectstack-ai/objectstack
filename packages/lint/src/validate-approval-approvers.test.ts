@@ -1119,3 +1119,38 @@ describe('approval-detail-editable-while-pending', () => {
     expect(ruleIdsOf(verdict.advisories)).toContain(DETAIL_EDITABLE_WHILE_PENDING);
   });
 });
+
+// [#41714] The parent's field groups as the registry SERVES them (`servedFieldGroupsByObject`).
+describe('approval-detail-editable-while-pending — the parent\'s served field groups (#41714)', () => {
+  const PLACING_GROUP = { key: 'lines', label: 'Lines', relatedList: 'expense_line' };
+  const EXPENSE = { name: 'expense', label: 'Expense', fields: { name: { type: 'text', label: 'Name' } }, fieldGroups: [{ key: 'main', label: 'Main' }] };
+  const LINE = {
+    name: 'expense_line',
+    label: 'Expense line',
+    fields: { name: { type: 'text', label: 'Name' }, expense: { type: 'lookup', label: 'Expense', reference: 'expense' } },
+  };
+  const flows = [{
+    name: 'expense_approval',
+    label: 'Expense approval',
+    type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: 'expense' } },
+      { id: 'approve', type: 'approval', label: 'Approve', config: { approvers: [{ type: 'user', value: 'u1' }] } },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'approve' }],
+  }];
+
+  it('⭐ warns when an extension of the parent places the lookup child as a body table', () => {
+    const objectExtensions = [{ extend: 'expense', place: [{ group: PLACING_GROUP }] }];
+    expect(ruleIdsOf(validateApprovalApprovers({ objects: [EXPENSE, LINE], flows, objectExtensions }))).toContain(DETAIL_EDITABLE_WHILE_PENDING);
+    // Control: without the extension no group places it.
+    expect(ruleIdsOf(validateApprovalApprovers({ objects: [EXPENSE, LINE], flows }))).not.toContain(DETAIL_EDITABLE_WHILE_PENDING);
+  });
+
+  it('⭐ a `.custom` arrangement that leaves the placing group out takes the body table away', () => {
+    const placing = { ...EXPENSE, fieldGroups: [PLACING_GROUP] };
+    const objectExtensions = [{ extend: 'expense', fieldGroups: [{ key: 'main', label: 'Main' }] }];
+    expect(ruleIdsOf(validateApprovalApprovers({ objects: [placing, LINE], flows, objectExtensions }))).not.toContain(DETAIL_EDITABLE_WHILE_PENDING);
+    expect(ruleIdsOf(validateApprovalApprovers({ objects: [placing, LINE], flows }))).toContain(DETAIL_EDITABLE_WHILE_PENDING);
+  });
+});

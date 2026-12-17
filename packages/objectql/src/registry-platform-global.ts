@@ -549,9 +549,11 @@ export class PlatformGlobalFacet {
         return childOwner.packageId ?? null;
       },
       // [#41412] Who adds a child's lookup: a list placement's `child.field` is that package's.
+      // [#41664] …read off the child's contributors with the same filter: a disabled package's adds nothing served.
       (child, field, parent) => {
         const childKey = this.resolveObjectKey(child);
-        return fieldAdderOf(childKey === undefined ? undefined : this.objectContributors.get(childKey), field, parent);
+        return fieldAdderOf(childKey === undefined ? undefined : this.objectContributors.get(childKey), field, parent,
+          (c) => this.isPackageDisabled(c.packageId));
       },
     );
     if (!extended && addedFields === undefined && placedLists === undefined) return owner.definition;

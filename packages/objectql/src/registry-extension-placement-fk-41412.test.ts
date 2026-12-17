@@ -153,3 +153,45 @@ describe('#41412 — fieldAdderOf reads who adds a field', () => {
     expect(fieldAdderOf([own, contributor('extend', D, { parent_a: { type: 'text' } })], 'parent_a', PARENT)).toBeUndefined();
   });
 });
+
+describe('#41664 — the lookup owner is read from the contributors the child\'s fold serves', () => {
+  const E = 'com.example.e';
+
+  /** E adds the same lookup to B's child first (registered before D, same priority), then D adds it and places it. */
+  function twoAdders(): SchemaRegistry {
+    const reg = threePackages();
+    addLookup(reg, E);
+    addLookup(reg, D);
+    placeList(reg, D);
+    return reg;
+  }
+
+  it('E is disabled: its extension is withheld from the child, so D\'s served field is D\'s and D\'s placement applies', () => {
+    const reg = twoAdders();
+    reg.installPackage({ id: E, name: E, version: '1.0.0', type: 'app', namespace: 'e' } as never, 'code');
+    expect(reg.disablePackage(E)).toBeDefined();
+    expect(reg.isPackageDisabled(E)).toBe(true);
+    expect((reg.getObject(PARENT) as any).relatedLists).toEqual([PLACED, '*']);
+    expect((reg.getPackagedObjectBase(PARENT) as any)?.relatedLists).toEqual([PLACED, '*']);
+  });
+
+  it('E is enabled: the field is E\'s (first in fold order), so D\'s placement is skipped and named (control)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const reg = twoAdders();
+    expect((reg.getObject(PARENT) as any).relatedLists).toEqual(['*']);
+    expect((reg.getPackagedObjectBase(PARENT) as any)?.relatedLists).toEqual(['*']);
+    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toContain(
+      `places list '${LIST}' (place[0]), whose object '${CHILD}' is package "${B}"'s, not a child object this package defines`,
+    );
+  });
+
+  it('fieldAdderOf skips a withheld extension and answers the first kept one', () => {
+    const contributor = (ownership: 'own' | 'extend', packageId: string, fields: Record<string, unknown>) =>
+      ({ packageId, namespace: '', ownership, priority: 200, definition: { name: CHILD, fields } }) as never;
+    const lookup = { parent_a: { type: 'lookup', reference: PARENT } };
+    const list = [contributor('own', B, {}), contributor('extend', E, lookup), contributor('extend', D, lookup)];
+    expect(fieldAdderOf(list, 'parent_a', PARENT, (c) => (c as { packageId: string }).packageId === E)).toBe(D);
+    expect(fieldAdderOf(list, 'parent_a', PARENT)).toBe(E);
+    expect(fieldAdderOf(list, 'parent_a', PARENT, () => true)).toBeUndefined();
+  });
+});
