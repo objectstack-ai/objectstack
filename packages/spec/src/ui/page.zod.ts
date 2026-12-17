@@ -421,7 +421,13 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * element draws a loading panel; a refused binding or a failed read (a non-2xx
  * answer, a body that is not JSON, a `path` that selects nothing) draws an
  * error panel naming which. The element's `visibleWhen` is decided only once
- * the value is in.
+ * the value is in. The console's generic `stat`, `usage-bar` and `checklist`
+ * blocks (ui/packages/app-shell/src/console/blocks/productBlocks.tsx)
+ * are built to take it as their `dataSource`. Measured at the console pin
+ * (`.objectui-sha` `0707b4ae37`), which carries the renderer
+ * (objectui#12197). The liveness record is the `liveness/page.json` `_note`:
+ * the ledger's walk stops at the undrilled `page/regions` container, so no
+ * component-level key can carry a row.
  *
  * ## `face` — a quiet stand-in for a figure inside a line (#41762)
  *
@@ -440,18 +446,15 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * view gate draws, gains nothing. The face is drawn before `visibleWhen` is
  * decided, like the panels, because that predicate may read `data`. A block
  * that draws one figure beside static copy, the console's `stat`, keeps that
- * copy and draws only its figure as the dash (its label and hint stay).
+ * copy and draws only its figure as the dash (its label and hint stay). A
+ * label or hint that holds an expression hole is withheld while the binding is
+ * pending, and on a refused binding or a failed read it stays withheld, because
+ * the binding never answers.
  *
  * The one other door that takes this schema by reference, a navigation
  * entry's `dataSource` (`app.zod.ts`), draws nothing for its binding: it reads
  * `data` in its `visible` alone, so `face` changes nothing there, and the key
- * says so. The console's generic `stat`, `usage-bar` and `checklist`
- * blocks (ui/packages/app-shell/src/console/blocks/productBlocks.tsx)
- * are built to take it as their `dataSource`. Measured at the console pin
- * (`.objectui-sha` `0707b4ae37`), which carries the renderer
- * (objectui#12197). The liveness record is the `liveness/page.json` `_note`:
- * the ledger's walk stops at the undrilled `page/regions` container, so no
- * component-level key can carry a row.
+ * says so.
  *
  * ## Why `ElementDataSourceSchema` is unchanged
  *

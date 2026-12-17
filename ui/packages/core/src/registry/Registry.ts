@@ -258,7 +258,14 @@ export type RegistryComponentMetaExtras = {
    * renderer's dash for that state: it keeps its static copy and draws `face`
    * where its bound figure goes. Only the quiet face is handed over; the panel
    * face replaces every block, and both are drawn before `visibleWhen` is
-   * decided.
+   * decided. Consequence: on a refused binding or a failed read the binding
+   * never answers, so `visibleWhen` is never decided, and a declaring block
+   * whose predicate would have hidden it shows its authored static copy (beside
+   * the dash) for as long as the failure stands, where the plain dash and the
+   * panel show none. `visibleWhen` hides a block, it does not guard data, so
+   * declare this only on a block whose static copy may be seen by anyone the
+   * page reaches. The type of the handed prop is `ElementApiPending`
+   * (`@object-ui/react`).
    */
   drawsQuietFace?: boolean;
 };

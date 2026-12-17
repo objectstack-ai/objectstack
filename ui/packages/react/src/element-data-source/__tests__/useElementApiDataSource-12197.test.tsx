@@ -438,6 +438,112 @@ describe('a block that draws the quiet face itself (objectstack#41762)', () => {
   });
 });
 
+/**
+ * A declaring block that puts what the renderer hands it on its root, as most
+ * blocks do: the scoped class, the aria props, `data-obj-*` and the authored
+ * `data-testid`. It throws while pending when asked to, so the node's error
+ * boundary can be seen.
+ */
+function FramedOwnFaceProbe({
+  schema,
+  elementApiPending,
+  ...rest
+}: {
+  schema: { className?: string; properties?: Record<string, unknown> };
+  elementApiPending?: { state: string; message?: string; face: React.ReactNode };
+} & Record<string, unknown>) {
+  if (elementApiPending && schema.properties?.throwWhilePending) throw new Error('pending draw failed');
+  return (
+    <div data-schema-class={schema.className ?? ''} {...(rest as Record<string, string>)}>
+      <span data-testid="framed-probe-value">
+        {elementApiPending ? elementApiPending.face : String(schema.properties?.value ?? '')}
+      </span>
+    </div>
+  );
+}
+
+describe('the quiet hand-off draws the declaring block in the node\'s own frame (objectstack#41762)', () => {
+  beforeEach(() => {
+    ComponentRegistry.register('framed-own-face-probe', FramedOwnFaceProbe, { drawsQuietFace: true });
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister?.('framed-own-face-probe');
+  });
+
+  const framed = (url: string, extra: Record<string, unknown> = {}) =>
+    ({
+      type: 'framed-own-face-probe',
+      id: 'seat_count',
+      className: 'inline-flex',
+      responsiveStyles: { xsmall: { display: 'none' } },
+      ariaLabel: 'Seats in use',
+      role: 'group',
+      testId: 'seat-count',
+      dataSource: { provider: 'api', read: { url }, path: 'data', face: 'quiet' },
+      properties: { value: '${data.members.count}' },
+      ...extra,
+    }) as unknown as ApiProbeNode;
+
+  /** What the node's frame put on the block's root and beside it. */
+  const frameOf = (container: HTMLElement) => {
+    const root = screen.getByTestId('seat-count');
+    const scopeClass = Array.from(root.classList).find((c) => c !== 'inline-flex');
+    return {
+      ariaLabel: root.getAttribute('aria-label'),
+      role: root.getAttribute('role'),
+      objId: root.getAttribute('data-obj-id'),
+      objType: root.getAttribute('data-obj-type'),
+      authoredClass: root.classList.contains('inline-flex'),
+      scoped: !!scopeClass && root.getAttribute('data-schema-class')!.includes(scopeClass),
+      styleTag: !!scopeClass && !!container.querySelector(`style[data-os-scope="${scopeClass}"]`),
+    };
+  };
+  const FRAMED = {
+    ariaLabel: 'Seats in use',
+    role: 'group',
+    objId: 'seat_count',
+    objType: 'framed-own-face-probe',
+    authoredClass: true,
+    scoped: true,
+    styleTag: true,
+  };
+
+  it('while the read is in flight, the block has the frame it has once the binding answers', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const { container } = renderWithFetch(framed('/api/v1/cloud/framed-loading'), apiFetch);
+    expect(screen.getByTestId('framed-own-face-probe-datasource-quiet')).toHaveAttribute('data-state', 'loading');
+    expect(frameOf(container)).toEqual(FRAMED);
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.getByTestId('framed-probe-value').textContent).toBe('3'));
+    expect(frameOf(container)).toEqual(FRAMED);
+  });
+
+  it('on a failed read, the block keeps the same frame', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({}, 503));
+    const { container } = renderWithFetch(framed('/api/v1/cloud/framed-503'), apiFetch);
+    await waitFor(() =>
+      expect(screen.getByTestId('framed-own-face-probe-datasource-quiet')).toHaveAttribute('data-state', 'error'));
+    expect(frameOf(container)).toEqual(FRAMED);
+  });
+
+  it('a throw while pending is caught by the node\'s error boundary', () => {
+    const quietConsole = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>(() => undefined));
+      renderWithFetch(
+        framed('/api/v1/cloud/framed-throw', { properties: { value: '${data.members.count}', throwWhilePending: true } }),
+        apiFetch,
+      );
+      const fallback = screen.getByRole('alert');
+      expect(fallback.textContent).toContain('Component "framed-own-face-probe" failed to render');
+      expect(fallback.textContent).toContain('pending draw failed');
+    } finally {
+      quietConsole.mockRestore();
+    }
+  });
+});
+
 describe('selectElementApiPath', () => {
   it('walks dotted keys and numeric array segments', () => {
     expect(selectElementApiPath(HOME, 'data.environments.0.hostname')).toEqual({ found: true, value: 'acme.objectos.app' });
