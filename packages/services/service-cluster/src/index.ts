@@ -35,6 +35,15 @@ export { MemoryLock, type MemoryLockOptions } from './memory/lock.js';
 export { MemoryKV, VersionMismatchError } from './memory/kv.js';
 export { MemoryCounter } from './memory/counter.js';
 
+// A bound that holds across replicas: N slots of one key on the cluster lock,
+// renewed while held and freed on the TTL when its holder dies (cluster.mdx §7.5).
+export {
+    holdLease,
+    leaseSlotKey,
+    type HeldLease,
+    type HoldLeaseOptions,
+} from './lease.js';
+
 export {
     ClusterServicePlugin,
     type ClusterServicePluginOptions,
