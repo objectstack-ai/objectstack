@@ -614,11 +614,15 @@ cannot use, draws the error panel naming it:
 An `api` action may declare `params` (objectstack#41731): inputs the person
 fills in before it runs, drawn by the page's action runner in one dialog that
 `confirmText` heads (no yes/no question is asked first). An input is `{ name,
-label, type, required?, placeholder?, helpText? }`: `type` is `text` (one line),
+label, type, required?, placeholder?, helpText?, defaultFrom? }`: `type` is `text` (one line),
 `textarea` (several lines) or `tags` (a list of strings, sent as a list);
 `name` is the request key, sent beside `values` and never one of its keys;
-`label`, `placeholder` and `helpText` are strings or inline translation maps.
-An empty required input keeps the dialog open with the sentence naming it.
+`label`, `placeholder` and `helpText` are strings or inline translation maps;
+`defaultFrom` is a dotted path into the row the input starts from (a `tags`
+input takes the strings of a list there, a text input a string or number).
+An empty required input keeps the dialog open with the sentence naming it. A
+host whose action runner has no param-collection handler cannot draw that
+dialog, so there the block does not run the action and the row says it failed.
 
 A column may declare `secondary`, a muted second line under its value: 1 to 4
 parts `{ path, label?, format? }` joined by " · ", each a row value led by its
@@ -663,7 +667,8 @@ Below `md` (the console's phone width) each row is a stacked card instead of a
 table row: the first column on top with the row's "⋮" menu in the corner (a
 44 px target), then every other column as its label and value, second lines
 included, so a row's status and its actions are on the first screen without
-scrolling sideways.
+scrolling sideways. A row that offers no action draws `rowActionsFallback` on
+its own line under the first column.
 
 `tile-grid` wraps its 112 px tiles to the container's width; with `columns` it
 lays them out in columns that fill the row instead — a count at every width, or

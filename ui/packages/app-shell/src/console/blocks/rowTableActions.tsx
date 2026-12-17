@@ -34,7 +34,11 @@
  *     closed set of three kinds — one-line `text`, multi-line `textarea`
  *     and a `tags` list (sent as a list of strings) — because a page whose
  *     rows come from an API answer has no object a field-backed or lookup
- *     input could resolve against.
+ *     input could resolve against. An input's `defaultFrom` is a dotted
+ *     path into the row the input starts from (an AI's current grants, say).
+ *     Under a host with no `ParamCollectionHandler` the runner would skip the
+ *     dialog and send the action without its inputs, so the block refuses to
+ *     run it there and says so in the row instead.
  *   - Every copy slot (`label`, `confirmText`, an input's `label`,
  *     `placeholder` and `helpText`) is a string or an inline locale map,
  *     resolved to the viewer's language here, before the runner sees it.
@@ -74,7 +78,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'confirmText', 'params'] as const;
 
 /** The keys one input of a row action reads, in the order its refusal names them. */
-export const ROW_TABLE_ACTION_PARAM_KEYS = ['name', 'label', 'type', 'required', 'placeholder', 'helpText'] as const;
+export const ROW_TABLE_ACTION_PARAM_KEYS = ['name', 'label', 'type', 'required', 'placeholder', 'helpText', 'defaultFrom'] as const;
 
 /**
  * The inputs a row action collects: one line of text, several lines, and a
@@ -113,6 +117,8 @@ export interface RowTableActionParam {
   required?: boolean;
   placeholder?: unknown;
   helpText?: unknown;
+  /** A dotted path into the row whose value the input starts with (a `tags` input: the row's list). */
+  defaultFrom?: string;
 }
 
 /** One row action, read from the props bag. */
@@ -303,6 +309,9 @@ function readRowTableActionParams(
         return { ok: false, message: `${where}.${slot} is not a string or a translation map.` };
       }
     }
+    if (param.defaultFrom !== undefined && (typeof param.defaultFrom !== 'string' || !ROW_PATH_RE.test(param.defaultFrom))) {
+      return { ok: false, message: `${where}.defaultFrom is not a dotted path into the row.` };
+    }
     params.push({
       name: param.name,
       label: param.label,
@@ -310,20 +319,41 @@ function readRowTableActionParams(
       ...(param.required === true ? { required: true } : {}),
       ...(param.placeholder !== undefined ? { placeholder: param.placeholder } : {}),
       ...(param.helpText !== undefined ? { helpText: param.helpText } : {}),
+      ...(param.defaultFrom !== undefined ? { defaultFrom: param.defaultFrom } : {}),
     });
   }
   return { ok: true, params };
 }
 
 /**
- * The runner's input list for one action, every copy slot resolved to
- * `language`: the dialog draws the text it is handed.
+ * The value an input starts with, read from the row at its `defaultFrom`: a
+ * `tags` input takes the strings of a list, a text input a string or a number
+ * written out. Anything else, or nothing at the path, starts the input empty.
  */
-export function rowActionParamDefs(action: RowTableAction, language: string): ActionParamDef[] | undefined {
+function rowParamDefault(param: RowTableActionParam, row: unknown): unknown {
+  if (param.defaultFrom === undefined) return undefined;
+  const selected = selectElementApiPath(row, param.defaultFrom);
+  if (!selected.found) return undefined;
+  const value = selected.value;
+  if (param.type === 'tags') {
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
+  }
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return undefined;
+}
+
+/**
+ * The runner's input list for one action, every copy slot resolved to
+ * `language`: the dialog draws the text it is handed, each input starting
+ * from the row's value at its `defaultFrom`.
+ */
+export function rowActionParamDefs(action: RowTableAction, language: string, row?: unknown): ActionParamDef[] | undefined {
   if (!action.params) return undefined;
   return action.params.map((param) => {
     const placeholder = param.placeholder === undefined ? '' : pickLocalized(param.placeholder, language);
     const helpText = param.helpText === undefined ? '' : pickLocalized(param.helpText, language);
+    const defaultValue = rowParamDefault(param, row);
     return {
       name: param.name,
       label: pickLocalized(param.label, language),
@@ -331,6 +361,7 @@ export function rowActionParamDefs(action: RowTableAction, language: string): Ac
       ...(param.required ? { required: true } : {}),
       ...(placeholder ? { placeholder } : {}),
       ...(helpText ? { helpText } : {}),
+      ...(defaultValue !== undefined ? { defaultValue } : {}),
     };
   });
 }
@@ -348,8 +379,12 @@ export function rowActionValues(action: RowTableAction, row: unknown): Record<st
 /**
  * One row's actions cell: the "⋮" menu of the actions this row admits, the
  * fallback text when it admits none, or nothing. `face` names the face that
- * draws it — the table's trailing cell, or the phone card's corner
- * (objectstack#41731) — so each face's controls keep their own test ids.
+ * draws it — the table's trailing cell, or the phone card (objectstack#41731)
+ * — so each face's controls keep their own test ids. The card draws its two
+ * parts apart: `part="menu"` the "⋮" in the card's corner, `part="fallback"`
+ * the fallback sentence on its own line under the title, so a long sentence
+ * never takes the title's width (a corner box sized for the 44 px button left
+ * the title 0 px wide at 360 px).
  */
 export function RowTableActionsCell({
   row,
@@ -357,34 +392,65 @@ export function RowTableActionsCell({
   actions,
   fallback,
   face = 'table',
+  part,
 }: {
   row: unknown;
   rowIndex: number;
   actions: RowTableAction[];
   fallback?: unknown;
   face?: 'table' | 'card';
+  /** On the card face, the one part to draw; the table cell draws whichever applies. */
+  part?: 'menu' | 'fallback';
 }) {
   const prefix = face === 'card' ? 'row-table-card' : 'row-table';
   const { t, language } = useObjectTranslation();
   const scope = usePredicateScope();
-  const { execute } = useAction();
+  const { execute, runner } = useAction();
+  // Set when an action with inputs was chosen under a runner that cannot ask
+  // for them (objectstack#41731): the action is not run, and the cell says so.
+  const [refused, setRefused] = React.useState(false);
   const admitted = React.useMemo(
     () => actions.filter((action) => isCustomRowActionVisible(action, row, scope)),
     [actions, row, scope],
   );
   if (admitted.length === 0) {
+    if (part === 'menu') return null;
     const text = fallback === undefined ? '' : pickLocalized(fallback, language);
-    return text ? (
+    if (!text) return null;
+    if (face === 'card') {
+      return (
+        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]" data-testid={`${prefix}-actions-fallback-${rowIndex}`}>
+          {text}
+        </p>
+      );
+    }
+    return (
       // Wraps on a phone, where the column must stay narrow enough for the
       // table to fit; one line from `sm` up.
       <span className="text-sm text-muted-foreground sm:whitespace-nowrap" data-testid={`${prefix}-actions-fallback-${rowIndex}`}>
         {text}
       </span>
-    ) : null;
+    );
   }
+  if (part === 'fallback') return null;
   const run = (action: RowTableAction) => {
     const question = action.confirmText === undefined ? undefined : pickLocalized(action.confirmText, language);
-    const actionParams = rowActionParamDefs(action, language);
+    const actionParams = rowActionParamDefs(action, language, row);
+    // Fail closed: without a param-collection handler the runner skips the
+    // input dialog and dispatches at once, so a required input would be sent
+    // absent and the question never asked. Every console host wires one; a
+    // host that does not gets a visible refusal instead of a silent request.
+    if (actionParams && runner?.hasParamCollectionHandler?.() !== true) {
+      setRefused(true);
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn(
+          `[object-ui] row-table action "${action.name}" declares inputs, and this page's action runner has no ` +
+            'param-collection handler to ask for them; it was not run.',
+        );
+      }
+      return;
+    }
+    setRefused(false);
     void execute({
       type: action.type,
       name: action.name,
@@ -398,7 +464,7 @@ export function RowTableActionsCell({
         : question ? { confirmText: question } : {}),
     });
   };
-  return (
+  const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
@@ -427,5 +493,14 @@ export function RowTableActionsCell({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+  if (!refused) return menu;
+  return (
+    <div className="flex items-center justify-end gap-2">
+      <span role="alert" className="text-xs text-destructive" data-testid={`${prefix}-actions-refused-${rowIndex}`}>
+        {t('actions.failed', { defaultValue: 'Action failed' })}
+      </span>
+      {menu}
+    </div>
   );
 }

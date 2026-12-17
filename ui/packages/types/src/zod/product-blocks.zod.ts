@@ -412,6 +412,11 @@ export const RowTableRowActionParamSchema = z
     required: z.boolean().optional().describe('An empty required input holds the dialog open, naming it.'),
     placeholder: label('Shown in the empty input.').optional(),
     helpText: label('Shown under the input.').optional(),
+    defaultFrom: z
+      .string()
+      .regex(ROW_PATH_RE, { error: () => 'A row action input `defaultFrom` is a dotted path into the row.' })
+      .optional()
+      .describe('A dotted path into the row whose value the input starts with: a list of strings for `tags`, a string or number for `text` / `textarea`.'),
   })
   .superRefine((param, ctx) => {
     for (const slot of ['label', 'placeholder', 'helpText'] as const) {

@@ -195,7 +195,7 @@ describe('row-table row action inputs through the console runtime (objectstack#4
     params: [{ name: 'grants', label: { en: 'Objects', 'zh-CN': '对象' }, type: 'tags', required: true }],
   };
 
-  function renderActors(language: string) {
+  function renderActors(language: string, opts: { rows?: unknown[]; rowActions?: unknown[] } = {}) {
     authFetchSpy.mockResolvedValue({
       ok: true,
       status: 200,
@@ -204,7 +204,7 @@ describe('row-table row action inputs through the console runtime (objectstack#4
     });
     const schema = {
       type: 'row-table',
-      properties: { rows: ACTORS, columns: [{ path: 'name', label: 'AI' }], rowActions: [TURN_OFF, LIMIT] },
+      properties: { rows: opts.rows ?? ACTORS, columns: [{ path: 'name', label: 'AI' }], rowActions: opts.rowActions ?? [TURN_OFF, LIMIT] },
     } as unknown as DeclaredNode;
     render(
       <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
@@ -254,6 +254,23 @@ describe('row-table row action inputs through the console runtime (objectstack#4
       fireEvent.change(objects, { target: { value: item } });
       fireEvent.keyDown(objects, { key: 'Enter' });
     }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(authFetchSpy).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(authFetchSpy.mock.calls[0][1].body)).toEqual({
+      actorId: 'a1',
+      grants: ['account:read', 'opportunity:write'],
+    });
+  });
+
+  it('opens a list input with the row\'s current items, and sends what the person leaves', async () => {
+    const limited = { ...LIMIT, params: [{ ...LIMIT.params[0], defaultFrom: 'scope.grants' }] };
+    renderActors('en', { rows: [{ id: 'a1', name: 'Scout', scope: { grants: ['account:read'] } }], rowActions: [limited] });
+    const dialog = await pick('Limit access');
+    // The current grant is already in the list: the administrator adds to it, not retypes it.
+    expect(await within(dialog).findByText('account:read')).toBeInTheDocument();
+    const objects = await within(dialog).findByLabelText(/Objects/);
+    fireEvent.change(objects, { target: { value: 'opportunity:write' } });
+    fireEvent.keyDown(objects, { key: 'Enter' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(authFetchSpy).toHaveBeenCalledTimes(1));
     expect(JSON.parse(authFetchSpy.mock.calls[0][1].body)).toEqual({

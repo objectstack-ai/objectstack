@@ -244,7 +244,7 @@ describe('row-table row actions — the zod arm (objectstack#40180)', () => {
 });
 
 describe('row-table row action inputs (objectstack#41731)', () => {
-  const ACTORS = [{ id: 'a1', name: 'Scout', state: 'on' }];
+  const ACTORS = [{ id: 'a1', name: 'Scout', state: 'on', grants: ['account:read', 7, 'opportunity:write'] }];
   const TURN_OFF = {
     name: 'turn_off',
     label: { en: 'Turn off', 'zh-CN': '停用' },
@@ -264,7 +264,7 @@ describe('row-table row action inputs (objectstack#41731)', () => {
     ],
   };
 
-  function renderWithCollector(language: string, action: Record<string, unknown> = TURN_OFF) {
+  function renderWithCollector(language: string, action: Record<string, unknown> = TURN_OFF, opts: { collector?: boolean } = {}) {
     const apiHandler = vi.fn(async (_action: ActionDef) => ({ success: true }) as ActionResult);
     const onConfirm = vi.fn(async () => true);
     const onParamCollection = vi.fn(async () => ({ reason: 'Wrong replies' }));
@@ -272,7 +272,12 @@ describe('row-table row action inputs (objectstack#41731)', () => {
     render(
       <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
         <MemoryRouter>
-          <ActionProvider onConfirm={onConfirm} onToast={() => {}} onParamCollection={onParamCollection} handlers={{ api: apiHandler }}>
+          <ActionProvider
+            onConfirm={onConfirm}
+            onToast={() => {}}
+            {...(opts.collector === false ? {} : { onParamCollection })}
+            handlers={{ api: apiHandler }}
+          >
             <SchemaRendererContext.Provider value={{ dataSource: null }}>
               <SchemaRenderer schema={schema} />
             </SchemaRendererContext.Provider>
@@ -313,13 +318,50 @@ describe('row-table row action inputs (objectstack#41731)', () => {
     expect(onParamCollection).not.toHaveBeenCalled();
   });
 
+  it('starts each input from the row at its defaultFrom: a list for tags, a string for text', async () => {
+    const { onParamCollection } = renderWithCollector('en', {
+      ...TURN_OFF,
+      params: [
+        { name: 'grants', label: 'Objects', type: 'tags', defaultFrom: 'grants' },
+        { name: 'note', label: 'Note', type: 'text', defaultFrom: 'name' },
+        { name: 'missing', label: 'Missing', type: 'text', defaultFrom: 'not.there' },
+      ],
+    });
+    const menu = await openMenu(0);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Turn off' }));
+    await waitFor(() => expect(onParamCollection).toHaveBeenCalledTimes(1));
+    const [params] = onParamCollection.mock.calls[0] as unknown as [Array<Record<string, unknown>>];
+    // A list keeps its strings; a path with nothing at it starts the input empty.
+    expect(params.map((p) => p.defaultValue)).toEqual([['account:read', 'opportunity:write'], 'Scout', undefined]);
+    expect('defaultValue' in params[2]).toBe(false);
+  });
+
+  it('fails closed under a host that cannot ask for the inputs: nothing sent, the row says so', async () => {
+    const { apiHandler, onConfirm } = renderWithCollector('zh', TURN_OFF, { collector: false });
+    const menu = await openMenu(0);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '停用' }));
+    const refused = await screen.findByTestId('row-table-actions-refused-0');
+    expect(refused).toHaveAttribute('role', 'alert');
+    expect(refused.textContent).toBe('操作失败');
+    expect(apiHandler).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+    // The same host still runs an action with no inputs.
+    const { params: _drop, ...noInputs } = TURN_OFF;
+    cleanup();
+    const second = renderWithCollector('en', noInputs, { collector: false });
+    fireEvent.click(within(await openMenu(0)).getByRole('menuitem', { name: 'Turn off' }));
+    await waitFor(() => expect(second.apiHandler).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('row-table-actions-refused-0')).toBeNull();
+  });
+
   const input = (patch: Record<string, unknown>) => ({ ...TURN_OFF, params: [{ ...TURN_OFF.params[0], ...patch }] });
 
   it.each([
     [{ ...TURN_OFF, type: 'url', values: undefined, target: '/x' }, 'row-table: rowActions[0].params is read only by an action of type api.'],
     [{ ...TURN_OFF, params: [] }, 'row-table: rowActions[0].params is not a list of at least one input.'],
     [{ ...TURN_OFF, params: ['reason'] }, 'row-table: rowActions[0].params[0] is not an input.'],
-    [input({ options: [] }), 'row-table: rowActions[0].params[0].options is not a key an input reads: name, label, type, required, placeholder, helpText.'],
+    [input({ options: [] }), 'row-table: rowActions[0].params[0].options is not a key an input reads: name, label, type, required, placeholder, helpText, defaultFrom.'],
+    [input({ defaultFrom: 'grants..all' }), 'row-table: rowActions[0].params[0].defaultFrom is not a dotted path into the row.'],
     [input({ type: 'select' }), 'row-table: rowActions[0].params[0].type "select" is not one of text, textarea, tags.'],
     [input({ name: 'recordId' }), 'row-table: rowActions[0].params[0].name is not a request key'],
     [input({ name: '_reason' }), 'row-table: rowActions[0].params[0].name is not a request key'],
@@ -337,7 +379,7 @@ describe('row-table row action inputs (objectstack#41731)', () => {
   it('the zod arm accepts the inputs the renderer draws', () => {
     const parsed = RowTableRowActionSchema.safeParse({
       ...TURN_OFF,
-      params: [...TURN_OFF.params, { name: 'grants', label: 'Objects', type: 'tags' }, { name: 'note', label: 'Note', type: 'text' }],
+      params: [...TURN_OFF.params, { name: 'grants', label: 'Objects', type: 'tags', defaultFrom: 'grants' }, { name: 'note', label: 'Note', type: 'text' }],
     });
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
   });
@@ -351,6 +393,7 @@ describe('row-table row action inputs (objectstack#41731)', () => {
     [input({ name: 'actorId' }), ['params', 0, 'name']],
     [input({ label: ' ' }), ['params', 0, 'label']],
     [input({ helpText: ' ' }), ['params', 0, 'helpText']],
+    [input({ defaultFrom: 'grants..all' }), ['params', 0, 'defaultFrom']],
     [{ ...TURN_OFF, params: [TURN_OFF.params[0], TURN_OFF.params[0]] }, ['params', 1, 'name']],
   ])('the zod arm refuses malformed inputs at their path (%#)', (action, path) => {
     const parsed = RowTableRowActionSchema.safeParse(action);

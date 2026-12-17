@@ -21,7 +21,11 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * header and page title above the block: no horizontal page overflow, the
  * first row's status chip, its second line and its "⋮" inside the viewport
  * and above the fold, and the "⋮" at the 44 px touch floor; and at 1280 px the
- * table as before, with the cards not drawn.
+ * table as before, with the cards not drawn. A row that offers no action
+ * draws the block's `rowActionsFallback` sentence on its own line under the
+ * title, measured with the longest shipped copy: the title keeps its line and
+ * the sentence stays inside the card (in the corner box, before the fix, the
+ * title was 0 px wide at 360).
  *
  * A Playwright spec and not a vitest test for the reason
  * `ai-approvals-inbox-phone-35449.spec.ts` gives: jsdom has no layout engine.
@@ -41,7 +45,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * transcribed from the block.
  *
  * Not vacuous: the 390 px leg also measures the pre-change arm, the table
- * shown at phone width, and requires it to fail the same checks.
+ * shown at phone width, and requires it to fail the same checks; a 360 px leg
+ * puts the fallback sentence back in the corner and requires the title to be
+ * squeezed.
  */
 
 const REPO_ROOT = uiRoot();
@@ -114,9 +120,11 @@ const BLOCK = {
   secondary: grab(B, /<span\s+className="([^"]+)"\s+data-testid=\{testId\}/, ['text-muted-foreground']),
 };
 const TRIGGER_CARD = grab(ACTIONS_FILE, /\? '(h-11 w-11[^']*)'/, ['h-11']);
+const FALLBACK_CARD = grab(ACTIONS_FILE, /<p className="([^"]+)" data-testid=\{`\$\{prefix\}-actions-fallback-\$\{rowIndex\}`\}>/, ['text-sm']);
+const FALLBACK_TABLE = grab(ACTIONS_FILE, /<span className="([^"]+)" data-testid=\{`\$\{prefix\}-actions-fallback-\$\{rowIndex\}`\}>/, ['sm:whitespace-nowrap']);
 const TRIGGER_TABLE = grab(ACTIONS_FILE, /: '(h-6 w-6[^']*)'/, ['h-6']);
 
-type Labels = { columns: string[]; types: string[]; on: string; off: string; by: string; menu: string };
+type Labels = { columns: string[]; types: string[]; on: string; off: string; by: string; menu: string; fallback: string };
 const EN: Labels = {
   columns: ['Name', 'Type', 'Owner', 'Last activity', 'Status'],
   types: ['Agent', 'Customer agent', 'Member AI'],
@@ -124,6 +132,9 @@ const EN: Labels = {
   off: 'Turned off',
   by: 'By',
   menu: 'Open menu',
+  // Cloud's WeCom admin copy for the viewer's own binding: the longest
+  // `rowActionsFallback` a shipped page draws.
+  fallback: 'Your own binding: unbind it under Linked accounts',
 };
 const ZH: Labels = {
   columns: ['名称', '类型', '所有者', '最近活动', '状态'],
@@ -132,13 +143,19 @@ const ZH: Labels = {
   off: '已停用',
   by: '操作人',
   menu: '打开菜单',
+  fallback: '你自己的绑定：请在「已关联账号」中解绑',
 };
 
-const ROWS = [
+type Row = { id: string; name: string; type: number; owner: string; at: string; off: boolean; reason: string; fallback?: true };
+const ROWS: Row[] = [
   { id: 'r0', name: 'Quarterly forecast assistant for the sales team', type: 1, owner: 'li.xiaomei@example.com', at: '2026-12-16 15:42', off: true, reason: 'Answers quoted the wrong price list to two customers' },
   { id: 'r1', name: 'Support triage', type: 0, owner: 'Wang Fang', at: '2026-12-17 09:05', off: false, reason: '' },
   { id: 'r2', name: 'Contract reviewer', type: 2, owner: 'Zhang Wei', at: '—', off: false, reason: '' },
+  // A row that offers no action: it draws `rowActionsFallback` instead of the menu.
+  { id: 'r3', name: 'Wang Fang personal assistant', type: 2, owner: 'Wang Fang', at: '—', off: false, reason: '', fallback: true },
 ];
+/** The pre-fix card, the fallback sentence in the corner box built for the "⋮". */
+const FALLBACK_IN_CORNER = 'text-sm text-muted-foreground sm:whitespace-nowrap';
 
 const dots = '<svg class="h-4 w-4" width="16" height="16"></svg>';
 
@@ -147,22 +164,24 @@ const dots = '<svg class="h-4 w-4" width="16" height="16"></svg>';
  * header and page title. `tableAtPhone` shows the table face below `md` and
  * hides the cards — the pre-change arm.
  */
-function block(l: Labels, opts: { tableAtPhone?: boolean } = {}): string {
+function block(l: Labels, opts: { tableAtPhone?: boolean; fallbackInCorner?: boolean } = {}): string {
   const tableFace = opts.tableAtPhone ? 'block' : BLOCK.tableFace;
   const cardsFace = opts.tableAtPhone ? cn(BLOCK.cards, 'hidden') : BLOCK.cards;
-  const status = (r: (typeof ROWS)[number], where: string) => {
+  const status = (r: Row, where: string) => {
     const chip = `<span class="${BASE.badge}" data-status="${where} ${r.id}">${r.off ? l.off : l.on}</span>`;
     return r.off
       ? `<div class="${BLOCK.twoLines}"><span>${chip}</span><span class="${BLOCK.secondary}" data-second="${where} ${r.id}">${l.by} Li Xiaomei · ${r.reason}</span></div>`
       : chip;
   };
-  const trigger = (r: (typeof ROWS)[number], where: string, cls: string) =>
-    `<button data-menu="${where} ${r.id}" class="${cn(button.base, button.ghost, button.icon, cls)}">${dots}<span class="sr-only">${l.menu}</span></button>`;
-  const values = (r: (typeof ROWS)[number]) => [r.name, l.types[r.type], r.owner, r.at];
+  const trigger = (r: Row, where: string, cls: string) =>
+    r.fallback ? '' : `<button data-menu="${where} ${r.id}" class="${cn(button.base, button.ghost, button.icon, cls)}">${dots}<span class="sr-only">${l.menu}</span></button>`;
+  const values = (r: Row) => [r.name, l.types[r.type], r.owner, r.at];
+  const tableTrail = (r: Row) =>
+    r.fallback ? `<span class="${FALLBACK_TABLE}" data-fallback="table ${r.id}">${l.fallback}</span>` : trigger(r, 'table', TRIGGER_TABLE);
   const td = (inner: string, extra = '') => `<td class="${cn(BASE.td, BASE.compactCell, extra)}">${inner}</td>`;
   const tableRows = ROWS.map((r) =>
     `<tr class="border-b">${values(r).map((v) => td(v)).join('')}${td(status(r, 'table'))}` +
-    `${td(trigger(r, 'table', TRIGGER_TABLE), 'w-px text-right')}</tr>`,
+    `${td(tableTrail(r), 'w-px text-right')}</tr>`,
   ).join('');
   const heads = l.columns.map((c) => `<th class="${cn(BASE.th, BASE.compactHead)}">${c}</th>`).join('') +
     `<th class="${cn(BASE.th, BASE.compactHead, 'w-px')}"></th>`;
@@ -170,9 +189,12 @@ function block(l: Labels, opts: { tableAtPhone?: boolean } = {}): string {
     const [lead, ...rest] = values(r);
     const pairs = rest.map((v, i) => `<dt class="${BLOCK.dt}">${l.columns[i + 1]}</dt><dd class="${BLOCK.dd}">${v}</dd>`).join('') +
       `<dt class="${BLOCK.dt}">${l.columns[4]}</dt><dd class="${BLOCK.dd}">${status(r, 'card')}</dd>`;
+    const sentence = (cls: string) => `<${opts.fallbackInCorner ? 'span' : 'p'} class="${cls}" data-fallback="card ${r.id}">${l.fallback}</${opts.fallbackInCorner ? 'span' : 'p'}>`;
+    const corner = r.fallback && opts.fallbackInCorner ? sentence(FALLBACK_IN_CORNER) : trigger(r, 'card', TRIGGER_CARD);
+    const ownLine = r.fallback && !opts.fallbackInCorner ? sentence(FALLBACK_CARD) : '';
     return `<li data-card="${r.id}" class="${BLOCK.card}"><div class="${BLOCK.cardHead}">` +
-      `<div class="${BLOCK.lead}">${lead}</div><div class="${BLOCK.corner}">${trigger(r, 'card', TRIGGER_CARD)}</div></div>` +
-      `<dl class="${BLOCK.dl}">${pairs}</dl></li>`;
+      `<div class="${BLOCK.lead}" data-lead="${r.id}">${lead}</div><div class="${BLOCK.corner}">${corner}</div></div>` +
+      `${ownLine}<dl class="${BLOCK.dl}">${pairs}</dl></li>`;
   }).join('');
   return (
     `<div id="chrome" style="height:120px">header and page title</div>` +
@@ -193,7 +215,7 @@ test.beforeAll(async () => {
       return { path: file, base: path.dirname(file), content: readFileSync(file, 'utf8') };
     },
   });
-  const html = [block(EN), block(EN, { tableAtPhone: true })].join(' ');
+  const html = [block(EN), block(EN, { tableAtPhone: true }), block(EN, { fallbackInCorner: true })].join(' ');
   const candidates = html.match(/class="([^"]+)"/g) ?? [];
   css = compiler.build(candidates.flatMap((c) => c.slice(7, -1).split(/\s+/)).filter(Boolean));
   if (!css.includes('@media')) throw new Error('Tailwind produced no media queries — `md:hidden` would be inert.');
@@ -221,7 +243,7 @@ async function measure(page: Page, width: number, height: number, body: string):
       return { left: round(r.left), right: round(r.right), top: round(r.top), bottom: round(r.bottom), width: round(r.width), height: round(r.height) };
     };
     const boxes: Record<string, Box> = {};
-    for (const attr of ['data-menu', 'data-status', 'data-second', 'data-card']) {
+    for (const attr of ['data-menu', 'data-status', 'data-second', 'data-card', 'data-lead', 'data-fallback']) {
       document.querySelectorAll(`[${attr}]`).forEach((el) => { boxes[`${attr.slice(5)} ${el.getAttribute(attr)}`] = box(el); });
     }
     for (const id of ['block', 'table-face', 'card-face']) {
@@ -253,6 +275,9 @@ const onFirstScreen = (b: Box | undefined, width: number, height: number) =>
   !!b && b.width > 0 && b.left >= -0.5 && b.right <= width + 0.5 && b.top >= -0.5 && b.bottom <= height + 0.5;
 
 const PHONES = [[360, 740], [390, 844]] as const;
+/** The fallback row's title, "Wang Fang personal assistant", on one line: wider than this, and not two lines tall. */
+const MIN_TITLE = 150;
+const MAX_ONE_LINE = 30;
 
 test.describe('row-table at phone width (objectstack#41731)', () => {
   for (const [lang, l] of [['en', EN], ['zh-CN', ZH]] as const) {
@@ -272,6 +297,18 @@ test.describe('row-table at phone width (objectstack#41731)', () => {
         for (const row of ROWS) {
           const card = r.boxes[`card ${row.id}`];
           expect(card.left >= 0 && card.right <= width, `card ${row.id} ${JSON.stringify(card)}`).toBe(true);
+          if (row.fallback) {
+            // The fallback sentence is on its own line under the title, inside
+            // the card, and the title keeps the card's width.
+            const lead = r.boxes[`lead ${row.id}`];
+            const fallback = r.boxes[`fallback card ${row.id}`];
+            expect(lead.width, `the title of ${row.id} is squeezed ${JSON.stringify(lead)}`).toBeGreaterThanOrEqual(MIN_TITLE);
+            expect(lead.height, `the title of ${row.id} wraps ${JSON.stringify(lead)}`).toBeLessThan(MAX_ONE_LINE);
+            expect(fallback.top, `the fallback of ${row.id} shares the title's line`).toBeGreaterThanOrEqual(lead.bottom - 0.5);
+            expect(fallback.left >= card.left - 0.5 && fallback.right <= card.right + 0.5, `fallback ${JSON.stringify(fallback)}`).toBe(true);
+            expect(r.boxes[`menu card ${row.id}`]).toBeUndefined();
+            continue;
+          }
           const m = r.boxes[`menu card ${row.id}`];
           expect(m.right, `the menu of ${row.id} leaves its card`).toBeLessThanOrEqual(card.right + 0.5);
           expect(m.top, `the menu of ${row.id} sits above its card`).toBeGreaterThanOrEqual(card.top - 0.5);
@@ -289,6 +326,12 @@ test.describe('row-table at phone width (objectstack#41731)', () => {
     expect(onFirstScreen(r.boxes['menu table r0'], 390, 844), 'the menu in the table was on screen at 390px').toBe(false);
   });
 
+  test('not vacuous at 360px: the fallback sentence in the corner squeezes the title', async ({ page }) => {
+    const r = await measure(page, 360, 740, block(EN, { fallbackInCorner: true }));
+    const lead = r.boxes['lead r3'];
+    expect(lead.width < MIN_TITLE || lead.height >= MAX_ONE_LINE, `the title kept its line ${JSON.stringify(lead)}`).toBe(true);
+  });
+
   test('1280px control: the table as before, the cards not drawn', async ({ page }) => {
     const r = await measure(page, 1280, 800, block(EN));
     expect(r.docScrollWidth).toBeLessThanOrEqual(1280);
@@ -297,7 +340,8 @@ test.describe('row-table at phone width (objectstack#41731)', () => {
     expect(r.tableBox.scrollWidth, 'the table scrolls sideways at 1280px').toBeLessThanOrEqual(r.tableBox.clientWidth);
     for (const row of ROWS) {
       expect(onFirstScreen(r.boxes[`status table ${row.id}`], 1280, 800), `status of ${row.id}`).toBe(true);
-      expect(onFirstScreen(r.boxes[`menu table ${row.id}`], 1280, 800), `menu of ${row.id}`).toBe(true);
+      const trail = row.fallback ? `fallback table ${row.id}` : `menu table ${row.id}`;
+      expect(onFirstScreen(r.boxes[trail], 1280, 800), `${trail}`).toBe(true);
     }
   });
 });

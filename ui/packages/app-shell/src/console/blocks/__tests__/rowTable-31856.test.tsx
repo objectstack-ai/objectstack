@@ -330,8 +330,15 @@ describe('row-table second line and phone cards (#41731)', () => {
     const trigger = within(corner).getByTestId('row-table-card-actions-trigger-0');
     expect(trigger.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-11', 'w-11']));
     expect(trigger.className).not.toMatch(/\bsm:/);
-    // A row that offers nothing shows the fallback there, and the table face keeps its own ids.
-    expect(screen.getByTestId('row-table-card-actions-fallback-1').textContent).toBe('Nothing to do');
+    // A row that offers nothing shows the fallback on its own line under the
+    // card's head, never in the corner box sized for the button (where a
+    // sentence took the title's width), and the table face keeps its own ids.
+    const fallback = screen.getByTestId('row-table-card-actions-fallback-1');
+    expect(fallback.textContent).toBe('Nothing to do');
+    expect(fallback.parentElement).toBe(screen.getByTestId('row-table-card-1'));
+    expect(fallback.previousElementSibling).toBe(screen.getByTestId('row-table-card-lead-1').parentElement);
+    expect(within(screen.getByTestId('row-table-card-actions-1')).queryByText('Nothing to do')).toBeNull();
+    expect(screen.queryByTestId('row-table-card-actions-fallback-0')).toBeNull();
     expect(screen.getByTestId('row-table-actions-trigger-0')).toBeInTheDocument();
   });
 });

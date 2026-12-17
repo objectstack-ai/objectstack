@@ -232,6 +232,8 @@ export interface RowTableRowActionParam {
   required?: boolean;
   placeholder?: I18nLabel;
   helpText?: I18nLabel;
+  /** A dotted path into the row whose value the input starts with (`tags`: a list of strings). */
+  defaultFrom?: string;
 }
 
 /**
