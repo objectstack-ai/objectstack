@@ -317,6 +317,9 @@ const zhHant = {
         reopen: '重新考慮',
         reopening: '重新開啟中…',
         reopenedToast: '已重新開啟「{{set}}」的建議：接受之前不授予任何權限。',
+        grantConfirmTitle: '將「{{set}}」授予所有已登入使用者（Everyone 職位）？',
+        grantConfirmBody: '確認後，本環境中的所有已登入使用者都會立即獲得 {{package}} 的「{{set}}」權限集。之後可以在這裡撤銷。',
+        grantConfirmAction: '授予所有人',
       },
       uninstall: {
         successInDetail: '已移除 {{manifestId}} 及其清單快取：該應用已從執行中的核心中移除，其權限集及相應授權也已一併移除。其物件中已儲存的記錄仍保留在資料庫中。',
