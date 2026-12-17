@@ -26,11 +26,51 @@ import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-fi
  * there, as on every write door (ruling 5985885287 on #21771); a key field the
  * caller cannot read is refused by the engine's field-predicate guard and the
  * row fails, which is the door's catch, not this module's business.
+ *
+ * ⛔ A key value is one plain value per field, never an object or an array
+ * (ruling 7792937708 on #39764): handed to the lookup as sent, an object reads
+ * as a filter operator and an array as a list, so the row would match by a
+ * condition it never stated. Such a row is answered `'non_scalar'` before any
+ * lookup, is no key for {@link rowsSharingKey}, and each door refuses it with
+ * its own row code, `NON_SCALAR_MATCH_KEY`: it never matches and never creates.
  */
 
 /** The ordered key sets a `matchFields` value names: one set is the one-element case. */
 export function matchKeySetsOf(matchFields: string[] | string[][]): string[][] {
   return isMatchKeySets(matchFields) ? matchFields : [matchFields as string[]];
+}
+
+/**
+ * [#39764 R-c] Is this key value an object or an array, which no key compares
+ * as one value? A plain object (an operator-shaped `{ $ne: null }` included)
+ * and any array are; a `Date` and every primitive are not, so a value the
+ * import's own cell coercion or an in-process caller hands as a `Date` stays a
+ * key. `null`, `undefined` and `''` are blank ({@link keySetOf}), not this.
+ */
+function isNonScalarMatchValue(value: unknown): boolean {
+  if (Array.isArray(value)) return true;
+  if (value === null || typeof value !== 'object') return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * [#39764 R-c, ruling 7792937708] The fields of any key set whose value on the
+ * row is an object or an array ({@link isNonScalarMatchValue}), each once, in
+ * the order the key sets name them; `[]` when every key value is plain. Every
+ * key set is read, not only the one the row would be matched by: the ruling
+ * refuses a row whose `matchFields` value is an object or an array, whichever
+ * set names the field.
+ */
+function nonScalarMatchKeyFields(
+  keySets: readonly string[][],
+  data: Readonly<Record<string, unknown>>,
+): string[] {
+  const fields: string[] = [];
+  for (const f of new Set(keySets.flat())) {
+    if (Object.prototype.hasOwnProperty.call(data, f) && isNonScalarMatchValue(data[f])) fields.push(f);
+  }
+  return fields;
 }
 
 /**
@@ -84,16 +124,19 @@ export function matchScopeOf(
 }
 
 /** What {@link findExisting} answers for one row. */
-export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous';
+export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous' | 'non_scalar';
 
 /**
  * Locate the existing record a row names by its key: the row's key set
  * ({@link keySetOf}), its values, and the scope ({@link matchScopeOf}) — a key
  * set that names the tenant column keeps the row's own value. At most two
- * records are asked for. Answers the record, or a sentinel: `'blank'` (every
- * key set has a blank field), `'none'` (no record the caller can read
- * matches), `'ambiguous'` (more than one does — too risky to update); and the
- * key set the row was matched by (`[]` when blank).
+ * records are asked for. Answers the record, or a sentinel: `'non_scalar'`
+ * (a key field holds an object or an array, {@link nonScalarMatchKeyFields};
+ * judged first, and nothing is read), `'blank'` (every key set has a blank
+ * field), `'none'` (no record the caller can read matches), `'ambiguous'`
+ * (more than one does — too risky to update); and the key set the row was
+ * matched by (`[]` when blank or non-scalar). `nonScalarFields` names the
+ * fields for a `'non_scalar'` answer and is absent otherwise.
  *
  * `read` is the door's own read, run as the caller (see the module header):
  * it receives the filter and the limit and answers the records it found.
@@ -103,8 +146,10 @@ export async function findExisting(args: {
   data: Readonly<Record<string, unknown>>;
   scope: { field: string; organization: string } | null;
   read: (where: Record<string, unknown>, limit: number) => Promise<readonly Record<string, any>[]>;
-}): Promise<{ match: MatchVerdict; keySet: string[] }> {
+}): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[] }> {
   const { keySets, data, scope, read } = args;
+  const nonScalarFields = nonScalarMatchKeyFields(keySets, data);
+  if (nonScalarFields.length > 0) return { match: 'non_scalar', keySet: [], nonScalarFields };
   const keySet = keySetOf(keySets, data);
   if (!keySet) return { match: 'blank', keySet: [] };
   const filter: Record<string, unknown> = {};
@@ -132,7 +177,9 @@ export async function findExisting(args: {
  * of its fields, as the door will query with them: the import hands its
  * COERCED cells, the batch its rows' `data`. A row handed as `undefined` (its
  * key columns failed coercion) or blank on every key set has no key here; its
- * own row report answers for it.
+ * own row report answers for it, and so does a row with a key value that is an
+ * object or an array ({@link nonScalarMatchKeyFields}), which is refused as
+ * such and not as a duplicate.
  */
 export function rowsSharingKey(
   keyedRows: ReadonlyArray<Readonly<Record<string, unknown>> | undefined>,
@@ -142,7 +189,7 @@ export function rowsSharingKey(
   const byKey = new Map<string, { at: number[]; keySet: string[] }>();
   for (let i = 0; i < keyedRows.length; i++) {
     const data = keyedRows[i];
-    if (!data) continue;
+    if (!data || nonScalarMatchKeyFields(keySets, data).length > 0) continue;
     const keySet = keySetOf(keySets, data);
     if (!keySet) continue;
     const key = JSON.stringify([keySets.indexOf(keySet), keySet.map((f) => data[f])]);
@@ -218,18 +265,19 @@ export function multiValueMatchKeyRefusal(
 }
 
 /** The row refusals a match-keyed write answers, as the import's row codes spell them. */
-export type MatchRowRefusalCode = 'AMBIGUOUS_MATCH' | 'BLANK_MATCH_KEY' | 'DUPLICATE_MATCH_KEY';
+export type MatchRowRefusalCode = 'AMBIGUOUS_MATCH' | 'BLANK_MATCH_KEY' | 'DUPLICATE_MATCH_KEY' | 'NON_SCALAR_MATCH_KEY';
 
 /**
  * A row refusal of a match-keyed write as a thrown error: the import's row
- * code (`AMBIGUOUS_MATCH`, `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, registered
+ * code (`AMBIGUOUS_MATCH`, `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`,
+ * `NON_SCALAR_MATCH_KEY`, registered
  * for this package in the ADR-0112 ledger) with an HTTP status, for a door
  * whose per-row report is built from a thrown error (the batch upsert's row
  * builder). Nothing was written for the row. The import reports the same
  * codes on its own row shape and does not throw them.
  *
  * Status: `409` for a key that matches more than one record (the stored data
- * conflicts with the request), `400` for the two that are facts about the
+ * conflicts with the request), `400` for the three that are facts about the
  * request alone.
  */
 export function matchRowRefusal(code: MatchRowRefusalCode, message: string): Error & { code: MatchRowRefusalCode; status: number } {
@@ -242,5 +290,7 @@ export function matchRowRefusal(code: MatchRowRefusalCode, message: string): Err
       return Object.assign(new Error(message), { code: 'BLANK_MATCH_KEY' as const, status: 400 });
     case 'DUPLICATE_MATCH_KEY':
       return Object.assign(new Error(message), { code: 'DUPLICATE_MATCH_KEY' as const, status: 400 });
+    case 'NON_SCALAR_MATCH_KEY':
+      return Object.assign(new Error(message), { code: 'NON_SCALAR_MATCH_KEY' as const, status: 400 });
   }
 }

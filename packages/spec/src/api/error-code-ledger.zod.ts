@@ -789,6 +789,17 @@ export const ERROR_CODE_LEDGER = {
     // 18 reserved the old HTTP-callout node types, so no live owner can
     // collide with a rename and no conversion reports a conflict.
     'INVALID_METADATA',
+    // Among its throws: the batch upsert's `matchFields` planning
+    // (`protocol-batch-upsert-match.ts`, ruling records 7777750322 and
+    // 7787639223 on #41614), 400 before any row is read or written. A key
+    // set the object does not declare unique (a unique field, or exactly the
+    // fields of a unique index) is refused here, and so are `matchFields` on
+    // another operation, an empty key, the primary key `id`, an object whose
+    // declaration cannot be read, a field the object does not declare or the
+    // caller cannot read, and a field holding a list or a structured value.
+    // A caller who may not read the object never reaches these: the read
+    // check before match planning answers it `403 PERMISSION_DENIED` first
+    // (#39764 R-a).
     'INVALID_REQUEST',
     'ITEM_LOCKED',                // _lock refuses the write/delete (ADR-0010 §3.3)
     'METADATA_CONFLICT',
@@ -1380,10 +1391,29 @@ export const ERROR_CODE_LEDGER = {
     // import door (`POST /data/:object/import`, the async import-job worker)
     // reports each row's `code` in its results, and the connector sync
     // executor in `@objectstack/service-automation` returns the same report.
-    'AMBIGUOUS_MATCH',            // import row matched more than one record
+    //
+    // The four match-key row codes below are also the batch upsert's
+    // (`POST /data/:object/batch`, `operation: 'upsert'` with `matchFields`,
+    // ruling 7777750322 on #41614): both doors match through the one rule in
+    // `utils/match-key.ts`, and the batch stamps them with `matchRowRefusal`
+    // on a failed row's `errors[]` (`code`, `httpStatus`) in its `200`/`207`
+    // per-row report. Nothing is written for a row that carries one. The
+    // import reports the same codes on its own row shape, with no status.
+    'AMBIGUOUS_MATCH',            // a row's match key matched more than one record the caller can read; 409 on a batch row
+    // A row blank on every key set: no key to match by. At the batch door it
+    // is always a row error (400) and never created, with one key set too
+    // (ruling record 7787639223 on #41614). At the import door it is a row
+    // error only for ordered key sets; with one key set an `upsert` creates
+    // the row, and `update` mode or `skipBlankMatchKey` reports it skipped
+    // (`ok: true`) under this same code.
     'BLANK_MATCH_KEY',
-    'DUPLICATE_MATCH_KEY',        // [#26133] import row shares its match key with another row of the same import; none of them is written
+    'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
     'NO_MATCH',                   // import upsert found no record for the match key
+    // [#39764 R-c, ruling 7792937708] A row whose value for a match key field
+    // is an object or an array: it would reach the lookup as a filter
+    // operator or a list, so it is refused as a row of its own at both doors
+    // (400 on a batch row), never matched and never created.
+    'NON_SCALAR_MATCH_KEY',
     'SUMMARY_RECOMPUTE_FAILED',
     'UNSUPPORTED_TRANSFORM',
     // [ADR-0150 D5, #31691] The inbound hook's one refusal moved here from
