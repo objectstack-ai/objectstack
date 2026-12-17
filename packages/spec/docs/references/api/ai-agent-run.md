@@ -65,7 +65,7 @@ const result = AiAgentRunSchema.parse(data);
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
-| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
@@ -73,7 +73,7 @@ const result = AiAgentRunSchema.parse(data);
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
-| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| 'same_agent' \| … +6 more>` | optional | Why the run was skipped; present when status is skipped |
+| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +12 more>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
 
@@ -87,12 +87,17 @@ const result = AiAgentRunSchema.parse(data);
 * `agent_changed`
 * `paused`
 * `record_not_readable`
+* `condition_not_met`
+* `field_locked`
+* `expired`
 * `same_agent`
 * `chain_cap`
 * `rate`
 * `free_plan`
 * `no_seat`
 * `budget_exhausted`
+* `agent_run_cap`
+* `web_search_unavailable`
 * `check_unavailable`
 
 ### Nested Shape: `AiAgentRun.startedBy`
@@ -229,7 +234,7 @@ This schema accepts one of the following structures:
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
-| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
@@ -256,12 +261,17 @@ This schema accepts one of the following structures:
 * `agent_changed`
 * `paused`
 * `record_not_readable`
+* `condition_not_met`
+* `field_locked`
+* `expired`
 * `same_agent`
 * `chain_cap`
 * `rate`
 * `free_plan`
 * `no_seat`
 * `budget_exhausted`
+* `agent_run_cap`
+* `web_search_unavailable`
 * `check_unavailable`
 
 
@@ -351,7 +361,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
-| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
