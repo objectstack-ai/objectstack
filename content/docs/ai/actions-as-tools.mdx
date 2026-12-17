@@ -36,8 +36,9 @@ the caller's identity forwarded.
 <Callout type="info">
 **ObjectOS** layers an in-product chat *runtime*
 on top of these same actions: it generates one tool per exposed action
-and adds a server-side approval queue. Both the open MCP path and the ObjectOS
-runtime gate on the same `ai.exposed` opt-in. Those pieces are called out below.
+and hands a gated call to the same pending-confirmation service the MCP doors
+use. Both the open MCP path and the ObjectOS runtime gate on the same
+`ai.exposed` opt-in. Those pieces are called out below.
 The open path — the same Action reachable as an MCP tool by your own AI — is the
 default.
 
@@ -135,11 +136,13 @@ Two gates are single-sourced with the REST route and applied at invoke time: the
 `ai.exposed` opt-in (#2849) and an action's declared `requiredPermissions`
 (ADR-0066), enforced as the caller — so `list_actions` hides, and `run_action`
 refuses, anything the author did not expose to AI or the user could not invoke
-through the API. Destructive actions (`confirmText`, `mode: 'delete'`,
-`variant: 'danger'`, or `ai.requiresConfirmation: true`) are reported with
-`requiresConfirmation: true` so the client can ask the human before calling. To
-assert that a destructive-looking action is safe for autonomous execution, set
-`ai.requiresConfirmation: false`.
+through the API. Destructive actions (`mode: 'delete'` or `variant: 'danger'`,
+or `ai.requiresConfirmation: true`) are reported with
+`requiresConfirmation: true` so the client can ask the human before calling.
+`confirmText` is the button's dialog copy, not a signal: it does not make an
+action destructive. A declared `ai.requiresConfirmation` decides either way, so
+to assert that a destructive-looking action is safe for autonomous execution,
+set `ai.requiresConfirmation: false`.
 An action whose author declared `ai.requiresConfirmation: true` runs on an
 agent's `run_action` call only once the person the agent acts for confirms it:
 in the client, when the client supports elicitation and the connection can carry
@@ -265,20 +268,31 @@ operator to approve the call before it runs. The human stays in the loop at the
 point of invocation — the meaningful control point, since the body then runs
 with the app's own authority.
 
+When the person cannot be asked in the client, every AI door hands the call to
+**one pending-confirmation service**: the service a host registers under
+`ACTION_CONFIRMATION_SERVICE` (`IActionConfirmationService` in
+`@objectstack/spec/contracts`). The call does not run; the caller is answered
+`{ status: 'pending_confirmation', pendingId, message, actionName, objectName }`,
+and only the person the call ran as approves or rejects the item in the app, on
+their own signed-in session (another user's `ai:approve` does not decide it, and
+an API key, a token or an AI identity is refused). Approve runs the action as
+that person with every gate and permission re-checked; reject runs nothing. A
+host that registers no such service refuses an MCP call it cannot elicit `428`
+`ACTION_CONFIRMATION_REQUIRED`, with `error.details.reason`
+`'no_confirmation_service'`; the open build registers none.
+
 <Callout type="info">
-**ObjectOS** — the in-product chat runtime adds a *server-side*
-approval queue for its own action tools: a gated tool call is
-persisted as pending and returned to the model as
-`{ status: 'pending_approval', … }` instead of executing, and only the person
-the call ran as decides it in the **AI Pending Actions** inbox, on their own
-signed-in session to the app (another user's `ai:approve` does not decide it,
-and an API key, a token or an AI identity is refused); approve runs the action
-as that person with every gate re-checked, reject records a reason.
-A dedicated queue (rather than the multi-step `IApprovalService`) fits AI
-tool-call HITL: the subject is the proposed *call*, there is no predefined
-process, and people expect single-click yes/no. See the
-[ObjectOS docs](https://docs.objectos.app/docs/ai) for configuration and the
-queue API.
+**ObjectOS** — the in-product chat runtime hands a gated call from its own
+action tools to that same service: the tool answers the model
+`status: 'pending_confirmation'` with the item's `pendingId` instead of
+executing, and the person sees the item as a pending card in the conversation
+and in the pending-actions inbox. Where no service is registered, or
+confirmation is not turned on for the assistant, the assistant does not offer a
+declared-gated action as a tool at all. Conversations stored before the
+assistant moved to this service carry the retired answer `{ status: 'pending_approval', pendingActionId }`; the
+chat still reads it, through the same reader, taking `pendingActionId` as the
+`pendingId`. See the [ObjectOS docs](https://docs.objectos.app/docs/ai) for
+configuration.
 </Callout>
 
 ## Permission model (invoke-time gate + trusted body)
