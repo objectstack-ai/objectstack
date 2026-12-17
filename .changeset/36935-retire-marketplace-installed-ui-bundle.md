@@ -18,4 +18,4 @@ The bundle `com.objectstack.cloud-connection.marketplace-installed-ui` carried n
 
 **BREAKING** for code that imported `MARKETPLACE_INSTALLED_UI_BUNDLE` from `@objectstack/cloud-connection`. No metadata changes.
 
-- FROM `manifest.register(MARKETPLACE_INSTALLED_UI_BUNDLE)` (and its import) TO nothing: delete both lines. The bundle registered nothing visible.
+- FROM `MARKETPLACE_INSTALLED_UI_BUNDLE` TO nothing: delete its import and the register call it was passed to. The bundle registered nothing visible.
