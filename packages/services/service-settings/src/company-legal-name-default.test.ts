@@ -8,13 +8,20 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { assertEngineUpdateDispatch } from '@objectstack/objectql';
+import type { IDataEngine } from '@objectstack/spec/contracts';
 import { SettingsService } from './settings-service.js';
+import { wrapEngineAsSettingsEngine } from './settings-service-plugin.js';
 import type { SettingsEngine } from './settings-service.types.js';
 import { companySettingsManifest } from './manifests/company.manifest.js';
 
 type Row = Record<string, unknown>;
 
-/** A `SettingsEngine` over plain arrays: equality `where` only. */
+/**
+ * A data-engine double over plain arrays (equality `where` only), handed to the
+ * service through the production adapter, `wrapEngineAsSettingsEngine`. Its
+ * `update` binds rows by the real engine's dispatch verdict.
+ */
 function makeEngine(organizations: Row[]) {
   const tables = new Map<string, Row[]>([['sys_organization', organizations.map((o) => ({ ...o }))]]);
   const rowsOf = (object: string) => {
@@ -28,26 +35,32 @@ function makeEngine(organizations: Row[]) {
       return (row[k] ?? null) === (v ?? null);
     });
   let nextId = 0;
-  const engine: SettingsEngine = {
-    async find(object, opts) {
-      const hits = rowsOf(object).filter((r) => matches(r, opts.where));
-      return (typeof opts.limit === 'number' ? hits.slice(0, opts.limit) : hits).map((r) => ({ ...r }));
+  const engine = {
+    async find(object: string, query: { where?: Record<string, unknown>; limit?: number }) {
+      const hits = rowsOf(object).filter((r) => matches(r, query?.where));
+      return (typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits).map((r) => ({ ...r }));
     },
-    async insert(object, data) {
+    async insert(object: string, data: Row) {
       const row = { id: `row_${++nextId}`, ...data };
       rowsOf(object).push(row);
       return { ...row };
     },
-    async update(object, opts) {
-      for (const r of rowsOf(object)) if (matches(r, opts.where)) Object.assign(r, opts.data);
-      return {};
+    async update(object: string, data: Row, options?: Record<string, unknown>) {
+      const dispatch = assertEngineUpdateDispatch(data, options);
+      const { id: _id, ...fields } = data;
+      for (const r of rowsOf(object)) {
+        const hit = dispatch.kind === 'by-id'
+          ? r.id === dispatch.id
+          : matches(r, options?.where as Record<string, unknown> | undefined);
+        if (hit) Object.assign(r, fields);
+      }
+      return { ...data };
     },
-    async delete(object: string, opts: { where: Record<string, unknown> }) {
-      tables.set(object, rowsOf(object).filter((r) => !matches(r, opts.where)));
-      return {};
-    },
-  } as SettingsEngine;
-  return { engine, settingRows: () => rowsOf('sys_setting') };
+  };
+  return {
+    engine: wrapEngineAsSettingsEngine(engine as unknown as IDataEngine),
+    settingRows: () => rowsOf('sys_setting'),
+  };
 }
 
 function rig(organizations: Row[]) {
