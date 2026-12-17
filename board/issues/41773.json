@@ -1,0 +1,30 @@
+{
+  "number": 41773,
+  "kind": "issue",
+  "title": "Inventory: for each Studio metadata type, are list columns, detail form, buttons and type config declared or hard-coded",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-17T13:52:41Z",
+  "updated_at": "2026-12-17T14:13:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41773",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nParent: #41772 (step 1)\n\n## What\n\nA read-only inventory of every metadata type that Studio and the console show (about 36 types), recording for each type where four things come from:\n\n1. **List columns**: declared in the protocol (a metadata-form / list declaration in `packages/spec`) or hard-coded in `ui/**` / `packages/console`.\n2. **Detail form**: declared (`packages/spec/src/ui/*.metadata-form.ts` or equivalent) or a hand-built designer/page.\n3. **Buttons and actions** on the list and the detail page (new, edit, delete, duplicate, export, publish, type-specific actions): declared or hard-coded, and whether they use the object `ActionSchema` keys (`visible`, `disabled`, `disabledReason`).\n4. **Type-specific config** (hidden fields, field order, create fields, default sort, etc.): protocol or console code.\n\nEach \"hard-coded\" cell names the file and symbol. The result is a gap list ordered by how many types share each gap.\n\n## Done when\n\n- One table, one row per metadata type, four columns as above, each cell `declared` / `hard-coded FILE:SYMBOL` / `n/a`, committed under `docs/audits/`.\n- A gap list under the table: each gap, the types it touches, and which later epic step (2, 3 or 4 on #41772) it feeds.\n- No product code changes.\n\nOpened on the maintainer's 「派」 approving this step only (2026-12-17, this account's fleet project chat). Background: #36890.\n\nDedupe words: metadata UI inventory, Studio metadata types, declared vs hard-coded, metadata actions, metadata-form."
+}

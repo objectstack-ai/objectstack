@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "bug",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T07:18:34Z",
-  "updated_at": "2026-12-17T08:14:56Z",
+  "updated_at": "2026-12-17T09:15:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41747",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzfCfeQWvmwKK3xqXQy\n\nSource: fleet — follow-up of PR #41742 (card #41708, the agent run record's skip words, AI 员工 topic objectstack-ai/cloud#5023): nit N4 of contract review 7798295885, filed as its own card on seat REWORK.\n\nBlocked-by: #41742\n\n## What is wrong\n\nThe agent's runs panel reads the runs list through `classify(res, AiAgentRunsResponseSchema)` (`ui/packages/app-shell/src/views/metadata-admin/previews/agent-run-api.ts`). One run whose `skipReason` is outside the enum the bundle was built with fails the parse of the whole page. The panel then shows the generic failure instead of the other runs. That happens today for a browser tab holding an older bundle when a host starts sending a word #41742 adds, and it will happen again for every later word. The same file already tells a client to show an unknown `error.code` as a generic failure \"rather than refusing the body\". A skip word has no such rule.\n\n## Done when\n\nThe runs panel reads a skipped run whose `skipReason` it does not know as a skipped run with no reason, and shows the rest of the page. A test feeds a list holding one run with an unknown skip word and sees every run listed.\n\nIf-never-done: customer-visible — an administrator on the agent's page sees \"could not load runs\" instead of the run list whenever the host sends a skip word newer than the console bundle.\nRe-check: `git grep -n \"AiAgentRunsResponseSchema\" -- ui/packages/app-shell/src/views/metadata-admin/previews/agent-run-api.ts`"

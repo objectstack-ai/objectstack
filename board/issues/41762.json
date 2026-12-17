@@ -1,0 +1,32 @@
+{
+  "number": 41762,
+  "kind": "issue",
+  "title": "Console: a bound page node shows a full loading block and a red error panel in place; landing pages need a quiet inline face",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T11:25:59Z",
+  "updated_at": "2026-12-17T14:13:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41762",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFound in the L2 review of cloud#5904. When a page node carries a data binding, the console draws its own loading and error faces in place of the node, before `visibleWhen` is judged (objectui `packages/react/src/SchemaRenderer.tsx`, around 2247-2258):\n- while the read is in flight, a padded pulsing block that changes the row's height;\n- on a non-2xx answer, a red bordered alert \"This component's API data source could not be read\".\n\nOn a landing page this is too loud for a small figure inside a line of text, such as a seat count beside the plan name on the cloud home. A cloud page cannot express a quieter face today, and a `stat` block cannot bind its value alone, so the whole card is replaced.\n\n**Done when** a bound node can declare a quiet face, for example an inline placeholder (\"—\") while loading and on error with no panel. A `stat` can bind its value without replacing its label and hint. Both are covered by tests."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 41772,
+  "kind": "issue",
+  "title": "专题：元数据界面标准化——列表、按钮、详情页按协议声明，与对象界面同一套规则",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:epic",
+    "priority:p2",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T13:51:38Z",
+  "updated_at": "2026-12-17T13:53:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41772",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## 维护者速读\n\n元数据（应用、视图、动作、流程、权限集等约 36 种）在 Studio 和控制台里的列表、按钮、详情页大多是各自手写的界面，不像业务对象那样由协议声明、有统一的规范界面，也难以标准化。本专题把元数据的界面逐步改成按协议声明，与对象界面走同一套规则。替代已关闭的 #37408（元数据的声明式动作）在范围上的位置。\n\nOpened on the maintainer's word: 「现在元数据的列表，按钮，详情页都是自定义的，不像对象有规范的界面，也不容易标准化。」 and 「派」 (2026-12-17, this account's fleet project chat), approving \"open a new epic and dispatch only step 1, the inventory card\".\n\n## Background\n\n#36890 already made the Studio lists and about 19 metadata forms declarative (`packages/spec/src/ui/*.metadata-form.ts`). What is still hand-written per type: list columns for some types, detail layouts, the buttons on lists and detail pages, and type-specific config in console code.\n\n## Steps\n\n| Step | Card | State |\n|:--|:--|:--|\n| 1. Inventory: for each metadata type, whether list columns, detail form, buttons/actions and type-specific config are declared in the protocol or hard-coded; a gap list | (filed with this epic) | dispatched |\n| 2. A declarative default action set in the generic shell (new / edit / delete / duplicate / export), reusing the object `ActionSchema` keys `visible` / `disabled` / `disabledReason`; no new protocol keys; action kinds that are not wired are refused at validation; package menu last | not filed | waits for step 1 |\n| 3. Move data-like type config (columns, hidden fields, field order, create fields) from console code into protocol declarations | not filed | waits for step 1 |\n| 4. Evaluate converging the metadata form renderer with the object form renderer | not filed | waits for step 1 |\n\nOnly step 1 is approved for dispatch. Steps 2–4 are filed from step 1's gap list and go to the maintainer before dispatch where they add or change protocol."
+}

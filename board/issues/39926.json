@@ -14,7 +14,6 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,7 +22,7 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-06T13:45:34Z",
-  "updated_at": "2026-12-06T19:45:53Z",
+  "updated_at": "2026-12-17T11:36:51Z",
   "closed_at": "2026-12-06T19:45:53Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",

@@ -2,8 +2,8 @@
   "number": 41616,
   "kind": "issue",
   "title": "skills(objectstack-ai/agents.md): teach where an administrator binds the AI service account, switches background runs, and how a skipped run reads (#40917)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "hotlong"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-16T11:47:19Z",
-  "updated_at": "2026-12-16T16:14:41Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T11:55:23Z",
+  "closed_at": "2026-12-17T11:55:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41616",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nSource: fleet — the `Skills-docs:` follow-up of PR #41591 (card #40917, ruling 7765022360), asked by its L1 7769479200 (R2).\n\n## What is missing\n\n`skills/objectstack-ai/references/agents.md` teaches the agent triggers (record create/update) but not what #41591 adds once it merges:\n- where an organization administrator binds the agent's AI service account and switches background runs on or off: the new 「后台运行」 tab on the agent detail page, backed by `GET/PUT /api/v1/ai/agents/:agentName/background`. Only `kind: agent` accounts can be bound (ADR-0165 D4).\n- the closed list of reasons a background run does not happen (`no_trigger`, `no_account`, `account_suspended`, … `not_configured`), and that the open edition answers `not_configured`.\n- how a skipped run reads in the run list: the `skipped` status with its reason, the trigger kind, and the chain root link (D6 bounds same_agent / chain_cap / rate).\n\n## Done when\n\nThe trigger section of `skills/objectstack-ai/references/agents.md` says those three things, in the vocabulary #41591 ships, with no host-only behaviour taught as framework behaviour. The generated `_index.md` is regenerated. The file is a governed skills surface, so it lands by the maintainer's route.\n\nBlocked-by: #40917 (PR #41591) — the wording follows what merges.\n\nIf-never-done: shipped-text — the published skill teaches agent triggers without saying a background run needs a bound account and the switch on, so a builder following it gets runs that never start and no pointer to why.\nRe-check: `git grep -n \"后台运行\\|/background\\|skipped\" -- skills/objectstack-ai/references/agents.md`"

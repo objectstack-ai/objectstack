@@ -1,0 +1,37 @@
+{
+  "number": 41754,
+  "kind": "pull_request",
+  "title": "fix(spec): placement conversion parent-held key and .custom fieldGroups cases",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T08:40:22Z",
+  "updated_at": "2026-12-17T09:42:58Z",
+  "closed_at": "2026-12-17T09:42:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T09:42:56Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41754",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK\n\nFixes #41752\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none\n\n## 维护者速读\n- 用户可见变化:升级迁移(os migrate meta)时,关联列表的提示文字与分组结果更准确,个别情况下列表会按预期落在记录正文或标签页。\n- 为什么做:修正上一个迁移改动留下的两处提示与实际不符。\n- 出错会怎样:只影响迁移提示文字与是否新增分组,可直接撤回。\n- 要你做什么:无\n\n## What changes\n- N1: `placedGroupNaming` ignores a placed group whose key the parent's own `fieldGroups` already hold (the fold's owner-key skip drops it), so the conversion adds its own group as before.\n- N2: where a `.custom` extension of the parent writes `fieldGroups` that name no list, the conversion adds no group and the notice says the list is a tab and how to put it in the body. Chosen over naming the arrangement in the added group's notice because the replaced group would still be added and then lost; one honest notice, no dead group.\n\n## Tests\n- `pnpm exec vitest run src/conversions` in packages/spec: 31 files, 934 tests passed; `pnpm typecheck` in packages/spec: OK.\n- Two new pins in `field-related-list-placement-removed.test.ts`.\n\n## Acceptance notes\nNo schema or accept-set change.\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK -->\n"
+}

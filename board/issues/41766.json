@@ -1,0 +1,38 @@
+{
+  "number": 41766,
+  "kind": "pull_request",
+  "title": "docs(skills): relationships.md object examples use the named export the generator writes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "security",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T12:30:40Z",
+  "updated_at": "2026-12-17T13:42:53Z",
+  "closed_at": "2026-12-17T13:42:51Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-17T13:42:51Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41766",
+  "body": "Fixes #41676\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:教 AI 建数据模型的技能里,三个关系示例的对象文件改成了脚手架实际生成的「按名字导出」写法;平台本身用户无感。\n- 为什么做:属于「技能文本与脚手架生成物保持一致」这条线,替照抄示例的 AI 解决「抄下来的文件接不上脚手架生成的汇总导出文件、编译不过」的问题。\n- 出错会怎样:最坏是照抄示例的 AI 得到一个与脚手架命名不一致的导出名;只改了文档文字,撤回这次改动即可复原。\n- 要你做什么:无。\n\n## What changes\n\n`skills/objectstack-data/rules/relationships.md` showed its three object examples as a default export. `os init` and `os g object` write a named PascalCase export with no default (`scaffoldBinding('object', name)` in `packages/cli/src/commands/generate.ts`: PascalCase of the object name, empty suffix for objects), and the barrel line re-exports that name. The three positions now match:\n\n| Example | Before | After |\n|:--|:--|:--|\n| `invoice_line_item` (master_detail) | `export default ObjectSchema.create({` | `export const InvoiceLineItem = ObjectSchema.create({` |\n| `project_assignment` (junction) | `export default ObjectSchema.create({` | `export const ProjectAssignment = ObjectSchema.create({` |\n| `category` (tree) | `export default ObjectSchema.create({` | `export const Category = ObjectSchema.create({` |\n\nNo example in the file imports one of these objects, so there was no default import to change.\n\n**Paid in the same file (token ratchet, zero headroom).** The three lines add 43 bytes. Two cuts of restated text remove 45:\n\n- the `Optional master` heading loses its subtitle \"a detail row with no master\" (32 bytes); the paragraph under it says it (\"a contact need not have an account\", \"A row with no master is its owner's\"). No file in the repository links to that heading's anchor.\n- the second `owner_id` gloss in that paragraph (13 bytes); the `ownerMayEdit` bullet above already glosses the row owner as `owner_id`.\n\n**Skills size readings (before on `origin/main` ecb2c806, after on 4524b4b3):**\n\n| | Before | After |\n|:--|:--|:--|\n| `rules/relationships.md` | 347 lines · 17463 bytes · 4366 tokens | 347 lines · 17461 bytes · 4366 tokens |\n| All `skills/*/SKILL.md` together | 2123 lines · 119747 bytes | 2123 lines · 119747 bytes (untouched) |\n\nThe ratchet row for the file stays at 4366, at its measurement; `scripts/check-skills-token-ratchet.mjs` is not edited.\n\nChangeset: `@objectstack/skills` patch.\n\n## Tests\n\nAll readings on head 4524b4b3. The diff is one skill text file and a changeset; no package source changes, so there is no package test or typecheck owed.\n\n<details><summary>Token ratchet and the example type-check</summary>\n\n```\nnode scripts/check-skills-token-ratchet.mjs            EXIT=0\n✓ check-skills-token-ratchet: skills/objectstack-data/rules/relationships.md is 4366 tokens (ceiling 4366; headroom 0).\n✓ check-skills-token-ratchet: 63 authored bundle file(s) within their ceilings; 11 generator-owned file(s) and 43 eval fixture(s) measured, not ratcheted.\n\npnpm --filter @objectstack/spec run check:skill-examples   EXIT=0   (after building the client SDK closure)\n✅ 351 prose examples type-check across 3 surface(s) — every marked block parsed, so tsc ran the SEMANTIC pass on all of them\n\npnpm --filter @objectstack/spec run check:skill-served-sections   EXIT=0\n```\n\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, then --ran)</summary>\n\n```\nRun reconciliation — 52 derived, 49 run, 3 NOT-MEASURED, 0 UNRUN.\n✓ dispatch-gates --ran: 52 derived famil(ies) accounted for — 49 run, 3 NOT-MEASURED (3 DERIVED from a recorded exit 3).\n```\n\n49 commands exited 0. Two of them first answered exit 3 (PREREQUISITE NOT MET) and were re-run to exit 0 after a targeted build: `check:doc-formula-expressions` (formula + lint built) and `check:lean-entry-closure` (objectql built).\n\nNOT MEASURED: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:sourcemap-no-sources-content`, reason: each reads the whole-workspace build output and asks for a full `pnpm build`, which was not run locally for a text-only diff. They are whole-tree families named on every card; CI's `Lint & Repo Gates` runs them.\n\n</details>\n\n## Live check\n\nNOT MEASURED: `skill-evals` for the `objectstack-data` bundle, reason: missing credential the container does not have. `claude auth status` answers `loggedIn: false`, `authMethod: none`, so there is no subscription login to run a turn with, and no API-billed key is used. Owed by the eval seat or the dispatching seat on a logged-in container: the `objectstack-data` cases that have the model write an object file, paired on this branch and on the merge base.\n\n## Acceptance notes\n\n- Name derivation was read from the generator on `main`, not assumed: `export const ${scaffoldBinding('object', name)} = ObjectSchema.create({`, where `scaffoldBinding` is `toPascalCase(name)` plus the type's `bindingSuffix`, and the object row's suffix is the empty string. The same shape is what `skills/objectstack-platform/references/bootstrap.md` and `skills/objectstack-data/references/examples-objects.md` teach since PR 41665.\n- The card's re-check now answers nothing: `git grep -n \"export default ObjectSchema.create\" -- skills/objectstack-data/rules/relationships.md`.\n- The diff touches a governed surface (`skills/**`); landing follows that surface's tier and is not this PR author's act.\n\n## Verification\n\nRead first: `skills/objectstack-data/rules/relationships.md` (the only teaching change; the risk hunk is the `Optional master` heading and the sentence two paragraphs under it, where the paying cuts are).\n\nTwo-minute check: run `git grep -n \"export default\" -- skills/objectstack-data/rules/relationships.md` on the branch. Expected: no output. Then `node scripts/check-skills-token-ratchet.mjs`; expected: the file's line reads `4366 tokens (ceiling 4366; headroom 0)` and the run ends with a check mark.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb)_\n"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 41774,
+  "kind": "pull_request",
+  "title": "feat(page): a bound page node may declare a quiet face",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T14:05:15Z",
+  "updated_at": "2026-12-17T14:07:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41774",
+  "body": "Part of #41762 — this PR lands the quiet face for a bound page node. The `stat` half (keep the label and hint, draw only the value as a dash) is NOT here: it needs the `stat` renderer, which lives outside this card's claimed file surface (see Acceptance notes).\n\nClause-②: yes (widening)\nMetadata-protocol: added\n\n## 维护者速读\n\n- 页面作者能给绑定了接口数据的小数字写上「安静样式」:加载中和读取失败时,原位只显示一个灰色短横,不再出现整块加载条和红色报错框;不写则和现在完全一样。\n- 为云端首页这类落地页解决「一行文字里的小数字太吵」的问题;统计卡片保留标题与说明、只把数字换成短横的那一半还没做。\n- 出错时短横的悬停提示和读屏文字仍说明原因,不会静默吞掉;撤回只需删掉这个新键。\n- 要你做的事:决定统计卡片那一半是否放宽到统计卡片自己的渲染文件再做。\n\n## What changes\n\n- **Spec** — `ElementApiDataSourceSchema` (the API binding a page element's `dataSource` takes) gains one optional key, `face: 'panel' | 'quiet'`, with no `default`. `panel` names today's face (the loading block, then the red error panel); `quiet` asks for an inline muted dash (U+2014) in place of the node while the read is in flight, and the same dash when the binding is refused or the read fails.\n  - **Why this shape (the narrowest additive one):** one closed enum on the binding, not a free placeholder string (a string would be an untranslated author text in metadata, and no card needs another glyph) and not a node-level key beside `dataSource` (that would need a declaration on every product-block zod face; on the binding, the product blocks' `dataSource`, which takes this schema by reference, gets it for free). `panel` is in the set so the default can be spelled explicitly; no `default`, so a parsed binding that declares no face stays byte-identical.\n- **Renderer** — `SchemaRenderer` draws `ElementApiDataSourceQuietFace` for `face: 'quiet'` at the same place as the panels, so it still precedes `visibleWhen` (the predicate may read `data`, which does not exist yet). The failure is not dropped: the dash carries the panel's own title plus the failure's sentence as its `title` and as `sr-only` text, read in the page's language from the keys the panels already read (no new i18n key). While loading it is a polite busy `status` whose screen-reader text is the bundle's \"Loading…\". A refused binding is quiet too: the face is read off the authored binding, because a refused one has no parsed config.\n- **Generated** — `content/docs/references/ui/{page,app}.mdx` and `liveness/state-counts/app.md` regenerated; `liveness/app.json` gains the `navigation.dataSource.face` row (`planned`, with its container): the navigation entry's `dataSource` takes the same binding by reference and draws no face, which the key's describe states.\n- One root changeset (`@objectstack/spec` minor, `@object-ui/react` minor).\n\n## Tests\n\nAll at `ca7ca1f3b` unless stated.\n\n<details><summary>Failing first, on the base tree (07e90f6f1 + tests only, d18f86315)</summary>\n\n- `packages/spec/src/ui/page-element-api-data-source.test.ts`: `Tests  3 failed | 66 passed (69)` (the three new `face` cases).\n- `ui/packages/react/src/element-data-source/__tests__/useElementApiDataSource-12197.test.tsx`: `Tests  6 failed | 13 passed (19)` (the six new quiet-face cases; on the base the binding with `face` is refused, so even the `panel` control drew the error panel).\n</details>\n\n<details><summary>Green after the change</summary>\n\n- `pnpm --dir ui exec vitest run packages/react/src/element-data-source/ packages/react/src/__tests__/`: `Test Files  69 passed (69)`, `Tests  930 passed (930)`; whole `packages/react/`: `146 passed`, `1673 passed`.\n- `pnpm --filter @objectstack/spec exec vitest run src/ui/ src/type-alias-convention.pin.test.ts`: `Test Files  209 passed (209)`, `Tests  7217 passed (7217)`.\n- Import side (the spec contract moved): `packages/types/src/__tests__/product-block-arms-12197.test.ts` and `packages/app-shell/src/console/blocks/__tests__/productBlocks-12197.test.tsx`: `85 passed`.\n- `pnpm --filter @object-ui/react type-check` and `pnpm --filter @objectstack/spec typecheck`: exit 0.\n- Ablation (rebuild not needed, source under vitest): the quiet branch disabled on disk, the file went `5 failed | 14 passed`; the `panel` control stayed green; restored from the commit.\n</details>\n\n## Acceptance notes\n\n- **Not done here, stopped on the file surface:** the card's \"a `stat` can bind its value without replacing its label and hint\". The `stat` type is `StatBlock` in `ui/packages/app-shell/src/console/blocks/productBlocks.tsx`; the claim's surface names `ui/packages/components/src/renderers/data-display/statistic.tsx`, which registers the different `statistic` type. A `stat` already binds its value once the read answers (`value: '${data.x}'`); what is missing is the non-final face, which needs the block itself to draw its label and hint around a dash. Routed back to the seat as a decision.\n- The navigation door now accepts `face` and ignores it, stated in the describe and the liveness row; refusing it on that door would be an `app.zod.ts` edit.\n- ADR-0146 D7 (named in the dispatch) is about Setup access pages and does not govern this binding; no ADR governs `ElementApiDataSourceSchema`.\n\n## Verification\n\nRead first: `packages/spec/src/ui/page.zod.ts` (the `face` key and its describe), `ui/packages/react/src/SchemaRenderer.tsx` (the quiet branch before the panels), `ui/packages/react/src/element-data-source/ElementApiDataSourcePanel.tsx` (`ElementApiDataSourceQuietFace`).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/react/src/element-data-source/__tests__/useElementApiDataSource-12197.test.tsx` — expect `19 passed`, including the quiet-face block.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHB7tfziZ6QPUdqCuSb\n"
+}

@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T10:41:54Z",
-  "updated_at": "2026-12-16T08:10:21Z",
+  "updated_at": "2026-12-17T12:15:33Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41466",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15 10:41Z, this account's fleet project, choosing on the seat's decision card: 「B 必须写明合计哪一列(推荐)」, under his #41075 ruling 「元数据明确写了合计的才合计」 (7720512413).\nPart of: #41407 · Follow-up of: #41386 (PR #41423) · Suggested-grade: priority:p2\n\n## Problem\nA master-detail entry that declares `totalField` (the parent field that receives the sum) and no `amountField` still sums the child column named `amount`:\n- the documented default is at `packages/spec/src/ui/component.zod.ts:2677-2678` (`record:line_items`) and `:7527` (`details[]`);\n- the readers are `ui/packages/plugin-form/src/MasterDetailForm.tsx:1216` and `:1405`, and `LineItemsPanel.tsx:702-704` and `:842`.\n\nIf the child has no `amount` column, `sumRows` counts 0 (`masterDetailTx.ts:254-260`), and the parent's total is silently written as 0. This is a choice by field name, which the ruling rules out.\n\n## Change\n- `totalField` without `amountField` is refused at parse, on both entries, with a prescription naming `amountField`.\n- Remove the `'amount'` fallback from the readers.\n- ADR-0087 conversion: where an entry has `totalField` and no `amountField`, write `amountField: 'amount'`. Behaviour stays byte-identical.\n- Update the description texts and docs.\n\n## Usage\n0 authored sites rely on the default (fable count): showcase `project-detail.page.ts:89` writes `amountField` only; `DevMasterDetail.tsx:23-24` and conversion 19 write both; hotcrm uses neither.\n\n## Done when\n- `totalField` alone fails parse with the prescription.\n- The conversion fixture rewrites it.\n- No reader falls back to `'amount'`.\n- Pins on both entries.\n\nClause-②: yes (narrowing) · Metadata-protocol: narrowed · L2 CONTRACT_REVIEW_TIER. Governed follow-ups: the ADR-0035 status line (see #41443) and skills (#41455). Serial: `MasterDetailForm.tsx` after #41423. Size: S–M."

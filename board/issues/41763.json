@@ -1,0 +1,31 @@
+{
+  "number": 41763,
+  "kind": "issue",
+  "title": "i18n: outcomeMessages.host_deferred is still English in the ja-JP and es-ES platform bundles",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T11:27:06Z",
+  "updated_at": "2026-12-17T12:18:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41763",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFound in the L2 review of cloud#5898 (N7). At objectstack 6231c902 the ban door's `outcomeMessages.host_deferred` (objectstack#41342) is translated in zh-CN and zh-Hant but left in English in the ja-JP and es-ES platform bundles. Cloud serves those locales.\n\n**Done when** ja-JP and es-ES carry a translation and the i18n key checks pass."
+}
