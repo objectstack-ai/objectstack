@@ -756,7 +756,6 @@ import {
   recomputeProvenanceFor,
   readRuleChangeVerified,
   readRulingRefVerified,
-  readOneBareLine,
   readWorkflowDiff,
   RULED_NARROWING_RULING,
   RULING_REF_KEY,
