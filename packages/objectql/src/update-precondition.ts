@@ -40,6 +40,7 @@
 import type { UpdatePreconditionValue } from '@objectstack/spec/contracts';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { PLATFORM_PROVISIONED_COLUMNS, selectedStoredColumns } from './declared-read-columns.js';
+import { provisionedNoOperatorObjectColumn } from './no-operator-object-door.js';
 
 /**
  * What a judged `expect` hands the write path: the condition to merge into the
@@ -47,9 +48,6 @@ import { PLATFORM_PROVISIONED_COLUMNS, selectedStoredColumns } from './declared-
  * which is the range `{ $gte, $lt }` of its millisecond.
  */
 export type CallerUpdatePrecondition = Readonly<Record<string, unknown>>;
-
-/** The provisioned columns that store an instant (the rest of the list is `id`). */
-const PROVISIONED_INSTANT_COLUMNS: ReadonlySet<string> = new Set(['created_at', 'updated_at']);
 
 /** The millisecond an instant comparand names, or `undefined` when it names none. */
 function instantMillis(value: string | number): number | undefined {
@@ -134,11 +132,12 @@ export function judgeCallerUpdatePrecondition(
     }
     throw err;
   }
-  const isInstantColumn = (k: string) => declared
-    ? (Object.prototype.hasOwnProperty.call(declared, k)
-      ? declared[k]?.type === 'datetime'
-      : PROVISIONED_INSTANT_COLUMNS.has(k))
-    : PROVISIONED_INSTANT_COLUMNS.has(k);
+  // A declared field by its declared type; a provisioned column the object does
+  // not declare by the type the platform stores it as (the audit timestamps are
+  // `datetime`), the same one list the filter door judges them by.
+  const isInstantColumn = (k: string) => (declared && Object.prototype.hasOwnProperty.call(declared, k)
+    ? declared[k]?.type
+    : provisionedNoOperatorObjectColumn(k)?.type) === 'datetime';
   const judged: Record<string, unknown> = {};
   const notInstant: string[] = [];
   for (const [k, v] of entries as Array<[string, UpdatePreconditionValue]>) {
