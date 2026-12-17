@@ -169,13 +169,17 @@ function isKernelPackageScope(manifest: unknown): boolean {
 /** The bodies of the "Action system and packaged-action activation" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class ActionsFacet {
   /** The body of `ObjectQL#registerAction`; the method's docblock there is its contract. */
-  static registerAction(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'logger' | 'registry'>, objectName: string, actionName: string, handler: (ctx: any) => Promise<any> | any, packageName?: string): void {
+  static registerAction(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'logger' | 'registry'>, objectName: string, actionName: string, handler: (ctx: any) => Promise<any> | any, packageName?: string, coordinate?: string): void {
     const key = `${objectName}:${actionName}`;
     // [ADR-0150 D4, #31673] The package's own slot first: a registration
     // replaces only its own package's handler under the key there, so two
     // packages' handlers for one object and name coexist, and a call that
     // names its package reaches its own (`executeAction`'s `packageId`).
-    ActionsFacet.placeHandler.call(this, ActionsFacet.packageSlot.call(this, actionHandlerCoordinate(packageName)), key, objectName, actionName, handler, packageName);
+    // [#41815] An explicit `coordinate` names the slot when the owner label
+    // does not imply it: a package-stamped environment-authored body, bound
+    // under the resync's label at its package's coordinate.
+    const slot = ActionsFacet.packageSlot.call(this, coordinate ?? actionHandlerCoordinate(packageName));
+    ActionsFacet.placeHandler.call(this, slot, key, objectName, actionName, handler, packageName);
     const replaced = this.actions.get(key);
     // [#30065, ADR-0146 D9 `action`] The declared base's handler arriving
     // under a key the override holds — a marketplace base's, bound by its
@@ -208,7 +212,13 @@ export class ActionsFacet {
         { objectName, actionName, package: packageName, replacedPackage: replaced.package },
       );
     }
-    this.actions.set(key, { handler, package: packageName });
+    // [#41815] At an explicit coordinate the unqualified slot holds the very
+    // entry the package slot holds, so `coordinateOfUnqualified` names that
+    // coordinate rather than the one the owner label implies.
+    const placed = slot.get(key);
+    this.actions.set(key, coordinate !== undefined && placed?.handler === handler && placed.override !== true
+      ? placed
+      : { handler, package: packageName });
     this.logger.debug('Registered action', { objectName, actionName, package: packageName });
   }
 
@@ -433,12 +443,27 @@ export class ActionsFacet {
     const shared: Array<{ entry: ActionHandlerEntry; coordinate: string }> = [];
     for (const [coordinate, slot] of this.packageActions) {
       const entry = slot.get(key);
-      if (entry !== undefined && isSharedHandlerCoordinate(coordinate, entry.package)) shared.push({ entry, coordinate });
+      if (entry !== undefined && ActionsFacet.isSharedEntry(coordinate, entry)) shared.push({ entry, coordinate });
     }
     if (shared.length > 1) {
       throw new ActionHandlerAmbiguityError(key, packageId, shared.map(({ entry }) => entry.package ?? '(host code, no owner)'));
     }
     return shared[0];
+  }
+
+  /**
+   * [ADR-0150 D4, #41815] Whether a call naming another package may fall back
+   * to the handler stack at `coordinate`: judged by its CODE owner
+   * ({@link codeOwnerOf}), never by the environment resync's label on top. A
+   * stack the resync alone registered — a package-stamped authored body bound
+   * at its package's coordinate, or a declared override whose base's handler
+   * has not arrived — is that holder's, never shared; the host's slot always
+   * is.
+   */
+  static isSharedEntry(coordinate: string, entry: ActionHandlerEntry): boolean {
+    if (coordinate === HOST_ACTION_COORDINATE) return true;
+    const owner = ActionsFacet.codeOwnerOf(entry);
+    return owner !== undefined && owner !== HOST_CODE_OWNER && isSharedHandlerCoordinate(coordinate, owner);
   }
 
   /**

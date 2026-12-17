@@ -627,7 +627,9 @@ describe('a record bound to a script action of an environment-authored package r
     // The stored rows of a package installed through the protocol and authored
     // through the draft door: the object and its body actions carry the
     // package's stamp, and the engine plugin's authored-action resync binds
-    // each body under `metadata-service`, the environment's handler slot.
+    // each body under `metadata-service` at the package's coordinate (its
+    // fifth argument, the row's `_packageId`), as `resyncAuthoredActionsNow`
+    // does; `plugin-authored-actions.test.ts` pins that call.
     const NOTE = { name: 'mz_note', label: 'Note', fields: {}, _packageId: NOTES };
     const body = { language: 'js', source: 'return { pong: true };' };
     const PING = { name: 'ping_note', label: 'Ping', objectName: 'mz_note', type: 'script', body, ai: { exposed: true }, _packageId: NOTES };
@@ -640,7 +642,7 @@ describe('a record bound to a script action of an environment-authored package r
         const engine = new ObjectQL();
         const bodies: string[] = [];
         for (const action of [PING, GATE]) {
-            engine.registerAction('mz_note', action.name, async () => { bodies.push(action.name); return { pong: true }; }, 'metadata-service');
+            engine.registerAction('mz_note', action.name, async () => { bodies.push(action.name); return { pong: true }; }, 'metadata-service', action._packageId);
         }
         const h = harness({ tools: NOTE_TOOLS, objects: [NOTE], standalone: [PING, GATE], engine });
         return { h, bodies };
@@ -705,7 +707,7 @@ describe('a record bound to a script action of an environment-authored package r
         const engine = new ObjectQL();
         const bodies: string[] = [];
         engine.registerAction('mz_note', 'ping_note', async () => { bodies.push('billing'); return { billing: true }; }, `app:${OTHER}`);
-        engine.registerAction('mz_note', 'ping_note', async () => { bodies.push('notes'); return { pong: true }; }, 'metadata-service');
+        engine.registerAction('mz_note', 'ping_note', async () => { bodies.push('notes'); return { pong: true }; }, 'metadata-service', NOTES);
         const BILLING_PING = { ...scriptAction('mz_note', 'ping_note'), ai: { exposed: true }, _packageId: OTHER };
         const h = harness({ tools: NOTE_TOOLS, objects: [NOTE], standalone: [PING, BILLING_PING], engine });
         const res = await h.call('ping_it', NOTES);

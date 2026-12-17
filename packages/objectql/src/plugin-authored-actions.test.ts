@@ -209,6 +209,25 @@ describe('ObjectQLPlugin.resyncAuthoredActions (#2605)', () => {
     expect(edited.body.source).toBe('return 42;'); // fresh DB body replaced the stale service copy
   });
 
+  it('[#41815] a package-stamped row binds at its package\'s coordinate under the same label; a package-less or sentinel-stamped row passes none', async () => {
+    ql.find.mockImplementation(async (_obj: string, q: AnyRecord) =>
+      q?.where?.type === 'action'
+        ? [
+            actionRow('stamped', { package_id: 'com.acme.notes' }),
+            actionRow('packageless'),
+            actionRow('sentinel', { package_id: 'sys_metadata' }),
+          ]
+        : []);
+    const plugin = makePlugin(ql);
+
+    await (plugin as any).resyncAuthoredActions(makeCtx());
+
+    const calls = new Map(ql.registerAction.mock.calls.map((c: any[]) => [c[1], c.slice(3)]));
+    expect(calls.get('stamped')).toEqual(['metadata-service', 'com.acme.notes']);
+    expect(calls.get('packageless')).toEqual(['metadata-service']);
+    expect(calls.get('sentinel')).toEqual(['metadata-service']);
+  });
+
   it('tears the package set down (and registers nothing) when the last authored action was deleted', async () => {
     ql.find.mockResolvedValue([]);
     const plugin = makePlugin(ql);
@@ -684,5 +703,65 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
       expect(await ql.executeAction('global', 'approve', {}, { packageId: B }), order).toBe('ran override');
       expect(await ql.executeAction('global', 'approve', {}, { packageId: A }), order).toBe('ran alpha');
     }
+  });
+
+  describe('[#41815, ADR-0150 D4] a package-stamped authored body binds at its package\'s coordinate', () => {
+    const P = 'com.acme.notes';
+    const Q = 'com.acme.other';
+    const call = (ql: ObjectQL, packageId?: string) =>
+      (packageId === undefined ? ql.executeAction(ON_ENV, 'approve', {}) : ql.executeAction(ON_ENV, 'approve', {}, { packageId }))
+        .then((r) => r, (e: Error) => e.message);
+    const NOT_FOUND = `Action 'approve' on object '${ON_ENV}' not found`;
+
+    it('a call naming its package runs it, as the bare call does; the environment\'s coordinate and another package reach nothing', async () => {
+      const ql = await boot([], [storedRow('notes-approve', script('notes', ON_ENV), P)]);
+      expect(await call(ql, P)).toBe('ran notes');
+      expect(await call(ql)).toBe('ran notes');
+      expect(await call(ql, '')).toBe(NOT_FOUND);
+      expect(await call(ql, Q)).toBe(NOT_FOUND);
+    });
+
+    it('two packages\' rows of one name on one object: each package\'s call runs its own body', async () => {
+      const ql = await boot([], [
+        storedRow('notes-approve', script('notes', ON_ENV), P),
+        storedRow('other-approve', script('other', ON_ENV), Q),
+      ]);
+      expect(await call(ql, P)).toBe('ran notes');
+      expect(await call(ql, Q)).toBe('ran other');
+    });
+
+    it('CONTROL — a package-less row and a row stamped with the sys_metadata sentinel stay in the environment\'s slot', async () => {
+      for (const packageId of [null, 'sys_metadata']) {
+        const ql = await boot([], [storedRow('env-approve', script('env', ON_ENV), packageId)]);
+        expect(await call(ql, ''), String(packageId)).toBe('ran env');
+        expect(await call(ql), String(packageId)).toBe('ran env');
+      }
+    });
+
+    it('the label is unchanged: both listings report metadata-service, the bare call counts no owner, and the label\'s teardown prunes the package\'s slot', async () => {
+      const ql = await boot([], [storedRow('notes-approve', script('notes', ON_ENV), P)]);
+      const at = (rows: AnyRecord[]) => rows.find((r) => r.objectName === ON_ENV && r.actionName === 'approve');
+      expect(at(ql.listRegisteredActions({ packageId: P }))).toEqual({ objectName: ON_ENV, actionName: 'approve', package: 'metadata-service', coordinate: P });
+      expect(at(ql.listRegisteredActions())).toEqual({ objectName: ON_ENV, actionName: 'approve', package: 'metadata-service' });
+      ql.removeActionsByPackage('metadata-service');
+      expect(await call(ql, P)).toBe(NOT_FOUND);
+      expect(await call(ql)).toBe(NOT_FOUND);
+      expect(at(ql.listRegisteredActions({ packageId: P }))).toBeUndefined();
+    });
+
+    it('an override bound with no base over such a body binds at its package\'s coordinate, so the call naming the package runs it too', async () => {
+      const ql = new ObjectQL();
+      ql.registerAction(ON_ENV, 'approve', async () => 'ran notes', 'metadata-service', P);
+      ql.registerActionOverride(ON_ENV, 'approve', async () => 'ran override', 'metadata-service');
+      expect(await call(ql, P)).toBe('ran override');
+      expect(await call(ql)).toBe('ran override');
+    });
+
+    it('a declared override bound before its base\'s handler arrives is the base\'s: another package\'s call reaches nothing', async () => {
+      const ql = new ObjectQL();
+      ql.registerActionOverride(ON_ENV, 'approve', async () => 'ran override', 'metadata-service', P);
+      expect(await call(ql, P)).toBe('ran override');
+      expect(await call(ql, Q)).toBe(NOT_FOUND);
+    });
   });
 });

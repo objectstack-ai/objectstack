@@ -1040,6 +1040,13 @@ export class ObjectQL implements IObjectQLEngine {
    *   action's declared param contract at dispatch before the handler runs.
    *   The seam itself stays untyped so existing untyped handlers keep working.
    * @param packageName Optional package owner (for cleanup)
+   * @param coordinate [ADR-0150 D4, #41815] Optional package coordinate of the
+   *   handler, for a registration whose owner label does not imply it: the
+   *   slot a call naming that package reaches. Omitted: the coordinate the
+   *   owner label implies. The engine plugin's authored-action resync passes a
+   *   package-stamped row's package here and keeps its `metadata-service`
+   *   label, so its teardown, the bare dispatch's owner count and the
+   *   runtime's plane gate read the entry as before.
    *
    * [#24472] A key another package already holds is still replaced — the last
    * registration runs, as before — but no longer silently: the replacement is
@@ -1060,9 +1067,9 @@ export class ObjectQL implements IObjectQLEngine {
    * registration under the key, one with no package included, replaces the
    * override and is warned like every other.
    */
-  registerAction(objectName: string, actionName: string, handler: (ctx: any) => Promise<any> | any, packageName?: string): void {
+  registerAction(objectName: string, actionName: string, handler: (ctx: any) => Promise<any> | any, packageName?: string, coordinate?: string): void {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
-    return ActionsFacet.registerAction.call(actionsHost.of(this), objectName, actionName, handler, packageName);
+    return ActionsFacet.registerAction.call(actionsHost.of(this), objectName, actionName, handler, packageName, coordinate);
   }
 
   /**
