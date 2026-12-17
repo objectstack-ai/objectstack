@@ -52,7 +52,7 @@ import {
 } from '../action-forward-attachment.js';
 import { FORWARD_CREDENTIAL_HEADER, redeemForwardCredential } from '@objectstack/rest';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
-import { ActionActivationProjection } from '@objectstack/objectql';
+import { ActionActivationProjection, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { apiKeyManagementCredentialRefusal, API_KEY_MANAGEMENT_SESSION_REQUIRED_MESSAGE } from '@objectstack/core';
 import { SysUser } from '@objectstack/platform-objects/identity';
 import { BAN_OUTCOME_HOST_DEFERRED, runAdminBanUser } from '@objectstack/plugin-auth';
@@ -764,7 +764,10 @@ describe('[#41342] the ban door\'s deferred outcome survives the result unwrap',
     const banWith = (userDeactivated: () => unknown) => {
         const engine = {
             find: async (object: string) => (object === 'sys_user' ? [{ id: 'usr_t', source: 'idp_provisioned' }] : []),
-            update: async (_object: string, data: Record<string, unknown>) => data,
+            update: async (_object: string, data: Record<string, unknown>, options?: any) => {
+                assertEngineUpdateDispatch(data, options);
+                return data;
+            },
             insert: async (_object: string, data: Record<string, unknown>) => data,
         };
         return runAdminBanUser(

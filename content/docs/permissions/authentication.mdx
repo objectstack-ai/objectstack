@@ -1691,7 +1691,7 @@ deactivation but can deliver it to the organization only later resolves
 settled that the person is not an owner or admin it would refuse: the ban is
 written, and the answer's `data` carries `host: { notified: true, deferred:
 true }` and `outcome: 'host_deferred'`, which **Ban User** and **Deactivate
-User** show as a warning that the organization is updated later. It never undoes or
+User** show as a warning that the organization is updated later. A host failure never undoes or
 blocks an add or a reactivation: the answer carries `host: { notified: false,
 reason }`. Adding a person who is still pending again tells the host again
 and changes nothing else: positions, permission sets or a manager sent with
