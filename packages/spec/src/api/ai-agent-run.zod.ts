@@ -153,17 +153,22 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  *   test panel still runs. A save made while it was off is not replayed.
  * - `record_not_readable`: the record is gone, or the account may not read it.
  *
- * The checks the host owes again when a queued run starts (D3, "What the host
- * owes at the start of a run"; objectstack#41708):
+ * Checks a host MAY make when a queued run starts (objectstack#41708). They
+ * are not in D3's start-of-run list, which D2's single judgment of the
+ * condition in the hook leaves complete; only a host that makes one records
+ * its word:
  *
  * - `condition_not_met`: the trigger's `condition` no longer holds on the
  *   record when the run starts (the record changed after the save that handed
- *   it over).
+ *   it over, or the published condition changed). Judged again only when the
+ *   condition does not read `previous`: a run that starts later has no
+ *   `previous`, so a condition that reads it is not judged again.
  * - `field_locked`: the write-back field is read-only on that record when the
  *   run starts (`readonly`, or `readonlyWhen`: a lock, a closed record), so the
  *   write would be refused; the model is not called.
  * - `expired`: the run was not started within the host's window after its
- *   save (a queue backlog, a republish or a sleep). The window is the host's.
+ *   save (a queue backlog, a host restart or a sleep). The window is the host's.
+ *   An agent republished without the trigger is `agent_changed`, not this.
  *
  * The three bounds of D6, as `AgentRunRefusalBound` spells the first two:
  *
@@ -171,7 +176,8 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  * - `chain_cap`: the write's chain already holds `AGENT_CHAIN_MAX_RUNS` runs (bound 2).
  * - `rate`: this agent's runs on this record reached the rate (bound 3, the host's).
  *
- * The host's own (only a host with a plan, seats or a budget records them):
+ * The host's own (only a host that has the plan, seat, budget, cap or search
+ * service in question records them):
  *
  * - `free_plan`: the organization's plan runs no agent in the background.
  * - `no_seat`: the bound account holds no seat.
@@ -181,7 +187,9 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  *   host's. Not `rate`, which is D6's bound 3 on one record.
  * - `web_search_unavailable`: the agent asks for web search and the host
  *   cannot provide it for this run. Why (no provider, a setting off, a model
- *   without it) is the host's.
+ *   without it) is the host's. The background-run spelling of the same
+ *   condition the run route refuses a test-panel run with
+ *   (`AiAgentRunRefusalReasonSchema`, objectstack#41736).
  * - `check_unavailable`: a store or a quota the host must read could not be
  *   read, so the host failed closed (D3).
  */
@@ -262,8 +270,8 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
     ),
     name: z.string().optional().describe('Display name, when the store resolved one'),
   }).optional().describe(
-    'Who ran it. Absent until the account was entered: a queued run, and a run skipped before the entrance '
-    + '(no_account among them)',
+    'Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped '
+    + 'before the entrance (no_account among them)',
   ),
   startedAt: z.string().describe('Start time (ISO 8601)'),
   endedAt: z.string().optional().describe('End time (ISO 8601); absent while running'),
