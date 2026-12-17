@@ -2258,6 +2258,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "动作",
         helpText: "点击此项时运行的动作，以及传给它的值。"
       },
+      "navigation.actionDef.actionName": {
+        label: "动作名称",
+        helpText: "要运行的动作，按名称填写（例如 \"convert_lead\"）。"
+      },
+      "navigation.actionDef.params": {
+        label: "参数",
+        helpText: "动作运行时传给它的值。读取哪些由动作决定。"
+      },
       "navigation.params": {
         label: "参数",
         helpText: "传给此项所打开页面或组件的值。"

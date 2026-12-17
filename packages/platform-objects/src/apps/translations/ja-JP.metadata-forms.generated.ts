@@ -2258,6 +2258,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "アクション",
         helpText: "この項目をクリックしたときに実行するアクションと、それに渡す値です。"
       },
+      "navigation.actionDef.actionName": {
+        label: "アクション名",
+        helpText: "実行するアクションの名前です（例: \"convert_lead\"）。"
+      },
+      "navigation.actionDef.params": {
+        label: "パラメーター",
+        helpText: "アクションの実行時に渡す値です。どの値を読むかはアクションが決めます。"
+      },
       "navigation.params": {
         label: "パラメーター",
         helpText: "この項目で開くページやコンポーネントに渡す値です。"

@@ -2258,6 +2258,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Action",
         helpText: "The action to run when the item is clicked, and the values passed to it."
       },
+      "navigation.actionDef.actionName": {
+        label: "Action Name",
+        helpText: "The action to run, by its name (e.g. \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Params",
+        helpText: "Values passed to the action when it runs. The action decides which it reads."
+      },
       "navigation.params": {
         label: "Params",
         helpText: "Values passed to the page or component this item opens."

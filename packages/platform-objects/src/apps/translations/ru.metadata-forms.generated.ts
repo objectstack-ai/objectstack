@@ -2258,6 +2258,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Действие",
         helpText: "Действие, которое выполняется при нажатии на пункт, и передаваемые ему значения."
       },
+      "navigation.actionDef.actionName": {
+        label: "Имя действия",
+        helpText: "Действие, которое нужно выполнить, по его имени (например, \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Параметры",
+        helpText: "Значения, передаваемые действию при выполнении. Какие из них читать, решает действие."
+      },
       "navigation.params": {
         label: "Параметры",
         helpText: "Значения, передаваемые странице или компоненту, которые открывает этот пункт."

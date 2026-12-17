@@ -2258,6 +2258,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "動作",
         helpText: "點擊此項時執行的動作，以及傳給它的值。"
       },
+      "navigation.actionDef.actionName": {
+        label: "動作名稱",
+        helpText: "要執行的動作，依名稱填寫（例如 \"convert_lead\"）。"
+      },
+      "navigation.actionDef.params": {
+        label: "參數",
+        helpText: "動作執行時傳給它的值。讀取哪些由動作決定。"
+      },
       "navigation.params": {
         label: "參數",
         helpText: "傳給此項所開啟頁面或元件的值。"

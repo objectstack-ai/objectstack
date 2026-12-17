@@ -41,7 +41,13 @@ const TRANSLATED: ReadonlyArray<readonly [string, Record<string, any>]> = [
   ['ko', koMetadataForms],
 ];
 
-type Child = { field: string; label?: string; helpText?: string; options?: Array<{ value: string; label: string }> };
+type Child = {
+  field: string;
+  label?: string;
+  helpText?: string;
+  options?: Array<{ value: string; label: string }>;
+  fields?: Child[];
+};
 
 const navigation = (appForm.sections ?? [])
   .flatMap((s) => s.fields ?? [])
@@ -50,15 +56,22 @@ const navigation = (appForm.sections ?? [])
   | undefined;
 const children = navigation?.fields ?? [];
 
-/** Every leaf a declared child owns: `[bundle key, attribute path, en source]`. */
-const LEAVES: Array<[string, string[], string]> = children.flatMap((c) => {
-  const key = `navigation.${c.field}`;
+/**
+ * Every leaf a declared child owns, its nested inputs' included (an
+ * object-valued child such as `actionDef` declares them, keyed
+ * `navigation.actionDef.<key>`): `[bundle key, attribute path, en source]`.
+ */
+const leavesOf = (c: Child, parent: string): Array<[string, string[], string]> => {
+  const key = `${parent}.${c.field}`;
   const out: Array<[string, string[], string]> = [];
   if (c.label) out.push([key, ['label'], c.label]);
   if (c.helpText) out.push([key, ['helpText'], c.helpText]);
   for (const o of c.options ?? []) out.push([key, ['options', o.value], o.label]);
+  for (const n of c.fields ?? []) out.push(...leavesOf(n, key));
   return out;
-});
+};
+const LEAVES: Array<[string, string[], string]> = children.flatMap((c) => leavesOf(c, 'navigation'));
+const nestedCount = children.reduce((n, c) => n + (c.fields?.length ?? 0), 0);
 
 const leaf = (forms: Record<string, any>, key: string, attr: string[]): unknown =>
   attr.reduce((node: any, seg) => node?.[seg], forms.app?.fields?.[key]);
@@ -66,7 +79,9 @@ const leaf = (forms: Record<string, any>, key: string, attr: string[]): unknown 
 describe('#41504 — app navigation row leaves in every catalog', () => {
   it('controls: the row declares its children, each with a label and help', () => {
     expect(children.length).toBeGreaterThan(25);
-    expect(LEAVES.filter(([, a]) => a[0] === 'helpText').length).toBe(children.length);
+    expect(nestedCount, 'no row child declares nested inputs').toBeGreaterThan(0);
+    expect(LEAVES.filter(([, a]) => a[0] === 'helpText').length).toBe(children.length + nestedCount);
+    expect(LEAVES.some(([k, a]) => k === 'navigation.actionDef.actionName' && a[0] === 'label')).toBe(true);
     expect(LEAVES.some(([k, a]) => k === 'navigation.type' && a.join('.') === 'options.page')).toBe(true);
   });
 

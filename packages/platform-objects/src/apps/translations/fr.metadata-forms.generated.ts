@@ -2258,6 +2258,14 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Action à lancer",
         helpText: "L’action exécutée au clic sur l’élément, et les valeurs qui lui sont transmises."
       },
+      "navigation.actionDef.actionName": {
+        label: "Nom de l’action",
+        helpText: "L’action à exécuter, par son nom (p. ex. \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Paramètres",
+        helpText: "Valeurs transmises à l’action quand elle s’exécute. C’est l’action qui décide lesquelles elle lit."
+      },
       "navigation.params": {
         label: "Paramètres",
         helpText: "Valeurs transmises à la page ou au composant que cet élément ouvre."

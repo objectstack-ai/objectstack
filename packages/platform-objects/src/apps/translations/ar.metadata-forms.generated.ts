@@ -2258,6 +2258,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الإجراء",
         helpText: "الإجراء الذي يُنفَّذ عند النقر على العنصر، والقيم التي تُمرَّر إليه."
       },
+      "navigation.actionDef.actionName": {
+        label: "اسم الإجراء",
+        helpText: "الإجراء المراد تنفيذه، باسمه (مثل \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "المعلمات",
+        helpText: "قيم تُمرَّر إلى الإجراء عند تنفيذه، والإجراء هو الذي يحدد ما يقرؤه منها."
+      },
       "navigation.params": {
         label: "المعلمات",
         helpText: "قيم تُمرَّر إلى الصفحة أو المكوّن الذي يفتحه هذا العنصر."

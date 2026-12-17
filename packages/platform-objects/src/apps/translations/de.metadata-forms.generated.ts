@@ -2258,6 +2258,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Aktion",
         helpText: "Die Aktion, die beim Klick auf den Eintrag ausgeführt wird, und die Werte, die sie erhält."
       },
+      "navigation.actionDef.actionName": {
+        label: "Aktionsname",
+        helpText: "Die auszuführende Aktion, über ihren Namen (z. B. \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Parameter",
+        helpText: "Werte, die die Aktion beim Ausführen erhält. Welche sie liest, entscheidet die Aktion."
+      },
       "navigation.params": {
         label: "Parameter",
         helpText: "Werte, die an die Seite oder Komponente übergeben werden, die dieser Eintrag öffnet."

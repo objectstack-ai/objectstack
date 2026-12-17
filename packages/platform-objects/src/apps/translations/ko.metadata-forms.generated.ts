@@ -2258,6 +2258,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "작업",
         helpText: "이 항목을 클릭할 때 실행할 작업과 그 작업에 전달할 값입니다."
       },
+      "navigation.actionDef.actionName": {
+        label: "작업 이름",
+        helpText: "실행할 작업의 이름입니다(예: \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "매개변수",
+        helpText: "작업이 실행될 때 전달할 값입니다. 어떤 값을 읽을지는 작업이 정합니다."
+      },
       "navigation.params": {
         label: "매개변수",
         helpText: "이 항목이 여는 페이지나 컴포넌트에 전달할 값입니다."

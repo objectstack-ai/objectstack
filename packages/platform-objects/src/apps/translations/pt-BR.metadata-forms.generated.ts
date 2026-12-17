@@ -2174,7 +2174,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           dashboard: "Painel",
           page: "Página",
           report: "Relatório",
-          url: "Link externo",
+          url: "Endereço",
           doc: "Documento",
           component: "Componente",
           action: "Ação",
@@ -2257,6 +2257,14 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "navigation.actionDef": {
         label: "Ação",
         helpText: "A ação executada quando o item é clicado e os valores passados a ela."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Nome da ação",
+        helpText: "A ação a executar, pelo nome (ex.: \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Parâmetros",
+        helpText: "Valores passados à ação quando ela é executada. A ação decide quais lê."
       },
       "navigation.params": {
         label: "Parâmetros",
