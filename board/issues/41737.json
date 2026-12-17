@@ -1,0 +1,32 @@
+{
+  "number": 41737,
+  "kind": "issue",
+  "title": "Studio repeater: declared union row child should fall back to the member's own required",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T04:51:47Z",
+  "updated_at": "2026-12-17T05:18:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41737",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nIn the Studio metadata form, `RepeaterField` (`ui/packages/app-shell/src/views/metadata-admin/SchemaForm.tsx`) takes a row child's `required` only from the declared field spec. On a union-typed row whose declared child leaves `required` unset, the renderer does not fall back to the matching union member's own `required`. PR #41725 therefore pins two approximations as `APPROXIMATED` (the `id` and `children` markers on navigation rows; a separator's `id` is optional but shows as required).\n\nFound during L1 of PR #41725 (card #41504): REWORK 7793992961 named it as a seat-owed carrier, out of that PR's surface. Reach: display-only (row-child `required` does not block Save, per that L1). Read from code, not run.\n\n## Done when\n\n- A declared union row child with no `required` of its own shows the selected member's `required` for that key.\n- The `APPROXIMATED` pins #41725 adds for `id` / `children` are removed or turned into exact assertions.\n- A renderer test pins one member where the key is required and one where it is optional.\n\nDedupe words: RepeaterField required fallback, union row, APPROXIMATED, declared row child."
+}

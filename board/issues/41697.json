@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T23:34:42Z",
-  "updated_at": "2026-12-17T00:22:33Z",
+  "updated_at": "2026-12-17T06:49:37Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41697",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\ncloud 席起草；承 objectstack-ai/cloud#5691（第 1 片验收第二轮，pin dd4fb02b；托管本地栈和企业版镜像同样）。objectstack#41512 修好了「字段只有 — 无 —」，这次第 1 步能在表单里选到 `ai_summary`，以下是同一表单剩下的问题。\n\n## 现状（截图 /mnt/project-files/evidence/cloud-5691/run2/hosted/step1-01、step1-06、step1-07）\n- 新建页「指令」栏里预先填了英文值 `Describe what this agent should do.`（不是占位提示，是真值；不改就会被保存）。\n- 「人设角色」标了必填星号，说明文字却写「可不填，默认为 \"A helpful assistant.\"」。\n- 新建页只有身份和指令两段，技能、回写要先保存一次、进编辑页才出现（与技能新建页的 objectstack#40935 同类）。\n- 回写「对象」下拉列出约 130 个对象，绝大多数是系统对象（会话、密钥、OAuth 令牌、审计日志……），客户自己的「工单」夹在中间。\n- 回写「字段」下拉列出该对象全部字段（创建时间、负责人、所属业务单元……），而说明写明只能写文本、多行文本、Markdown 字段，其余发布时会被拒。\n\n## 要做的\n1. 指令栏不预填值，改用占位提示（zh-CN 文案）。\n2. 「人设角色」的必填和说明对齐（按 spec：可选就去掉星号）。\n3. 新建页显示技能和回写两段。\n4. 回写对象只列可写回的业务对象（排除系统对象），字段只列文本、多行文本、Markdown 类型。\n\n## 验收\n- 新建 agent 一次填完名称、指令、技能、回写并保存发布；对象下拉第一屏能看到「工单」，字段下拉只有可写回的字段。\n\n定级建议：p3。Reader: Studio / metadata-admin 车道（`packages/spec/src/ai/agent.metadata-form.ts` 与 metadata-admin 的 ref:object / field-ref 选择器）。"

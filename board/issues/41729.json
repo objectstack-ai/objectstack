@@ -1,0 +1,36 @@
+{
+  "number": 41729,
+  "kind": "pull_request",
+  "title": "fix(console): Setup positions — 能做什么 names the app that owns each object",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T03:32:25Z",
+  "updated_at": "2026-12-17T04:27:54Z",
+  "closed_at": "2026-12-17T04:27:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T04:27:51Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41729",
+  "body": "Fixes #41587\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在设置里打开岗位的「能做什么」页签时，每个对象名下面多了一行小字写它属于哪个应用，两个同名的对象（比如两个「任务」）一眼能分清；平台自带的对象写「平台」。\n- 第一阶段验收提出的问题收尾（访问管理改版总卡），替做验收的管理员解决同名对象分不清是哪个应用的。\n- 出错时最坏是应用那行小字写错或不显示，只影响显示，不碰权限与数据；可直接撤回。\n- 无\n\n## What changes\n\nScope 3 of the card; scopes 1 and 2 landed in #41694.\n\n- **The owning app under each object name.** `PositionWhatTab` computes `objectApps` by passing the listed objects through the access overview's own labeller, `overviewRows` (`accessOverview/accessOverviewModel.ts`), which reads each served object's `packageId` / `_packageId` and its platform mark. A platform object says `source.platform` (平台 / Platform, an existing copy key in both languages); any other names its package from the page's package list (`data.packages`, the same list the overview reads), or the package id while that list is unknown; an object that names no package draws no line. Nothing in `accessOverview/` is edited.\n- **`WhatTable` takes an optional `objectApp`.** The object cell draws the label, then the app in a muted `text-xs` line, as the overview's object cell does. Rows that share a label sort by app. Studio's access position page also renders `WhatTable`; it passes no `objectApp`, so it is unchanged.\n\nPhase-1 boundary held: UI only. No change to authorization evaluation, the security catalog, write gates, cold-boot seals, metadata types or override classification.\n\n## Tests\n\n`PositionWhatTab.test.tsx` gets a new top-level describe, `[#41587] 能做什么 names the app that owns each object` (ruling 6583487846: existing harness file). The harness's object items gain two 产品 (one served with `packageId`, one with `_packageId`) and a platform `sys_user`; `renderTab` takes an optional package list; the copy locale is now switchable (reset to zh-CN before each test).\n\n- Two same-label objects show their two app names, and sort by app.\n- The platform object says 平台 in zh-CN and Platform in en-US; an object with no package draws no app line.\n- With the package list unknown, the package ids still tell the two apart.\n\n<details><summary>Local readings at 619efe3e</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/views/setup/positions/` — Test Files 7 passed (7), Tests 163 passed (163).\n- `pnpm --filter @object-ui/app-shell type-check` (package and `tsconfig.test.json`) — exit 0, 0 `error TS`.\n- Ablation (fix committed; on disk `objectApp` passed as `() => undefined`, then restored with `git checkout HEAD`): `PositionWhatTab.test.tsx` 3 failed / 12 passed — exactly the three new pins.\n- `dispatch-gates --commands`: 38 derived, 38 run, each exit 0 captured before any pipe; `--ran` reconciliation: \"38 run, 0 NOT-MEASURED (a DERIVED zero)\".\n\n</details>\n\n## Screenshots\n\nShowcase app, fresh database, dev admin, light theme, zh-CN, position 全体成员 → 能做什么. Files on the project mount (not attached here):\n\n- 1280 × 900: `/mnt/project-files/card-41587/what-tab-owning-app-zh-1280.png` — two 任务 rows, one 平台, one ObjectStack Showcase; 设置 / 级联选择 show ObjectStack Showcase.\n- 390 × 844: `/mnt/project-files/card-41587/what-tab-owning-app-zh-390.png` — the same rows; the table keeps its horizontal scroll.\n\nUI quality self-check (dev-ui-quality.md): ① content stays in the bordered table; ② no actions added; ③ list stays a table; ④ the app is muted meta text under the name, not inline punctuation; ⑤ no new blank space at 1280; ⑥ matches the access overview's object cell (label, then muted app line).\n\n## Acceptance notes\n\n- Reuse, not restatement: the served object → package read is the overview's `overviewRows`, called with the tab's object list as an overview answer with no positions and unknown exception counts (only `packageId` and `system` of its rows are read). The overview page's package → name step (`AccessOverviewPage.tsx`, an inline callback) is not importable, so its three-line rule (platform word, package name, else id) is written again in the tab; extracting it would edit `accessOverview/`, outside this card's file surface.\n- Every row is one line taller, as on the access overview.\n\n## Verification\n\nRead first: `PositionWhatTab.tsx` (`objectApps` memo, then the `WhatTable` object cell and sort).\n\nTwo-minute check: Setup → 岗位 → 全体成员 → 能做什么 in the showcase app — the two 任务 rows read 平台 and ObjectStack Showcase under their names.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXqe2Et6uQLCdsQGWA\n"
+}

@@ -2,8 +2,8 @@
   "number": 41441,
   "kind": "issue",
   "title": "Write the UI spec once: spec page, objectstack-ui / objectui skills, quality bar rule ⑥, AGENTS.md pointer",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "hotlong",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,9 +20,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-15T08:26:13Z",
-  "updated_at": "2026-12-17T01:03:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T03:09:24Z",
+  "closed_at": "2026-12-17T03:08:03Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 17,
   "locked": false,

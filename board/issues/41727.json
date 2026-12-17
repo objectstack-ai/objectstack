@@ -1,0 +1,31 @@
+{
+  "number": 41727,
+  "kind": "issue",
+  "title": "Sandbox: each hook run allocates a new WASM memory and triggers garbage collection that scales with the server heap, so a save that fires ~277 hooks takes ~4 s",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T02:43:32Z",
+  "updated_at": "2026-12-17T03:15:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41727",
+  "body": "**Edition:** open source, self-hosted. **Version:** measured on `19.0.0-next.6` (Node 22.22.2, macOS, Apple M5). `main` still has the same line today: `const mod = await newQuickJSWASMModule();` in `packages/runtime/src/sandbox/quickjs-runner.ts`.\n\n## What happened\n\nSaves that fire many hooks take seconds, and most of that time is not spent in the hooks.\n\nIn a metadata app, one update that cascades through related records fires about 277 sandboxed hook runs and takes about 4 s. As an experiment I changed only that line, so that every run uses one shared module with a fresh context. The same saves became about 4 to 6 times faster:\n\n| One save | Today | One shared module (experiment only) |\n|---|---|---|\n| ~277 hook runs | 3.9 s | 0.6–0.9 s |\n| ~410 hook runs | 5.5 s | 1.1–1.3 s |\n| ~734 hook runs | 11.9 s | 2.2–2.6 s |\n| ~21 hook runs (rename a record) | 0.48 s | 0.07–0.08 s |\n\nRun counts are from the \"today\" run. The server had about 450 MB of V8 heap in use.\n\n## Why\n\nEach run instantiates a new module with its own linear memory. Allocating that memory makes V8 collect garbage, and the cost of a full collection grows with the size of the **server's** heap, not with the size of the hook.\n\n- A CPU profile of a save with two child records attributes 3.7 s of 7.0 s to the garbage collector.\n- A native sample of the main thread shows the collections starting under `WebAssemblyInstantiate` → `BackingStore::Allocate` → `Heap::AllocateExternalBackingStore` → `Heap::CollectGarbage`, and also under `Heap::ReportExternalMemoryPressure`.\n\nSo the cost is small in a small process and large in a real server. This is probably why benchmarks with a small heap do not show it.\n\n## Steps to reproduce\n\nNo app needed, only `quickjs-emscripten@0.32.0`. The argument is how many objects to keep on the heap:\n\n```js\nimport { newQuickJSWASMModule } from 'quickjs-emscripten';\nconst keep = [];\nconst objects = Number(process.argv[2] ?? 0);\nfor (let i = 0; i < objects; i++) keep.push({ a: i, b: { c: i }, d: 'x' + i });\n\nconst N = 150;\nconst body = async (vm) => {\n  vm.evalCode('var o={};for(let i=0;i<200;i++)o[\"k\"+i]=i;JSON.stringify(o)').value.dispose();\n  await new Promise((r) => setImmediate(r));\n};\n\nlet t = performance.now();\nfor (let i = 0; i < N; i++) {\n  const vm = (await newQuickJSWASMModule()).newContext();\n  await body(vm);\n  vm.dispose();\n}\nconst fresh = (performance.now() - t) / N;\n\nconst mod = await newQuickJSWASMModule();\nt = performance.now();\nfor (let i = 0; i < N; i++) {\n  const vm = mod.newContext();\n  await body(vm);\n  vm.dispose();\n}\nconst shared = (performance.now() - t) / N;\nconst heap = Math.round(process.memoryUsage().heapUsed / 1e6);\nconsole.log(`heap ${heap} MB | fresh module ${fresh.toFixed(2)} ms | one module, fresh context ${shared.toFixed(2)} ms`, keep.length < 0 ? '' : '');\n```\n\n`node bench.mjs 0`, then `800000`, then `3200000`. Two runs each:\n\n| Heap in use | Fresh module per run | One module, fresh context |\n|---|---|---|\n| 5 MB | 3.1–3.9 ms | 0.3–0.4 ms |\n| 95 MB | 23.6–24.6 ms | 0.4–0.5 ms |\n| 373 MB | 42.7–42.9 ms | 0.3 ms |\n\nThe machine was busy during these runs, so read the trend rather than the exact values. The 373 MB case took about 27 ms when the machine was quieter.\n\n## What I expected\n\nThe fixed cost of a hook run should stay small and should not grow with the server's heap.\n\n## How this relates to ADR-0102\n\nADR-0102 D4 rejects a shared module for isolation reasons, and I am not asking to drop that isolation. But D4 also says that after D1–D3 \"the residual per-call cost is a cheap instantiate; no remaining performance gap justifies the trade\". These numbers do not support that part.\n\nD3 (compile once, instantiate per run) does not look sufficient on its own. With `newVariant(RELEASE_SYNC, { wasmModule })` the standalone benchmark dropped from about 25 ms to 3.5 ms per run at a 424 MB heap, but in the real server it made no clear difference (4.6–4.9 s, against 5.2–5.4 s unmodified under similar load, for the ~277-run save). The linear memory is still allocated on every run.\n\n## Possible directions\n\nI have not built or tested any of these:\n\n1. Reuse a module only inside one trust boundary, for example one tenant, or one top-level request, and replace it after N runs or after any fault or budget trip. That would also bound the memory growth D4 mentions.\n2. An explicit, off-by-default setting for single-tenant deployments that run only their own reviewed code.\n3. Keep one memory per run, but avoid the garbage collection, for example with a smaller initial linear memory or a pool of memories that are wiped between runs.\n\nWhichever is chosen, a benchmark that runs with a few hundred MB of live heap would catch a regression here.\n"
+}

@@ -2,8 +2,8 @@
   "number": 41709,
   "kind": "issue",
   "title": "Row-level claims for background agent runs, so run limits hold across executors and replicas (before cloud#5701)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,21 @@
   },
   "labels": [
     "area:data",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-17T01:02:12Z",
-  "updated_at": "2026-12-17T02:18:19Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T02:52:32Z",
+  "closed_at": "2026-12-17T02:50:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41709",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n\n## Problem\n\nThe cloud's background executor (cloud#5696, `packages/service-ai/src/agent-run/background-executor.ts`) holds its limits per instance:\n\n- concurrency (2 runs per environment, 1 per agent) is an in-process slot count;\n- one pending run per agent per record is judged against the executor's own queue;\n- the per-agent hourly cap (100 an hour) and ADR-0165 D6 bound 3 (5 started runs per agent per record per hour) are counted from `ai_agent_runs` rows, then a row is written: read-then-write, serialised within one instance only.\n\nThere are two executors in one process during every kernel switch (the old kernel's still draining, the new one taking saves), and one per replica permanently under a multi-replica deployment. Then the slots add up (4 at a time per environment, 2 of one agent, two concurrent runs of one agent on one record), and each counted limit can be passed by one run per extra instance.\n\n## Why replicas need this card (cloud closes the one-process case itself)\n\n- No conditional or compare-and-set update is open to a host: a by-id `update` refuses a `where` naming more than `id` (`unhonouredByIdPredicateKeys`, objectstack#11009), and the write precondition (`WRITE_PRECONDITION_OPTION`, ADR-0142 D4) is module-private. So \"claim this queued row if it is still queued\" cannot be written.\n- No partial unique index (unique on agent + record WHERE status = 'queued' / 'running') can be declared on an object, so the store cannot refuse a second live row.\n\n## Ask (pick one, or say which the framework prefers)\n\n1. **A public claim on a row**: an `update` option that applies only when named columns still hold named values (`status = 'queued'`), answering whether it applied. The executor claims the queued row before it starts; a second executor's claim fails and it moves on. The same primitive closes the write-back race (the by-id precondition card drafted in `framework-card-precondition.md`), so one framework change can serve both.\n2. **A lease service** (e.g. on `service-queue`'s store): `acquire(key, holder, ttl)` / `release`, atomic across processes, used for the per-agent, per-record and per-environment slots.\n3. **Partial unique indexes** on object definitions, so the store refuses a second live run row of an agent on a record.\n\n## Which option meets which acceptance line\n\n| Acceptance line | Option 1 (compare-and-set claim on a row) | Option 2 (lease / atomic counter) | Option 3 (partial unique index) |\n|---|---|---|---|\n| One live run per agent per record | yes (claim the queued row) | yes (lease per agent+record) | yes |\n| 1 run at a time per agent | only with a per-agent counter row claimed by CAS | yes | no |\n| 2 runs at a time per environment | only with a per-environment counter row claimed by CAS | yes | no |\n| Hourly cap and bound 3 not passed by concurrent executors | only with a counter row per agent / per agent+record | yes (atomic counter) | no |\n\nOption 1 alone closes double starts and the same-record case; the slot and count limits need option 2, or option 1 applied to counter rows. Within one process (the kernel-switch case) cloud already shares the slots and the hand-over order through a module-level pool keyed by environment (cloud#5867); this card is for replicas.\n\n## Acceptance (cloud side, once available)\n\n- Two executors over one row set: never more than 2 runs at a time per environment, 1 per agent, 1 live run per agent per record.\n- The hourly cap and bound 3 are not passed by concurrent executors.\n- A claim held by a dead process lapses (TTL or the cloud#5699 sweep)."

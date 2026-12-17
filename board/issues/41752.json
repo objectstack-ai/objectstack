@@ -1,0 +1,30 @@
+{
+  "number": 41752,
+  "kind": "issue",
+  "title": "Placement conversion: two unmodelled cases left after #41735 (key the parent already holds, .custom arrangement)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T08:06:54Z",
+  "updated_at": "2026-12-17T08:15:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41752",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK\n\nFiling gate: ① product defects with named sites · Source: topic #41407 · Part of #41413 (contract L2 7799458954 on PR #41735, nits N1 and N2, asks for a follow-up under #41714's parent)\nSuggested-grade: priority:p3 · conversion-notice accuracy on an authoring mistake or a rare arrangement; no runtime wrong answer.\n\nIf-never-done: after `os migrate meta`, a list the body drew as a table can become a tab (N1) or the notice can say \"stays in the record's body\" when a `.custom` arrangement replaces the group (N2), with nothing in the notice telling the author.\n\n## Items\n\n1. **N1: a placed group whose key the parent's own `fieldGroups` already hold.** The fold skips that group (owner-key skip in `packages/objectql/src/registry-extension-placement.ts`), but `placedGroupNaming` in `packages/spec/src/conversions/entries/19/field-related-list-placement-removed.ts` counts it, so the site gets `(removed)` and no group is added. On main before #41735 the conversion added its own group here. Fix: `placedGroupNaming` ignores a placed group whose key the parent's own groups hold; one pin.\n2. **N2: a `.custom` extension of the parent that writes `fieldGroups` without naming the list** replaces the parent's groups, including the one the conversion adds, so the notice's \"stays in the record's body\" is untrue. Pre-existing (same before #41735). Fix: either add no group there and say the list is a tab, or name the arrangement in the notice; one pin.\n\n## Done when\n\nEach item has a pin in the conversion's test, and the notice text matches what the fold serves.\n\n## For the dev\n\nReader: zone ob-layout (repo:objectstack@os-bill). Re-read both sites on main after #41735 merges. Duplicate search: `repo:objectstack-ai/objectstack is:issue placedGroupNaming OR \"field-related-list-placement\"` (none open).\nBlocked-by: #41735"
+}

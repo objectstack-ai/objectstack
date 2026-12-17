@@ -1,0 +1,36 @@
+{
+  "number": 41728,
+  "kind": "pull_request",
+  "title": "fix(console): New Package no longer defaults to a com.objectstack. id, and opens in place",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bill",
+    "id": 324100929,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T02:57:47Z",
+  "updated_at": "2026-12-17T04:35:43Z",
+  "closed_at": "2026-12-17T04:35:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T04:35:41Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41728",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg2szYBcJRHuUiDT8RGwnLxm)_\n\nNo card: direct maintainer report — 「新建软件包直接报错，而且跳到已安装应用也很奇怪。」 and 「默认前缀也不应该是 com.objectstack.」\n\n## What changes\n\n1. **Default id never lands under `com.objectstack.`** (`PackageFormDialog.tsx`). The dialog derives `com.<org>.<name>` from the display name; in an organization whose slug is `objectstack` that gave `com.objectstack.test`, which every install door refuses as the platform's (`PLATFORM_PACKAGE_ID_PREFIX`), so Create failed with a long `INVALID_REQUEST` banner on the dialog's own default. Such an org slug is now left out (`com.test`, as with no organization). An id the author types under `com.objectstack.` is flagged under the ID field (new `engine.packages.idRule.reserved`, en + zh) and keeps Create disabled.\n2. **New-package doors open the dialog in place** (`hooks/NewPackageDialogHost.tsx`, mounted in `ConsoleShell`). Home's 「New blank app」 chip, 「Add app」's 「New blank app」 (sidebar menu, workbench start wizard, all-apps panel, Home's no-apps state, marketplace empty state) and the `/ai` screen used to navigate to Setup → Packages (「已安装应用」) with the dialog open (`SETUP_NEW_PACKAGE_PATH`, #36908). For a holder of the Setup → Packages capabilities they now open the same `CreatePackageDialog` (lazy, mounted on first open) over the current page; a created package lands in Studio on its Overview, as Setup's own New Package does. The link stays the door's `href`, so a modified click, a host without the shell, and a non-holder keep today's destination.\n\n## Why\n\nThe default the dialog offered could never be created, and creating a package from Home dropped the author on an administration list they had not asked for.\n\n## Verification\n\n- `vitest run` over the dialog suites, `console/home`, `console/workbench`, `console/marketplace`, `console/ai`, `SidebarAppMenu`, `RequireAiSurface` and the new `hooks/__tests__/NewPackageDialogHost.test.tsx`: 195 files, 1715 tests passed.\n- New cases: org slug `objectstack` derives `com.test`; a typed `com.objectstack.test` shows the reserved line, disables Create and sends nothing; a door opens the dialog without leaving `/home`, a create lands on the package in Studio; controls: no host / non-holder keep the link. Marketplace empty state calls the in-place opener instead of navigating.\n- `tsc --noEmit` on `ui/packages/app-shell` (src and test configs): clean. eslint on touched files: 0 errors.\n\n- `PLATFORM_PACKAGE_ID_PREFIX` is spelled locally in `PackageFormDialog.tsx` rather than imported: `@objectstack/metadata-core` does not export it from its package root (only `PLATFORM_RESERVED_NAMESPACES` and the refusal helpers are re-exported), and app-shell only ever loads metadata-core through dynamic `import()` (`ToolBindingFields.tsx`), so a static import would also pull it into the console's eager graph. The same local constant already exists in `utils/platformApp.ts` and `views/setup/positions/positionsModel.ts`.\n\n## Screenshots\n\nLive, on a fresh showcase boot (`objectstack dev --seed-admin --fresh`), signed in as the dev admin, with the default organization's slug set to `objectstack` (the maintainer's case). The console was served from this branch's `ui/` source through the Vite dev proxy. Light theme. Each door was opened from the workbench Home's 「全部应用」 / All apps panel → 「新建空白应用」 / New blank app; the address stayed on `/apps/com.objectstack.workbench/component/workbench/home` in every run. Files are in the project folder `/mnt/project-files/pr-41728/`:\n\n| File | Width | Locale | State |\n|---|---|---|---|\n| `zh-1280-a-dialog-over-home.png` | 1280 | zh | (a) dialog opened in place over Home |\n| `zh-1280-b-default-id.png` | 1280 | zh | (b) name `test` in org slug `objectstack`: summary line and ID field read `com.test` |\n| `zh-1280-c-reserved-id.png` | 1280 | zh | (c) typed `com.objectstack.test`: reserved line under the ID, Create disabled |\n| `zh-390-a/b/c-*.png` | 390 | zh | same three states, phone |\n| `en-1280-a/b/c-*.png` | 1280 | en | same three states |\n| `en-390-a/b/c-*.png` | 390 | en | same three states, phone |\n| `zh-1280-neighbour-setup-packages.png` | 1280 | zh | neighbour: Setup → Packages (「已安装应用」), where the dialog used to open |\n\nQuality lines, judged against these shots: ① the content sits in the dialog's own sections (unchanged); ② the reserved line sits directly under the ID field it judges; ③ n/a (no list); ④ n/a; ⑤ the dialog is the same width as on Setup → Packages, centred over Home; ⑥ same dialog as the neighbour page, only the backdrop differs. All pass.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

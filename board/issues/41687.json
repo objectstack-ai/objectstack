@@ -2,8 +2,8 @@
   "number": 41687,
   "kind": "issue",
   "title": "Setup access overview: the \"check a person's access\" object picker puts the platform's internal objects last, not mid-list",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -21,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T22:30:36Z",
-  "updated_at": "2026-12-17T01:54:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T02:44:55Z",
+  "closed_at": "2026-12-17T02:44:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

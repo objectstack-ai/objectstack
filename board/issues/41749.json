@@ -1,0 +1,30 @@
+{
+  "number": 41749,
+  "kind": "issue",
+  "title": "子表格录入时，单元格的查找下拉不执行 lookupFilters，也不理会 allowCreate: false（19.0.0-next.6）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "priority:p0"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T07:41:43Z",
+  "updated_at": "2026-12-17T08:16:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41749",
+  "body": "## 现象\n\n子表用表格录入（`inlineEdit: 'grid'`）时，单元格里的查找下拉不按字段声明的 `lookupFilters` 筛选，列出目标对象的全部记录；字段写了 `allowCreate: false`，下拉里仍然有「+ 新建」。同样的声明在主表单上是生效的。\n\n## 版本\n\n平台 19.0.0-next.6（`@objectstack/console` 19.0.0-next.6），`os dev`，SQLite，Chrome。\n\n## 复现\n\n1. 子对象有一个查找字段，子对象通过 `master_detail` 挂在主对象上，并设 `inlineEdit: 'grid'`：\n\n   ```ts\n   pack_spec: Field.lookup('pack_spec', {\n     label: 'Pack Spec',\n     lookupFilters: [{ field: 'active', operator: 'eq', value: true }],\n     allowCreate: false,\n   })\n   ```\n\n2. 打开主对象的「新建」，在子表格里点「添加行」。\n3. 点这一行的 Pack Spec 单元格，打开下拉，看网络请求。\n\n## 期望\n\n请求带上 `active = true`，只列出符合条件的记录，没有「+ 新建」，和主表单上的查找字段一致。\n\n## 实际\n\n- 发出的请求是 `GET /api/v1/data/pack_spec?top=50`，没有任何筛选条件。\n- 下拉底部有「+ 新建」。\n\n## 影响\n\n- 已停用的记录仍然能被选进业务单据。\n- 没法用一张通用的字典表（一个「类别」字段加 `lookupFilters` 按类别筛选）给明细行提供下拉：选包装规格时会把税率、运输方式一起列出来。应用只能给每一种下拉单独建一个对象。\n\n在一个订单应用里遇到，订单明细和报价明细都受影响。报告方认为优先级是 P0。\n\n## 相关\n\n- #26951、#36865：动作参数弹窗里同类的问题，已修复。这次是子表格单元格这条路径。\n"
+}

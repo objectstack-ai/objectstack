@@ -1,0 +1,30 @@
+{
+  "number": 41751,
+  "kind": "issue",
+  "title": "Agent background contract: a named refusal when the bound account already serves another agent, and a slot for the bind-time permission check (cloud#5023)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T07:51:48Z",
+  "updated_at": "2026-12-17T08:14:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41751",
+  "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufziyUkVV11N29dQ38ZE\n\nTopic: objectstack-ai/cloud#5023 (slice 2). Part of the topic. Filed by zone osw-ai on the cloud seat's word, from the cloud#5697 step-0 reading (objectstack-ai/cloud#issuecomment-7797734956).\n\n## Why\n\nThe maintainer ruled that a background agent binds exactly one AI service account and that an account serves one agent (objectstack-ai/cloud#issuecomment-7625466001, 「一个 agent 一个账号」). Cloud enforces that in its binding store (objectstack-ai/cloud#5697 slice A, PR objectstack-ai/cloud#5893; routes in objectstack-ai/cloud#5894).\n\nThe background contract has two gaps:\n\n1. **No refusal reason for \"this account already serves another agent.\"** `AiAgentBackgroundRefusalReasonSchema` (`packages/spec/src/api/ai-agent-background.zod.ts`, ~line 263 at pin 7ff75bf4) names `account_not_found`, `account_not_agent`, `account_suspended`, `account_retired` and `free_plan`, but nothing for this case. The host can only answer 409 `RESOURCE_CONFLICT` with no `details.reason`. The bind dialog (`AgentBackgroundBindDialog.tsx`) then shows a generic failure, and an administrator who is refused without a reason cannot fix anything.\n2. **No slot for the bind-time permission check.** objectstack-ai/cloud#5697 asks the host to check at bind time that the account can read the write-back object and edit the field. Nothing in the `PUT` answer reports what the host checked. Today the dialog only shows each account's direct permission-set count. Cloud logs the check meanwhile.\n\n## Ask\n\n- Add a reason such as `account_bound_elsewhere` (409) to `AiAgentBackgroundRefusalReasonSchema`, with a description that names the other agent only if the caller may see it. Give the bind dialog a translated sentence for it.\n- Decide whether the `PUT` answer gains an optional slot reporting the bind-time check: for example `writeBackAccess: 'ok' | 'cannot_read_object' | 'cannot_edit_field'`, which the dialog shows as a warning. Alternatively, rule that a refused write-back in the runs list is the signal and leave the contract as it is. Say which in the PR.\n\n## Acceptance\n\n- The schema accepts the new reason, and the contract tests cover it.\n- The bind dialog shows its sentence in en and zh-CN.\n- If the slot is added, the dialog draws the warning, and an old host that omits the slot still parses.\n- Clause-②: yes (widening: a new enum value and, if added, an optional key). Contract L2 applies.\n\n## Then cloud\n\nobjectstack-ai/cloud#5894's `PUT` answers the named reason once the cloud pin moves past this card. It answers the slot too, if added.\n\nArea: ai. Size: S–M."
+}

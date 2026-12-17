@@ -1,0 +1,38 @@
+{
+  "number": 41736,
+  "kind": "pull_request",
+  "title": "feat(spec): agent webSearch switch, the run's search count and the web_search_unavailable refusal",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T04:48:44Z",
+  "updated_at": "2026-12-17T07:17:17Z",
+  "closed_at": "2026-12-17T07:17:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T07:17:15Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41736",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB5zpdjRvJubrLZ3vLqsquVH)_\nPart of #41499\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: follow-up #41744\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在 Studio 编辑 AI 代理时，「能力」区多了一个「联网搜索」开关，默认关，帮助文字说明搜索会把运行读到的内容发出去、网页内容可能影响回复，并写明云端上线前暂不生效；打开它时校验会提示尚未生效。\n- 为什么做：「AI 员工」专题的联网搜索卡的规范这一半，云端要先拿到这个设置才能实现搜索（云端卡依赖本改动合并）。\n- 出错会怎样：只新增一个默认关的设置、运行记录里一个可选的次数和一个拒绝原因；不写这个设置的现有代理行为不变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nItems 1–4 of #41499, the spec half the cloud card objectstack-ai/cloud#5791 is blocked on (`AgentSchema` is strict and cloud pins this repository, so the key lands here first). Items 5 (panels), 6 (ADR-0164 note, governed, its own PR) and 7 (checklist items), and the liveness flip to `live`, are later PRs under the same card; this PR does not close it.\n\n- **Spec, the key.** `AgentSchema.webSearch`: `boolean`, default `false`, beside `skills`. TSDoc and `.describe()` say nothing reads it until the hosted runtime ships (a run neither searches nor is refused until then), that it is read only where cloud runs customer agents, that the deployment's AI settings and the model's provider will decide at run time whether a run can search (so neither parse nor publish judges it), and that it opens an outbound channel the publisher decides on: queries made from whatever the run reads, run by the provider as web searches, with web results that can change the reply.\n- **Spec, the run record.** `AiAgentRunSchema.webSearches`: optional non-negative integer, a count only (ADR-0164 point 7: no query, no result).\n- **Spec, the refusal.** `AiAgentRunRefusalReasonSchema` gains `web_search_unavailable`, documented as 409 `RESOURCE_CONFLICT` and appended last in the list's precedence order: the run is refused before the model is called rather than run without search.\n- **Ledger.** `packages/spec/liveness/agent.json` row `webSearch`: `planned` with `authorWarn` and an `authorHint` (\"Keep it, but nothing reads it yet …\"), so `os validate` / `os lint` warn on an agent that sets it to `true` and say nothing for the default. The note names cloud#5791's run gate as the reader, and the flip to `live` (cross-repo pointer with a cloud sha) drops `authorWarn` / `authorHint` in the same edit.\n- **Form.** The Studio agent form offers `webSearch` in Capabilities. Help text: off by default; queries come from what the run reads (the record and whatever its skills read) and the provider runs them as web searches, so that text leaves the model call; web results enter the run and can change the reply; not in effect until the hosted runtime ships; then a run the environment does not allow is refused. Metadata-form bundles regenerated in every locale; zh-CN, ja-JP and es-ES translated, the others carry the English text.\n- **Docs.** `content/docs/ai/agents.mdx` gains the `webSearch` row in the agent shape table, with the same disclosure and saying the hosted reader has not shipped yet. Generated references, authorable surface/defaults and liveness counts regenerated.\n\n## Why\n\nCustomer agents should be able to use the model provider's native web search (topic objectstack-ai/cloud#5023). The runtime is cloud's; this repository owns the authorable key, the run record's count and the refusal name so cloud can read them.\n\n## Tests\n\n- `packages/spec/src/ai/agent.test.ts`, new top-level `describe('AgentSchema.webSearch')`: absent parses `false`; `true`/`false` kept; non-booleans refused at path `webSearch`; `defineStack` accepts an agent with it on; the form row exists in Capabilities and its help text names where the queries go, what comes back, that it is not in effect yet and the refusal.\n- `packages/spec/src/api/ai-agent-run.test.ts`: `web_search_unavailable` added to the named-refusal cases; new `describe('AiAgentRunSchema.webSearches')`: count parses (0 included), absent on old runs, negative/fractional refused, queries/results stripped and `webSearches` the only `webSearch*` key.\n- `vitest run src/ai/agent.test.ts src/api/ai-agent-run.test.ts src/ai/agent-trigger.test.ts`: 3 files, 102 tests passed.\n- Derived gate sweep results go in the report comment.\n\n## Acceptance notes\n\n- Default `false` materialises on every parsed agent (`authorable-defaults/ai.json` gains `ai/Agent:webSearch = false`), as the card's acceptance allows (\"old agents parse as false\").\n- `AiAgentRunSkipReasonSchema` is not touched: the seat routes the background skip reason `web_search_unavailable` to #41742 (#41708's second PR). Whichever of the two lands second merges `main` and regenerates `ai-agent-run.md`.\n- Contract review 7796857219 (FAIL at `d7b75405`): M1, S1 fixed here; S2 goes to the ADR-0164 note PR (D6 and Consequences included); S3 routed as above; N4 is #41744.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run src/ai/agent.test.ts -t webSearch` — 5 passing tests.\n\nRead first: `packages/spec/src/ai/agent.zod.ts` (the key, its TSDoc and describe), `packages/spec/liveness/agent.json` (the planned row's `authorWarn` / `authorHint` and flip condition), `packages/spec/src/api/ai-agent-run.zod.ts` (refusal doc and order).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfuXnqziugJNjbgfM3)_\n\n<!-- signed: repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzfuXnqziugJNjbgfM3 -->\n"
+}

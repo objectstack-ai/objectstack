@@ -2,8 +2,8 @@
   "number": 41716,
   "kind": "issue",
   "title": "l1-face: a new @object-ui/i18n namespace-pack key under `Clause-②: no` passes the declarations face (reader covers src/locales/ only)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:fleet",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T01:45:29Z",
-  "updated_at": "2026-12-17T02:13:05Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T03:01:53Z",
+  "closed_at": "2026-12-17T03:00:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

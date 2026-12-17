@@ -1,0 +1,33 @@
+{
+  "number": 41731,
+  "kind": "issue",
+  "title": "Page row-table block: row actions that collect inputs in their confirm dialog, a second line in a cell, and a usable phone layout (for the AI employees page, cloud#5874)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T04:21:27Z",
+  "updated_at": "2026-12-17T07:35:26Z",
+  "closed_at": "2026-12-17T07:34:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41731",
+  "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufziyUkVV11N29dQ38ZE\n\nTopic: objectstack-ai/cloud#5023. Filed by zone osw-ai on the seat's word, from the maintainer's ruling on objectstack-ai/cloud#5874 (record objectstack-ai/cloud#issuecomment-7794462642, 2026-12-17T03:52Z: 「表格六列,可触达另立卡」, Q1 = A, a real table on the platform row-table block).\n\n## Why\n\nCloud's 系统设置 › AI 员工 page (`packages/security-enterprise/src/ai-workforce/ai-workforce-page.ts`) is moving from fixed text rows to the console's row-table block. It needs a six-column table: 名称、类型、所有者、最近活动、状态、操作. Each row's ⋮ menu offers 停用 / 重新启用 / 限定访问 / 解除限定, and each opens a dialog. Step 0 (objectstack-ai/cloud#issuecomment-7791554693, read at pin 7ff75bf4) found two things the block cannot do today, plus a phone problem:\n\n1. **A row action cannot collect inputs.** `ui/packages/app-shell/src/console/blocks/rowTableActions.tsx`: `ROW_TABLE_ACTION_KEYS` is `name, label, visible, type, target, values, confirmText`, and the confirm step only asks yes/no. 停用 needs a reason (required) and 限定访问 needs a list of objects with :read / :write. Today the page works around this with one shared input at the top of the page, so it is unclear which row it applies to.\n2. **A cell cannot draw a second line.** `productBlocks.tsx` (the row-table cell renderer) draws one value per cell. The 状态 cell of a turned-off row needs 「已停用」 plus a second, muted line 「操作人 <姓名> · <原因>」.\n3. **Phone width.** In the mockup (`/mnt/project-files/m5874-mockup/phone-A4-table.png`), the first screen shows neither the 状态 column nor the ⋮ menu. A phone user can neither see whether an AI is off nor turn it off. The precedent is #35449, where the decision column was off-screen at phone width and the fix was to make it reachable.\n\n## Ask\n\n- A row action may declare inputs, drawn in its confirm dialog and sent with the action's `values`. Typed inputs cover required text, multi-line text and a list. Labels, placeholders and the dialog's question take locale maps the way labels already do. A required input that is empty keeps the dialog open with a plain message.\n- A column may declare a secondary line under its value, read from another field of the row and drawn muted, and drawn only when that field has a value.\n- At phone width the row's status and its actions are reachable without horizontal scrolling. That can be a card-per-row fallback or a pinned trailing actions column; the dev picks one and says why. Satisfy NORTH-STAR `area:ux` ④ and ⑤.\n- `confirmText` and the new dialog strings translate through the page bundle like the button labels (objectstack-ai/cloud#5874 1a puts the labels there).\n\n## Acceptance\n\n- The page block's tests cover all of the following:\n  - an action whose dialog collects a required reason refuses an empty submit and sends the reason with `values`;\n  - a list input sends its items;\n  - a column with a secondary line draws it only when the row has it;\n  - at a phone viewport the status and the ⋮ menu are on the first screen;\n  - under zh-CN the dialog shows no English.\n- Showcase or Storybook screenshots at desktop and phone widths.\n- Clause-②: expected **yes**, a widening (new optional keys on the row-table action and column shapes). Contract L2 applies.\n\n## Then cloud\n\nThe cloud pin moves past this card's merge. The rest of objectstack-ai/cloud#5874 (step 1b: the table, per-row dialogs, translated confirms) builds on it. The 可触达 column comes back through its own cloud card, named in the ruling.\n\nArea: build (a page block capability; phone and i18n criteria from area:ux). Size: M."
+}
