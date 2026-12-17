@@ -56,6 +56,8 @@ import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAu
 import { __resetVisibilityPredicateWarnings } from '../../../../react/src/utils/visibilityDiagnostic';
 import { ExpressionProvider } from '../ExpressionProvider';
 import { loadEvalPermissionsAdapter } from '../evalPermissionsLoader';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { buildExpressionUser } from '../expressionUser';
 
 // The `can` binding waits for the lazily loaded permissions adapter

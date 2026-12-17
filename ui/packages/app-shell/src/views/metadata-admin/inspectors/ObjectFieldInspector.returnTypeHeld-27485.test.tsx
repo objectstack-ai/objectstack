@@ -21,6 +21,8 @@ import '@testing-library/jest-dom/vitest';
 // case's clocked window.
 import { inferFormulaReturn } from '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
