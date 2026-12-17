@@ -76,7 +76,8 @@ import { ReadableIds, RLS_DENY_FILTER, controlledByParentMasterOf, filterSubtree
 import type { FilterCondition } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ISecurityService } from '@objectstack/spec/contracts';
-import { toEvalPermissions, type EvalError, type EvalPermissions } from '@objectstack/formula';
+import type { EvalError, EvalPermissions } from '@objectstack/formula';
+import { toEvalPermissions } from '@objectstack/formula/eval-permissions';
 import { collectComposableReadableIds, composeReadableIdsLeaves, describeReadableIdsLeaf, readableIdsRefusalError } from './filter-comparand-shape.js';
 import type { ComposableReadableIdsSite } from './filter-comparand-shape.js';
 import { optionVisibilityReadsPermissions, readsPermissionPredicate } from './validation/rule-validator.js';

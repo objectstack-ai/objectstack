@@ -87,6 +87,22 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 import { SidebarProvider } from '@object-ui/components';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
+// The `import()` targets the source under test reaches, paid at collection
+// (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+// Two more `import()` targets the sidebar's reach holds (studio customize
+// override, capability lint), paid at collection for the same reason.
+import '@objectstack/spec/kernel';
+import '@objectstack/lint';
+
+// This suite pins behaviour under a LOADED permissions answer, not the lazy
+// load of the adapter that binds it (objectstack#40029), so the adapter is
+// loaded in the import phase. The window before it lands is pinned in
+// `app-shell/src/providers/evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
 
 /** HotCRM's shape, abridged to the entries this card names and their neighbours. */
 const NAVIGATION: NavigationItem[] = [

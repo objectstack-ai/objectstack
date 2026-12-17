@@ -52,6 +52,8 @@ import { __resetVisibilityPredicateWarnings } from '../../../react/src/utils/vis
 import { usePredicateScope } from '../../../react/src/hooks/useExpression';
 import { resolveFieldRuleState } from '@object-ui/core';
 import { RecordFormPage } from './RecordFormPage';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const h = React.createElement;
 
@@ -151,7 +153,6 @@ const formVerdict = (): { visible: boolean; faulted: boolean } => {
   const st = resolveFieldRuleState({ visibleWhen: cel(PREDICATE) }, {}, {}, undefined, lastScope());
   return { visible: st.visible, faulted: st.faults.visibleWhen !== undefined };
 };
-
 
 let warnings: string[];
 beforeEach(() => {

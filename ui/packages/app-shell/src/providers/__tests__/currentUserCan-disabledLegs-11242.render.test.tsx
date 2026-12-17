@@ -69,6 +69,8 @@ import { ComponentRegistry, type ActionResult } from '@object-ui/core';
 import { ActionProvider, RecordContextProvider, useAction } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ExpressionProvider } from '../ExpressionProvider';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 // Module-scope side-effect imports: the registry renderers must be registered
 // before the first render (AGENTS.md §测试纪律 — import phase, not a hook).
 // Deep paths into `src`, the same module instances the aliases resolve — the

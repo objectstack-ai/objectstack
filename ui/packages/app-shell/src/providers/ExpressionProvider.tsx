@@ -14,11 +14,19 @@
  * ```
  */
 
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { ExpressionEvaluator, bindSubjectCapabilities, bindSubjectPermissions } from '@object-ui/core';
 import { PredicateScopeProvider, reportUnresolvableVisibilityPredicate, usePredicateScope } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { toEvalPermissions, type EvalPermissions, type EvalSystemPermissions } from '@objectstack/formula';
+import type { EvalPermissions, EvalSystemPermissions } from '@objectstack/formula';
+import {
+  evalPermissionsAdapterFailure,
+  loadEvalPermissionsAdapter,
+  loadedEvalPermissionsAdapter,
+  readEvalPermissionsAdapter,
+  subscribeEvalPermissionsAdapter,
+  type ToEvalPermissions,
+} from './evalPermissionsLoader.js';
 
 export interface ExpressionContextValue {
   /** Current authenticated user */
@@ -221,11 +229,12 @@ export function buildExpressionScope({
  */
 const ADAPTED_PERMISSIONS = new WeakMap<object, EvalPermissions | null>();
 
-function adaptEffectiveObjects(objects: object): EvalPermissions | undefined {
+function adaptEffectiveObjects(toEvalPermissions: ToEvalPermissions, objects: object): EvalPermissions | undefined {
   let adapted = ADAPTED_PERMISSIONS.get(objects);
   if (adapted === undefined) {
+    let answer: EvalPermissions | null;
     try {
-      adapted = toEvalPermissions(objects);
+      answer = toEvalPermissions(objects);
     } catch (err) {
       // Refused, not repaired: the formula package's adapter has no lenient
       // arm, and neither does this one. The binding stays UNBOUND, so every
@@ -235,9 +244,10 @@ function adaptEffectiveObjects(objects: object): EvalPermissions | undefined {
         '[object-ui] current_user.can(object, verb) is not bound: the permissions '
           + `payload was refused — ${err instanceof Error ? err.message : String(err)}`,
       );
-      adapted = null;
+      answer = null;
     }
-    ADAPTED_PERMISSIONS.set(objects, adapted);
+    ADAPTED_PERMISSIONS.set(objects, answer);
+    adapted = answer;
   }
   return adapted ?? undefined;
 }
@@ -278,7 +288,89 @@ function adaptEffectiveObjects(objects: object): EvalPermissions | undefined {
  */
 export function useExpressionPermissions(): EvalPermissions | undefined {
   const { isLoaded, effectiveObjects } = usePermissions();
-  return isLoaded && effectiveObjects ? adaptEffectiveObjects(effectiveObjects) : undefined;
+  const owed = Boolean(isLoaded && effectiveObjects);
+  const toEvalPermissions = useEvalPermissionsAdapter(owed);
+  return owed && effectiveObjects && toEvalPermissions
+    ? adaptEffectiveObjects(toEvalPermissions, effectiveObjects)
+    : undefined;
+}
+
+/**
+ * `toEvalPermissions` from `@objectstack/formula/eval-permissions`, loaded with
+ * `import()` (objectstack#40029). Where a binding is OWED (the permissions
+ * answer has loaded) and the adapter has not landed, the render SUSPENDS on the
+ * load, or throws the load's failure to the error boundary
+ * (`readEvalPermissionsAdapter`): it never evaluates a predicate against a
+ * scope that cannot answer `can` / `hasCapability` while the answer is in
+ * hand. Where nothing is owed it answers `null` and only starts the load, so a
+ * mount with no permissions provider renders exactly as before.
+ *
+ * A host that mounts its shell under {@link EvalPermissionsAdapterGate} (the
+ * console does) never reaches either throw: the gate holds the shell, and
+ * shows a failed load with its retry. The throws are what every other mount
+ * falls back on.
+ */
+function useEvalPermissionsAdapter(owed: boolean): ToEvalPermissions | null {
+  const loaded = useSyncExternalStore(
+    subscribeEvalPermissionsAdapter,
+    loadedEvalPermissionsAdapter,
+    loadedEvalPermissionsAdapter,
+  );
+  useEffect(() => {
+    void loadEvalPermissionsAdapter();
+  }, []);
+  if (loaded) return loaded;
+  return owed ? readEvalPermissionsAdapter() : null;
+}
+
+export interface EvalPermissionsAdapterGateProps {
+  children: React.ReactNode;
+  /** Drawn while the permissions answer is in hand and its adapter is still loading. */
+  loadingFallback?: React.ReactNode;
+  /**
+   * Drawn when the adapter's load failed; `retry` loads it again. Without it
+   * the failure is thrown to the nearest error boundary.
+   */
+  errorFallback?: (error: Error, retry: () => void) => React.ReactNode;
+}
+
+const retryEvalPermissionsAdapter = (): void => {
+  void loadEvalPermissionsAdapter();
+};
+
+/**
+ * Holds everything below it while the permissions answer is in hand and the
+ * adapter `current_user.can(...)` / `hasCapability(...)` bind through has not
+ * landed (objectstack#40029, contract review 7793211281 M1 and S1). Mounted
+ * directly under `MePermissionsProvider`, it extends that provider's own
+ * posture to the lazily loaded adapter: nothing below renders, so nothing
+ * evaluates a permission predicate, until BOTH have landed; and a failed load
+ * is the host's error fallback with a retry, as a failed permissions fetch is.
+ *
+ * With no answer to bind (no provider above, or an unauthenticated answer)
+ * it holds nothing. It keys on the answer's object map, not on `isLoaded`, so
+ * a refetch (which keeps the previous map) never swaps the shell out.
+ * Mounting it retries a load that failed before anything needed it.
+ */
+export function EvalPermissionsAdapterGate({ children, loadingFallback = null, errorFallback }: EvalPermissionsAdapterGateProps) {
+  const { effectiveObjects } = usePermissions();
+  const loaded = useSyncExternalStore(
+    subscribeEvalPermissionsAdapter,
+    loadedEvalPermissionsAdapter,
+    loadedEvalPermissionsAdapter,
+  );
+  const failure = useSyncExternalStore(
+    subscribeEvalPermissionsAdapter,
+    evalPermissionsAdapterFailure,
+    evalPermissionsAdapterFailure,
+  );
+  useEffect(retryEvalPermissionsAdapter, []);
+  if (loaded || !effectiveObjects) return <>{children}</>;
+  if (failure) {
+    if (!errorFallback) throw failure;
+    return <>{errorFallback(failure, retryEvalPermissionsAdapter)}</>;
+  }
+  return <>{loadingFallback}</>;
 }
 
 /**
