@@ -416,3 +416,65 @@ describe('SuggestedBindingsPanel — Reconsider a dismissed or revoked row (obje
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
+
+describe('SuggestedBindingsPanel — Grant asks first when the mount supplies the question (objectstack#39472)', () => {
+  const ASKING: SuggestedBindingsStrings = {
+    ...STRINGS,
+    grantConfirm: {
+      title: (s) => `GRANT ${s.permission_set_name} TO EVERYONE?`,
+      body: (s) => `EVERY SIGNED-IN USER GETS ${s.permission_set_name} FROM Acme CRM`,
+      confirm: 'Grant to everyone',
+      cancel: 'Cancel',
+    },
+  };
+  const asking = () => render(<SuggestedBindingsPanel packageId={PKG} strings={ASKING} />);
+  const confirms = (calls: string[]) => calls.filter((c) => c.endsWith('/confirm'));
+
+  it('Grant opens the dialog with the copy naming the position and the package, and makes no call yet', async () => {
+    const calls = serve({ list: [listed([row({ permission_set_name: 'crm_reader' })])] });
+    asking();
+    fireEvent.click(await screen.findByTestId('suggested-binding-confirm-crm_reader'));
+    const dialog = await screen.findByTestId('suggested-binding-grant-confirm-dialog');
+    expect(dialog.textContent).toContain('GRANT crm_reader TO EVERYONE?');
+    expect(dialog.textContent).toContain('EVERY SIGNED-IN USER GETS crm_reader FROM Acme CRM');
+    expect(confirms(calls)).toHaveLength(0);
+    expect((await rowEl('crm_reader')).dataset.state).toBe('pending');
+  });
+
+  it('Cancel closes the dialog and grants nothing: no confirm call, no toast, the row stays pending', async () => {
+    const calls = serve({ list: [listed([row({ permission_set_name: 'crm_reader' })])] });
+    asking();
+    fireEvent.click(await screen.findByTestId('suggested-binding-confirm-crm_reader'));
+    fireEvent.click(await screen.findByTestId('suggested-binding-grant-confirm-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('suggested-binding-grant-confirm-dialog')).toBeNull());
+    expect(confirms(calls)).toHaveLength(0);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect((await rowEl('crm_reader')).dataset.state).toBe('pending');
+  });
+
+  it('Confirm runs the accept exactly once, and the row takes the state the server answered', async () => {
+    const pending = row({ permission_set_name: 'crm_reader' });
+    const accepted = { ...pending, status: 'confirmed' as const, deployment_decision: true, resolved_by: 'u_admin' };
+    const calls = serve({ list: [listed([pending])], confirm: [ok({ suggestion: accepted, bindingCreated: true })] });
+    asking();
+    fireEvent.click(await screen.findByTestId('suggested-binding-confirm-crm_reader'));
+    fireEvent.click(await screen.findByTestId('suggested-binding-grant-confirm-accept'));
+    await waitFor(async () => expect((await rowEl('crm_reader')).dataset.state).toBe('accepted'));
+    expect(confirms(calls)).toEqual(['POST /api/v1/security/suggested-bindings/sug_crm_reader/confirm']);
+    expect(toast.success).toHaveBeenCalledWith('GRANTED crm_reader');
+  });
+
+  it('Dismiss and Revoke do not ask', async () => {
+    const pending = row({ permission_set_name: 'crm_reader' });
+    const accepted = row({ permission_set_name: 'crm_writer', status: 'confirmed', deployment_decision: true, resolved_by: 'u_admin' });
+    serve({
+      list: [listed([pending, accepted])],
+      dismiss: [ok({ suggestion: { ...pending, status: 'dismissed' as const } }), ok({ suggestion: { ...accepted, status: 'dismissed' as const } })],
+    });
+    asking();
+    fireEvent.click(await screen.findByTestId('suggested-binding-dismiss-crm_reader'));
+    fireEvent.click(await screen.findByTestId('suggested-binding-revoke-crm_writer'));
+    await waitFor(async () => expect((await rowEl('crm_writer')).dataset.state).toBe('dismissed'));
+    expect(screen.queryByTestId('suggested-binding-grant-confirm-dialog')).toBeNull();
+  });
+});
