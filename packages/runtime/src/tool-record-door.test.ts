@@ -9,13 +9,14 @@
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
 import '@objectstack/metadata';
+import { ObjectQL } from '@objectstack/objectql';
 import { describe, expect, it, vi } from 'vitest';
 
 import { dispatchAction } from './action-dispatch.js';
 import { HttpDispatcher } from './http-dispatcher.js';
-import { dispatchToolRecord, type ToolRecordCallRequest } from './tool-record-door.js';
+import { dispatchToolRecord, sameToolRecordBinding, type ToolRecordCallRequest } from './tool-record-door.js';
 import { issueToolRecordOpening, toolRecordOpeningOf } from './tool-record-opening.js';
-import { mapToolRecordInput, toolRecordBindingOf } from './tool-record-binding.js';
+import { mapToolRecordInput, toolRecordBindingOf, type ToolRecordBinding } from './tool-record-binding.js';
 
 const BASE = 'crm';
 const PAIR = 'crm.custom';
@@ -23,6 +24,8 @@ const OTHER = 'billing';
 const PLATFORM = 'com.objectstack.system';
 /** A customization pair of the platform package: its record reaches only what the platform does not hold. */
 const PLATFORM_PAIR = `${PLATFORM}.custom`;
+/** An environment-authored package: installed through the protocol, its object and actions saved and published as stored rows. */
+const NOTES = 'com.acme.notes';
 
 const MANIFESTS: Record<string, Record<string, unknown>> = {
     [BASE]: { id: BASE, type: 'app', namespace: 'crm' },
@@ -30,6 +33,7 @@ const MANIFESTS: Record<string, Record<string, unknown>> = {
     [OTHER]: { id: OTHER, type: 'app', namespace: 'billing', dependencies: { [BASE]: '*' } },
     [PLATFORM]: { id: PLATFORM, type: 'module', scope: 'system', namespace: 'sys' },
     [PLATFORM_PAIR]: { id: PLATFORM_PAIR, type: 'module', namespace: 'sys_custom', dependencies: { [PLATFORM]: '*' } },
+    [NOTES]: { id: NOTES, type: 'app', namespace: 'mz' },
 };
 
 const handlerKey = (object: string, action: string) => `${object}__${action}`;
@@ -109,9 +113,19 @@ const TOOLS: ToolRow[] = [
 const PERSON = { userId: 'u_person', systemPermissions: [] as string[] };
 const ACCOUNT = { userId: 'u_agent', principalKind: 'agent', systemPermissions: [] as string[] };
 
-function harness(opts: { tools?: ToolRow[]; registryHolders?: boolean } = {}) {
+function harness(opts: {
+    tools?: ToolRow[];
+    registryHolders?: boolean;
+    /** More object and standalone action declarations, as the merged listings serve them. */
+    objects?: any[];
+    standalone?: any[];
+    /** A real engine whose handler registry answers `executeAction` (package-keyed, ADR-0150 D4). */
+    engine?: ObjectQL;
+} = {}) {
     const tools = opts.tools ?? TOOLS;
-    const objects = new Map(OBJECTS.map((o) => [o.name, o]));
+    const allObjects: any[] = [...OBJECTS, ...(opts.objects ?? [])];
+    const allStandalone: any[] = [...STANDALONE, ...(opts.standalone ?? [])];
+    const objects = new Map(allObjects.map((o) => [o.name, o]));
     const holdersOf = (name: string) => tools.filter((t) => t.record.name === name && t.pkg !== '').map((t) => t.pkg);
     const registry: any = {
         getObject: (n: string) => objects.get(n),
@@ -120,14 +134,17 @@ function harness(opts: { tools?: ToolRow[]; registryHolders?: boolean } = {}) {
         ...(opts.registryHolders === false ? {} : { packageScopedHoldersOf: (_type: string, name: string) => holdersOf(name) }),
         getNamespaceOwners: (ns: string) => Object.values(MANIFESTS).filter((m) => m.namespace === ns).map((m) => m.id),
     };
-    const executeAction = vi.fn(async (_object: string, _action: string, ctx: any) => ({ ran: true, params: ctx?.params }));
+    const engine = opts.engine;
+    const executeAction = vi.fn(async (object: string, action: string, ctx: any, options?: { packageId?: string }) =>
+        engine ? engine.executeAction(object, action, ctx, options) : ({ ran: true, params: ctx?.params }));
     const ql: any = {
         registry,
         getSchema: (n: string) => objects.get(n),
         find: vi.fn(async (_o: string, q: any) => (q?.where?.id === undefined || q.where.id === 'rec_1' ? [{ id: 'rec_1', name: 'Row' }] : [])),
         insert: vi.fn(), update: vi.fn(), delete: vi.fn(),
         executeAction,
-        listRegisteredActions: () => [...OBJECTS.flatMap((o) => o.actions.map((a) => ({ objectName: o.name, actionName: handlerKey(o.name, a.name) }))),
+        listRegisteredActions: (options?: { packageId?: string }) => engine ? engine.listRegisteredActions(options) : [
+            ...OBJECTS.flatMap((o) => o.actions.map((a) => ({ objectName: o.name, actionName: handlerKey(o.name, a.name) }))),
             ...STANDALONE.map((a) => ({ objectName: a.objectName, actionName: handlerKey(a.objectName, a.name) }))],
     };
     const protocol: any = {
@@ -143,12 +160,16 @@ function harness(opts: { tools?: ToolRow[]; registryHolders?: boolean } = {}) {
             if (holders.length === 1) return { kind: 'package', packageId: holders[0] };
             return tools.some((t) => t.record.name === name && t.pkg === '') ? { kind: 'environment' } : { kind: 'package', packageId: callerPackageId };
         }),
-        getMetaItemForExecution: vi.fn(async ({ name, packageId }: { name: string; packageId: string }) => {
+        getMetaItemForExecution: vi.fn(async ({ type, name, packageId }: { type?: string; name: string; packageId?: string }) => {
+            if (type === 'action') {
+                const action = allStandalone.find((a) => a.name === name && (packageId === undefined || a._packageId === packageId));
+                return action ? { item: action } : {};
+            }
             const row = tools.find((t) => t.record.name === name && t.pkg === packageId);
             return row ? { item: { _packageId: row.pkg, ...row.record } } : {};
         }),
         getMetaItems: vi.fn(async ({ type }: { type: string }) => ({
-            items: type === 'object' ? OBJECTS : type === 'action' ? STANDALONE : type === 'flow' ? FLOWS : [],
+            items: type === 'object' ? allObjects : type === 'action' ? allStandalone : type === 'flow' ? FLOWS : [],
         })),
     };
     const flows = new Map(FLOWS.map((f) => [f.name, f]));
@@ -157,8 +178,8 @@ function harness(opts: { tools?: ToolRow[]; registryHolders?: boolean } = {}) {
     const metadata: any = {
         load: vi.fn(async () => null),
         loadDiagnosed: vi.fn(async () => ({ data: null, degraded: false, errors: [] })),
-        loadMany: vi.fn(async (type: string) => (type === 'action' ? STANDALONE : [])),
-        listObjects: vi.fn(async () => OBJECTS),
+        loadMany: vi.fn(async (type: string) => (type === 'action' ? allStandalone : [])),
+        listObjects: vi.fn(async () => allObjects),
         getObject: vi.fn(async (n: string) => objects.get(n)),
     };
     const services: Record<string, unknown> = { objectql: ql, data: ql, metadata, protocol, automation };
@@ -599,5 +620,120 @@ describe('the binding and the input mapping, read as stored', () => {
         const both = { ...binding, input: { reason: { param: 'note' }, note: { param: 'note' } } };
         expect(mapToolRecordInput({ binding: both, declared: ['note'], supplied: { note: 'from the model' }, currentUserId: undefined }))
             .toEqual({ ok: true, values: { reason: 'from the model', note: 'from the model' } });
+    });
+});
+
+describe('a record bound to a script action of an environment-authored package runs as the action door runs it', () => {
+    // The stored rows of a package installed through the protocol and authored
+    // through the draft door: the object and its body actions carry the
+    // package's stamp, and the engine plugin's authored-action resync binds
+    // each body under `metadata-service`, the environment's handler slot.
+    const NOTE = { name: 'mz_note', label: 'Note', fields: {}, _packageId: NOTES };
+    const body = { language: 'js', source: 'return { pong: true };' };
+    const PING = { name: 'ping_note', label: 'Ping', objectName: 'mz_note', type: 'script', body, ai: { exposed: true }, _packageId: NOTES };
+    const GATE = { name: 'gate_note', label: 'Gate', objectName: 'mz_note', type: 'script', body, ai: { exposed: true, requiresConfirmation: true }, _packageId: NOTES };
+    const NOTE_TOOLS: ToolRow[] = [
+        { pkg: NOTES, record: tool('ping_it', { type: 'action', objectName: 'mz_note', name: 'ping_note' }) },
+        { pkg: NOTES, record: tool('gate_it', { type: 'action', objectName: 'mz_note', name: 'gate_note' }) },
+    ];
+    const authored = () => {
+        const engine = new ObjectQL();
+        const bodies: string[] = [];
+        for (const action of [PING, GATE]) {
+            engine.registerAction('mz_note', action.name, async () => { bodies.push(action.name); return { pong: true }; }, 'metadata-service');
+        }
+        const h = harness({ tools: NOTE_TOOLS, objects: [NOTE], standalone: [PING, GATE], engine });
+        return { h, bodies };
+    };
+
+    it('the action door runs the stored script action (the control)', async () => {
+        const { h, bodies } = authored();
+        const direct: any = await dispatchAction(h.kernel, {
+            executionContext: PERSON as any, environmentId: 'platform', objectName: 'mz_note', actionName: 'ping_note', posture: 'ai',
+        });
+        expect(direct.status, JSON.stringify(direct.body)).toBe(200);
+        expect(bodies).toEqual(['ping_note']);
+    });
+
+    it('the tool-record door runs it too: 200, its body ran once', async () => {
+        const { h, bodies } = authored();
+        const res = await h.call('ping_it', NOTES);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(bodies).toEqual(['ping_note']);
+    });
+
+    it('a gated stored script action: refused 428 without the person, run once confirmed', async () => {
+        const { h, bodies } = authored();
+        const refused = await h.call('gate_it', NOTES);
+        expect({ status: refused.status, code: refused.body.error.code }).toEqual({ status: 428, code: 'ACTION_CONFIRMATION_REQUIRED' });
+        expect(bodies).toEqual([]);
+        const confirmed = await h.call('gate_it', NOTES, { confirm: true });
+        expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+        expect(bodies).toEqual(['gate_note']);
+    });
+});
+
+describe('`expectedBinding`: the door runs only the binding the caller expects', () => {
+    const CLOSE_IT = { type: 'action', objectName: 'crm_case', name: 'close_case', input: { origin: 'ai', closed_by: { context: 'current_user' } } } as const;
+
+    it('the binding the caller read runs as before, compared structurally (key order is not a difference)', async () => {
+        const h = harness();
+        const expectedBinding = { type: 'action', name: 'close_case', input: { closed_by: { context: 'current_user' }, origin: 'ai' }, objectName: 'crm_case' } as const;
+        const res = await h.call('close_it', BASE, { arguments: { reason: 'duplicate' }, expectedBinding });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(ran(h)).toBe(1);
+    });
+
+    it('a record rebound between the caller\'s read and the call is refused 409 `binding_changed`, and nothing runs', async () => {
+        // The caller read `close_it` bound to `close_case`; before its call, the record was rebound to `reopen_case`.
+        const tools: ToolRow[] = [{ pkg: BASE, record: tool('close_it', { type: 'action', objectName: 'crm_case', name: 'reopen_case' }) }];
+        const h = harness({ tools });
+        const res = await h.call('close_it', BASE, { arguments: { reason: 'duplicate' }, expectedBinding: CLOSE_IT });
+        expect({ status: res.status, code: res.body.error.code, reason: res.body.error.details.reason })
+            .toEqual({ status: 409, code: 'RESOURCE_CONFLICT', reason: 'binding_changed' });
+        expect(ran(h)).toBe(0);
+        expect(h.execute).not.toHaveBeenCalled();
+    });
+
+    it('a rebound flow record is refused the same way, before its confirmation is asked', async () => {
+        const h = harness();
+        const res = await h.call('followup_c', PAIR, { arguments: { note: 'n' }, expectedBinding: { type: 'flow', name: 'crm_followup', input: { note: { param: 'reason' } } } });
+        expect({ status: res.status, reason: res.body.error.details.reason }).toEqual({ status: 409, reason: 'binding_changed' });
+        expect(h.execute).not.toHaveBeenCalled();
+    });
+
+    it('absent, the door runs the binding it reads: the rebound record runs', async () => {
+        const tools: ToolRow[] = [{ pkg: BASE, record: tool('close_it', { type: 'action', objectName: 'crm_case', name: 'reopen_case' }) }];
+        const h = harness({ tools });
+        expect((await h.call('close_it', BASE)).status).toBe(200);
+        expect(h.executeAction.mock.calls.map((c) => c[1])).toEqual([handlerKey('crm_case', 'reopen_case')]);
+    });
+
+    it('an `expectedBinding` the record reader cannot read is the caller\'s 400, and nothing is resolved', async () => {
+        const h = harness();
+        const res = await h.call('close_it', BASE, { expectedBinding: { type: 'action', name: '' } as any });
+        expect({ status: res.status, code: res.body.error.code }).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+        expect(res.body.error.details.fields[0].field).toBe('expectedBinding');
+        expect(h.protocol.resolveCallerPackageAddress).not.toHaveBeenCalled();
+    });
+
+    it('what "the same binding" means: target, object and every input value, structurally', () => {
+        const base: ToolRecordBinding = { type: 'action', objectName: 'o', name: 'a', input: { k: 'v', n: 1, p: { param: 'x' }, u: { context: 'current_user' }, z: null } };
+        const same = (b: unknown) => sameToolRecordBinding(base, toolRecordBindingOf({ binding: b }) as ToolRecordBinding);
+        expect(same({ name: 'a', objectName: 'o', type: 'action', input: { z: null, u: { context: 'current_user' }, p: { param: 'x' }, n: 1, k: 'v' } })).toBe(true);
+        expect(same({ ...base, type: 'flow', objectName: undefined })).toBe(false);
+        expect(same({ ...base, name: 'b' })).toBe(false);
+        expect(same({ ...base, objectName: 'other' })).toBe(false);
+        expect(same({ type: 'action', name: 'a', input: base.input })).toBe(false); // objectName dropped: a top-level target
+        expect(same({ ...base, input: { ...base.input, k: 'w' } })).toBe(false);
+        expect(same({ ...base, input: { ...base.input, n: '1' } })).toBe(false); // `===`: 1 is not '1'
+        expect(same({ ...base, input: { ...base.input, p: { param: 'y' } } })).toBe(false);
+        expect(same({ ...base, input: { ...base.input, p: 'x' } })).toBe(false); // a constant is not a `{ param }` source
+        expect(same({ ...base, input: { ...base.input, extra: 1 } })).toBe(false);
+        const { z: _z, ...fewer } = base.input;
+        expect(same({ ...base, input: fewer })).toBe(false);
+        // An absent `input` and an empty one read the same.
+        const bare: ToolRecordBinding = { type: 'flow', name: 'f', input: {} };
+        expect(sameToolRecordBinding(bare, toolRecordBindingOf({ binding: { type: 'flow', name: 'f' } }) as ToolRecordBinding)).toBe(true);
     });
 });
