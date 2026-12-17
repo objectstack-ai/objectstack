@@ -51,7 +51,98 @@ export const appForm = defineMetadataForm({
       label: 'Navigation',
       description: 'Sidebar items and area grouping.',
       fields: [
-        { field: 'navigation', type: 'repeater', helpText: 'Nav tree — recursive structure' },
+        {
+          field: 'navigation',
+          type: 'repeater',
+          helpText: 'Nav tree — recursive structure',
+          // Row-property names (#17508), declared so `os i18n extract` emits a
+          // catalog key per row input and the panel names it in the console's
+          // language rather than by the item schema's English title. A
+          // navigation item is a union discriminated on `type`: this list is
+          // every authorable property of every member, `label` equal to the
+          // member schema's `.meta({ title })`, and Studio draws on each row
+          // only the entries its own member declares. No `type` here, so each
+          // input keeps its schema-derived widget.
+          //
+          // A declared row child is drawn with its own `helpText` and
+          // `required`, never the schema's: so every child carries curated
+          // help (the schema's `.describe()` is developer prose), and
+          // `required` is declared only where every member that has the key
+          // requires it. `id` is the one approximation (a separator's is
+          // optional); `children` is left unmarked (required on a group,
+          // optional on an object entry).
+          fields: [
+            {
+              field: 'type',
+              label: 'Type',
+              required: true,
+              helpText: 'What kind of menu item this is. It decides which other settings the item offers.',
+              options: [
+                { value: 'object', label: 'Object' },
+                { value: 'dashboard', label: 'Dashboard' },
+                { value: 'page', label: 'Page' },
+                { value: 'report', label: 'Report' },
+                { value: 'url', label: 'Link' },
+                { value: 'doc', label: 'Doc' },
+                { value: 'component', label: 'Component' },
+                { value: 'action', label: 'Action' },
+                { value: 'group', label: 'Group' },
+                { value: 'separator', label: 'Separator' },
+              ],
+            },
+            { field: 'id', label: 'ID', required: true, helpText: 'Unique within the app, in lowercase snake_case.' },
+            { field: 'label', label: 'Label', helpText: 'The text people see. Leave it empty to show the name of what the item opens.' },
+            { field: 'icon', label: 'Icon', helpText: 'Lucide icon name (e.g. "users", "briefcase")' },
+            // Each member's own target, drawn on its rows only.
+            { field: 'objectName', label: 'Object', required: true, helpText: 'The object whose records this item opens.' },
+            { field: 'viewName', label: 'View', helpText: "The list view to open. Leave it empty to open the object's default view." },
+            { field: 'recordId', label: 'Record ID', helpText: 'Open this one record instead of a list.' },
+            {
+              field: 'recordMode',
+              label: 'Record Mode',
+              helpText: 'Open the record for viewing or for editing. Used only with a record ID.',
+              options: [
+                { value: 'view', label: 'View' },
+                { value: 'edit', label: 'Edit' },
+              ],
+            },
+            { field: 'filters', label: 'Filters', helpText: 'Field values that filter the list it opens, in place of a saved view. Not combined with a view or a record ID.' },
+            { field: 'runAction', label: 'Run Action', helpText: "An action whose dialog opens when the object's list opens." },
+            { field: 'dashboardName', label: 'Dashboard', required: true, helpText: 'The dashboard this item opens.' },
+            { field: 'pageName', label: 'Page', required: true, helpText: 'The page this item opens.' },
+            { field: 'reportName', label: 'Report', helpText: "The report this item opens. Leave it empty to open the app's list of reports." },
+            { field: 'url', label: 'URL', required: true, helpText: 'A web address (http or https), a mailto: address, or an in-app path that starts with /.' },
+            { field: 'target', label: 'Target', helpText: 'Open the link in the same tab or in a new one.' },
+            { field: 'book', label: 'Book', helpText: 'The book to open. Set a book, a doc, or both.' },
+            { field: 'doc', label: 'Doc', helpText: 'The doc to open, by its name. With a book, it opens inside that book.' },
+            { field: 'componentRef', label: 'Component', required: true, helpText: 'The registered component this item shows (e.g. "metadata:directory").' },
+            { field: 'actionDef', label: 'Action', required: true, helpText: 'The action to run when the item is clicked, and the values passed to it.' },
+            { field: 'params', label: 'Params', helpText: 'Values passed to the page or component this item opens.' },
+            { field: 'expanded', label: 'Expanded', helpText: 'Whether the group starts open in the sidebar.' },
+            { field: 'children', label: 'Children', helpText: 'The menu items nested under this one.' },
+            { field: 'renamedFrom', label: 'Renamed From', helpText: "Earlier IDs of this group. Menu items other packages add under an old ID still land here." },
+            // Shared by every member (a separator keeps only `order`).
+            { field: 'order', label: 'Order', helpText: 'Position among items at the same level. Lower numbers come first.' },
+            { field: 'badge', label: 'Badge', helpText: 'A short text or number shown on the item, such as "New" or "3".' },
+            {
+              field: 'badgeVariant',
+              label: 'Badge Variant',
+              helpText: "The badge's style.",
+              options: [
+                { value: 'default', label: 'Default' },
+                { value: 'secondary', label: 'Secondary' },
+                { value: 'destructive', label: 'Destructive' },
+                { value: 'outline', label: 'Outline' },
+              ],
+            },
+            { field: 'keywords', label: 'Keywords', helpText: 'Other words people may search for to find this item, such as its old name. Used by search only.' },
+            { field: 'visible', label: 'Visible', helpText: 'Show the item only when this condition (CEL) is true.' },
+            { field: 'requiredPermissions', label: 'Required Permissions', helpText: 'Permissions a person needs to see this item.' },
+            { field: 'requiresObject', label: 'Requires Object', helpText: 'Hide the item unless this object is installed.' },
+            { field: 'requiresService', label: 'Requires Service', helpText: 'Hide the item unless this service is installed.' },
+            { field: 'dataSource', label: 'Data Source', helpText: 'Planned, not used yet: an API value the visibility condition will read as data.' },
+          ],
+        },
         {
           field: 'areas',
           type: 'repeater',
