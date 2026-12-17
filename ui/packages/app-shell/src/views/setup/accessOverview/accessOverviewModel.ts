@@ -129,3 +129,48 @@ export function visibleRows(
     folded: kept.filter((r) => r.system && !isShownSystemRow(r)),
   };
 }
+
+/** The explain picker's groups, in the order it draws them. */
+export interface ExplainPickerGroups {
+  /** Each app's objects, apps ordered by name, objects by label. */
+  apps: Array<{ app: string; rows: AccessOverviewRow[] }>;
+  /** The system objects the table draws among the others ({@link isShownSystemRow}). */
+  platform: AccessOverviewRow[];
+  /** The system objects the table folds: offered last, still selectable. */
+  otherSystem: AccessOverviewRow[];
+}
+
+/**
+ * The "check a person's access" object picker's groups (objectstack#41687),
+ * from the table's own classification: the apps first, then the platform
+ * objects the table shows, then the system objects it folds under
+ * "N more system objects". Nothing is dropped: every row lands in exactly
+ * one group. `appName` names a non-system row's app, `''` when it has none;
+ * those rows share one group named `unnamedApp`, ordered among the apps.
+ */
+export function explainPickerGroups(
+  rows: readonly AccessOverviewRow[],
+  appName: (row: AccessOverviewRow) => string,
+  unnamedApp: string,
+): ExplainPickerGroups {
+  const byLabel = (a: AccessOverviewRow, b: AccessOverviewRow) =>
+    a.label.localeCompare(b.label) || a.object.localeCompare(b.object);
+  const apps = new Map<string, AccessOverviewRow[]>();
+  const platform: AccessOverviewRow[] = [];
+  const otherSystem: AccessOverviewRow[] = [];
+  for (const row of rows) {
+    if (row.system) {
+      (isShownSystemRow(row) ? platform : otherSystem).push(row);
+      continue;
+    }
+    const app = appName(row) || unnamedApp;
+    apps.set(app, [...(apps.get(app) ?? []), row]);
+  }
+  return {
+    apps: [...apps.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([app, list]) => ({ app, rows: list.sort(byLabel) })),
+    platform: platform.sort(byLabel),
+    otherSystem: otherSystem.sort(byLabel),
+  };
+}
