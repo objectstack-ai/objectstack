@@ -797,9 +797,9 @@ export const ERROR_CODE_LEDGER = {
     // another operation, an empty key, the primary key `id`, an object whose
     // declaration cannot be read, a field the object does not declare or the
     // caller cannot read, and a field holding a list or a structured value.
-    // A caller who may not read the object never reaches these: the read
-    // check before match planning answers it `403 PERMISSION_DENIED` first
-    // (#39764 R-a).
+    // On an upsert, a caller who may not read the object never reaches these:
+    // the read check before match planning answers it `403
+    // PERMISSION_DENIED` first (#39764 R-a).
     'INVALID_REQUEST',
     'ITEM_LOCKED',                // _lock refuses the write/delete (ADR-0010 §3.3)
     'METADATA_CONFLICT',
@@ -1392,10 +1392,13 @@ export const ERROR_CODE_LEDGER = {
     // reports each row's `code` in its results, and the connector sync
     // executor in `@objectstack/service-automation` returns the same report.
     //
-    // The four match-key row codes below are also the batch upsert's
-    // (`POST /data/:object/batch`, `operation: 'upsert'` with `matchFields`,
-    // ruling 7777750322 on #41614): both doors match through the one rule in
-    // `utils/match-key.ts`, and the batch stamps them with `matchRowRefusal`
+    // Four of the match-key row codes below (`AMBIGUOUS_MATCH`,
+    // `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, `NON_SCALAR_MATCH_KEY`; not
+    // `NO_MATCH`, since the batch creates an unmatched row) are also the
+    // batch upsert's (`POST /data/:object/batch`, `operation: 'upsert'` with
+    // `matchFields`, ruling 7777750322 on #41614): both doors match through
+    // the one rule in `utils/match-key.ts`, and the batch stamps them with
+    // `matchRowRefusal`
     // on a failed row's `errors[]` (`code`, `httpStatus`) in its `200`/`207`
     // per-row report. Nothing is written for a row that carries one. The
     // import reports the same codes on its own row shape, with no status.

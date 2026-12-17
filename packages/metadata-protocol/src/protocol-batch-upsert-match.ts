@@ -85,8 +85,8 @@ function invalidRequest(message: string): Error {
  * match planning. A `matchFields` upsert reads the object to find each row's
  * record, so a caller who may not read the object is refused once, for the
  * request: `403 PERMISSION_DENIED`, thrown before any row runs and before
- * {@link planMatchFieldsUpsert}, so none of the planning refusals is reached
- * by such a caller. Answers the field names the caller may read
+ * {@link planMatchFieldsUpsert}, so on an upsert none of the planning
+ * refusals is reached by such a caller. Answers the field names the caller may read
  * (`getReadableFields`), which the plan treats as the fields the object
  * declares for this caller; `undefined` when there is nothing to judge (no
  * `matchFields`, another operation, which the plan refuses on its own, a
