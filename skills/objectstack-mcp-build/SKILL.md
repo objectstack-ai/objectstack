@@ -103,9 +103,7 @@ helper.
   or a person can ("can sales reps see contracts?"): call
   `describe_object_access` on the first ask. Never answer from documentation,
   or by reading permission sets one by one.
-- Answer from its `permissionSets` and `positions` rows. A `baseline` set is
-  held beside the positions and counts its row shows (`member`: by every
-  member who is not external). Two set rows of one name share one reach.
+- A `baseline` set is held beside the positions and counts its row shows
+  (`member`: by every member who is not external).
 - Say each part under `notRead` as not read, with its reason, never as no
-  access. `record.allowed: false` with no `decidedBy`: the record was not
-  found, or you cannot read it.
+  access.
