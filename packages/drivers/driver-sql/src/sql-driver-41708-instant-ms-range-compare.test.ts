@@ -29,9 +29,21 @@ import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dial
 
 const TABLE = 'os41708_note';
 
+/**
+ * `updated_at` is declared as the registry injects it on every object that
+ * keeps its audit fields (`applySystemFields`: `type: 'datetime'`), which is the
+ * shape the engine hands this driver. The declaration is what makes the driver
+ * bind an ISO comparand as its dialect's datetime literal: undeclared, MySQL
+ * refuses the raw `…Z` string (`Incorrect datetime value`, measured in the
+ * merge-queue Temporal Conformance run of PR #41713).
+ */
 const shape = {
   name: TABLE,
-  fields: { subject: { type: 'text' }, due_at: { type: 'datetime' } },
+  fields: {
+    subject: { type: 'text' },
+    due_at: { type: 'datetime' },
+    updated_at: { type: 'datetime', system: true, readonly: true },
+  },
 } as any;
 
 /** The lowering `judgeCallerUpdatePrecondition` applies to an instant, restated: the range of its millisecond. */
