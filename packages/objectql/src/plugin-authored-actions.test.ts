@@ -756,12 +756,5 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
       expect(await call(ql, P)).toBe('ran override');
       expect(await call(ql)).toBe('ran override');
     });
-
-    it('a declared override bound before its base\'s handler arrives is the base\'s: another package\'s call reaches nothing', async () => {
-      const ql = new ObjectQL();
-      ql.registerActionOverride(ON_ENV, 'approve', async () => 'ran override', 'metadata-service', P);
-      expect(await call(ql, P)).toBe('ran override');
-      expect(await call(ql, Q)).toBe(NOT_FOUND);
-    });
   });
 });

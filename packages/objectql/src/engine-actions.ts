@@ -465,17 +465,16 @@ export class ActionsFacet {
 
   /**
    * [ADR-0150 D4, #41815] Whether a call naming another package may fall back
-   * to the handler stack at `coordinate`: judged by its CODE owner
-   * ({@link codeOwnerOf}), never by the environment resync's label on top. A
-   * stack the resync alone registered — a package-stamped authored body bound
-   * at its package's coordinate, or a declared override whose base's handler
-   * has not arrived — is that holder's, never shared; the host's slot always
-   * is.
+   * to the entry at `coordinate` ({@link isSharedHandlerCoordinate}). A plain
+   * environment-authored body — the resync's label, no declared override — is
+   * never shared, wherever it is placed: bound at its package's coordinate it
+   * is that package's, as in the environment's slot it is the environment's,
+   * so a package-stamped body is reached by its own package's call and by no
+   * other package's. Every other entry is judged by its label, as before.
    */
   static isSharedEntry(coordinate: string, entry: ActionHandlerEntry): boolean {
-    if (coordinate === HOST_ACTION_COORDINATE) return true;
-    const owner = ActionsFacet.codeOwnerOf(entry);
-    return owner !== undefined && owner !== HOST_CODE_OWNER && isSharedHandlerCoordinate(coordinate, owner);
+    if (entry.package === ENVIRONMENT_ACTION_OWNER && entry.override !== true) return false;
+    return isSharedHandlerCoordinate(coordinate, entry.package);
   }
 
   /**

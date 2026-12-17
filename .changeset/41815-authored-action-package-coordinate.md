@@ -13,4 +13,4 @@ The resync now binds a package-stamped body at its package's coordinate, under t
 
 `ObjectQL#registerAction` takes an optional fifth argument, `coordinate`: the package coordinate of the handler when its owner label does not imply it. Omitted, nothing changes.
 
-A call naming a package with no handler of its own now falls back only to a shared handler judged by its code owner: a stack the authored-action resync alone bound (a package-stamped body, or a declared override whose base's handler has not arrived yet) belongs to its package and is never run for another package's call.
+A package-stamped body is reached only by its own package's address: a call naming another package with no handler of its own does not fall back to it, as it did not while the body sat in the environment's slot.
