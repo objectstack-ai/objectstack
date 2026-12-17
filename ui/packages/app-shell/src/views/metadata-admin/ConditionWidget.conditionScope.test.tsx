@@ -243,10 +243,12 @@ describe('ConditionWidget — no `WidgetContext` at all is byte-for-byte unchang
  *  - the other spec-schema types — served by the generic
  *    editor through `clientValidation`'s loader table rather than by a
  *    registered resource row, so they reach `conditionScopeForMetadataType`
- *    without ever appearing in `listMetadataResources()`.
+ *    without ever appearing in `listMetadataResources()`. A type that gains a
+ *    registered row leaves this list, and the "every registered metadata
+ *    resource has a ruled row" case then holds its verdict (`agent`,
+ *    registered for its create form by objectstack#41697).
  */
 const RULED_BEYOND_THE_REGISTRY = [
-  'agent',
   'analytics_cube',
   'api',
   'connector',
