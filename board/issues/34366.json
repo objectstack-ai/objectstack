@@ -1,7 +1,7 @@
 {
   "number": 34366,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@zhuangjianguo — 🟢 zhuangjianguo · 由 zhuangjianguo 账户的项目负责 · area:ux p1/p2",
+  "title": "[PM seat] repo:objectstack@zhuangjianguo — 🟢 zhuangjianguo · 由 zhuangjianguo 账户的项目负责 · topic #41429 (zone o1-uispec)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-16T09:36:37Z",
-  "updated_at": "2026-12-15T08:50:23Z",
+  "updated_at": "2026-12-16T22:05:50Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 48,
+  "comments": 49,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/34366",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 1** (the whole-repo lane). Only what another account must read lives here; the posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 zhuangjianguo\n\n- **Holder:** `zhuangjianguo` · `session_01Lft5DmyD4KpaTzSTGLtK5U` · seated 2026-12-14T06:35Z · 由 zhuangjianguo 账户的项目负责 (project \"Objectstack\").\n- **Intake:** every `area:ux` p1/p2 card, at most 5 running slots, on the maintainer's 「开 ux 专区派发，后续 ux p1/p2 都归你」 and 「并发5」 (2026-12-15T08:16Z, this seat's project timeline), after taking `repo:objectstack@os-steve`'s hand-over 7727309402 (receipt 7728325438). **Excluded** (os-steve keeps them): epic #41276 and its cards, topic #41407 and its cards, os-steve's in-flight #41375 #41301 #41089. The earlier `area:ai` intake went to os-steve 2026-12-15T01:12Z (record 7719656022).\n- **Zones:** `o1-ux` (scope record 7728336897) and `o1-uispec` for topic #41429's framework cards (scope record 7729039151; os-hotlong hand-over 7728540752, accepted 2026-12-15T08:46Z), sharing the 5 slots. Zone `o1-ai` closed 2026-12-15T01:12Z. Large cards (narrowing, contract) go to card threads, not the zone. Shared with `repo:objectstack@os-wangyibo`'s osw-ux: area:ux picks alternate (osw odd, o1 even); #41429's children are this seat's whole.\n- **Lease table:**\n\n| zone | paths | thread sessions |\n|:--|:--|:--|\n| `o1-ux` | each claim names its files (area:ux cards; never os-steve's layout/access hot files without `check-handover.mjs --inflight` + `overlap-check.mjs`) | zone thread |\n| `o1-uispec` | each claim names its files (#41429 children: `ui/**/index.css`, badge/alert/row-table blocks, PageHeader, PageView, ui lint, SDUI rule; ADR and AGENTS.md halves are Tier H) | zone thread (opening) |\n- **Patrol:** `trig_01G7TV1mHrupGHi42HimNgwB` · `35 */4 * * *`. **Mailbox:** PR objectstack-ai/objectstack#41231 (the old mailbox objectstack-ai/objectstack#38524 is closed).\n- **Successor-of:** `session_01QsR2jTsdScTh3o2fSjbxSz` (last stand-down brief 7250727435).\n\n- **Rename owed:** triage's request 7691223339 (seat names move to `LANE@ACCOUNT`) — a `scripts/pm/seat-numbers.mjs` row PR is dispatched; this post is renamed to `repo:objectstack@zhuangjianguo` once it merges. Until then it signs `repo:objectstack#1`.\n\n## Hot-file serial queue\n\n- none held by this seat. os-steve's hot files (layout `packages/spec/src/data/object.zod.ts`, `field.zod.ts`, `related-list-body-table.ts`, `ui/packages/app-shell/src/utils/deriveRelatedLists.ts`, `ui/packages/plugin-form/src/deriveMasterDetail.ts`, `ui/packages/app-shell/src/providers/MetadataProvider.tsx`, `ui/packages/plugin-detail/src/synth/**`; access: Setup positions / permission-set pages, Studio `en.ts` / `zh.ts`) are checked with `check-handover.mjs --inflight` + `overlap-check.mjs` before each claim.\n\n## In flight\n\n- none at 2026-12-15T08:15Z (all area:ai work landed or handed over; see 7719656022).\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n- Mailbox head is `claude/project-thread-8m6zqn` (not a `claude/mailbox-*` branch): `--close` leaves it for a person to delete.\n\n\n\n"

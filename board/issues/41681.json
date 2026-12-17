@@ -1,0 +1,36 @@
+{
+  "number": 41681,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): triage runs round-open --blocked-liveness each round",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T21:03:31Z",
+  "updated_at": "2026-12-16T22:27:16Z",
+  "closed_at": "2026-12-16T22:24:42Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-16T22:24:42Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41681",
+  "body": "Fixes #41646\n\nRule-change: yes\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感；分诊座位的职责文本多一条每轮必跑的检查，三个仓库里「挂着等待中、但等的卡都已完成」和「标了等待中却没写在等谁」的卡每轮自动列出。\n- 为什么做：维护者要求把「等待中卡是否已可放行」的检查做进每轮巡检；检查程序已上线，只差分诊职责文本点名它，这是该卡的最后一项。\n- 出错会怎样：只改分诊的职责说明，不改任何程序；若措辞有误，分诊座位会少跑或误读这项检查，直接撤回本改动即可恢复原文。\n- 要你做什么：请审阅这条新规则与同文件的压缩改写后合入（规则文本须人合）。\n\n## What changes\n- One new line in `.claude/skills/pm-dispatch/references/triage-duties.md`, right after the round-open `--gap` line: triage runs `round-open.mjs --blocked-liveness` every round (it reads the three boards in one run). Its unlock candidates (every `Blocked-by:` target closed as done or merged) feed the round's unlock sweep, released through `label-write.mjs` as today; its H4 rows (a `pm:blocked` card with no line) get a line written; its `Held` list (every target closed, one not as done) is not a candidate; exit 4 `INCOMPLETE` (a board or thread unread) is never read as clean. The wording follows the command's own header and output headings (`Unlock candidates`, `No Blocked-by line ... (H4)`, `Held`, `INCOMPLETE`).\n- Paid for in the same file, no ratchet raise: 18694 bytes before, 18693 after (ratchet row 18695 unchanged, headroom 2). The new line costs 257 bytes; 258 bytes were tightened (fix round 1, L1 R1 7786284106: the full stop after 「⛔ 不改级」 is restored, +2, so the self-triage limits stay their own sentence over all three cases):\n  - 41 continuation lines re-joined onto the line above (183 bytes): 30 sentence ends turned into `;` (5 bytes each), 9 lines that already ended in `;` (3 each), and two joins that keep their sentence end (3 each; the second, after 「⛔ 不改级」, is fix round 1), where the never-fold list meets the 收口卡 sentence, so the list's scope does not grow. No word changed in any of them. Joins were skipped wherever a line points at its neighbour by position (按上行定, 下条复审, 关否照下条, 下条除外, 例外:...下两行) and for 例外一 / 例外二 / 条件, so 「引本条」 still names one rule line.\n  - The human-floor list: the repeated lead-ins 「人工地板同含:」 (19 bytes) and 「地板同含:」 (13 bytes) dropped, the list now one line under 「人工地板(恒呈维护者):」. Same items, same order.\n  - The standalone (c) metadata gloss line folded into the (c) clause it defines, as a parenthetical (20 bytes).\n  - In the sweep-row age-out line, 「影响评测的行照上文评测条 ⛔ 不关 not_planned」 became 「影响评测的行照上文评测条」 (23 bytes): the eval line it points at already says ⛔ 不关 not_planned.\n- Before dropping any phrase I checked with `git grep` the self-tests that pin this file's text (backlog-review, check-pr-ruling-ref, close-cards, first-touch-sweep, label-write including its first-touch-order line filter, round-open's gap phrases). All stay green.\n\n## Tests\nOn head 27fe132eea (the fix head `8f925c30` changes one character; the ratchet and pinned self-tests were re-run there, see the final-head r2 comment 7786611990):\n<details><summary>Ratchet and the self-tests that pin this file's phrases: all exit 0</summary>\n\n- `node scripts/pm/check-skill-line-ratchet.mjs`: exit 0, `triage-duties.md is 18693 bytes (ceiling 18695; headroom 2)` on fix head `8f925c30`; `--self-test` 124 cases pass.\n- `backlog-review --self-test` 101 cases; `check-pr-ruling-ref --self-test` 112; `close-cards --self-test` 321; `first-touch-sweep --self-test` 105; `label-write --self-test` 578; `round-open --self-test` 81; `check-half-states --self-test` 5568. All exit 0.\n- `node scripts/check-nul-bytes.mjs`: OK, no raw control bytes.\n</details>\n\n## Acceptance notes\n- Card Acceptance, second line (\"the triage duties text names the command, so every triage seat runs it\"): this PR. The first line shipped in #41671.\n- `dispatch-gates.mjs --self-test` was started locally as an extra (it is not a derived family for this diff) and stopped after 20 minutes on the shared box. NOT MEASURED locally; CI owns it.\n\n## Verification\n<details><summary>dispatch-gates --commands: 26 derived, 26 run, all exit 0</summary>\n\n`--ran` reconciliation: 26 derived, 26 run, 0 NOT-MEASURED, 0 UNRUN. The first run of four gates exited 3 (PREREQUISITE NOT MET: no `node_modules`, then `@objectstack/formula` not built). After `pnpm install` and a locked build of formula and lint, all four were re-run and exited 0. Families: check-closing-keyword-parity (and `--self-test`), check-comment-mask-corpus, check-harness-current `--self-test`, check:doc-formula-expressions, adr-anchors, agent-test-spelling, cross-package-test-inputs, doc-authoring, driver-memory-census, gitlink-declared, nul-bytes, pm-close-cards, pm-governed-merges, pm-half-states, pm-issue-create, pm-label-write, pm-pr-ruling-ref, pm-prior-rulings, pm-record-recognisers, pm-settings-deny-roster, pm-skill-id-lint, pm-skill-ratchet, refd-timer-probe, skill-frame-sync, watch-hint-literal.\n</details>\n\n- `check-governed-merges.mjs --branch claude/issue-41646-triage-duties-liveness-line`: GOVERNED, `.claude/**` ×1, landing tier H (人合), 105 changed lines (+32 / −73).\n- Read first: `.claude/skills/pm-dispatch/references/triage-duties.md`. The highest-risk hunk is the new line 8; next, the joined human-floor line (the list's items must be the same as before).\n- Two-minute check: `wc -c .claude/skills/pm-dispatch/references/triage-duties.md` prints 18693, and `git diff origin/main -- .claude/skills/pm-dispatch/references/triage-duties.md --word-diff` shows the new line, plus joins that add or remove no words other than the two lead-ins, the (c) line move and the one eval clause listed above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj7Jo7fyFWKKvjqeZG\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzj7Jo7fyFWKKvjqeZG -->\n"
+}

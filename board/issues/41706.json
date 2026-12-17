@@ -1,0 +1,36 @@
+{
+  "number": 41706,
+  "kind": "pull_request",
+  "title": "docs(metadata-lifecycle): an unrelated app's own same-named item is its own, not a sealed overlay",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T00:15:13Z",
+  "updated_at": "2026-12-17T00:57:31Z",
+  "closed_at": "2026-12-17T00:57:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T00:57:29Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41706",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgLintPw6fpqUAJ7oa6PpvJv)_\n\nFixes #41165\nClaim: https://github.com/objectstack-ai/objectstack/issues/41165#issuecomment-7790137285\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none taught — checked `skills/objectstack-data/**` and `skills/objectstack-mcp-build/**` for the overlay seal, `NOT_OVERRIDABLE`, `metadata_sealed_overlay_unserved`, same-named items and a bare read of such a name: neither skill teaches them. The two nearby claims, `objectstack-data/rules/security.md` L62 (a grant names `permission_set_package` when two packages hold the name, else `409`) and L217 (a queue's `ambiguous-in-environment`), already agree with the merged rule and are left as they are.\n\n## 维护者速读\n\n- 用户看到什么:元数据生命周期文档现在写明,两个互不相关的应用里的同名项各归各的应用:按自己应用的地址读、存、删、运行都正常;不指明应用读这个名字会报 409,点名两个应用。\n- 为什么:#34402 那组修复(#41163 读、#41212 登记槽、#41338 写、#41339/#41358 流程运行、#41295 卸载)已合并,文档仍只写\"封存的托管项上的存储行不被任何读取服务\"。\n- 如果错了会怎样:只是文档,撤回即可。\n- 你需要做什么:无。\n\n## What changes\n\n`content/docs/concepts/metadata-lifecycle.mdx`: one paragraph after the sealed-overlay paragraph, stated as `main` 3015370c answers after the #34402 chain:\n\n- which rows still meet the seal: no package, the shipper's own, its `<X>.custom` pair, a namespace co-owner, a dependent on a type a declared override applies to (ADR-0146 D2), a body declaring `overrides`;\n- any other package's stored row of a sealed runtime-authorable type is its own item: saved, published, deleted, served, listed and run at its own `?package=` address; the shipper's address, list entry and runtime keep the shipper's item; the unscoped list names both;\n- a read naming no package answers `409 RESOURCE_CONFLICT` naming both holders; for the ten registry slot types a door resolving a bare name over the registry (webhook activation and redelivery) refuses `ambiguous-in-environment`; remedy: name the package;\n- same-named flows each run; boot names no such row; uninstalling either package serves the other's at once;\n- the overlay types and the code-only types are not judged this way.\n\n## Verification\n\n- `check-handover --inflight --paths=content/docs/concepts/metadata-lifecycle.mdx --card=41165`: exit 2, one claim-level meet: #41413 (claim 7787746455, the seat's) claims the `content/docs` directory; its PR #41693 touches six other `content/docs` files and not this one.\n- `overlap-check`: VERDICT clean, merges cleanly into `origin/main` 3015370c.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaB2eYxyL359iWqeNo\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaB2eYxyL359iWqeNo -->"
+}

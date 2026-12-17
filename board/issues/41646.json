@@ -2,8 +2,8 @@
   "number": 41646,
   "kind": "issue",
   "title": "Triage round probe: run the blocked-card liveness rows (H19 / H4) every round on all three boards",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,22 +12,23 @@
   },
   "labels": [
     "area:fleet",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-16T14:44:21Z",
-  "updated_at": "2026-12-16T19:11:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T22:27:42Z",
+  "closed_at": "2026-12-16T22:24:43Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41646",
-  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n## 维护者速读\n- 做什么：让分诊每轮巡检自动列出「挂着等待中、但等的卡其实都做完了」的卡，以及「标了等待中却没写在等谁」的卡，三个仓库都查。\n- 为什么：12-16 的 p1/p2 排查发现 14 张卡的阻塞方早就完成，却一直挂着等待中没人放行（逐张见 #39279 的 R1882 记录）。仓库里其实已有这项检查，只是没人定时跑。\n- 来源：维护者 2026-12-16 原话「开一张卡（p2、area:fleet），把这个检查做进 scripts/pm 的每轮探测」。\n\nSource: fleet\nFiling gate: ③ 「开一张卡（p2、area:fleet），把这个检查做进 scripts/pm 的每轮探测」\n\n## What happened\n- The p1/p2 audit of 2026-12-16 unlocked 14 `pm:blocked` cards whose every `Blocked-by:` target had long closed or merged: #41535, #41455, #41453, #41416, #41404, #41330, #41294, #41176, #41165, #41058, #41052, #40918, #40241, hotcrm#2569.\n- The check already exists: `scripts/pm/check-half-states.mjs` H19 (a target closed or merged) and H4 (no `Blocked-by:` line in either channel). A live sweep at 2026-12-16T14:40Z reported them correctly on this board.\n- Nothing runs it. `.github/workflows/half-state-patrol.yml` declares no schedule; its last runs are `pull_request` events on 2026-12-08. `round-open.mjs` and `seat-probe.mjs` import helpers from `check-half-states.mjs` but do not run H19 / H4. So a release waited on someone reading by hand.\n- In the meantime triage ran a scratch script each round. It is not in the repo and is lost when the session ends.\n\n## What to build\n1. The triage round's probe (whichever entry point the round already runs, `round-open.mjs` or `seat-probe.mjs`) prints, each round, the open `pm:blocked` cards whose `Blocked-by:` targets are ALL closed-as-done or merged (the unlock candidates), and the `pm:blocked` cards with no line (H4). Reuse H19 / H4's readers; ⛔ do not restate them.\n2. Cover objectstack-ai/objectstack, objectstack-ai/cloud and objectstack-ai/hotcrm in one run, cross-repo targets resolved (H19 already resolves them).\n3. Separate \"all targets closed\" from H19's partial rows (\"1 of 3 closed\"); only the first is an unlock candidate.\n4. Report-only, as H19 is: the release stays the unlock sweep's act through `label-write.mjs`.\n\n## A reader gap seen on the same sweep\n- #41633's body writes the line with a full-width colon (`- Blocked-by：objectstack-ai/cloud#5832…`), and H4 reported it as having no line. Decide whether `BLOCKED_BY_PRESENT` and the target reader accept `：` (Chinese-language cards use it), or whether the line is normalised at write time.\n\n## Acceptance\n- One command in the triage round prints the unlock candidates and the no-line cards for all three boards, with a self-test case for each.\n- The triage duties text names the command, so every triage seat runs it."
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n## 维护者速读\n- 做什么：让分诊每轮巡检自动列出「挂着等待中、但等的卡其实都做完了」的卡，以及「标了等待中却没写在等谁」的卡，三个仓库都查。\n- 为什么：12-16 的 p1/p2 排查发现 14 张卡的阻塞方早就完成，却一直挂着等待中没人放行（逐张见 objectstack-ai/objectstack#39279 的 R1882 记录）。仓库里其实已有这项检查，只是没人定时跑。\n- 来源：维护者 2026-12-16 原话「开一张卡（p2、area:fleet），把这个检查做进 scripts/pm 的每轮探测」。\n\nSource: fleet\nFiling gate: ③ 「开一张卡（p2、area:fleet），把这个检查做进 scripts/pm 的每轮探测」\n\n## What happened\n- The p1/p2 audit of 2026-12-16 unlocked 14 `pm:blocked` cards whose every `Blocked-by:` target had long closed or merged: objectstack-ai/objectstack#41535, objectstack-ai/objectstack#41455, objectstack-ai/objectstack#41453, objectstack-ai/objectstack#41416, objectstack-ai/objectstack#41404, objectstack-ai/objectstack#41330, objectstack-ai/objectstack#41294, objectstack-ai/objectstack#41176, objectstack-ai/objectstack#41165, objectstack-ai/objectstack#41058, objectstack-ai/cloud#5863, objectstack-ai/objectstack#40918, objectstack-ai/objectstack#40241, hotcrm#2569.\n- The check already exists: `scripts/pm/check-half-states.mjs` H19 (a target closed or merged) and H4 (no `Blocked-by:` line in either channel). A live sweep at 2026-12-16T14:40Z reported them correctly on this board.\n- Nothing runs it. `.github/workflows/half-state-patrol.yml` declares no schedule; its last runs are `pull_request` events on 2026-12-08. `round-open.mjs` and `seat-probe.mjs` import helpers from `check-half-states.mjs` but do not run H19 / H4. So a release waited on someone reading by hand.\n- In the meantime triage ran a scratch script each round. It is not in the repo and is lost when the session ends.\n\n## What to build\n1. The triage round's probe (whichever entry point the round already runs, `round-open.mjs` or `seat-probe.mjs`) prints, each round, the open `pm:blocked` cards whose `Blocked-by:` targets are ALL closed-as-done or merged (the unlock candidates), and the `pm:blocked` cards with no line (H4). Reuse H19 / H4's readers; ⛔ do not restate them.\n2. Cover objectstack-ai/objectstack, objectstack-ai/cloud and objectstack-ai/hotcrm in one run, cross-repo targets resolved (H19 already resolves them).\n3. Separate \"all targets closed\" from H19's partial rows (\"1 of 3 closed\"); only the first is an unlock candidate.\n4. Report-only, as H19 is: the release stays the unlock sweep's act through `label-write.mjs`.\n\n## A reader gap seen on the same sweep\n- objectstack-ai/objectstack#41633's body writes the line with a full-width colon (`- Blocked-by：objectstack-ai/cloud#5832…`), and H4 reported it as having no line. Decide whether `BLOCKED_BY_PRESENT` and the target reader accept `：` (Chinese-language cards use it), or whether the line is normalised at write time.\n\n## Acceptance\n- One command in the triage round prints the unlock candidates and the no-line cards for all three boards, with a self-test case for each.\n- The triage duties text names the command, so every triage seat runs it."
 }

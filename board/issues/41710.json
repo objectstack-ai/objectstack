@@ -1,0 +1,32 @@
+{
+  "number": 41710,
+  "kind": "issue",
+  "title": "Page frame draws no h1 below 768px for a source page of type record or with no type",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T01:09:51Z",
+  "updated_at": "2026-12-17T02:15:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41710",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nADR-0167 D3 states the one-`h1` page rule without condition: the page frame draws the page's single `h1` from its `label`. On a phone-width viewport (below 768px), a source page whose `type` is `record`, or that declares no `type` (`PAGE_TYPE_DEFAULT` is `record`), gets no `h1` from the frame. The page then has no title on a phone.\n\nSeam (read on `origin/main` by contract review 7788038107, not run): `PAGE_TYPE_DEFAULT` in `packages/spec/src/ui/default-record-page.ts` → `headerOwnsTitle` in `ui/packages/components/src/renderers/layout/page.tsx`.\n\nFound during review of PR #41673 (card #41441, UI spec page): dev report 7789793871 (out-of-scope finding, class b), L1 REWORK 7788064005 reserved the filing for the seat. Reach: NOT MEASURED. No public-door reading was taken.\n\n## Done when\n\n- A record-type or untyped source page renders exactly one `h1` (its `label`) below 768px as well as above, as ADR-0167 D3 states, or the ADR's rule is changed by a ruling.\n- A renderer test pins the phone-width case for both the `record` type and the no-`type` default.\n\nDedupe words: source page h1, record type, headerOwnsTitle, PAGE_TYPE_DEFAULT, phone title."
+}

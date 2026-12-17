@@ -1,0 +1,32 @@
+{
+  "number": 41708,
+  "kind": "issue",
+  "title": "A by-id update a host can make conditional on a stored value (compare-and-set), for a background agent run's write-back",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T01:01:38Z",
+  "updated_at": "2026-12-17T02:18:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41708",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n\n**Why:** cloud#5696 (the background executor of customer agents, ADR-0165) writes the agent's reply into a field of the record it read when the run started. It must never overwrite an edit made while the model ran (ADR-0164 D6, cloud#5688 rule 3). Today cloud re-reads `updated_at` and then writes — a read-then-write, so an edit landing between the two is overwritten (carry-over 7700408179 on cloud#5696). Record-triggered runs raise the concurrency, so the window is now real.\n\n**What exists:** the engine already evaluates a precondition on a by-id update (`OperationContext.writePrecondition`, ADR-0142 D4, used by the insert path's assignment cursor and the stored-expression backfill), but it is reachable only through the module-private `WRITE_PRECONDITION_OPTION` symbol in `engine-top-level.ts`. A `where` naming more than `id` on a by-id update is refused (`unhonouredByIdPredicateKeys`, #11009), and the predicate path (`multi: true`) is a different write (no per-row pre-image binding as on by-id).\n\n**Ask:** expose the precondition as a public, typed option of the by-id update on `IDataEngine.update` (e.g. `expect: { updated_at: <value as read> }`), answered with a branded conflict error (`RESOURCE_CONFLICT`) when the stored row no longer matches, with every other door of the by-id update unchanged (hooks, field security, `strictReadonlyWrites`, validation). Atomic in the driver (the predicate in the UPDATE's WHERE), not a second read.\n\n**Acceptance:** an update with `expect` that matches writes and runs its hooks as today; one that does not match writes nothing, runs no `after*` hook and throws the conflict; an engine test drives both on the SQL driver.\n\n**Then cloud:** `writeBackReply` passes `expect: { updated_at }` and maps the conflict to `RESOURCE_CONFLICT` (WRITE_BACK_STALE_MESSAGE), dropping the re-read.\n\n---\n\n## Second ask, same card or its own: two skip words the run contract lacks\n\n`AiAgentRunSkipReasonSchema` (objectstack#40917) is closed, and two checks the host runs at the start of a background run (cloud#5696) have no word in it:\n\n- `condition_not_met`: the trigger's `condition` no longer holds on the record when the queued run starts (the record changed after the save that handed it over). Judged again only when the condition does not read `previous`.\n- `field_locked`: the write-back field is read-only on that record when the run starts (`readonly`, or `readonlyWhen` per `judgeFieldWriteLock`: a lock, a closed record), so the write would be refused; the model is not called.\n\nToday cloud lists both as `skipped` with no `skipReason` (the schema leaves it optional) rather than under a word that says something else. Ask: add both words to the enum, with the meaning above, so the runs page can say why. The cloud's hourly cap per agent (100 an hour, Jack 2026-12-16) is listed as `rate`; say whether the contract wants its own word for it instead.\n\n---\n\n## Third ask (contract wording): when `startedBy` is absent\n\n`AiAgentRunSchema.startedBy` says it is absent \"only on a background run skipped with no_account\". A host learns the account only when it enters it, so `startedBy` is also absent on a queued run (not started yet) and on a run skipped by a check that comes before the entrance (the agent gone or changed, inactive, the disable switch, the background switch, the plan). Ask: reword the description to \"absent until the account was entered: a queued run, and a run skipped before the entrance (no_account among them)\"."
+}

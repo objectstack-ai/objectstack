@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:queue",
+    "pm:blocked",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T17:25:39Z",
-  "updated_at": "2026-12-16T18:18:44Z",
+  "updated_at": "2026-12-16T23:30:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41664",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: fleet — nits N1–N3 of contract review 7778714741 on PR #41649 (card #41412, layout topic #41407).\n\n## What is wrong\n\n1. `lookupPackageOf` reads the child's raw `objectContributors`, but the fold withholds disabled packages' extensions. So when a disabled package and an enabled one both add the same field to the child, and the disabled one folds first, the enabled package's `child.field` placement is skipped although the served field is its own. The skip is named in the boot log.\n2. `defineStack` accepts a body's `child.field` without checking whether another body in the stack adds the same field. The registry gives the field to the first in fold order, so build time accepts what boot time skips.\n3. When a placement's `label` / `columns` meet a covering parent entry, only the boot log says so. `os validate` sees both in one stack but stays silent.\n\n## Done when\n\nThe lookup owner is read from the same contributor set the fold serves (disabled withheld). `defineStack` refuses or warns on a `child.field` that another body in the stack also adds. `os validate` reports the covering case the boot log names. Each part is pinned.\n\nIf-never-done: a rare two-package edge silently drops a placement, and authors learn about covered placements only from boot logs.\nRe-check: `git grep -n \"lookupPackageOf\" -- packages`"

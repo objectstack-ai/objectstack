@@ -1,0 +1,30 @@
+{
+  "number": 41720,
+  "kind": "issue",
+  "title": "Access overview: fold the external-member baseline's platform rows like everyone's (table and check-access picker)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-17T01:56:42Z",
+  "updated_at": "2026-12-17T02:15:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41720",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (fleet follow-up) · Source: dev report 7792198451 on #41687 (PR #41717), open question 1 · Parent: #41276\n\n## 维护者速读\n- **问题**：访问总览把「所有人都能读的平台对象」折叠进「另有 N 个系统对象」，但外部成员基线（`org_external`）读的平台对象没有折叠。所以全新的 showcase 上，有 7 个系统对象（4 个 `sys_oauth_*`、`sys_account`、`sys_api_key`、`sys_device_code`）仍然显示在表格里，「查某个人能否访问」下拉的「平台」组里也有它们。\n- **要你定**：A 保持现状，表格和下拉都照现行规则；B 外部成员基线和所有人一样折叠，表格和下拉一起变。\n- **时机**：第一阶段验收时和 O1–O10 一起定。在那之前卡挂 `pm:blocked`。\n\n## What is measured\n- `isShownSystemRow` (`ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewModel.ts`) folds a platform row only when every member reads it through the `everyone` baseline. Rows that `org_external` also reads stay shown.\n- On a fresh showcase at `f825ae5e`, the dev counted 24 app / 20 平台 / 93 其他系统对象 in the picker. The 7 objects above are in 平台 for this reason. The table shows them for the same reason (report 7792198451).\n- PR #41717 keeps the picker equal to the table (option A), per #41687's Scope.\n\n## Options\n- **A: keep as is.** The picker matches the table. Cost: #41687's acceptance bullet 1 (\"SCIM / OAuth / signing-key objects only appear in the last group\") holds for SCIM and signing keys but not for the OAuth objects. Effort: none.\n- **B: treat `org_external` like `everyone` in `isShownSystemRow`.** The table and the picker both fold these rows. Cost: changes the phase-1 overview table. Effort: S, UI only.\n- Dev's recommendation: B. Both baseline positions give every member of their kind the same platform rows, and the table's own rule is \"what every member reads of the platform is folded\".\n\nBlocked-by: #41276 (gate row: the maintainer's phase-1 acceptance in a running console)\n\n## Done when\nThe maintainer's choice is recorded on this card. If B, the overview table and the picker fold those rows, with a pin on the fold rule for the external baseline. If A, the card closes as decided.\n\nIf-never-done: ux — admins keep seeing OAuth / API-key internals among the shown platform rows of the access overview and its picker."
+}

@@ -1,0 +1,29 @@
+{
+  "number": 41722,
+  "kind": "pull_request",
+  "title": "fix(pm): l1-face reads @object-ui/i18n namespace catalogues as pack files",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T02:11:58Z",
+  "updated_at": "2026-12-17T02:12:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41722",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgW8JsNvZ7vpXeV6Nr2MYdDT)_\nFixes #41716\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:内部审核工具在检查改动时,现在能看出翻译分包里新加的文案键。\n- 属于车队审核工具的自查补漏,替一线审核席位省去手工比对。\n- 若判断有误,只会让审核多提示或少提示一条,工具可直接撤回,不影响产品。\n- 无。\n\n## What changes\n- `scripts/pm/l1-face-widening.mjs`: the pack-key matcher (`I18N_LOCALE_FILE`) now reads the lazy namespace catalogues `ui/packages/i18n/src/namespaces/NS/TAG.ts` beside `src/locales/TAG.ts`. Any namespace directory matches (studio, marketplace, developer, timesheet today; a new one needs no edit); a namespace's `index.ts` (its loader, already read as an entry for exports) and modules at the `namespaces/` root (`packNamespace.ts`) are excluded.\n- Route: a regex, not a walk over the `./namespaces/*` exports. Deriving the set from the manifest would be larger (each export maps to `dist/namespaces/NS/index.js`, so the catalogue set would still need a sibling-file rule), and the regex already avoids a hard namespace list.\n- `scripts/pm/l1-face.mjs`: three self-test cases in the declarations battery (floor 17 to 20); the fixture manifest gains a `./namespaces/marketplace` export.\n- Evidence text is the existing pack-key shape: `new pack key NAME in @object-ui/i18n (FILE; N more in M file(s))`.\n\n## Tests\n<details><summary>self-test, ablation, PR #41707 shape</summary>\n\n- `node scripts/pm/l1-face.mjs --self-test` at 4172380b: `✓ l1-face self-test: 74 cases pass across 7 batteries — offline, no network.` exit 0.\n- Ablation (matcher restored to main's, self-test file kept): exit 1, `✗ l1-face self-test: 2 of 74 case(s) failed.` The namespace flag case reads `got [\"ok\",false], want [\"flag\",true]`; restored afterwards.\n- PR #41707 shape: measured by fixture, not live. The PR's head has moved to 6d4942dd, so `--pr 41707` no longer reads ad59ad31. The fixture uses the three keys ad59ad31 adds (from `compare/main...ad59ad31`) across all 11 marketplace catalogues in listing order; it flags naming `grantConfirmTitle` in `.../namespaces/marketplace/ar.ts; 32 more in 11 file(s)`.\n</details>\n\n## Acceptance notes\n- The studio namespace (a `{token}` string table, not pack-shaped) also matches: it is published through `./namespaces/studio`, so an added key there widens a published surface too.\n\n## Verification\n- Read first: `scripts/pm/l1-face-widening.mjs` (the regex, especially the `index.ts` lookahead), then the three new cases in `scripts/pm/l1-face.mjs` declarations battery.\n- Two minutes: `node scripts/pm/l1-face.mjs --self-test` prints `74 cases pass`.\n<details><summary>Gates (local, at 4172380b)</summary>\n\n`dispatch-gates --ran`: 32 derived, 30 run (all exit 0), 2 NOT-MEASURED: `check-self-test-workflow-commands.mjs` (spawnSync ETIMEDOUT running another script's self-test on the shared box, twice) and `pnpm check:pm-dispatch-gates` (over a 240s local cap). Both go to CI.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

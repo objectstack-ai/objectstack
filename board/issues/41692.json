@@ -1,0 +1,37 @@
+{
+  "number": 41692,
+  "kind": "pull_request",
+  "title": "feat(plugin-auth): a managed host can accept a deactivation as deferred, and the ban door says so",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T23:01:40Z",
+  "updated_at": "2026-12-17T01:07:47Z",
+  "closed_at": "2026-12-17T01:07:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T01:07:45Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41692",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBGG6u7mgS15NvFUoqxGsnjP)_\n\nFixes #41342\n\n## What changes\n\n- **Host seam (`environment-user-host.ts`).** `EnvironmentUserHost.userDeactivated` may resolve `{ deferred: true }` (new exported type `EnvironmentUserDeactivationDeferred`): the host accepted the deactivation but delivers it to the hosting organization later. `notifyEnvironmentUserHost` answers `{ notified: true, deferred: true }` for it. Only that exact value defers (`deferred === true` on an object); any other value is read as the plain answer, as before. Only the deactivation reads it: when `userDeactivated` stands in for a missing `userRemoved`, its value is not read, and the other members are never read.\n- **Ban door (`admin-ban-endpoints.ts`).** A deferred host answer lets the ban go ahead exactly as a plain one does (write, session sweep, ended registrations). The answer's `data` carries `host: { notified: true, deferred: true }` and `outcome: 'host_deferred'` (exported as `BAN_OUTCOME_HOST_DEFERRED`). The outcome sits inside `data` because every road to the result hands on `body.data` only: the action door's `apiActionResultOf`, the console's direct fetch, and the agent's action tool. The admin audit row adds `hostDeferred: true` (typed on `AdminAuditDecisions`). A refusal or a host that cannot be reached is answered as before.\n- **What a host owes before it defers.** The `userDeactivated` JSDoc, the seam's header and the changeset state that a host resolves `{ deferred: true }` only after it has itself settled that the person is not an organization owner or admin it would refuse (ruling 5). The door cannot check that once the answer is deferred; a host that cannot settle it throws, and the door refuses with `503` as before.\n- **Docs.** `content/docs/permissions/authentication.mdx` (the `environmentUserHost` section and the ban audit paragraph) names the deferred answer, the obligation above and `hostDeferred`.\n- **Actions (`sys-user.object.ts`, new `identity/ban-outcome-messages.ts`).** Both actions on `admin/ban-user` declare `outcomeMessages.host_deferred` and `outcomeSeverity.host_deferred: 'warning'`: `ban_user`, which the card names, and `deactivate_managed_user`, which is what a person's row offers on a cloud-managed environment (#41302), the only place a host is wired. One spelling for both, so one translation serves each.\n- **Copy.** en \"Deactivated in this system. The cloud organization will be updated when it can be reached.\"; zh-CN 「已在本系统停用；与云端的同步稍后完成」 (and its zh-Hant form). The other locales carry the English seed with its source hash, as the extract writes it, so they are tracked as untranslated.\n\n## Why\n\ncloud#5755 (PR cloud#5768) lets a hosted environment deactivate an ordinary member while the control plane is unreachable. The host returns normally, so the door answered the plain \"User banned\" / \"User deactivated\", and the administrator was not told the cloud side is still owed. The console runner picks `outcomeMessages[outcome]` off the top-level `outcome` of the payload it is handed, and that payload is the door's `data` (the action door answers `apiActionResultOf(forward)`). The new runtime pin runs the door's real answer through `apiActionResultOf` and asserts the `outcome` survives and is a key both ban actions declare, so the declaration and the answer cannot drift apart.\n\nCloud follow-up, out of this PR: once this is at the pin, cloud returns `{ deferred: true }` from `userDeactivated` on the local-ban branch.\n\nOut of scope (card): drawing a lifted late refusal on the Users row.\n\n## Verification\n\nTree: `claude/project-thread-vde2ap` @ `634d1621` (base main `28177a18`). Fix round for contract review 7789144697 (M1, S1, N1) and seat L1 7789175742 (R1, R2, N1).\n\n- `packages/runtime`: new top-level describe `[#41342] the ban door's deferred outcome survives the result unwrap` in `src/domains/api-action-forward.test.ts` (2 cases: the deferring host's unwrapped result carries `outcome: host_deferred`, a key both `ban_user` and `deactivate_managed_user` declare; CONTROL: a plain host's carries none). `vitest run` on the file: 119 passed. Reverse-verified: with `outcome` moved back beside `success` and `data` (plugin-auth rebuilt), the deferring case fails and the control passes; restored from HEAD and rebuilt, both pass. `pnpm typecheck` exit 0.\n- `packages/plugins/plugin-auth`: `pending-sso-seams.test.ts` describe `[#41342] …` (6 cases) now asserts `outcome` inside `data` and absent beside it. `vitest run` on `pending-sso-seams`, `pending-sso-users`, `admin-ban-endpoints`, `ban-without-expiry-in-force`, `service-account-lifecycle`: 214 passed (at the first head, 11 ban/host files: 410 passed). `pnpm typecheck` (tsc, examples, `check:test-typecheck`) exit 0. The full plugin-auth suite (over 10 min) is left to CI.\n- `packages/platform-objects`: whole package at the first head 2691 passed (unchanged by this round), `identity/ban-outcome-messages.test.ts` 3 passed; `pnpm typecheck` exit 0.\n- Translations: `node scripts/check-i18n-bundles.mjs` exit 0 (zh-CN and zh-Hant hand-written, the extract dropped their source-hash entries).\n- eslint on every changed source file: exit 0.\n- Derived gates: the first head's 82 ran green except four that read local build state (two need a whole-repo build, one a deeper clone, one a full dts closure); the new head's 113 are running, and the `--ran` reconciliation goes into the os-dev report on the card.\n\nClause-②: yes\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` untouched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (eslint on every changed source file, exit 0).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziy2UEgQER24A96s27\n\n<!-- signed: repo:cloud@os-wangyibo · os-wangyibo · session_01WGufziy2UEgQER24A96s27 -->\n"
+}

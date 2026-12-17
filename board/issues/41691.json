@@ -1,0 +1,35 @@
+{
+  "number": 41691,
+  "kind": "pull_request",
+  "title": "feat(plugin-auth): host option to withhold the platform invite_user action",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T22:52:29Z",
+  "updated_at": "2026-12-16T23:50:09Z",
+  "closed_at": "2026-12-16T23:50:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T23:50:07Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41691",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBMebtsrS5YQrY5aWAQCV5Vt)_\n\nFixes #41321\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 云控制面上，手机、抽屉和分栏里打开组织记录时，不再出现平台自带的五角色「邀请用户」按钮；其它部署不设这个开关就完全不变。\n- 为什么做：企业微信与组织管理改版（cloud#5744 决策 2 和 7）要求云上的邀请只给管理员和成员两个角色、不带业务单元和岗位，但手机上的标准页仍会画平台的那个按钮。\n- 出错会怎样：最坏是云控制面上平台邀请按钮仍在，或某处少了它；邀请接口本身不受影响，云自己的「邀请成员」照常可用，去掉开关即可撤回。\n- 要你做什么：无。\n\n## What changes\n\n`AuthPluginOptions.offerInviteUserAction` (default `true`). With an explicit `false`, `AuthPlugin` registers the identity objects without the platform's `invite_user`:\n\n- `sys_organization` (`record_page`, the record header),\n- `sys_member` and `sys_invitation` (`list`; an organization record draws these as the toolbar buttons of its Members and Invitations child-table tabs, `RelatedRecordActionsBridge` `TOOLBAR_LOCATIONS`),\n- `sys_user` (`list`), the fourth mirror, so the offer is withdrawn as one decision.\n\nThe filter lives in `authIdentityManifest` (`manifest.ts`), the one builder both `AuthPlugin` and `IdentityObjectsPlugin` register. It returns shallow copies and never mutates the shared definitions. The boot says it once at `info`, naming the option (route & surface ownership rule 3).\n\nWhat it does not change: `POST /api/v1/auth/organization/invite-member` answers as before, under the invitation role cap. The cloud's own invitation (`welcome.page.ts` `INVITE_ACTION`) is an inline `type: 'api'` action that posts there and names no platform action, so it keeps working. The platform's `sys_organization_detail` header reads placed actions live (`placedActions: true`), so it holds no dangling id.\n\n## Why\n\ncloud#5744 decisions 2 and 7: a cloud invitation offers only admin and member, with no business unit and no position. Cloud's authored organization page left the platform action out (cloud#5745), but a phone, a drawer and a split pane draw the standard record page from the object's own actions, and cloud cannot remove a platform action: a same-named cloud action loses to it, and `AuthPluginOptions` had no option.\n\n### Step 0: (a) or (b)\n\nThe card offers (a) a host option or (b) adding `sys_organization` to `OBJECTS_KEEPING_AUTHORED_PAGE` (needs a ruling). (a) delivers the acceptance on its own, so no ruling is asked. One reading widens (a) past the card's wording: withholding only `sys_organization`'s own action would leave the five-role dialog on the phone's standard page, through the `sys_member` / `sys_invitation` list actions drawn in the child-table tabs (the same leak cloud#5745 closed on the authored page by naming each list's actions). So the option covers every mirror.\n\n## Tests\n\n`src/invite-user-action-option.test.ts`: a real `ObjectKernel` + ObjectQL on in-memory SQLite + the real `AuthPlugin`, read through `ql.registry.getObject()`, the registry the metadata API serves the console from.\n\n| Pin | Asserts | Control |\n|:--|:--|:--|\n| 1 | With `false`, each of the four served objects' action names = its authored names minus `invite_user` | The definitions declare it (asserted in the case); pin 2 reads it served without the option |\n| 2 | Absent and `true`: served names equal the authored names, `invite_user` included, after a `false` boot in the same process (no mutation) | — |\n| 3 | The withholding is logged once at `info` | A boot without the option logs it zero times (and its info capture is non-empty) |\n\nAblations (each restored with `git checkout`):\n\n- Filter disabled in `authIdentityManifest` and boot line disabled: pins 1 and 3 red, pin 2 green.\n- Filter mutating the shared definition instead of copying: pins 1 and 2 red.\n\nLocal runs on this head: the three option files (`invite-user-action-option`, `organization-record-page-option`, `identity-objects-plugin`) 21/21 passed; `pnpm typecheck` in plugin-auth green (tsc, examples, `check:test-typecheck`); eslint on the three touched files clean; `check:test-source-alias` OK. The plugin-auth full suite runs over 10 minutes and is left to CI. Gate sweep results are posted on the card.\n\n## Acceptance notes\n\n- `features.cloudManaged != true` still gates the action on a deployment that keeps it; this option is independent of that gate.\n- A host that keeps `invite_user` but wants fewer roles (the card's \"narrow its role options\" variant) is not served by this option; nothing asked for it.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run src/invite-user-action-option.test.ts` prints 3 passed.\n\nRead first, by risk: `packages/plugins/plugin-auth/src/manifest.ts` (`withoutInviteUserAction`, `authIdentityManifest`), then the `offerInviteUserAction` doc and wiring in `auth-plugin.ts`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhtt9SDYqYLmHP1ZJk\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzhtt9SDYqYLmHP1ZJk)_\n<!-- signed: repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhtt9SDYqYLmHP1ZJk -->\n"
+}

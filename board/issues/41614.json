@@ -2,8 +2,8 @@
   "number": 41614,
   "kind": "issue",
   "title": "Batch upsert declares externalId for matching but never reads it: a second upsert of the same external key is refused as a duplicate instead of updating",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:data",
     "finding",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T11:30:17Z",
-  "updated_at": "2026-12-16T19:40:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T00:21:58Z",
+  "closed_at": "2026-12-17T00:19:56Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 8,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41614",
   "body": "repo:hotcrm@sunhaolin · sunhaolin · session_017xRBcUw9sF4Qi9Ws7RFFwM\n\nSource: the independent review of objectstack-ai/hotcrm#3015 (card hotcrm#3002), comment 7769022317, measured on `@objectstack/*` 19.0.0. The seat re-read the code at objectstack `main`.\n\n## What happens\n- `BatchRecordSchema.externalId` is declared at `packages/spec/src/api/batch.zod.ts:52`, described as \"External ID for upsert matching\".\n- The batch write path never reads it. In `packages/metadata-protocol/src/protocol-batch-data.ts`, `case 'upsert'` (`:475`) matches on `record.id` only, and a row without an id falls to the create arm. The file has no `externalId` reader.\n- The cross-object `POST /api/v1/batch` has no upsert action at all.\n- What the reviewer measured: `POST /api/v1/data/crm_invoice/batch`, `operation: 'upsert'`, `externalId`/`erp_ref` `ERP-UP-1`, sent twice.\n  - The first call answered 200 and created the row.\n  - The second answered 207 with row `DUPLICATE_VALUE` 409, and did not update the row.\n\nThis is declared, not enforced (ADR-0049). A caller who reads the schema gets a silent create, then a refusal, where the schema promises a match.\n\n## Who depends on it\n- HotCRM's Order to Cash design says \"An ERP with an interface writes through the platform's REST batch upsert on the same `erp_ref`\" (`docs/architecture/order-to-cash-module-plan.md:76`).\n- Its invoice import mapping comment says the same (`src/o2c/mappings/invoice_import.mapping.ts:16-18`).\n- Import mappings do upsert on a key, so a file import works; the REST batch path does not.\n\nSuggested: p3. No ERP is connected today. Seam: spec `BatchRecordSchema.externalId` → metadata-protocol `batchData` upsert (consumer: none).\n\nDedupe: `repo:objectstack-ai/objectstack is:issue externalId batch upsert` → 5 hits, none on point (#28952 is the seed path).\n"

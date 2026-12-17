@@ -1,0 +1,31 @@
+{
+  "number": 41696,
+  "kind": "issue",
+  "title": "row-table and hero polish for host admin pages: inline row actions, row refusals, copyable values, small-width cards (WeCom admin page deviations)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-16T23:28:52Z",
+  "updated_at": "2026-12-17T00:22:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41696",
+  "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nSource: WeCom epic objectstack-ai/cloud#5729, card C5 objectstack-ai/cloud#5824, PR objectstack-ai/cloud#5865 (\"Mockup deviations\" table). Filed by the seat at L1, as ruled when the mockup was approved (seat ruling A: build with shipped blocks, file the missing framework pieces as one polish card).\n\n## Problem\nThe WeCom admin page (Setup › 登录与安全 › 企业微信) is built from shipped blocks only. Each row below is a place where the approved mockup needed a framework piece that the pin does not ship, so the built page falls back:\n\n| Mockup | What ships today | Framework piece missing |\n|---|---|---|\n| Unlink refused: reason shown under the row | the refusal is a toast | row-table: show a row action's refusal inline under its row |\n| Unlink done: own sentence + 查看审计记录 link | the runner's generic 「已完成」 toast | row-table: a row action's `successMessage` and a link on it |\n| 解除绑定 as a button on the row | in the row's ⋮ menu | row-table: an inline action button |\n| Own row: greyed button with a reason | no action, fallback text | row-table: a disabled action with a reason |\n| Copy buttons on three addresses | each address is its own `hero` card | a copyable value outside `hero` |\n| Phone: card rows | a narrower table | row-table: a card layout at small widths |\n| 测试连接 greyed while config incomplete | hidden | `element:button`: disabled state from a condition |\n| Entry placed right after 认证 | after 会话 (priority 150) | the platform's three login-security entries are one contribution; a host entry cannot sit between them |\n| Last WeCom sign-in column | dropped | a per-provider last sign-in time on the binding (`sys_account` is not touched on an OIDC sign-in, and the login audit row carries no provider) |\n\nBuilt and mockup screenshots: `/mnt/project-files/evidence/cloud-5824/` and `/mnt/project-files/m5824-mockup/` (project files, not in the repo); the PR table names each pair.\n\n## Ask\nShip the pieces as ordinary block options, each usable by any host admin page, not only WeCom. Split into cards by block if a builder prefers; the last two rows (nav placement, last sign-in time) are their own design questions and may be split out first.\n\n## Acceptance\n- Each row-table / button / copyable-value piece is an option on the shipped block, with a pin, and the WeCom page can switch to it in a later cloud PR without new framework code.\n- The nav row and the last-sign-in row each end as a ruling or a card of their own.\n\nIf-never-done: customer-visible — host admin pages keep toasts for refusals, ⋮ menus for primary actions and no copy buttons."
+}

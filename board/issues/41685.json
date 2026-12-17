@@ -1,0 +1,36 @@
+{
+  "number": 41685,
+  "kind": "pull_request",
+  "title": "fix(console): Setup names platform capabilities in the console's language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T22:23:18Z",
+  "updated_at": "2026-12-17T01:28:46Z",
+  "closed_at": "2026-12-17T01:28:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T01:28:44Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41685",
+  "body": "Part of #41608\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:中文(及其他语言)控制台里,权限集的「系统功能」页和岗位的「能做什么」页,平台能力名称改为当前语言显示;应用自己声明的能力仍按其声明显示。\n- 为什么做:属于访问管理页面验收的一部分,替正在验收这两个页面的管理员解决「中文页面里夹英文能力名」的问题。\n- 出错会怎样:最坏情况是能力名退回英文显示,不影响任何授权结果;可以直接撤回。\n- 要你做什么:能力的说明文字仍是英文(语言包里还没有对应译文),请决定是否另开一张卡补译文。\n\n## What changes\n\n- `@object-ui/fields`: the label resolver the capability picker already used is now exported as `capabilityLabelOf(t, name, registryLabel)` and the hook `useCapabilityLabel()`, beside `CURATED_CAPABILITY_LABELS` (the declaration the i18n call-site gate reads, unchanged). The picker calls the same function.\n- `@object-ui/app-shell`: the permission-set editor's system-functions tab (`SystemFunctionsTab`, mounted by Setup and by Studio's set page) and the position page's capability list (`PositionWhatTab`) resolve each label through `useCapabilityLabel()`. A platform capability reads `capability.label.KEY` from the locale pack; a package- or admin-declared one keeps its registry label; a granted name the registry does not serve reads as itself. The position tab still only places the server's answer: no union, no grant bit read (ruling 6416233738 Q1, ADR-0131 D4) - label text only.\n- The gate: `CapabilityMultiSelectField.specParity-6285.test.tsx` gains a top-level `describe('[#41608] ...')` that reads EVERY shipped pack (population asserted equal to `PLATFORM_LOCALE_TAGS`) and fails when a platform capability has no label there, or when a non-`en` pack carries the `en` text as its translation. With the existing spec-parity and `en` legs, a capability added to `PLATFORM_CAPABILITIES` cannot reach a screen untranslated with CI green.\n- Not done (why this is `Part of`): capability descriptions are shown on the system-functions tab and still read the registry's English text. No `capability.description` key exists in any pack, and the claim fences locale packs out of this PR, so the descriptions half is left for a card that authors those keys.\n\n## Tests\n\nRun at head `2aaa8b61` (after merging `origin/main` at `7ff75bf4`). Head `60a9a137` adds only the changeset declaration edit (prose), no source change.\n\n<details><summary>Affected suites</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/fields/src/widgets/ packages/app-shell/src/views/setup/`: Test Files 209 passed (209), Tests 2539 passed (2539).\n- Before the merge: `packages/fields/ packages/app-shell/src/views/setup/ packages/app-shell/src/views/studio-design/access/`: Test Files 400 passed, 1 skipped (401); Tests 6156 passed, 7 skipped.\n- `pnpm --filter @object-ui/fields type-check && pnpm --filter @object-ui/app-shell type-check` (src and test programs): exit 0.\n- `node ui/scripts/check-i18n-call-site-keys.mjs`: exit 0 (the `capability.label.` family still checks members against `CURATED_CAPABILITY_LABELS`).\n\n</details>\n\n<details><summary>Ablation (each leg through scripts/ablation-replace.mjs, restored, git status clean after)</summary>\n\n- A: system-functions tab mapped back to the registry label: the two `[#41608]` cases in `SetupPermissionSetsPage.test.tsx` red (2 failed).\n- B: position tab back to `capabilityLabels.get(name) ?? name`: the two `[#41608]` cases in `PositionWhatTab.test.tsx` red (2 failed).\n- C: zh-Hans `manage_users` value set to the English text on disk: `zh-Hans does not carry the English label as its translation` red (1 failed). Restored; no locale pack is changed by this PR.\n\n- `node scripts/check-changeset-no-major.mjs --base origin/main --event EVENT` (EVENT = this body with the corrected declaration), at `60a9a137`: exit 0, `LEVEL AXIS: clause-② yes (widening), metadata-protocol none, no entry graded minor or above` (both entries stay `patch`).\n\n</details>\n\n## Screenshots\n\nzh-CN console, light theme, showcase app on a fresh database (admin), files under `/mnt/project-files/objectstack-seat-os-yushun/card-41608/`:\n\n- `set-system-1440.png` - 1440, light, permission set 组织管理员, 系统功能 tab: platform capabilities in Chinese (管理用户, 访问 Setup, 保存设置 ...), showcase-declared ones keep their declared English label with the 声明 badge.\n- `set-system-390.png` - 390, light, same tab: labels wrap inside their rows, switches stay beside their row.\n- `position-what-1440.png` - 1440, light, position 运营, 能做什么 tab: 系统功能 lists 访问 Setup (from 示例运营) and the app-declared Export Showcase Data.\n- `position-what-390.png` - 390, light, same tab.\n- `neighbour-set-objects-1440.png` - 1440, light, neighbour page: the same set's 对象权限 tab.\n\nSelf-check (text-only change, layout unchanged): ① content in bordered sections - pass; ② each switch beside its capability - pass; ③ capability rows are a bordered list block, the position list is the existing tab's list - pass; ④ declaring app shown as a badge - pass; ⑤ no large blank area at 1440 - pass; ⑥ consistent with the neighbour tab - pass. Descriptions remain English (see What changes).\n\n## Acceptance notes\n\n- Declaration corrected: `@object-ui/fields` gains two published exports (`capabilityLabelOf`, `useCapabilityLabel`), so the PR is `Clause-②: yes (widening)`; `Metadata-protocol: none` stands (no authorable key changes), so no `Skills-docs:` line is owed and the changeset stays `patch`.\n- Package-declared capabilities (here the showcase's) still show their declaration's label; translating those is the declaring app's bundle, not this resolver.\n- The view-audience capability picker (`audienceAdd` in the list view's share dialog) also names capabilities; not one of the two Setup surfaces this card names, not checked here.\n\n## Verification\n\nRead first: `ui/packages/fields/src/widgets/CapabilityMultiSelectField.tsx` (`capabilityLabelOf`, the one resolver), `ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetEditorTabs.tsx` (`SystemFunctionsTab` row mapping), the new describe in `CapabilityMultiSelectField.specParity-6285.test.tsx`.\n\nTwo-minute check: switch the console to 简体中文, open Setup, 权限集, 组织管理员, 系统功能: expect 管理用户 / 访问 Setup instead of Manage Users / Setup Access.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHB7tfziZ6QPUdqCuSb)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHB7tfziZ6QPUdqCuSb -->\n"
+}

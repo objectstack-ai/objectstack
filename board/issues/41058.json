@@ -2,8 +2,8 @@
   "number": 41058,
   "kind": "issue",
   "title": "skills: teach that the AI read tools serve sys_task and sys_note under the caller's own access (platform catalog and objectstack-ask)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,9 +23,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-12T02:41:59Z",
-  "updated_at": "2026-12-16T20:10:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T22:24:43Z",
+  "closed_at": "2026-12-16T22:24:43Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 10,
   "locked": false,

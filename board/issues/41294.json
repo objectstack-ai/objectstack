@@ -2,8 +2,8 @@
   "number": 41294,
   "kind": "issue",
   "title": "skills: objectstack-platform bootstrap.md still teaches default-export barrels after os generate moved to PascalCase named exports",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T13:15:52Z",
-  "updated_at": "2026-12-16T19:21:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T22:17:08Z",
+  "closed_at": "2026-12-16T22:17:08Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

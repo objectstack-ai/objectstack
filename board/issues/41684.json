@@ -1,0 +1,35 @@
+{
+  "number": 41684,
+  "kind": "pull_request",
+  "title": "chore(pm): fleet sweep round 9: fold-card reads the shared Blocked-by key, required-contexts stops spelling the dogfood shard count",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T22:18:00Z",
+  "updated_at": "2026-12-16T23:09:24Z",
+  "closed_at": "2026-12-16T23:09:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T23:09:22Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41684",
+  "body": "Part of #39766\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:车队内部的两个审核脚本改了读法,产品与界面不变。\n- 属于每周车队清扫卡,收掉上一轮评审留下的两条小尾巴。\n- 出错只会让席位的阻塞判断或提示文字不准,不碰产品与数据,可直接撤回。\n- 无\n\n## Rows\n\nSweep round 9 of #39766. Three rows were dispatched. Two shipped and one was returned.\n\n- **Row 1, PR #41671 L1 N1: shipped.** `scripts/pm/fold-card.mjs` drops its own ASCII-only `Blocked-by` reader. It now imports `hasBlockedByLine` and `blockedByTargets` from `check-half-states.mjs`. Both are built from that file's shared directive key, which also accepts the full-width colon U+FF1A. The refusal names the line's targets. The bar still reads the key in any case: the shared key is case-sensitive, so the one call site folds `blocked-by` to `Blocked-by` before it asks (commit 69b25f35, on the seat's word). The file grows from 1,150 to 1,152 lines, a fix inside the existing function.\n- **Row 2, card #39841: returned, premise gone.** `main` already reads `ui/.changeset/` on purpose and never lets an entry there clear a package. See `l1-face.mjs`: the header's changeset paragraph, `UI_CHANGESET_DIR_ENTRY`, the `strayNote` flag in `changesetItems()`, and the pin \"a `ui/.changeset/` entry never clears a package\". The reason is in `ui/AGENTS.md`: changesets go in the root `.changeset/`, the root config does not read `ui/.changeset/`, and no new entry may be added there. The row asks for the opposite. A `ui/.changeset` entry that names its packages would clear the flag, but `changeset version` never reads that entry, so the package would ship with no changelog. That is a false pass, so this round does not build it. The row's PR #39836 shape is already flagged, with the entry named and a pointer to the root directory.\n- **Row 3, PR #41680 L1 N2, the non-governed half: shipped.** `scripts/check-required-contexts.mjs` stops spelling the dogfood shard count: `(k/3)` becomes `(k/N)` in the register's `carries` string and in the self-test comment. N is the `dogfood` job's own matrix size, which `ci-shard-matrix.mjs` reads from `ci.yml` (4 at this head). Writing N keeps the number out of the prose, in the same way the register already keeps step counts out of `carries`. `release.yml` and `upgrade-harness-optin.yml` were not touched; they roll.\n\n## What changes\n\n- `scripts/pm/fold-card.mjs`: the `blocked-behind-pr` class reads presence through `hasBlockedByLine` and targets through `blockedByTargets`. The local `BLOCKED_BY` regex is deleted. The ASCII self-test case now also covers the full-width line and its targets, and a lowercase `- **blocked-by:** #9` line.\n- `scripts/check-required-contexts.mjs`: two prose spellings only. No logic changes.\n\n## Tests\n\n<details><summary>Self-tests and ablation (head bf3427bef3)</summary>\n\n- `node scripts/pm/fold-card.mjs --self-test`: exit 0, `70 cases pass across 8 batteries`.\n- Ablation: the old ASCII-only reader was put back in place of `hasBlockedByLine`. The self-test then exits 1, and the failing case is the new full-width case. The file was restored from HEAD, and `git status` is clean.\n- Ablation 2 (69b25f35): with the case fold removed, the self-test exits 1 on the any-case case. With it back, 70 cases pass.\n- `node scripts/check-required-contexts.mjs --self-test`: exit 0, `192 assertions`. The plain run also exits 0.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, under os-verify-lock, head bf3427bef3)</summary>\n\n- 71 commands were derived and 71 were run. 69 exited 0.\n- NOT MEASURED, `check-self-test-workflow-commands`: the `check-adr-0087-registration --self-test` it spawns hit the spawn timeout twice on a shared 4-core box. Run standalone, that self-test exits 0 in 190 s. This diff does not touch either file.\n- NOT MEASURED, `check:i18n-coverage`: exit 3, a stated prerequisite was not met (the configs import packages that have no `dist/`), so nothing was linted.\n- `dispatch-gates --ran`: 71 derived, 69 run, 2 NOT-MEASURED, 0 UNRUN.\n- `check-governed-merges --branch`: NOT governed, 2 paths, +10 / -6 (read at bf3427be, plus 69b25f35's +4 / -2 on fold-card.mjs only).\n\n</details>\n\n## Acceptance notes\n\n- The shared key is case-sensitive, and the old local reader was not. Fold-card keeps its bar case-insensitive at its one call site, so a lowercase `blocked-by:` line still bars a fold, and no safety bar is loosened. H4, the `Blocked-by` index and blocked-liveness keep reading the line case-sensitively; this PR leaves them as they are.\n- `packages/qa/dogfood/vitest.config.ts` still has a comment that says `Dogfood Regression Gate (k/3)`. That file is outside this round's file surface, so it is left for a later sweep row (carrier: #39766).\n\n## Verification\n\nRead first: the `blocked-behind-pr` line in `barredClasses()` of `scripts/pm/fold-card.mjs`.\n\nTwo-minute check: `node scripts/pm/fold-card.mjs --self-test` should print 70 passing cases across 8 batteries.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj7Jo7fyFWKKvjqeZG\n\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzj7Jo7fyFWKKvjqeZG -->"
+}

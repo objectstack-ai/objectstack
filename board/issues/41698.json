@@ -1,0 +1,31 @@
+{
+  "number": 41698,
+  "kind": "issue",
+  "title": "企业版不发邮件时，「复制邀请链接」给新人的链接走不通：注册后卡在「此处无法发送验证邮件」",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T23:35:11Z",
+  "updated_at": "2026-12-17T00:22:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41698",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\ncloud 席起草；承 objectstack-ai/cloud#5691 第 6 步（企业版镜像 objectos-ee，cloud ab8ded17 / pin dd4fb02b，没配邮件）。\n\n## 业务影响\n没配邮件的私有部署（常见于内网），管理员邀请同事后只能「复制邀请链接」发给对方。链接弹框写「任何打开此链接的人都可以接受该邀请」，但新同事打开后注册，落到「此处无法发送验证邮件……请联系管理员」，接受邀请被拒（`EMAIL_VERIFICATION_REQUIRED_BEFORE_ACCEPTING_OR_REJECTING_INVITATION`）。管理员要另外在邀请记录的「更多操作 › 直接加入组织」里放人，这一步在链接弹框和失败页都没提。\n\n## 现状（截图 /mnt/project-files/evidence/cloud-5691/run2/ee/step6-01…step6-11）\n- invite-member 回 `outcome: link_only`；复制出的链接是 `/_console/accept-invitation/<id>`，不带邮箱证明。\n- 新人注册后邮箱未验证，`accept-invitation` 403。\n- 管理员用「直接加入组织」后，对方重新登录即进入组织（验收就是这样走通的）。\n\n## 要做的（二选一，由 auth 车道定）\n- A：没配邮件时，复制出的链接带上一次性邮箱证明（走现有的一步接受路径），新人打开即可注册并加入；或\n- B：弹框和失败页写清下一步：「对方注册后，请在邀请记录里点『直接加入组织』」。\n\n## 验收\n- 没配邮件的企业版上，管理员邀请 → 新人用链接注册 → 进入组织，全程不需要猜下一步。\n\n定级建议：p3。Reader: plugin-auth 邀请（invitation-link-action.ts、invitation-mailbox-proof.ts）与 console 邀请页。"
+}

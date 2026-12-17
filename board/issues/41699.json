@@ -1,0 +1,36 @@
+{
+  "number": 41699,
+  "kind": "pull_request",
+  "title": "chore(pm): fleet sweep round 10: fold-card folds the Blocked-by key case at line start only, dogfood vitest comment stops spelling the shard count",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T23:43:40Z",
+  "updated_at": "2026-12-17T00:40:54Z",
+  "closed_at": "2026-12-17T00:40:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T00:40:51Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41699",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgW8JsNvZ7vpXeV6Nr2MYdDT)_\nPart of #39766\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:车队内部的清扫脚本和一处测试配置注释改了,产品与界面不变。\n- 属于每周车队清扫卡,收掉上一轮评审留下的两条小尾巴。\n- 出错只会让清扫脚本的阻塞判断多折或少折一处大小写,不碰产品与数据,可直接撤回。\n- 无\n\n## Rows\n\nSweep round 10 of #39766. Two rows, both re-measured on `main` at f1819e86 and both shipped.\n\n- **Row 1, PR #41684 L1 N1: shipped.** On `main`, `scripts/pm/fold-card.mjs:359` folded the key's case with `String(body).replace(/blocked-by/gi, 'Blocked-by')`, over the whole body, mid-line and mid-word too. The fold now lives in a small exported helper, `foldBlockedByKey`, and is line-anchored: it folds only a key at line start, after the same prefix the shared reader accepts (indent, one list marker, backtick or bold markers). No verdict changes: the shared reader already anchors at line start. The change only stops the fold from rewriting text the reader never looks at.\n- **Row 2, PR #41684 L1 N2: shipped.** The `#20820` comment in `packages/qa/dogfood/vitest.config.ts` no longer spells a shard count. `Dogfood Regression Gate (k/3)` and `--shard=k/3` become `k/N`, where N is the `dogfood` job's matrix size in `ci.yml` (4 at this head). This is the same spelling round 9 used in `check-required-contexts.mjs`.\n\n## What changes\n\n- `scripts/pm/fold-card.mjs`: adds `foldBlockedByKey(body)`. `barredClasses` calls it in place of the inline replace. The self-test gets one new case, \"the key-case fold is line-anchored\". It checks four inputs: a line-start bulleted bold key folds; a mid-line key, a mid-word `unblocked-by`, and a second key later on a folded line are all left as written. The floor of the barred-class battery goes from 22 to 23, its exact count.\n- `packages/qa/dogfood/vitest.config.ts`: comment only. This is a private package, and the change is not published.\n\n## Tests\n\n<details><summary>Self-test and ablation (head 04082eff)</summary>\n\n- `node scripts/pm/fold-card.mjs --self-test`: exit 0, `71 cases pass across 8 batteries`.\n- Ablation: the helper's body was set back to the old `replace(/blocked-by/gi, 'Blocked-by')`. The self-test then exits 1, and the failing case is the new line-anchored case. The file was restored, and the self-test exits 0 again.\n- Floor check: with the battery floor set to 24, the self-test exits 1 with \"registered 23 case(s), below its floor of 24\". The floor is 23 in the final file.\n\n</details>\n\n## Acceptance notes\n\n- No `skip-changeset` reasoning beyond the fast lane: `scripts/pm/**` is not published, and `@objectstack/dogfood` is `private: true`.\n\n## Verification\n\n<details><summary>dispatch-gates reconciliation (head 04082eff)</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --ran FILE`: exit 0. `107 derived famil(ies) accounted for — 98 run, 9 NOT-MEASURED`.\n- NOT MEASURED, PREREQUISITE NOT MET (exit 3), because no `dist/` was built and the diff touches no built package source: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:i18n-coverage`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`. Also `check-plugin-teardown-shape --self-test`, because the clone is shallow. CI owns these.\n- NOT MEASURED because each ran past a 120-150 s per-gate local timeout (exit 124): `check-comment-mask-corpus`, `check-self-test-workflow-commands`, `check:pm-dispatch-gates`. CI owns these.\n\n</details>\n\nRead first: `scripts/pm/fold-card.mjs`, the `foldBlockedByKey` regex. Its prefix must stay no wider than the shared `DIRECTIVE_PREFIX` in `check-half-states.mjs`.\n\nTwo-minute check: run `node scripts/pm/fold-card.mjs --self-test`. Expect `71 cases pass across 8 batteries`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXXRuLfVxXr1Fdx3Xo\n"
+}

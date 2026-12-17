@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T19:08:43Z",
-  "updated_at": "2026-12-16T20:15:38Z",
+  "updated_at": "2026-12-16T23:13:29Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41676",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb\n\ncarries the `skills/objectstack-data/rules/relationships.md` half of L2 S1 on PR #41665 (card #41294); #41294 keeps `references/examples-objects.md` and `rules/security.md`.\n\nFiling gate: ① follow-up of PR #41665's at-tier contract review (record 7781290364, S1; L1 REWORK 7781425289), split out because `relationships.md` is on the surface of open PR #41656.\nSource: fleet\nSuggested-grade: p2 · same grade and family as #41294\n\n## What is wrong\n`skills/objectstack-data/rules/relationships.md` (l.22, 85, 103 on `main`) shows object files as `export default ObjectSchema.create(`. `os init` / `os g object` write `export const NAME = ObjectSchema.create(` with no default, and the barrel re-exports that name (`export { Name } from './name.object.js';`, taught by PR #41665). A file copied from these examples does not compile behind that barrel.\n\n## Done when\nThe three positions use the named-export shape the generator writes (PascalCase const), matching PR #41665's bootstrap.md text.\n\nBlocked-by: #41656\nIf-never-done: agent-facing — an agent copying a relationships example writes a default export the generated barrel cannot re-export.\nRe-check: `git grep -n \"export default ObjectSchema.create\" -- skills/objectstack-data/rules/relationships.md`"

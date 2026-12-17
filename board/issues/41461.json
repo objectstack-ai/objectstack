@@ -2,8 +2,8 @@
   "number": 41461,
   "kind": "issue",
   "title": "Studio app editor: 属性 panel shows navigation empty because the app form declares an array as composite",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,23 @@
     "area:ux",
     "bug",
     "domain:spec",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
-    "zhuangjianguo"
+    "os-yushun"
   ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T10:25:17Z",
-  "updated_at": "2026-12-15T14:46:12Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T01:05:13Z",
+  "closed_at": "2026-12-17T00:40:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41461",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① product defect, reproduced · Source: fleet (split from #41095, item 5; traced by its card thread on main 71acf59b, PR #41458 Acceptance notes)\nIf-never-done: shipped-text — Studio's app editor shows 导航 「1 项」 on the canvas while the 属性 panel's 导航 field is empty, so an admin cannot edit the menu from the form.\n\n## What\nThe app metadata form declares `navigation` as `type: 'composite'` (`packages/spec/src/ui/app.metadata-form.ts:54`), but `AppSchema.navigation` is an array. `CompositeField` reads any array value as `{}` (`ui/packages/app-shell/src/views/metadata-admin/SchemaForm.tsx:2895`), so the panel renders nothing.\n\n## Fix\nDeclare `navigation` in the app metadata form with the field kind that matches an array (as other array-valued form rows do), with a pin test; the form reconciliation gate follows. Protocol is the baseline: the form declaration changes, not `CompositeField`'s reading.\n\n## Done when\nStudio · 应用 · <app>: the 属性 panel's 导航 shows the same items the canvas counts."

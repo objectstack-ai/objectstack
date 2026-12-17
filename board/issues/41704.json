@@ -1,0 +1,31 @@
+{
+  "number": 41704,
+  "kind": "issue",
+  "title": "runtime: export summarizeFlowInputParams so a host reads a flow action's inputs the same way MCP list_actions does",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-17T00:01:07Z",
+  "updated_at": "2026-12-17T00:22:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41704",
+  "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nSource: objectstack-ai/cloud#5864 (ex-#41554), PR objectstack-ai/cloud#5876, zone osw-cloud. Filed by the seat at L1.\n\n## Problem\nThe cloud Ask tools now offer a `flow` action's `isInput` variables as tool parameters when the action declares none (cloud#5876). The framework already has that reading for MCP `list_actions` (`summarizeFlowInputParams`, objectstack#15705), but `@objectstack/runtime` does not export it, so cloud carries a local copy (`flowInputParams` in `packages/service-ai/src/tools/action-tools.ts`). The two can drift: a change to which screen field supplies the label, `required` or options would reach MCP and not the in-app assistant.\n\n## Ask\nExport the reader from a public `@objectstack/runtime` entry (or move it to a package both already depend on), with the same signature MCP uses.\n\n## Acceptance\n- The function is importable from a published entry and pinned by a test there.\n- A cloud follow-up at the next pin replaces the local copy with the import (owed by the cloud area zone).\n\nIf-never-done: customer-visible — the MCP tool list and the in-app assistant can come to disagree about a flow action's inputs."
+}

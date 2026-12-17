@@ -2,8 +2,8 @@
   "number": 41589,
   "kind": "issue",
   "title": "Studio menu: a type with a pending never-published draft is not shown as empty",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:build",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T09:33:24Z",
-  "updated_at": "2026-12-16T14:11:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T00:40:53Z",
+  "closed_at": "2026-12-17T00:40:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41589",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase-1 acceptance, findings 8, 9)\n\n## 维护者速读\n- **问题**：在 Studio 新建一个草稿权限集后，左侧菜单的「权限集」仍然显示「还没有」。所有类型都这样：菜单只数已发布的。\n- **本卡做**：有待发布草稿的类型不再显示为空；顺带核对权限集表格在 800px 宽时能横向滚动到「字段」列。\n\n## Phase-1 boundary\n- UI only, except where this card says otherwise. ⛔ No change to authorization evaluation, the security catalog, write gates, cold-boot seals, metadata types or override classification.\n\n## Where this came from\nThe maintainer accepted phase 1 in a running console on 2026-12-16 (showcase example app, fresh database, dev admin, origin/main `c8cc0ae94f`) and directed: 「用fable 分析后立卡交给 steve」. Root causes below come from a Fable read of the merged code, spot-checked by the filing seat.\n\n## Root cause\n- `empty` comes from the published-metadata diagnostic count (`ui/packages/app-shell/src/views/studio-design/studioMenuModel.ts:237`; counts from `studioMenuData.ts:100-110`). Never-published drafts are not counted. The hint is `engine.studio.menu.emptyType` (`StudioMenu.tsx:408-409`).\n- `StudioMenu.tsx:374` already reads `StudioPendingDraftsContext` (`entries[{type,name}]`).\n\n## Scope\n1. Pass the set of types with pending drafts into `buildStudioMenu`; such a type is not marked empty. Check that the draft ledger's type spelling matches the menu's types.\n2. Finding 8, not reproduced: in the 800px pane the permission-set table seemed cut at 转移. The code wraps it in `overflow-x-auto` (`ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetEditorTabs.tsx:275`), and at 1334px it fits. Verify at 800px that the wrapper scrolls to the 字段 column, and record the `scrollWidth`/`clientWidth` reading under `## Acceptance notes`. If it does not scroll, add the missing `min-w-0` on the Studio column in this card.\n\n## Acceptance\n- After creating a draft permission set or position, its menu item is no longer greyed and shows no 「还没有」. Discarding the draft restores the empty state. Published counts are unchanged.\n- At 800px the permission-set object table reaches the 字段 column by horizontal scroll (reading or screenshot in the PR).\n\n## Files\n`ui/packages/app-shell/src/views/studio-design/StudioMenu.tsx`, `studioMenuModel.ts` and tests; if needed, the Studio access set page container."

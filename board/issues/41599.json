@@ -2,9 +2,9 @@
   "number": 41599,
   "kind": "pull_request",
   "title": "feat(spec): the organization customization package's fixed constants and its ensure door's request and answer",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-16T10:39:06Z",
-  "updated_at": "2026-12-16T20:12:24Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 7,
+  "updated_at": "2026-12-16T21:10:53Z",
+  "closed_at": "2026-12-16T21:10:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-16T21:10:51Z",
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41599",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgKCjaFVwPDQo3zMFFpx1fYJ)_\n\nPart of #40333 (slice 1 of 5: the spec. The kernel door, the type gate and install routing, the Setup and Studio UI, and docs follow in their own pull requests, so this merge leaves the card open.)\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — spec constants and schemas only, no route mounted and no behaviour changed; the docs and skills for the package land in slice 5 of #40333\n\n## 维护者速读\n\n- 用户无感：只在规格里写下「组织定制」包的固定身份和它的创建入口的请求与应答，界面与服务端都还没用上。\n- 为什么做：Setup 新建岗位和权限集要自动落进一个不会被停用、卸载的固定包，这是第一步，给后面几步一个唯一的写法。\n- 出错会怎样：只多了常量和接口声明，不改任何现有行为；有问题可直接撤回这个改动。\n- 要你做什么：无。\n\n## What changes\n\n- New leaf module `packages/spec/src/kernel/organization-customization-package.ts`, exported from `@objectstack/spec/kernel` and the browser-safe entry. It spells, once, the package ADR-0146 D3 fixes (as amended 2026-12-09):\n  - `ORGANIZATION_CUSTOMIZATION_PACKAGE_ID` = `com.objectstack.organization-customization` (ruling record 7549422592, verbatim);\n  - `ORGANIZATION_CUSTOMIZATION_NAMESPACE` = `org_customization` (merge question 17; declared, never derived: the id-derived namespace would be cut to `organization_customi`);\n  - `ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME` = `Organization customization` (the manifest's English name; 「组织定制」 comes from translations in the UI slice);\n  - `ORGANIZATION_CUSTOMIZATION_METADATA_TYPES` = `['position', 'permission']` (ruling record 7541385016, choice A; merge question 18);\n  - `isOrganizationCustomizationPackage(id)` and `isOrganizationCustomizationMetadataType(type)`, pure string tests.\n- `@objectstack/spec/api` (`package-lifecycle.zod.ts`): `EnsureOrganizationCustomizationPackageRequestSchema` (strict, no input) and `EnsureOrganizationCustomizationPackageResponseSchema` (`packageId` and `namespace` literals, `created`, `writable`) for `POST /api/v1/packages/ensure-organization-customization` (merge question 20). The route segment is a dot-less literal, never a package id, as `GET /packages/export` is. No route is mounted here; the runtime slice serves it.\n- The docblocks state the doors' contract that the later slices implement, not behaviour this head has; what a create offers is decided by the served row's types, not by the constant.\n- `ui/packages/app-shell/src/views/setup/positions/positionsModel.ts` now imports `ORGANIZATION_CUSTOMIZATION_PACKAGE_ID` from `@objectstack/spec/browser-safe` instead of spelling it: once the spec owns the name, `check:spec-symbols` (Type Check UI) refuses a hand-written copy. Same value, so nothing a user sees moves; its own `patch` changeset.\n- Regenerated spec artifacts (api-surface, export-origins, declaration-map, authorable-surface, json-schema manifest, reference docs, strictness-ledger counts) and one `minor` changeset.\n\nNot here, by design: the served row verdict `uninstallable` and the amended `disableable` description move to the kernel slice, because a required served key must land with the runtime that serves it (the read doors' conformance test parses every served row).\n\n## Tests\n\n<details><summary>Targeted runs at 0e878f0c</summary>\n\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/kernel/organization-customization-package.test.ts src/api/package-lifecycle.test.ts src/browser-safe`: 3 files, 294 tests passed.\n- `pnpm --filter @objectstack/spec typecheck`: exit 0 (test layer held by its ledger).\n- `pnpm --filter @objectstack/spec build`, then `check:generated`: 5 of 14 stale before regeneration, regenerated with `--fix` and committed.\n- The derived spec `check:*` family and the repo gates that read these files ran locally and passed, except two that printed PREREQUISITE NOT MET (`check:skill-examples` and `check:lean-entry-closure` read built client and objectql output that this tree does not have). Those two are NOT MEASURED locally; CI runs them, and the rest of the farm.\n</details>\n\n## Acceptance notes\n\n- The new kernel test pins the id against the manifest grammar, the declared namespace against the namespace grammar and the derivation it must not equal, and that neither is read as a `.custom` pair. It also pins the two types as registered, runtime-creatable security-catalog types. The ensure door's two schemas are pinned beside the pairs' door in `package-lifecycle.test.ts`.\n- ADR-0146 merge question 18 also asks the package row to serve the types it takes. That is a served field with its own producer, so it goes into the type-gate slice.\n\n## Verification\n\nRead first: `packages/spec/src/kernel/organization-customization-package.ts`, then the two new schemas at the end of `packages/spec/src/api/package-lifecycle.zod.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run src/kernel/organization-customization-package.test.ts` prints 21 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CXoazsuQdEM1Ltkkrb)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXoazsuQdEM1Ltkkrb -->\n"

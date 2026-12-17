@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T09:31:24Z",
-  "updated_at": "2026-12-16T10:18:29Z",
+  "updated_at": "2026-12-16T23:26:03Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41587",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase-1 acceptance, findings 4, 5, 6)\n\n## 维护者速读\n- **问题**：\n  - 加成员后，页头「0 人」和页签「成员（0）」不变，要刷新页面才对；\n  - 访客行人数「—」的提示写成「你不能查看谁担任岗位」，原因不对；\n  - 「能做什么」里两个「产品」「报销单」分不清是哪个应用的。\n- **本卡做**：三处都修。\n\n## Phase-1 boundary\n- UI only, except where this card says otherwise. ⛔ No change to authorization evaluation, the security catalog, write gates, cold-boot seals, metadata types or override classification.\n\n## Where this came from\nThe maintainer accepted phase 1 in a running console on 2026-12-16 (showcase example app, fresh database, dev admin, origin/main `c8cc0ae94f`) and directed: 「用fable 分析后立卡交给 steve」. Root causes below come from a Fable read of the merged code, spot-checked by the filing seat.\n\n## Root cause\n- Counts: the header and tab read `holderCountOf(position)` from `useSetupPositions` (`PositionPage.tsx:107`, `positionTabs.tsx:41-44`). `MembersTab` reloads only itself after a write (`ui/packages/app-shell/src/views/setup/positions/members/MembersTab.tsx:304,323,329`). `PositionSetsTab` and personal exceptions do call `refresh`.\n- Guest: `PeopleCount` maps every null to `people.unknown` (`positionsUi.tsx:96-104`, copy `positionsCopy.ts:37,209`). The guest null is the server skipping on purpose (`packages/core/src/security/resolve-authz-context.ts:2127`).\n- Same-label objects: `PositionWhatTab.tsx:54-58,201` shows the object label only. The access overview already resolves package → app name (`accessOverviewModel.ts:78-83`).\n\n## Scope\n1. `MembersTab` takes `usePositionsContext()` and awaits `positions.refresh()` after add, remove and end-early. The local `data` state needs a new name. `refresh` does not set loading, so the tab does not unmount.\n2. `PeopleCount` takes a reason prop. `PositionsListPage.tsx:199` passes a guest-specific reason for `isGuest` (zh / en: guests are signed-out visitors, so there is no head count).\n3. 「能做什么」 shows the owning app under each object name, reusing the overview's mapping.\n\n## Acceptance\n- After add, remove and end-early, 「N 人」 and 「成员（N）」 update without reload, and the active filter stays.\n- Guest row tooltip states the guest reason; other unknown counts keep the old text.\n- Two objects with the same label on 「能做什么」 are distinguishable.\n- zh-CN and en copy both present.\n\n## Files\n`ui/packages/app-shell/src/views/setup/positions/` (`members/MembersTab.tsx`, `positionsUi.tsx`, `PositionsListPage.tsx`, `positionsCopy.ts`, `PositionWhatTab.tsx`) and tests."

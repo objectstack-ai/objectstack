@@ -1,0 +1,32 @@
+{
+  "number": 41687,
+  "kind": "issue",
+  "title": "Setup access overview: the \"check a person's access\" object picker puts the platform's internal objects last, not mid-list",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-16T22:30:36Z",
+  "updated_at": "2026-12-17T01:54:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41687",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase-1 re-acceptance) · Follow-up of #41583\n\n## 维护者速读\n- **问题**：「查某个人能否访问」弹窗的对象下拉共 175 项，已按应用分组。但「平台」组（113 项）夹在各应用组中间，大部分是 SCIM、OAuth 令牌、签名密钥、迁移日志这类管理员用不到的内部对象，很多还是英文。找业务对象要翻过一大段。\n- **本卡做**：\n  - 应用组排在前面，按访问总览的同一套规则。\n  - 平台对象里，总览直接列出的（有非默认岗位或个人例外在用的）留在一个「平台」组。\n  - 其余系统对象放到最后一组「其他系统对象（N）」。\n  - 组的顺序固定，组内按名称排序。\n- **不做**：平台对象的英文名翻译；判权、explain 接口。\n\n## Phase-1 boundary\nUI only. ⛔ No change to authorization evaluation, the explain contract, the security catalog, write gates, cold-boot seals or metadata types.\n\n## Where this came from\nThe maintainer re-accepted phase 1 on 2026-12-16/17 after #41583 landed (showcase example app, fresh database, origin/main `d6119d17cf`) and directed: 「立卡交出去」. #41583 itself passes: the dialog, the plain answers and the source chain match the mockup.\n\n## Root cause\n- `ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.tsx:275-279` builds `explainObjects` from every row. The app name is the only grouping, and `c('app.platform')` is the fallback for every `sys_` object.\n- `ExplainAccessDialog.tsx` (~341) renders the groups in first-seen order.\n- The overview page already classifies these rows:\n  - `isSystemObject` (`accessOverviewModel.ts:51`);\n  - `isShownSystemRow` (`:101`) folds platform objects every member reads, under 「另有 N 个系统对象」.\n  - The picker ignores both.\n\n## Scope\n1. Build the picker's options from the same classification the table uses:\n   - app objects, in groups ordered by app label;\n   - then a 「平台」 group holding only the system rows `isShownSystemRow` keeps;\n   - then a last group 「其他系统对象（N）」 / \"Other system objects (N)\" holding the folded rest.\n   - Sort by label within each group.\n2. Keep all objects selectable; nothing is removed.\n\n## Acceptance\n- On a fresh showcase, the picker's first groups are the apps (HotCRM …, ObjectStack Showcase), and SCIM / OAuth / signing-key objects only appear in the last group.\n- The order is stable across reloads and matches the table's app order.\n- A test pins the group order and the last group's membership from the overview's fold rule.\n- zh-CN and en group labels present.\n\n## Files\n`ui/packages/app-shell/src/views/setup/accessOverview/` (`AccessOverviewPage.tsx`, `ExplainAccessDialog.tsx`, `accessOverviewModel.ts`, `accessOverviewCopy.ts`) and tests."
+}

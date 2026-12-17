@@ -2,8 +2,8 @@
   "number": 41410,
   "kind": "issue",
   "title": "A placed child's form factor defaults to the grid; the per-row form only where `inlineEdit: 'form'` is written",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T06:46:11Z",
-  "updated_at": "2026-12-16T04:21:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-16T22:21:09Z",
+  "closed_at": "2026-12-16T22:20:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 18,
+  "comments": 20,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41410",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15, this account's fleet project, verbatim: 「用fable完整的分析一下，然后开始立专题卡，p2 ，你开专区处理」 (06:34Z), under his principles 「子表放在哪里属于布局，不应该定义在字段上」 (01:56Z) and 「这种还是应该以主动声明为准」 (06:07Z).\nPart of: #41407 · Suggested-grade: priority:p2 (the maintainer's word) · Analysis: fable, seat file decisions/layout-topic-plan-2026-12-15.md (read at objectstack f4d68310, hotcrm 5b16c0f)\n\n## Problem\nWith `inlineEdit` absent, the console picks the form factor from the child's shape. It picks `'form'` when any long-text, JSON or address field exists, when there are two or more file-family fields, or when there are more than 8 editable fields (`ui/packages/plugin-form/src/deriveMasterDetail.ts:646-689` `resolveInlineMode`, called at `MetadataProvider.tsx:769`; \"Absent = auto-pick\" at `field.zod.ts:2477`). Adding a ninth field or a notes field to a child silently turns the parent's entry grid into a per-row dialog. The maintainer: 「这种还是应该以主动声明为准」.\n\n## Change\n- `resolveInlineMode` returns the declared value, else `'grid'` (Q2, the seat's recommendation).\n- The type and count thresholds go if nothing else reads them. Column curation in `deriveColumns` stays as an adaptive default.\n- The `inlineEdit` description says absent = grid. No key moves.\n\n## Migration\n- Every shipped placed child with no `inlineEdit` that resolves to `'form'` today is listed in the PR, and gets `inlineEdit: 'form'` where the form is wanted.\n- objectstack: the three placed example children already write `'grid'`.\n- hotcrm: `crm_quote_line_item` and `crm_opportunity_line_item` (no `inlineEdit`, 10 fields each) are measured, and the hotcrm card declares what it wants.\n\n## Done when\n- A placed child with a textarea, or 12 fields, and no `inlineEdit` draws a grid. With `'form'`, it draws the per-row form.\n- Pins replace the smart-default tests. Showcase forms are screenshotted, unchanged.\n\nClause-②: yes (an absent key's meaning changes) · Metadata-protocol: semantic · Governed: an ADR-0035 note; skills follow-up (`skills/objectstack-data/rules/relationships.md:247`).\nDepends-on: #41386 (`deriveMasterDetail.ts`), #41402 (`MetadataProvider.tsx`). Blocks: N4 (same files). Size: S–M, subagent sized.\n\nBlocked-by: #41386\n"

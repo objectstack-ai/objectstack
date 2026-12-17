@@ -1,0 +1,28 @@
+{
+  "number": 41724,
+  "kind": "pull_request",
+  "title": "chore(console): drop the retired 5-hour AI usage window from the UI",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T02:20:14Z",
+  "updated_at": "2026-12-17T02:20:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41724",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBGof4Bg8tkfxq3xEgrMRQeY)_\nFixes #41621\nrepo:cloud@os-wangyibo · os-wangyibo · session_01WGufziyUkVV11N29dQ38ZE\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:控制台的 AI 用量浮窗与对话框额度提示照旧只按周额度显示,删掉的是服务端已不再发送的五小时窗口分支。\n- 属于 AI 用量额度专题的收尾:云端已取消五小时滚动窗口,前端留下的死分支、文案与测试一并清掉。\n- 若仍有旧版云端返回五小时窗口,浮窗只少一行重置时间,用量环与百分比照常;可直接撤回。\n- 无\n\n## What changes\n\nThe control plane retired the rolling 5-hour AI usage window (cloud#5815, landed as cloud PR #5842): the usage answer's `resetKind` is always `weekly` and no 5-hour refusal is sent. This removes the dead UI half.\n\n- `useAiUsage.ts`: `AiUsageResetKind` drops the `fiveHour` member; the type and `resetsAt` docs name only the weekly rolling window.\n- `AiUsageIndicator.tsx`: the `fiveHour` reset-line branch and its `fiveHourResetLabel` helper are gone. `hoursResetLabel` stays: the weekly arm's final day reads it. A `fiveHour` answer from an older control plane now falls through to the existing \"unknown kind ⇒ no reset line\" path; the ring and the used figure still render.\n- `composerNotices.tsx`: comment only. The no-flag refusal example names the developer organization, the one producer left that sends neither `upgrade` nor `topUp`.\n- No i18n key was 5-hour specific (`console.ai.usage.resetsWeeklyHours` was shared with weekly), so no locale pack changes.\n- One `patch` changeset for `@object-ui/app-shell`.\n\n## Tests\n\n- `AiUsageIndicator.test.tsx`: the `resetKind: fiveHour` describe and the through-parser `fiveHour` case are deleted. The through-parser case is re-pointed at `resetKind: weekly`, and the under-an-hour rounding pin (never \"0 hours\") moves into the weekly describe as a new case, since weekly is now the only arm that reaches `hoursResetLabel`. The four existing weekly cases are byte-unchanged.\n- `ChatbotEnhanced.quotaResetPromise-7587.test.tsx`: the paid-plan five-hour fixture and its case are deleted. The developer-plan case now uses the cloud guardrail's developer-organization sentence and keeps the full assertion set the deleted case carried (no upgrade heading, no upgrade button, zero buttons, banner text verbatim). The weekly top-up and free-plan cases are unchanged.\n\n<details><summary>Local readings at 342617e67bc</summary>\n\n- Two edited files: `Test Files  2 passed (2)`, `Tests  45 passed (45)`.\n- `packages/plugin-chatbot/` whole package: `Test Files  100 passed (100)`, `Tests  982 passed (982)`.\n- app-shell, every test file naming the AI usage surface (16 files, selected by `git grep` for `useAiUsage`, `AiUsageIndicator`, `AiMeterUsage`, `resetKind`): `Test Files  16 passed (16)`, `Tests  207 passed (207)`. The whole app-shell package does not fit the container's foreground limit; CI `Test UI` runs it.\n- `turbo run type-check --filter=@object-ui/plugin-chatbot --filter=@object-ui/app-shell` (both `tsc --noEmit` and `tsc -p tsconfig.test.json`): `Tasks:    75 successful, 75 total`.\n- `pnpm --dir ui exec vitest run scripts/`: `Test Files  174 passed | 2 skipped (176)`.\n- `dispatch-gates --ran`: `38 derived famil(ies) accounted for — 37 run, 1 NOT-MEASURED`. The one: `check:query-options-erasure`, whose self-test passed but whose repo-wide ESLint scan did not finish inside a 300 s timeout on the shared box; CI `Lint & Repo Gates` owns it.\n- `pnpm --dir ui run check:new-line-citations`: `0 new citation(s)`.\n\n</details>\n\n## Acceptance notes\n\n- Acceptance grep, `git grep -n -i -E \"fiveHour|five-hour|五小时\" -- ui`: 7 hits, all in `CHANGELOG.md` files (app-shell 4, i18n 1, plugin-chatbot 1, react 1), which are release-owned and left as they are. Zero hits outside changelogs.\n- `ui/e2e/approvals-inbox-desktop-columns-37534.spec.ts` carries a Chinese \"5 hours ago\" fixture; it is an approvals timestamp, unrelated to the AI window, and the acceptance grep does not match it.\n\n## Verification\n\nRead first:\n1. `AiUsageIndicator.tsx`, the `resetLabel` function: confirm the weekly arm is untouched and an unknown kind still returns no line.\n2. `ChatbotEnhanced.quotaResetPromise-7587.test.tsx`, the developer-plan case: it now carries the assertions the deleted five-hour case held.\n3. `AiUsageIndicator.test.tsx`, the weekly describe: the four existing cases plus the moved rounding case.\n\nTwo-minute check: from the repo root, `pnpm --dir ui exec vitest run packages/app-shell/src/layout/__tests__/AiUsageIndicator.test.tsx packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.quotaResetPromise-7587.test.tsx` (after the CI `Build UI Deps` build of the seven `@objectstack/*` packages) prints `Tests  45 passed (45)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziyUkVV11N29dQ38ZE\n"
+}

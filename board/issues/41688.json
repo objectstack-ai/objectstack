@@ -1,0 +1,37 @@
+{
+  "number": 41688,
+  "kind": "pull_request",
+  "title": "chore(i18n): retire unused detail.longTextTabAdd key from all 11 locale packs",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-16T22:34:36Z",
+  "updated_at": "2026-12-17T01:42:25Z",
+  "closed_at": "2026-12-17T01:41:13Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-17T01:41:13Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41688",
+  "body": "Fixes #41400\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — a console translation key no published skill teaches\n\n## 维护者速读\n\n- 用户无感：详情页的长文本不再有「添加」入口，对应的界面文案早已无人使用，这次只是把残留的翻译词条删掉。\n- 属于「布局专区」的收尾清理，替该专区把上一个 PR 留下的最后一项做完。\n- 若有宿主自己覆盖了这个词条，覆盖不再被读取但不会报错；可直接撤回。\n- 无。\n\n## What changes\n\nRemoves the `detail.longTextTabAdd` key from all 11 packs under `ui/packages/i18n/src/locales/` (ar, de, en, es, fr, ja, ko, pt-BR, ru, zh-Hans, zh-Hant), plus a patch changeset for `@object-ui/i18n`. At origin/main d6119d17 the key appears nowhere else except CHANGELOGs (left untouched). This is a narrowing of a published pack key, hence `Clause-②: no (narrowing)`.\n\n`Fixes` rather than `Refs`: items 1-3 landed in #41519, the ADR-0085 note landed in #41559 (not owed here), and this key is the last item left in the Release comment on the card, so nothing remains after this PR.\n\n## Tests\n\n- `pnpm --filter @object-ui/i18n test` (after building the dependency closure): 114 files passed, 1906 tests passed, 13 skipped.\n- `pnpm --filter @object-ui/i18n type-check`: exit 0.\n- `node scripts/check-changeset-no-major.mjs --base origin/main`, `node scripts/check-empty-changeset.mjs --base origin/main`, `node scripts/check-nul-bytes.mjs`: exit 0.\n\n## Acceptance notes\n\n- Concurrency: #41620 adds a new key to the same packs; ordinary line-level concurrency.\n- Owes one contract-review-tier L2 before the queue (narrowing), via the seat.\n\n## Verification\n\n`git grep longTextTabAdd -- . ':!*CHANGELOG.md'` returns nothing.\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK -->\n"
+}

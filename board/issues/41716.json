@@ -1,0 +1,33 @@
+{
+  "number": 41716,
+  "kind": "issue",
+  "title": "l1-face: a new @object-ui/i18n namespace-pack key under `Clause-②: no` passes the declarations face (reader covers src/locales/ only)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:dispatched",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T01:45:29Z",
+  "updated_at": "2026-12-17T02:13:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41716",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXXRuLfVxXr1Fdx3Xo\n\nFiling gate: ① defect with a named location and a reproduction · Source: fleet — L1 N2 7791968234 on PR #41707 (os-wangyibo), relayed by the seat (lead 7791993889 on #41579). Precedent: #41380's changeset (`13b3c0bc`) declared `Clause-②: yes (widening)` for keys in the same namespace.\nDedupe: `l1-face namespace`, `I18N_LOCALE_FILE` in:title,body is:open → 0 open.\nGrade: area:fleet · Bug · p2 · reach: every L1 face read on a PR that adds keys under `ui/packages/i18n/src/namespaces/**` — a `Clause-②` widening it cannot see, so the declaration review it owes is skipped.\n\n## What happens\n- `scripts/pm/l1-face-widening.mjs:20` (on `main`): `I18N_LOCALE_FILE = /^ui\\/packages\\/i18n\\/src\\/locales\\/[^/]+\\.ts$/`.\n- `@object-ui/i18n` is published and exports `./namespaces/studio`, `./namespaces/marketplace`, `./namespaces/developer` (`ui/packages/i18n/package.json:36-47`), built from `ui/packages/i18n/src/namespaces/<ns>/<locale>.ts`.\n- A key added in `src/namespaces/marketplace/en.ts` widens that published `TranslationKeys` face, but the `pack key` arm (`l1-face-widening.mjs:116`) never tests the path, so `l1-face --pr N` reads the declarations item clean under `Clause-②: no`. Measured: PR #41707 (`ad59ad31`) adds three keys to all 11 marketplace catalogues and `l1-face` read clean.\n\n## Fix\n- Widen the matcher to the namespace catalogues (`src/namespaces/<ns>/<locale>.ts`), deriving the namespace set from the package's `./namespaces/*` exports rather than a hard list if that is no larger, and leave helper modules such as `src/namespaces/packNamespace.ts` out.\n- Self-test pins in `l1-face.mjs`: a namespace key under `Clause-②: no` flags (positive control); a reworded key and a non-catalogue helper module do not.\n\n## Done when\n- `l1-face --pr 41707` at `ad59ad31` (or its fixture) flags the declarations item naming the first namespace key.\n- `node scripts/pm/l1-face.mjs --self-test` passes with the new cases, and the new flag case fails with the old matcher."
+}
