@@ -32,6 +32,8 @@ function makeEngine(organizations: Row[]) {
   const matches = (row: Row, where: Record<string, unknown> | undefined): boolean =>
     !where || Object.entries(where).every(([k, v]) => {
       if (k === '$or') return (v as Record<string, unknown>[]).some((branch) => matches(row, branch));
+      if (k.startsWith('$')) throw new Error(`engine double: unsupported operator ${k}`);
+      if (v !== null && typeof v === 'object') throw new Error(`engine double: unsupported condition on '${k}'`);
       return (row[k] ?? null) === (v ?? null);
     });
   let nextId = 0;
