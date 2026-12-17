@@ -4,6 +4,11 @@
  * The one door permission data comes through on its way into
  * {@link EvalContext.permissions}.
  *
+ * Published as its own entry, `@objectstack/formula/eval-permissions`, and NOT
+ * from the main entry: the schema import below is a `@objectstack/spec/security`
+ * edge a browser bundle follows whether or not anything calls this, so a page
+ * that only evaluates predicates never loads the permission schema (#40029).
+ *
  * ## Why a door at all, when the payload already has the right shape
  *
  * `/auth/me/permissions` answers `{ objects, systemPermissions }` and its

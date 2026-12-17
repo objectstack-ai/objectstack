@@ -48,6 +48,7 @@
     // vitest.config.ts; this is the type half.
     "paths": {
       "@objectstack/formula": ["../../packages/formula/src/index.ts"],
+      "@objectstack/formula/formula-return": ["../../packages/formula/src/formula-return.ts"],
       "@objectstack/plugin-email": ["../../packages/plugins/plugin-email/src/index.ts"],
       "@objectstack/lint": ["../../packages/lint/src/index.ts"]
     }
