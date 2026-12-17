@@ -3455,7 +3455,22 @@ export const CEILINGS = new Map([
   // 「A:先削重复,余额按实测提高」: the new bullet is 771 bytes against those 217, 3694 -> 4248
   // bytes (+554) -> 1062 tokens, zero headroom.
   //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(4248 / 4)
-  ['skills/objectstack-ai/references/agents.md', 1062],
+  // RAISED 1062 -> 1342 (#41616): the page taught the trigger but not what a background run
+  // needs once the agent's Background tab and its route landed (ADR-0165 D3, D4, D6): an
+  // organization administrator binds an AI service account of kind `agent` and turns the switch
+  // on (it starts off, a save made while it is off never runs), the binding grants nothing,
+  // `GET /api/v1/ai/agents/:agentName/background` names one `notRunningReason` from a closed
+  // list in fixing order (the open edition answers `not_configured`; `free_plan` and `no_seat`
+  // are the host's), and the Runs tab tells a background run by its `trigger` and a run a check
+  // stopped by `skipped` with its `skipReason`; the chain bullet's refusal now says it is listed
+  // as a skipped run (`same_agent`, `chain_cap`, `rate`) whose `chainRootRunId` names the chain's
+  // first run. PAID DOWN FIRST in this file: "with that account's grants," in the `access` /
+  // `permissions` bullet (-28 bytes; home: the new bullet's "Binding grants nothing: the run reads
+  // and writes with the account's own permission sets"). No other line on the page restates
+  // another, so the remainder is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」: 4248 -> 5368 bytes (+1120) -> 1342 tokens, zero headroom.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(5368 / 4)
+  ['skills/objectstack-ai/references/agents.md', 1342],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the

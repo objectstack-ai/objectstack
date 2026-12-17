@@ -43,13 +43,30 @@ export default defineAgent({
 - **A chain of runs is bounded.** What a run writes, directly or through a
   hook, flow or approval step, does not start that agent again. It may start
   another, up to five runs in a chain; a save that a bound stops is handed to
-  the host as a refusal. A decision that names a person (signed-in session or
-  action link) ends the chain, so the count restarts; one by API key keeps it.
+  the host, which lists it as a `skipped` run (`same_agent`, `chain_cap`,
+  `rate`) whose `chainRootRunId` names the chain's first run. A decision that
+  names a person (signed-in session or action link) ends the chain, so the
+  count restarts; one by API key keeps it.
   The cap is per chain, and a person's edit starts a chain for each agent it
   triggers: two agents whose triggers include updates of one object answer
   each other for up to ten runs on each edit. No bound here stops a chain that
   spreads across records (the rate on one record and any budget are the
   host's ☁️). Give each agent a `condition` the other's answer leaves false.
+- **A background run needs an account and the switch** ☁️. On the agent's
+  **Background** tab in Studio an organization administrator binds an AI
+  service account (a user of kind `agent`; a person is refused) and turns
+  background runs on; the switch starts off, and a save made while it is off
+  never runs. Binding grants nothing: the run reads and writes with the
+  account's own permission sets. The tab reads
+  `GET /api/v1/ai/agents/:agentName/background`, whose `notRunningReason`
+  names the first blocker, in fixing order: `not_configured` (the open
+  edition's answer), `free_plan`, `agent_disabled`, `agent_inactive`,
+  `no_trigger`, `no_account`, `account_suspended`, `account_retired`,
+  `no_seat`, `paused`; `free_plan` and `no_seat` are the host's.
+- **The Runs tab lists background runs** ☁️ with `trigger` `record_create` or
+  `record_update` (absent: a test-panel run). A run a check stopped is
+  `skipped` with a `skipReason` (`AiAgentRunSkipReasonSchema`,
+  `@objectstack/spec/api`) and called no model.
 - **`skills`** take `ask`-surface skills (`surface` `'ask'` or `'both'`); a name
   no skill carries is refused at publish and at install.
 - **Refused on a package's agent**, at build, publish and install
@@ -59,9 +76,9 @@ export default defineAgent({
 - **`access` and `permissions` are removed** (19.1.0). No key names who may run
   an agent or a user to run as: it acts as the person who runs it, under that
   person's permission sets; a triggered run acts as the AI service account its
-  host binds to the agent, with that account's grants, never as whoever saved
-  the record (ADR-0165). The parse refuses each key with its own message, so
-  delete both; `os migrate meta --from 18 --write` does it. A package whose
+  host binds to the agent, never as whoever saved the record (ADR-0165). The
+  parse refuses each key with its own message, so delete both;
+  `os migrate meta --from 18 --write` does it. A package whose
   `engines.protocol` floor is below 19.1.0 still installs, with both deleted
   from its top-level `agents`.
 - **Never overridden.** No package or environment replaces an agent at its
