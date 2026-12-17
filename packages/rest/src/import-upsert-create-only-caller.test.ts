@@ -14,6 +14,11 @@
  * `POST /data/:object/import` route. The controls show the refusal is the
  * match's: the same caller's plain insert import creates the rows, and a
  * caller who may also read gets the upsert.
+ *
+ * The same live stack carries the import door's half of ruling 7792937708
+ * (#39764 R-c): a row whose match value is an object or an array fails
+ * `NON_SCALAR_MATCH_KEY` and is never matched or created, on a dry run as on
+ * the import.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -150,5 +155,46 @@ describe('[#41614 E1] import upsert by matchFields needs object read: a create-o
 
     expect(body.results.map((r: any) => r.action)).toEqual(['updated', 'created']);
     expect((await door.stored()).map((r) => [r.erp_ref, r.amount])).toEqual([['ERP-1', 10], ['ERP-2', 20]]);
+  });
+});
+
+describe('[#39764 R-c] import by matchFields: a match value that is an object or an array (ruling 7792937708)', () => {
+  const FULL: Grant = { allowRead: true, allowCreate: true, allowEdit: true };
+
+  it.each([
+    ['upsert', false],
+    ['upsert', true],
+    ['update', false],
+  ] as const)('writeMode %s (dryRun %s): the row fails NON_SCALAR_MATCH_KEY, matches nothing and creates nothing', async (writeMode, dryRun) => {
+    const door = await boot(FULL);
+    const before = await door.stored();
+
+    const { body } = await door.imp({
+      format: 'json', writeMode, dryRun, matchFields: ['erp_ref'],
+      rows: [
+        { erp_ref: { $ne: null }, amount: 90 }, // would reach the lookup as an operator, and hit ERP-1
+        { erp_ref: ['ERP-1'], amount: 91 },
+        { erp_ref: ['ERP-1'], amount: 92 }, // the same value again: the row's own refusal, not a duplicate key
+      ],
+    });
+
+    expect(body.results).toHaveLength(3);
+    for (const result of body.results) {
+      expect(result).toMatchObject({ ok: false, action: 'failed', code: 'NON_SCALAR_MATCH_KEY', field: 'erp_ref' });
+    }
+    expect(body).toMatchObject({ created: 0, updated: 0 });
+    expect(await door.stored()).toEqual(before);
+  });
+
+  it('control: a scalar value in the same request is matched and written as before', async () => {
+    const door = await boot(FULL);
+
+    const { body } = await door.imp({
+      format: 'json', writeMode: 'upsert', matchFields: ['erp_ref'],
+      rows: [{ erp_ref: { $ne: null }, amount: 90 }, { erp_ref: 'ERP-1', amount: 11 }],
+    });
+
+    expect(body.results.map((r: any) => [r.action, r.code])).toEqual([['failed', 'NON_SCALAR_MATCH_KEY'], ['updated', undefined]]);
+    expect((await door.stored()).map((r) => [r.erp_ref, r.amount])).toEqual([['ERP-1', 11]]);
   });
 });

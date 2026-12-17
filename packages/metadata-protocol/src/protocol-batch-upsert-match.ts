@@ -31,17 +31,26 @@
  *    plain create's duplicate refusal and nothing more). A key field the
  *    caller cannot read or sees masked is refused by the engine's
  *    field-predicate guard; the refusal fails the row and nothing is written.
- *  - Matching needs object-level read (ruling record 7787619400, E1): a
- *    caller without it is refused on every row and nothing is created. This
- *    arm deliberately does not consult `callerMayReadObject`, the by-id arm's
- *    "an unreadable row is absent, so insert" rule (ruling 5985885287): that
- *    rule hides whether one RECORD exists, while an object-level refusal turns
- *    on the caller's grants alone and reveals nothing about the data.
+ *  - Matching needs object-level read (ruling record 7787619400, E1), and
+ *    the read check comes before match planning
+ *    ({@link refuseMatchFieldsWithoutRead}): a caller without it gets one
+ *    `403 PERMISSION_DENIED` for the request, before any row and before
+ *    {@link planMatchFieldsUpsert}, and nothing is created. The by-id arm asks
+ *    the same object-level question (`callerMayReadObject`) and answers it
+ *    the other way, "an unreadable row is absent, so insert" (ruling
+ *    5985885287): that rule hides whether one RECORD exists, while this
+ *    refusal turns on the caller's grants alone and reveals nothing about the
+ *    data. In the planning, a key field the caller cannot read is refused as
+ *    a field the object does not declare is, with the same sentence.
  *  - Create and edit stay judged by `engine.insert` / `engine.update`; the arm
  *    is chosen before any write and there is no fallback from one to the
  *    other.
  *  - The response row is the write's result; the looked-up record is used for
  *    its id alone and never returned.
+ *
+ * A row whose value for a key field is an object or an array fails
+ * `NON_SCALAR_MATCH_KEY` and is never matched or created (ruling 7792937708
+ * on #39764), as at the import door.
  *
  * Lives beside `protocol-batch-data.ts` rather than inside it: that file is
  * over 1,000 lines, so a new concern goes into a sibling module and the loop
@@ -53,6 +62,7 @@ import {
     rowsSharingKey, type MatchKeyFieldMeta,
 } from '@objectstack/core';
 import type { BatchUpdateRequest } from '@objectstack/spec/api';
+import type { ISecurityService } from '@objectstack/spec/contracts';
 import { isUniqueDeclared } from '@objectstack/spec/data';
 import { renderValidationMessage } from '@objectstack/spec/system';
 
@@ -68,6 +78,51 @@ export interface MatchFieldsUpsertPlan {
 
 function invalidRequest(message: string): Error {
     return Object.assign(new Error(message), { code: 'INVALID_REQUEST', status: 400 });
+}
+
+/**
+ * [#39764 R-a, ruling record 7787619400] The read check that comes before
+ * match planning. A `matchFields` upsert reads the object to find each row's
+ * record, so a caller who may not read the object is refused once, for the
+ * request: `403 PERMISSION_DENIED`, thrown before any row runs and before
+ * {@link planMatchFieldsUpsert}, so on an upsert none of the planning
+ * refusals is reached by such a caller. Answers the field names the caller may read
+ * (`getReadableFields`), which the plan treats as the fields the object
+ * declares for this caller; `undefined` when there is nothing to judge (no
+ * `matchFields`, another operation, which the plan refuses on its own, a
+ * context-less in-process call, or a security service that does not answer).
+ *
+ * `mayReadObject` is the by-id arm's own object-level question
+ * (`callerMayReadObject`), so both arms ask it one way; `true` there only
+ * means "not refused at this layer", and the lookup stays the caller's own
+ * read either way. `security` is the registered service, read as `Partial`
+ * (the availability rule of `ISecurityService`).
+ */
+export async function refuseMatchFieldsWithoutRead(args: {
+    object: string;
+    operation: BatchUpdateRequest['operation'];
+    matchFields: BatchUpdateRequest['matchFields'];
+    context: unknown;
+    security: Partial<ISecurityService> | undefined;
+    mayReadObject: () => Promise<boolean>;
+}): Promise<ReadonlySet<string> | undefined> {
+    const { object, operation, matchFields, context, security, mayReadObject } = args;
+    if (matchFields === undefined || operation !== 'upsert' || context === undefined) return undefined;
+    if (!(await mayReadObject())) {
+        throw Object.assign(
+            new Error(
+                `A matchFields upsert finds each row's record by reading '${object}', which this caller may not read, `
+                + 'so the request is refused and nothing was written.',
+            ),
+            { code: 'PERMISSION_DENIED', status: 403 },
+        );
+    }
+    if (typeof security?.getReadableFields !== 'function') return undefined;
+    const readable = await security.getReadableFields(
+        object,
+        context as Parameters<ISecurityService['getReadableFields']>[1],
+    );
+    return Array.isArray(readable) ? new Set(readable) : undefined;
 }
 
 function declaredFields(batchSchema: any): Record<string, any> | undefined {
@@ -114,7 +169,9 @@ function isUniqueKeySet(keySet: readonly string[], fields: Record<string, any>, 
  * upsert and its own rule, ruling 5985885287 — a second by-id path here would
  * answer the same row two ways); an object whose declaration cannot be read
  * (nothing could be judged unique, so nothing is let through); a field the
- * object does not declare (a filter on an unknown column is not a key); a
+ * object does not declare (a filter on an unknown column is not a key), which
+ * for this caller includes a field outside `readableFields`
+ * ({@link refuseMatchFieldsWithoutRead}); a
  * field holding a list or a structured value (the import's refusal, word for
  * word, asked before uniqueness so a list field is told what it is, not to be
  * declared unique); a key set the object does not declare unique
@@ -127,8 +184,10 @@ export function planMatchFieldsUpsert(args: {
     matchFields: BatchUpdateRequest['matchFields'];
     records: BatchUpdateRequest['records'];
     batchSchema: any;
+    /** The fields the caller may read, from the read check; absent, every declared field counts. */
+    readableFields?: ReadonlySet<string>;
 }): MatchFieldsUpsertPlan | undefined {
-    const { object, operation, matchFields, records, batchSchema } = args;
+    const { object, operation, matchFields, records, batchSchema, readableFields } = args;
     if (matchFields === undefined) return undefined;
     if (operation !== 'upsert') {
         throw invalidRequest(`matchFields applies to operation 'upsert' only; '${String(operation)}' on '${object}' matches records by id.`);
@@ -150,7 +209,9 @@ export function planMatchFieldsUpsert(args: {
             + 'judged unique. Send the batch without matchFields and give each row its `id`.',
         );
     }
-    const unknown = [...new Set(keySets.flat())].filter((f) => !Object.prototype.hasOwnProperty.call(fields, f));
+    const unknown = [...new Set(keySets.flat())].filter(
+        (f) => !Object.prototype.hasOwnProperty.call(fields, f) || (readableFields !== undefined && !readableFields.has(f)),
+    );
     if (unknown.length > 0) {
         throw invalidRequest(
             `matchFields names ${unknown.map((f) => `"${f}"`).join(', ')}, which '${object}' does not declare: `
@@ -214,7 +275,7 @@ export async function matchFieldsUpsertArm(args: {
     }
     const data = (record.data ?? {}) as Record<string, unknown>;
     const locale = typeof context?.locale === 'string' ? context.locale : undefined;
-    const { match, keySet } = await findExisting({
+    const { match, keySet, nonScalarFields } = await findExisting({
         keySets: plan.keySets,
         data,
         scope: keySetOf(plan.keySets, data) ? matchScopeOf(batchSchema, context) : null,
@@ -225,6 +286,16 @@ export async function matchFieldsUpsertArm(args: {
             return Array.isArray(found) ? found : [];
         },
     });
+    if (match === 'non_scalar') {
+        // Ruling 7792937708 (#39764 R-c): an object reads as a filter
+        // operator and an array as a list, so the row is never matched and
+        // never created.
+        const fields = nonScalarFields ?? [];
+        throw matchRowRefusal('NON_SCALAR_MATCH_KEY', renderValidationMessage(
+            { messageKey: 'import_non_scalar_match_key', label: fields.map(plan.fieldLabel).join(', '), field: fields.join(', ') },
+            { locale },
+        ));
+    }
     if (match === 'blank') {
         // Ruling record 7787639223 (h): a row blank on every key set is a row
         // error and is never created — the batch's own rule; an import with

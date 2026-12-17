@@ -7963,7 +7963,12 @@ export class ObjectStackClient {
      * another user.
      */
     conversations: {
-      /** Create a conversation. */
+      /**
+       * Create a conversation. `packageId` names the app it is started in
+       * (`CreateAiConversationRequestSchema.packageId`): the server records it
+       * only when it ships an app the caller can see and otherwise drops it
+       * without an error, so read the returned row's `packageId` to know.
+       */
       create: async (request?: CreateAiConversationRequest): Promise<AiConversation> => {
         const route = this.getRoute('ai');
         const res = await this.fetch(`${this.baseUrl}${route}/conversations`, {
@@ -7973,13 +7978,18 @@ export class ObjectStackClient {
         return this.unwrapResponse<AiConversation>(res);
       },
 
-      /** List the caller's conversations, newest first. */
+      /**
+       * List the caller's conversations, newest first. `packageId` lists only
+       * those started in that app (`ListAiConversationsRequestSchema.packageId`);
+       * each row carries the app it was started in, absent when none.
+       */
       list: async (options?: ListAiConversationsRequest): Promise<AiConversation[]> => {
         const route = this.getRoute('ai');
         const params = new URLSearchParams();
         if (options?.agentId) params.set('agentId', options.agentId);
         if (options?.limit !== undefined) params.set('limit', String(options.limit));
         if (options?.cursor) params.set('cursor', options.cursor);
+        if (options?.packageId) params.set('packageId', options.packageId);
         const qs = params.toString();
         const res = await this.fetch(`${this.baseUrl}${route}/conversations${qs ? `?${qs}` : ''}`);
         const body = await this.unwrapResponse<ListAiConversationsResponse>(res);

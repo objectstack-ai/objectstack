@@ -764,6 +764,7 @@ Install package response
 | **agentId** | `string` | optional | Filter by agent |
 | **limit** | `integer` | optional | Maximum conversations to return |
 | **cursor** | `string` | optional | The `id` of the last conversation on the previous page. The next page starts with the conversation created immediately before it, continuing newest first. Omit it to read the first page. An id that names no conversation of the caller is refused rather than read as the start of the list. |
+| **packageId** | `string` | optional | Lists only the caller's conversations started in the app of this package id (`AiConversationSchema.packageId`). Omitted or empty lists every conversation, those with no app included. A value that is not a package id (`CreateAiConversationRequestSchema.packageId` gives the shape) is refused with 400 `VALIDATION_ERROR` rather than read as no filter. It is not checked against the apps the caller can see: it only narrows the caller's own conversations. |
 
 
 ---
@@ -789,6 +790,7 @@ Install package response
 | **createdAt** | `string` | ✅ | Creation timestamp (ISO 8601) |
 | **updatedAt** | `string` | ✅ | Last update timestamp (ISO 8601) |
 | **metadata** | `Record<string, any>` | optional | Conversation metadata |
+| **packageId** | `string` | optional | The package id of the app the conversation was started in, as the create recorded it (`CreateAiConversationRequestSchema.packageId`). Absent when no app was recorded: the create named none, or named a package that ships no app the creating caller could see, which the server drops without an error. Never null. It labels the owner's own conversations for the per-app list (`ListAiConversationsRequestSchema.packageId`); it grants no access and is not read as the app a chat turn runs in. |
 
 
 ---

@@ -4772,6 +4772,17 @@ export const AiConversationSchema = lazySchema(() => z.object({
   createdAt: z.string().describe('Creation timestamp (ISO 8601)'),
   updatedAt: z.string().describe('Last update timestamp (ISO 8601)'),
   metadata: z.record(z.string(), z.unknown()).optional().describe('Conversation metadata'),
+  // Absent, never null: the producer (cloud service-ai) spreads the key in
+  // only when a package id was recorded, so `.nullable()` would declare a
+  // value no route serves.
+  packageId: z.string().optional().describe(
+    'The package id of the app the conversation was started in, as the create recorded it '
+    + '(`CreateAiConversationRequestSchema.packageId`). Absent when no app was recorded: the create named '
+    + 'none, or named a package that ships no app the creating caller could see, which the server drops '
+    + 'without an error. Never null. It labels the owner\'s own conversations for the per-app list '
+    + '(`ListAiConversationsRequestSchema.packageId`); it grants no access and is not read as the app a '
+    + 'chat turn runs in.',
+  ),
 }));
 
 /**
@@ -4782,6 +4793,19 @@ export const CreateAiConversationRequestSchema = lazySchema(() => z.object({
   title: z.string().optional().describe('Initial title'),
   agentId: z.string().optional().describe('Agent to bind the conversation to'),
   metadata: z.record(z.string(), z.unknown()).optional().describe('Conversation metadata'),
+  // Nullable because the producer reads null as "no app", the same as absent
+  // and the empty string; the row it answers never carries null back.
+  packageId: z.string().nullable().optional().describe(
+    'The package id of the app the conversation is started in. Omitted, null or an empty string records '
+    + 'no app. A value that is not a package id is refused with 400 `VALIDATION_ERROR`: a package id is '
+    + 'letters, digits, `_`, `.` and `-`, starts with a letter or digit, and is at most 128 characters '
+    + '(surrounding whitespace is trimmed); the placeholder `AI` and the store sentinel `sys_metadata` are '
+    + 'not package ids. A well-formed value is recorded only when it is the package of an app the caller '
+    + 'can see in their app list; otherwise, and whenever the server cannot read that list, it is dropped '
+    + 'silently and the conversation is created with no app, the same answer for an app that does not '
+    + 'exist and one the caller may not open. The response is the stored row, so a dropped value shows as '
+    + 'a row with no `packageId` (`AiConversationSchema.packageId`).',
+  ),
 }));
 
 /**
@@ -4803,6 +4827,13 @@ export const ListAiConversationsRequestSchema = lazySchema(() => z.object({
     + 'conversation created immediately before it, continuing newest first. Omit it to read '
     + 'the first page. An id that names no conversation of the caller is refused rather than '
     + 'read as the start of the list.',
+  ),
+  packageId: z.string().optional().describe(
+    'Lists only the caller\'s conversations started in the app of this package id '
+    + '(`AiConversationSchema.packageId`). Omitted or empty lists every conversation, those with no app '
+    + 'included. A value that is not a package id (`CreateAiConversationRequestSchema.packageId` gives the '
+    + 'shape) is refused with 400 `VALIDATION_ERROR` rather than read as no filter. It is not checked '
+    + 'against the apps the caller can see: it only narrows the caller\'s own conversations.',
   ),
 }));
 

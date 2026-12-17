@@ -192,6 +192,7 @@ describe('AiAgentRunErrorSchema', () => {
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'draft_outside_bounds', violations: ['surface build'] } },
       { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'agent_has_no_write_back' } },
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'record_not_of_write_back_object' } },
+      { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'web_search_unavailable' } },
     ];
     for (const c of cases) {
       expect(AiAgentRunErrorSchema.safeParse({ message: 'refused', ...c }).success, c.details.reason).toBe(true);
@@ -214,5 +215,28 @@ describe('AiAgentRunErrorSchema', () => {
     expect(parsed.code).toBe('RESOURCE_CONFLICT');
     expect(parsed.httpStatus).toBe(409);
     expect(parsed.details?.reason).toBe('agent_has_no_write_back');
+  });
+});
+
+describe('AiAgentRunSchema.webSearches (cloud#5791)', () => {
+  it('parses a run with its search count, zero included', () => {
+    expect(AiAgentRunSchema.parse({ ...run, webSearches: 3 }).webSearches).toBe(3);
+    expect(AiAgentRunSchema.parse({ ...run, webSearches: 0 }).webSearches).toBe(0);
+  });
+
+  it('parses a run recorded before the count, which has none', () => {
+    expect(AiAgentRunSchema.parse(run).webSearches).toBeUndefined();
+  });
+
+  it('refuses a negative or fractional count', () => {
+    expect(AiAgentRunSchema.safeParse({ ...run, webSearches: -1 }).success).toBe(false);
+    expect(AiAgentRunSchema.safeParse({ ...run, webSearches: 1.5 }).success).toBe(false);
+  });
+
+  it('counts searches only: the queries and results are not part of the record (ADR-0164 point 7)', () => {
+    const parsed = AiAgentRunSchema.parse({ ...run, webSearches: 1, webSearchQueries: ['acme corp'], webSearchResults: ['…'] });
+    expect(parsed).not.toHaveProperty('webSearchQueries');
+    expect(parsed).not.toHaveProperty('webSearchResults');
+    expect(Object.keys(AiAgentRunSchema.shape).filter((k) => k.startsWith('webSearch'))).toEqual(['webSearches']);
   });
 });
