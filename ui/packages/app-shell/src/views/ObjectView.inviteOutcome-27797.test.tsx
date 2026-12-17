@@ -38,6 +38,11 @@
  * `visible`. The answers are the action door's, as measured on that boot.
  */
 
+// Pay these dependencies' transforms during collection, not inside a clocked
+// case (check:test-source-alias, the source reach).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
