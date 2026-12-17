@@ -3374,7 +3374,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       webSearch: {
         label: "Búsqueda web",
-        helpText: "Permite que una ejecución busque en la web con la herramienta de búsqueda propia del proveedor del modelo. El modelo redacta las consultas a partir de lo que la ejecución lee en el registro, y se envían al proveedor del modelo. Desactivada por defecto. La ejecución se rechaza si la configuración de IA de este entorno o el proveedor del modelo no permiten la búsqueda web."
+        helpText: "Permite que una ejecución busque en la web con la herramienta de búsqueda propia del proveedor del modelo. Desactivada por defecto. El modelo redacta las consultas a partir de lo que lee la ejecución (el registro y todo lo que lean sus habilidades), y el proveedor las ejecuta como búsquedas web, así que ese texto sale de la llamada al modelo. Los resultados son texto de la web pública: entran en la ejecución y pueden cambiar la respuesta. Aún no tiene efecto: hasta que se publique el entorno de ejecución alojado que lee este ajuste, una ejecución ni busca ni se rechaza. Después, la ejecución se rechaza si la configuración de IA de este entorno o el proveedor del modelo no permiten la búsqueda web."
       },
       writeBack: {
         label: "Destino de escritura",
