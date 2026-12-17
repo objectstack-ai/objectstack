@@ -36,13 +36,14 @@ const DECLARATION = {
   },
 };
 
-const plan = (matchFields: string[] | string[][], batchSchema: unknown = DECLARATION) =>
+const plan = (matchFields: string[] | string[][], ...declaration: [unknown?]) =>
   planMatchFieldsUpsert({
     object: OBJECT,
     operation: 'upsert',
     matchFields,
     records: [{ data: { erp_ref: 'ERP-1' } }],
-    batchSchema,
+    // An explicit `undefined` is "no declaration", not "the default one".
+    batchSchema: declaration.length > 0 ? declaration[0] : DECLARATION,
   });
 
 describe('[#41614 N5] a match key is unique only by what the object declares', () => {
