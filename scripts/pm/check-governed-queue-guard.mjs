@@ -760,6 +760,7 @@ import {
   readWorkflowDiff,
   RULED_NARROWING_RULING,
   RULING_REF_KEY,
+  rulingRefReading,
   RULING_REF_VERIFIED_KEY,
   lowRiskCardLabelReasons,
   lowRiskRecordLineReasons,
@@ -3448,7 +3449,10 @@ export function readChangesetTexts(refs, runGit) {
  * touches security, waits for him as before. Every condition must hold — the reasons it does not, or [] when it does:
  *
  *   ruling     the PR body carries ONE bare `Ruling-ref:` line (`readOneBareLine`, the reader the `Rule-change: ruled`
- *              split reads the same line with — ⛔ never a second parser) quoting the words that chose it;
+ *              split reads the same line with — ⛔ never a second parser) quoting the words that chose it, and the
+ *              line states its three parts — his words in quotation marks, when, and where (`rulingRefReading`, the
+ *              register module's reader, the one `check-pr-ruling-ref.mjs` holds an asking pull with), so a line
+ *              that only points somewhere refuses before any reviewer reads it;
  *   declared   the PR BODY itself declares the narrowing (`narrowingDeclarationsIn`, this leg's own reader). The
  *              battery owed on the head is read by `label-write.mjs --land` off that body and nothing else
  *              (`landDogfoodMarkers`, which calls the same reader), so a narrowing only a committed changeset
@@ -3474,8 +3478,9 @@ export function readChangesetTexts(refs, runGit) {
  */
 export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody = null, readLabels = null }) {
   const reasons = [];
-  const ref = readOneBareLine(body, RULING_REF_KEY, null);
+  const ref = rulingRefReading(body);
   if (ref.state === 'missing') reasons.push(`the PR body carries no \`${RULING_REF_KEY}:\` line quoting the maintainer's words that chose this narrowing`);
+  else if (ref.state === 'thin') reasons.push(`the PR body's \`${RULING_REF_KEY}:\` line does not state the ruling it cites: ${ref.reason ?? 'no reason recorded'}`);
   else if (ref.state !== 'read') reasons.push(`the PR body's \`${RULING_REF_KEY}:\` line is unreadable: ${ref.reason ?? 'no reason recorded'}`);
   if (narrowingDeclarationsIn(body).length === 0) reasons.push('the PR body itself declares no narrowing — only a committed changeset does — and the battery owed on the head is read off the body\'s declaration when the seat lands it, so it would land unmeasured: the body declares it too, or the maintainer lands it');
   let governed;
@@ -8321,6 +8326,11 @@ export async function selfTest() {
     assert('⛔ RULED-ARM: no-Ruling-ref-line-refuses-and-reads-no-card-label', await armRefused({ body: NARROW }, /carries no `Ruling-ref:` line/) && !reads.some((r) => r.startsWith('labels')));
     assert('⛔ RULED-ARM: an-unreadable-Ruling-ref-line-two-lines-or-a-quoted-one-refuses',
       await armRefused({ body: `${RULED}Ruling-ref: 「另一条」 — elsewhere, 2026-12-14\n` }, /`Ruling-ref:` line is unreadable: 2/) && await armRefused({ body: `${NARROW}> Ruling-ref: 「同意」 — x, 2026-12-15\n` }, /is unreadable: its one `Ruling-ref:` line is a quote/));
+    // The line's SHAPE is read mechanically (`rulingRefReading`), ahead of the reviewer's `Ruling-ref-verified: yes`.
+    assert('⛔ RULED-ARM: a-thin-Ruling-ref-line-with-no-quotation-no-date-or-no-place-refuses-under-a-record-that-verified-it-and-reads-no-card-label',
+      await armRefused({ body: `${NARROW}Ruling-ref: see the decision card\n` }, /does not state the ruling it cites: .*lacks the maintainer's words in quotation marks, when they were said/) && !reads.some((r) => r.startsWith('labels')) &&
+        await armRefused({ body: `${NARROW}Ruling-ref: 「同意」 — the maintainer, the decision card's triage record\n` }, /lacks when they were said \(a YYYY-MM-DD date\)/) &&
+        await armRefused({ body: `${NARROW}Ruling-ref: 「同意」 2026-12-15\n` }, /lacks where they were said/) && !reads.some((r) => r.startsWith('labels')));
     assert('⛔ RULED-ARM: a-record-reading-Security-touching-yes-or-carrying-no-such-line-refuses',
       await armRefused({ comments: [armRecord('yes')] }, /reads `Security-touching: yes`/) && await armRefused({ comments: [armRecord(null)] }, /carries no `Security-touching:` line/));
     assert('⛔ RULED-ARM: a-record-reading-Ruling-ref-verified-no-carrying-none-or-an-unreadable-one-refuses',

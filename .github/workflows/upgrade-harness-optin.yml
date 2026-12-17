@@ -21,7 +21,7 @@
 # Measured on the step-0 branch (the card's report carries the readings):
 #
 #   - the harness file alone: ~54 s of vitest wall (one 4-vCPU box, ~43 s of it
-#     module import), against the dogfood suite's ~5 min per shard × 3;
+#     module import), against the dogfood suite's ~5 min on each of its shards;
 #   - its build closure is the dogfood package's (`turbo run build
 #     --filter=@objectstack/dogfood`, 66 tasks), which the turbo cache below
 #     replays; cold, it is the step's whole cost.

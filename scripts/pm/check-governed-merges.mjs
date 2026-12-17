@@ -3212,6 +3212,37 @@ export function readOneBareLine(text, key, values = null) {
   return { state: 'read', value };
 }
 
+const RULING_REF_QUOTED = /「[^」]+」|“[^”]+”|"[^"]+"/u;
+const RULING_REF_DATED = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/u;
+
+/**
+ * A body's `Ruling-ref:` line as a reader that ACTS on it owes it: `{ ok, state, value?, reason? }`.
+ * `readOneBareLine` decides whether there is ONE bare line and what it says; this adds only the three things the
+ * line must state — the maintainer's words in quotation marks, when, and where:
+ *
+ *   missing     no line at all;
+ *   unreadable  `readOneBareLine`'s own verdict, its reason carried;
+ *   thin        ONE bare line that lacks a quotation, a `YYYY-MM-DD` date, or anything beside the two (the where);
+ *   read        all three stated.
+ *
+ * It lives HERE, beside the key and the bare-line reader, so the two instruments that act on the line read its
+ * shape with one function and no import cycle: `check-pr-ruling-ref.mjs` (a pull held by an ask) and the queue
+ * guard's ruled-narrowing arm (`ruledNarrowingArm`) both import this file already. ⛔ The `Rule-change: ruled`
+ * split above reads the same line for presence only and is not moved by this reader. Pure.
+ */
+export function rulingRefReading(body) {
+  const line = readOneBareLine(body, RULING_REF_KEY, null);
+  if (line.state === 'missing') return { ok: false, state: 'missing', reason: `the body carries no \`${RULING_REF_KEY}:\` line` };
+  if (line.state !== 'read') return { ok: false, state: 'unreadable', reason: line.reason };
+  const lacks = [];
+  if (!RULING_REF_QUOTED.test(line.value)) lacks.push('the maintainer\'s words in quotation marks');
+  if (!RULING_REF_DATED.test(line.value)) lacks.push('when they were said (a YYYY-MM-DD date)');
+  const rest = line.value.replace(new RegExp(RULING_REF_QUOTED.source, 'gu'), ' ').replace(/\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?/gu, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
+  if (rest.length < 2) lacks.push('where they were said');
+  if (lacks.length) return { ok: false, state: 'thin', value: line.value, reason: `its \`${RULING_REF_KEY}:\` line reads ${quoteLine(line.value, 160)} and lacks ${lacks.join(', ')}` };
+  return { ok: true, state: 'read', value: line.value };
+}
+
 /** The record's `Rule-change-verified:` line, off a whole comment body: `{ state, value?, reason? }`. Pure. */
 export function readRuleChangeVerified(body) {
   return readOneBareLine(body, RULE_CHANGE_VERIFIED_KEY, RULE_CHANGE_VALUES);
@@ -8764,6 +8795,18 @@ async function selfTest() {
         readRuleChangeVerified('Rule-change: none').state === 'missing' && readRuleChangeVerified('Rule-change-verified: ruled').value === 'ruled' && readRuleChangeVerified('Rule-change-verified: maybe').state === 'unreadable');
     assert('the-vocabulary-is-three-values-two-of-them-a-seats-and-the-keys-are-the-three-the-prose-names',
       RULE_CHANGE_VALUES.join() === 'none,ruled,yes' && RULE_CHANGE_SEAT_VALUES.join() === 'none,ruled' && [RULE_CHANGE_KEY, RULING_REF_KEY, RULE_CHANGE_VERIFIED_KEY].join() === 'Rule-change,Ruling-ref,Rule-change-verified');
+    // The `Ruling-ref:` line's shape, for the two instruments that act on it: one bare line stating three parts.
+    assert('the-Ruling-ref-shape-reader-wants-ONE-bare-line-with-a-quotation-a-date-and-a-place',
+      (() => {
+        const r = (line) => rulingRefReading(`Fixes #1\n\n${line}\n`);
+        const whole = r('Ruling-ref: 「同意」 — the maintainer, the review thread, 2026-11-19 04:30Z');
+        return whole.ok === true && whole.state === 'read' && r('Ruling-ref: “go with A” — the maintainer, card thread, 2026-12-08').ok === true &&
+          r('').state === 'missing' && r('> Ruling-ref: 「同意」 — x, 2026-12-15').state === 'unreadable' &&
+          r('Ruling-ref: see the decision card').state === 'thin' && /words in quotation marks, when they were said/.test(r('Ruling-ref: see the decision card').reason) &&
+          /lacks when they were said/.test(r('Ruling-ref: 「同意」 — the maintainer, on the card thread').reason) &&
+          /lacks where they were said/.test(r('Ruling-ref: 「同意」 2026-12-15').reason) &&
+          [whole, r(''), r('Ruling-ref: x')].every((v) => v.ok === (v.state === 'read'));
+      })());
     // The ruled-narrowing arm's record line (#41122): the same one-bare-line reader, two values, `no` the safe one.
     assert('the-Ruling-ref-verified-line-reads-yes-or-no-once-and-bare-anything-else-is-missing-or-unreadable',
       readRulingRefVerified('Ruling-ref-verified: yes').value === 'yes' && readRulingRefVerified('- **Ruling-ref-verified: no**').value === 'no' &&
