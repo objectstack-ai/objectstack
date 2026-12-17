@@ -147,8 +147,12 @@ import { getProductName } from '../../runtime-config';
 import { en } from '@object-ui/i18n';
 import { useGoHomeShortcut } from '../../chrome/goHomeShortcut';
 import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
-// The loader's `import()` target, paid at collection (check:test-source-alias).
+// The `import()` targets the source under test reaches, paid at collection
+// (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // This suite pins the header's behaviour under a LOADED permissions answer,
 // not the lazy load of the adapter that binds it (objectstack#40029), so the

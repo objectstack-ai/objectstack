@@ -269,8 +269,12 @@ import { AppHeader } from '../AppHeader';
 import { useHomeInbox } from '../../hooks/useHomeInbox';
 import { __resetSharedUserFeeds, __markFirstPainted } from '../../hooks/sharedUserFeeds';
 import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
-// The loader's `import()` target, paid at collection (check:test-source-alias).
+// The `import()` targets the source under test reaches, paid at collection
+// (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // This suite pins behaviour under a LOADED permissions answer, not the lazy
 // load of the adapter that binds it (objectstack#40029), so the adapter is

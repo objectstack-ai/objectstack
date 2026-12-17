@@ -88,8 +88,11 @@ import { SidebarProvider } from '@object-ui/components';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
-// The loader's `import()` target, paid at collection (check:test-source-alias).
+// The `import()` targets the source under test reaches, paid at collection
+// (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 // Two more `import()` targets the sidebar's reach holds (studio customize
 // override, capability lint), paid at collection for the same reason.
 import '@objectstack/spec/kernel';
