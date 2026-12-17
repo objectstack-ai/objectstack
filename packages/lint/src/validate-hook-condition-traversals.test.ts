@@ -2,7 +2,7 @@
 
 /**
  * A hook `condition` that reads THROUGH a reference field is refused at build
- * (`validate-hook-condition-traversal.ts`): the condition gate loads no related
+ * (`validate-hook-condition-traversals.ts`): the condition gate loads no related
  * record, so the read faults and aborts every write that sets the reference.
  * Pinned for a declared `lookup` and an injected one (`owner_id`), on the
  * objects as authored (`os build`) and as served (a runtime door).

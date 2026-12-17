@@ -122,15 +122,17 @@ function traversalMessage(
 }
 
 /**
- * The findings for one hook `condition` on one named target: one per reference
- * field read through, per root.
+ * The findings for one hook `condition` on one named target (`referenceIndex`
+ * is {@link buildHookConditionReferenceIndex}'s): one per reference field read
+ * through, per root.
  */
 export function hookConditionTraversalIssues(
   where: string,
   source: string | undefined,
   object: string,
-  references: ReadonlyMap<string, string> | undefined,
+  referenceIndex: ReadonlyMap<string, ReadonlyMap<string, string>>,
 ): ExprIssue[] {
+  const references = referenceIndex.get(object);
   if (!source || !references || references.size === 0) return [];
   const issues: ExprIssue[] = [];
   for (const root of HOOK_ROW_ROOTS) {

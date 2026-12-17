@@ -377,7 +377,7 @@ describe('[#4770] showcase repro — showcase_audit_task_completion over a real 
 
 /* ────────────────────────────────────────────────────────────────────────────
  * A condition reading THROUGH a reference field — the run-time half of the
- * build refusal in `@objectstack/lint`'s `validate-hook-condition-traversal.ts`.
+ * build refusal in `@objectstack/lint`'s `validate-hook-condition-traversals.ts`.
  * The record bound here is the row as written, no related record is loaded
  * for it, so the read faults and aborts every write that sets the reference
  * (#4775), declared lookup and injected `owner_id` alike; a write leaving the
