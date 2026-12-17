@@ -271,6 +271,15 @@ describe('a deployment that sends no mail', () => {
     expect(client.sendVerificationEmail).not.toHaveBeenCalled();
   });
 
+  it('keeps the ordinary page, without the invitation copy, on an invitation arrival where mail is delivered', async () => {
+    const client = clientWithDelivery(true);
+    renderPromptIn('en', client, `?email=${encodeURIComponent(EMAIL)}&redirect=${encodeURIComponent('/accept-invitation/inv_41698')}`);
+    await waitFor(() => expect(client.getConfig).toHaveBeenCalled());
+    expect(await screen.findByRole('button', { name: /^Send verification email$/ })).toBeTruthy();
+    expect(screen.queryByText(en.noDeliveryInvitationTitle)).toBeNull();
+    expect(screen.queryByText(en.noDeliveryTitle)).toBeNull();
+  });
+
   it('keeps the generic no-mail line when the redirect names no invitation', async () => {
     renderPromptIn('en', clientWithDelivery(false), sentArrival('/apps/crm'));
     expect(await screen.findByText(en.noDeliveryTitle)).toBeTruthy();

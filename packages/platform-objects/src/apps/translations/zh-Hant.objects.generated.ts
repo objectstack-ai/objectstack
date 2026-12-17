@@ -1136,7 +1136,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "複製邀請連結",
         resultDialog: {
           title: "邀請連結",
-          description: "任何開啟此連結的人都可以使用該邀請，請只分享給您邀請的人。邀請被接受、拒絕、取消或過期後，連結即失效。如果此伺服器不傳送郵件，對方註冊後無法驗證郵箱：請由平臺管理員開啟這份邀請，點「直接加入組織」，對方重新登入即可進入。",
+          description: "任何開啟此連結的人都可以使用該邀請，請只分享給您邀請的人。邀請被接受、拒絕、取消或過期後，連結即失效。如果此伺服器不傳送郵件，對方註冊後無法驗證電子郵件：請由平台管理員開啟這份邀請，點「直接加入組織」，對方重新登入即可進入。",
           acknowledge: "完成",
           fields: {
             acceptUrl: "邀請連結"

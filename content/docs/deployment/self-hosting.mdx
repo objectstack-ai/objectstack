@@ -913,8 +913,12 @@ who signed up through a copied link, a platform administrator opens the
 invitation and chooses **Add to Organization Directly**
 (`POST /api/v1/auth/organization/admit-invitation`): the account joins at the
 invitation's membership level, the invitation is marked accepted, and the person gets in
-after signing in again. The link's result dialog and the invitee's no-mail
-page both name that step. Otherwise a platform administrator creates the account
+after signing in again. That last step holds where signing in does not need a
+verified address, as under the default `invite_only` posture; where it does
+(`email_domain`, or `open` without its opt-out), the admitted account still
+cannot sign in without mail, so create the account instead. The link's result
+dialog and the invitee's no-mail page both name the admit step. Otherwise a
+platform administrator creates the account
 (`POST /api/v1/auth/admin/create-user`), or attaches an account that already
 exists with the member list's **Add Member** action. Add Member is open to
 platform administrators only, and it attaches existing accounts only: it
