@@ -73,3 +73,38 @@ describe('field-related-list-placement-removed — paths the fixture does not re
     expect(notices.find((n) => n.path === 'objects[0].fieldGroups[1]')!.to).not.toContain('draws above');
   });
 });
+
+describe('field-related-list-placement-removed — the parent\'s extensions in the stack (#41714)', () => {
+  const parent = { name: 'quote', label: 'Quote', fields: { name: { type: 'text', group: 'basics' } }, fieldGroups: [{ key: 'basics', label: 'Basics' }] };
+
+  it.each([
+    ['a group it places', { extend: 'quote', place: [{ group: { key: 'pay', label: 'Pay', relatedList: 'payment.quote' } }] }],
+    ['the fieldGroups a .custom extension writes', { extend: 'quote', fieldGroups: [{ key: 'pay', label: 'Pay', relatedList: 'payment' }] }],
+  ])("adds no second group where an extension of the parent already places the list in %s", (_label, extension) => {
+    const { out, notices } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(out.objects[0]!.fieldGroups).toEqual(parent.fieldGroups);
+    expect(out.objects[1]!.fields.quote).not.toHaveProperty('relatedList');
+    expect(notices.map((n) => n.path)).toEqual(['objects[1].fields.quote.relatedList']);
+  });
+
+  it('adds the group where the extension places another list (control)', () => {
+    const extension = { extend: 'quote', place: [{ group: { key: 'other', label: 'Other', relatedList: 'invoice' } }] };
+    const { out } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(out.objects[0]!.fieldGroups).toContainEqual({ key: 'payment', label: 'Payment', relatedList: 'payment.quote' });
+  });
+
+  it('counts a field an extension adds to the parent and no group holds as ungrouped', () => {
+    const extension = { extend: 'quote', fields: { region: { type: 'text' } } };
+    const { notices } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(notices.find((n) => n.path === 'objects[0].fieldGroups[1]')!.to).toContain('draws above the fields no group holds');
+  });
+
+  it.each([
+    ['its group names a group of the parent', { extend: 'quote', fields: { region: { type: 'text', group: 'basics' } } }],
+    ['the extension places it in a group', { extend: 'quote', fields: { region: { type: 'text' } }, place: [{ field: 'region', group: 'basics' }] }],
+    ['a group the extension places lists it', { extend: 'quote', fields: { region: { type: 'text' } }, place: [{ group: { key: 'geo', label: 'Geo', fields: ['region'] } }] }],
+  ])('names no ungrouped-field consequence when the extension\'s field is held: %s (control)', (_label, extension) => {
+    const { notices } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(notices.find((n) => n.path === 'objects[0].fieldGroups[1]')!.to).not.toContain('draws above');
+  });
+});

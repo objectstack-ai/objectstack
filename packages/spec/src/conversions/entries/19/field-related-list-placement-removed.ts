@@ -25,16 +25,20 @@ import { type Dict, isDict } from '../shared.js';
  *    parent no group places it in. A group naming it was refused, so none
  *    exists to change meaning.
  *  - `'primary'` whose parent (in `objects[]`) already has a field group naming
- *    the list — deleted: the group already places the table.
+ *    the list — deleted: the group already places the table. [#41714] So is
+ *    one an extension of the parent in the stack places in a group (a
+ *    `place[].group.relatedList`, or the `fieldGroups` a `.custom` extension
+ *    writes): that group places it, and a second one would draw it twice.
  *  - `'primary'` whose parent is in `objects[]` with no group naming it —
  *    deleted, and a group `{ key, label, relatedList: '<child>.<field>' }` is
  *    inserted into the parent's `fieldGroups`, before its trailing run of
  *    `collapse: 'collapsed'` groups, so the table stays in the record's body.
  *    One notice for each; the group's notice names what else changes at that
  *    site: the table keeps a tab, the child is inlined in the parent's New /
- *    Edit form, and on a parent with fields no group holds, the table draws
- *    above them (they draw after every group), where the `'primary'` table
- *    drew after them.
+ *    Edit form, and on a parent with fields no group holds (its own, and
+ *    [#41714] the fields an extension of it in the stack adds), the table
+ *    draws above them (they draw after every group), where the `'primary'`
+ *    table drew after them.
  *  - `'primary'` whose parent is not in `objects[]` (another package's or the
  *    platform's object, or a stored row read alone): in sources it is left as
  *    stored and reported as a TODO, since the group belongs on a parent the
@@ -63,6 +67,56 @@ function groupNames(fieldGroups: unknown, child: string, field: string): boolean
     const dot = entry.indexOf('.');
     return dot === -1 ? entry === child : entry.slice(0, dot) === child && entry.slice(dot + 1) === field;
   });
+}
+
+/** [#41714] The `objectExtensions` entries of the stack that extend `parent`. */
+function extensionsOf(stack: Dict, parent: string): Dict[] {
+  const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
+  return extensions.filter((ext): ext is Dict => isDict(ext) && ext.extend === parent);
+}
+
+/**
+ * [#41714] Does an extension of the parent place the list `child.field` in a
+ * group: a group it adds by `place` (`{ group: { relatedList } }`), or one of
+ * the `fieldGroups` a `.custom` extension writes?
+ */
+function extensionGroupNames(extensions: readonly Dict[], child: string, field: string): boolean {
+  return extensions.some((ext) => groupNames(ext.fieldGroups, child, field)
+    || (Array.isArray(ext.place) && groupNames(ext.place.map((entry) => (isDict(entry) ? entry.group : undefined)), child, field)));
+}
+
+/**
+ * [#41714] Does the parent show a field no group holds once its extensions in
+ * the stack fold in? Its own fields and every field an extension adds, each
+ * held when its `group` names a group of the parent or one an extension
+ * places, or an extension places it (`{ field, group }`, a placed group's
+ * `fields`) in such a group.
+ */
+function hasUngroupedField(parentDef: Dict, groups: readonly unknown[], extensions: readonly Dict[]): boolean {
+  const keyOf = (group: unknown): string | undefined => (isDict(group) && typeof group.key === 'string' ? group.key : undefined);
+  const grouped = new Set<string | undefined>(groups.map(keyOf));
+  const placedIn = new Map<string, string>();
+  for (const ext of extensions) {
+    if (Array.isArray(ext.fieldGroups)) for (const group of ext.fieldGroups) grouped.add(keyOf(group));
+    if (!Array.isArray(ext.place)) continue;
+    for (const entry of ext.place) {
+      if (!isDict(entry)) continue;
+      if (typeof entry.field === 'string' && typeof entry.group === 'string') placedIn.set(entry.field, entry.group);
+      const key = keyOf(entry.group);
+      if (key === undefined) continue;
+      grouped.add(key);
+      const members = isDict(entry.group) && Array.isArray(entry.group.fields) ? entry.group.fields : [];
+      for (const member of members) if (typeof member === 'string') placedIn.set(member, key);
+    }
+  }
+  grouped.delete(undefined);
+  const held = (name: string, def: unknown): boolean => {
+    const placed = placedIn.get(name);
+    if (placed !== undefined && grouped.has(placed)) return true;
+    return isDict(def) && typeof def.group === 'string' && grouped.has(def.group);
+  };
+  const fieldsOf = (body: Dict): Array<[string, unknown]> => (isDict(body.fields) ? Object.entries(body.fields) : []);
+  return [parentDef, ...extensions].some((body) => fieldsOf(body).some(([name, def]) => isDict(def) && !held(name, def)));
 }
 
 /**
@@ -194,7 +248,8 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
           nextFields[name] = rest;
           changed = true;
           const parentDef = objects[pIndex] as Dict;
-          if (!groupNames(parentDef.fieldGroups, child, name)) {
+          if (!groupNames(parentDef.fieldGroups, child, name)
+            && !extensionGroupNames(extensionsOf(stack, parent), child, name)) {
             // The list's own title first, then the child object's plural /
             // label (an extension's child is read from `objects[]`).
             const childDef = collection === 'objects'
@@ -238,9 +293,7 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
       const key = freeGroupKey(groups, namesFor(site.parent), site.child, site.field);
       const entry = `${site.child}.${site.field}`;
       const at = insertionIndex(groups);
-      const grouped = new Set(groups.map((g) => (isDict(g) && typeof g.key === 'string' ? g.key : undefined)));
-      const ungrouped = isDict(parentDef.fields)
-        && Object.values(parentDef.fields).some((f) => isDict(f) && (typeof f.group !== 'string' || !grouped.has(f.group)));
+      const ungrouped = hasUngroupedField(parentDef, groups, extensionsOf(next, site.parent));
       nextObjects[pIndex] = {
         ...parentDef,
         fieldGroups: [...groups.slice(0, at), { key, label: site.childLabel, relatedList: entry }, ...groups.slice(at)],
