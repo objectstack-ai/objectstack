@@ -460,6 +460,7 @@
     "ui/DocNavItem:requiresService",
     "ui/DocNavItem:type",
     "ui/DocNavItem:visible",
+    "ui/ElementApiDataSource:face",
     "ui/ElementApiDataSource:path",
     "ui/ElementApiDataSource:provider",
     "ui/ElementApiDataSource:read",

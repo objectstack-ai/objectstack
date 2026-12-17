@@ -30,7 +30,11 @@ import { useRecordContext } from './context/RecordContext.js';
 import { usePredicateScope, PredicateScopeProvider } from './hooks/useExpression.js';
 import { useElementApiDataSource } from './element-data-source/useElementApiDataSource.js';
 import { ElementDataSourceLoadingPanel } from './element-data-source/ElementDataSourceGate.js';
-import { ElementApiDataSourcePanel } from './element-data-source/ElementApiDataSourcePanel.js';
+import {
+  ElementApiDataSourcePanel,
+  ElementApiDataSourceQuietFace,
+  type ElementApiPending,
+} from './element-data-source/ElementApiDataSourcePanel.js';
 import { usePageVariables } from './hooks/usePageVariables.js';
 import { resolveKeyedI18nLabel } from './utils/i18n.js';
 import { isConfigBag } from './utils/configBag.js';
@@ -1187,6 +1191,40 @@ type ForwardedProps = Record<string, any>;
  * judges the TYPE ARGUMENT only, for exactly this reason: an index signature
  * there is an accidental eraser, whereas one here is a stated contract.
  */
+/**
+ * A rendered node's frame: its `SchemaErrorBoundary` and the `<style>` tag its
+ * `responsiveStyles` compile to (ADR-0065). One definition for the final render
+ * and the quiet hand-off (objectstack#41762), so a block drawn while its binding
+ * is pending sits in the same frame it gets once the binding answers.
+ */
+function renderInNodeFrame(
+  frame: { type: string; id?: string; scopeClass: string; scopedCss: string },
+  element: React.ReactNode,
+): React.ReactElement {
+  return (
+    <SchemaErrorBoundary componentType={frame.type} resetKey={frame.id ?? null}>
+      {frame.scopedCss ? (
+        <style data-os-scope={frame.scopeClass} dangerouslySetInnerHTML={{ __html: frame.scopedCss }} />
+      ) : null}
+      {element}
+    </SchemaErrorBoundary>
+  );
+}
+
+/**
+ * Does this node's API binding ask for the quiet face (objectstack#41762)?
+ *
+ * Read off the AUTHORED binding, not the parsed one, because a refused binding
+ * has no parsed config and its author still chose the face. Only the literal
+ * `'quiet'` answers yes: anything else, a misspelling included, keeps the
+ * panels, and the spec's refusal names the misspelling.
+ */
+function isQuietElementApiFace(schema: unknown): boolean {
+  if (!schema || typeof schema !== 'object') return false;
+  const binding = (schema as { dataSource?: unknown }).dataSource;
+  return !!binding && typeof binding === 'object' && (binding as { face?: unknown }).face === 'quiet';
+}
+
 export const SchemaRenderer: ForwardRefExoticComponent<
   SchemaRendererProps & ForwardedProps & RefAttributes<unknown>
 > = forwardRef<unknown, SchemaRendererProps>(({ schema, ...props }: SchemaRendererProps & ForwardedProps, _ref) => {
@@ -2246,6 +2284,52 @@ export const SchemaRenderer: ForwardRefExoticComponent<
   // decided yet. A refused binding names the spec's refusal; nothing was read.
   // The error panel titles itself in the page's language: its translation
   // hook mounts with it, never in this body, which runs for every node.
+  //
+  // A binding that declares `face: 'quiet'` (objectstack#41762) draws an inline
+  // dash in every one of these states instead, at the same place in this
+  // order, so it precedes `visibleWhen` exactly as the panels do; the failure
+  // rides on the dash as its title and screen-reader text. A block whose
+  // registration declares `drawsQuietFace` is drawn here instead, unevaluated
+  // and handed the state and the dash, so it keeps its static copy and puts the
+  // dash where its bound figure goes; this is still before `visibleWhen`.
+  if (
+    (apiStatus === 'loading' || apiStatus === 'refused' || apiStatus === 'error')
+    && isQuietElementApiFace(schema)
+  ) {
+    const face = (
+      <ElementApiDataSourceQuietFace
+        testId={String(evaluatedSchema.type)}
+        state={apiStatus}
+        message={apiBinding.error}
+      />
+    );
+    const registration = ComponentRegistry.getConfig(evaluatedSchema.type);
+    const OwnFace = registration?.drawsQuietFace ? registration.component : undefined;
+    if (!OwnFace) return face;
+    // The final render's frame, and its frame props in its order: the scoped
+    // class, the aria props, `data-obj-*` and the authored `data-testid`, so the
+    // block does not change its frame when the binding answers.
+    const pendingTestId = evaluatedSchema.testId;
+    const pending: ElementApiPending = { state: apiStatus, message: apiBinding.error, face };
+    return renderInNodeFrame(
+      {
+        type: evaluatedSchema.type,
+        id: evaluatedSchema.id,
+        scopeClass: scopedStyling.scopeClass,
+        scopedCss: scopedStyling.scopedCss,
+      },
+      React.createElement(OwnFace, {
+        schema: scopedStyling.schemaForComponent,
+        ...resolveAriaProps(evaluatedSchema),
+        className: scopedStyling.mergedClassName,
+        'data-obj-id': evaluatedSchema.id,
+        'data-obj-type': evaluatedSchema.type,
+        ...(pendingTestId === undefined ? {} : { 'data-testid': pendingTestId }),
+        ...props,
+        elementApiPending: pending,
+      }),
+    );
+  }
   if (apiStatus === 'loading') {
     return <ElementDataSourceLoadingPanel testId={String(evaluatedSchema.type)} />;
   }
@@ -2560,51 +2644,44 @@ export const SchemaRenderer: ForwardRefExoticComponent<
 
   debugTime(`render:${evaluatedSchema.type}:${evaluatedSchema.id ?? 'anon'}`);
   const renderStart = isDebug ? performance.now() : 0;
-  const rendered = (
-    <SchemaErrorBoundary
-      componentType={evaluatedSchema.type}
-      resetKey={evaluatedSchema.id ?? null}
-    >
-      {scopedCss ? (
-        <style data-os-scope={scopeClass} dangerouslySetInnerHTML={{ __html: scopedCss }} />
-      ) : null}
-      {React.createElement(Component, {
-        schema: schemaForComponent,
-        // Spread non-metadata schema properties as props — minus an authored
-        // `data` on the object arm, which the objectui#9571 strip above removed.
-        ...outgoingComponentProps,
-        // The legacy `props` alias still overrides plain top-level keys, but no
-        // longer overrides the canonical `properties` bag (objectui#5123,
-        // maintainer ruling 2026-08-18) — and, since objectui#9758, no longer
-        // re-seats an authored `data` on the object arm that the spread above
-        // just refused. Computed above rather than inline, so the objectui#6708
-        // diagnostic names this exact bag — see there.
-        ...outgoingPropsBag,
-        ...ariaProps,  // Inject ARIA attributes from AriaPropsSchema
-        ...debugAttrs, // Debug-mode data attributes
-        disabled: __disabled || undefined,
-        className: mergedClassName,
-        'data-obj-id': evaluatedSchema.id,
-        'data-obj-type': evaluatedSchema.type,
-        // objectui#8268 — `BaseSchema.testId`'s declaration promises this
-        // attribute. Emitted here, not spread above, so the author gets the
-        // `data-testid` every query helper looks for instead of the
-        // non-standard `testid` the raw spread produced.
-        //
-        // ⚠️ CONDITIONALLY, and that is load-bearing, not tidiness. Passing
-        // `'data-testid': undefined` unconditionally would put the key in every
-        // node's props bag, and a component that sets its own `data-testid` and
-        // then spreads what it is handed — the ADR-0054 C4 shape, which many
-        // renderers here have — would have its locator overwritten with
-        // `undefined` and lose it. Measured: the unconditional form turned 9
-        // tests red across 5 files, including the three that assert the props
-        // bag is byte-for-byte unchanged (objectui#6708 / #6752 / #6760). A node
-        // that authors no `testId` must be byte-identical to before this card.
-        ...(_testId === undefined ? {} : { 'data-testid': _testId }),
-        ...(__DEV__ && !_validation.valid ? { 'data-obj-schema-invalid': 'true' } : {}),
-        ...props
-      })}
-    </SchemaErrorBoundary>
+  const rendered = renderInNodeFrame(
+    { type: evaluatedSchema.type, id: evaluatedSchema.id, scopeClass, scopedCss },
+    React.createElement(Component, {
+      schema: schemaForComponent,
+      // Spread non-metadata schema properties as props — minus an authored
+      // `data` on the object arm, which the objectui#9571 strip above removed.
+      ...outgoingComponentProps,
+      // The legacy `props` alias still overrides plain top-level keys, but no
+      // longer overrides the canonical `properties` bag (objectui#5123,
+      // maintainer ruling 2026-08-18) — and, since objectui#9758, no longer
+      // re-seats an authored `data` on the object arm that the spread above
+      // just refused. Computed above rather than inline, so the objectui#6708
+      // diagnostic names this exact bag — see there.
+      ...outgoingPropsBag,
+      ...ariaProps,  // Inject ARIA attributes from AriaPropsSchema
+      ...debugAttrs, // Debug-mode data attributes
+      disabled: __disabled || undefined,
+      className: mergedClassName,
+      'data-obj-id': evaluatedSchema.id,
+      'data-obj-type': evaluatedSchema.type,
+      // objectui#8268 — `BaseSchema.testId`'s declaration promises this
+      // attribute. Emitted here, not spread above, so the author gets the
+      // `data-testid` every query helper looks for instead of the
+      // non-standard `testid` the raw spread produced.
+      //
+      // ⚠️ CONDITIONALLY, and that is load-bearing, not tidiness. Passing
+      // `'data-testid': undefined` unconditionally would put the key in every
+      // node's props bag, and a component that sets its own `data-testid` and
+      // then spreads what it is handed — the ADR-0054 C4 shape, which many
+      // renderers here have — would have its locator overwritten with
+      // `undefined` and lose it. Measured: the unconditional form turned 9
+      // tests red across 5 files, including the three that assert the props
+      // bag is byte-for-byte unchanged (objectui#6708 / #6752 / #6760). A node
+      // that authors no `testId` must be byte-identical to before this card.
+      ...(_testId === undefined ? {} : { 'data-testid': _testId }),
+      ...(__DEV__ && !_validation.valid ? { 'data-obj-schema-invalid': 'true' } : {}),
+      ...props
+    }),
   );
   debugTimeEnd(`render:${evaluatedSchema.type}:${evaluatedSchema.id ?? 'anon'}`);
   // The bound value reaches the subtree as `data` (see "The API binding").

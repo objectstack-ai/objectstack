@@ -79,7 +79,7 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, Plus } from 'lucide-react';
 import { ComponentRegistry, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
-import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator } from '@object-ui/react';
+import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, type ElementApiPending } from '@object-ui/react';
 import {
   Avatar,
   AvatarFallback,
@@ -307,21 +307,38 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
 // stat
 // ---------------------------------------------------------------------------
 
-export function StatBlock({ schema, className }: BlockRendererProps) {
+/**
+ * The stat draws a quiet binding's pending face itself (objectstack#41762,
+ * `drawsQuietFace` on its registration): while the binding is loading, refused
+ * or failed, `SchemaRenderer` hands it the state and the binding's dash, and the
+ * stat keeps its label and hint and draws only its value as that dash. Its node
+ * is not evaluated yet then, so a label or hint that holds a `${…}` hole is
+ * left out rather than drawn as source text: until the binding answers, and for
+ * good on a refused binding or a failed read, which never answers.
+ */
+interface StatBlockProps extends BlockRendererProps {
+  elementApiPending?: ElementApiPending;
+}
+
+export function StatBlock({ schema, className, elementApiPending }: StatBlockProps) {
   const props = propsOf(schema);
   const { language } = useObjectTranslation();
   const locale = useDisplayLocale();
   const value = finite(props.value);
-  const shown = value !== undefined
-    ? formatDisplayNumber(value, { locale })
-    : typeof props.value === 'string' && props.value !== ''
-      ? props.value
-      : '—';
-  const hint = pickLocalized(props.hint, language);
+  const shown = elementApiPending
+    ? elementApiPending.face
+    : value !== undefined
+      ? formatDisplayNumber(value, { locale })
+      : typeof props.value === 'string' && props.value !== ''
+        ? props.value
+        : '—';
+  const settled = (text: string | undefined) => (elementApiPending && text?.includes('${') ? undefined : text);
+  const label = settled(pickLocalized(props.label, language));
+  const hint = settled(pickLocalized(props.hint, language));
   return (
     <Card className={cn('border-border/70', className)} data-testid="stat-block">
       <CardContent className="space-y-1 p-4">
-        <p className="text-xs font-medium text-muted-foreground">{pickLocalized(props.label, language)}</p>
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
         <p className="text-2xl font-semibold tabular-nums tracking-tight" data-testid="stat-value">{shown}</p>
         {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
@@ -1045,6 +1062,8 @@ ComponentRegistry.register('stat', StatBlock, {
   namespace: 'app-shell',
   label: 'Stat',
   category: 'content',
+  // A quiet binding's dash stands in for the value alone (objectstack#41762).
+  drawsQuietFace: true,
   inputs: [
     { name: 'label', type: ['string', 'object'], required: true, description: 'What the figure counts: a string or an inline translation map.' },
     { name: 'value', type: ['number', 'string'], required: true, description: 'The figure. A number is formatted in the viewer\'s locale; text is drawn as written; a hole that resolves to nothing draws "—".' },

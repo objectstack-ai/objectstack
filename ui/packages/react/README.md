@@ -287,13 +287,30 @@ again importing `elementDataSourceBlock` from `@object-ui/core`.
 ### useElementApiDataSource — the API binding
 
 `SchemaRenderer` honours the spec's API binding of a page element,
-`dataSource: { provider: 'api', read: { url }, path? }`, on every node: it reads
+`dataSource: { provider: 'api', read: { url }, path?, face? }`, on every node: it reads
 the same-origin `url` with `GET` through the provider's `apiFetch` (the global
 `fetch` when none is given), selects `path` from the answer, and binds the value
 as `data` in the node's `${…}` holes and `visibleWhen` — and in its subtree's.
 A binding the spec refuses (a cross-origin `url`, a credential key) is refused
-with the spec's message and nothing is read; a failed read or an empty `path`
-draws an error panel in place of the node.
+with the spec's message and nothing is read. While the read is in flight a
+loading panel stands in place of the node; a refused binding, a failed read or
+an empty `path` draws an error panel there. That is the default face,
+`face: 'panel'`, which an omitted `face` draws; it is unchanged.
+
+`face: 'quiet'` draws `ElementApiDataSourceQuietFace` in the node's place
+instead: an inline muted dash (—), with no loading panel and no error panel. On
+a refused binding or a failed read the dash carries the panel's title and the
+reason as its hover `title` and its `sr-only` text, in the page's language;
+while the read is in flight it is a polite busy status. A block whose
+registration declares `drawsQuietFace: true` (`RegistryComponentMeta`,
+`@object-ui/core`) is drawn there instead, unevaluated and in the node's own
+frame (scoped class and `responsiveStyles`, aria props, `data-obj-*`,
+`data-testid`, error boundary), and handed
+`elementApiPending: ElementApiPending` — `{ state, message, face }` — to draw
+`face` where its bound figure goes. The console's `stat` declares it: its label
+and hint stay and only its value is the dash; a label or hint holding a `${…}`
+hole is left out, and on a refused binding or a failed read it stays out. Both
+faces are drawn before `visibleWhen` is decided.
 
 `useElementApiDataSource(schema)` is the hook behind it, exported for renderers
 that need the same reading; `selectElementApiPath` and `readElementApi` are its
