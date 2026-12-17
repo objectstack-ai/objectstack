@@ -1,6 +1,6 @@
 # ADR-0168: A customer has full control over the access an installed app ships — the customer's value wins cell by cell, stored as differences in the app's paired `.custom` package
 
-**Status**: Proposed (2026-12-17) — draft. `docs/adr/**` is a Tier H governed surface: the maintainer's merge adopts this record. Until then every decision below is a proposal, except where it repeats a ruling. **This record declares; it implements nothing**: no schema, no code, no test, no changeset. Each mechanism is a card of phase 2 of epic [#41276](https://github.com/objectstack-ai/objectstack/issues/41276) ([Implementation split](#implementation-split)). It **supersedes in part** ADR-0146 D6 (second rule) and D10, ADR-0086 D1's default-visibility row, ADR-0005's security row, ADR-0094 D5-R and ADR-0090's "never by subtraction" consequence, each clause quoted in the [Supersede table](#supersede-table), each record carrying the dated pointer.
+**Status**: Proposed (2026-12-17) — draft. `docs/adr/**` is a Tier H governed surface: the maintainer's merge adopts this record. Until then every decision below is a proposal, except where it repeats a ruling. **This record declares; it implements nothing**: no schema, no code, no test, no changeset; its one edit outside `docs/adr/` is a pointer comment in the lock module's header. Each mechanism is a card of phase 2 of epic [#41276](https://github.com/objectstack-ai/objectstack/issues/41276) ([Implementation split](#implementation-split)). It **supersedes in part** ADR-0146 D6 (second rule) and D10, ADR-0086 D1's default-visibility row, ADR-0005's security row, ADR-0094 D5-R and ADR-0090's "never by subtraction" consequence, each clause quoted in the [Supersede table](#supersede-table), each record carrying the dated pointer.
 
 - **Date**: 2026-12-17
 - **Card**: [#41793](https://github.com/objectstack-ai/objectstack/issues/41793) (p1), the gate card of phase 2 of epic #41276: every other phase-2 card but #41805 is blocked by it.
@@ -90,7 +90,7 @@ The rules common to the three:
 - **Where.** One `sys_metadata` row per package per target: `package_id` is the pair, the row's name is the target's name. This is what the object extension does today (`packages/metadata-protocol/src/protocol-object-extension-item.ts#OBJECT_EXTENSION_TYPE`).
 - **Restore.** Deleting the row, or deleting a key of it. There is no separate restore mechanism.
 - **Who operates.** A holder of the metadata-management permission. A delegated administrator does not.
-- **`basedOn`.** Each row records the app's version at the write. It is advice for the upgrade notice only and gates nothing, as ADR-0146 D2 already reads it.
+- **`basedOn`.** Where a row records it, it is the app's version at the write. It is advice for the upgrade notice only and gates nothing, as ADR-0146 D2 already reads it.
 - **Export and history.** A difference is an item of the pair, so `os package export` carries it with the pair (`packages/cli/src/commands/package/export.ts`), and each save leaves a version in `sys_metadata_history` (`packages/metadata-core/src/objects/sys-metadata-history.object.ts`).
 
 The normative examples, as stored:
@@ -113,7 +113,7 @@ The effective result of each: a cell the customer wrote is the customer's value,
 #### D3.1 — The object extension gains `sharingModel` {#d3-1}
 
 - **Key.** `sharingModel`, one of `private`, `public_read`, `public_read_write`. `controlled_by_parent` is not a value of it.
-- **At save.** A value equal to the app's is removed, and a row left empty is deleted. A wider value is admitted with a confirmation mark and an audit entry. The refusals are [D5](#d5)'s rows 2, 3 and 4.
+- **At save.** A value equal to the app's is removed, and a row left empty is deleted. A wider value is admitted when the request carries a confirmation, and the save is audited. The refusals are [D5](#d5)'s rows 2, 3 and 4.
 - **Written key by key.** The row may already hold the customer's `__c` fields and arrangement from Studio. Setup changes this one key through a door that writes the key alone, in the published row and in a pending draft of it, and publishes no one else's draft ([Consequences](#consequences), R10).
 - **Composed at the registry fold, by role**: only the pair's value is applied, beside the arrangement keys (`packages/objectql/src/registry-object-registration.ts#foldExtendersOntoDefinition`, `packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement`). It is not a scalar of the priority merge (`packages/objectql/src/registry.ts#mergeObjectDefinitions`), where any extending package would win by priority ([Consequences](#consequences), R9). A disabled pair's extensions are already left out of the fold.
 - **Readers.** Every reader takes the folded object from the engine, so it reads the effective value: the sharing service's read and write decisions (`packages/plugins/plugin-sharing/src/sharing-service.ts#effectiveSharingModel`), explain, the record-share cascade, the security plugin's per-object cache (cleared by the metadata change signal, `packages/plugins/plugin-security/src/metadata-change-invalidation.ts`) and the access overview. The build-time checks read the app's source, which is right: they judge the vendor's package.
@@ -135,7 +135,7 @@ The effective result of each: a cell the customer wrote is the customer's value,
   - `systemPermissions`: a set, so two lists, `add` and `remove`;
   - `tabPermissions`: per app, its visibility.
 - **Not carried.** The set's name, its label (translation's), `isDefault` (the accept-or-decline of a suggestion to everyone), `adminScope`, `rowLevelSecurity` and the protection envelope. The shape is closed: what it does not carry is not adjustable through it.
-- **At save.** The administrator edits the whole set as it reads. The edited whole goes to one server door, which reads the app's original, stores "edited less original" or deletes the row, and answers the composed set with the source of each cell. The browser computes no difference: it holds translated labels and no uncomposed original. A cell equal to the app's is dropped, and an empty difference deletes the row. A field key has the `object.field` form the set itself requires. A widening or an addition is admitted with a confirmation mark and an audit entry. The refusals are [D5](#d5)'s rows 1, 2 and 5.
+- **At save.** The administrator edits the whole set as it reads. The edited whole goes to one server door, which reads the app's original, stores "edited less original" or deletes the row, and answers the composed set with the source of each cell. The browser computes no difference: it holds translated labels and no uncomposed original. A cell equal to the app's is dropped, and an empty difference deletes the row. A field key has the `object.field` form the set itself requires. A widening or an addition is admitted when the request carries a confirmation, and the save is audited. The refusals are [D5](#d5)'s rows 1, 2 and 5.
 - **Composed at the security catalog read** (`packages/core/src/security/security-catalog.ts#createSecurityCatalogReader`): where a reference resolves to an app's set, where sets are listed and where a name's holders are listed, the same composition, so a listing and a read by name never disagree. The composed definition keeps the app's package id, so the set's address (package, name) is unchanged, and grant rows and the activation ledger keep matching. Both authorization chains pass this one point: the resolve stage (feature permissions, tabs) and the enforcement stage (object, field and row permissions), where the catalog is the only source.
 
 ### D4 — The seven decisions {#d4}
@@ -212,7 +212,7 @@ Set-up: a member holding the Showcase delegate set (`examples/app-showcase/src/s
 | Delete that assignment | 403, the same sentence; the row stays |
 | Delete its own assignment on the allowlisted position | 200 |
 
-- **Code path.** `packages/plugins/plugin-security/src/delegated-admin-gate.ts#assertAssignmentWrite` asks `#scopeAllows` of every set the position distributes (`#setsCarriedByPosition`), for the row written and for the stored row an edit or a delete replaces.
+- **Code path.** `packages/plugins/plugin-security/src/delegated-admin-gate.ts#assertAssignmentWrite` asks `#scopeAllows` of every set the position distributes (`#setsBoundToPosition`, which reads the position's definition from the catalog), for the row written and for the stored row an edit or a delete replaces.
 - **What follows under this record.** The gate reads the position's definition from the catalog, which today is the app's declaration. Card #41796 makes it read the effective sets, as [D3.2](#d3-2) lists. From then on, adding a set outside a delegate's allowlist to an app's position takes that position out of that delegate's reach, for assigning, editing and removing alike, and removing the off-list set brings it back. The supplementary set of [D4](#d4) decision 5 is on no allowlist an app declares, so the single-permission path has this effect on every delegate that staffs the position. The gate's rule is unchanged, and this record does not relax it.
 - **No decision turns on it.** The three options the design weighed for decision 5 all add a set to the position, so the reading is the same under each.
 
@@ -255,7 +255,7 @@ Two more, from the measurements. A position adjustment can take the position out
 |---|---|
 | #41793 | This record, the amendments it names, the three measurements. |
 | #41794 | [D3.1](#d3-1): the key, the fold by role, the judge, the key-wise door, the reconcile after a save, the R1 gate's sentence. |
-| #41795, #41800, #41801, #41802 | The Setup pages: access overview, position page, permission set page, and the mark and the affected people in overview, explain and every save dialog. |
+| #41795, #41800, #41801, #41802 | The Setup pages: access overview, position page, permission set page, and the 已调整 mark and the affected people in overview, explain and every save dialog. |
 | #41796 | [D3.2](#d3-2): the type, the one function every reader calls, the readers. |
 | #41797 | [D3.3](#d3-3), read side: the type, the composition at the catalog read, the reader inventory, the unreadable case. |
 | #41798 | [D3.3](#d3-3), save side: the door that stores the difference, the floor, the confirmation and the audit. |
@@ -271,7 +271,7 @@ Two more, from the measurements. A position adjustment can take the position out
 - **A whole same-name override of the item.** Simpler, and the customer sees the same pages. Not taken: a cell the customer never touched would stop following upgrades, so a vendor's tightening and a vendor's new permissions would both stop arriving.
 - **The narrower of the two values wins.** Ruled out in the maintainer's words: 「不应该存在 合并规则取『较窄者』」.
 - **A vendor's tightening marked as a security fix is forced.** Not taken: it contradicts the ruling, and no trusted mark exists on the vendor's side.
-- **A set added by a vendor to an adjusted position waits for confirmation.** Not taken as the default: that is the compliance freeze, which is not in scope.
+- **A set added by a vendor to an adjusted position waits for confirmation.** Not taken: that is the compliance freeze (S47), which is not in scope.
 - **The supplementary set hidden, or not created.** Hidden leaves a set an audit cannot see; not created makes "give managers one more permission" a two-page task.
 - **An unreadable difference ignored in part, or boot refused.** The first falls back to the app's default on some cells and may widen; the second lets one bad row stop an environment.
 
