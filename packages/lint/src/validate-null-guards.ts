@@ -326,7 +326,7 @@
  *    field-existence / bare-reference verdicts, which it never did before.
  */
 
-import { parseCelToAst } from '@objectstack/formula';
+import { analyzeRelationshipTraversals, parseCelToAst } from '@objectstack/formula';
 import type { CelAstNode } from '@objectstack/formula';
 
 /**
@@ -819,5 +819,114 @@ export function nullGuardMessage(
     `${OUTCOME_CLAUSE[outcome]}. ` +
     `The predicate compares a value that is null. ${NULL_GUARD_HINT}` +
     (finding.operand.startsWith('previous.') ? PREVIOUS_GUARD_CLAUSE(finding.operand) : '')
+  );
+}
+
+/**
+ * [#41833] A validation rule that reads THROUGH a nullable reference
+ * (`record.parent.name`) without a guard the engine honours.
+ *
+ * The operator null guard above judges a value the predicate compares; a hop
+ * faults earlier and wider. ObjectQL resolves every one-hop read a rule makes
+ * BEFORE it evaluates the predicate (`resolveTraversalScope` in
+ * `rule-validator.ts`), and on a write where the reference is empty there is
+ * no related record to read, so the write is refused ("no single related
+ * record") whichever operator reads the hop: measured on the engine with an
+ * optional lookup empty, `record.parent.name > 'a'`, `== 'x'`, `!= 'x'` and
+ * `has(record.parent.name)` all refused, and so did a read through an injected
+ * reference a system write leaves empty (`owner_id`, `created_by`) or that the
+ * rules read before the driver fills it (`organization_id`).
+ *
+ * No guard inside the same predicate helps: the hop is resolved before any
+ * `&&` / `||` short-circuits, and `record.parent != null && record.parent.name
+ * ...` reads `parent` both as a value and through the relationship, which the
+ * engine refuses on every write (the shared validator's traversal-conflict
+ * finding, so such a reference is left to it here). The guard the engine
+ * honours is a `conditional` rule whose `when` proves the reference set on
+ * the branch that reads through it: `then` under `when: record.parent !=
+ * null`, `otherwise` under `when: record.parent == null`, measured to accept
+ * the empty write and judge the set one. {@link branchGuardKeys} reads those
+ * proofs; the caller unions them down the chain of enclosing `conditional`s.
+ *
+ * Judged only where a hop is served — a validation rule's `condition` and
+ * `when`, top level and nested. A field rule (`requiredWhen` and its
+ * siblings) is refused for reading through a reference at all, and a formula
+ * `expression` reads null through an empty reference rather than refusing.
+ */
+export interface NullableHopFinding {
+  /** The reference field read through, e.g. `parent`. */
+  field: string;
+  /** The related fields read through it, sorted, e.g. `['name']`. */
+  columns: string[];
+}
+
+/**
+ * The guard keys (`record.<field>`) a `conditional` rule's `when` proves
+ * non-null on the branch it hands to: `then` runs when the `when` is TRUE,
+ * `otherwise` when it is FALSE. Empty for a source that does not parse.
+ */
+export function branchGuardKeys(whenSource: string, branch: 'then' | 'otherwise'): Set<string> {
+  if (typeof whenSource !== 'string' || !whenSource.trim()) return new Set();
+  const ast = parseCelToAst(whenSource);
+  if (!ast) return new Set();
+  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE };
+  return branch === 'then' ? truthGuards(ast, r) : falseGuards(ast, r);
+}
+
+/**
+ * Every reference in `nullableReferences` the source reads through one hop on
+ * the `record` root, unless `presumed` (the enclosing `when`s' proofs) holds
+ * `record.<field>`. A reference also read as a value, or read more than one hop
+ * deep, is left to the traversal checks that refuse it on every write.
+ * Returns `[]` for a source that does not parse.
+ */
+export function findUnguardedNullableHops(
+  source: string,
+  opts: { nullableReferences: ReadonlySet<string>; presumed?: ReadonlySet<string> },
+): NullableHopFinding[] {
+  if (typeof source !== 'string' || !source.trim() || opts.nullableReferences.size === 0) return [];
+  const analysis = analyzeRelationshipTraversals(source, 'record');
+  if (!analysis) return [];
+  const findings: NullableHopFinding[] = [];
+  for (const [field, columns] of analysis.traversals) {
+    if (!opts.nullableReferences.has(field)) continue;
+    if (analysis.bareFields.has(field) || analysis.multiHopFields.has(field)) continue;
+    if (opts.presumed?.has(`record.${field}`)) continue;
+    findings.push({ field, columns: [...columns].sort() });
+  }
+  return findings;
+}
+
+/**
+ * The finding's message: the reference, why it can be empty, what the engine
+ * does then, why an in-predicate test is no guard, and the two repairs in the
+ * engine's own guard spelling (`referenceGuardRepair`). `injected`: the
+ * reference is a column the platform injects, which the author cannot make
+ * required, so only the `conditional` repair is offered. `outcome`: an
+ * advisory rule (`'fail-open'`) is skipped on that write rather than refusing it.
+ */
+export function nullableHopMessage(
+  subject: string,
+  objectName: string | undefined,
+  finding: NullableHopFinding,
+  opts: { injected: boolean; outcome: NullGuardOutcome },
+): string {
+  const { field } = finding;
+  const owner = objectName ? `'${objectName}'` : 'this object';
+  const columns = finding.columns.map((c) => `'${c}'`).join(', ');
+  const why = opts.injected
+    ? `\`${field}\` is a reference the platform injects on ${owner}, and a write can leave it empty when the rule runs`
+    : `${owner} declares \`${field}\` as an optional reference (no \`required: true\`, no \`defaultValue\`)`;
+  const consequence = opts.outcome === 'fail-open'
+    ? 'the rule is skipped on that write: it is advisory, so the write proceeds and its advisory never fires'
+    : 'the write is refused before the rule is evaluated ("no single related record")';
+  return (
+    `${subject} reads ${columns} through \`record.${field}\`, and ${why}. On a write where \`${field}\` is ` +
+    `empty there is no related record to read, so ${consequence} — whichever operator reads it, \`==\` included. ` +
+    `A test inside the same predicate is no guard: the hop is resolved before the predicate is evaluated, and ` +
+    `\`record.${field} != null && ...\` reads \`${field}\` both as a value and through the relationship, which is ` +
+    `refused on every write. To skip the rule while \`${field}\` is empty, make it the \`then\` of a \`conditional\` ` +
+    `rule whose \`when\` is \`record.${field} != null\`.` +
+    (opts.injected ? '' : ` To refuse an empty \`${field}\`, make \`${field}\` required (\`required: true\`).`)
   );
 }

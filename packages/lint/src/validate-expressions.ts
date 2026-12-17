@@ -177,6 +177,7 @@ import {
 import type { FlowCelEntrance } from './flow-cel-root-scope.js';
 import { injectedColumnDefsFor, injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import { findUnguardedNullableOperands, nullGuardMessage, provenNonNullKeys } from './validate-null-guards.js';
+import { branchGuardKeys, findUnguardedNullableHops, nullableHopMessage } from './validate-null-guards.js';
 import type { NullGuardFinding, NullGuardOptions, NullGuardOutcome } from './validate-null-guards.js';
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
 import { objectExtensionsByTarget, objectsAsServed, objectsWithoutTiedFields, recordsOf } from './object-graph.js';
@@ -952,6 +953,8 @@ interface RulePredicate {
    * `then.condition`, `otherwise.then.when`), for a finding's `path`.
    */
   key: string;
+  /** [#41833] The enclosing `conditional`s' `when`s, outermost first, and the branch taken under each. */
+  enclosing: ReadonlyArray<{ when: unknown; branch: 'then' | 'otherwise' }>;
 }
 
 /**
@@ -959,7 +962,9 @@ interface RulePredicate {
  * `conditional` rule's `then` / `otherwise` — the trap hides there just as
  * happily as at the top level.
  */
-function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): RulePredicate[] {
+function rulePredicates(
+  rule: AnyRec, path: string, depth = 0, keyPrefix = '', enclosing: RulePredicate['enclosing'] = [],
+): RulePredicate[] {
   const out: RulePredicate[] = [];
   const name = typeof rule.name === 'string' ? rule.name : '?';
   const here = path ? `${path} → '${name}'` : `'${name}'`;
@@ -973,17 +978,17 @@ function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): 
   // predicate short-circuited away and the alias validated instead (#5017).
   const main = rule.condition;
   if (main != null) {
-    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition` });
+    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition`, enclosing });
   }
   if (rule.when != null) {
     out.push({
-      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`,
+      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`, enclosing,
     });
   }
   for (const branch of ['then', 'otherwise'] as const) {
     const nested = rule[branch];
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`));
+      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`, [...enclosing, { when: rule.when, branch }]));
     }
   }
   return out;
@@ -2760,6 +2765,33 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     buildInjectedNullableIndex(servedObjects, RULE_SITE_UNMEASURED_COLUMNS),
   );
   const preStampIndex = buildPreStampIndex(servedObjects);
+  // [#41833] object name → its single-valued references a rule-site write can
+  // hold empty (`ruleSiteNullableIndex`), each mapped to whether it is a column
+  // the platform injects, read off the objects as served the first time a
+  // validation rule of that object is judged. A list-valued reference and a
+  // hop into the stored-metadata-body family are refused by their own checks.
+  const nullableReferenceIndex = new Map<string, Map<string, boolean>>();
+  const nullableReferencesFor = (objectName: string): Map<string, boolean> => {
+    let refs = nullableReferenceIndex.get(objectName);
+    if (refs) return refs;
+    refs = new Map();
+    const obj = typedObjects.find((o) => o.name === objectName);
+    const nullable = ruleSiteNullableIndex.get(objectName);
+    if (obj && nullable) {
+      const own = new Map(fieldEntries(obj));
+      const injectedDefs = injectedSystemColumnDefs(obj);
+      const listValued = multiValueFieldIndex.get(objectName);
+      for (const fname of nullable) {
+        const def = own.get(fname) ?? (injectedDefs[fname] as AnyRec | undefined);
+        const target = def ? referenceTargetOf(def)?.trim() : undefined;
+        if (!def || !target || isStoredMetadataBodyObject(target) || listValued?.includes(fname)) continue;
+        const injected = injectedDefs[fname] !== undefined && isInjectedColumnDefinition(def, injectedDefs[fname]);
+        refs.set(fname, injected);
+      }
+    }
+    nullableReferenceIndex.set(objectName, refs);
+    return refs;
+  };
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
   const platformStampedIndex = options.runtimeWriteType !== undefined
@@ -4227,6 +4259,24 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const p of predicates) {
       first = issues.length;
       checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
+      atSlot(p.key, first);
+    }
+    // [#41833] A hop through a nullable reference, unless an enclosing
+    // `conditional`'s `when` proves it set on this branch
+    // (`findUnguardedNullableHops`): the engine refuses the write with the
+    // reference empty before the predicate is evaluated.
+    const hopRefs = objectName !== undefined ? nullableReferencesFor(objectName) : undefined;
+    for (const p of hopRefs?.size ? predicates : []) {
+      const source = celSourceOf(p.raw);
+      if (!source) continue;
+      const presumed = new Set(p.enclosing.flatMap(({ when, branch }) => [...branchGuardKeys(celSourceOf(when) ?? '', branch)]));
+      first = issues.length;
+      for (const finding of findUnguardedNullableHops(source, { nullableReferences: new Set(hopRefs!.keys()), presumed })) {
+        const message = nullableHopMessage(p.label, objectName, finding, {
+          injected: hopRefs!.get(finding.field)!, outcome: ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed',
+        });
+        issues.push({ where: `${locus} · ${p.label}`, message, source, severity: 'error' });
+      }
       atSlot(p.key, first);
     }
     // [#37909, ruling P3] The rule's `message` — and each nested branch's —
