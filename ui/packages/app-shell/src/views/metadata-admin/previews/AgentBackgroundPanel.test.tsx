@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
@@ -27,6 +27,8 @@ import {
   fetchAgentBackground,
   isBackgroundIdle,
   readBackgroundAnswer,
+  updateAgentBackground,
+  useAgentBackground,
   useReloadOnReturn,
   type AgentBackgroundState,
 } from './agent-run-api';
@@ -487,6 +489,11 @@ describe('#41751 AgentBackgroundPanel — the host\'s check of the account\'s wr
     expect(readBackgroundAnswer(background({ writeBackAccess: 'ok' }))).toEqual(background({ writeBackAccess: 'ok' }));
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: { ...newer, canChange: 'yes' } }), { status: 200 })));
     expect((await fetchAgentBackground('ticket_summarizer')).kind).toBe('unknown');
+    // The PUT answer is read the same way.
+    stubPut(200, { success: true, data: newer });
+    const put = await updateAgentBackground('ticket_summarizer', { enabled: true });
+    expect(put.kind).toBe('ok');
+    expect(put.kind === 'ok' && 'writeBackAccess' in put.data).toBe(false);
   });
 
   it('shows the reading the PUT answers once the bind lands', async () => {
@@ -504,6 +511,30 @@ describe('#41751 AgentBackgroundPanel — the host\'s check of the account\'s wr
     // The host's page re-renders the panel with the answer it was handed.
     renderPanel(ready(onChanged.mock.calls[0][0]));
     expect(screen.getByTestId('agent-background-write-back-access-cannot_edit_field')).toBeTruthy();
+  });
+});
+
+describe('#41751 the background state hook', () => {
+  it('drops a read that started before a PUT answer was installed', async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+    const seen: { state?: AgentBackgroundState; replace?: (d: AiAgentBackground) => void } = {};
+    function Probe() {
+      const { state, replace } = useAgentBackground('ticket_summarizer', true, 0);
+      seen.state = state;
+      seen.replace = replace;
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(seen.replace).toBeDefined());
+    const written = background({ writeBackAccess: 'ok' });
+    act(() => seen.replace!(written));
+    // The older read lands after the write: it would put back the pre-write state.
+    await act(async () => {
+      answer(new Response(JSON.stringify(ok(background({ account: null, notRunningReason: 'no_account' }))), { status: 200 }));
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(seen.state).toEqual({ status: 'ready', data: written });
   });
 });
 

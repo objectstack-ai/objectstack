@@ -417,7 +417,10 @@ export function isBackgroundIdle(state: AgentBackgroundState): boolean {
 /**
  * The agent's background state, read when `enabled` first turns on and again
  * on each `reloadKey` change. `replace` installs the answer a `PUT` returned,
- * which is the same shape, without a second read.
+ * which is the same shape, without a second read. Once a state is shown, a
+ * re-read that fails keeps it, and a re-read that started before the latest
+ * `PUT` answer was installed is dropped: it would put back what the write
+ * changed.
  */
 export function useAgentBackground(
   agentName: string,
@@ -425,16 +428,20 @@ export function useAgentBackground(
   reloadKey: number,
 ): { state: AgentBackgroundState; replace: (data: AiAgentBackground) => void } {
   const [state, setState] = React.useState<AgentBackgroundState>({ status: 'loading' });
+  // Bumped by each installed `PUT` answer: a read that started before it carries an older state.
+  const writes = React.useRef(0);
 
   React.useEffect(() => {
     if (!enabled || !agentName) return;
     const controller = new AbortController();
     let alive = true;
+    const startedAfter = writes.current;
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     (async () => {
       const result = await fetchAgentBackground(agentName, controller.signal);
-      if (!alive) return;
-      setState(toBackgroundState(result));
+      if (!alive || writes.current !== startedAfter) return;
+      // A re-read that fails keeps the state already shown rather than replacing it with the failure.
+      setState((prev) => (prev.status === 'ready' && result.kind !== 'ok' ? prev : toBackgroundState(result)));
     })();
     return () => {
       alive = false;
@@ -442,7 +449,10 @@ export function useAgentBackground(
     };
   }, [agentName, enabled, reloadKey]);
 
-  const replace = React.useCallback((data: AiAgentBackground) => setState({ status: 'ready', data }), []);
+  const replace = React.useCallback((data: AiAgentBackground) => {
+    writes.current += 1;
+    setState({ status: 'ready', data });
+  }, []);
   return { state, replace };
 }
 
