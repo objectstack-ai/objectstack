@@ -3757,7 +3757,15 @@ const step19: MigrationStep = {
     + 'carries no gate of its own, it acts as the person who runs it under that person\'s permission sets, '
     + 'and whether a person may use AI at all is the deployment\'s setting. The D2 conversion '
     + '`agent-access-permissions-removed` deletes both keys and keeps every other agent key. Its D3 record '
-    + 'is the semantic entry `agent-access-permissions-retired`.',
+    + 'is the semantic entry `agent-access-permissions-retired`. '
+    + 'A relationship field\'s `relatedList` keeps only `false` (ADR-0049 enforce-or-remove; the '
+    + 'maintainer\'s layout ruling of objectstack#41407): where a child\'s table sits is the parent\'s '
+    + 'layout, so a field group of the parent naming the child draws it as a body table whatever the FK\'s '
+    + 'type, and every list no group names is a tab. `\'primary\'` and `true` are refused at the parse with '
+    + 'the prescription. The D2 conversion `field-related-list-placement-removed` deletes `true`, and deletes '
+    + '`\'primary\'` while adding a group naming the list to a parent in the same stack that has none; a '
+    + 'parent outside the stack is a TODO in sources. Its D3 record is the semantic entry '
+    + '`field-related-list-placement-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.

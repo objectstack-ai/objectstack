@@ -138,8 +138,7 @@ const childObject = {
       reference: PARENT,
       label: 'Quote',
       relatedListColumns: ['name', 'quantity'],
-      // A side list (objectstack#35597: a plain master_detail FK is an overview body table).
-      relatedList: true,
+      // No group of the parent names it, so it is a side list (objectstack#41413).
     },
   },
 };

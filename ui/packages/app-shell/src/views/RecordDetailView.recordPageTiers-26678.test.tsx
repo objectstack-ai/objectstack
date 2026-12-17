@@ -117,8 +117,8 @@ const OBJECTS = [
     label: 'Task',
     pluralLabel: 'Tasks',
     managedBy: 'platform',
-    // `relatedList: true`: a side list with a tab (objectstack#35597 makes a plain master_detail FK an overview body table).
-    fields: { ...BASE_FIELDS, project: { type: 'master_detail', reference: PARENT, label: 'Project', relatedList: true } },
+    // No group of the parent names it: a side list with a tab (objectstack#41413).
+    fields: { ...BASE_FIELDS, project: { type: 'master_detail', reference: PARENT, label: 'Project' } },
   },
   {
     name: 'showcase_note',

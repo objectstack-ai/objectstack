@@ -112,10 +112,10 @@ export const Invoice = ObjectSchema.create({
       label: 'Account',
       required: true,
       descriptionField: 'industry',
-      // Read side: a CORE relationship (`relatedList: 'primary'`) → its own
-      // "Invoices" tab on the Account detail page, derived from this lookup with
-      // NO hand-built page. Title/columns declared here on the relationship.
-      relatedList: 'primary',
+      // Read side: an "Invoices" list on the Account detail page, derived from
+      // this lookup with NO hand-built page; the Account's field group
+      // `invoices` places it as a table in the details. Title/columns declared
+      // here on the relationship.
       relatedListTitle: 'Invoices',
       relatedListColumns: ['name', 'status', 'total', 'issued_on'],
       lookupColumns: [

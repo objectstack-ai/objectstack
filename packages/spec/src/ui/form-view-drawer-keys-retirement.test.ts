@@ -758,20 +758,21 @@ describe(`the D2 conversion ${SUBFORMS_CONVERSION_ID}`, () => {
     expect(entries[0]!.acceptanceCriteria.length).toBeGreaterThan(0);
   });
 
-  // The upgrade text and the stack's own refusal must name one remedy for a
-  // lookup child: a field group places only a body table, and the refusal of a
-  // group naming a lookup side card tells the author to mark that FK
-  // `relatedList: 'primary'`. The prescription and the D3 entry say so too.
-  it("names the lookup child's `relatedList: 'primary'`, the remedy the stack's field-group refusal names", () => {
+  // The upgrade text and the stack's own refusal must agree for a lookup
+  // child: since #41413 a field group places a lookup list as it places a
+  // master_detail one, so neither the prescription nor the D3 entry asks the
+  // author to mark the FK, and the stack accepts the group.
+  it('asks nothing of a lookup child\'s FK, as the stack\'s field-group check accepts it (#41413)', () => {
     const refusal = fieldGroupBodyTableRefusal('crm_lead', 1, 'crm_lead_line', [
       { child: 'crm_lead_line', field: 'lead', def: { type: 'lookup' } },
     ]);
-    expect(refusal).toContain("Set relatedList: 'primary' on that FK");
+    expect(refusal).toBeUndefined();
     const r = FormViewSchema.safeParse({ type: 'simple', sections: SECTIONS, subforms: [{ childObject: 'crm_lead_line' }] });
     expect(r.success).toBe(false);
-    expect(r.error!.issues[0]!.message).toContain("`relatedList: 'primary'`");
+    expect(r.error!.issues[0]!.message).toContain('whether the child points at it through a lookup or a master_detail field');
+    expect(r.error!.issues[0]!.message).not.toContain("'primary'");
     const d3 = MIGRATIONS_BY_MAJOR[19]!.semantic.find((s) => s.id === SUBFORMS_D3_ID)!;
-    expect(d3.replacement).toContain("`relatedList: 'primary'`");
+    expect(d3.replacement).not.toContain("'primary'");
   });
 });
 

@@ -57,7 +57,7 @@
  * ## The default order (#27069 fence)
  *
  * The default order is what the HOST passes in: today the derived order
- * (`deriveRelatedLists` — `relatedList: 'primary'` first, then registration /
+ * (`deriveRelatedLists` — registration /
  * declaration order). ⛔ The object's authored `relatedLists` order is not
  * read here or anywhere on this page yet: it waits for the spec key
  * (objectstack#27069). When that key lands, the host computes the default

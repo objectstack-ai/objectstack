@@ -341,6 +341,7 @@ const FORM_VIEW = [
 ];
 const FIELD = [
   'field-inline-edit-boolean-retired',
+  'field-related-list-placement-retired',
   'field-rule-option-label-refused',
   'display-rule-option-label-refused',
   'object-display-positions-option-label-refused',

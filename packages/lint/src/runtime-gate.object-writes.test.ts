@@ -989,7 +989,8 @@ describe('the object door judges related-list names against the live universe (#
     fields: { title: { type: 'text' }, ...fields },
   });
   const withFk = childWith({ request_id: { type: 'lookup', reference: 'leave_request' } });
-  const withBodyFk = childWith({ request_id: { type: 'lookup', reference: 'leave_request', relatedList: 'primary' } });
+  // #41413: a group places any lookup list; only `relatedList: false` derives none.
+  const withHiddenFk = childWith({ request_id: { type: 'lookup', reference: 'leave_request', relatedList: false } });
   const withoutFk = childWith({});
   const gateWith = (item: unknown, child: unknown) =>
     runRuntimeAuthoringRules({ type: 'object', item, context: { objects: [...STORED, child] } });
@@ -1018,35 +1019,35 @@ describe('the object door judges related-list names against the live universe (#
     expect(refused.errors.map((e) => [e.rule, e.path])).toEqual([
       ['related-list-ref-unknown', 'objects.leave_request.fieldGroups[0].relatedList'],
     ]);
-    expect(gateWith(cleanObject({ fieldGroups: groups }), withBodyFk).errors).toEqual([]);
+    expect(gateWith(cleanObject({ fieldGroups: groups }), withFk).errors).toEqual([]);
   });
 
-  // [#27478] A group only positions a BODY TABLE: the same group naming the
-  // stored child through a plain lookup (a side card) is refused; its control
-  // differs by the FK's `relatedList: 'primary'` alone.
-  it('REFUSES a field group naming a side card, and publishes it once the FK is primary', () => {
+  // [#27478, #41413] A group places any lookup list: the same group naming the
+  // stored child through a FK that suppresses its list (`relatedList: false`)
+  // is refused; its control differs by that key alone.
+  it('REFUSES a field group naming a suppressed list, and publishes it once the FK derives one', () => {
     const groups = [{ key: 'lines', label: 'Lines', relatedList: 'leave_task' }];
-    const refused = gateWith(cleanObject({ fieldGroups: groups }), withFk);
+    const refused = gateWith(cleanObject({ fieldGroups: groups }), withHiddenFk);
     expect(refused.errors.map((e) => [e.rule, e.path])).toEqual([
       ['related-list-group-not-body', 'objects.leave_request.fieldGroups[0].relatedList'],
     ]);
-    expect(refused.errors[0].message).toContain("'leave_task.request_id' is a side card");
-    expect(gateWith(cleanObject({ fieldGroups: groups }), withBodyFk).errors).toEqual([]);
+    expect(refused.errors[0].message).toContain("'leave_task.request_id' declares relatedList: false");
+    expect(gateWith(cleanObject({ fieldGroups: groups }), withFk).errors).toEqual([]);
   });
 
   // [#27478] The other half of the same verdict: a write of the CHILD that
-  // turns a body table a stored group places into a side card is refused too
-  // (the finding is new on the stored parent). Rewriting the child while it
-  // stays a body table publishes.
-  it('REFUSES a child write that makes a placed body table a side card; keeping it primary publishes', () => {
+  // suppresses a list a stored group places is refused too (the finding is new
+  // on the stored parent). Rewriting the child while it keeps its list
+  // publishes.
+  it('REFUSES a child write that suppresses a placed list; keeping the list publishes', () => {
     const parent = cleanObject({ fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'leave_task' }] });
     const gateChild = (child: unknown) =>
-      runRuntimeAuthoringRules({ type: 'object', item: child, context: { objects: [parent, withBodyFk] } });
-    const refused = gateChild(childWith({ request_id: { type: 'lookup', reference: 'leave_request', relatedList: true } }));
+      runRuntimeAuthoringRules({ type: 'object', item: child, context: { objects: [parent, withFk] } });
+    const refused = gateChild(withHiddenFk);
     expect(refused.errors.map((e) => [e.rule, e.path])).toEqual([
       ['related-list-group-not-body', 'objects.leave_request.fieldGroups[0].relatedList'],
     ]);
-    expect(gateChild(childWith({ request_id: { type: 'lookup', reference: 'leave_request', relatedList: 'primary' }, note: { type: 'text' } })).errors)
+    expect(gateChild(childWith({ request_id: { type: 'lookup', reference: 'leave_request' }, note: { type: 'text' } })).errors)
       .toEqual([]);
   });
 

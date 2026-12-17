@@ -3690,7 +3690,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // affordances (+ New / View All / row navigation) are wired downstream
     // by `RelatedRecordActionsBridge`.
     // The DEFAULT order of the related lists (objectstack#27055,
-    // objectstack#27069): `relatedList: 'primary'` lists first, then the rest,
+    // objectstack#27069): body tables (lists a field group places) first, then the rest,
     // each group in `deriveRelatedLists`' order — the object's declared
     // `relatedLists` first, in that order (`resolveRelatedListOrder`), then
     // the derived order (owned before lookup, then declaration). It is the
@@ -3702,10 +3702,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     ];
     const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
-      // objectstack#27055, Target 8 — the record's own BODY: a list the author
-      // marks `relatedList: 'primary'`, or a `master_detail` FK declaring no
-      // `relatedList` that one of this object's field groups places
-      // (objectstack#35889; unplaced, it is a tab). That is
+      // objectstack#27055, Target 8 — the record's own BODY: a `lookup` or
+      // `master_detail` list (its FK not declaring `relatedList: false`) that
+      // one of this object's field groups places (objectstack#35889,
+      // objectstack#41413; unplaced, it is a tab). That is
       // `isPrimary`: `deriveRelatedLists` sets it from `@objectstack/spec`'s
       // `isBodyTableRelationship` (objectstack#27478), the one predicate the
       // spec's refusal of a field group naming a side card reads too, so no
@@ -3750,12 +3750,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // the node is a different fact from "the author said nothing".
         ...(declaredFilter ? { filter: declaredFilter } : {}),
         ...(childObjectDef?.icon ? { icon: childObjectDef.icon } : {}),
-        // `relatedList: 'primary'` prominence flag (ADR-0085), and the body
-        // verdict above: a body list is a table in the Details tab.
+        // The body verdict above: a body list is a table in the Details tab.
         ...(isPrimary ? { isPrimary: true } : {}),
         ...(isBody ? { isBody: true } : {}),
         // objectstack#35889 item 4 — a body table a field group makes one
-        // keeps its tab as well; a `'primary'` one does not.
+        // keeps its tab as well.
         ...(keepsTab ? { keepsTab: true } : {}),
         // objectstack#41112 — a pointer list only `child.field` names: the
         // tab strip ranks it by the derivation's own reading.
@@ -4773,8 +4772,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // places in its Details tab are the record's body tables (a page drawn as
   // its strip; the laid-out page reads the same off its details column).
   // objectstack#35597 — an AUTHORED page's body tables are the related lists
-  // it places whose relationship is one (a `master_detail` FK with no
-  // `relatedList`, or `'primary'`): drawn when empty, with the server's totals.
+  // it places whose relationship is one (a `lookup` / `master_detail` FK not
+  // declaring `relatedList: false`): drawn when empty, with the server's totals.
   // A plain computation: this point is below the view's early returns, where
   // no hook may run.
   const bodyTableIds = namedPageBlocked

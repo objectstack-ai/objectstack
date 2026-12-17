@@ -5245,13 +5245,12 @@ describe('the object save door judges related-list names against the live regist
         expect(quoteRows(rows).map((r) => r.state)).toEqual(['active']);
     });
 
-    // [#27478] A field group only positions a BODY TABLE. Since #35597 a plain
-    // master_detail child is a body table by default, so the side card here is
-    // the same FK with `relatedList: true` (it keeps the list a side card), and
-    // the group would draw nothing.
-    it('REFUSES a field group naming a side card, with the 422 envelope and the prescription', async () => {
+    // [#27478, #41413] A field group places any lookup / master_detail list;
+    // the one it cannot is the same FK with `relatedList: false` (it derives
+    // no list), so the group would draw nothing.
+    it('REFUSES a field group naming a suppressed list, with the 422 envelope and the prescription', async () => {
         const { protocol, rows } = hostWith([
-            line({ quote: { type: 'master_detail', label: 'Quote', reference: 'rl_quote', relatedList: true } }),
+            line({ quote: { type: 'master_detail', label: 'Quote', reference: 'rl_quote', relatedList: false } }),
         ]);
 
         const err = await save(protocol, parent({
@@ -5262,7 +5261,7 @@ describe('the object save door judges related-list names against the live regist
         const issue = err.issues.find((i: any) => i.rule === 'related-list-group-not-body');
         expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
         expect(issue.path).toBe('objects.rl_quote.fieldGroups[0].relatedList');
-        expect(issue.message).toContain("'rl_quote_line.quote' is a side card");
+        expect(issue.message).toContain("'rl_quote_line.quote' declares relatedList: false");
         expect(quoteRows(rows)).toEqual([]);
     });
 });

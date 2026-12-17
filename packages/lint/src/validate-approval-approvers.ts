@@ -96,7 +96,7 @@ function flowStartObjectName(flow: AnyRec): string | undefined {
  * it (`bindDetailRowLockHook`, whose `masterEdgesOf` reads `master_detail`
  * fields only, `plugins/plugin-approvals/src/lifecycle-hooks.ts`). A child
  * linked by a `lookup` is outside that lock, yet when it is a body table
- * (`relatedList: 'primary'`, or a field group of the parent places it —
+ * (a field group of the parent places it, #41413 —
  * `isBodyTableRelationship`) the approver reads its rows as part of the record
  * under approval while anyone may still change them. A `lookup` child that is
  * not a body table is a related record, not the record's detail, and is not

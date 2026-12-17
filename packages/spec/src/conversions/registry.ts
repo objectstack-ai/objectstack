@@ -140,6 +140,7 @@ import { actionTypeAskAiRemoved } from './entries/19/action-type-ask-ai-removed.
 import { agentAccessPermissionsRemoved } from './entries/19/agent-access-permissions-removed.js';
 import { agentModelProviderRemoved } from './entries/19/agent-model-provider-removed.js';
 import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
+import { fieldRelatedListPlacementRemoved } from './entries/19/field-related-list-placement-removed.js';
 import { formSharingPasswordDomainsRemoved } from './entries/19/form-sharing-password-domains-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
 import { formViewSubformsRemoved } from './entries/19/form-view-subforms-removed.js';
@@ -370,6 +371,10 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: agentAccessPermissionsRemoved, order: 2 },
   { conversion: agentModelProviderRemoved, order: 2 },
   { conversion: fieldInlineEditBooleanRemoved, order: 0.2 },
+  // It writes a relationship field's `relatedList` and appends to a parent's
+  // `fieldGroups`, which no other entry of this major writes, so the order is
+  // for reading.
+  { conversion: fieldRelatedListPlacementRemoved, order: 6.5 },
   // AFTER `viewFormsToFormItems`, as `formViewModalSizeRemoved` is: the move
   // hands each form to `forms[]`, where this delete reads its `sharing` block.
   // It deletes keys no other entry of this major writes, so the tie with

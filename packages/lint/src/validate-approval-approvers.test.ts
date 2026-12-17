@@ -1087,7 +1087,8 @@ describe('approval-detail-editable-while-pending', () => {
   const stack = (objects: Record<string, any>[], config: Record<string, any> = {}): Record<string, any> => ({ objects, flows: [approvalFlow(config)] });
 
   it('warns when a lookup child is a body table of the record under a locking approval', () => {
-    const primary = validateApprovalApprovers(stack([EXPENSE(), LINE({ type: 'lookup', relatedList: 'primary' })]));
+    // #41413: a lookup child is a body table where a field group of the parent places it.
+    const primary = validateApprovalApprovers(stack([EXPENSE([{ key: 'lines', label: 'Lines', relatedList: 'expense_line' }]), LINE({ type: 'lookup' })]));
     const hit = primary.filter((f) => f.rule === DETAIL_EDITABLE_WHILE_PENDING);
     expect(hit).toHaveLength(1);
     expect(hit[0]).toMatchObject({ severity: 'warning', path: 'flows[0].nodes[1].config.lockRecord' });
@@ -1103,7 +1104,7 @@ describe('approval-detail-editable-while-pending', () => {
     const plain = validateApprovalApprovers(stack([EXPENSE(), LINE({ type: 'lookup' })]));
     expect(ruleIdsOf(plain)).not.toContain(DETAIL_EDITABLE_WHILE_PENDING);
     const optedOut = validateApprovalApprovers(
-      stack([EXPENSE(), LINE({ type: 'lookup', relatedList: 'primary' })], { lockRecord: false }),
+      stack([EXPENSE([{ key: 'lines', label: 'Lines', relatedList: 'expense_line' }]), LINE({ type: 'lookup' })], { lockRecord: false }),
     );
     expect(ruleIdsOf(optedOut)).not.toContain(DETAIL_EDITABLE_WHILE_PENDING);
   });
@@ -1112,7 +1113,7 @@ describe('approval-detail-editable-while-pending', () => {
     const verdict = runRuntimeAuthoringRules({
       type: 'flow',
       item: approvalFlow(),
-      context: { objects: [EXPENSE(), LINE({ type: 'lookup', relatedList: 'primary' })] },
+      context: { objects: [EXPENSE([{ key: 'lines', label: 'Lines', relatedList: 'expense_line' }]), LINE({ type: 'lookup' })] },
     });
     expect(ruleIdsOf(verdict.errors)).not.toContain(DETAIL_EDITABLE_WHILE_PENDING);
     expect(ruleIdsOf(verdict.advisories)).toContain(DETAIL_EDITABLE_WHILE_PENDING);

@@ -393,6 +393,19 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
       'inlineEdit',
     ),
   ],
+  // #41413: a relationship field's layout values of `relatedList`, refused by the literal's own error map.
+  'field-related-list-placement-removed': [
+    refusal(
+      "field.relatedList: 'primary'",
+      () => FieldSchema.safeParse({ type: 'lookup', reference: 'order', relatedList: 'primary' }),
+      'relatedList',
+    ),
+    refusal(
+      'field.relatedList: true',
+      () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', relatedList: true }),
+      'relatedList',
+    ),
+  ],
   'declared-index-unique-scope': [
     refusal('indexes[].unique: true', () => IndexSchema.safeParse({ fields: ['code'], unique: true })),
   ],
