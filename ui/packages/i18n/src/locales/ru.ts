@@ -2050,7 +2050,6 @@ const ru = {
     showEmptyFields_other: "Показать {{count}} пустого поля",
     hideEmptyFields: "Скрыть пустые поля",
     noValue: "Нет значения",
-    longTextTabAdd: 'Добавить: {{field}}',
     unresolvedReference: "Неразрешённая ссылка: {{value}} не удалось сопоставить с пользователем",
     unresolvedLookupReference: "Неразрешённая ссылка: {{value}} не удалось сопоставить с записью на этом экране",
     restrictedLookupReference: "Запись с ограниченным доступом",
