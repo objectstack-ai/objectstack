@@ -36,11 +36,11 @@ const shared: Options = {
 //
 // ⛔ Do NOT "simplify" this into one config per ENTRY. Both entries stay
 // together in the ESM half so that anything they share stays a shared chunk
-// rather than two copies with two module identities. Nothing is shared here
-// today — `src/testing.ts` imports only `vitest` and type-only symbols, and
-// the build emits no chunk at all — but that is a property of today's source,
-// not of this config, and the sibling `packages/metadata-core` carries the
-// measured version of what per-entry splitting costs when it stops holding.
+// rather than two copies with two module identities. `src/testing.ts` imports
+// `holdLease` from `src/lease.ts`, which `src/index.ts` exports too, so the
+// build emits that module once as a shared chunk both entries load; the
+// sibling `packages/metadata-core` carries the measured version of what
+// per-entry splitting would cost here.
 export default defineConfig([
   { ...shared, entry: ['src/index.ts', 'src/testing.ts'], format: ['esm'] },
   { ...shared, entry: ['src/index.ts'], format: ['cjs'] },
