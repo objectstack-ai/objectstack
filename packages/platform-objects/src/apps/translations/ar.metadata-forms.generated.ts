@@ -3350,7 +3350,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       instructions: {
         label: "التعليمات",
-        helpText: "موجّه النظام — أخبر الوكيل كيف يتصرف وما الذي يستطيع فعله"
+        helpText: "موجّه النظام — أخبر الوكيل كيف يتصرف وما الذي يستطيع فعله",
+        placeholder: "مثال: أنت تفرز تذاكر الدعم الجديدة. اقرأ كل تذكرة، وحدّد أولويتها، واكتب ملخصًا قصيرًا لمن سيتولاها."
       },
       model: {
         label: "النموذج",
