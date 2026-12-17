@@ -187,7 +187,10 @@ const REQ = {
   fields: {
     days: { type: 'number', label: 'Days' },
     title: { type: 'text', label: 'Title', required: true },
-    balance: { type: 'lookup', label: 'Balance', reference: 'bal' },
+    // Required: an optional reference is refused for the hop itself (#41833),
+    // a pass of its own (`spare` below), so the other hop fixtures name one finding.
+    balance: { type: 'lookup', label: 'Balance', reference: 'bal', required: true },
+    spare: { type: 'lookup', label: 'Spare', reference: 'bal' },
     meta: { type: 'lookup', label: 'Meta', reference: 'sys_metadata' },
     header: { type: 'master_detail', label: 'Header', reference: 'bal' },
   },
@@ -236,6 +239,14 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
       kind: 'pass',
       fixture: { objects: [REQ, BAL], expression: 'record.days > 3', severity: 'error', names: 'days' },
     },
+    // [#41833] A hop through an optional reference no enclosing `when` guards.
+    findUnguardedNullableHops: {
+      kind: 'pass',
+      fixture: { objects: [REQ, BAL], expression: "record.spare.remaining > 1", severity: 'error', names: '`record.spare`' },
+    },
+    enclosingGuardKeys: { kind: 'plumbing', why: "the enclosing `conditional`s' proofs a hop is set" },
+    nullableHopMessage: { kind: 'plumbing', why: 'words the nullable-hop finding' },
+    nullableReferencesFor: { kind: 'plumbing', why: "the rule's object's optional references, read once per object" },
     // [#37909] The rule's `message` is a `{{ }}` template the rule pass
     // judges; the tool judges one predicate, and its probe rule carries a
     // plain message (its own name), so the pass has nothing to say here.

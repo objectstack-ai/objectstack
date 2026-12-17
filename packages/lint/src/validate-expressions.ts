@@ -177,7 +177,8 @@ import {
 import type { FlowCelEntrance } from './flow-cel-root-scope.js';
 import { injectedColumnDefsFor, injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import { findUnguardedNullableOperands, nullGuardMessage, provenNonNullKeys } from './validate-null-guards.js';
-import { branchGuardKeys, findUnguardedNullableHops, nullableHopMessage } from './validate-null-guards.js';
+import { enclosingGuardKeys, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
+import type { EnclosingWhen } from './validate-null-guards.js';
 import type { NullGuardFinding, NullGuardOptions, NullGuardOutcome } from './validate-null-guards.js';
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
 import { objectExtensionsByTarget, objectsAsServed, objectsWithoutTiedFields, recordsOf } from './object-graph.js';
@@ -953,8 +954,8 @@ interface RulePredicate {
    * `then.condition`, `otherwise.then.when`), for a finding's `path`.
    */
   key: string;
-  /** [#41833] The enclosing `conditional`s' `when`s, outermost first, and the branch taken under each. */
-  enclosing: ReadonlyArray<{ when: unknown; branch: 'then' | 'otherwise' }>;
+  /** [#41833] The enclosing `conditional`s' `when` sources, outermost first, and the branch taken under each. */
+  enclosing: EnclosingWhen[];
 }
 
 /**
@@ -988,7 +989,8 @@ function rulePredicates(
   for (const branch of ['then', 'otherwise'] as const) {
     const nested = rule[branch];
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`, [...enclosing, { when: rule.when, branch }]));
+      const guard = { whenSource: celSourceOf(rule.when), branch };
+      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`, [...enclosing, guard]));
     }
   }
   return out;
@@ -2766,32 +2768,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   );
   const preStampIndex = buildPreStampIndex(servedObjects);
   // [#41833] object name → its single-valued references a rule-site write can
-  // hold empty (`ruleSiteNullableIndex`), each mapped to whether it is a column
-  // the platform injects, read off the objects as served the first time a
-  // validation rule of that object is judged. A list-valued reference and a
-  // hop into the stored-metadata-body family are refused by their own checks.
-  const nullableReferenceIndex = new Map<string, Map<string, boolean>>();
-  const nullableReferencesFor = (objectName: string): Map<string, boolean> => {
-    let refs = nullableReferenceIndex.get(objectName);
-    if (refs) return refs;
-    refs = new Map();
-    const obj = typedObjects.find((o) => o.name === objectName);
-    const nullable = ruleSiteNullableIndex.get(objectName);
-    if (obj && nullable) {
-      const own = new Map(fieldEntries(obj));
-      const injectedDefs = injectedSystemColumnDefs(obj);
-      const listValued = multiValueFieldIndex.get(objectName);
-      for (const fname of nullable) {
-        const def = own.get(fname) ?? (injectedDefs[fname] as AnyRec | undefined);
-        const target = def ? referenceTargetOf(def)?.trim() : undefined;
-        if (!def || !target || isStoredMetadataBodyObject(target) || listValued?.includes(fname)) continue;
-        const injected = injectedDefs[fname] !== undefined && isInjectedColumnDefinition(def, injectedDefs[fname]);
-        refs.set(fname, injected);
-      }
-    }
-    nullableReferenceIndex.set(objectName, refs);
-    return refs;
-  };
+  // hold empty, each mapped to whether the platform injects it.
+  const nullableReferencesFor = nullableReferenceReader(typedObjects, fieldEntries, ruleSiteNullableIndex, multiValueFieldIndex);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
   const platformStampedIndex = options.runtimeWriteType !== undefined
@@ -4262,20 +4240,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       atSlot(p.key, first);
     }
     // [#41833] A hop through a nullable reference, unless an enclosing
-    // `conditional`'s `when` proves it set on this branch
-    // (`findUnguardedNullableHops`): the engine refuses the write with the
-    // reference empty before the predicate is evaluated.
+    // `conditional`'s `when` proves it set on this branch: the engine refuses
+    // the write with the reference empty before the predicate is evaluated.
+    // Located where `check()` above located the same predicate.
     const hopRefs = objectName !== undefined ? nullableReferencesFor(objectName) : undefined;
-    for (const p of hopRefs?.size ? predicates : []) {
+    for (const p of hopRefs ? predicates : []) {
       const source = celSourceOf(p.raw);
       if (!source) continue;
-      const presumed = new Set(p.enclosing.flatMap(({ when, branch }) => [...branchGuardKeys(celSourceOf(when) ?? '', branch)]));
+      const at = p.depth > 0 ? `${locus} · ${p.label}` : p.slot === 'when' ? `${where} when` : where;
       first = issues.length;
-      for (const finding of findUnguardedNullableHops(source, { nullableReferences: new Set(hopRefs!.keys()), presumed })) {
-        const message = nullableHopMessage(p.label, objectName, finding, {
-          injected: hopRefs!.get(finding.field)!, outcome: ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed',
-        });
-        issues.push({ where: `${locus} · ${p.label}`, message, source, severity: 'error' });
+      for (const hop of findUnguardedNullableHops(source, { nullableReferences: hopRefs!, presumed: enclosingGuardKeys(p.enclosing) })) {
+        const message = nullableHopMessage(p.label, objectName, hop, ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed');
+        issues.push({ where: at, message, source, severity: 'error' });
       }
       atSlot(p.key, first);
     }
