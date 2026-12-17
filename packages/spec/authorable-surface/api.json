@@ -74,6 +74,7 @@
     "api/AiAgentRun:status",
     "api/AiAgentRun:trigger",
     "api/AiAgentRun:version",
+    "api/AiAgentRun:webSearches",
     "api/AiAgentRun:writeBack",
     "api/AiAgentRunError:category",
     "api/AiAgentRunError:code",

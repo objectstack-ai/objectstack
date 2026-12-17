@@ -6,6 +6,7 @@
     "ai/Agent:active = true",
     "ai/Agent:role = \"A helpful assistant.\"",
     "ai/Agent:surface = \"ask\"",
+    "ai/Agent:webSearch = false",
     "ai/BlueprintNavItem:type = \"object\"",
     "ai/BlueprintView:type = \"list\"",
     "ai/CodeContent:language = \"text\"",
