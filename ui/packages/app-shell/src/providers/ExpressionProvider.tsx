@@ -24,7 +24,7 @@ import {
   loadedEvalPermissionsAdapter,
   subscribeEvalPermissionsAdapter,
   type ToEvalPermissions,
-} from './evalPermissionsLoader';
+} from './evalPermissionsLoader.js';
 
 export interface ExpressionContextValue {
   /** Current authenticated user */
@@ -230,8 +230,9 @@ const ADAPTED_PERMISSIONS = new WeakMap<object, EvalPermissions | null>();
 function adaptEffectiveObjects(toEvalPermissions: ToEvalPermissions, objects: object): EvalPermissions | undefined {
   let adapted = ADAPTED_PERMISSIONS.get(objects);
   if (adapted === undefined) {
+    let answer: EvalPermissions | null;
     try {
-      adapted = toEvalPermissions(objects);
+      answer = toEvalPermissions(objects);
     } catch (err) {
       // Refused, not repaired: the formula package's adapter has no lenient
       // arm, and neither does this one. The binding stays UNBOUND, so every
@@ -241,9 +242,10 @@ function adaptEffectiveObjects(toEvalPermissions: ToEvalPermissions, objects: ob
         '[object-ui] current_user.can(object, verb) is not bound: the permissions '
           + `payload was refused — ${err instanceof Error ? err.message : String(err)}`,
       );
-      adapted = null;
+      answer = null;
     }
-    ADAPTED_PERMISSIONS.set(objects, adapted);
+    ADAPTED_PERMISSIONS.set(objects, answer);
+    adapted = answer;
   }
   return adapted ?? undefined;
 }

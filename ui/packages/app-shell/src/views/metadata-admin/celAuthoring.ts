@@ -277,18 +277,26 @@ function loadFormula(): Promise<FormulaModule | null> {
     // which only this Studio surface needs), so it loads here and nowhere on
     // the first load. Its failure leaves the other four working: the money
     // verdict feature-detects its absence like any missing export.
-    cached = Promise.all([
-      import('@objectstack/formula'),
-      import('@objectstack/formula/formula-return').catch(() => null),
-    ])
+    //
+    // ⛔ Each `import()` is read in its OWN `.then((m) => m.name)`. The bundler
+    // follows a member read only there: the same reads through
+    // `Promise.all([import(...)])` and an array destructure count as the
+    // namespace escaping, and the first load gained ~190 KB gzip (zod with it)
+    // when this was written that way.
+    const engine = import('@objectstack/formula').then((m) => ({
+      validateExpression: m.validateExpression,
+      introspectScope: m.introspectScope,
+      inferExpressionType: m.inferExpressionType,
+      ExpressionEngine: m.ExpressionEngine,
+    }));
+    const formulaReturn = import('@objectstack/formula/formula-return').then(
+      (m) => m.inferFormulaReturn,
+      () => undefined,
+    );
+    cached = Promise.all([engine, formulaReturn])
       .then(
-        ([m, formulaReturn]): FormulaModule => ({
-          validateExpression: m.validateExpression,
-          introspectScope: m.introspectScope,
-          inferExpressionType: m.inferExpressionType,
-          inferFormulaReturn: formulaReturn?.inferFormulaReturn,
-          ExpressionEngine: m.ExpressionEngine,
-        }) as unknown as FormulaModule,
+        ([names, inferFormulaReturn]): FormulaModule =>
+          ({ ...names, inferFormulaReturn }) as unknown as FormulaModule,
       )
       .catch(() => null);
   }
