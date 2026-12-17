@@ -568,3 +568,80 @@ describe('openNodeRequest — organization attribution (cloud#1395, #10101)', ()
     expect((await globalObj.find('sys_approval_request', {}))[0].organization_id).toBe('org_actor');
   });
 });
+
+// ─── Service-written snapshot keys cannot be seeded from authored config ─────
+//
+// A request's node snapshot (`node_config_json`) is the authored node config
+// plus keys only the service writes. Three of them carry who a continuation
+// runs as: the stranded-continuation journal (`__strandedContinuation`, which
+// `continueRestoredRun` replays with its `resumedBy` / `deciderCredential` /
+// `chainEndedBy`), and, as bare names, `resumedBy` and `deciderCredential`.
+// `openNodeRequest` copies the config it is handed into the snapshot and
+// deletes only the agent-chain keys, so what keeps these out is the approval
+// node's own parse: the config is a closed object, and an undeclared key
+// refuses the step before any request opens. The two agent-chain keys are
+// pinned beside them as the control the service also strips.
+describe('approval node config — service-written snapshot keys are refused at the door', () => {
+  const SEEDED: Record<string, unknown> = {
+    __strandedContinuation: {
+      decision: 'approve', branchLabel: 'approve', output: { decision: 'approve' },
+      resumedBy: 'u9', deciderCredential: 'session',
+    },
+    resumedBy: 'u9',
+    deciderCredential: 'session',
+    chainEndedBy: 'session',
+    __agentChain: [{ agent: 'a1' }],
+    __agentChainEnded: true,
+  };
+
+  let automation: AutomationEngine;
+  let fake: ReturnType<typeof makeFakeEngine>;
+
+  beforeEach(() => {
+    automation = new AutomationEngine(noopLogger as any);
+    fake = makeFakeEngine();
+    const service = new ApprovalService({ engine: fake as any, logger: noopLogger });
+    service.attachAutomation(automation);
+    registerApprovalNode(automation, service, noopLogger);
+    automation.registerNodeExecutor({ type: 'mark', async execute() { return { success: true }; } });
+  });
+
+  function registerSeededFlow(name: string, extra: Record<string, unknown>) {
+    automation.registerFlow(name, {
+      name, label: name, type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'gate', type: 'approval', label: 'Gate', config: { approvers: [{ type: 'user', value: 'u1' }], ...extra } },
+        { id: 'on_approved', type: 'mark', label: 'Approved' },
+        { id: 'on_rejected', type: 'mark', label: 'Rejected' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'gate' },
+        { id: 'e2', source: 'gate', target: 'on_approved', label: 'approve' },
+        { id: 'e3', source: 'gate', target: 'on_rejected', label: 'reject' },
+      ],
+    } as any);
+  }
+
+  it('the same flow without a seeded key opens its request (control)', async () => {
+    registerSeededFlow('seed_control', {});
+    const result = await automation.execute('seed_control', {
+      object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter',
+    });
+    expect(result.status).toBe('paused');
+    expect(await fake.find('sys_approval_request', {})).toHaveLength(1);
+  });
+
+  it.each(Object.keys(SEEDED))('a node config naming `%s` refuses the step and opens no request', async (key) => {
+    registerSeededFlow(`seed_${key}`, { [key]: SEEDED[key] });
+    const result = await automation.execute(`seed_${key}`, {
+      object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter',
+    });
+    expect(result.success).toBe(false);
+    expect(result.status).not.toBe('paused');
+    expect(String(result.error ?? '')).toContain(`Approval node 'gate' has invalid config`);
+    expect(String(result.error ?? '')).toContain(key);
+    expect(await fake.find('sys_approval_request', {})).toHaveLength(0);
+    expect(automation.listSuspendedRuns()).toHaveLength(0);
+  });
+});
