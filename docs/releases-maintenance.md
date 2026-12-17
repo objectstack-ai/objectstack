@@ -331,7 +331,10 @@ runs on later commits are not what you are waiting for. The release lanes chose
 against coordinated freezes, and a Version Packages PR merged behind `main` is
 already handled by `annotate-shipped` (#23818); neither changes.
 
-**After a stable `@objectstack/spec` publish, refresh the retired-after census** (#20390): run `pnpm --filter @objectstack/spec exec tsx scripts/build-retired-after-census.ts` (prefix `NODE_USE_ENV_PROXY=1` behind a proxy) and commit the rewritten `packages/spec/src/conversions/retired-after.census.json` in an ordinary PR — until it lands, the census test holds an unpublished entry's `retiredAfter` only to the range from the last censused release to the label, not to the label exactly.
+**After a stable `@objectstack/spec` publish, refresh both published-release censuses** (#20390) and commit what they rewrite in one ordinary PR. Prefix each command with `NODE_USE_ENV_PROXY=1` behind a proxy; add `--check` to either to re-derive and compare without writing (a missing stable release reads as drift).
+
+- **The retired-after census:** `pnpm --filter @objectstack/spec exec tsx scripts/build-retired-after-census.ts` rewrites `packages/spec/src/conversions/retired-after.census.json`. Until it lands, the census test holds an unpublished entry's `retiredAfter` only to the range from the last censused release to the label, not to the label exactly.
+- **The first-shipped census:** `pnpm --filter @objectstack/spec exec tsx scripts/build-first-shipped-census.ts` rewrites `packages/spec/src/migrations/first-shipped.census.json`. Until it lands, the newest release's semantic migration entries read as unreleased, so `os migrate meta --from N.m` replays them for every minor: a stale census errs toward replaying more upgrade notes, never fewer — noisier output, not missed notes.
 
 ## Drift guard
 
