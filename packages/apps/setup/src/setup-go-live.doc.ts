@@ -53,8 +53,10 @@ Each step is used by the one after it.
    the position's **Members** tab. Check **Setup → Notifications → Email Channel** before the first
    invitation: on a server that delivers no mail, no email goes out, and only
    an invitee whose social or SSO sign-in verifies their address can accept.
-   For anyone else, a platform administrator creates the account with
-   **Create User**.
+   For anyone else who signed up through a copied invite link, a platform
+   administrator opens the invitation and chooses **Add to Organization
+   Directly**, and they sign in again. Otherwise a platform administrator
+   creates the account with **Create User**.
 5. **Sign-in rules.** **Setup → Login & Security → Sign-in Methods** applies to
    the whole deployment and is shown to platform administrators only. Nothing
    above waits on it: by default people sign in with email and password, and
@@ -84,9 +86,12 @@ That is the baseline working, not a fault.
 - **Resend Invitation** starts the expiry date over. An invitation that has
   already expired is replaced by a new one.
 - **Copy Invite Link** is offered on a pending invitation that has not
-  expired. Anyone who opens the link can accept the invitation, so share it
+  expired. Anyone who opens the link can use the invitation, so share it
   only with the person you invited. It stops working once the invitation is
-  accepted, declined, canceled or expired.
+  accepted, declined, canceled or expired. On a server that sends no mail, the
+  person cannot verify their address after signing up through it: a platform
+  administrator then chooses **Add to Organization Directly** on the
+  invitation.
 
 ## When someone leaves: ban, do not delete
 
@@ -128,7 +133,7 @@ That is the baseline working, not a fault.
    每个岗位和权限集授予了什么，列在**系统设置 → 访问与共享 → 岗位**和**系统设置 → 访问与共享 → 权限集**中。
 4. **人员。** 在**系统设置 → 用户与组织 → 邀请**中发出邀请，然后在**系统设置 → 访问与共享 → 岗位**中，在岗位的**成员**标签页为每个人指定岗位。
    第一次发出邀请前，请检查**系统设置 → 消息通知 → 邮件通道**：在不投递邮件的服务器上，不会发出任何邮件，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受邀请。
-   对其他人，由平台管理员用**创建用户**创建账号。
+   对通过复制的邀请链接注册的人，由平台管理员打开这份邀请，点**直接加入组织**，对方重新登录即可；否则由平台管理员用**创建用户**创建账号。
 5. **登录规则。** **系统设置 → 登录与安全 → 登录方式**适用于整个部署，并且只向平台管理员显示。
    以上步骤都不必等它：默认情况下，人们用邮箱和密码登录，没有邀请任何人都不能注册。
    同一分组中的**访问策略**属于某一个组织，并且只能在部署级策略之上增加限制，绝不会放宽。
@@ -147,8 +152,8 @@ That is the baseline working, not a fault.
 - 这个人还不是成员。他在接受邀请时，以你选择的角色加入。
 - 邀请会一直留在**待处理**下，直到被接受、拒绝或取消，或者过期。
 - **重新发送邀请**会让有效期重新开始计算。已经过期的邀请会被一份新邀请取代。
-- 对尚未过期的待处理邀请，会提供**复制邀请链接**。任何打开该链接的人都可以接受邀请，所以只把它分享给你邀请的人。
-  邀请被接受、拒绝、取消或过期后，链接就会失效。
+- 对尚未过期的待处理邀请，会提供**复制邀请链接**。任何打开该链接的人都可以使用这份邀请，所以只把它分享给你邀请的人。
+  邀请被接受、拒绝、取消或过期后，链接就会失效。在不发送邮件的服务器上，对方通过链接注册后无法验证邮箱：此时由平台管理员在这份邀请上点**直接加入组织**。
 
 ## 有人离开时：封禁，不要删除
 

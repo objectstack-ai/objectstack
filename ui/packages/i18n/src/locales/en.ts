@@ -4213,6 +4213,8 @@ const en = {
         'Email delivery may not be configured for this system. Contact support if this persists.',
       noDeliveryTitle: "A verification email can't be sent here",
       noDeliveryDescription: "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
+      noDeliveryInvitationTitle: "One step left: an administrator adds you",
+      noDeliveryInvitationDescription: "This deployment doesn't send email, so your address can't be verified and the invitation can't be accepted here. Tell the person who invited you: a platform administrator opens your invitation and chooses Add to Organization Directly. Then sign in again.",
       signInLink: 'Go to sign in',
       backToSignIn: 'Back to sign in',
       backToLogin: 'Back to login',

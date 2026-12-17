@@ -3605,6 +3605,8 @@ const es = {
       resendUnavailable: "Puede que el envío de correos no esté configurado en este sistema. Contacte soporte si el problema persiste.",
       noDeliveryTitle: "Aquí no se puede enviar un correo de verificación",
       noDeliveryDescription: "Esta implementación no envía correos, así que ningún enlace de verificación puede llegarle. Pida ayuda a un administrador: debe crear su cuenta o admitirla.",
+      noDeliveryInvitationTitle: "Falta un paso: un administrador le agrega",
+      noDeliveryInvitationDescription: "Esta implementación no envía correos, así que no se puede verificar su dirección ni aceptar la invitación aquí. Avise a quien le invitó: un administrador de la plataforma abre su invitación y elige «Añadir directamente a la organización». Luego vuelva a iniciar sesión.",
     },
     setup: {
       welcomeTitle: "Bienvenido a ObjectStack",

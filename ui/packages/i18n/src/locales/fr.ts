@@ -3601,6 +3601,8 @@ const fr = {
       resendUnavailable: "L'envoi d'e-mails n'est peut-être pas configuré pour ce système. Contactez le support si le problème persiste.",
       noDeliveryTitle: "Aucun e-mail de vérification ne peut être envoyé ici",
       noDeliveryDescription: "Ce déploiement n'envoie pas d'e-mails, aucun lien de vérification ne peut donc vous parvenir. Demandez à un administrateur : il doit créer votre compte ou l'admettre.",
+      noDeliveryInvitationTitle: "Plus qu'une étape : un administrateur vous ajoute",
+      noDeliveryInvitationDescription: "Ce déploiement n'envoie pas d'e-mails : votre adresse ne peut pas être vérifiée et l'invitation ne peut pas être acceptée ici. Prévenez la personne qui vous a invité : un administrateur de la plateforme ouvre votre invitation et choisit « Ajouter directement à l’organisation ». Reconnectez-vous ensuite.",
     },
     setup: {
       welcomeTitle: "Bienvenue sur ObjectStack",

@@ -19,7 +19,7 @@
 ### One-to-Many: master_detail
 
 ```typescript
-export default ObjectSchema.create({
+export const InvoiceLineItem = ObjectSchema.create({
   name: 'invoice_line_item',
   sharingModel: 'controlled_by_parent',
   fields: {
@@ -53,7 +53,7 @@ sharing: { controlledByParent: { writeRequiresMasterRead: true } },  // or owner
 The detail's own row policies AND in under both. Each is refused at parse under any
 other `sharingModel` and one level up (`sharing.KEY`).
 
-#### Optional master — a detail row with no master
+#### Optional master
 
 "A rep sees the contacts of the accounts they own; a contact need not have an
 account": the detail's **only** `master_detail` declared `required: false`, never
@@ -63,7 +63,7 @@ an owner field copied by hooks:
 account: { type: 'master_detail', reference: 'account', required: false },
 ```
 
-A row with no master is its owner's (`owner_id`): the owner or View All on the
+A row with no master is its owner's: the owner or View All on the
 detail reads it, the owner or Modify All writes it (no owner: View All / Modify
 All only). An insert naming no master is admitted. Setting a master asks edit
 on it, emptying one edit on the stored master (both even under `ownerMayEdit`;
@@ -82,7 +82,7 @@ has, or a scoping field the caller cannot read or the engine cannot filter by
 ### Many-to-Many: Junction Object
 
 ```typescript
-export default ObjectSchema.create({
+export const ProjectAssignment = ObjectSchema.create({
   name: 'project_assignment',
   sharingModel: 'public_read_write',
   fields: {
@@ -100,7 +100,7 @@ export default ObjectSchema.create({
 ### Hierarchical: tree (Self-Reference)
 
 ```typescript
-export default ObjectSchema.create({
+export const Category = ObjectSchema.create({
   name: 'category',
   sharingModel: 'public_read',
   fields: {

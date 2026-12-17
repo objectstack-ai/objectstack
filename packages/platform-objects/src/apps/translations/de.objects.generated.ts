@@ -1136,7 +1136,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Einladungslink kopieren",
         resultDialog: {
           title: "Einladungslink",
-          description: "Jeder, der diesen Link öffnet, kann die Einladung annehmen; teilen Sie ihn daher nur mit der eingeladenen Person. Er funktioniert nicht mehr, sobald die Einladung angenommen, abgelehnt, storniert wurde oder abgelaufen ist.",
+          description: "Jeder, der diesen Link öffnet, kann die Einladung nutzen; teilen Sie ihn daher nur mit der eingeladenen Person. Er funktioniert nicht mehr, sobald die Einladung angenommen, abgelehnt, storniert wird oder abläuft. Versendet dieser Server keine E-Mails, kann die Person ihre Adresse nach der Registrierung nicht bestätigen: Ein Plattformadministrator öffnet dann diese Einladung und wählt „Direkt zur Organisation hinzufügen“, und die Person meldet sich erneut an.",
           acknowledge: "Fertig",
           fields: {
             acceptUrl: "Einladungslink"

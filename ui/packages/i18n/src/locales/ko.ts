@@ -3525,6 +3525,8 @@ const ko = {
       resendUnavailable: "이 시스템에서는 이메일 발송이 구성되지 않았을 수 있습니다. 문제가 계속되면 지원팀에 문의하세요.",
       noDeliveryTitle: "여기서는 인증 이메일을 보낼 수 없습니다",
       noDeliveryDescription: "이 배포는 이메일을 보내지 않으므로 인증 링크가 전달되지 않습니다. 관리자에게 문의하세요. 관리자가 계정을 만들거나 계정의 가입을 승인해야 합니다.",
+      noDeliveryInvitationTitle: "한 단계 남음: 관리자가 조직에 추가합니다",
+      noDeliveryInvitationDescription: "이 배포는 이메일을 보내지 않으므로 주소를 인증할 수 없고 여기에서 초대를 수락할 수 없습니다. 초대한 사람에게 알려 주세요. 플랫폼 관리자가 초대를 열고 '조직에 바로 추가'를 선택합니다. 그런 다음 다시 로그인하세요.",
     },
     setup: {
       welcomeTitle: "ObjectStack에 오신 것을 환영합니다",
