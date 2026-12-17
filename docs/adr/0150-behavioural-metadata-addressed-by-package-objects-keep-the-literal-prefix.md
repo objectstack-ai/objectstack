@@ -312,6 +312,28 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 - **An extension's target.** A picklist extension (`picklistExtensions.extend`) adds values to a list another package owns. It is a contribution to that item, like an overlay or an `object_extension`, not a reader of it. So its target resolves caller-less: the unique holder in the environment, else a refusal naming every holder (epic-seat ruling X on #31678, record [`6728613177`](https://github.com/objectstack-ai/objectstack/issues/31678#issuecomment-6728613177)). A field's `picklist` stays a reference resolved from the field's package.
 - **The audience anchors `everyone` and `guest`.** The permission sets they bind resolve caller-less, not from the package that registers the anchors (an epic-seat reading, recorded in its red-line review of E3, record [`6732998040`](https://github.com/objectstack-ai/objectstack/pull/31815#issuecomment-6732998040) on PR #31815).
 
+> **Amendment note (2026-12-17, cloud#5879; framework card #41770, PR #41779; the cloud run's half is cloud PR #5918).** This note records how this rule resolves the skills a customer agent names (ADR-0164 D1), and the maintainer's ruling on a skill that is switched off. The ruling is option A of question Q12 on the cloud#5023 decision record, as the seat of that card recorded it. The sentences below that go beyond the ruled rule are the ruling's and are named as such.
+>
+> **The caller.** A customer agent is a caller that belongs to its package P. Each name in its `skills[]` resolves by the rule above, at the publish door and in its run:
+>
+> 1. P's own item.
+> 2. Else the one item that P's customization group holds. The group is P, its base, and `pairsOf(base)` over the installed packages (ADR-0146 D3). A module's pair is therefore its App's pair, and a legacy `<module>.custom` counts only while it is installed. Two holders in the group are refused.
+> 3. Else the rule's step 2 runs over the active holders outside the group. In that step a platform skill (package-less, `_provenance: 'platform'`) and an environment item are candidates, as in `packages/metadata-core/src/package-scoped-resolution.ts#resolvePackageScopedHolders`. So a platform skill beside a holder in P's closure is two candidates, and that is refused.
+>
+> An agent bound to no package resolves environment-wide. A resolved skill whose surface is not the agent's (`ask`, or `both`) is refused.
+>
+> **The ruling: a switched-off item still holds its name.** An item with `active: false` in P, or in P's customization group, still holds the name at step 1 or step 2. The name resolves to it, and the run fails, says the skill is switched off, and writes nothing. No other holder takes its place: not a dependency's, not the environment's, and not the platform's. A switched-off item of any other package holds nothing, and step 3 does not see it.
+>
+> **One function.** `resolveAgentSkillName` in `@objectstack/metadata-core`, which PR #41779 adds, is the function behind all three:
+>
+> - The publish door: `packages/lint/src/validate-ai-agent-authoring.ts`, which the runtime authoring gate feeds.
+> - Studio's skill picker: `ref-multi:skill`.
+> - The hosted run, once its framework pin carries this function. Until then the run keeps a copy of the rule (`AgentRuntime.resolveCustomerAgentSkillNames` in the cloud repository), and cloud#5921 replaces that copy.
+>
+> **What the door reads.** The door reads the platform's skill rows beside the served skill list, unfolded. The list folds a package-less row into the slot of a package that ships the same name (D4: a package-less row that bears a package-held name is a customization). A platform skill stored package-less therefore drops out of that list. The run reads the platform's skill from the runtime's own catalog. Without the direct read, the door and the run would disagree.
+>
+> **Pins and migration entry.** PR #41779 adds the pins, in the new rule's own test file in `@objectstack/metadata-core` and in `packages/metadata-protocol/src/protocol.customer-agent-publish-bounds.test.ts`. It also adds the migration entry `customer-agent-skill-unresolved-refused`, which carries the upgrade guidance. Merge this note after that PR.
+
 ### D4 — The runtime keys carry the package
 
 Every runtime index that keys a bucket 2 or 3 item by bare name gains the package coordinate. Each becomes `(package id, name)`, or `(package id, objectName, name)` for an action bound to an object:
