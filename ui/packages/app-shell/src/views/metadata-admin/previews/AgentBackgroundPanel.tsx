@@ -202,6 +202,22 @@ const ACCOUNT_STATE_TONE = {
   no_seat: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
 } as const;
 
+/**
+ * The host's reading of the bound account's grants against the write-back
+ * (`writeBackAccess`): a warning under the account for each value that would
+ * fail a run. `ok`, and an answer with no reading, draw nothing.
+ */
+const WRITE_BACK_ACCESS_KEY: Record<string, { canChange: string; readOnly: string }> = {
+  cannot_read_object: {
+    canChange: 'engine.agentBackground.account.writeBackAccess.cannotReadObject',
+    readOnly: 'engine.agentBackground.account.writeBackAccess.cannotReadObjectReadOnly',
+  },
+  cannot_edit_field: {
+    canChange: 'engine.agentBackground.account.writeBackAccess.cannotEditField',
+    readOnly: 'engine.agentBackground.account.writeBackAccess.cannotEditFieldReadOnly',
+  },
+};
+
 const ACCOUNT_STATE_KEY = {
   ok: 'engine.agentBackground.account.state.ok',
   suspended: 'engine.agentBackground.account.state.suspended',
@@ -226,6 +242,12 @@ function writeRefusalText(status: number, error: AiAgentBackgroundError, locale?
       return tr('engine.agentBackground.refused.accountSuspended', locale);
     case 'account_retired':
       return tr('engine.agentBackground.refused.accountRetired', locale);
+    case 'account_bound_elsewhere': {
+      const other = error.details?.boundAgent;
+      return other
+        ? tFormat('engine.agentBackground.refused.accountBoundElsewhere', locale, { agent: other.label || other.name })
+        : tr('engine.agentBackground.refused.accountBoundElsewhereUnnamed', locale);
+    }
     case 'free_plan':
       return tr('engine.agentBackground.refused.freePlan', locale);
     default:
@@ -299,6 +321,10 @@ export function AgentBackgroundPanel({
   const account = data?.account ?? null;
   const field = writeBack?.field ?? '';
   const object = writeBack?.object ?? '';
+  // `ok`, no reading, or a reading this console does not know: nothing to warn about.
+  const reading = data?.writeBackAccess;
+  const writeBackWarning =
+    reading && Object.prototype.hasOwnProperty.call(WRITE_BACK_ACCESS_KEY, reading) ? WRITE_BACK_ACCESS_KEY[reading] : undefined;
 
   const editTrigger = () => revealFormField('trigger');
   const openBind = () => {
@@ -549,6 +575,23 @@ export function AgentBackgroundPanel({
                     </Link>
                   )}
                 </div>
+                {/* Named only when the page knows both names: the sentence never names an empty target. */}
+                {writeBackWarning && object && field && (
+                  <div
+                    className="flex items-start gap-1.5 border-t border-warning/40 bg-warning-subtle px-4 py-2.5 text-xs leading-relaxed text-warning-subtle-foreground sm:px-5"
+                    role="status"
+                    data-testid={`agent-background-write-back-access-${data.writeBackAccess}`}
+                  >
+                    <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {tFormat(canChange ? writeBackWarning.canChange : writeBackWarning.readOnly, locale, {
+                        account: account.name,
+                        object,
+                        field,
+                      })}
+                    </span>
+                  </div>
+                )}
               </>
             ) : (
               <div className="flex flex-col items-center gap-1.5 border-t px-4 py-6 text-center" data-testid="agent-background-unbound">

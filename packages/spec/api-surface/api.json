@@ -33,6 +33,8 @@
     "AiAgentBackgroundSwitchSchema (const)",
     "AiAgentBackgroundUpdateRequest (type)",
     "AiAgentBackgroundUpdateRequestSchema (const)",
+    "AiAgentBackgroundWriteBackAccess (type)",
+    "AiAgentBackgroundWriteBackAccessSchema (const)",
     "AiAgentCapabilities (type)",
     "AiAgentCapabilitiesSchema (const)",
     "AiAgentChatRequest (type)",

@@ -80,7 +80,13 @@ import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShe
 import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
 import { AgentBackgroundPanel, readAgentTrigger } from './AgentBackgroundPanel.js';
-import { isBackgroundIdle, useAgentBackground, useAgentRuns, type AgentRunsSelection } from './agent-run-api.js';
+import {
+  isBackgroundIdle,
+  useAgentBackground,
+  useAgentRuns,
+  useReloadOnReturn,
+  type AgentRunsSelection,
+} from './agent-run-api.js';
 
 interface ModelConfig {
   model?: string;
@@ -173,6 +179,8 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
   const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, runsSelection);
   const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
   const backgroundIdle = isBackgroundIdle(backgroundState);
+  // Coming back to the page while the tab is shown reads the status again: its warnings are fixed in other tabs.
+  useReloadOnReturn(runTabs && tab === 'background', () => setBackgroundReload((k) => k + 1));
   // A background run uses the PUBLISHED definition (ADR-0165 D2); the draft is compared against it.
   const published = baseline as Record<string, unknown> | undefined;
   const publishedTrigger = published ? readAgentTrigger(published.trigger) : undefined;
