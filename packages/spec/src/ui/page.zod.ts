@@ -421,7 +421,29 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * element draws a loading panel; a refused binding or a failed read (a non-2xx
  * answer, a body that is not JSON, a `path` that selects nothing) draws an
  * error panel naming which. The element's `visibleWhen` is decided only once
- * the value is in. The console's generic `stat`, `usage-bar` and `checklist`
+ * the value is in.
+ *
+ * ## `face` — a quiet stand-in for a figure inside a line (#41762)
+ *
+ * The loading block and the red error panel suit a card; they are too loud for
+ * a small figure inside a line of text, such as a count beside a name on a
+ * landing page, where the block changes the row's height and the alert takes
+ * the line. `face: 'quiet'` asks for an inline muted dash (—) in both states
+ * instead. The failure is still told, quietly: the dash carries it as its hover
+ * title and as screen-reader text, in the page's language, so a quiet face
+ * never drops an error in silence. `panel` names the face an omitted key draws,
+ * and there is no `default`, so a parsed binding that declares no face stays
+ * byte-identical. The face is the binding's, not the element's, because it
+ * says how this binding's own non-final states are drawn: every block that
+ * takes the binding (the product blocks' `dataSource` reads this schema by
+ * reference) takes the key with it, and the object binding, whose states the
+ * view gate draws, gains nothing. The face is drawn before `visibleWhen` is
+ * decided, like the panels, because that predicate may read `data`.
+ *
+ * The one other door that takes this schema by reference, a navigation
+ * entry's `dataSource` (`app.zod.ts`), draws nothing for its binding: it reads
+ * `data` in its `visible` alone, so `face` changes nothing there, and the key
+ * says so. The console's generic `stat`, `usage-bar` and `checklist`
  * blocks (ui/packages/app-shell/src/console/blocks/productBlocks.tsx)
  * are built to take it as their `dataSource`. Measured at the console pin
  * (`.objectui-sha` `0707b4ae37`), which carries the renderer
@@ -493,7 +515,10 @@ export const ElementApiDataSourceSchema = lazySchema(() => strictObject({
     })
     .optional()
     .describe('Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response'),
-}).describe('API binding of a page element: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the element reads as `data` in its expression holes and its `visibleWhen`. The console renders it on every page element: the value is `data` on that element and on every element nested inside it, the element\'s `visibleWhen` is decided once the read answers, and while the read is in flight, or when the binding is refused or the read fails, the element draws a loading or error panel instead. The console\'s generic `stat`, `usage-bar` and `checklist` blocks are built to take it.'));
+  face: z.enum(['panel', 'quiet'])
+    .optional()
+    .describe('What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text; the failure is not dropped, it is the dash\'s hover title and its screen-reader text, in the page\'s language. Either way the element\'s `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there.'),
+}).describe('API binding of a page element: `{ provider: \'api\', read: { url }, path?, face? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the element reads as `data` in its expression holes and its `visibleWhen`. The console renders it on every page element: the value is `data` on that element and on every element nested inside it, the element\'s `visibleWhen` is decided once the read answers, and while the read is in flight, or when the binding is refused or the read fails, the element draws a loading or error panel instead, or an inline dash with `face: \'quiet\'`. The console\'s generic `stat`, `usage-bar` and `checklist` blocks are built to take it.'));
 
 /**
  * Page Component Schema
@@ -720,7 +745,7 @@ export const PageComponentSchema = lazySchema(() => strictObject({
    * required `provider: 'api'`, and the object arm keeps its def byte-identical
    * (no `provider` key of its own — see {@link ElementApiDataSourceSchema}).
    */
-  dataSource: z.union([ElementDataSourceSchema, ElementApiDataSourceSchema]).optional().describe('Per-element data binding: an object binding `{ object, view?, filter?, sort?, limit? }` that overrides the page object, or an API binding `{ provider: \'api\', read: { url }, path? }` that reads one same-origin endpoint'),
+  dataSource: z.union([ElementDataSourceSchema, ElementApiDataSourceSchema]).optional().describe('Per-element data binding: an object binding `{ object, view?, filter?, sort?, limit? }` that overrides the page object, or an API binding `{ provider: \'api\', read: { url }, path?, face? }` that reads one same-origin endpoint'),
 
   // `responsive` REMOVED (#11027, ADR-0049 D2): authorable and inert, exactly
   // like `view.responsive` (#3896) and `dashboard.widgets[].responsive`

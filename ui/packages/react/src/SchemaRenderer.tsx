@@ -30,7 +30,11 @@ import { useRecordContext } from './context/RecordContext.js';
 import { usePredicateScope, PredicateScopeProvider } from './hooks/useExpression.js';
 import { useElementApiDataSource } from './element-data-source/useElementApiDataSource.js';
 import { ElementDataSourceLoadingPanel } from './element-data-source/ElementDataSourceGate.js';
-import { ElementApiDataSourcePanel } from './element-data-source/ElementApiDataSourcePanel.js';
+import {
+  ElementApiDataSourcePanel,
+  ElementApiDataSourceQuietFace,
+  isQuietElementApiFace,
+} from './element-data-source/ElementApiDataSourcePanel.js';
 import { usePageVariables } from './hooks/usePageVariables.js';
 import { resolveKeyedI18nLabel } from './utils/i18n.js';
 import { isConfigBag } from './utils/configBag.js';
@@ -2246,6 +2250,23 @@ export const SchemaRenderer: ForwardRefExoticComponent<
   // decided yet. A refused binding names the spec's refusal; nothing was read.
   // The error panel titles itself in the page's language: its translation
   // hook mounts with it, never in this body, which runs for every node.
+  //
+  // A binding that declares `face: 'quiet'` (objectstack#41762) draws an inline
+  // dash in every one of these states instead, at the same place in this
+  // order, so it precedes `visibleWhen` exactly as the panels do; the failure
+  // rides on the dash as its title and screen-reader text.
+  if (
+    (apiStatus === 'loading' || apiStatus === 'refused' || apiStatus === 'error')
+    && isQuietElementApiFace(schema)
+  ) {
+    return (
+      <ElementApiDataSourceQuietFace
+        testId={String(evaluatedSchema.type)}
+        state={apiStatus}
+        message={apiBinding.error}
+      />
+    );
+  }
   if (apiStatus === 'loading') {
     return <ElementDataSourceLoadingPanel testId={String(evaluatedSchema.type)} />;
   }

@@ -178,7 +178,8 @@ describe('no credential in metadata — the console\'s signed-in fetch is reused
       properties: Record<string, { properties?: Record<string, unknown>; additionalProperties?: unknown }>;
       additionalProperties?: unknown;
     };
-    expect(Object.keys(json.properties).sort()).toEqual(['path', 'provider', 'read']);
+    // `face` (#41762) says how the element draws the binding; it carries no credential.
+    expect(Object.keys(json.properties).sort()).toEqual(['face', 'path', 'provider', 'read']);
     expect(Object.keys(json.properties.read.properties!).sort()).toEqual(['method', 'url']);
     expect(json.additionalProperties).toBe(false);
     expect(json.properties.read.additionalProperties).toBe(false);
