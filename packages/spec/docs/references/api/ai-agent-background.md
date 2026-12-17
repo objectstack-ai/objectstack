@@ -71,7 +71,7 @@ const result = AiAgentBackgroundSchema.parse(data);
 | **lastRun** | `{ id: string; startedAt: string; status: Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'> }` | optional | The latest background run; absent before the first |
 | **runsLast24Hours** | `integer` | optional | How many background runs started in the last 24 hours, skipped runs not counted |
 | **lastRefusal** | `{ bound: Enum<'chain_cap' \| 'rate'>; at: string; runId: string; recordId: string; … }` | optional | The most recent refusal by the chain's cap or the rate; absent when there was none |
-| **writeBackAccess** | `Enum<'ok' \| 'cannot_read_object' \| 'cannot_edit_field'>` | optional | Whether the bound account can read the write-back object and edit its field; absent when the host did not check: no account is bound, the published definition names no write-back, or the host predates the check |
+| **writeBackAccess** | `Enum<'ok' \| 'cannot_read_object' \| 'cannot_edit_field'>` | optional | Whether the bound account's object and field grants let it read the object and edit the field of the published definition's writeBack (grants only, never record-level access); given whether or not a trigger is published; absent when the host did not check: no account is bound, the published definition has no writeBack, or the host predates the check |
 | **canChange** | `boolean` | ✅ | Whether this caller may PUT: the host's answer (an administrator of the agent's organization, ADR-0165 D4) |
 | **links** | `{ plan?: string; seats?: string }` | optional | The host's pages for its plan and seats, where it has them |
 
@@ -185,7 +185,7 @@ const result = AiAgentBackgroundSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **reason** | `Enum<'account_not_found' \| 'account_not_agent' \| 'account_suspended' \| …>` | ✅ | The named refusal |
-| **boundAgent** | `{ name: string; label?: string }` | optional | On account_bound_elsewhere: the agent the account already serves. Absent when the caller may not read that agent, and on every other reason |
+| **boundAgent** | `{ name: string; label?: string }` | optional | On account_bound_elsewhere: the agent the account already serves, present only when this caller would be admitted by GET on that agent's own background route, in the scope that agent lives in. When absent, the host names that agent nowhere in the answer, message included. Absent on every other reason |
 
 
 ---
