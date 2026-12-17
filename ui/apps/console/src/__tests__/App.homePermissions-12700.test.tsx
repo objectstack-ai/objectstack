@@ -220,6 +220,15 @@ vi.mock('../dev/DevRowActions', () => ({ DevRowActions: () => null }));
 import { useNavMemberGates } from '../../../../packages/app-shell/src/hooks/useNavMemberGates';
 import { activityObjectRoster } from '../../../../packages/app-shell/src/hooks/sharedUserFeeds';
 import { App } from '../App';
+import { loadEvalPermissionsAdapter } from '../../../../packages/app-shell/src/providers/evalPermissionsLoader';
+
+// The `can` / `hasCapability` binding waits for the lazily loaded permissions
+// adapter (objectstack#40029). Loaded here, in the import phase, so every render
+// below binds as soon as its permissions answer is in, as the console does once
+// the load it starts at mount has landed. The window before it lands is pinned
+// in `app-shell's providers/evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
+
 
 const permissionsCalls = () => net.calls.filter((u) => u.includes('/auth/me/permissions'));
 const visibilityWarnings = (spy: MockInstance<typeof console.warn>) =>

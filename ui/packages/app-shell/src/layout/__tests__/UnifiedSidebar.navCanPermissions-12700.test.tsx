@@ -82,6 +82,21 @@ import { SidebarProvider } from '@object-ui/components';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { ExpressionProvider } from '../../providers/ExpressionProvider';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+// Two more `import()` targets the sidebar's reach holds (studio customize
+// override, capability lint), paid at collection for the same reason.
+import '@objectstack/spec/kernel';
+import '@objectstack/lint';
+
+// The `can` / `hasCapability` binding waits for the lazily loaded permissions
+// adapter (objectstack#40029). Loaded here, in the import phase, so every render
+// below binds as soon as its permissions answer is in, as the console does once
+// the load it starts at mount has landed. The window before it lands is pinned
+// in `providers/evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
+
 
 /** The served shape: the spec normalizes an authored `visible` string into a CEL envelope. */
 const CAN_READ_OPPORTUNITY = { dialect: 'cel', source: 'current_user.can("crm_opportunity", "read")' };
