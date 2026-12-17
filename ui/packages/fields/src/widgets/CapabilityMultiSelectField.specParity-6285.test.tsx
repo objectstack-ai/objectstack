@@ -73,6 +73,7 @@ import { render, screen } from '@testing-library/react';
 import { MetadataCtx, type MetadataContextValue } from '@object-ui/react';
 import '@testing-library/jest-dom';
 import { PLATFORM_CAPABILITIES } from '@objectstack/spec/security';
+import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { builtInLocales } from '@object-ui/i18n/locales';
 // The i18n gate's own source reader (objectui#4964). Importing it — rather than
 // re-implementing a regex — is what makes "the vocabulary that gate consumes"
@@ -288,5 +289,41 @@ describe('the curated capability set is PLATFORM_CAPABILITIES (objectui#6285)', 
     }
     // And nothing fell through to the registry.
     expect(screen.queryAllByRole('button', { name: /^REGISTRY / })).toEqual([]);
+  });
+});
+
+/**
+ * objectstack#41608 — every shipped locale pack names every platform capability
+ * in its own words. The `en` assertions above plus the key-parity suite in
+ * `@object-ui/i18n` catch a MISSING key; neither catches a key every pack
+ * carries with the English text copied in, which renders English in a Chinese
+ * console with every gate green. This reads each pack directly.
+ */
+describe('[#41608] every shipped locale pack translates every platform capability', () => {
+  type Pack = keyof typeof builtInLocales;
+  const labelsOf = (pack: Pack): Record<string, unknown> => {
+    const node = ((builtInLocales[pack] as Record<string, unknown>).capability as { label?: unknown } | undefined)?.label;
+    if (!node || typeof node !== 'object') throw new Error(`${pack}.capability.label is missing`);
+    return node as Record<string, unknown>;
+  };
+  const PACKS = Object.keys(builtInLocales) as Pack[];
+
+  it('reads every shipped pack', () => {
+    // The population is the platform locale table; a pack this loop skipped would pass vacuously.
+    expect(PACKS).toEqual([...PLATFORM_LOCALE_TAGS]);
+    expect(PACKS).toContain('zh-Hans');
+  });
+
+  it.each(PACKS)('%s labels every platform capability', (pack) => {
+    const labels = labelsOf(pack);
+    const missing = specKeyParts().filter((k) => typeof labels[k] !== 'string' || !(labels[k] as string).trim());
+    expect(missing, `${pack} has no capability.label for`).toEqual([]);
+  });
+
+  it.each(PACKS.filter((p) => p !== 'en'))('%s does not carry the English label as its translation', (pack) => {
+    const en = enLabels();
+    const labels = labelsOf(pack);
+    const copied = specKeyParts().filter((k) => labels[k] === en[k]);
+    expect(copied, `${pack} carries the en text for`).toEqual([]);
   });
 });

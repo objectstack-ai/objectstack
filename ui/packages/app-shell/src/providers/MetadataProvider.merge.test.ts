@@ -356,10 +356,10 @@ describe('attachInlineSubforms — a parent field group places the child (object
     expect(children).not.toContain('invoice_note');
   });
 
-  it('does not inline a child whose FK keeps it a tab (relatedList: true), even when a group names it', () => {
+  it('does not inline a child whose FK suppresses its related list (relatedList: false), even when a group names it', () => {
     const out = attachInlineSubforms([
       { name: 'order', fields: { number: { type: 'text' } }, fieldGroups: [{ key: 'lines', relatedList: 'order_line' }] },
-      { name: 'order_line', fields: { order: { type: 'master_detail', reference: 'order', relatedList: true } } },
+      { name: 'order_line', fields: { order: { type: 'master_detail', reference: 'order', relatedList: false } } },
     ]);
     expect(out.find((o) => o.name === 'order')!.groupSubforms).toBeUndefined();
   });
@@ -483,8 +483,8 @@ describe('a child entered on the parent form vs the record page layout (objectst
     return { formSubforms, pins: recordPagePinsDetails(1184, columns, true), tabs };
   };
 
-  it("the triage recipe (inlineEdit: 'grid', relatedList: true, no group): the page pins with the child a tab, but the form inlines no grid", () => {
-    const { formSubforms, pins, tabs } = measure([customer([]), child({ relatedList: true })]);
+  it("the triage recipe (inlineEdit: 'grid', no group): the page pins with the child a tab, but the form inlines no grid", () => {
+    const { formSubforms, pins, tabs } = measure([customer([]), child({})]);
     expect(pins).toBe(true);
     expect(tabs).toContain('related:customer_demand.customer');
     expect(formSubforms).toBeUndefined();

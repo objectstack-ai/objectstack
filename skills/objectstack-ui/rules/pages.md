@@ -54,6 +54,9 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 | `nav:menu`           | Quick-create / nav menu bound to current context |
 | `object-metric`      | Single KPI widget (count/sum/avg); trend colour = `polarity`, see [compareTo](dashboards.md#period-over-period--compareto) |
 | `object-chart`       | Embedded chart |
+| `badge`              | Status chip: `label` + `tone` (`neutral`/`info`/`success`/`warning`/`danger`) |
+| `alert`              | Callout: `title`, `description`, `severity` (`info`/`warning`/`error`/`success`); not `variant` |
+| `row-table`          | `rows` of a `dataSource`; a column's `format: 'badge'` + `tones: { active: 'success' }` chips each value (unnamed = `neutral`; `enum` = labels) |
 
 > **Variable substitution** — `{first_name}`, `{current_user.first_name}`,
 > `{current_quarter_start}` etc. resolve from the page's `variables` block,
@@ -136,6 +139,8 @@ by what the page needs:
 `source` is the source-of-truth in both source tiers; `regions` is ignored. A
 `kind:'html'`/`'react'` page with no `source` fails the build (ADR-0078).
 `kind:'jsx'` is retired: the parse refuses it and names `kind:'html'`.
+On a column `type` (`home`/`app`/`utility`; unset = `record`) the frame draws the `label`
+as the one `<h1>` above the source (ADR-0167): the source's headings start at `<h2>`.
 
 #### `kind:'html'` — constrained JSX, parsed (safe by construction)
 
@@ -155,8 +160,8 @@ import { definePage } from '@objectstack/spec/ui';
 export const ReleaseNotesPage = definePage({
   name: 'crm_release_notes', label: 'Release Notes', type: 'home', kind: 'html',
   source: `
-<flex direction="col" gap={6} style={{"maxWidth":"768px","margin":"0 auto","padding":"40px"}}>
-  <h1 style={{"fontSize":"32px","fontWeight":700,"color":"hsl(var(--foreground))"}}>Release Notes</h1>
+<flex direction="col" gap={6}>
+  <h2 style={{"fontSize":"var(--font-size-base)","fontWeight":600}}>This week</h2>
   <object-metric objectName="ticket" aggregate={{"function":"count"}} label="Open tickets" />
 </flex>`,
 });
@@ -173,23 +178,16 @@ The source is real React executed at render by the runtime. The injected scope a
   deps of the effect that reads through `useAdapter`, so a page action elsewhere that writes
   `obj` re-runs that read in place, with no remount
 - the public **data blocks as PascalCase components** — `<ObjectForm>`, `<ListView>`,
-  `<ObjectMetric>`, `<ObjectChart>`, `<ObjectKanban>`, … The scope is built at
-  runtime from the public block registry (every non-container public block gets a
-  PascalCase wrapper), so blocks like `<ObjectMetric>` / `<ObjectKanban>` exist
-  even though the written contract below documents only the curated core set;
+  `<ObjectMetric>`, `<ObjectChart>`, `<ObjectKanban>`, … — every non-container
+  public block gets one, beyond the core set the contract below documents;
   `<Block type="…" …/>` is the escape hatch for any other registered type.
-  **Exception — the `record:*` family is NOT usable here** (`<RecordDetails>`,
-  `<RecordHighlights>`, `<RecordRelatedList>`, `<RecordPath>`, `<RecordActivity>`,
-  …): the registry injects a wrapper for each, but every one of them renders from
-  the record context a **record page** mounts, which a react page never does — so
-  they come back empty. `os validate` rejects them here
-  (`react-block-needs-record-context`), by tag and via `<Block type="record:…">`.
-  On a react page the parent record is ordinary React state, so use the blocks
-  that read their own props: `<ListView data={{ provider: 'object', object:
+  **Not the `record:*` family** (`<RecordDetails>`, `<RecordRelatedList>`, `<RecordPath>`,
+  …): they read a **record page**'s context, which a react page never mounts, so
+  `os validate` rejects them (`react-block-needs-record-context`), by tag or
+  `<Block type="record:…">`. Use `<ListView data={{ provider: 'object', object:
   '<child>' }} filters={['<lookup>', '=', parentId]}>` for a related list,
   `<ObjectForm mode="view" recordId={…}>` for a field panel, plain JSX over
-  `useAdapter().findOne` for a highlights strip or a stage bar. Need the family
-  itself? Author the page as `type:'record'`, where the context exists
+  `useAdapter().findOne` for a highlights strip or a stage bar — or author `type:'record'`
 - `data` / `variables` / `page`
 
 > **Do not guess props — read the contract.** Each injected block's full prop set
@@ -240,7 +238,7 @@ To style a metadata-authored block, give it a **`responsiveStyles`** object — 
 per-breakpoint map of CSS properties. The renderer compiles each styled node to
 **id-scoped CSS** at render time. **Do NOT put Tailwind classes in `className`**:
 Tailwind is compiled over the renderer's source, never over your metadata, so
-arbitrary classes (`text-[27px]`, `grid-cols-7`) silently do nothing.
+classes like `grid-cols-7` silently do nothing.
 
 Rules:
 - **`responsiveStyles` and `id` are top-level** envelope fields; **child nodes go
@@ -251,6 +249,8 @@ Rules:
   colors `var(--surface)` / `var(--surface-sunken)` / `var(--text-strong)` /
   `var(--text-muted)` / `var(--brand)` / `var(--brand-foreground)` /
   `var(--hairline)`, or `hsl(var(--primary))` etc. (theme tokens track light/dark).
+- **Font sizes are the scale** `var(--font-size-3xl|2xl|base|sm|xs|2xs)` (30/24/16/14/12/11px);
+  a status colour is `hsl(var(--TONE-subtle))` / `-subtle-foreground`, never a hex.
 - **Responsive lives in the breakpoint maps** — `large` (base, desktop-first),
   then `medium` / `small` / `xsmall` as `max-width` overrides. **Never** author
   `md:`-style variant classes.
@@ -276,7 +276,7 @@ const card: PageComponent = {
   properties: {
     children: [
       { id: 'plan_solo_price', type: 'element:text',
-        responsiveStyles: { large: { fontSize: '40px', fontWeight: '700', color: 'var(--text-strong)' }, small: { fontSize: '32px' } },
+        responsiveStyles: { large: { fontSize: 'var(--font-size-3xl)', fontWeight: '700', color: 'var(--text-strong)' }, small: { fontSize: 'var(--font-size-2xl)' } },
         properties: { content: '$29' } },
       { id: 'cta_solo', type: 'element:button',
         responsiveStyles: { large: { marginTop: 'auto', width: '100%' } },  // pin CTA to card bottom
@@ -289,12 +289,10 @@ const card: PageComponent = {
 **In the source tiers (`kind:'html'` / `kind:'react'`) the same rule holds — no
 Tailwind `className` — but the primitive differs:**
 
-- **`kind:'html'`** — lay out with the registered components' own structured props
-  (`<flex direction="col" gap={6}>`, `<grid columns={4}>` compile their *own*,
-  already-shipped classes) and add CSS with a **`style` object written as JSON**
-  (quoted keys/values): `style={{"padding":"40px","color":"hsl(var(--foreground))"}}`.
-  A JS-style object (`{{padding: 40}}`) is parsed as a deferred expression and will
-  NOT apply — keys and string values must be double-quoted.
+- **`kind:'html'`** — lay out with the components' structured props
+  (`<flex direction="col" gap={6}>`, `<grid columns={4}>`) and add CSS with a **`style`
+  object written as JSON**: `style={{"padding":"var(--space-6)"}}`.
+  A JS-style object (`{{padding: 40}}`) is a deferred expression and will NOT apply.
 - **`kind:'react'`** — it's real React, so style with an ordinary inline
   **`style={{}}`** object using `hsl(var(--token))` theme colors:
   `color: 'hsl(var(--foreground))'`, `background: 'hsl(var(--card))'`,

@@ -18,8 +18,10 @@ import * as React from 'react';
 import { Button, Skeleton, cn } from '@object-ui/components';
 import { useAdapter } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { useCapabilityLabel } from '@object-ui/fields';
 import { Check, Minus } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
+import { overviewRows, type ServedObject } from '../accessOverview/accessOverviewModel.js';
 import { usePositionsCopy } from './positionsCopy.js';
 import { isAudienceAnchor } from './positionsModel.js';
 import { setLabelOf, usePositionsContext } from './positionsUi.js';
@@ -55,6 +57,8 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
   const { items: objectItems } = useMetadataType('object');
   // The capability labels Setup's permission-set page shows (`GET /meta/capability`).
   const { items: capabilityItems } = useMetadataType('capability');
+  // A platform capability is named from the locale pack, any other by its registry label (objectstack#41608).
+  const capabilityLabel = useCapabilityLabel();
 
   const objectLabels = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -70,6 +74,21 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
     }
     return map;
   }, [capabilityItems]);
+  // [#41587] The app that owns each listed object, so two objects with one
+  // label tell apart. The access overview's own labeller (`overviewRows`)
+  // reads the owning package and the platform mark, so both pages name an
+  // object's app alike; only those two of its fields are read here.
+  const objectApps = React.useMemo(() => {
+    const map = new Map<string, string>();
+    if (read.state !== 'ready') return map;
+    const listed = read.value.objects.map((row) => ({ object: row.object, positions: [], exceptionHolderCount: null }));
+    const served = (Array.isArray(objectItems) ? objectItems : []) as ServedObject[];
+    for (const row of overviewRows({ organizationId: null, positions: [], objects: listed }, served)) {
+      const app = row.system ? c('source.platform') : row.packageId ? (data.packages?.get(row.packageId)?.name ?? row.packageId) : '';
+      if (app) map.set(row.object, app);
+    }
+    return map;
+  }, [read, objectItems, data.packages, c]);
 
   React.useEffect(() => {
     if (!adapter || position.name === PLATFORM_ADMIN_POSITION) return;
@@ -145,6 +164,7 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
       <WhatTable
         answer={read.value}
         objectLabel={(name) => objectLabels.get(name) ?? name}
+        objectApp={(name) => objectApps.get(name)}
         setLabel={(name) => setLabelOf(data.setsByName, name)}
         fieldColumn
       />
@@ -161,7 +181,7 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
       {read.state === 'ready' && position.name !== PLATFORM_ADMIN_POSITION ? (
         <CapabilityList
           answer={read.value}
-          capabilityLabel={(name) => capabilityLabels.get(name) ?? name}
+          capabilityLabel={(name) => capabilityLabel(name, capabilityLabels.get(name))}
           setLabel={(name) => setLabelOf(data.setsByName, name)}
         />
       ) : null}
@@ -214,17 +234,24 @@ function CapabilityList({
 export function WhatTable({
   answer,
   objectLabel,
+  objectApp,
   setLabel,
   fieldColumn = false,
 }: {
   answer: PositionObjectAccessAnswer;
   objectLabel: (name: string) => string;
+  /** [#41587] The owning app drawn under the object's name; none drawn where it answers nothing. */
+  objectApp?: (name: string) => string | undefined;
   setLabel: (name: string) => string;
   /** [#41447] Draw the mockup's 字段 column (the Setup position page does). */
   fieldColumn?: boolean;
 }): React.ReactElement {
   const { c } = usePositionsCopy();
-  const rows = [...answer.objects].sort((a, b) => objectLabel(a.object).localeCompare(objectLabel(b.object)));
+  const rows = [...answer.objects].sort(
+    (a, b) =>
+      objectLabel(a.object).localeCompare(objectLabel(b.object)) ||
+      (objectApp?.(a.object) ?? '').localeCompare(objectApp?.(b.object) ?? ''),
+  );
   const scopeCell = (row: PositionObjectAccessRow, which: 'read' | 'write') => {
     const shown = which === 'read' ? row.allowRead : row.allowEdit || row.allowDelete;
     if (!shown) return <Minus className="h-3.5 w-3.5 text-muted-foreground" aria-label="—" />;
@@ -263,7 +290,14 @@ export function WhatTable({
           <tbody>
             {rows.map((row) => (
               <tr key={row.object} className="border-t" data-testid={`position-what-row-${row.object}`}>
-                <td className="px-3 py-2 font-medium">{objectLabel(row.object)}</td>
+                <td className="px-3 py-2">
+                  <div className="font-medium">{objectLabel(row.object)}</div>
+                  {objectApp?.(row.object) ? (
+                    <div className="text-xs text-muted-foreground" data-testid="position-what-app">
+                      {objectApp(row.object)}
+                    </div>
+                  ) : null}
+                </td>
                 {VERB_COLUMNS.map((col) => (
                   <td key={col.key} className="px-2 py-2 text-center" data-testid={`position-what-${col.key}`} data-granted={row[col.key] ? 'yes' : 'no'}>
                     {row[col.key] ? (

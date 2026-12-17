@@ -145,7 +145,9 @@
  */
 
 import type { AggregationFunction } from './query.zod';
-import { FieldType } from './field.zod';
+import type { FieldType } from './field.zod';
+// The declared type list, from its zod-free home: `FieldType` is `z.enum(FIELD_TYPES)`.
+import { FIELD_TYPES } from './field-types';
 import { SEARCH_VIRTUAL_TYPES } from './search-fields';
 
 /**
@@ -180,7 +182,7 @@ const BOOLEAN_AGGREGATE_FIELD_TYPES = [
 ] as const satisfies readonly FieldType[];
 
 /** Every declared `FieldType` — the `count` row. */
-const ANY_FIELD_TYPE: readonly FieldType[] = Object.freeze([...FieldType.options]);
+const ANY_FIELD_TYPE: readonly FieldType[] = Object.freeze([...FIELD_TYPES]);
 
 /**
  * The JSON-stored types — the `STRUCTURED_JSON_TYPES` ∪ `MULTI_OPTION_TYPES`
@@ -197,7 +199,7 @@ const JSON_STORED_AGGREGATE_FIELD_TYPES = [
 
 /** Every declared `FieldType` except the JSON-stored ones — the `count_distinct` row. */
 const DISTINCT_COMPARABLE_FIELD_TYPES: readonly FieldType[] = Object.freeze(
-  FieldType.options.filter((t) => !(JSON_STORED_AGGREGATE_FIELD_TYPES as readonly string[]).includes(t)),
+  FIELD_TYPES.filter((t) => !(JSON_STORED_AGGREGATE_FIELD_TYPES as readonly string[]).includes(t)),
 );
 
 /**

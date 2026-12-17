@@ -762,6 +762,22 @@ describe('the served installed-package row declares `uninstallable`', () => {
   });
 });
 
+// [#40333, ADR-0146 D3 merge question 18] The types a package takes, served
+// only on a package that restricts them (the organization customization package).
+describe('the served installed-package row may declare `admittedTypes`', () => {
+  it('is optional on either stage, and an array of type names when present', () => {
+    for (const row of [GLOB_ROW, ASSEMBLED_ROW]) {
+      expect(InstalledPackageAtEitherStageSchema.safeParse(row).success).toBe(true);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['position', 'permission'] }).success).toBe(true);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: 'position' }).success).toBe(false);
+    }
+  });
+
+  it('is not part of the registry RECORD', () => {
+    expect(InstalledPackageSchema.parse({ ...GLOB_ROW, admittedTypes: ['position'] })).not.toHaveProperty('admittedTypes');
+  });
+});
+
 describe('`InstalledPackageAtEitherStageSchema` admits both stages and NOTHING else', () => {
   it('parses the authoring row', () => {
     expect(InstalledPackageAtEitherStageSchema.safeParse(GLOB_ROW).success).toBe(true);

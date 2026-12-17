@@ -178,17 +178,17 @@ export function ObjectGroupInspector({
  *
  * What the picker can write is held to what the spec accepts:
  *  - only inbound relationships a group may place are offered
- *    (objectstack#27478, objectstack#35889): a `'primary'` list (the group
- *    positions it) or a plain master-detail list (the group makes it a body
- *    table); a group never promotes a side card, so a relationship whose FK
- *    keeps it a side card, or hides it, is not offered. The verdict is
+ *    (objectstack#27478, objectstack#35889, objectstack#41413): any lookup or
+ *    master-detail list the FK does not hide with `relatedList: false` — the
+ *    group makes it a body table, since where a child's table sits is the
+ *    parent's declaration, never the FK's. The verdict is
  *    `isPlaceable` (`@objectstack/spec`'s `isGroupPlaceableRelationship`), the
  *    predicate the spec's refusal reads too. A pick is checked against them before it is written (a
  *    name matching none, or naming a list that is not a body table, is refused
  *    at `defineStack` and by the publish door's lint);
- *  - a stored value naming a list that is not a body table stays visible, with
- *    a line saying why the page draws nothing for it, so the author can clear
- *    it or mark the relationship primary;
+ *  - a stored value naming a hidden list stays visible, with a line saying
+ *    why the page draws nothing for it, so the author can clear it or show
+ *    the relationship again;
  *  - a group that still holds fields cannot be made a table (the object parse
  *    refuses a field whose group is a table group), so the picker is withheld
  *    until its fields move elsewhere;

@@ -74,7 +74,7 @@ const INSTALLED = 'com.tenant.base';
 /** A package id no installed package has. */
 const PHANTOM = 'com.example.nosuch';
 
-function makeStubEngine() {
+function makeStubEngine(extraPackages: Record<string, { manifest: Record<string, unknown> }> = {}) {
     const rows = new Map<string, Row>();
     let nextId = 0;
     const findRow = (w: Record<string, unknown>): { key: string; row: Row } | null => {
@@ -130,7 +130,7 @@ function makeStubEngine() {
         registry: {
             registerItem,
             registerObject: () => {},
-            getPackage: (id: string) => (id === INSTALLED ? { manifest: { id: INSTALLED } } : undefined),
+            getPackage: (id: string) => (id === INSTALLED ? { manifest: { id: INSTALLED } } : extraPackages[id]),
         },
     };
     return { engine, rows, insert, registerItem };
@@ -249,5 +249,86 @@ describe('[#26708] controls — the saves the rule does not judge are unchanged'
             });
             expect(outcome, JSON.stringify(request)).toBe('saved');
         }
+    });
+});
+
+/** [#40333] The organization customization package, as its ensure door installs it. */
+const ORG = 'com.objectstack.organization-customization';
+const ORG_PACKAGE = { [ORG]: { manifest: { id: ORG, namespace: 'org_customization', name: 'Organization customization', version: '0.1.0' } } };
+
+describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customization package takes positions and permission sets only', () => {
+    for (const type of Object.keys(BODIES)) {
+        for (const mode of ['draft', undefined] as const) {
+            it(`${type}, ${mode ?? 'active'}, named: WRITABLE_PACKAGE_REQUIRED / 422 naming the admitted types, nothing written`, async () => {
+                const { engine, rows, insert, registerItem } = makeStubEngine(ORG_PACKAGE);
+                const protocol = new ObjectStackProtocolImplementation(engine);
+                const thrown = await save(protocol, {
+                    type, name: 'org_thing', item: BODIES[type]('org_thing'), packageId: ORG, ...(mode ? { mode } : {}),
+                });
+                expect({ code: thrown?.code, status: thrown?.status, packageId: thrown?.packageId })
+                    .toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG });
+                expect(thrown.message).toBe(
+                    `Cannot save ${type} 'org_thing' into package '${ORG}': it is the deployment's organization `
+                    + 'customization package (ADR-0146 D3), which takes positions and permission sets only (types '
+                    + '`position` and `permission`). Save it into another writable package, or create one. Nothing was written.',
+                );
+                expect(rowsFor(rows, type, 'org_thing')).toEqual([]);
+                expect(insert).not.toHaveBeenCalled();
+                expect(registerItem).not.toHaveBeenCalled();
+            });
+        }
+    }
+
+    it('a position and a permission set save into it', async () => {
+        const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        expect(await save(protocol, { type: 'position', name: 'sales_rep', item: { name: 'sales_rep', label: 'Sales rep' }, packageId: ORG })).toBe('saved');
+        expect(await save(protocol, { type: 'permission', name: 'sales_read', item: { name: 'sales_read', label: 'Sales read', objects: {} }, packageId: ORG, mode: 'draft' })).toBe('saved');
+        expect(rowsFor(rows, 'position', 'sales_rep')).toEqual([{ state: 'active', package_id: ORG }]);
+        expect(rowsFor(rows, 'permission', 'sales_read')).toEqual([{ state: 'draft', package_id: ORG }]);
+    });
+
+    it('a plural type spelling cannot address around it', async () => {
+        const { engine, insert } = makeStubEngine(ORG_PACKAGE);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const thrown = await save(protocol, { type: 'objects', name: 'org_thing', item: BODIES.object('org_thing'), packageId: ORG });
+        expect({ code: thrown?.code, status: thrown?.status }).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+        expect(insert).not.toHaveBeenCalled();
+    });
+
+    it('a save naming no package cannot extend another type already bound to the package (the inherited binding)', async () => {
+        const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await engine.insert('sys_metadata', {
+            type: 'dashboard', name: 'left_over', organization_id: null, package_id: ORG, state: 'active',
+            metadata: JSON.stringify(BODIES.dashboard('left_over')),
+        });
+        const thrown = await save(protocol, { type: 'dashboard', name: 'left_over', item: BODIES.dashboard('left_over') });
+        expect({ code: thrown?.code, status: thrown?.status, packageId: thrown?.packageId })
+            .toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG });
+        expect(thrown.message).toMatch(/^Cannot save dashboard 'left_over' into package 'com\.objectstack\.organization-customization'/);
+        expect(rowsFor(rows, 'dashboard', 'left_over')).toEqual([{ state: 'active', package_id: ORG }]);
+    });
+
+    it('a draft of another type bound to the package is never published into it', async () => {
+        const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await engine.insert('sys_metadata', {
+            type: 'dashboard', name: 'draft_left', organization_id: null, package_id: ORG, state: 'draft',
+            metadata: JSON.stringify(BODIES.dashboard('draft_left')),
+        });
+        const thrown = await protocol.publishMetaItem({ type: 'dashboard', name: 'draft_left', packageId: ORG } as never)
+            .then(() => 'published', (e: unknown) => e as any);
+        expect({ code: thrown?.code, status: thrown?.status, packageId: thrown?.packageId })
+            .toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG });
+        expect(thrown.message).toMatch(/^Cannot publish dashboard 'draft_left' into package .*Discard the draft, or save it into another writable package\. Nothing was published\.$/);
+        expect(rowsFor(rows, 'dashboard', 'draft_left')).toEqual([{ state: 'draft', package_id: ORG }]);
+    });
+
+    it('a package under the id with another namespace is an author\'s, and takes any type', async () => {
+        const { engine, rows } = makeStubEngine({ [ORG]: { manifest: { id: ORG, namespace: 'orgcust' } } });
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        expect(await save(protocol, { type: 'dashboard', name: 'any_thing', item: BODIES.dashboard('any_thing'), packageId: ORG })).toBe('saved');
+        expect(rowsFor(rows, 'dashboard', 'any_thing')).toEqual([{ state: 'active', package_id: ORG }]);
     });
 });

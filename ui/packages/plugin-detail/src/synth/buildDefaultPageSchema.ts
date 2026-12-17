@@ -23,9 +23,15 @@
  * the existing DetailView output.
  */
 
-import { deriveFieldGroupLayout, isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName, relatedListsRemainderIndex, type RecordPageBuiltinTab } from '@objectstack/spec/data';
-import { RECORD_HIGHLIGHTS_MAX } from '@objectstack/spec/browser-safe';
-import type { SelectOptionKind, ServiceObject } from '@objectstack/spec/data';
+import {
+  RECORD_HIGHLIGHTS_MAX,
+  deriveFieldGroupLayout,
+  isRecordPageBuiltinTab,
+  readRelatedListsArrangement,
+  relatedListEntryName,
+  relatedListsRemainderIndex,
+} from '@objectstack/spec/browser-safe';
+import type { RecordPageBuiltinTab, SelectOptionKind, ServiceObject } from '@objectstack/spec/data';
 import { detectStatusField } from '@object-ui/types';
 import { resolveNameField } from '@object-ui/core';
 import { inferDetailColumns } from '../autoLayout';
@@ -262,16 +268,16 @@ export interface BuildPageOptions {
      */
     filter?: Record<string, any> | any[];
     /**
-     * `relatedList: 'primary'` — a CORE relationship (ADR-0085 prominence).
-     * Under the record page v3 (objectstack#27055) a primary list is part of
-     * the record's BODY: unless `isBody` says otherwise, it is drawn as a
-     * table in the Details tab, not as a side card.
+     * A body table (objectstack#27055): a list a field group of the parent
+     * places (objectstack#41413 retired the FK's `relatedList: 'primary'`).
+     * Unless `isBody` says otherwise, it is drawn as a table in the Details
+     * tab, not as a side card.
      */
     isPrimary?: boolean;
     /**
      * The list is the record's own body (objectstack#27055, Target 8):
-     * `relatedList: 'primary'`, or a `master_detail` FK declaring no
-     * `relatedList` that a field group of the parent places (objectstack#35889;
+     * a `lookup` or `master_detail` FK not declaring `relatedList: false` that
+     * a field group of the parent places (objectstack#35889, objectstack#41413;
      * unplaced, it is a tab). Drawn as a full-width table section in the
      * Details tab instead of a tab of its own. Absent: `isPrimary` decides. The
      * host computes it from the FK and the parent's field groups with
@@ -282,9 +288,8 @@ export interface BuildPageOptions {
     isBody?: boolean;
     /**
      * objectstack#35889 item 4 — a body table that keeps its tab as well: a
-     * plain `master_detail` list a field group of this object makes a body
-     * table (the host sets it). Absent: a body table takes no tab, as a
-     * `relatedList: 'primary'` one never did.
+     * list a field group of this object makes a body table (the host sets
+     * it). Absent: a body table takes no tab.
      */
     keepsTab?: boolean;
     /**
@@ -995,9 +1000,9 @@ export const BODY_TABLE_PAGE_SIZE = 10;
  *    master-detail list a group names is a body table because the group names
  *    it, objectstack#35889, by the same `isBodyTableRelationship` the host
  *    computes `isBody` with);
- *  - every other body table (a `relatedList: 'primary'` list no group places;
- *    since objectstack#35889 a master-detail list is a body table only where a
- *    group places it) goes AFTER the field sections the record page
+ *  - every other body table (a host-supplied `isBody` list no group places;
+ *    since objectstack#35889 / objectstack#41413 a list is a body table only
+ *    where a group places it) goes AFTER the field sections the record page
  *    draws open (objectstack#35742: the record's own fields first, then its
  *    body tables — 「主记录的字段分组 → 主从子表」; on the default
  *    page both sit directly under the header, which draws no stage bar and
@@ -1221,10 +1226,9 @@ function synthTabs(
     .filter((rel) => isBody(rel) && !inFieldTab.has(rel))
     .map((rel) => relatedNode(rel, BODY_TABLE_PAGE_SIZE));
   // objectstack#35889 (item 4) — a body table a field group of this object
-  // MAKES one (`keepsTab`, set by the host for a plain master_detail list a
-  // group names) keeps its tab too, with its count: the group adds it to the
-  // overview, it does not take it off the tab row. A `relatedList: 'primary'`
-  // body table stays body-only, as before, whether or not a group positions it.
+  // MAKES one (`keepsTab`, set by the host for a list a group names) keeps
+  // its tab too, with its count: the group adds it to the overview, it does
+  // not take it off the tab row. A body table without `keepsTab` is body-only.
   const sides = related.filter((rel) => (!isBody(rel) || rel.keepsTab === true) && !inFieldTab.has(rel));
   // objectstack#35595 — the first tab is 「概览」 (the token the tab strip
   // localizes as `detail.recordTabOverview`); its value stays `details`, the

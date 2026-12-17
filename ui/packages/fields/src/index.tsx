@@ -10,13 +10,14 @@ import React from 'react';
 import type { DateFieldMetadata, DateTimeFieldMetadata, FieldMetadata, SelectOptionMetadata } from '@object-ui/types';
 import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
 // The platform's own value-shape contract, asked rather than restated
-// (objectui#6744). See `locationStoredValueSchemaFor` below for why this is a
-// runtime import in the barrel and not a hand-written coordinate range.
-// `resolveFieldScale` is the same kind of ask: the width an ABSENT `scale`
-// means is the protocol's answer, not this package's (objectui#9843).
-import { valueSchemaFor } from '@objectstack/spec/data';
+// (objectui#6744). See `locationStoredValueSchemaFor` below for why the
+// location rule asks `valueSchemaFor` and not a hand-written coordinate range;
+// the schema module loads on first need (`./loadSpecDataValueSchemas.js`,
+// #40029). `resolveFieldScale` is the same kind of ask: the width an ABSENT
+// `scale` means is the protocol's answer, not this package's (objectui#9843).
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
+import { loadSpecDataValueSchemas, loadedSpecDataValueSchemas, type SpecDataValueSchemas } from './loadSpecDataValueSchemas.js';
 import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
 import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
@@ -4355,9 +4356,14 @@ export function formatFileSize(bytes: number): string {
  * field's multiplicity participates; a reconstructed def would be a second
  * reading of the contract, free to drift from the first (AGENTS.md #0.1).
  */
-const locationStoredValueSchemas = new WeakMap<object, ReturnType<typeof valueSchemaFor>>();
+type LocationStoredValueSchema = ReturnType<SpecDataValueSchemas['valueSchemaFor']>;
 
-function locationStoredValueSchemaFor(field: any): ReturnType<typeof valueSchemaFor> {
+const locationStoredValueSchemas = new WeakMap<object, LocationStoredValueSchema>();
+
+function locationStoredValueSchemaFor(
+  valueSchemaFor: SpecDataValueSchemas['valueSchemaFor'],
+  field: any,
+): LocationStoredValueSchema {
   let schema = locationStoredValueSchemas.get(field);
   if (!schema) {
     schema = valueSchemaFor(field, 'stored');
@@ -4415,15 +4421,32 @@ function locationStoredValueSchemaFor(field: any): ReturnType<typeof valueSchema
  * `refusedRangeMessage` builds the widget-side sentence, so the day the schema
  * moves both sentences move with it and neither can quote a stale bound.
  */
-function buildLocationStoredValueValidator(field: any): (value: unknown) => true | string {
-  return (value: unknown) => {
-    if (isMissingForRequired(value)) return true;
-    const parsed = locationStoredValueSchemaFor(field).safeParse(value);
+function buildLocationStoredValueValidator(
+  field: any,
+): (value: unknown) => true | string | Promise<true | string> {
+  // The schema module loads on first need (#40029). Start it as soon as a form
+  // carries a location rule, so it has usually landed before the first verdict.
+  loadSpecDataValueSchemas().catch(() => undefined);
+  const judge = (schemas: SpecDataValueSchemas, value: unknown): true | string => {
+    const parsed = locationStoredValueSchemaFor(schemas.valueSchemaFor, field).safeParse(value);
     if (parsed.success) return true;
     const detail = parsed.error.issues
       .map((issue: any) => `${issue.path.join('.') || 'value'}: ${issue.message}`)
       .join('; ');
     return `Invalid location: ${detail}`;
+  };
+  return (value: unknown) => {
+    if (isMissingForRequired(value)) return true;
+    const loaded = loadedSpecDataValueSchemas();
+    if (loaded) return judge(loaded, value);
+    // Not landed yet: react-hook-form awaits an asynchronous rule (submit
+    // included), so the same value gets the same verdict once it has. A load
+    // that fails refuses the value rather than letting it through unjudged;
+    // the next validation tries the load again.
+    return loadSpecDataValueSchemas().then(
+      (schemas) => judge(schemas, value),
+      () => 'Invalid location: the location rules could not be loaded; try again',
+    );
   };
 }
 

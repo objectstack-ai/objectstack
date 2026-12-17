@@ -1669,6 +1669,36 @@ const INLINE_EDIT_BOOLEAN_RETIRED =
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
+ * The prescription a layout value of a relationship's `relatedList` meets
+ * (protocol 19, ADR-0049 enforce-or-remove; the layout ruling of #41407,
+ * 「子表放在哪里属于布局，不应该定义在字段上」).
+ *
+ * Where a child's table sits is the PARENT's declaration: a field group of the
+ * parent that names the child (`ObjectFieldGroupSchema.relatedList`) draws it
+ * as a body table at that group, whatever the FK's type, and every list no
+ * group names is a tab. So `'primary'` (a body table with no group) and `true`
+ * (a tab no group could place) left the vocabulary; `false` stays, meaning
+ * "this relationship derives no related list" (ruling Q1 on #41407).
+ *
+ * Stored and built metadata never meets this refusal: the protocol-19
+ * ADR-0087 conversion `field-related-list-placement-removed` deletes `true`,
+ * and turns a `'primary'` into a group of the parent naming the list where it
+ * can, on every data-at-rest seam; it is retired from the authoring funnel, so
+ * a live author is refused here and told what decides the placement instead.
+ *
+ * ⛔ Runtime text — no tracker numbers (`check:doc-authoring`).
+ */
+const RELATED_LIST_PLACEMENT_RETIRED =
+  '`field.relatedList: \'primary\'` and `field.relatedList: true` were removed in @objectstack/spec 19.1.0 '
+  + '(ADR-0049 enforce-or-remove) — where a child\'s table sits is the parent\'s layout, not the relationship\'s: '
+  + 'a field group of the parent that names the child (`fieldGroups[].relatedList`) draws its table there, '
+  + 'and every list no group names is a tab of the parent\'s record page. '
+  + 'Delete the key; for a table in the record\'s body, add '
+  + '`{ key, label, relatedList: \'<child object>.<field>\' }` to the parent\'s `fieldGroups`. '
+  + '`relatedList: false` stays: this relationship derives no related list. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
  * The prose answer for a field-level spelling of "track this field's
  * history" that is not a field key: it names the `fieldHistory` model
  * (`resolveFieldHistory`), never `trackHistory`.
@@ -2425,61 +2455,42 @@ export const FieldSchema = lazySchema(() => {
   inlineAmountField: z.string().optional().describe('Numeric child field summed for the inline grid total'),
 
   /**
-   * Detail-page RELATED LIST — the record-page side of a child relationship,
-   * as `inlineEdit` is the form side (the form factor of a placed child). On a
-   * child's `master_detail`/`lookup` field (whose `reference` is the parent),
-   * this governs whether/how the child collection appears as a related list on
-   * the parent's record DETAIL page. Owned children (`master_detail`) and
-   * `lookup` children are shown by default (derived from the relationship);
-   * set `relatedList: false` to suppress a child from the detail page (e.g.
-   * noisy audit/association links you don't want surfaced). `relatedList`
-   * controls the child's appearance on the parent's detail page (read side);
-   * whether the parent's entry form inlines it is the parent's field group's
-   * to say (#35889, ruling B), and `inlineEdit` only picks the form factor of
-   * a child a group places. The intent
-   * lives here in the data model; the detail page derives the UI.
+   * Detail-page RELATED LIST — whether this relationship derives a related
+   * list on the parent's record page at all. On a child's
+   * `master_detail`/`lookup` field (whose `reference` is the parent), every
+   * relationship derives one by default; `relatedList: false` suppresses it
+   * (noisy audit/association links you don't want surfaced). It is not a
+   * visibility or permission switch (the read gate is the child's `canRead`):
+   * it says "this relationship derives no related list", and it lives on the
+   * FK because a parent package cannot name a child another package adds, and
+   * the parent's `relatedLists: ['*']` needs a way to exclude one (ruling Q1 on
+   * #41407).
    *
-   * Tri-state (ADR-0085 semantic-role style — a statement about the
-   * relationship, not a layout switch):
-   *   - `false`         → suppress this child from the parent's detail page.
-   *   - `true` / absent  → shown as an auxiliary panel on the parent's record
-   *                       page (absent on a `master_detail` field: see below).
-   *                       There is no count-based auto-split.
-   *   - `'primary'`     → part of the record's MAIN CONTENT (#27069): shown as
-   *                       a full-width table in the record's detail body, not
-   *                       as an auxiliary panel. A field group's `relatedList`
-   *                       can place it among the field sections instead.
-   *                       `'primary'` no longer ORDERS lists: the parent's
-   *                       `ObjectSchema.relatedLists` does, among the
-   *                       full-width tables and among the auxiliary panels
-   *                       alike.
+   * WHERE the list sits is the PARENT's layout, never this key's (#41407,
+   * 「子表放在哪里属于布局，不应该定义在字段上」): a field group of the parent
+   * that names the child (`ObjectFieldGroupSchema.relatedList`) draws it as a
+   * body table at the group's position, the record page's edit state carries
+   * it, and the parent's entry form inlines it at the same place, whatever the
+   * FK's type (`inlineEdit` picks the form factor there). A list no group
+   * names is a tab; the parent's `ObjectSchema.relatedLists` orders the tabs.
    *
-   * How the record page lays these out is ADR-0085's to define; this key states
-   * the relationship's role, not the page's chrome.
-   *
-   * Absent on a `master_detail` field, the list is an auxiliary panel (a tab
-   * of the record page) by default, like a `lookup` (#35889, superseding
-   * #35597's `'primary'` default): it joins the record's main content only
-   * when a field group of the PARENT names it (`ObjectFieldGroupSchema.relatedList`),
-   * which draws its table at the group's position in the record page and its
-   * edit state, and inlines it in the parent's entry form at the same place
-   * (a form whose sections name no field group keeps it below its fields).
-   * Write `relatedList: true` to keep it a tab even from a group (a group
-   * naming it is refused), `'primary'` to make it a body table with no group,
-   * or `false` to hide it.
+   * The former layout values are retired (protocol 19, #41413):
+   * `'primary'` (a body table with no group) and `true` (a tab no group could
+   * place) are refused with {@link RELATED_LIST_PLACEMENT_RETIRED}.
    *
    * SORT INHERITANCE (#13294, following #11345's browser-verified acceptance
-   * run): a derived related list (`relatedList: 'primary'`) inherits its row
-   * order from the child object's DEFAULT list view `sort` — the `isDefault`
-   * expanded view, or the first declared list item when none is marked
-   * default (resolver `expandViewContainer`, `ui/view.zod.ts`). On the wire
-   * this reaches the server as the REST shorthand `sort=<field>` /
-   * `sort=-<field>` (objectui's `serializeOrderBy` lowers
-   * `QueryParams.$orderby` to this shape) — never the OData `$orderby` token.
-   * A child object with no list-view sort emits no ordering parameter at all,
-   * and rows fall back to record-id order.
+   * run): a derived related list inherits its row order from the child
+   * object's DEFAULT list view `sort` — the `isDefault` expanded view, or the
+   * first declared list item when none is marked default (resolver
+   * `expandViewContainer`, `ui/view.zod.ts`). On the wire this reaches the
+   * server as the REST shorthand `sort=<field>` / `sort=-<field>` (objectui's
+   * `serializeOrderBy` lowers `QueryParams.$orderby` to this shape) — never the
+   * OData `$orderby` token. A child object with no list-view sort emits no
+   * ordering parameter at all, and rows fall back to record-id order.
    */
-  relatedList: z.union([z.boolean(), z.literal('primary')]).optional().describe('Show this child collection as a related list on the parent\'s detail page (the record-page side; inlineEdit picks the form factor on the form side). true = an auxiliary panel on the record page; absent = an auxiliary panel, except that a master_detail field becomes a body table when a field group of the parent names it (fieldGroups[].relatedList); false = hidden: the child object is not shown on the parent record page; \'primary\' = a body table: part of the record\'s main content, shown as a full-width table in the record\'s detail body. Write true on a master_detail field to keep it an auxiliary panel even from a field group. \'primary\' places a list and does not order it: the parent object\'s relatedLists orders the full-width tables and the auxiliary panels. The page layout is defined by ADR-0085. A derived related list (relatedList: \'primary\') inherits its row order from the child object\'s DEFAULT list view sort — the isDefault view, or the first declared list item when none is marked default; wire spelling is sort=<field> / sort=-<field>, never $orderby. A child object with no list-view sort emits no ordering parameter, and rows fall back to record-id order.'),
+  relatedList: z.literal(false, {
+    error: (issue) => (issue.input === true || issue.input === 'primary' ? RELATED_LIST_PLACEMENT_RETIRED : undefined),
+  }).optional().describe('false = this relationship derives no related list on the parent\'s record page (not a permission switch: the read gate is the child\'s canRead). Absent = a related list: an auxiliary panel of the parent\'s record page, or a body table (a full-width table in the record\'s detail body) where a field group of the parent names this child (fieldGroups[].relatedList); where the list sits is the parent\'s layout, never this key\'s. \'primary\' and true are refused: name the child in a field group of the parent for a body table. The page layout is defined by ADR-0085. A derived related list inherits its row order from the child object\'s DEFAULT list view sort — the isDefault view, or the first declared list item when none is marked default; wire spelling is sort=<field> / sort=-<field>, never $orderby. A child object with no list-view sort emits no ordering parameter, and rows fall back to record-id order.'),
   /** Optional section title for the detail-page related list (defaults to the child object label). */
   relatedListTitle: z.string().optional().describe('Title for the detail-page related list'),
   /**

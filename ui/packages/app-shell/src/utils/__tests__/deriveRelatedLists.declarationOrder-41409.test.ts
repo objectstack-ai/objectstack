@@ -76,12 +76,13 @@ describe('related lists follow discovery order, not the relationship type (objec
   });
 
   it('a declared relatedLists keeps its unnamed body tables after the named lists, in discovery order', () => {
-    // Both owned children are body tables (a group of the parent places each);
-    // neither is named, so both follow the one named list, as discovered.
-    const audit = { name: 'audit', label: 'Audit', fields: { project: { type: 'lookup', reference: 'project', relatedList: 'primary' } } };
+    // Both children are body tables (a group of the parent places each, the
+    // lookup too: objectstack#41413); neither is named, so both follow the one
+    // named list, as discovered.
+    const audit = { name: 'audit', label: 'Audit', fields: { project: { type: 'lookup', reference: 'project' } } };
     const parent = {
       ...project,
-      fieldGroups: [{ key: 'plan', relatedList: 'milestone' }],
+      fieldGroups: [{ key: 'plan', relatedList: 'milestone' }, { key: 'audit', relatedList: 'audit' }],
       relatedLists: ['expense'],
     };
     expect(ids(deriveRelatedLists(parent, [project, audit, expense, milestone]))).toEqual([

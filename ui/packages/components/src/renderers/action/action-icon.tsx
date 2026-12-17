@@ -255,11 +255,12 @@ const ActionIconRenderer = forwardRef<
         // An address opens a dialog or a confirmation, never runs an action
         // directly: `addressOpens` judges the exact object the runner receives
         // (`runnerExecute`), the payload literal below.
-        // The face ends once the request has answered — see action-button.tsx.
+        // The face is drawn only while the request is out — see action-button.tsx.
         const execute = async (def: ActionDef) => {
           if (fromAddress && !addressOpens(def, runner)) return;
-          const release = runner.onResultDialogOpen(def, () => setLoading(false));
-          try { await runnerExecute(def); } finally { release(); }
+          const releaseAnswer = runner.onResultDialogOpen(def, () => setLoading(false));
+          const releaseParams = runner.onParamDialog(def, (open) => setLoading(!open));
+          try { await runnerExecute(def); } finally { releaseAnswer(); releaseParams(); }
         };
         await execute({ ...forwarded, ...localContext });
       } finally {

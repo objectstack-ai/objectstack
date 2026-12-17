@@ -20,8 +20,7 @@ import { useAuth } from '@object-ui/auth';
 import type { TenancyPosture } from '@object-ui/auth';
 import { isOverridableMetadataType } from '@objectstack/spec/browser-safe';
 import type { OverrideDeclarationParsed } from '@objectstack/spec/kernel';
-import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/data';
-import { isExtensionFieldName, isPlainRecord } from '@objectstack/spec/browser-safe';
+import { EXTENSION_FIELD_SUFFIX, isExtensionFieldName, isPlainRecord } from '@objectstack/spec/browser-safe';
 import { postureHasOrgWall, useTenancyPosture } from '../../hooks/useTenancyPosture.js';
 
 /**

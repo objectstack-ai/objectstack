@@ -7,7 +7,8 @@
  *
  * Since objectstack#35889 (maintainer ruling B, 「明细表应该改成指看分组的定义了」)
  * the answer is the PARENT's field groups: a group whose `relatedList` names the
- * child (a plain `master_detail`, or a `relatedList: 'primary'` FK) inlines it,
+ * child (any `lookup` / `master_detail` FK that is not `relatedList: false`,
+ * #41413) inlines it,
  * and the FK's `inlineEdit` only picks the form factor. So R5 stays silent on a
  * placed line-item child and suggests a group otherwise, whatever `inlineEdit`
  * says; R6 warns on a placed association and is silent otherwise.
@@ -76,9 +77,9 @@ describe('R5 relationship/line-items-inline-edit — reads the parent field grou
     expect(hits([{ ...parent, fieldGroups: [printed] }, child], R5)).toEqual([]);
   });
 
-  it.each([true, false])('is silent on a FK declaring relatedList: %s, which no group may place', (relatedList) => {
+  it('is silent on a FK declaring relatedList: false, which no group may place', () => {
     const [parent, child] = stack('order_line', undefined, false);
-    const fk = { ...child.fields.order, relatedList };
+    const fk = { ...child.fields.order, relatedList: false };
     expect(hits([parent, { ...child, fields: { order: fk } }], R5)).toEqual([]);
   });
 });

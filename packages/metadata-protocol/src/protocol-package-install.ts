@@ -52,6 +52,7 @@ import {
     assertProtocolCompat,
     isInstalledOrganizationCustomizationPackage,
     isOrganizationCustomizationManifest,
+    organizationCustomizationManifestRefusal,
     organizationCustomizationRefusalError,
     platformReservedMarkerError,
     platformReservedMarkerRefusal,
@@ -401,12 +402,22 @@ export async function installPackage(
     });
     if (reservedRefusal !== undefined) throw platformReservedMarkerError(reservedRefusal);
 
-    // [#40333, ADR-0146 D3 merge question 21] The organization customization
-    // package is never installed disabled. Asked here, on the manifest the
-    // predicate above admitted, before any write.
-    if (request.enableOnInstall === false
-        && isOrganizationCustomizationManifest({ ...manifest, namespace: heldNamespace })) {
-        throw organizationCustomizationRefusalError('install-disabled');
+    // [#40333, ADR-0146 D3 merge questions 20–21] The organization
+    // customization package, which only an admitting caller gets past the
+    // predicate above with: an install over the package already installed
+    // would edit its manifest (`409`, the act the manifest door refuses), and
+    // only the manifest its ensure door writes installs (`400`) — asked here
+    // as at the HTTP door, so every admitting caller of this primitive is
+    // held to it, not only the door (whose no-protocol limb never reaches
+    // here). The ensure door calls this only when the package is absent, with
+    // that manifest. And it is never installed disabled. All before any write.
+    if (isOrganizationCustomizationManifest({ ...manifest, namespace: heldNamespace })) {
+        if (this.engine.registry.getPackage?.(manifest.id)) throw organizationCustomizationRefusalError('edit-manifest');
+        const manifestRefused = organizationCustomizationManifestRefusal(manifest);
+        if (manifestRefused !== undefined) {
+            throw Object.assign(new Error(manifestRefused), { statusCode: 400, code: 'INVALID_REQUEST' });
+        }
+        if (request.enableOnInstall === false) throw organizationCustomizationRefusalError('install-disabled');
     }
 
     // Studio-authored writable packages arrive WITHOUT a namespace. The

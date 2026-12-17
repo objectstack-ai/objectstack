@@ -2,6 +2,7 @@
   "title": "User Interface",
   "pages": [
     "apps",
+    "ui-spec",
     "pages",
     "print-pages",
     "react-pages",

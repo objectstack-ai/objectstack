@@ -17,6 +17,7 @@ import type {
     IKV,
     ICounter,
 } from '@objectstack/spec/contracts';
+import { holdLease, leaseSlotKey } from './lease.js';
 
 export interface ContractFactories {
     makePubSub: () => Promise<IPubSub>;
@@ -299,6 +300,124 @@ export function runCounterContract(name: string, make: () => Promise<ICounter>) 
             expect(await c.peek('a')).toBe(1n);
             expect(await c.peek('b')).toBe(7n);
             await c.close();
+        });
+    });
+}
+
+/**
+ * Two processes' view of one lock store, for {@link runLeaseContract}: `a` and
+ * `b` stand for two replicas (two driver instances on one shared store, or the
+ * same instance where the driver is per-process). `close` tears both down.
+ */
+export interface LeaseReplicas {
+    a: ILock;
+    b: ILock;
+    close(): Promise<void>;
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * `holdLease` over a driver's lock, as two replicas see it: the bounds hold
+ * across both, a renewed lease outlives its TTL, a holder that stops renewing
+ * (a dead process) frees its slot on the TTL, and a holder whose renewals stop
+ * reaching the store learns it lost the lease by its deadline. Not covered: a
+ * store that refuses every call (an outage of the whole store).
+ */
+export function runLeaseContract(name: string, make: () => Promise<LeaseReplicas>) {
+    describe(`holdLease across replicas — ${name}`, () => {
+        it('a one-slot key is held by one replica at a time', async () => {
+            const r = await make();
+            const first = await holdLease(r.a, 'one', { ttlMs: 5_000 });
+            expect(first?.isHeld()).toBe(true);
+            expect(await holdLease(r.b, 'one', { ttlMs: 5_000 })).toBeNull();
+            await first!.release();
+            expect(first!.isHeld()).toBe(false);
+            const second = await holdLease(r.b, 'one', { ttlMs: 5_000 });
+            expect(second?.isHeld()).toBe(true);
+            await second!.release();
+            await r.close();
+        });
+
+        it('N slots admit N holders across replicas, and no more', async () => {
+            const r = await make();
+            const x = await holdLease(r.a, 'env', { slots: 2, ttlMs: 5_000 });
+            const y = await holdLease(r.b, 'env', { slots: 2, ttlMs: 5_000 });
+            expect(x && y).toBeTruthy();
+            expect(new Set([x!.slot, y!.slot])).toEqual(new Set([0, 1]));
+            expect(x!.lockKey).toBe(leaseSlotKey('env', x!.slot, 2));
+            expect(await holdLease(r.a, 'env', { slots: 2, ttlMs: 5_000 })).toBeNull();
+            expect(await holdLease(r.b, 'env', { slots: 2, ttlMs: 5_000 })).toBeNull();
+            await y!.release();
+            const z = await holdLease(r.a, 'env', { slots: 2, ttlMs: 5_000 });
+            expect(z?.slot).toBe(y!.slot);
+            await x!.release();
+            await z!.release();
+            await r.close();
+        });
+
+        it('a held lease is renewed past its TTL and stays exclusive', async () => {
+            const r = await make();
+            const lease = await holdLease(r.a, 'long', { ttlMs: 90 });
+            await pause(300);
+            expect(lease!.isHeld()).toBe(true);
+            expect(await holdLease(r.b, 'long', { ttlMs: 90 })).toBeNull();
+            await lease!.release();
+            await r.close();
+        });
+
+        it('a holder that stops renewing frees its slot on the TTL', async () => {
+            const r = await make();
+            // A raw acquire is a lease nobody renews: the process that took it died.
+            const dead = await r.a.acquire(leaseSlotKey('rec', 0, 1), { ttlMs: 60 });
+            expect(dead).not.toBeNull();
+            expect(await holdLease(r.b, 'rec', { ttlMs: 5_000 })).toBeNull();
+            await pause(150);
+            const lease = await holdLease(r.b, 'rec', { ttlMs: 5_000 });
+            expect(lease?.isHeld()).toBe(true);
+            await lease!.release();
+            await r.close();
+        });
+
+        it('a lease whose renewals stop reaching the store is lost at its deadline, and the slot passes on', async () => {
+            const r = await make();
+            // Replica a's renewals never arrive (a cut-off process): the store
+            // expires the key on its TTL, and a must learn so by then.
+            const cutOff: ILock = {
+                acquire: async (key, opts) => {
+                    const h = await r.a.acquire(key, opts);
+                    if (!h) return null;
+                    return {
+                        key: h.key,
+                        fencingToken: h.fencingToken,
+                        isHeld: () => h.isHeld(),
+                        renew: () => new Promise<void>(() => {}),
+                        release: () => h.release(),
+                    };
+                },
+                withLock: (key, fn, opts) => r.a.withLock(key, fn, opts),
+                close: () => r.a.close(),
+            };
+            const onLost = vi.fn();
+            const lease = await holdLease(cutOff, 'cut', { ttlMs: 90, onLost });
+            expect(lease?.isHeld()).toBe(true);
+            await pause(150);
+            expect(lease!.isHeld()).toBe(false);
+            expect(onLost).toHaveBeenCalledTimes(1);
+            const next = await holdLease(r.b, 'cut', { ttlMs: 5_000 });
+            expect(next?.isHeld()).toBe(true);
+            await next!.release();
+            await r.close();
+        });
+
+        it('waitMs takes a slot freed while waiting', async () => {
+            const r = await make();
+            const first = await holdLease(r.a, 'wait', { ttlMs: 5_000 });
+            setTimeout(() => { void first!.release(); }, 40);
+            const second = await holdLease(r.b, 'wait', { ttlMs: 5_000, waitMs: 1_000 });
+            expect(second?.isHeld()).toBe(true);
+            await second!.release();
+            await r.close();
         });
     });
 }

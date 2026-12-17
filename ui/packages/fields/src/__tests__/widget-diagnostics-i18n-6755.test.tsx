@@ -60,7 +60,8 @@
  * follow-up card exists to remove.
  */
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { loadSpecDataValueSchemas } from '../loadSpecDataValueSchemas';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
@@ -69,6 +70,11 @@ import { valueSchemaFor } from '@objectstack/spec/data';
 import { ObjectField } from '../widgets/ObjectField';
 import { LocationField } from '../widgets/LocationField';
 import { AddressField } from '../widgets/AddressField';
+
+// The widget judges a typed pair with the spec's location schema, which loads on
+// first need (#40029); load it before any test, as a page that has been open a
+// moment has.
+beforeAll(() => loadSpecDataValueSchemas());
 
 const LOCATION_SCHEMA = valueSchemaFor({ type: 'location' } as any)!;
 

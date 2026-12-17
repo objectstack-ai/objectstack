@@ -749,8 +749,8 @@ function placingGroupInitialRows(fieldGroups: unknown, child: string, field: str
  * objectstack#35889 (maintainer ruling B, 「明细表应该改成指看分组的定义了」) —
  * a child is inlined in its parent's form ONLY when a field group of the
  * PARENT names it (`fieldGroups[].relatedList`) and a group may place it
- * (`@objectstack/spec`'s `isGroupPlaceableRelationship`: a plain
- * `master_detail` FK, or a `relatedList: 'primary'` one). That is the same
+ * (`@objectstack/spec`'s `isGroupPlaceableRelationship`: a `lookup` or
+ * `master_detail` FK not declaring `relatedList: false`, objectstack#41413). That is the same
  * test that puts its table into the record page's body, so the record page,
  * its forms and the record page's edit state carry the same tables.
  * `inlineEdit` on the FK no longer pulls a child in by itself: it only picks

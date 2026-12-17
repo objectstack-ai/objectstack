@@ -90,12 +90,11 @@ describe('deriveRelatedLists — relatedListFilter (objectui#4664)', () => {
       relatedListFilter: { status: { $ne: 'archived' } },
       relatedListTitle: 'Open Checks',
       relatedListColumns: ['name', 'status'],
-      relatedList: 'primary',
     });
     expect(list.filter).toEqual({ status: { $ne: 'archived' } });
     expect(list.title).toBe('Open Checks');
     expect(list.columns).toEqual(['name', 'status']);
-    expect(list.isPrimary).toBe(true);
+    expect(list.isPrimary).toBe(false);
     // The parent-relationship facts the filter may only narrow are untouched.
     expect(list.referenceField).toBe(PARENT);
     expect(list.childObject).toBe('check_item');

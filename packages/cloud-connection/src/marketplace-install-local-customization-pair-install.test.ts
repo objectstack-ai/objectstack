@@ -40,6 +40,9 @@ const INSTALLER = 'usr_installer';
 const BASE = 'com.example.showcase';
 const PAIR = `${BASE}.custom`;
 const OVERRIDES = { package: BASE, basedOn: '0.1.0' };
+/** [#40333] The organization customization package. */
+const ORG = 'com.objectstack.organization-customization';
+const ORG_NS = 'org_customization';
 
 type Handler = (c: any) => Promise<any>;
 
@@ -75,6 +78,8 @@ interface MountOptions {
     codePackages?: string[];
     /** Registered packages beside the base. */
     packages?: Record<string, { manifest: Record<string, unknown> }>;
+    /** [#40333] `ensureOrganizationCustomizationPackage`'s answer, or a throw. */
+    ensureOrg?: (request: any) => Promise<any>;
     /** Leave the protocol without its pair doors. */
     noDoors?: boolean;
     /** A ledger entry written before boot, so `kernel:ready` rehydrates it. */
@@ -102,6 +107,9 @@ async function mount(dir: string, opts: MountOptions = {}) {
     })));
     const saveMetaItem = vi.fn(opts.save ?? (async (request: any) => ({ success: true, type: request.type, name: request.name })));
     const deletePackage = vi.fn(async () => ({ success: true, deletedCount: 2, failedCount: 0 }));
+    const ensureOrganizationCustomizationPackage = vi.fn(opts.ensureOrg ?? (async () => ({
+        packageId: ORG, namespace: ORG_NS, created: true, writable: true,
+    })));
     const packages: Record<string, { manifest: Record<string, unknown> }> = {
         [BASE]: { manifest: { id: BASE, namespace: 'showcase', version: '0.1.0', name: 'Showcase' } },
         ...(opts.packages ?? {}),
@@ -118,7 +126,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
                 getPackage: (id: string) => packages[id],
             },
         }, INSTALLER),
-        protocol: opts.noDoors ? {} : { ensureCustomizationPackage, saveMetaItem, deletePackage },
+        protocol: opts.noDoors ? {} : { ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage },
     };
     const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
     const ctx = {
@@ -138,6 +146,8 @@ async function mount(dir: string, opts: MountOptions = {}) {
     syncSchemas.mockClear();
     return {
         install: (manifest: unknown) => routes.get(`POST ${ROUTE}`)!(makeC({ manifest })),
+        installWith: (body: Record<string, unknown>) => routes.get(`POST ${ROUTE}`)!(makeC(body)),
+        ensureOrganizationCustomizationPackage,
         register,
         syncSchemas,
         ensureCustomizationPackage,
@@ -385,5 +395,141 @@ describe('[#30326] a pair install the handshake admitted unchecked says so in it
         const res = await h.install(exportedPair({ engines: { protocol: `^${PROTOCOL_MAJOR}` } }));
         expect(res.status, JSON.stringify(res.payload)).toBe(200);
         expect(Object.keys(res.payload.data)).not.toContain('protocolCheckSkipped');
+    });
+});
+
+/**
+ * [#40333, ADR-0146 D3 merge questions 18, 20–22] install-local of the
+ * ORGANIZATION CUSTOMIZATION PACKAGE's export: its items are written into this
+ * deployment's one such package through the save door — never registered as
+ * code, never deleted — and a body carrying another type is refused whole.
+ */
+describe('install-local — the organization customization package is installed into the deployment\'s own', () => {
+    /** What `GET /packages/com.objectstack.organization-customization/export` writes: no `type`, no `scope`. */
+    function exportedOrg(extra: Record<string, unknown> = {}): Record<string, unknown> {
+        return {
+            positions: [{ name: 'sales_rep', label: 'Sales rep' }],
+            permissions: [{ name: 'sales_read', label: 'Sales read', objects: {} }],
+            id: ORG,
+            name: 'Organization customization',
+            version: '0.1.0',
+            namespace: ORG_NS,
+            ...extra,
+        };
+    }
+
+    function expectNoOrgCodeInstall(h: Awaited<ReturnType<typeof mount>>) {
+        expect(h.register).not.toHaveBeenCalled();
+        expect(h.syncSchemas).not.toHaveBeenCalled();
+        expect(h.ledgerHas(ORG)).toBe(false);
+        expect(h.deletePackage).not.toHaveBeenCalled();
+    }
+
+    it('writes permission sets, then positions, through the save door into the ensured package; nothing as code', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedOrg());
+        expect(res.status).toBe(200);
+        expect(h.ensureOrganizationCustomizationPackage).toHaveBeenCalledWith({});
+        expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
+        expect(h.saveMetaItem.mock.calls.map(([r]: any[]) => r)).toEqual([
+            { type: 'permission', name: 'sales_read', mode: 'publish', packageId: ORG, actor: INSTALLER, item: { name: 'sales_read', label: 'Sales read', objects: {} } },
+            { type: 'position', name: 'sales_rep', mode: 'publish', packageId: ORG, actor: INSTALLER, item: { name: 'sales_rep', label: 'Sales rep' } },
+        ]);
+        expect(res.payload.data).toMatchObject({
+            manifestId: ORG,
+            version: '0.1.0',
+            organizationCustomization: { packageId: ORG, namespace: ORG_NS, created: true, writable: true },
+            writtenCount: 2,
+        });
+        expect(res.payload.data).not.toHaveProperty('customizationPair');
+        expectNoOrgCodeInstall(h);
+    });
+
+    it('into a package that already exists: created false, and nothing it holds is deleted', async () => {
+        const h = await mount(dir, { ensureOrg: async () => ({ packageId: ORG, namespace: ORG_NS, created: false, writable: true }) });
+        const res = await h.install(exportedOrg({ positions: [] }));
+        expect(res.status).toBe(200);
+        expect(res.payload.data.organizationCustomization).toMatchObject({ created: false });
+        expect(h.saveMetaItem).toHaveBeenCalledTimes(1);
+        expectNoOrgCodeInstall(h);
+    });
+
+    it('a body carrying any other type is refused whole, every such item named; nothing ensured or written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedOrg({
+            views: [{ name: 'all_reps', label: 'All reps', object: 'account', type: 'grid' }],
+            dashboards: [{ name: 'rep_board', label: 'Reps', widgets: [] }],
+        }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+        expect(res.payload.error.message).toMatch(/takes positions and permission sets only/);
+        expect(res.payload.error.message).toContain("dashboard 'rep_board'");
+        expect(res.payload.error.details.problems).toHaveLength(2);
+        expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+        expectNoOrgCodeInstall(h);
+    });
+
+    it('a manifest its ensure door would not write is refused 400, naming what differs; nothing written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedOrg({ name: 'Renamed', description: 'ours' }));
+        expect(res.status).toBe(400);
+        expect(res.payload.error.code).toBe('PLUGIN_MANIFEST_INVALID');
+        expect(res.payload.error.message).toMatch(/`description`.*`name`|`name`.*`description`/);
+        expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('the id without its namespace is refused by the reserved-marker step, naming the namespace it is admitted with', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedOrg({ namespace: undefined }));
+        expect(res.status).toBe(400);
+        expect(res.payload.error.code).toBe('INVALID_REQUEST');
+        expect(res.payload.error.message).toContain("namespace: 'org_customization'");
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+        expectNoOrgCodeInstall(h);
+    });
+
+    it('an unmanaged copy, a dry run and a multi-package artifact carrying it are refused before any write', async () => {
+        for (const [body, status] of [
+            [{ manifest: exportedOrg({ installModes: ['managed', 'unmanaged'] }), installMode: 'unmanaged' }, 400],
+            [{ manifest: exportedOrg(), dryRun: true }, 400],
+            [{ manifest: { id: 'com.acme.suite', name: 'Suite', version: '1.0.0', packages: [{ manifest: exportedOrg() }] } }, 422],
+        ] as const) {
+            const h = await mount(dir);
+            const res = await h.installWith(body as any);
+            expect(res.status, JSON.stringify(body).slice(0, 60)).toBe(status);
+            expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
+            expect(h.saveMetaItem).not.toHaveBeenCalled();
+            expect(h.register).not.toHaveBeenCalled();
+        }
+    });
+
+    it('a save refused mid-way answers failure with its code; the package is kept, never deleted', async () => {
+        const h = await mount(dir, {
+            save: async (request: any) => {
+                if (request.type === 'position') {
+                    throw Object.assign(new Error('Position name taken by another package.'), { status: 409, code: 'RESOURCE_CONFLICT' });
+                }
+                return { success: true };
+            },
+        });
+        const res = await h.install(exportedOrg());
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('RESOURCE_CONFLICT');
+        expect(res.payload.error.message).toMatch(/The package is kept/);
+        expect(res.payload.error.details).toMatchObject({
+            failed: { type: 'position', name: 'sales_rep' },
+            written: [{ type: 'permission', name: 'sales_read' }],
+            notWritten: [],
+        });
+        expectNoOrgCodeInstall(h);
+    });
+
+    it('a runtime without the ensure door answers 503 before any write', async () => {
+        const h = await mount(dir, { noDoors: true });
+        const res = await h.install(exportedOrg());
+        expect(res.status).toBe(503);
+        expectNoOrgCodeInstall(h);
     });
 });

@@ -42,18 +42,19 @@ describe('deriveRelatedLists', () => {
     expect(deriveRelatedLists(byField, [byField, task])[0]).toMatchObject({ isPrimary: true, keepsTab: true });
   });
 
-  it("a 'primary' FK is a body table with or without a group, and keeps no tab (objectstack#35889 item 4)", () => {
-    const task = {
-      name: 'task',
-      label: 'Task',
-      fields: { project: { type: 'master_detail', reference: 'project', relatedList: 'primary' } },
+  it('a parent field group naming a LOOKUP child makes it a body table that keeps its tab (objectstack#41413)', () => {
+    const note = {
+      name: 'note',
+      label: 'Note',
+      fields: { project: { type: 'lookup', reference: 'project' } },
     };
-    const placing = { ...project, fieldGroups: [{ key: 'tasks', relatedList: 'task' }] };
-    for (const parent of [project, placing]) {
-      const [list] = deriveRelatedLists(parent, [parent, task]);
-      expect(list).toMatchObject({ isPrimary: true, isPlaceable: true });
-      expect(list.keepsTab).toBeUndefined();
-    }
+    // Control: no group, a tab.
+    expect(deriveRelatedLists(project, [project, note])[0]).toMatchObject({ isPrimary: false, isPlaceable: true });
+    const placing = { ...project, fieldGroups: [{ key: 'notes', relatedList: 'note.project' }] };
+    expect(deriveRelatedLists(placing, [placing, note])[0]).toMatchObject({ isPrimary: true, isPlaceable: true, keepsTab: true });
+    // `relatedList: false` derives no list a group could place.
+    const hidden = { ...note, fields: { project: { type: 'lookup', reference: 'project', relatedList: false } } };
+    expect(deriveRelatedLists(placing, [placing, hidden])).toEqual([]);
   });
 
   it('derives a related list from a lookup child', () => {
@@ -162,14 +163,14 @@ describe('deriveRelatedLists', () => {
     });
   });
 
-  it('flags relatedList: "primary" as isPrimary (prominence → own tab)', () => {
+  it("a stored retired relatedList: 'primary' places nothing by itself: the list is a tab until a group places it (objectstack#41413)", () => {
     const task = {
       name: 'task',
       label: 'Task',
       fields: { project: { type: 'master_detail', reference: 'project', relatedList: 'primary' } },
     };
     const out = deriveRelatedLists(project, [project, task]);
-    expect(out[0]).toMatchObject({ childObject: 'task', isPrimary: true, isOwned: true });
+    expect(out[0]).toMatchObject({ childObject: 'task', isPrimary: false, isPlaceable: true, isOwned: true });
   });
 
   it('emits one related list per eligible FK when a child references the parent multiple times', () => {
@@ -336,7 +337,7 @@ describe('authoredBodyTableIds (objectstack#35597)', () => {
   };
   const line = { name: 'quote_line', label: 'Line', fields: { quote: { type: 'master_detail', reference: 'quote' } } };
   const note = { name: 'note', label: 'Note', fields: { quote: { type: 'lookup', reference: 'quote' } } };
-  const sideLine = { name: 'quote_term', label: 'Term', fields: { quote: { type: 'master_detail', reference: 'quote', relatedList: true } } };
+  const sideLine = { name: 'quote_term', label: 'Term', fields: { quote: { type: 'master_detail', reference: 'quote' } } };
   const relations = deriveRelatedLists(quote, [quote, line, note, sideLine]);
   const list = (objectName: string, inBag = false) =>
     inBag
@@ -358,9 +359,9 @@ describe('authoredBodyTableIds (objectstack#35597)', () => {
     expect([...authoredBodyTableIds(page, relations)]).toEqual(['quote_line.quote']);
   });
 
-  it("CONTROL — 'primary' on a lookup makes its placed list a body table too", () => {
-    const primaryNote = { ...note, fields: { quote: { type: 'lookup', reference: 'quote', relatedList: 'primary' } } };
-    const ids = authoredBodyTableIds(page, deriveRelatedLists(quote, [quote, line, primaryNote]));
+  it('CONTROL — a quote group placing the lookup makes its placed list a body table too (objectstack#41413)', () => {
+    const placingNote = { ...quote, fieldGroups: [...quote.fieldGroups, { key: 'notes', relatedList: 'note' }] };
+    const ids = authoredBodyTableIds(page, deriveRelatedLists(placingNote, [placingNote, line, note]));
     expect([...ids].sort()).toEqual(['note.quote', 'quote_line.quote']);
   });
 

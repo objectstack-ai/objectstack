@@ -1,0 +1,174 @@
+---
+title: UI spec — type scale, status tones and the page frame
+navTitle: UI Spec
+description: The rules every page follows — the type scale, the five status tones, the page frame that draws the one h1, and which block draws a status chip, a callout or a status column.
+---
+
+One set of rules for every page, whether it is built from regions, written as a source
+page or hand-built in the console. The decisions behind them are recorded in ADR-0167;
+this page is what an author writes.
+
+## Type scale [#type-scale]
+
+Six sizes, each with its line height. Page metadata names them as tokens; console and
+component source names them as Tailwind classes.
+
+| Size | Line | Metadata token | Class | Use |
+| :--- | :--- | :--- | :--- | :--- |
+| 30px | 36px | `var(--font-size-3xl)` | `text-3xl` | A headline figure (a price, a KPI) |
+| 24px | 32px | `var(--font-size-2xl)` | `text-2xl` | A column page's title, drawn by the frame |
+| 16px | 24px | `var(--font-size-base)` | `text-base` | A section heading (semibold), body text |
+| 14px | 20px | `var(--font-size-sm)` | `text-sm` | Body text, descriptions |
+| 12px | 16px | `var(--font-size-xs)` | `text-xs` | Meta text, chips, table captions |
+| 11px | 14px | `var(--font-size-2xs)` | `text-2xs` | Dense labels |
+
+- Each size has its line height as `var(--line-height-*)` (for example `--line-height-sm`).
+  Text at 14px or 12px that wraps to two or more lines, such as a description or a callout,
+  takes the prose line height: `var(--line-height-sm-prose)` (22px) or
+  `var(--line-height-xs-prose)` (18px).
+- Nothing else is on the scale: no 18px, 20px or 36px and up, no `text-lg`, `text-xl` or
+  `text-4xl`, no `text-[Npx]`. The 10px step (`text-3xs`) exists only inside dense
+  framework UI and is not offered to page metadata.
+- `os validate` warns `style-font-size-off-scale` on a `fontSize` in `responsiveStyles`
+  written as a number, `px` or `rem` off the scale, and names the nearest token. Under
+  `--strict` the warning fails the run. Tokens, `em`, `%` and `calc()` are not judged.
+
+{/* os:check */}
+```typescript
+import type { PageComponent } from '@objectstack/spec/ui';
+
+const price: PageComponent = {
+  id: 'plan_price', type: 'element:text',
+  responsiveStyles: {
+    large: { fontSize: 'var(--font-size-3xl)', fontWeight: '700' },
+    small: { fontSize: 'var(--font-size-2xl)' },
+  },
+  properties: { content: '$29' },
+};
+```
+
+## Status tones [#status-tones]
+
+A status colour is one of five tones, each a pair of tokens drawn in both themes: a
+subtle background and its text colour.
+
+| Tone | Background | Text | Reads as |
+| :--- | :--- | :--- | :--- |
+| `neutral` | `--neutral-subtle` | `--neutral-subtle-foreground` | No state to call out (draft, unknown) |
+| `info` | `--info-subtle` | `--info-subtle-foreground` | In progress, pending, for your information |
+| `success` | `--success-subtle` | `--success-subtle-foreground` | Done, active, accepted |
+| `warning` | `--warning-subtle` | `--warning-subtle-foreground` | Needs attention, expiring |
+| `danger` | `--danger-subtle` | `--danger-subtle-foreground` | Failed, revoked, destructive |
+
+- The tokens are HSL triples: write `hsl(var(--success-subtle))`, never bare `var(…)`.
+  In component source the classes are `bg-success-subtle text-success-subtle-foreground`.
+- Never write a tone's hex value or a palette class such as `bg-green-100`: neither
+  follows the theme switch. `os validate` warns `style-raw-status-color` on a raw hex of a
+  status token in `responsiveStyles` and names the token.
+- Prefer a block that takes a tone ([below](#which-block)) to styling a box yourself.
+
+**Two words, no aliases.** A chip's colour is a `tone` (the five above). A notice's
+seriousness is a `severity`: `info`, `success`, `warning` or `error`, the set the record
+page banner and an action's notices already use, and `error` draws in the `danger`
+colours. `badge` refuses `error`; `alert` refuses `danger` and `neutral`.
+
+## The page frame [#page-frame]
+
+The frame around a page is derived from its `type`; no key selects it.
+
+- **Column pages** (`home`, `app`, `utility`) draw the title, the description and every
+  region in one centred column, 720px wide, or 960px when the page holds a table anywhere
+  in its tree. A `main` region with `width: 'full'` is the one way out.
+- **Toolbar pages** (`list`, `record`) keep their toolbar and full width.
+- **One `h1`.** On a column page the frame draws the page's `label` as the page's only
+  `h1`: 24px semibold, 20px below 768px, with the `description` under it at 14px in the
+  muted colour; a titled `page:header` block in a region takes its place. A record page's
+  `h1` is its `page:header`. Any other page keeps its title where it was: in the console's
+  page header, or on a phone drawn by the page at 30px. No page writes a second `h1`.
+- **Sections are not cards.** A section is a 16px semibold `h2`, an optional 14px muted
+  description and its content, set apart from the next by space and a hairline. A card
+  draws around one item of a set (a plan, a member), never around a whole section.
+- **The danger zone** sits last on the page, in one box outlined in the danger tone.
+- **Phone** (below 768px): the title is 20px, the column is the viewport less 16px on each
+  side, sections and rails stack, and the shell's top bar is the only bar.
+
+### Source pages start at `h2` [#source-headings]
+
+A page of `kind: 'html'` or `'react'` composes its own layout, and on a column page
+(`home`, `app`, `utility`) the frame still draws its title and description above the
+source. An `h1` in the source is a second title on screen, so the source's own headings
+start at `h2`. A page that declares no `type` is a `record` page, not a column page.
+
+{/* os:check */}
+```typescript
+import { definePage } from '@objectstack/spec/ui';
+
+export const ReleaseNotesPage = definePage({
+  name: 'crm_release_notes', label: 'Release Notes', type: 'home', kind: 'html',
+  source: `
+<flex direction="col" gap={6}>
+  <h2 style={{"fontSize":"var(--font-size-base)","fontWeight":600}}>This week</h2>
+  <object-metric objectName="ticket" aggregate={{"function":"count"}} label="Open tickets" />
+</flex>`,
+});
+```
+
+## Which block [#which-block]
+
+| You need | Block | Key |
+| :--- | :--- | :--- |
+| A status chip | `badge` | `tone` |
+| A callout (notice, warning, error) | `alert` | `severity` |
+| A status column in a table | `row-table` | a column's `format: 'badge'` with `tones` |
+| A status beside a hero heading | `hero` | `statusTone` (the five tones) |
+| A banner on a record page | `record:alert` | `severity` |
+
+`alert` still reads its older `variant` (`default` / `destructive`) on pages that carry it,
+but only when `severity` is not set; a new page writes `severity`.
+
+A `row-table` badge column maps each value to a tone with `tones`; a value the map does
+not name draws `neutral`. The optional `enum` map gives each value its label; without it
+the value is drawn as written. `tones` on a column that is not `badge`, or a word outside
+the five, is refused with its reason.
+
+{/* os:check */}
+```typescript
+import type { PageComponent } from '@objectstack/spec/ui';
+
+const status: PageComponent = {
+  type: 'badge',
+  properties: { label: 'Active', tone: 'success' },
+};
+
+const notice: PageComponent = {
+  type: 'alert',
+  properties: {
+    title: 'Trial ends in 3 days',
+    description: 'Add a payment method to keep your data.',
+    severity: 'warning',
+  },
+};
+
+const invitations: PageComponent = {
+  type: 'row-table',
+  dataSource: { provider: 'api', read: { url: '/api/v1/team/invitations' }, path: 'data' },
+  properties: {
+    rows: '${data.invitations}',
+    columns: [
+      { path: 'email', label: 'Email' },
+      {
+        path: 'status', label: 'Status', format: 'badge',
+        enum: { accepted: 'Accepted', pending: 'Pending', expired: 'Expired' },
+        tones: { accepted: 'success', pending: 'info', expired: 'warning' },
+      },
+      { path: 'sentAt', label: 'Sent', format: 'datetime' },
+    ],
+  },
+};
+```
+
+## Related [#related]
+
+- [Page metadata](/docs/ui/pages) — page types, templates, regions and data sources.
+- [React pages](/docs/ui/react-pages) — the two source tiers.
+- [Layout & basic components](/docs/ui/components/ui) — every input of `badge` and `alert`.

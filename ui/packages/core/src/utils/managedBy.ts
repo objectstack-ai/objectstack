@@ -32,11 +32,14 @@
  * in `@object-ui/app-shell`.
  */
 
+// From `./browser-safe`, the zod-free entry (#40029): the resolver is the same
+// object `@objectstack/spec/data` serves, without the object schema graph on
+// the first load.
 import {
   resolveCrudAffordances as resolveSpecCrudAffordances,
   type CrudAffordances,
   type RowCrudPredicates,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 
 export type { ManagedByBucket } from '@object-ui/types';
 

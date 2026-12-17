@@ -8,17 +8,21 @@
  * are shared by `file-value` and the file widgets, not published surface.
  * What renderers read is `FileValueView.metadataRefused`.
  */
-import { FileRefusedValueSchema, type FileRefusedValue } from '@objectstack/spec/data';
+import { isFileRefusedValueShape } from '@objectstack/spec/browser-safe';
+import type { FileRefusedValue } from '@objectstack/spec/data';
 
 /**
  * Is this value the platform's refused marker `{ id, metadataRefused: true }`?
  *
- * Judged by the spec's own closed `FileRefusedValueSchema`, not by a second
- * hand-written shape here: an object with any other key is not the marker,
- * and reads through `readFileValue`'s ordinary object arm.
+ * Judged by the spec's own zod-free reading of its closed
+ * `FileRefusedValueSchema` (`isFileRefusedValueShape`, pinned there to the
+ * schema's verdict), not by a second hand-written shape here: an object with
+ * any other key is not the marker, and reads through `readFileValue`'s
+ * ordinary object arm. Zod-free because every file cell on the first load
+ * asks it (#40029).
  */
 export function isFileRefusedValue(value: unknown): value is FileRefusedValue {
-  return FileRefusedValueSchema.safeParse(value).success;
+  return isFileRefusedValueShape(value);
 }
 
 /**

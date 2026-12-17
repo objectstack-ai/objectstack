@@ -16,7 +16,7 @@
  *    and a body table a field group makes one (`keepsTab`), each by its
  *    relationship id `child.field` — the id the reader's own arrangement and
  *    the page's `?related=` use. A list whose FK says `relatedList: false`,
- *    a child the API does not serve and a `relatedList: 'primary'` table are
+ *    and a child the API does not serve are
  *    no tab of the page whatever `relatedLists` says, so they are not offered;
  *  - the built-in tabs, each at the place the page draws it: the attachments
  *    tab where the object enables files, shown or hidden; 审批 and 动态,
