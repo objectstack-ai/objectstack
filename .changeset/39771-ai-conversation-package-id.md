@@ -1,12 +1,12 @@
 ---
-'@objectstack/spec': patch
-'@objectstack/client': patch
+'@objectstack/spec': minor
+'@objectstack/client': minor
 ---
 
 feat(spec,client): the AI conversation schemas and `client.ai.conversations` carry the app a conversation was started in (`packageId`)
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 The hosted AI service records the app a conversation is started in and lists conversations by app, and now the contract declares it. `AiConversationSchema`, `CreateAiConversationRequestSchema` and `ListAiConversationsRequestSchema` each gain an optional `packageId`:
 
