@@ -604,6 +604,30 @@ export const AgentSchema = lazySchema(() => strictObject({
   /** Capabilities — Skill-based (primary) */
   skills: z.array(z.string().regex(/^[a-z_][a-z0-9_]*$/)).optional().describe('Skill names to attach (Agent→Skill→Tool architecture)'),
 
+  /**
+   * Whether a run of this agent may search the web through the model
+   * provider's own search tool (objectstack-ai/cloud#5791). Off unless set.
+   *
+   * It is read only where cloud runs a customer agent: the open edition runs
+   * no agent, and the platform agents (`ask`, `build`) never read it. Whether
+   * a run can search is decided at run time by the deployment's AI settings
+   * and the provider the model resolves to, which the spec does not know, so
+   * nothing here or at publish judges it: a run whose environment does not
+   * allow it is refused before the model is called
+   * (`web_search_unavailable`, `AiAgentRunRefusalReasonSchema`).
+   *
+   * The model writes the search queries from what the run reads, and they go
+   * to the model provider: switching it on gives a run an outbound channel
+   * that a run without it does not have (ADR-0164 point 7 keeps the queries
+   * and results out of the run record, which counts searches only). The
+   * person who publishes the agent decides that.
+   */
+  webSearch: z.boolean().default(false).describe(
+    'Let a run search the web through the model provider\'s own search tool (default false). Read only where '
+    + 'cloud runs customer agents; whether a run can search is up to the deployment\'s AI settings and the '
+    + 'provider of the model, and a run the environment does not allow is refused. The open edition runs no agent',
+  ),
+
   /** Interface */
   active: z.boolean().default(true),
 
