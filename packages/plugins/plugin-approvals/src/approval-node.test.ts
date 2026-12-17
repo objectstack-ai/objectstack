@@ -644,10 +644,36 @@ describe('approval node config — service-written snapshot keys cannot be autho
     const issues = (refusal as { issues?: Array<{ path: unknown[]; message: string }> } | undefined)?.issues ?? [];
     const onKey = issues.filter((i) => i.path.join('.') === `nodes.1.config.${key}`);
     expect(onKey).toHaveLength(1);
-    expect(onKey[0].message).toContain('Unrecognized key');
+    expect(onKey[0].message).toContain(`\`${key}\``);
     // And nothing runs: no flow was registered, so no request opened.
     await automation.execute('seeded_gate', { object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter' }).catch(() => undefined);
     expect(await fake.find('sys_approval_request', {})).toHaveLength(0);
     expect(automation.listSuspendedRuns()).toHaveLength(0);
+  });
+
+  // Registration is not the only way a flow reaches the engine (a stored flow
+  // armed at rest, a direct caller), so the executor's own parse is the gate
+  // `openNodeRequest` sits behind: it is its only caller.
+  it.each(Object.keys(SEEDED))('the approval executor refuses a config naming `%s` before any request opens', async (key) => {
+    const engine = new AutomationEngine(noopLogger as any);
+    const executors: Array<{ type: string; execute: (...args: any[]) => Promise<any> }> = [];
+    const register = engine.registerNodeExecutor.bind(engine);
+    (engine as any).registerNodeExecutor = (executor: any) => { executors.push(executor); return register(executor); };
+    const engineDouble = makeFakeEngine();
+    const service = new ApprovalService({ engine: engineDouble as any, logger: noopLogger });
+    service.attachAutomation(engine);
+    registerApprovalNode(engine, service, noopLogger);
+    const approval = executors.find((e) => e.type === 'approval')!;
+
+    const result = await approval.execute(
+      { id: 'gate', type: 'approval', label: 'Gate', config: { approvers: [{ type: 'user', value: 'u1' }], [key]: SEEDED[key] } },
+      new Map<string, unknown>([['$runId', 'run_1'], ['$record', { id: 'd1' }]]),
+      { object: 'crm_deal', userId: 'submitter' },
+    );
+
+    expect(result.success).toBe(false);
+    // The refusal names the key (its wording is the contract's, not pinned here).
+    expect(String(result.error)).toContain(`\`${key}\``);
+    expect(await engineDouble.find('sys_approval_request', {})).toHaveLength(0);
   });
 });

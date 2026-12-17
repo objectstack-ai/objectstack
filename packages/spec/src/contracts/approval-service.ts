@@ -44,9 +44,10 @@ import type {
  * `'api_key'`); the action-link redemption sets `'action_link'` on the context
  * it decides as the link's approver (a link approves or rejects, so it reaches
  * `decide` only). On a decision the service passes it on beside the decider as
- * `ResumeSignal.deciderCredential`; on a send-back, as
- * `ResumeSignal.chainEndedBy` (see {@link IApprovalService.sendBack}). Either
- * way a session or a link ends the run's agent chain and a key keeps it.
+ * `ResumeSignal.deciderCredential`, where a session or a link ends the run's
+ * agent chain and a key keeps it. On a send-back a session or a link ends the
+ * chain too and is passed on as `ResumeSignal.chainEndedBy`; a key keeps the
+ * chain and is passed on as neither (see {@link IApprovalService.sendBack}).
  *
  * A host that writes its own decision or send-back door marks the context it
  * hands the service the same way, from the credential that admitted its
@@ -1760,15 +1761,17 @@ export interface IApprovalService {
    * ends the run's agent chain: the `returned` status mirror carries no chain,
    * a request that kept the run's chain records that it ended, and the revise
    * resume names the credential as `ResumeSignal.chainEndedBy` and no
-   * `resumedBy`, so the revise segment keeps the run's identity. Marked `'api_key'`, or not marked, the
-   * chain is kept and the resume names neither.
+   * `resumedBy`, so the revise segment keeps the run's identity. Marked
+   * `'api_key'`, not marked, or sent by an AI service account, the chain is
+   * kept and the resume names neither.
    *
    * Past the revision limit the auto-reject reads as a reject: from a session
    * or a link sender it names the sender as `resumedBy`, with that credential
    * as `deciderCredential` and the impersonating administrator, if any, as
-   * `impersonatedBy`, so the reject segment runs as the sender, whether or not
-   * the run carries an agent chain. From a key or an unmarked sender it names
-   * no decider, and the reject segment runs as the run's own user.
+   * `impersonatedBy`, so the reject segment runs as the sender and ends the
+   * chain as a decision does. The sender is named whether or not the run
+   * carries an agent chain. From any other sender it names no decider, and the
+   * reject segment runs as the run's own user.
    */
   sendBack(
     requestId: string,
