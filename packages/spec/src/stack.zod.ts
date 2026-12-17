@@ -10,7 +10,7 @@ import {
   UNMANAGED_INSTALL_REFUSING_DISPOSITIONS,
   unmanagedInstallValueCarries,
 } from './kernel/unmanaged-install';
-import { PLURAL_TO_SINGULAR, pluralToSingular } from './meta-spelling/manifest-collection-spelling';
+import { pluralToSingular } from './meta-spelling/manifest-collection-spelling';
 import { findNamespaceObjectNameClashes, namespacedHoldersMeet, validateObjectNamespacePrefix } from './kernel/namespace-prefix';
 import { validateNamespaceNotAddressLiteral } from './kernel/address-grammar';
 import { PLATFORM_CAPABILITY_TOKENS, RETIRED_PLATFORM_CAPABILITY_GUIDANCE } from './kernel/platform-capabilities';
@@ -2909,8 +2909,8 @@ function validateUnmanagedInstallMode(config: ObjectStackDefinition): string[] {
   const findings: string[] = [];
   const judge = (value: unknown, key: string, where: string): void => {
     if (!unmanagedInstallValueCarries(value)) return;
-    const type = PLURAL_TO_SINGULAR[key];
-    if (type !== undefined) {
+    const type = pluralToSingular(key);
+    if (type !== key) {
       if (RUNTIME_UNCREATABLE_TYPES.has(type)) {
         const count = Array.isArray(value) ? value.length : Object.keys(value as object).length;
         findings.push(

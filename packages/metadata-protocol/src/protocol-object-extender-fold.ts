@@ -27,7 +27,7 @@
  * not move.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 /**
@@ -49,7 +49,7 @@ export function foldObjectExtendersFromRegistry(
     onlyExtensionsOf?: string,
     withoutExtensionsOf?: string,
 ): unknown {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (singular !== 'object') return body;
     if (body === null || typeof body !== 'object') return body;
     // [#8027] The list caller reads the name off the ROW rather than off a

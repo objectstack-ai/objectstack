@@ -37,7 +37,7 @@ import { SysMetadataRepository } from './sys-metadata-repository.js';
 import type { SysMetadataEngine } from './sys-metadata-repository.js';
 import { storedRowDocument } from './item-lock.js';
 import { bumpWriteEpoch } from './meta-overlay-cache.js';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { IObjectQLEngine, IPubSub } from '@objectstack/spec/contracts';
 import { isPairOf } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -105,7 +105,7 @@ export class ProtocolClassHeadFacet {
 
     /** The body of `ObjectStackProtocolImplementation#registerPublishMaterializer`; the method's docblock there is its contract. */
     static registerPublishMaterializer(host: Pick<ProtocolHost, 'publishMaterializers'>, type: string, materializer: PublishMaterializer): void {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         host.publishMaterializers.set(singular, materializer);
     }
 
@@ -170,19 +170,19 @@ export class ProtocolClassHeadFacet {
 
     /** The body of `ObjectStackProtocolImplementation#registerMutationProjector`; the method's docblock there is its contract. */
     static registerMutationProjector(host: Pick<ProtocolHost, 'mutationProjectors'>, type: string, projector: MetadataMutationProjector): void {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         host.mutationProjectors.set(singular, projector);
     }
 
     /** The body of `ObjectStackProtocolImplementation#registerAuthoringGate`; the method's docblock there is its contract. */
     static registerAuthoringGate(host: Pick<ProtocolHost, 'authoringGates'>, type: string, gate: MetadataAuthoringGate): void {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         host.authoringGates.set(singular, gate);
     }
 
     /** The body of `ObjectStackProtocolImplementation#registerCredentialChannel`; the method's docblock there is its contract. */
     static registerCredentialChannel(host: Pick<ProtocolHost, 'credentialChannels'>, type: string, channel: MetadataCredentialChannel): void {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         host.credentialChannels.set(singular, channel);
     }
 
@@ -248,7 +248,7 @@ export class ProtocolClassHeadFacet {
             item: unknown,
             name: string,
             binding: string | null | undefined,): Error | undefined {
-        if ((PLURAL_TO_SINGULAR[type] ?? type) !== OBJECT_EXTENSION_TYPE) return undefined;
+        if (pluralToSingular(type) !== OBJECT_EXTENSION_TYPE) return undefined;
         return objectExtensionItemRefusal(OBJECT_EXTENSION_TYPE, {
             item,
             name,

@@ -60,7 +60,7 @@ import {
     OverrideDeclarationSchema,
     type OverrideClassificationBasis,
 } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
 import { ITEM_KEY_DISCRIMINATORS, isPairOf, itemDiscriminator, pairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -213,7 +213,7 @@ function sealedDeclareOrRenameTail(
     writerPackageId: unknown,
     installed: InstalledManifestLookup,
 ): string {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (!isOpenOverrideType(singular) || typeof basePackageId !== 'string') return '';
     const pair = pairOf(basePackageId, installed);
     if (!pair.ok) return '';
@@ -241,7 +241,7 @@ function sealedDeclareOrRenameClause(
     writerPackageId: unknown,
     installed: InstalledManifestLookup,
 ): string | undefined {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (!isOpenOverrideType(singular) || typeof basePackageId !== 'string') return undefined;
     const pair = pairOf(basePackageId, installed);
     if (!pair.ok) return undefined;
@@ -320,7 +320,7 @@ function closedOverlayWriteClauses(
     request: { type: string; name: string },
     closed: { base: string; pair: string },
 ) {
-    const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+    const type = pluralToSingular(request.type);
     const item = `'${type}/${request.name}'`;
     const shipped = `ships in '${closed.base}'`;
     const pair = `'${closed.pair}' (?package=${closed.pair})`;
@@ -349,7 +349,7 @@ function kernelOverlayWriteRefusal(
     address: 'packageless' | 'named_base',
     operation: PackagelessWriteOperation,
 ): Error {
-    const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+    const type = pluralToSingular(request.type);
     const item = `'${type}/${request.name}' ships in kernel package '${base}' (scope '${kernelScope}')`;
     const write = address === 'packageless'
         ? (operation === 'delete' || operation === 'rollback'
@@ -690,7 +690,7 @@ export function namedBaseCloseSubject(
     if (fix === null) return null;
 
     // The gate's verdict on the declared body, written into the pair.
-    const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+    const type = pluralToSingular(request.type);
     const written = isPlainRecord(request.item) ? request.item : undefined;
     const member = written !== undefined && request.member === undefined
         ? overlayMemberOfBody(type, written)
@@ -783,7 +783,7 @@ export function isPairRowRemoval(
     packageId: unknown,
     installed: InstalledManifestLookup,
 ): boolean {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (!isOpenOverrideType(singular)) return false;
     if (typeof basePackageId !== 'string') return false;
     if (typeof packageId !== 'string' || packageId.length === 0) return false;
@@ -851,7 +851,7 @@ export function actionOverrideWidening(baseItem: unknown, overrideItem: unknown)
  * type literal. The save is BODY-addressed, so the member is the body's own.
  */
 export function overrideWriteMemberOf(type: string, item: unknown): string | undefined {
-    return itemDiscriminator(PLURAL_TO_SINGULAR[type] ?? type, item);
+    return itemDiscriminator(pluralToSingular(type), item);
 }
 
 /**
@@ -1144,7 +1144,7 @@ export function judgeOverrideWrite(
     subject: OverrideWriteSubject,
     closure: OverrideWriteClosure,
 ): OverrideWriteVerdict {
-    const type = PLURAL_TO_SINGULAR[subject.type] ?? subject.type;
+    const type = pluralToSingular(subject.type);
     const { name } = subject;
     const packageId = typeof subject.packageId === 'string' && subject.packageId.length > 0
         ? subject.packageId
@@ -1285,8 +1285,8 @@ const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
 export function overrideWriteItemsOf(body: Record<string, unknown>, at = ''): OverrideWriteItem[] {
     const out: OverrideWriteItem[] = [];
     for (const [plural, collection] of Object.entries(body)) {
-        const type = (PLURAL_TO_SINGULAR as Record<string, string | undefined>)[plural];
-        if (type === undefined || collection === null || typeof collection !== 'object') continue;
+        const type = pluralToSingular(plural);
+        if (type === plural || collection === null || typeof collection !== 'object') continue;
         const entries: Array<[string, unknown, string | undefined]> = Array.isArray(collection)
             ? collection.map((item, i): [string, unknown, string | undefined] => [`${at}${plural}[${i}]`, item, undefined])
             : Object.entries(collection).map(([key, item]): [string, unknown, string | undefined] => [`${at}${plural}.${key}`, item, key]);
@@ -1365,7 +1365,7 @@ export function overrideWriteVerdict(
     // of that name on another object is no shipper of it, so an override that
     // moves the action to another object is refused here as it is there.
     const onItsObject = (a: unknown): boolean => !declaration.present
-        || (PLURAL_TO_SINGULAR[request.type] ?? request.type) !== 'action'
+        || pluralToSingular(request.type) !== 'action'
         || overrideWriteActionObjectOf(a) === overrideWriteActionObjectOf(request.item);
     const shippers = dependencies === undefined || dependencies.length === 0
         ? []
@@ -1388,7 +1388,7 @@ export function overrideWriteVerdict(
             // parse still holds such an artifact, no read serves it, and the
             // `form` override that switches it off is admitted over it as
             // `os validate` admits it (`validate-form-override-base`).
-            ...((PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'form'
+            ...(pluralToSingular(request.type) === 'form'
                 ? this.shippedArtifactsOf('view', request.name)
                     .filter((a) => projectViewForms(a).forms.some((form) => form.name === request.name))
                     .map((a) => (a as { _packageId?: unknown } | null | undefined)?._packageId)

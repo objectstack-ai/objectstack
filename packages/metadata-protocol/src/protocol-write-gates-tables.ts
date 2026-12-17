@@ -18,7 +18,7 @@
  * surface does not move.
  */
 
-import { SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { singularToPlural } from '@objectstack/spec/shared';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 
 export class ProtocolWriteGatesTables {
@@ -28,8 +28,7 @@ export class ProtocolWriteGatesTables {
         for (const entry of DEFAULT_METADATA_TYPE_REGISTRY) {
             if (!entry.allowEnvironmentOverlay) continue;
             out.add(entry.type);
-            const plural = SINGULAR_TO_PLURAL[entry.type];
-            if (plural) out.add(plural);
+            out.add(singularToPlural(entry.type));
         }
         return out;
     })();
@@ -39,8 +38,7 @@ export class ProtocolWriteGatesTables {
         const out = new Set<string>();
         for (const entry of DEFAULT_METADATA_TYPE_REGISTRY) {
             out.add(entry.type);
-            const plural = SINGULAR_TO_PLURAL[entry.type];
-            if (plural) out.add(plural);
+            out.add(singularToPlural(entry.type));
         }
         return out;
     })();
@@ -51,8 +49,7 @@ export class ProtocolWriteGatesTables {
         for (const entry of DEFAULT_METADATA_TYPE_REGISTRY) {
             if (!entry.allowRuntimeCreate) continue;
             out.add(entry.type);
-            const plural = SINGULAR_TO_PLURAL[entry.type];
-            if (plural) out.add(plural);
+            out.add(singularToPlural(entry.type));
         }
         return out;
     })();
@@ -63,8 +60,7 @@ export class ProtocolWriteGatesTables {
         for (const entry of DEFAULT_METADATA_TYPE_REGISTRY) {
             if (!entry.supportsOverlay) continue;
             out.add(entry.type);
-            const plural = SINGULAR_TO_PLURAL[entry.type];
-            if (plural) out.add(plural);
+            out.add(singularToPlural(entry.type));
         }
         return out;
     })();

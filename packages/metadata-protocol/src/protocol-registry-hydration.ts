@@ -35,7 +35,7 @@ import { installedManifestsOf, isPairOf, isTenantAuthored, itemDiscriminator } f
 import type { InstalledPackageSource } from '@objectstack/metadata-core';
 import { isPackageScopedType } from '@objectstack/core';
 import { PACKAGE_SLOTTED_STORE_TYPES } from '@objectstack/metadata';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { bindStoredRow } from './stored-row-binding.js';
 import { incomingTakesStoredFlowSlot } from './stored-flow-slot.js';
@@ -1336,7 +1336,7 @@ export class ProtocolRegistryHydrationFacet {
                  */
                 tenantAuthored?: boolean;
             },): Record<string, unknown>[] {
-        if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'view') return [];
+        if (pluralToSingular(type) !== 'view') return [];
         if (!isAggregatedViewContainer(data)) return [];
         const container = data as Record<string, any>;
         const viewObject = host.runtimeViewContainerObject(container);
@@ -2068,14 +2068,14 @@ export class ProtocolRegistryHydrationFacet {
         // [#28574] An `object_extension` has no shadow, baseline or overlay
         // entry to heal: its rows are `'extend'` contributors. The stored rows
         // that remain say which stay. See {@link resyncStoredObjectExtensions}.
-        if ((PLURAL_TO_SINGULAR[type] ?? type) === OBJECT_EXTENSION_TYPE) {
+        if (pluralToSingular(type) === OBJECT_EXTENSION_TYPE) {
             await host.resyncStoredObjectExtensions(name);
             return;
         }
         // [#39536] Nor has its twin: a `picklist_extension` row is its
         // package's contribution to the list, and the rows that remain say
         // which stay.
-        if ((PLURAL_TO_SINGULAR[type] ?? type) === PICKLIST_EXTENSION_TYPE) {
+        if (pluralToSingular(type) === PICKLIST_EXTENSION_TYPE) {
             try {
                 await resyncStoredPicklistExtensions(
                     (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry, name, {
@@ -2093,7 +2093,7 @@ export class ProtocolRegistryHydrationFacet {
         }
         try {
             const registry: any = host.engine.registry;
-            const singular = PLURAL_TO_SINGULAR[type] ?? type;
+            const singular = pluralToSingular(type);
             // The member's discriminator value (the canonical one when none was
             // named), or `undefined` for a type with no members — whose registry
             // calls below are then exactly the calls they always were.

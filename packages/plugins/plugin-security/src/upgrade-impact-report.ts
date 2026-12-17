@@ -131,7 +131,7 @@
 import { createHash } from 'node:crypto';
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
 import { isCodeArtifactBody, isTenantAuthored } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import {
   deliverUpgradeReport,
   type UpgradeReportDelivery,
@@ -413,7 +413,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A stored row's type, singular (the boot hydration's own normalization). */
 function storedTypeOf(row: Record<string, unknown>): string | undefined {
   const type = nameOf(row.type);
-  return type === undefined ? undefined : (PLURAL_TO_SINGULAR[type] ?? type);
+  return type === undefined ? undefined : pluralToSingular(type);
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

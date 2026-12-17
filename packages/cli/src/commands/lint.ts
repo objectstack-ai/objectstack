@@ -5,7 +5,7 @@ import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { bundleRequire } from 'bundle-require';
 import { normalizeStackInput, stackConversionsOf, type ConversionNotice } from '@objectstack/spec';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { PLURAL_TO_SINGULAR, pluralToSingular } from '@objectstack/spec/shared';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { GLOBAL_ACTION_OBJECT_KEY } from '@objectstack/objectql';
 import { loadConfig, BUNDLE_REQUIRE_EXTERNALS } from '../utils/config.js';
@@ -446,7 +446,7 @@ function isOverrideDeclaration(item: any): boolean {
 
 /** `emailTemplates` → `Email template`: the singular type, as a sentence's subject. */
 function metadataTypeLabel(collection: string): string {
-  const singular = PLURAL_TO_SINGULAR[collection] ?? collection;
+  const singular = pluralToSingular(collection);
   if (singular === 'api') return 'API';
   const words = singular.replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);

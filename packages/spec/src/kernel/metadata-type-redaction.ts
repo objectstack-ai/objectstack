@@ -78,7 +78,7 @@ import {
   listMetadataTypeSchemaTypes,
   listUnregisteredKindSchemaTypes,
 } from './metadata-type-schemas';
-import { PLURAL_TO_SINGULAR } from '../shared/metadata-collection.zod';
+import { pluralToSingular } from '../shared/metadata-collection.zod';
 // [#21565] The family set and its predicate: declared in a leaf, re-exported below.
 // [#21654] So is the one prescription a refusal of the family's reach ends on.
 import {
@@ -215,8 +215,13 @@ const EXTRA_METADATA_TYPE_REDACTORS = new Map<string, MetadataTypeRedactor>();
  * not a failure.
  */
 export function getMetadataTypeRedactor(type: string): MetadataTypeRedactor | undefined {
+  // By OWN key: the table is an ordinary object, so a bare index answers an
+  // inherited member for an off-vocabulary type (`constructor` -> the `Object`
+  // function), which the caller would then run as the redactor.
   return EXTRA_METADATA_TYPE_REDACTORS.get(type)
-    ?? BUILTIN_METADATA_TYPE_REDACTORS[type]
+    ?? (Object.prototype.hasOwnProperty.call(BUILTIN_METADATA_TYPE_REDACTORS, type)
+      ? BUILTIN_METADATA_TYPE_REDACTORS[type]
+      : undefined)
     ?? derivedCredentialRedactorFor(getMetadataTypeSchema(type));
 }
 
@@ -336,7 +341,10 @@ const BUILTIN_CARRY_FORWARD_RETIREMENTS: Record<string, MetadataCarryForwardReti
  * `datasource` today).
  */
 export function getMetadataTypeCarryForwardRetirement(type: string): MetadataCarryForwardRetirement | undefined {
-  return BUILTIN_CARRY_FORWARD_RETIREMENTS[type];
+  // By own key, for the reason `getMetadataTypeRedactor` gives.
+  return Object.prototype.hasOwnProperty.call(BUILTIN_CARRY_FORWARD_RETIREMENTS, type)
+    ? BUILTIN_CARRY_FORWARD_RETIREMENTS[type]
+    : undefined;
 }
 
 /**
@@ -404,7 +412,7 @@ export function redactStoredMetadataBody(
 ): { ok: true; body: unknown } | { ok: false } {
   if (body === undefined || body === null) return { ok: true, body };
   if (typeof type !== 'string' || type === '') return { ok: false };
-  const redactor = getMetadataTypeRedactor(PLURAL_TO_SINGULAR[type] ?? type);
+  const redactor = getMetadataTypeRedactor(pluralToSingular(type));
   if (!redactor) return { ok: true, body };
 
   let parsed: unknown = body;

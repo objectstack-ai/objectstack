@@ -31,7 +31,7 @@
  * not move.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { clientFacingFailureText } from './protocol.js';
 
@@ -69,7 +69,7 @@ export async function unmanagedImportCollisions(
                 context: { isSystem: true },
             })) as Array<{ type?: unknown; name?: unknown; package_id?: unknown }>;
             for (const row of rows ?? []) {
-                const type = PLURAL_TO_SINGULAR[String(row.type)] ?? String(row.type);
+                const type = pluralToSingular(String(row.type));
                 const key = `${type}/${String(row.name)}`;
                 if (!wanted.has(key) || found.has(key)) continue;
                 found.set(key, {

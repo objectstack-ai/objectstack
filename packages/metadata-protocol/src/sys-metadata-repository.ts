@@ -86,7 +86,7 @@ import type {
   HistoryOptions,
 } from '@objectstack/metadata-core';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { pluralToSingular, singularToPlural } from '@objectstack/spec/shared';
 import { I18nLabelSchema, type I18nLabel } from '@objectstack/spec/ui';
 import type { IObjectQLEngine } from '@objectstack/core';
 // [#7682] The read-only-package predicate, imported rather than re-spelled —
@@ -494,10 +494,9 @@ export function envWritableMetadataTypes(): ReadonlySet<string> {
   for (const tok of raw.split(',')) {
     const t = tok.trim();
     if (!t) continue;
-    const singular = PLURAL_TO_SINGULAR[t] ?? t;
+    const singular = pluralToSingular(t);
     set.add(singular);
-    const plural = SINGULAR_TO_PLURAL[singular];
-    if (plural) set.add(plural);
+    set.add(singularToPlural(singular));
   }
   _envWritableMetadataTypes = set;
   return set;
@@ -779,7 +778,7 @@ export function actionHeldOnlyOnOtherObjects(
   item: unknown,
   activeRows: ReadonlyArray<{ package_id?: unknown; metadata?: unknown }>,
 ): boolean {
-  if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'action') return false;
+  if (pluralToSingular(type) !== 'action') return false;
   const held = activeRows.filter(isPackageBoundRow);
   return held.length > 0 && actionRowsBindingObjectOf(item, held).length === 0;
 }
@@ -800,7 +799,7 @@ export function holdsEnvironmentOwnAction(
   type: string,
   activeRows: ReadonlyArray<{ package_id?: unknown; metadata?: unknown }>,
 ): boolean {
-  if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'action') return false;
+  if (pluralToSingular(type) !== 'action') return false;
   return activeRows.some((row) => {
     if (isPackageBoundRow(row)) return false;
     let body: unknown;
@@ -1205,7 +1204,7 @@ export class SysMetadataRepository implements MetadataRepository {
       if (
         row
         && body !== undefined
-        && (PLURAL_TO_SINGULAR[ref.type] ?? ref.type) === 'action'
+        && pluralToSingular(ref.type) === 'action'
         && actionRowsBindingObjectOf(body, [row as { metadata?: unknown }]).length === 0
       ) {
         row = null;
@@ -2767,7 +2766,7 @@ export class SysMetadataRepository implements MetadataRepository {
     packageId?: string | null,
   ): void {
     const { type } = ref;
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const allowedByRegistry = OVERLAY_ALLOWED_TYPES.has(singular) || OVERLAY_ALLOWED_TYPES.has(type);
     if (allowedByRegistry) return;
 
@@ -2894,7 +2893,7 @@ export class SysMetadataRepository implements MetadataRepository {
       // Without it the operator who just set the variable reads a refusal that
       // looks like the variable was ignored, and sets it again.
       + (hatchOpen
-        ? ` (OS_METADATA_WRITABLE is set for '${PLURAL_TO_SINGULAR[type] ?? type}': it unlocks the metadata `
+        ? ` (OS_METADATA_WRITABLE is set for '${pluralToSingular(type)}': it unlocks the metadata `
           + `TYPE, not package writability, so it does not make a read-only package a writable base.)`
         : ''),
     );
@@ -2936,7 +2935,7 @@ export class SysMetadataRepository implements MetadataRepository {
    * moves. ⛔ Do not re-privatise without deleting that call site.
    */
   static readOnlyBaseOverrideError(type: string, packageId: string): Error {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     // [#20910, ADR-0126 §2] A type with a Regime C row is told its row's
     // sanctioned path — never the hatch: a locked Regime C base is customized
     // by its clone or switched off. The opener is shortened to the lock, so the
@@ -3027,7 +3026,7 @@ export class SysMetadataRepository implements MetadataRepository {
   ): void {
     const { type } = ref;
     if (intent !== 'runtime-only') {
-      const singular = PLURAL_TO_SINGULAR[type] ?? type;
+      const singular = pluralToSingular(type);
       if (OVERLAY_CAPABLE_TYPES.has(singular) || OVERLAY_CAPABLE_TYPES.has(type)) return;
       if (isOriginGatedType(singular)) return;
     }

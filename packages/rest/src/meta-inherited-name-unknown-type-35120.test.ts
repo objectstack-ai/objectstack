@@ -21,6 +21,8 @@
  *   `PUT  /meta/:type/:name`     | 400 INVALID_REQUEST      | 400 INVALID_REQUEST (#35120)
  *   `GET  /meta/:type/:name`     | 404 RESOURCE_NOT_FOUND   | 404 RESOURCE_NOT_FOUND (#40481)
  *   `DELETE /meta/:type/:name`   | 200 nothing to delete    | 200 nothing to delete (#40481)
+ *   `POST /meta/:type/:name/publish` | 404 NO_DRAFT         | 404 NO_DRAFT (#40481)
+ *   `GET  /meta/:type/:name/diff`    | 200 empty diff       | 200 empty diff (#40481)
  *
  * The last two rows were a residue of #35120: the spelling verdict in
  * `@objectstack/spec` (`metadata-url-spelling.ts`) let both doors past, and
@@ -33,6 +35,13 @@
  * (`pluralToSingular`, `singularToPlural`, `otherCollectionSpelling`), so an
  * inherited name is an unknown word there too and both rows answer what
  * `fieldz` answers.
+ *
+ * The publish and diff rows were the same residue one table further on. The
+ * publish read the draftable verdict and the draft address with the raw
+ * `PLURAL_TO_SINGULAR` index and answered 503 SERVICE_UNAVAILABLE; the diff
+ * looked the type's redactor up in `@objectstack/spec`'s built-in redactor
+ * table by raw index, ran the `Object` function it found as a redactor and
+ * answered 500 INTERNAL_ERROR. Both now read by own key.
  *
  * Before the spelling fix (measured by reverting it): both list and save rows
  * answered 503 SERVICE_UNAVAILABLE, and the item read and delete rows 500
@@ -176,5 +185,31 @@ describe('[#40481] the single-item read and the delete answer what `fieldz` answ
         expect(answer.status).toBe(control.status);
         expect(answer.body).toMatchObject({ success: true, reset: false });
         expect(await storedRows()).toHaveLength(0);
+    });
+});
+
+describe('[#40481] the publish and the diff answer what `fieldz` answers', () => {
+    const PUBLISH = `${ITEM}/publish`;
+    const DIFF = `${ITEM}/diff`;
+
+    it.each(INHERITED)('POST /meta/%s/:name/publish answers 404 NO_DRAFT, as `fieldz` does, and writes nothing', async (type) => {
+        const { call, storedRows } = await boot();
+        const control = await call('POST', PUBLISH, { type: CONTROL, name: NAME }, {});
+        expect([control.status, control.code]).toEqual([404, 'NO_DRAFT']);
+
+        const answer = await call('POST', PUBLISH, { type, name: NAME }, {});
+        expect([answer.status, answer.code]).toEqual([control.status, control.code]);
+        expect(await storedRows()).toHaveLength(0);
+    });
+
+    it.each(INHERITED)('GET /meta/%s/:name/diff answers 200 with the body `fieldz` gets', async (type) => {
+        const { call } = await boot();
+        const control = await call('GET', DIFF, { type: CONTROL, name: NAME });
+        expect(control.status).toBe(200);
+
+        const answer = await call('GET', DIFF, { type, name: NAME });
+        expect(answer.status).toBe(control.status);
+        expect(answer.code).toBeUndefined();
+        expect({ ...answer.body, type: undefined }).toEqual({ ...control.body, type: undefined });
     });
 });

@@ -38,7 +38,7 @@
  */
 
 import { applyConversionsToStoredItem, type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { withDeclaredPageTypeDefault } from './protocol.js';
 import { listSlotNameOf } from './protocol-object-extension-item.js';
@@ -61,7 +61,7 @@ export function convertStoredItem(
     type: string,
     data: unknown,
 ): unknown {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const converted = this.convertStoredItemDetailed(type, data, (n) => {
         // [#29596] The item's identity, not its `name` key: an `object_extension`
         // body carries `extend` and no `name`, so reading `name` warned every
@@ -86,7 +86,7 @@ export function convertStoredItemDetailed(
     onNotice?: (notice: ConversionNotice) => void,
     knownDatasources?: ReadonlyMap<string, { readonly schemaMode?: unknown }>,
 ): { item: unknown; notices: ConversionNotice[]; todos: ConversionTodoNotice[] } {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (singular === 'flow') return { item: data, notices: [], todos: [] };
     const notices: ConversionNotice[] = [];
     const todos: ConversionTodoNotice[] = [];

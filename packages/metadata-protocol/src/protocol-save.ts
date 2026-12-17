@@ -32,7 +32,8 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { ConflictError, itemDiscriminator, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
 import { authoringClientOf } from './draft-changes.js';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import {
     TRANSLATED_ECHO_NOTICE_ID,
@@ -220,7 +221,7 @@ export class ProtocolSaveFacet {
             item: unknown,
             saveName: string,
             packageId: string | null | undefined,): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
-        if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'view') return undefined;
+        if (pluralToSingular(type) !== 'view') return undefined;
         if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
         const body = item as Record<string, unknown>;
         const stamped = body.name ? body : { ...body, name: saveName };
@@ -841,7 +842,7 @@ export class ProtocolSaveFacet {
             && request.source === undefined
             && request.writeFace !== 'package-duplicate'
         ) {
-            const writeType = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+            const writeType = pluralToSingular(request.type);
             const address = await host.packagelessAddress(
                 writeType, request.name, itemDiscriminator(writeType, request.item),
             );
@@ -922,7 +923,7 @@ export class ProtocolSaveFacet {
             }
         }
 
-        const singularType = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+        const singularType = pluralToSingular(request.type);
 
         // [#23712] The draft a draft save naming no package writes
         // ({@link packagelessDraftAddress}): the repository resolves its
@@ -1613,9 +1614,9 @@ export class ProtocolSaveFacet {
                 if (clash) throw clash;
             }
             let baseline: unknown;
-            if ((PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'view'
+            if (pluralToSingular(request.type) === 'view'
                 && typeof host.engine.registry?.getItem === 'function') {
-                const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+                const alt = otherCollectionSpelling(request.type);
                 baseline = host.engine.registry.getItem(request.type, request.name)
                     ?? (alt ? host.engine.registry.getItem(alt, request.name) : undefined);
             }
@@ -2193,7 +2194,7 @@ export class ProtocolSaveFacet {
             }
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
-        const singularTypeForRepo = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+        const singularTypeForRepo = pluralToSingular(request.type);
         const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name) && !isOwnPackageItem(host.engine, singularTypeForRepo, request.name, request.packageId);
         // [ADR-0146 D2] An admitted declared override writes the pair's own
         // row; it edits no managed item, so the store judges a runtime write.
@@ -3709,7 +3710,7 @@ export async function packagelessRowHeldBaseAddress(
     name: string,
     member: string | undefined,
 ): Promise<string | undefined> {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const registry = host.engine?.registry as { readsByPackage?: (type: string) => boolean } | undefined;
     // The judgment's own first two exclusions, asked before any row is read.
     if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(singular) !== true) return undefined;
