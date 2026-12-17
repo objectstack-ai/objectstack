@@ -82,7 +82,7 @@ cp node_modules/@objectstack/spec/spec-changes.json .upgrade/
 os validate   # green (compare against validate-before.txt)
 tsc --noEmit  # tombstones type the retired keys as `never`
 os migrate meta --from 18 --to 19 --json  # `applied` [] and no `replayedNothing` (trap 2)
-# → write .upgrade/REPORT.md (template: §3.4)
+# → write .upgrade/REPORT.md (3.4)
 
 # 4 · 18 → 19 also owes (the last three per deployment)
 os build  # on "Access matrix drift": --update-access-matrix; the owner reviews the diff
@@ -97,22 +97,24 @@ os migrate meta --stored  # then --stored --apply --yes
    as `path: from → to (conversionId)` and writes only `--out`. `--write`
    rewrites an edit it can trace to one literal in one project file, lists every
    other with the reason, and never writes a semantic change. Port by hand
-   the edits it prints, or only lists; then replay (trap 2).
+   the edits it prints, or only lists.
 2. **A green `validate` does not mean the chain has nothing left.** A
    migration-chain-only conversion (a default flip) has no tombstone, so the old
-   shape validates. Replay the range you ported, `--from <floor> --to <target>`
-   (Quickstart step 3). `--from <target>` names an empty range and proves nothing.
+   shape validates. Replay the range you ported, `--from <floor> --to <target>`.
+   `--from <target>` names an empty range and proves nothing.
 3. **Stored `sys_metadata` rows are rewritten only at read**, by
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
    move (on 18.2 or earlier for such a row) run `os migrate meta --stored`, a
-   preview, then `os migrate meta --stored --apply --yes` — without `--yes` any
-   non-TTY is refused, `confirmation_required` — until
-   `os migrate meta --stored --json` exits 0. A release that dropped the
-   conversions answers 0 whatever the row holds. Never hand-edit `sys_metadata`.
+   preview, then `--stored --apply --yes` — without `--yes` any non-TTY is
+   refused, `confirmation_required` — until `--stored --json` exits 0. A
+   release that dropped the conversions answers 0 whatever the row holds.
+   Never hand-edit `sys_metadata`.
 4. **Data migrations are not metadata migrations.** The run names each
-   per-deployment gate; nothing in the upgrade observes whether it ran. ⛔ Carry
-   every gate it printed into the report as `pending`, by name.
+   per-deployment gate, what leaving it un-run costs, and its only writing
+   mode, `--apply`: read that output, do not re-derive it. Nothing in the
+   upgrade observes whether a gate ran. ⛔ Carry every gate it printed into
+   the report as `pending`, by name.
 5. **R2, code on a retired API, can keep compiling while it reads `undefined`.**
    Grep the project for each `--json` `todos[].surface`, and read the entry's
    `reason` before its `replacement`: if the old read was wrong, a rename
@@ -149,7 +151,7 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 | [1 · Mechanical layer](./references/examples-upgrade.md#1--mechanical-layer) | what a run does and prints, stored rows |
 | [The 18 → 19 run](./references/examples-upgrade.md#the-18--19-run-as-it-ships) | each step this crossing adds, as it ships |
 | [2 · Semantic residue](./references/examples-upgrade.md#2--semantic-residue) | where the prescriptions ship, a worked R1 (`transform`), the R2 and R3 searches |
-| [3 · Acceptance](./references/examples-upgrade.md#3--acceptance) | the four artifacts, the `REPORT.md` template; run the reverse check (3.5) |
+| [3 · Acceptance](./references/examples-upgrade.md#3--acceptance) | the four artifacts, the `REPORT.md` template |
 | [Failure modes](./references/examples-upgrade.md#failure-modes) | symptom → cause → fix, the `--json` error codes |
 | [The v17-canonical shapes](./references/examples-upgrade.md#the-v17-canonical-shapes-compiled) | the examples after the upgrade, type-checked |
 
