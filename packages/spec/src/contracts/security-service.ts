@@ -373,6 +373,103 @@ export interface AccessOverview {
 }
 
 /**
+ * What one grant source (a permission set alone, or a position alone) allows
+ * on the object {@link ISecurityService.describeObjectAccess} describes: each
+ * verb as the effective object-permission map answers it, and the record depth
+ * the grant DECLARES — the readings of {@link PositionObjectAccessEntry}, for
+ * one object.
+ */
+export interface ObjectAccessVerbs {
+  allowRead: boolean;
+  allowCreate: boolean;
+  allowEdit: boolean;
+  allowDelete: boolean;
+  allowExport: boolean;
+  allowTransfer: boolean;
+  /** As {@link PositionObjectAccessEntry.readScope}: `null` reads "the object's default record visibility decides". */
+  readScope: ObjectAccessScope | null;
+  /** As {@link PositionObjectAccessEntry.writeScope}. */
+  writeScope: ObjectAccessScope | null;
+}
+
+/** One permission set in {@link ObjectAccess.permissionSets}. */
+export interface ObjectAccessPermissionSet extends ObjectAccessVerbs {
+  /** The permission set's machine name. */
+  permissionSet: string;
+  /** The package that holds this definition of the set; `null` for the environment's own. */
+  packageId: string | null;
+  /**
+   * Whether every member holds this set as their baseline, beside any position
+   * or grant: `'member'` for a set of the human member baseline (the security
+   * plugin's `baselinePermissionSets`), `'external'` for the external
+   * members' baseline (`external_default`), `null` otherwise. The baseline is
+   * applied when a person's sets are resolved, not by a position's definition
+   * or a grant row, so `positions` and the counts below do NOT include it: a
+   * baseline set can read `positions: []` and `holderCount: 0` while every
+   * member (or every external member) holds it. The `everyone` position row
+   * carries the member baseline.
+   */
+  baseline: 'member' | 'external' | null;
+  /**
+   * The positions whose definition grants the set IN FORCE, in catalog order,
+   * as {@link PermissionSetUsageSummary.positions} lists them. Empty for a set
+   * that reaches people only through a direct grant or the baseline
+   * ({@link baseline}), or nobody.
+   */
+  positions: string[];
+  /**
+   * As {@link PermissionSetUsageSummary.holderCount}: `null` when no count is a
+   * fact here. Reach is keyed by the set's name, so two rows of one name (two
+   * packages' definitions, ADR-0150 D4) carry the same `positions` and counts:
+   * they are one reach, not two to add up.
+   */
+  holderCount: number | null;
+  /** As {@link PermissionSetUsageSummary.directHolderCount}; keyed by name as `holderCount` is. */
+  directHolderCount: number | null;
+}
+
+/** One position in {@link ObjectAccess.positions}. */
+export interface ObjectAccessPosition extends ObjectAccessVerbs {
+  /** The position's machine name. */
+  position: string;
+  /** As {@link AccessOverviewPosition.holderCount}: `null` when no count is a fact here. */
+  holderCount: number | null;
+  /**
+   * The position's own sets that, each on its own, grant at least one verb on
+   * the object — {@link PositionObjectAccessEntry.grantedBy} for this object.
+   */
+  grantedBy: string[];
+}
+
+/** Return shape of {@link ISecurityService.describeObjectAccess}. */
+export interface ObjectAccess {
+  /** The object described, as asked. */
+  object: string;
+  /**
+   * Whether the object is registered in this environment with its package
+   * enabled. A name no object carries is still described (a set may name it),
+   * and says `false` here.
+   */
+  registered: boolean;
+  /** The organization the counts are taken in: the caller's active one, `null` with none. */
+  organizationId: string | null;
+  /**
+   * Every permission set in force in the catalog that, ON ITS OWN, grants at
+   * least one verb on the object, in catalog order: one row per holder of a
+   * name (ADR-0150 D4). A switched-off set grants nothing and is not listed.
+   */
+  permissionSets: ObjectAccessPermissionSet[];
+  /**
+   * Every position whose holders get at least one verb on the object through
+   * that position alone — the sets {@link describePositionObjectAccess} reads
+   * without `includeEveryone`, so `everyone` carries the member baseline — by
+   * name. `guest` and `platform_admin` are not listed, as the access overview
+   * lists neither (`platform_admin` may always access everything).
+   */
+  positions: ObjectAccessPosition[];
+}
+
+/**
  * How a permission set reaches a user, in {@link EffectivePermissionSet}. One
  * kind per channel through which the resolver enforcement uses
  * (`resolveUserAuthzGrants` in `@objectstack/core`, joined with the security
@@ -1327,6 +1424,35 @@ export interface ISecurityService {
    * and serves no overview at all, ⛔ never an empty one.
    */
   describeAccessOverview?(context?: SecurityContext): Promise<AccessOverview>;
+
+  /**
+   * Who may do what on ONE object: per permission set and per position, each
+   * verb (read, create, edit, delete, export, transfer) and the declared
+   * record depth — the question "which sets / which positions may delete
+   * accounts" answered in one read, for an access administrator or an AI
+   * assistant acting as one.
+   *
+   * Each row is {@link describePositionObjectAccess}'s computation for that
+   * object, run over one set alone (a set row) or over the position's own sets
+   * (a position row), so a row here, a chip on the overview and the position
+   * page cannot disagree. The positions a set is granted by and the people it
+   * reaches are {@link describePermissionSetUsage}'s readings, which do not
+   * count the member baseline (a set row says `baseline` instead); a
+   * position's holders are counted as {@link describeAccessOverview} counts
+   * them.
+   *
+   * Admits exactly the callers {@link describeAccessOverview} admits — a holder
+   * of `studio.access` or a system caller — and refuses anyone else before
+   * reading anything (`PermissionDeniedError`). Counts are told only to a
+   * caller who may read the rows they count; anyone else is told `null`.
+   *
+   * **THROWS on a read failure** — a set or a position that could not be read
+   * is never reported as granting nothing.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * and says the read is not served, ⛔ never an empty answer.
+   */
+  describeObjectAccess?(object: string, context?: SecurityContext): Promise<ObjectAccess>;
 
   /**
    * [#3544] Whether `context` may EXPORT `object` — the user-level export axis

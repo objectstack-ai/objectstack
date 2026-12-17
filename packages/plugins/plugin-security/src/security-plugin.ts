@@ -232,6 +232,7 @@ import {
 // computation for the position page and the access overview.
 import {
   describeAccessOverview,
+  describeObjectAccess,
   describePositionObjectAccess,
   type PositionAccessHost,
 } from './security-plugin-position-access.js';
@@ -325,6 +326,7 @@ import {
   type ControlledByParentWriteOutcome,
   type PositionGrantSummary,
   type AccessOverview,
+  type ObjectAccess,
   type PositionObjectAccess,
   type PermissionSetUsageSummary,
   type ExplainAccessRequest,
@@ -2381,7 +2383,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2395,6 +2397,7 @@ export class SecurityPlugin implements Plugin {
         describeEffectiveAccess: (...a) => this.describeEffectiveAccess(...a),
         describePositionGrants: (...a) => this.describePositionGrants(...a),
         describeAccessOverview: (...a) => this.describeAccessOverview(...a),
+        describeObjectAccess: (...a) => this.describeObjectAccess(...a),
         describePositionObjectAccess: (...a) => this.describePositionObjectAccess(...a),
         describePermissionSetUsage: (...a) => this.describePermissionSetUsage(...a),
         get epoch() { return readEpoch(); },
@@ -4173,6 +4176,16 @@ export class SecurityPlugin implements Plugin {
    */
   private describeAccessOverview(context?: any): Promise<AccessOverview> {
     return describeAccessOverview.call(this.positionAccessHost(), context);
+  }
+
+  /**
+   * `ISecurityService.describeObjectAccess` — per permission set and per
+   * position, what each grants on ONE object, on
+   * {@link describePositionObjectAccess}'s computation.
+   * The body lives in `security-plugin-position-access.ts` (see `PositionAccessHost`).
+   */
+  private describeObjectAccess(object: string, context?: any): Promise<ObjectAccess> {
+    return describeObjectAccess.call(this.positionAccessHost(), object, context);
   }
 
   /** The members `security-plugin-position-access.ts` reads, read live. */

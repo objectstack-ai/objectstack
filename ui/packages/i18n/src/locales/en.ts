@@ -6232,6 +6232,7 @@ const en = {
       list_metadata_items: 'List the metadata items',
       get_metadata_item: 'Read a metadata item',
       list_drafts: 'List the pending drafts',
+      describe_object_access: 'Check who can do what on an object',
       save_metadata_draft: 'Save a draft',
       delete_metadata_draft: 'Discard a draft',
     },

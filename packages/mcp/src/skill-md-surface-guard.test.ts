@@ -209,7 +209,7 @@ describe('SKILL.md ↔ native tool surface drift guard', () => {
 });
 
 /**
- * [#34766] The open draft door's five tools, named as the runtime registry
+ * [#34766] The open draft door's six tools, named as the runtime registry
  * names them (`OPEN_AUTHORING_READ_TOOL_NAMES` and
  * `OPEN_AUTHORING_WRITE_TOOL_NAMES` in
  * `@objectstack/runtime`, `src/domains/mcp-authoring.ts`; this package cannot
@@ -217,7 +217,7 @@ describe('SKILL.md ↔ native tool surface drift guard', () => {
  * the server by throwing, so a collision with any native tool would fail
  * every `metadata:write` request the open runtime serves.
  */
-const OPEN_DRAFT_DOOR_TOOLS = ['list_metadata_items', 'get_metadata_item', 'list_drafts', 'save_metadata_draft', 'delete_metadata_draft'];
+const OPEN_DRAFT_DOOR_TOOLS = ['list_metadata_items', 'get_metadata_item', 'list_drafts', 'describe_object_access', 'save_metadata_draft', 'delete_metadata_draft'];
 
 describe('[#34766] the open draft door\'s tools collide with no native tool', () => {
   it('registers beside the full native surface under every scope', async () => {

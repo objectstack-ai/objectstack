@@ -5356,6 +5356,7 @@ const es = {
       list_metadata_items: "Listar los elementos de metadatos",
       get_metadata_item: "Leer un elemento de metadatos",
       list_drafts: "Listar los borradores pendientes",
+      describe_object_access: "Consultar quién puede hacer qué en un objeto",
       save_metadata_draft: "Guardar un borrador",
       delete_metadata_draft: "Descartar un borrador",
     },

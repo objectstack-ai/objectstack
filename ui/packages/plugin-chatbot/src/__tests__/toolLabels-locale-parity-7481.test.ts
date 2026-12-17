@@ -216,13 +216,14 @@ describe('humanizeToolName resolves the newer tools through the pack (objectui#7
 });
 
 describe('the in-app authoring steps carry a label in every pack', () => {
-  it('reads the door`s five tools from the runtime source', () => {
+  it('reads the door`s six tools from the runtime source', () => {
     // An empty read would let the coverage case above pass over nothing: the
     // declarations are asserted found before they are trusted.
     expect(AUTHORING_DOOR_TOOLS).toEqual([
       'list_metadata_items',
       'get_metadata_item',
       'list_drafts',
+      'describe_object_access',
       'save_metadata_draft',
       'delete_metadata_draft',
     ]);

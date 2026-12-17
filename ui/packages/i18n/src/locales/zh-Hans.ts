@@ -5510,6 +5510,7 @@ const zh = {
       list_metadata_items: '列出元数据项',
       get_metadata_item: '读取一项元数据',
       list_drafts: '查看待发布的草稿',
+      describe_object_access: '查看谁能对对象做什么',
       save_metadata_draft: '保存为草稿',
       delete_metadata_draft: '丢弃一份草稿',
     },

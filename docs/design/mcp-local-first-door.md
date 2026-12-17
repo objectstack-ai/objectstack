@@ -78,6 +78,7 @@ Tools, registered by a new open registry behind `metadata:write`, each checking 
 | `save_metadata_draft({ type, name, item, package?, ifMatch?, clientSpecVersion? })` | `saveMetaItem({ mode: 'draft', surface: 'mcp' })` | **Returns `draftPublishVerdict` for the saved draft**, so the client sees every rule a publish would raise |
 | `delete_metadata_draft({ type, name })` | Discards a pending draft | |
 | `list_drafts({ package? })` | Pending drafts with their verdicts | The review queue, as the client sees it |
+| `describe_object_access({ object, userId?, recordId? })` | Who may do what on one object: per permission set and per position, each verb and declared depth; a named person's verdict through `explain` | Read; added later (objectstack-ai/cloud#5439), served by the security service's `describeObjectAccess` as the admitted person, whose own gates apply; the person, record and holder-count parts need `data:read` on the token too |
 
 > **Note (2026-11-17):** the two read tools are named `list_metadata_items` and `get_metadata_item`, because `list_metadata` is a cloud platform tool (`packages/spec/src/system/constants/platform-tool-names.ts:97`) and the open registry must not collide with it (seat ruling D3 on #34766, 2026-11-17).
 

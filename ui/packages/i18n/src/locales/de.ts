@@ -5251,6 +5251,7 @@ const de = {
       list_metadata_items: "Metadateneinträge auflisten",
       get_metadata_item: "Einen Metadateneintrag lesen",
       list_drafts: "Offene Entwürfe auflisten",
+      describe_object_access: "Nachsehen, wer was an einem Objekt darf",
       save_metadata_draft: "Als Entwurf speichern",
       delete_metadata_draft: "Einen Entwurf verwerfen",
     },

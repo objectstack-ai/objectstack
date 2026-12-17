@@ -5253,6 +5253,7 @@ const ja = {
       list_metadata_items: "メタデータ項目を一覧表示する",
       get_metadata_item: "メタデータ項目を読む",
       list_drafts: "未公開の下書きを一覧表示する",
+      describe_object_access: "オブジェクトで誰が何をできるかを確認する",
       save_metadata_draft: "下書きとして保存する",
       delete_metadata_draft: "下書きを破棄する",
     },

@@ -5352,6 +5352,7 @@ const fr = {
       list_metadata_items: "Lister les éléments de métadonnées",
       get_metadata_item: "Lire un élément de métadonnées",
       list_drafts: "Lister les brouillons en attente",
+      describe_object_access: "Vérifier qui peut faire quoi sur un objet",
       save_metadata_draft: "Enregistrer un brouillon",
       delete_metadata_draft: "Supprimer un brouillon",
     },

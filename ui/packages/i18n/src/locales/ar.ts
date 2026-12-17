@@ -5669,6 +5669,7 @@ const ar = {
       list_metadata_items: "سرد عناصر البيانات الوصفية",
       get_metadata_item: "قراءة عنصر بيانات وصفية",
       list_drafts: "سرد المسودات المعلقة",
+      describe_object_access: "معرفة من يمكنه فعل ماذا على كائن",
       save_metadata_draft: "حفظ مسودة",
       delete_metadata_draft: "تجاهل مسودة",
     },
