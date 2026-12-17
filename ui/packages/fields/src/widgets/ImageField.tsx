@@ -9,6 +9,7 @@ import { ImageLightbox } from './ImageLightbox.js';
 import { useUploadingSignal } from './useUploadingSignal.js';
 import { useUploadingScopeHold } from './uploadingScope.js';
 import { maxSizeError, type TranslateFn } from './file-size-guard.js';
+import { acceptError } from './file-accept-guard.js';
 // The error row for a failed OR incomplete upload — the same translated keys,
 // arguments and fallbacks FileField renders for the same outcomes through the
 // same `useUpload()` transport (objectui#10226, objectui#7699). Both upload
@@ -63,7 +64,7 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
   const [uploading, setUploading] = useState(false);
   /**
    * Per-pick failures shown under the button, cleared on the next attempt:
-   * client-side rejections (oversize picks) and failed uploads.
+   * client-side rejections (unaccepted or oversize picks) and failed uploads.
    */
   const [errors, setErrors] = useState<string[]>([]);
   // Display details of just-uploaded images, keyed by their new `sys_file` id.
@@ -214,18 +215,23 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
   /**
    * The one upload pipeline for picked images: the `<input type=file>` change
    * below and the mobile shell's picker (`nativeImagePick`) both hand their
-   * `File`s here, so a shell photo is size-checked, uploaded and stored
+   * `File`s here, so a shell photo is type- and size-checked, uploaded and stored
    * exactly as an input pick is.
    */
   const uploadPicked = async (selectedFiles: File[]) => {
     if (selectedFiles.length === 0) return;
 
-    // Enforce the declared limit before anything touches the network. Partial
-    // acceptance matches FileField: the in-limit picks of a multi-select still
-    // upload, and only the oversize ones are reported.
+    // Enforce the declared type and limit before anything touches the
+    // network, type first as FileField does: a pick past the picker's own
+    // `accept` filter (the dialog's "All files") is refused here instead of
+    // uploading and failing only on save. With no declared `accept` the
+    // `image/*` default above is the list. Partial acceptance matches
+    // FileField: the admitted picks of a multi-select still upload, and only
+    // the refused ones are reported.
     const rejections: string[] = [];
     const validFiles = selectedFiles.filter((file) => {
-      const rejection = maxSizeError(t as TranslateFn, file, maxSize);
+      const rejection =
+        acceptError(t as TranslateFn, file, accept) ?? maxSizeError(t as TranslateFn, file, maxSize);
       if (rejection) {
         rejections.push(rejection);
         return false;

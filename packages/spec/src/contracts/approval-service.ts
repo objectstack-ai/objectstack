@@ -37,14 +37,23 @@ import type {
 
 /**
  * [ADR-0165 D6] The mark a decision door puts on the context it hands
- * {@link IApprovalService.decide}: which credential admitted the decider
- * ({@link DeciderCredential}). The REST approve and reject routes set it from
- * the credential the shared request resolver told them admitted the caller
- * (`'session'` or `'api_key'`); the action-link redemption sets
- * `'action_link'` on the context it decides as the link's approver. The
- * service passes it on beside the decider as
+ * {@link IApprovalService.decide} or {@link IApprovalService.sendBack}: which
+ * credential admitted the caller ({@link DeciderCredential}). The REST
+ * approve, reject and revise (send-back) routes set it from the credential the
+ * shared request resolver told them admitted the caller (`'session'` or
+ * `'api_key'`); the action-link redemption sets `'action_link'` on the context
+ * it decides as the link's approver (a link approves or rejects, so it reaches
+ * `decide` only). On a decision the service passes it on beside the decider as
  * `ResumeSignal.deciderCredential`, where a session or a link ends the run's
- * agent chain and a key keeps it.
+ * agent chain and a key keeps it. On a send-back a session or a link ends the
+ * chain too and is passed on as `ResumeSignal.chainEndedBy`; a key keeps the
+ * chain and is passed on as neither (see {@link IApprovalService.sendBack}).
+ *
+ * A host that writes its own decision or send-back door marks the context it
+ * hands the service the same way, from the credential that admitted its
+ * caller. A door that does not mark it ends no chain: its decisions and
+ * send-backs keep the run's agent chain, so a person who sends a draft back
+ * through it does not free the run to start the agent that wrote the draft.
  *
  * Server-set, never read from a request: it is a symbol-keyed property, and no
  * transport produces a symbol key, so a body cannot name one. A context that
@@ -1743,6 +1752,26 @@ export interface IApprovalService {
    * will make that call. A record-change flow has no submitter only when a
    * system write fired it; that round, sent back, waits for the call, or an
    * operator's `cancelRun` discards the run and leaves the request `returned`.
+   *
+   * [ADR-0165 D6] Reads the {@link APPROVAL_DECIDER_CREDENTIAL} mark on
+   * `context`, the same mark {@link decide} reads; the door that admitted the
+   * sender puts it there, never the request body. A send-back by a person in a
+   * signed-in session (`'session'`) or through an action link
+   * (`'action_link'`), acting for nobody else and not an AI service account,
+   * ends the run's agent chain: the `returned` status mirror carries no chain,
+   * a request that kept the run's chain records that it ended, and the revise
+   * resume names the credential as `ResumeSignal.chainEndedBy` and no
+   * `resumedBy`, so the revise segment keeps the run's identity. Marked
+   * `'api_key'`, not marked, or sent by an AI service account, the chain is
+   * kept and the resume names neither.
+   *
+   * Past the revision limit the auto-reject reads as a reject: from a session
+   * or a link sender it names the sender as `resumedBy`, with that credential
+   * as `deciderCredential` and the impersonating administrator, if any, as
+   * `impersonatedBy`, so the reject segment runs as the sender and ends the
+   * chain as a decision does. The sender is named whether or not the run
+   * carries an agent chain. From any other sender it names no decider, and the
+   * reject segment runs as the run's own user.
    */
   sendBack(
     requestId: string,
