@@ -29,12 +29,13 @@ const OBJECTS_PER_MB = 8_500;
 let ballast: Array<{ a: number; b: { c: number }; d: string }> = [];
 
 const runner = new QuickJSScriptRunner({ hookTimeoutMs: 10_000 });
-const runHook = () =>
-  runner.runScript(
+const runHook = async (): Promise<void> => {
+  await runner.runScript(
     { language: 'js', source: 'const o = {}; for (let i = 0; i < 200; i++) o["k" + i] = i; return { n: Object.keys(o).length };', capabilities: [] },
     { input: { n: 1 } },
     { origin: { kind: 'hook', name: 'heap_bench' } },
   );
+};
 
 // Laid in the benchmark's own setup hook, which tinybench calls before warm-up
 // and again before the run, so each size is in place while it is measured (a

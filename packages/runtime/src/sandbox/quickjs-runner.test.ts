@@ -9,7 +9,7 @@ import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
 // A pass-through spy on module construction, for the ADR-0102 isolation pin at
 // the end of this file: it records every module the runner builds and the
 // variant it was built from, and changes nothing else.
-const built = vi.hoisted(() => [] as Array<{ variant: unknown; memory: () => WebAssembly.Memory }>);
+const built = vi.hoisted(() => [] as Array<{ variant: unknown; memory: () => unknown }>);
 vi.mock('quickjs-emscripten', async (importOriginal) => {
   const real = await importOriginal<typeof import('quickjs-emscripten')>();
   return {

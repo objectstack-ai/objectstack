@@ -86,6 +86,10 @@ const UNREADABLE_REJECTION_SENTENCE = 'the script threw a value that could not b
 // run re-read and re-compiled the .wasm, and every module object added its own
 // external-memory accounting, which starts full V8 collections whose cost grows
 // with the size of the host heap. `quickjs-runner.heap.bench.ts` measures it.
+// The package compiles against lib ES2020 without DOM, which has no WebAssembly
+// global; this names the one entry point used here (Node provides it).
+type CompiledWasm = NonNullable<Parameters<typeof newVariant>[1]['wasmModule']>;
+declare const WebAssembly: { compile(bytes: Uint8Array): Promise<CompiledWasm> };
 let precompiledVariant: Promise<QuickJSSyncVariant> | undefined;
 function sandboxVariant(): Promise<QuickJSSyncVariant> {
   return (precompiledVariant ??= (async () => {
