@@ -5827,7 +5827,7 @@
           "revision": 2,
           "date": "2026-12-17",
           "change": "revision 2 — promoted planned → active after a checklist-test run in which it passed, framework 6231c902 under objectstack-ai/cloud 2a949fa, on the cloud host’s local stack (pnpm dev:stack --prod-like --seed, hosted posture, the environment on the Team plan), 2026-12-17. Steps added; the last clause corrected against shipped behaviour: a background run is offered only its skills’ read-only tools, so the clause reads that no write or confirmation-gated tool reaches it (and the action door’s own refusal from its test) instead of a run whose agent calls a gated action, which the host never offers. Run: an administrator-owned private record was skipped record_not_readable though the set had View All added after assignment (explain: principalKind agent); an account-owned record was written and its audit row read user_id = the account with metadata performed_by = the agent, on_behalf_of = the account and agent_run_id = the run; with edit removed the run failed and wrote nothing (PERMISSION_DENIED); with a write-capable skill the run was offered get_record only and the record was unchanged, action-confirmation-gate.test.ts 18/18; agent-account-run-context.test.ts 20/20 for the negative. Item verdict pass",
-          "ref": "#40919"
+          "ref": "#41822"
         }
       ]
     },
@@ -5920,7 +5920,7 @@
           "revision": 2,
           "date": "2026-12-17",
           "change": "revision 2 — promoted planned → active after a checklist-test run in which it passed, framework 6231c902 under objectstack-ai/cloud 2a949fa, on the cloud host’s local stack (pnpm dev:stack --prod-like --seed, hosted posture, the environment on the Team plan), 2026-12-17. Steps added; the in-flight knownGap replaced by the timing the run used. Run: suspended → the save answered 201 and one row was skipped account_suspended with no model request, the record’s audit held only the member’s create; retired → skipped account_retired, no model request; in flight → the account was suspended right after the run’s first model request, its get_record tool call was refused by the entrance, the run failed PERMISSION_DENIED (the account suspended or retired while the run ran), ai_summary stayed empty and no write was audited; after resume a new save ran and wrote as the account while the suspended save kept its one skipped row. Negative: switch off → skipped paused and the account not suspended. Item verdict pass",
-          "ref": "#40919"
+          "ref": "#41822"
         }
       ]
     },
@@ -5997,7 +5997,7 @@
           "revision": 2,
           "date": "2026-12-17",
           "change": "revision 2 — sources and requires read against ADR-0165 as merged; run recipe recorded. Not promoted: a checklist-test run, framework 6231c902 under objectstack-ai/cloud 2a949fa, on the cloud host’s local stack (pnpm dev:stack --prod-like --seed, hosted posture, the environment on the Team plan), 2026-12-17, failed the condition clause. Run: qa_leak (secret_note holds a 17-character canary per run) ran and wrote; the canary was in none of its 2 model requests (secret_note was absent from the tool result; description, mode and ai_summary present), not in ai_summary, not in the run list and not in the environment log; the queued run row carries agent, object, record id, event, organization and chain root and no field value; qa_leak2, whose condition held on the hook’s row, was skipped check_unavailable with no model request — the executor re-judges the condition over the record read as the account (secret_note withheld), which ADR-0165 D2 says is evaluated on the hook’s row and may read a field the account cannot. Item verdict fail; defect extracted, see the run record",
-          "ref": "#40919"
+          "ref": "#41822"
         }
       ]
     }
