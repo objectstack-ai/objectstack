@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { InlineFieldInput } from '../InlineFieldInput';
 
 /**
@@ -185,7 +185,10 @@ describe('InlineFieldInput — structured composite values (objectui#4216)', () 
       expect(screen.getByTestId('location-longitude')).toHaveValue('-122.4194');
     });
 
-    it('emits a STRUCTURED OBJECT on edit', () => {
+    // The location rules load on first need (objectstack#40029), so a cold
+    // first edit settles once they arrive: the emit is awaited, never assumed
+    // synchronous.
+    it('emits a STRUCTURED OBJECT on edit', async () => {
       const onChange = vi.fn();
       render(
         <InlineFieldInput
@@ -198,13 +201,13 @@ describe('InlineFieldInput — structured composite values (objectui#4216)', () 
       fireEvent.change(screen.getByTestId('location-latitude'), {
         target: { value: '40.7128, -74.006' },
       });
-      expect(onChange).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
       const next = onChange.mock.calls[0][0];
       expect(typeof next).toBe('object');
       expect(next).toEqual({ lat: 40.7128, lng: -74.006 });
     });
 
-    it('never emits a bare STRING that replaces the whole object', () => {
+    it('never emits a bare STRING that replaces the whole object', async () => {
       const onChange = vi.fn();
       const { container } = render(
         <InlineFieldInput
@@ -214,7 +217,7 @@ describe('InlineFieldInput — structured composite values (objectui#4216)', () 
         />,
       );
       typeIntoFirstBox(container, '40.7128, -74.006');
-      expect(onChange).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
       expect(typeof onChange.mock.calls[0][0]).not.toBe('string');
       expect(typeof onChange.mock.calls[0][0]).toBe('object');
     });

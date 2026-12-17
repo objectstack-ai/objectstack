@@ -11,11 +11,13 @@
  * reading itself lives in `@objectstack/spec/data` (objectstack#40138), where
  * plugin-audit's activity summary writer takes the same one, so the text a
  * summary stores and the text a change line draws cannot drift apart. This
- * module keeps the import path objectui's change line and its tests use.
+ * module keeps the import path objectui's change line and its tests use. It
+ * re-exports them from `@objectstack/spec/browser-safe`, the same objects
+ * without the `data` schema graph (#40029).
  */
 export {
   PLAIN_TEXT_READING_OF_TYPE,
   fieldValuePlainText,
   htmlToPlainText,
   markdownToPlainText,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';

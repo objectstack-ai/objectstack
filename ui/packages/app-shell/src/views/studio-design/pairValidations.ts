@@ -57,7 +57,7 @@
  */
 
 import * as React from 'react';
-import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/data';
+import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/browser-safe';
 import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import type { ObjectExtensionBody } from './customizeOverride.js';
 

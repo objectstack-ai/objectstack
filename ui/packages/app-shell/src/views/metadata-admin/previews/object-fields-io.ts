@@ -25,8 +25,8 @@
 // what widened an unrelated test's partial mock into a suite failure under
 // the prior shape. A subpath import never pulls the barrel in.
 import { retiredFieldKeysFor } from '@object-ui/types/internal/retired-field-keys';
-import { FieldType as SpecFieldType } from '@objectstack/spec/data';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
+// `FieldType` is `z.enum(FIELD_TYPES)`: the list comes from its zod-free home (#40029).
+import { FIELD_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 import type { FieldTypeId } from './field-types.js';
 
@@ -182,7 +182,7 @@ export function readsReference(type: unknown): boolean {
   return typeof type === 'string' && (REFERENCE_VALUE_TYPES.has(type) || type === 'summary');
 }
 
-const SPEC_FIELD_TYPES: ReadonlySet<string> = new Set(SpecFieldType.options);
+const SPEC_FIELD_TYPES: ReadonlySet<string> = new Set(FIELD_TYPES);
 
 /**
  * Drop a `reference` from a field whose declared type reads none.
@@ -407,7 +407,8 @@ export function toFieldNameLoose(raw: string): string {
 export type ObjectFieldGroup = z.input<typeof ObjectFieldGroupSchema>;
 
 import type { z } from 'zod';
-import { readFieldGroupMembership, type FieldGroupMembership, type ObjectFieldGroupSchema } from '@objectstack/spec/data';
+import { type FieldGroupMembership, type ObjectFieldGroupSchema } from '@objectstack/spec/data';
+import { readFieldGroupMembership } from '@objectstack/spec/browser-safe';
 
 /**
  * Who belongs to which declared group, in display order — the spec's own
