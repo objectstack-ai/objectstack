@@ -293,3 +293,50 @@ describe('objectstack#34795 — object rows: the label alone, the bulk strip alw
     await waitFor(() => expect(checkedOf(row)).toEqual(['create', 'read', 'edit', 'delete']));
   });
 });
+
+/**
+ * objectstack#41723 (objectstack#39472 item 6, ruling A) — the question Grant
+ * asks on the Studio page, in the business wording above: the set by its
+ * label, the position as 所有成员 / 所有已登录用户 (never 「Everyone 岗位」, never
+ * the machine set name) and the package; Cancel makes no confirm call. And the
+ * locale-presence check: the three keys answer in en and in zh, each with its
+ * own text and the same placeholders.
+ */
+describe('objectstack#41723 — the Grant question in zh, and its keys in en and zh', () => {
+  const PENDING = { ...ACCEPTED, status: 'pending' as const, deployment_decision: false };
+
+  it('Grant asks in the business words: the set label, 所有成员, the package; no Everyone, no machine name', async () => {
+    api.list.mockResolvedValue([PENDING]);
+    await mountZh();
+    fireEvent.click(screen.getByRole('button', { name: '默认授予' }));
+    const dialog = await screen.findByTestId('suggested-binding-grant-confirm-dialog');
+    expect(dialog).toHaveTextContent('将「组织成员」默认授予所有成员？');
+    expect(dialog).toHaveTextContent(`本环境中的所有已登录用户都会立即获得 ${PKG} 的「组织成员」权限集`);
+    expect(dialog.textContent).not.toContain('Everyone');
+    expect(dialog.textContent).not.toContain(SET);
+    expect(within(dialog).getByRole('button', { name: '授予所有成员' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(screen.queryByTestId('suggested-binding-grant-confirm-dialog')).toBeNull());
+    expect(api.confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId(`suggested-binding-${SET}`)).toHaveAttribute('data-state', 'pending');
+  });
+
+  it('the three keys are present in en and zh, translated, with the same placeholders', () => {
+    const keys = {
+      'engine.studio.access.suggestGrantConfirmTitle': ['set'],
+      'engine.studio.access.suggestGrantConfirmBody': ['package', 'set'],
+      'engine.studio.access.suggestGrantConfirmAction': [],
+    } as const;
+    const placeholders = (v: string) => [...new Set(Array.from(v.matchAll(/\{(\w+)\}/g), (m) => m[1]))].sort();
+    for (const [key, want] of Object.entries(keys)) {
+      const enText = t(key, 'en');
+      const zhText = zh(key);
+      expect(enText, `${key} en`).not.toBe(key);
+      expect(zhText, `${key} zh`).not.toBe(key);
+      expect(zhText, `${key} zh is not the en copy`).not.toBe(enText);
+      expect(zhText, `${key} zh is Chinese`).toMatch(/\p{Script=Han}/u);
+      expect(placeholders(enText), `${key} en placeholders`).toEqual([...want]);
+      expect(placeholders(zhText), `${key} zh placeholders`).toEqual([...want]);
+    }
+  });
+});

@@ -23,7 +23,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 // The source under test reaches a dynamic `import('@objectstack/lint')`; pay
 // that load during collection, never inside a case's clocked window.
@@ -199,6 +199,8 @@ describe('objectstack#33864 — the suggested-bindings strip names its set by la
     const row = await screen.findByTestId('suggested-binding-crm_user', undefined, { timeout: 8000 });
     await waitFor(() => expect(row).toHaveTextContent('CRM user'));
     within(row).getByTestId('suggested-binding-confirm-crm_user').click();
+    // objectstack#41723 — Grant asks first; the dialog's own Grant runs the accept.
+    fireEvent.click(await screen.findByTestId('suggested-binding-grant-confirm-accept'));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         fmt('engine.studio.access.suggestConfirmedToast', 'CRM user', 'everyone'),
@@ -267,6 +269,7 @@ describe('objectstack#33865 — Revoke on a granted suggestion answers with a to
     const row = await screen.findByTestId('suggested-binding-crm_user', undefined, { timeout: 8000 });
     await waitFor(() => expect(row).toHaveTextContent('CRM user'));
     within(row).getByTestId('suggested-binding-confirm-crm_user').click();
+    fireEvent.click(await screen.findByTestId('suggested-binding-grant-confirm-accept'));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         fmt('engine.studio.access.suggestConfirmedToast', 'CRM user', 'everyone'),
@@ -300,5 +303,83 @@ describe('objectstack#33865 — Revoke on a granted suggestion answers with a to
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('the suggestion changed under you'));
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(toast.success).not.toHaveBeenCalledWith(fmt('engine.studio.access.suggestRevokedToast', 'CRM user'));
+  });
+});
+
+/**
+ * objectstack#41723 (objectstack#39472 item 6, ruling A) — Grant on a pending
+ * Everyone suggestion gives every signed-in user the set at once, so the
+ * Studio page asks first, as the Marketplace page does: the REAL page hands
+ * the REAL panel its `grantConfirm` question (`accessSuggestionStrings`).
+ *
+ * Pinned:
+ *  - Grant opens the dialog and makes no call; the question names the set by
+ *    its label, the position in words, and the package (by id: the page reads
+ *    no package label);
+ *  - Cancel closes it with no confirm call and no toast; the row stays pending;
+ *  - the dialog's Grant makes exactly one confirm call, on that suggestion;
+ *  - CONTROL: Dismiss does not ask.
+ */
+describe('objectstack#41723 — Grant on the Studio page asks before granting to every member', () => {
+  const fmt = (key: string, vars: Record<string, string>) => tFormat(key, 'en', vars);
+
+  async function openQuestion() {
+    api.list.mockResolvedValue([PENDING]);
+    api.confirm.mockResolvedValue({
+      suggestion: { ...PENDING, status: 'confirmed', deployment_decision: true },
+      bindingCreated: true,
+    });
+    renderAccess(false);
+    const row = await screen.findByTestId('suggested-binding-crm_user', undefined, { timeout: 8000 });
+    await waitFor(() => expect(row).toHaveTextContent('CRM user'));
+    fireEvent.click(within(row).getByTestId('suggested-binding-confirm-crm_user'));
+    return screen.findByTestId('suggested-binding-grant-confirm-dialog');
+  }
+
+  it('Grant opens the question naming the set, every member and the package, and makes no call', async () => {
+    const dialog = await openQuestion();
+    expect(dialog).toHaveTextContent(fmt('engine.studio.access.suggestGrantConfirmTitle', { set: 'CRM user' }));
+    expect(dialog).toHaveTextContent(
+      fmt('engine.studio.access.suggestGrantConfirmBody', { set: 'CRM user', package: PKG }),
+    );
+    expect(within(dialog).getByTestId('suggested-binding-grant-confirm-accept')).toHaveTextContent(
+      en('engine.studio.access.suggestGrantConfirmAction'),
+    );
+    expect(within(dialog).getByTestId('suggested-binding-grant-confirm-cancel')).toHaveTextContent(
+      en('engine.studio.cancel'),
+    );
+    expect(dialog.textContent).not.toContain('crm_user');
+    expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it('Cancel grants nothing: no confirm call, no toast, the row stays pending', async () => {
+    const dialog = await openQuestion();
+    fireEvent.click(within(dialog).getByTestId('suggested-binding-grant-confirm-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('suggested-binding-grant-confirm-dialog')).toBeNull());
+    expect(api.confirm).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId('suggested-binding-crm_user')).toHaveAttribute('data-state', 'pending');
+  });
+
+  it("the dialog's Grant makes exactly one confirm call, and the row reads accepted", async () => {
+    const dialog = await openQuestion();
+    fireEvent.click(within(dialog).getByTestId('suggested-binding-grant-confirm-accept'));
+    await waitFor(() =>
+      expect(screen.getByTestId('suggested-binding-crm_user')).toHaveAttribute('data-state', 'accepted'),
+    );
+    expect(api.confirm).toHaveBeenCalledTimes(1);
+    expect(api.confirm).toHaveBeenCalledWith('sug_1');
+    expect(api.dismiss).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: Dismiss does not ask', async () => {
+    api.list.mockResolvedValue([PENDING]);
+    api.dismiss.mockResolvedValue({ ...PENDING, status: 'dismissed', deployment_decision: true });
+    renderAccess(false);
+    const row = await screen.findByTestId('suggested-binding-crm_user', undefined, { timeout: 8000 });
+    fireEvent.click(within(row).getByTestId('suggested-binding-dismiss-crm_user'));
+    await waitFor(() => expect(api.dismiss).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('suggested-binding-grant-confirm-dialog')).toBeNull();
+    expect(api.confirm).not.toHaveBeenCalled();
   });
 });
