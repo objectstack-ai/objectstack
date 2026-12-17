@@ -8,7 +8,10 @@
  * in `@objectstack/runtime`.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 import { ensureOrganizationCustomizationPackage, type OrganizationCustomizationPackageHost } from './protocol-organization-customization-package.js';
 
 const ID = 'com.objectstack.organization-customization';
@@ -81,5 +84,69 @@ describe('ensureOrganizationCustomizationPackage', () => {
         const { h, calls } = host({ 'com.acme.org': { manifest: { id: 'com.acme.org', namespace: NS } } });
         await expect(run(h)).rejects.toMatchObject({ statusCode: 422, code: 'NAMESPACE_CONFLICT' });
         expect(calls).toHaveLength(0);
+    });
+});
+
+/**
+ * [#40333, L2 N5] The install primitive itself holds an admitting caller to the
+ * package's manifest: the install-over and canonical-manifest refusals are
+ * asked here as at the HTTP door, before the registry is reached.
+ */
+describe('installPackage: an admitted install of the package (N5)', () => {
+    const CANONICAL = { id: ID, name: 'Organization customization', version: '0.1.0', type: 'module', scope: 'project', namespace: NS };
+
+    function makeImpl(rows: Record<string, { manifest: Record<string, unknown> }> = {}) {
+        const registryCalls: any[] = [];
+        const engine = {
+            registry: {
+                getPackage: (id: string) => rows[id],
+                installPackage: (manifest: any) => {
+                    registryCalls.push(manifest);
+                    rows[manifest.id] = { manifest };
+                    return { manifest, status: 'installed', enabled: true };
+                },
+            },
+            find: async () => [],
+        };
+        const services = new Map<string, any>([['package', { publish: vi.fn(async () => ({ success: true })) }]]);
+        return { impl: new ObjectStackProtocolImplementation(engine as never, () => services), registryCalls };
+    }
+
+    const refusalOf = (run: () => Promise<unknown>) => run().then(() => 'installed', (e: unknown) => e as any);
+
+    it('installs the ensured manifest when the package is absent', async () => {
+        const { impl, registryCalls } = makeImpl();
+        expect(await refusalOf(() => impl.installPackage({ manifest: CANONICAL, admitOrganizationCustomization: true } as any))).toBe('installed');
+        expect(registryCalls.map((m) => m.id)).toEqual([ID]);
+    });
+
+    it('refuses an install over the installed package: 409 edit-manifest, the registry never reached', async () => {
+        const { impl, registryCalls } = makeImpl({ [ID]: { manifest: { ...CANONICAL } } });
+        const thrown = await refusalOf(() => impl.installPackage({ manifest: CANONICAL, admitOrganizationCustomization: true } as any));
+        expect({ statusCode: thrown?.statusCode, code: thrown?.code, act: thrown?.act })
+            .toEqual({ statusCode: 409, code: 'RESOURCE_CONFLICT', act: 'edit-manifest' });
+        expect(registryCalls).toEqual([]);
+    });
+
+    it('refuses any manifest but the ensured one: 400 INVALID_REQUEST naming what differs', async () => {
+        for (const manifest of [
+            { ...CANONICAL, name: 'Mine' },
+            { ...CANONICAL, version: '2.0.0' },
+            { ...CANONICAL, description: 'extra' },
+        ]) {
+            const { impl, registryCalls } = makeImpl();
+            const thrown = await refusalOf(() => impl.installPackage({ manifest, admitOrganizationCustomization: true } as any));
+            expect({ statusCode: thrown?.statusCode, code: thrown?.code }, JSON.stringify(manifest))
+                .toEqual({ statusCode: 400, code: 'INVALID_REQUEST' });
+            expect(thrown.message).toMatch(/its manifest is fixed by the platform.*Nothing was installed\.$/);
+            expect(registryCalls).toEqual([]);
+        }
+    });
+
+    it('the ensure door over the real primitive still creates once, then answers unchanged', async () => {
+        const { impl, registryCalls } = makeImpl();
+        expect(await impl.ensureOrganizationCustomizationPackage()).toMatchObject({ packageId: ID, created: true });
+        expect(await impl.ensureOrganizationCustomizationPackage()).toMatchObject({ packageId: ID, created: false });
+        expect(registryCalls).toHaveLength(1);
     });
 });

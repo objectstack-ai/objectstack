@@ -32,6 +32,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { FILE_REFERENCE_ID_PATTERN } from './field-value-shapes';
 // A VALUE import into the `field.zod` ↔ `suggestions.zod` ↔ `strict-object`
 // evaluation cycle (this module → `strict-object` → `suggestions.zod` →
 // `field.zod` → this module). Safe in either entry order, including under
@@ -269,7 +270,7 @@ export type FileValue = z.input<typeof FileValueSchema>;
  * backfill before it opts into strict enforcement.
  */
 export const FileReferenceIdValueSchema = lazySchema(() =>
-  z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Expected an opaque sys_file id'),
+  z.string().regex(FILE_REFERENCE_ID_PATTERN, 'Expected an opaque sys_file id'),
 );
 export type FileReferenceIdValue = z.input<typeof FileReferenceIdValueSchema>;
 

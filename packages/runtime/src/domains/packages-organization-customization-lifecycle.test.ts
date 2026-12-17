@@ -165,6 +165,18 @@ describe('the row serves the verdicts the doors ask', () => {
         expect(row).toMatchObject({ writable: true, disableable: false, uninstallable: false });
     });
 
+    it('[Q18] the package row serves the types it takes; no other row carries admittedTypes', async () => {
+        const d = await withPackage();
+        await call(d, '', 'POST', { manifest: { id: 'com.acme.notes', name: 'Notes', version: '1.0.0', type: 'module' } });
+        const one = await call(d, `/${ID}`, 'GET');
+        expect(one.response.body.data.admittedTypes).toEqual(['position', 'permission']);
+        expect(InstalledPackageAtEitherStageSchema.safeParse(one.response.body.data).success).toBe(true);
+        const list = await call(d, '', 'GET');
+        const rows = list.response.body.data.packages;
+        expect(rows.find((p: any) => p.manifest?.id === ID).admittedTypes).toEqual(['position', 'permission']);
+        expect(rows.find((p: any) => p.manifest?.id === 'com.acme.notes')).not.toHaveProperty('admittedTypes');
+    });
+
     it('an ordinary writable package is uninstallable and disableable', async () => {
         const d = door();
         await call(d, '', 'POST', { manifest: { id: 'com.acme.notes', name: 'Notes', version: '1.0.0', type: 'module' } });
@@ -179,6 +191,7 @@ describe('the id under another namespace is not the package: every act stays ope
         d.registry.installPackage({ id: ID, name: 'Hand-made', version: '1.0.0', type: 'module', namespace: 'orgcust' } as any, 'authored');
         const read = await call(d, `/${ID}`, 'GET');
         expect(read.response.body.data).toMatchObject({ writable: true, disableable: true, uninstallable: true });
+        expect(read.response.body.data).not.toHaveProperty('admittedTypes');
         expect((await call(d, `/${ID}/disable`, 'PATCH')).response.status).toBe(200);
         const del = await call(d, `/${ID}`, 'DELETE');
         expect(del.response.status, JSON.stringify(del.response.body)).not.toBe(409);

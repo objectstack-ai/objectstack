@@ -40,7 +40,7 @@
  * `rows.length` still addresses the answer (the drill reads those by index).
  * Returns the input array itself when nothing is missing.
  */
-import { emptyGroupValueFor } from '@objectstack/spec/data';
+import { emptyGroupValueFor } from '@objectstack/spec/browser-safe';
 
 type Row = Record<string, unknown>;
 

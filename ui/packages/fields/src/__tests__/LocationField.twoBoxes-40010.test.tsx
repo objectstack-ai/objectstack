@@ -13,12 +13,18 @@
  * browser can locate.
  */
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
+import { loadSpecDataValueSchemas } from '../loadSpecDataValueSchemas';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import { LocationField } from '../widgets/LocationField';
 import { latitudeBox, longitudeBox } from './locationPairBoxes';
+
+// The widget judges a typed pair with the spec's location schema, which loads on
+// first need (#40029); load it before any test, as a page that has been open a
+// moment has.
+beforeAll(() => loadSpecDataValueSchemas());
 
 const field = { name: 'site', label: 'Site', type: 'location' } as any;
 

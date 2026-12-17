@@ -230,8 +230,9 @@ describe('the ruling’s diagnostic for a spelling the choke point CANNOT fold (
     // without substituting a colliding shape. Unexercised, the guard could
     // report a collision as an unrecognised spelling and nobody would know.
     vi.resetModules();
-    vi.doMock('@objectstack/spec/data', () => ({
-      FieldSchema: { shape: { type: {}, visibleWhen: {}, visible_when: {} } },
+    vi.doMock('@objectstack/spec/browser-safe', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@objectstack/spec/browser-safe')>()),
+      FIELD_DECLARED_KEYS: ['type', 'visibleWhen', 'visible_when'],
     }));
     try {
       const fresh = await import('../reference-keys');
@@ -247,7 +248,7 @@ describe('the ruling’s diagnostic for a spelling the choke point CANNOT fold (
       expect(m).toContain('visibleWhen');
       expect(m).toContain('visible_when');
     } finally {
-      vi.doUnmock('@objectstack/spec/data');
+      vi.doUnmock('@objectstack/spec/browser-safe');
       vi.resetModules();
     }
   });

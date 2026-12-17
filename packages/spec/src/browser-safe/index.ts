@@ -72,14 +72,26 @@ export { recordChangeTriggerHookEvents } from '../automation/record-change-trigg
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
+export { emptyGroupValueFor } from '../data/aggregation-policy';
 export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
 export { nextUtcCalendarDay, utcInstantMs, type UnboundedAbove } from '../data/calendar-day';
+export {
+  CONTROLLED_BY_PARENT_MASTER_INVALID,
+  controlledByParentMasterOf,
+  type ControlledByParentMaster,
+} from '../data/controlled-by-parent-master';
 export {
   CONTEXT_TOKENS,
   CONTEXT_TOKEN_SUGGESTIONS,
   isContextToken,
   isRecordContextToken,
 } from '../data/context-tokens';
+export {
+  MANAGED_BY_WRITE_LOCKED_BUCKETS,
+  resolveCrudAffordances,
+  type CrudAffordances,
+  type RowCrudPredicates,
+} from '../data/crud-affordances';
 export { CURRENCY_FRACTION_DIGITS } from '../data/currency-fraction-digits';
 export { DATE_MACRO_ALIAS_TOKENS, DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros';
 export {
@@ -88,13 +100,28 @@ export {
   isDateRangePresetName,
 } from '../data/date-range-presets';
 export { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '../data/default-value-tokens';
+export { provisionPrimary, type ProvisionPrimaryOptions } from '../data/display-name';
 export { DROPPED_FIELDS_REASONS } from '../data/dropped-fields-reasons';
 export { FEED_FILTER_MODES, FEED_ITEM_TYPES } from '../data/feed-vocabulary';
-export { BASE_FIELD_DISPLAY_WHITELIST, isExtensionFieldName } from '../data/field-customization';
-export { FIELD_GROUP_SYSTEM_FIELDS, deriveFieldGroupLayout, type FieldGroupSection } from '../data/field-group-layout';
+export { BASE_FIELD_DISPLAY_WHITELIST, EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '../data/field-customization';
+export { FIELD_DECLARED_KEYS } from '../data/field-declared-keys';
+export {
+  FIELD_GROUP_SYSTEM_FIELDS,
+  deriveFieldGroupLayout,
+  readFieldGroupMembership,
+  type FieldGroupMembership,
+  type FieldGroupSection,
+} from '../data/field-group-layout';
 export { resolveFieldHistory } from '../data/field-history-default';
+export {
+  PLAIN_TEXT_READING_OF_TYPE,
+  fieldValuePlainText,
+  htmlToPlainText,
+  markdownToPlainText,
+} from '../data/field-plain-text';
 export { resolveFieldScale } from '../data/field-scale';
 export { FIELD_TYPES } from '../data/field-types';
+export { FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from '../data/field-value-shapes';
 export {
   BOOLEAN_VALUE_TYPES,
   CALENDAR_DATE_TYPES,
@@ -157,9 +184,10 @@ export {
   isRecordPageBuiltinTab,
   readRelatedListsArrangement,
   relatedListEntryName,
+  relatedListsRemainderIndex,
   type RelatedListsArrangement,
 } from '../data/related-list-entry';
-export { SEARCH_VIRTUAL_TYPES, resolveSearchFieldResolution } from '../data/search-fields';
+export { SEARCH_VIRTUAL_TYPES, isVirtualSearchField, resolveSearchFieldResolution, type SearchFieldMeta } from '../data/search-fields';
 export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
 export { URL_FIELD_ACCEPTED_VALUE_RE, normalizeUrlFieldValue } from '../data/url-value';
 export { wallClockToUtcMs, zonedWallClockToUtcMs } from '../data/wall-clock';

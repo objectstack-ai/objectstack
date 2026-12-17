@@ -495,9 +495,11 @@ export const ManifestSchema = strictObject({
    * (card #40333): admitted only with `namespace: 'org_customization'`, and
    * only at the doors that keep it the writable package its own ensure door
    * (`POST /api/v1/packages/ensure-organization-customization`) creates —
-   * that door, `POST /api/v1/packages` and the boot's `sys_packages`
-   * hydration. The publish doors, `os doctor`, a duplicate's target, the
-   * unmanaged import and the marketplace install-local door refuse it.
+   * that door, `POST /api/v1/packages`, the boot's `sys_packages`
+   * hydration and the marketplace install-local door (which writes its
+   * export's items into that package, never registering it as code). The
+   * publish doors, `os doctor`, a duplicate's target and the unmanaged
+   * import refuse it.
    *
    * Both examples below are held against the pattern by `manifest.test.ts` via
    * {@link MANIFEST_ID_EXAMPLES}.

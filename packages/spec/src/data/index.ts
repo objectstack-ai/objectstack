@@ -275,6 +275,10 @@ export * from './field-plain-text';
 export * from './authoring-key-lint';
 // Field runtime value-shape contract (ADR-0104 D1)
 export * from './field-value.zod';
+// Zod-free readings of field value shapes (#40029), served on `./browser-safe` too.
+export * from './field-value-shapes';
+// Zod-free list of `FieldSchema`'s declared keys (#40029), pinned to its shape.
+export * from './field-declared-keys';
 // Import-coercion vocabulary (#4173): the boolean/reference token tables the
 // server's /import coercion and objectui's Import Wizard preview both check.
 export * from './import-coercion';
