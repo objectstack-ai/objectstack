@@ -16,7 +16,7 @@
  * Filters actions by location when `location` prop is provided.
  */
 
-import React, { forwardRef, useCallback, useState } from 'react';
+import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema, ActionLocation } from '@object-ui/types';
@@ -105,7 +105,7 @@ const InlineActionButton: React.FC<{
   action: UIActionSchema;
   variant?: string;
   size?: string;
-  onExecute: (action: UIActionSchema) => Promise<void>;
+  onExecute: (action: UIActionSchema, setBusy: (busy: boolean) => void) => Promise<void>;
   /** The row the group is mounted over — see `DropdownActionItem` (objectui#4075). */
   record?: unknown;
   /**
@@ -117,6 +117,9 @@ const InlineActionButton: React.FC<{
   hostDisabled?: boolean;
 }> = ({ action, variant, size, onExecute, record, hostDisabled }) => {
   const [loading, setLoading] = useState(false);
+  // The press guard, for the whole run: the face is off behind an open dialog
+  // (see `handleExecute`), so it no longer stops a second press.
+  const inFlight = useRef(false);
   // The row bound the three canonical ways — `record.status`, bare `status`,
   // `data.status`. This leaf used to evaluate against nothing at all, so a
   // row-scoped predicate faulted on its root (objectui#4075).
@@ -144,14 +147,16 @@ const InlineActionButton: React.FC<{
   const btnSize = action.size === 'md' ? 'default' : (action.size || size || 'sm');
 
   const handleClick = useCallback(async () => {
-    if (loading) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setLoading(true);
     try {
-      await onExecute(action);
+      await onExecute(action, setLoading);
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
-  }, [action, onExecute, loading]);
+  }, [action, onExecute]);
 
   // A DECLARED gate decides; truthiness would read `visible: false` as ungated
   // and render it (objectui#3812) — see `hasDeclaredVisibilityGate`.
@@ -315,8 +320,9 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
       [declaredSchema, groupKey],
     );
 
-    const { execute } = useAction();
+    const { execute: runnerExecute, runner } = useAction();
     const [dropdownLoading, setDropdownLoading] = useState(false);
+    const dropdownInFlight = useRef(false);
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
     const recordData = usePredicateRecordContext(data);
@@ -345,7 +351,7 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
       );
 
     const handleExecute = useCallback(
-      async (action: UIActionSchema) => {
+      async (action: UIActionSchema, setBusy: (busy: boolean) => void) => {
         // UI-local escape hatch: direct callback, bypass ActionEngine — the
         // branch `action:menu` and `action:button` take (see action-button.tsx
         // for why it is invoked here rather than forwarded). Both display
@@ -369,6 +375,13 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
         const paramsPayload: ActionDef = Array.isArray(action.params)
           ? { actionParams: action.params as any }
           : { params: readActionEntryParamValues(action, action.type, 'action:group') };
+        // The face is drawn only while the request is out: off behind the param
+        // dialog and the result dialog (see action-button.tsx).
+        const execute = async (def: ActionDef) => {
+          const releaseAnswer = runner.onResultDialogOpen(def, () => setBusy(false));
+          const releaseParams = runner.onParamDialog(def, (open) => setBusy(!open));
+          try { await runnerExecute(def); } finally { releaseAnswer(); releaseParams(); }
+        };
         await execute({
           type: action.type,
           name: action.name,
@@ -431,17 +444,20 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
           objectName: (action as any).objectName,
         });
       },
-      [execute],
+      [runnerExecute, runner],
     );
 
     // Dropdown items share the trigger's loading spinner, so wrap execution to
     // toggle `dropdownLoading` (inline items manage their own local loading).
     const handleDropdownSelect = useCallback(
       async (action: UIActionSchema) => {
+        if (dropdownInFlight.current) return;
+        dropdownInFlight.current = true;
         setDropdownLoading(true);
         try {
-          await handleExecute(action);
+          await handleExecute(action, setDropdownLoading);
         } finally {
+          dropdownInFlight.current = false;
           setDropdownLoading(false);
         }
       },
