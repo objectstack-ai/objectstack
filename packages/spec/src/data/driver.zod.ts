@@ -389,14 +389,22 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * set, no other writer changes a row that read returned behind the
    * transaction's back. Either the writer waits until the transaction ends,
    * or one of the two fails loudly; a writer's commit is never followed by a
-   * successful write of the transaction over the changed row. PostgreSQL and
-   * MySQL take row locks (`FOR UPDATE`): the writer waits. SQL Server takes an
-   * update lock (`UPDLOCK`). SQLite has no row locks and needs none:
-   * `driver-sql`'s pool holds one connection, so a second writer through the
-   * same driver waits for it, and a writer on another connection meets the
-   * database lock: in WAL mode (the file default) it commits and the
-   * transaction's own next write fails `SQLITE_BUSY_SNAPSHOT`; under a
-   * rollback journal the writer fails `SQLITE_BUSY`.
+   * successful write of the transaction over the changed row.
+   *
+   * Measured for `driver-sql` on three dialects. PostgreSQL 16 and MySQL 8.0
+   * take row locks (`FOR UPDATE`): the writer waits. SQLite has no row locks
+   * and needs none: `driver-sql`'s pool holds one connection, so a second
+   * writer through the same driver waits for it, and a writer on another
+   * connection meets the database lock: in WAL mode (the file default) it
+   * commits and the transaction's own next write fails `SQLITE_BUSY_SNAPSHOT`;
+   * under a rollback journal the writer fails `SQLITE_BUSY`. NOT measured: SQL
+   * Server and Oracle, where `driver-sql` declares the bit too.
+   *
+   * A locking read needs more than read access to the table. PostgreSQL wants
+   * the `UPDATE` privilege on at least one of its columns: a role holding only
+   * `SELECT` and `DELETE` (a federated object's remote role, say) has the read
+   * refused, `permission denied for table`, so the predicate delete described
+   * below fails there. MySQL wants `DELETE` or `UPDATE` beside `SELECT`.
    *
    * What the engine does with it: a predicate delete on an object that
    * delete-family lookups reference reads the matched ids inside the unit of
@@ -411,6 +419,11 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * Why a bit and not the option alone: an option a driver silently ignores is
    * a lock the engine believes it holds and does not. The bit is the driver's
    * promise; the engine ANDs it with the open transaction.
+   *
+   * A driver that does not declare the bit ignores the key when it is called
+   * directly, outside the engine: its `find()` answers the rows unlocked and
+   * says nothing (the memory, MongoDB and OData drivers read the key nowhere).
+   * A direct caller reads this bit before it relies on a lock.
    *
    * Optional; absence means `false`, like `batchSchemaSync`.
    */
