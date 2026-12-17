@@ -911,8 +911,8 @@ a social or SSO provider that verifies the address: that account counts as
 verified, so it can accept a copied link without any mail. For anyone else
 who signed up through a copied link, a platform administrator opens the
 invitation and chooses **Add to Organization Directly**
-(`POST /api/v1/auth/organization/admit-invitation`): the account joins with the
-invitation's role, the invitation is marked accepted, and the person gets in
+(`POST /api/v1/auth/organization/admit-invitation`): the account joins at the
+invitation's membership level, the invitation is marked accepted, and the person gets in
 after signing in again. The link's result dialog and the invitee's no-mail
 page both name that step. Otherwise a platform administrator creates the account
 (`POST /api/v1/auth/admin/create-user`), or attaches an account that already
