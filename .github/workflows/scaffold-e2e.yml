@@ -182,7 +182,7 @@ jobs:
           npm run validate
           npm run build
 
-      # The starter's own test (`starter.test.ts`): it boots the generated
+      # The project's own test (`app.test.ts`): it boots the generated
       # project's stack in-process through @objectstack/verify, as installed
       # from this checkout's packed tarballs, and asserts one business fact on
       # the real engine.
@@ -689,11 +689,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `blank` is the whole catalog: the five remote content templates
-        # (todo, compliance, content, contracts, procurement) were delisted
-        # from the marketplace and retired from the scaffolder, so canarying
-        # them would gate the release on unmaintained content.
-        template: [blank]
+        # The whole catalog, both bundled: `starter` (the default — the Blank
+        # shell with the platform's Starter app laid over it) and `blank` (an
+        # empty app). The five remote content templates (todo, compliance,
+        # content, contracts, procurement) were delisted from the marketplace
+        # and retired from the scaffolder, so canarying them would gate the
+        # release on unmaintained content.
+        template: [starter, blank]
     steps:
       # The one literal Node pin left in the workflows: this job checks nothing
       # out (it scaffolds from the published package into RUNNER_TEMP), so
@@ -712,7 +714,7 @@ jobs:
       # `build` is the gate every template must pass; `validate` is run only
       # when the scaffolded project defines it (the now-retired remote
       # templates did not always ship it), and `test` likewise: a published
-      # scaffolder older than the starter's test (`starter.test.ts`) declares none.
+      # scaffolder older than the project's test (`app.test.ts`) declares none.
       - name: Gate the generated project
         run: |
           cd "$RUNNER_TEMP/canary-app"
@@ -729,8 +731,7 @@ jobs:
       # as a copy rather than factored into a composite action: these two blocks
       # boot DIFFERENT artifacts (repo dist vs. the published scaffolder) and the
       # thing under test is the block a reader of this file can see whole.
-      - name: Boot and probe health (blank only)
-        if: matrix.template == 'blank'
+      - name: Boot and probe health
         run: |
           cd "$RUNNER_TEMP/canary-app"
           if curl -fsS http://localhost:8080/api/v1/health > /dev/null 2>&1; then
