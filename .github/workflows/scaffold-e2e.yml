@@ -731,8 +731,7 @@ jobs:
       # as a copy rather than factored into a composite action: these two blocks
       # boot DIFFERENT artifacts (repo dist vs. the published scaffolder) and the
       # thing under test is the block a reader of this file can see whole.
-      - name: Boot and probe health (blank only)
-        if: matrix.template == 'blank'
+      - name: Boot and probe health
         run: |
           cd "$RUNNER_TEMP/canary-app"
           if curl -fsS http://localhost:8080/api/v1/health > /dev/null 2>&1; then
