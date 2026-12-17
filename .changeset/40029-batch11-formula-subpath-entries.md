@@ -13,5 +13,5 @@ The main entry imported `EffectiveObjectPermissionSchema` from `@objectstack/spe
 
 **BREAKING** for code that imported `toEvalPermissions` or `inferFormulaReturn` from `@objectstack/formula`. No metadata changes.
 
-- FROM `import { toEvalPermissions } from '@objectstack/formula'` TO `import { toEvalPermissions } from '@objectstack/formula/eval-permissions'`
-- FROM `import { inferFormulaReturn } from '@objectstack/formula'` TO `import { inferFormulaReturn } from '@objectstack/formula/formula-return'`
+- FROM `toEvalPermissions` TO the same function imported from `@objectstack/formula/eval-permissions`: `import { toEvalPermissions } from '@objectstack/formula/eval-permissions'`
+- FROM `inferFormulaReturn` TO the same function imported from `@objectstack/formula/formula-return`: `import { inferFormulaReturn } from '@objectstack/formula/formula-return'`
