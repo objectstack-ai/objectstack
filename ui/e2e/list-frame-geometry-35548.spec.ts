@@ -32,8 +32,8 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * cluster and text-trigger constants (`listToolbarRow.ts`), the View settings
  * trigger that reads that constant (`ViewSettingsPopover.tsx`) and the
  * condition row (`ListView.tsx`); the switcher trigger and the order of its children
- * (`objectViewTitleSwitcher.tsx`); the grid's density constant and default
- * row arm (`ObjectGrid.tsx`), the row ⋮ trigger (`RowActionMenu.tsx`), the
+ * (`objectViewTitleSwitcher.tsx`); the grid's density constant (`ObjectGrid.tsx`) and default
+ * row arm (`objectGridCompactRow.ts`, which `ObjectGrid.tsx` reads), the row ⋮ trigger (`RowActionMenu.tsx`), the
  * header label and summary cell classes (`data-table.tsx`), the Shadcn table
  * primitives (`ui/table.tsx`, read only), and the zh-Hans / en summary
  * strings. Change a class in any of them and what this file measures changes.
@@ -72,6 +72,7 @@ const FILES = {
   list: 'packages/plugin-list/src/ListView.tsx',
   switcher: 'packages/app-shell/src/views/objectViewTitleSwitcher.tsx',
   grid: 'packages/plugin-grid/src/ObjectGrid.tsx',
+  compactRow: 'packages/plugin-grid/src/objectGridCompactRow.ts',
   rowAction: 'packages/plugin-grid/src/components/RowActionMenu.tsx',
   dataTable: 'packages/components/src/renderers/complex/data-table.tsx',
   table: 'packages/components/src/ui/table.tsx',
@@ -128,7 +129,11 @@ const DENSITY = (() => {
   const block = pick('grid', /export const OBJECT_GRID_TABLE_DENSITY = \[([\s\S]*?)\]\.join/, 'OBJECT_GRID_TABLE_DENSITY');
   return [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]).join(' ');
 })();
-const ROW_CELL = carrying(pick('grid', /rowHeightMode === 'compact'\s*\?\s*'([^']+)'/, 'the default (compact) row arm'), ['h-9', 'text-sm'], 'row arm');
+// The default (compact) row arm is a constant in `objectGridCompactRow.ts`,
+// which the page `row-table` block reads too (objectstack#41645): read the
+// literal there, and require the grid's `rowHeightCellClass` arm to be it.
+pick('grid', /const rowHeightCellClass =\s*rowHeightMode === 'compact'\s*\?\s*(OBJECT_GRID_COMPACT_CELL_CLASS)\b/, "the grid's compact row arm reading OBJECT_GRID_COMPACT_CELL_CLASS");
+const ROW_CELL = carrying(constant('compactRow', 'OBJECT_GRID_COMPACT_CELL_CLASS'), ['h-9', 'text-sm'], 'row arm');
 const ROW_ACTION = (() => {
   const at = SRC.rowAction.indexOf('data-testid="row-action-trigger"');
   const cls = [...SRC.rowAction.slice(0, at).matchAll(/className="([^"]+)"/g)].pop()?.[1];

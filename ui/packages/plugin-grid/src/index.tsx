@@ -46,6 +46,8 @@ export { useListPageScope, requestListSelection, useListPageSelecting, useListPa
 // `actionLayout.record`.
 export { StagedActionLayoutProvider, useStagedActionLayout } from './stagedActionLayout';
 export type { StagedActionLayout, StagedActionLayouts, StagedActionLayoutProviderProps } from './stagedActionLayout';
+// objectstack#41645 — the grid's compact row classes (also on `/core`).
+export { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from './objectGridCompactRow';
 export { readListScrollState } from './objectGridInfiniteLoad';
 export type { ListScrollState } from './objectGridInfiniteLoad';
 // The bare-name fold, its development warning and the bar's own gate (the
