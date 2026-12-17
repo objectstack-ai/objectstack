@@ -1899,6 +1899,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.idRule.strippedNotice': '已移除不支持的字符——仅允许小写字母、数字、点和连字符',
   'engine.packages.idRule.derived': '编辑前会根据显示名自动填写。',
   'engine.packages.idRule.notDerived': '显示名里没有可用来生成 ID 的英文字母，请手动填写，例如 {example}。',
+  'engine.packages.idRule.reserved': '以 {prefix} 开头的 ID 是平台自带软件包专用的，请换成你自己的域名，例如 {example}。',
   'engine.packages.nsRule.derived': '编辑前会根据软件包 ID 自动填写。',
   'engine.packages.nsRule.required': '必填：本软件包内每个对象名称都以它开头。',
   'engine.packages.versionRule.default': '初始版本号，编辑前保持不变。',

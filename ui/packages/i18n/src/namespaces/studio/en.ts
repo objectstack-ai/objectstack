@@ -2137,6 +2137,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.idRule.strippedNotice': 'Unsupported characters were removed — allowed: lowercase letters, digits, dots and hyphens',
   'engine.packages.idRule.derived': 'Filled in from the display name until you edit it.',
   'engine.packages.idRule.notDerived': 'The display name has no Latin letters to make an ID from. Type one, like {example}.',
+  'engine.packages.idRule.reserved': 'IDs starting with {prefix} are reserved for the platform\'s own packages. Use your own domain, like {example}.',
   'engine.packages.nsRule.derived': 'Filled in from the package ID until you edit it.',
   'engine.packages.nsRule.required': 'Required: every object name in this package starts with it.',
   'engine.packages.versionRule.default': 'A starting version, kept until you edit it.',

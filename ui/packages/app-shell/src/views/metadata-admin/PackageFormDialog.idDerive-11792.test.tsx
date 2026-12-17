@@ -113,6 +113,29 @@ describe('New package — the id follows the display name (objectui#11792)', () 
     expect(f.id().value).toBe('com.acme.repairs-center');
   });
 
+  // The organization slug `objectstack` derived `com.objectstack.<name>`, an
+  // id under the platform's reserved prefix that every install door refuses
+  // (`400 INVALID_REQUEST`), so the default the dialog offered failed on
+  // Create. The slug is left out instead, as with no organization.
+  it('leaves out an organization slug that would land the id under com.objectstack.', () => {
+    orgFixture = { id: 'org_1', name: 'ObjectStack', slug: 'objectstack' };
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: 'test' } });
+    expect(f.id().value).toBe('com.test');
+    expect(f.ns().value).toBe('test');
+    expect(f.submit()).toBeEnabled();
+  });
+
+  it('refuses a typed id under com.objectstack. before it is sent', () => {
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: 'test' } });
+    fireEvent.change(f.id(), { target: { value: 'com.objectstack.test' } });
+    expect(screen.getByTestId('package-form-id-reserved')).toBeInTheDocument();
+    expect(f.submit()).toBeDisabled();
+    fireEvent.click(f.submit());
+    expect(calls).toHaveLength(0);
+  });
+
   it('picks the organization up when it arrives after the name was typed', () => {
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: 'Repairs Center' } });

@@ -261,9 +261,29 @@ function toIdSegment(raw: string): string {
 function deriveCreatePackageId(name: string, orgSlug: string | null | undefined): string | null {
   const nameSegment = toIdSegment(romanizeHan(name));
   if (!nameSegment) return null;
-  const orgSegment = orgSlug ? toIdSegment(orgSlug) : '';
+  let orgSegment = orgSlug ? toIdSegment(orgSlug) : '';
+  // An organization whose slug is the platform's own (`objectstack`) would
+  // derive `com.objectstack.<name>`, an id every install door refuses as the
+  // platform's (`PLATFORM_PACKAGE_ID_PREFIX`), so the default the dialog
+  // offered could never be created. The segment is left out instead, as it is
+  // with no active organization.
+  if (isPlatformReservedPackageId(['com', orgSegment, nameSegment].filter(Boolean).join('.'))) {
+    orgSegment = '';
+  }
   const candidate = ['com', orgSegment, nameSegment].filter(Boolean).join('.');
-  return isSpecPackageId(candidate) ? candidate : null;
+  return isSpecPackageId(candidate) && !isPlatformReservedPackageId(candidate) ? candidate : null;
+}
+
+/**
+ * The id prefix the platform keeps for its own packages
+ * (`@objectstack/metadata-core`'s `PLATFORM_PACKAGE_ID_PREFIX`). Every install
+ * door refuses a package under it with `400 INVALID_REQUEST`, so the dialog
+ * neither derives one nor lets the author submit one.
+ */
+const PLATFORM_PACKAGE_ID_PREFIX = 'com.objectstack.';
+
+function isPlatformReservedPackageId(id: string): boolean {
+  return id.startsWith(PLATFORM_PACKAGE_ID_PREFIX);
 }
 
 /**
@@ -584,7 +604,8 @@ export function PackageFormDialog({
     : !versionStr || isSpecPackageVersion(versionStr);
   // objectui#11792 — on create, only an id the spec accepts: a non-empty id
   // used to be enough, so `Repairs Center` was posted and refused with a 400.
-  const idOk = !createMode || isSpecPackageId(String(draft.id ?? '').trim());
+  const idReserved = createMode && isPlatformReservedPackageId(String(draft.id ?? '').trim());
+  const idOk = !createMode || (isSpecPackageId(String(draft.id ?? '').trim()) && !idReserved);
   // Namespace is required on create (framework#2694): every object name is
   // prefixed with it. On edit it's immutable and not resubmitted.
   const nsOk = !createMode || NAMESPACE_RE.test(String(draft.namespace ?? '').trim());
@@ -946,6 +967,14 @@ export function PackageFormDialog({
                           locale,
                           { example: 'com.acme.crm' },
                         )}
+                      </p>
+                    )}
+                    {idReserved && (
+                      <p className="text-xs text-destructive" data-testid="package-form-id-reserved">
+                        {tFormat('engine.packages.idRule.reserved', locale, {
+                          prefix: PLATFORM_PACKAGE_ID_PREFIX,
+                          example: 'com.acme.crm',
+                        })}
                       </p>
                     )}
                     {idHelp && <p className="text-xs text-muted-foreground">{idHelp}</p>}
