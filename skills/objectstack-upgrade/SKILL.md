@@ -23,8 +23,6 @@ metadata:
 
 # Upgrading an ObjectStack metadata project across a protocol major
 
-> **preflight → mechanical chain → semantic residue → acceptance report**
-
 ## ⛔ The boundary
 
 - **Never hand-write a rewrite the chain already applies.** The conversion table
@@ -46,11 +44,13 @@ metadata:
 
 ## First checks
 
-1. **`--from` is the major the metadata was authored against, not the one
-   installed.** Read `manifest.engines.protocol`, a range, and take its floor:
-   `'^18'` → `--from 18`, `'>=16 <19'` → `--from 16`, never the upper bound.
-   Else read the lockfile's history. If the two disagree, ask — ⛔ never default
-   to the lower one.
+1. **`--from` is the release the metadata was authored against, not the one
+   installed.** Read `manifest.engines.protocol` and take its floor, minor
+   included: `'^18.2.0'` → `--from 18.2`, `'^18'` → `--from 18`,
+   `'>=16 <19'` → `--from 16`, never the upper bound. Else read the lockfile's
+   history. If the two disagree, ask — ⛔ never default to the lower one. A
+   bare `--from 18` skips step 18: when the run says entries `may have been
+   missed`, rerun with the app's last 18.x release, `--from 18.2`.
 2. **Keep a control**: `os validate` on the un-upgraded source, in
    `.upgrade/`, taken before the pins move. A rule finding already in it is
    pre-existing, not upgrade residue.
@@ -64,18 +64,18 @@ metadata:
 ## Quickstart
 
 ```bash
-# 0 · preflight — the authored major (its floor), the control
+# 0 · preflight
 grep -rn "protocol" objectstack.config.ts package.json | head
 mkdir -p .upgrade
 os validate > .upgrade/validate-before.txt 2>&1 || true  # before the pins move
 
-# 1 · mechanical — the pins moved; replay from your floor (trap 1); 18 → 19 shown
+# 1 · mechanical — the pins moved (trap 1); 18 → 19 shown
 node -p "require('@objectstack/spec/package.json').version"
 os migrate meta --from 18 --step
 os migrate meta --from 18 --json > .upgrade/migrate.json
 os migrate meta --from 18 --out .upgrade/migrated.stack.json
 
-# 2 · semantic residue — harvest the prescriptions, then work each item
+# 2 · semantic residue — harvest the prescriptions
 cp node_modules/@objectstack/spec/spec-changes.json .upgrade/
 
 # 3 · acceptance — all four, then the reverse check (3.5)
@@ -146,7 +146,7 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 | Section | For |
 |:--|:--|
 | [0 · Preflight](./references/examples-upgrade.md#0--preflight) | the FROM major's sources, `.upgrade/`, the skills re-install |
-| [1 · Mechanical layer](./references/examples-upgrade.md#1--mechanical-layer) | what a run does and prints, stored rows, data gates |
+| [1 · Mechanical layer](./references/examples-upgrade.md#1--mechanical-layer) | what a run does and prints, stored rows |
 | [The 18 → 19 run](./references/examples-upgrade.md#the-18--19-run-as-it-ships) | each step this crossing adds, as it ships |
 | [2 · Semantic residue](./references/examples-upgrade.md#2--semantic-residue) | where the prescriptions ship, a worked R1 (`transform`), the R2 and R3 searches |
 | [3 · Acceptance](./references/examples-upgrade.md#3--acceptance) | the four artifacts, the `REPORT.md` template; run the reverse check (3.5) |
