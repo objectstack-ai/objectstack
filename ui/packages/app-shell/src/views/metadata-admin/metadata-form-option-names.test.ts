@@ -29,6 +29,7 @@ import type { FormViewSpec } from './SchemaForm.js';
 import { getPageForm } from './page-schema.js';
 import { getReportForm } from './report-schema.js';
 import { getDashboardForm } from './dashboard-schema.js';
+import { getViewForm } from './view-schema.js';
 import { ZH_CN_SPEC_FORMS } from './metadata-form-zh-cn.js';
 
 type FormsTable = NonNullable<TranslationData['metadataForms']>;
@@ -98,7 +99,26 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     const named = ['page', 'report', 'dashboard', 'view'].flatMap((type) =>
       optionRows({ [type]: (platform as any)[type] } as FormsTable).map(([t, path]) => `${t}:${path}`),
     );
-    expect(named.sort()).toEqual(ROWS.map(([type, path]) => `${type}:${path}`).sort());
+    // The pack also names the `view` list column's prefix Display select
+    // (`columns.prefix.type`). The console never renders it through this overlay:
+    // `bundledViewForm` prunes `columns` (the column canvas + per-column
+    // inspector own it, and they read the column's JSON schema, not the form),
+    // so a copy here would be a dead row. Pinned by name, with the pruning
+    // asserted below, so any other new row still goes red and un-pruning
+    // `columns` turns this exemption red too. The row also becomes visible the
+    // other way: `ViewColumnInspector` adopting the declared `columns` children
+    // (not through `getViewForm` sections), which this guard does not see. That
+    // follow-up (the #41738 carrier) must remove this exemption.
+    const UNRENDERED = ['view:columns.prefix.type'];
+    expect(named.sort()).toEqual([...ROWS.map(([type, path]) => `${type}:${path}`), ...UNRENDERED].sort());
+  });
+
+  it('the one exempt row sits under a `columns` field the console’s view form prunes', () => {
+    const fieldNames = (getViewForm('zh-CN')?.sections ?? []).flatMap((section) =>
+      ((section.fields ?? []) as any[]).map((f) => (typeof f === 'string' ? f : f?.field)),
+    );
+    expect(fieldNames.length).toBeGreaterThan(0);
+    expect(fieldNames).not.toContain('columns');
   });
 
   it.each(ROWS)('%s %s: every zh-CN option reads the platform pack’s name', (type, path, form) => {

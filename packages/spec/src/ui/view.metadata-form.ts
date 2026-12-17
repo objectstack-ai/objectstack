@@ -67,7 +67,30 @@ export const viewForm = defineMetadataForm({
             { field: 'type', label: 'Renderer Type' },
             { field: 'pinned', label: 'Pinned' },
             { field: 'summary', label: 'Summary' },
-            { field: 'prefix', label: 'Prefix' },
+            // An object with its own properties, so its face is a nested form,
+            // which named its inputs by property name in every locale (#41738).
+            // Declared as a composite, its inputs get catalog keys
+            // (`columns.prefix.<key>`). `field` is not marked required: the
+            // prefix itself is optional, and a composite child's marker would
+            // show on every column that has none (the save still refuses a
+            // prefix without a field).
+            {
+              field: 'prefix',
+              label: 'Prefix',
+              type: 'composite',
+              fields: [
+                { field: 'field', label: 'Field', helpText: 'The field whose value is shown before the cell value.' },
+                {
+                  field: 'type',
+                  label: 'Display',
+                  helpText: 'Show the value as a badge or as plain text.',
+                  options: [
+                    { value: 'badge', label: 'Badge' },
+                    { value: 'text', label: 'Text' },
+                  ],
+                },
+              ],
+            },
             { field: 'link', label: 'Primary Link' },
             { field: 'action', label: 'Click Action' },
           ],
