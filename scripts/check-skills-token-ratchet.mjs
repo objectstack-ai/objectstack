@@ -3686,7 +3686,23 @@ export const CEILINGS = new Map([
   // (the security.md paragraph was relocated, not cut). 4942 -> 5100 bytes, less the 27-byte stamp line:
   //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 27) / 4) == ceil(5073 / 4)
   // = 1269 (+40), the measured remainder only. Pinned AT the measurement, zero headroom.
-  ['skills/objectstack-mcp-build/SKILL.md', 1269],
+  // Raised for `describe_object_access` (objectstack#41790): the door gained the access
+  // read, and the file named a closed tool list without it, so a client on this skill
+  // answered "who can delete accounts?" from documentation or a set-by-set walk. Added:
+  // the tool's name in the frontmatter list and in § 1, a trigger clause for a permission
+  // question, and a closing section of three bullets (call it on the first ask; answer
+  // from the `permissionSets` and `positions` rows, a `baseline` set held beside what its
+  // row shows, same-name rows one reach; every `notRead` part said as not read, and what
+  // `record.allowed: false` with no `decidedBy` means). Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST,
+  // each a restatement of `save_metadata_draft`'s own description, which the file names
+  // the authority: the opening paragraph's "it has no publish tool" (-27 bytes; § 5 still
+  // says never look for another way to publish); § 4's "parsed, and its reply says what a
+  // publish would answer" (-19); the refusals row's "For each one read `rule`, `path` and
+  // `hint`" (-43). 5093 -> 5847 bytes, less the 20-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 20) / 4) == ceil(5827 / 4)
+  // = 1457 (+188), the measured remainder only. Pinned AT the measurement, zero headroom.
+  ['skills/objectstack-mcp-build/SKILL.md', 1457],
 
   // ── the objectstack-project skill joins the catalog ──
   // A new published process skill: how a change moves through a metadata-app

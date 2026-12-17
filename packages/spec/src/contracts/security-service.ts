@@ -399,15 +399,17 @@ export interface ObjectAccessPermissionSet extends ObjectAccessVerbs {
   /** The package that holds this definition of the set; `null` for the environment's own. */
   packageId: string | null;
   /**
-   * Whether every member holds this set as their baseline, beside any position
-   * or grant: `'member'` for a set of the human member baseline (the security
-   * plugin's `baselinePermissionSets`), `'external'` for the external
-   * members' baseline (`external_default`), `null` otherwise. The baseline is
-   * applied when a person's sets are resolved, not by a position's definition
-   * or a grant row, so `positions` and the counts below do NOT include it: a
-   * baseline set can read `positions: []` and `holderCount: 0` while every
-   * member (or every external member) holds it. The `everyone` position row
-   * carries the member baseline.
+   * Whether the set is held as a baseline, beside any position or grant:
+   * `'member'` for a set of the human member baseline (the security plugin's
+   * `baselinePermissionSets`), held by every member who is not external;
+   * `'external'` for the external members' baseline (`external_default`),
+   * which every external member holds INSTEAD of the member baseline; `null`
+   * otherwise. The baseline is applied when a person's sets are resolved, not
+   * by a position's definition or a grant row, so `positions` and the counts
+   * below do NOT include it: a baseline set can read `positions: []` and
+   * `holderCount: 0` while every member who is not external (or, for
+   * `'external'`, every external member) holds it. The `everyone` position
+   * row carries the member baseline.
    */
   baseline: 'member' | 'external' | null;
   /**
