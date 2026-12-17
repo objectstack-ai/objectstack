@@ -28,6 +28,7 @@ import { MemoryRouter } from 'react-router-dom';
 // The source under test reaches a dynamic `import('@objectstack/lint')`; pay
 // that load during collection, never inside a case's clocked window.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const PKG = 'app.example.crm';
 
