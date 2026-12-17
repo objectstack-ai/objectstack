@@ -156,3 +156,23 @@ describe('field-related-list-placement-removed — an extension\'s placed group 
     expect(out.objects[0]!.fieldGroups).toEqual([{ key: 'payment_quote', label: 'Payment', relatedList: 'payment.quote' }]);
   });
 });
+
+describe('field-related-list-placement-removed — parent-held keys and .custom replacement', () => {
+  const parent = { name: 'quote', label: 'Quote', fields: { name: { type: 'text', group: 'basics' } }, fieldGroups: [{ key: 'basics', label: 'Basics' }] };
+
+  it('adds its own group where the extension places a group naming the list under a key the parent holds (the fold skips it)', () => {
+    const extension = { extend: 'quote', place: [{ group: { key: 'basics', label: 'Basics', relatedList: 'payment.quote' } }] };
+    const { out, notices } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(out.objects[0]!.fieldGroups).toContainEqual({ key: 'payment', label: 'Payment', relatedList: 'payment.quote' });
+    expect(notices.find((n) => n.path === 'objects[0].fieldGroups[1]')).toBeDefined();
+  });
+
+  it("adds no group where a .custom extension's fieldGroups replace the parent's and name no list, and the notice says the list is a tab", () => {
+    const extension = { extend: 'quote', fieldGroups: [{ key: 'other', label: 'Other' }] };
+    const { out, notices } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(out.objects[0]!.fieldGroups).toEqual(parent.fieldGroups);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.to).toContain("a tab of 'quote'");
+    expect(notices[0]!.to).toContain('.custom extension');
+  });
+});
