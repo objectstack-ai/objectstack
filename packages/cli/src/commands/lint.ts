@@ -761,7 +761,10 @@ export function lintConfig(config: any, opts: LintConfigOptions = {}): LintIssue
   // ── Data-model best practices (relationships / master-detail / roll-ups) ──
   // Cross-object rules that encode the conventions in ADR-0035 and the
   // objectstack-data/-ui skills. These double as the eval rubric (see score.ts).
-  issues.push(...lintDataModel(objects));
+  // [#41714] The stack beside the objects: a parent's served field groups
+  // (its extensions' placed groups, its `.custom` arrangement) decide which
+  // children its form inlines.
+  issues.push(...lintDataModel(objects, { stack }));
 
   // ── The author-time rule registry (#4409) ──
   // Everything above this line is `os lint`'s OWN rubric: naming, labels,

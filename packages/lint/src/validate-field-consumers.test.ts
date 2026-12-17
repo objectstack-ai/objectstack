@@ -2184,3 +2184,39 @@ describe('[ADR-0159] validateFieldConsumers — a `forms:` item draws the fields
     ]);
   });
 });
+
+// [#41714] The grid exists where a field group the parent is SERVED with places the child
+// (`servedFieldGroupsByObject`): its own, an extension's `place` group, or a `.custom` arrangement.
+describe('[#41714] validateFieldConsumers — a grid placed by a served field group credits its columns', () => {
+  const data = { provider: 'object', object: 'inv' };
+  const PLACING_GROUP = { key: 'lines', label: 'Lines', relatedList: 'line' };
+  const base = (invGroups: AnyRec[] | undefined, extra: AnyRec = {}): AnyRec => ({
+    objects: [
+      { name: 'inv', fields: { name: { type: 'text' }, qty: { type: 'number' } }, ...(invGroups ? { fieldGroups: invGroups } : {}) },
+      {
+        name: 'line',
+        fields: {
+          name: { type: 'text' },
+          invoice: { type: 'master_detail', reference: 'inv', inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] },
+          qty: { type: 'number' },
+        },
+      },
+    ],
+    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] } }],
+    ...extra,
+  });
+  const lineQty = (s: AnyRec) => validateFieldConsumers(s).find((f) => f.object === 'line' && f.field === 'qty')?.verdict;
+
+  it('⭐ an extension\'s `place` group on the parent draws the grid: the column is no carrier', () => {
+    const objectExtensions = [{ extend: 'inv', place: [{ group: PLACING_GROUP }] }];
+    expect(lineQty(base([{ key: 'main', label: 'Main' }], { objectExtensions }))).toBeUndefined();
+    // Control: without the extension the column draws nothing.
+    expect(lineQty(base([{ key: 'main', label: 'Main' }]))).toBe('carrier-only');
+  });
+
+  it('⭐ a `.custom` arrangement that leaves the placing group out takes the grid away', () => {
+    const objectExtensions = [{ extend: 'inv', fieldGroups: [{ key: 'main', label: 'Main' }] }];
+    expect(lineQty(base([PLACING_GROUP], { objectExtensions }))).toBe('carrier-only');
+    expect(lineQty(base([PLACING_GROUP]))).toBeUndefined();
+  });
+});

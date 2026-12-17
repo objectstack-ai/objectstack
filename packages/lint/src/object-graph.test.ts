@@ -17,6 +17,7 @@ import {
   packagesOf,
   objectExtensionsByTarget,
   objectsAsServed,
+  servedFieldGroupsByObject,
   RELATIONSHIP_FIELD_TYPES,
 } from './object-graph.js';
 import { walkFilterFieldKeys, type FilterFieldKey } from './filter-walk.js';
@@ -1434,5 +1435,55 @@ describe('[#30608] the remaining field indexes read the objects as served', () =
       ]);
     }
     for (const s of onLegs(view('region'), [extendEmpty], [titled])) expect(validateListViewFieldRefs(s)).toEqual([]);
+  });
+});
+
+/**
+ * [#41714] The one served group-map reader: the owner's `fieldGroups`, each
+ * extension's `place` groups as `applyExtensionPlacements` adds them, then a
+ * `.custom` arrangement replacing the result whole.
+ */
+describe('servedFieldGroupsByObject (#41714)', () => {
+  const keys = (stack: Record<string, unknown>, object = 'order') =>
+    (servedFieldGroupsByObject(stack).get(object) ?? []).map((group) => group.key);
+  const ORDER = (fieldGroups?: unknown[]) => ({ name: 'order', fields: { name: { type: 'text' } }, ...(fieldGroups ? { fieldGroups } : {}) });
+  const LINE = { name: 'order_line', fields: { order: { type: 'master_detail', reference: 'order' } } };
+  const place = (...groups: Record<string, unknown>[]) => ({ extend: 'order', place: groups.map((group) => ({ group })) });
+
+  it('⭐ the owner\'s groups, then the groups extensions place', () => {
+    const stack = { objects: [ORDER([{ key: 'main', label: 'Main' }]), LINE], objectExtensions: [place({ key: 'lines', label: 'Lines', relatedList: 'order_line' })] };
+    expect(keys(stack)).toEqual(['main', 'lines']);
+    expect(keys(stack, 'order_line')).toEqual([]);
+  });
+
+  it('a placement is not applied where the owner declares no groups, nor over a key already taken', () => {
+    expect(keys({ objects: [ORDER(), LINE], objectExtensions: [place({ key: 'lines', label: 'Lines' })] })).toEqual([]);
+    const taken = { objects: [ORDER([{ key: 'main', label: 'Main' }])], objectExtensions: [place({ key: 'main', label: 'Again', relatedList: 'order_line' })] };
+    expect(servedFieldGroupsByObject(taken).get('order')).toEqual([{ key: 'main', label: 'Main' }]);
+  });
+
+  it('a placed group naming a child another package of the stack declares is not applied', () => {
+    const owner = ORDER([{ key: 'main', label: 'Main' }]);
+    const group = { key: 'lines', label: 'Lines', relatedList: 'order_line.order' };
+    const foreign = {
+      objects: [owner, LINE],
+      packages: [{ manifest: { objects: [owner, LINE] } }, { manifest: { objectExtensions: [place(group)] } }],
+    };
+    expect(keys(foreign)).toEqual(['main']);
+    // Control: the extension's own package declares the child.
+    const own = {
+      objects: [owner, LINE],
+      packages: [{ manifest: { objects: [owner] } }, { manifest: { objects: [LINE], objectExtensions: [place(group)] } }],
+    };
+    expect(keys(own)).toEqual(['main', 'lines']);
+  });
+
+  it('⭐ a `.custom` arrangement replaces the result whole, an empty one included', () => {
+    const arranged = (fieldGroups: unknown[]) => ({
+      objects: [ORDER([{ key: 'main', label: 'Main' }]), LINE],
+      objectExtensions: [place({ key: 'lines', label: 'Lines', relatedList: 'order_line' }), { extend: 'order', fieldGroups }],
+    });
+    expect(keys(arranged([{ key: 'custom', label: 'Custom' }]))).toEqual(['custom']);
+    expect(keys(arranged([]))).toEqual([]);
   });
 });

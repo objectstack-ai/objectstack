@@ -69,6 +69,18 @@ describe('lintDataModel — relationships', () => {
     expect(has(issues, 'relationship/line-items-inline-edit')).toBe(false);
   });
 
+  // [#41714] `os lint` hands the data-model sweep the stack, so a group an extension places on the parent counts.
+  it('does NOT suggest a group when an extension of the parent places the line items (os lint)', () => {
+    const objects = [
+      { name: 'order', label: 'Order', fields: { name: { type: 'text', label: 'Name' } }, fieldGroups: [{ key: 'main', label: 'Main' }] },
+      { name: 'order_line', label: 'Order Line', fields: { order: { type: 'master_detail', label: 'Order', reference: 'order', required: true, deleteBehavior: 'cascade' } } },
+    ];
+    const objectExtensions = [{ extend: 'order', place: [{ group: { key: 'lines', label: 'Lines', relatedList: 'order_line' } }] }];
+    expect(has(lintConfig({ objects, objectExtensions }), 'relationship/line-items-inline-edit')).toBe(false);
+    // Control: the same objects with no extension.
+    expect(has(lintConfig({ objects }), 'relationship/line-items-inline-edit')).toBe(true);
+  });
+
   it('suggests master_detail when a line-item child uses lookup', () => {
     const issues = lintDataModel([
       { name: 'quote_item', fields: { quote: { type: 'lookup', reference: 'quote' } } },

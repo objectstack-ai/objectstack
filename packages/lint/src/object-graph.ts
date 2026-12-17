@@ -68,7 +68,7 @@
  * second question about it is still unanswered — truthfully, and only there.
  */
 
-import { referenceTargetOf } from '@objectstack/spec/data';
+import { referenceTargetOf, relatedListEntryName } from '@objectstack/spec/data';
 
 import { injectedColumnDefsFor, injectedColumnsFor } from './system-fields.js';
 
@@ -407,6 +407,18 @@ export interface VisibleObjectExtension {
    */
   fieldGroups: AnyRec[];
   /**
+   * [#41714] Its `fieldGroups` records when it WRITES the key (an empty array
+   * included: an arrangement with nothing in it), `undefined` when it writes
+   * none. Written, it replaces the target's whole served field arrangement
+   * ({@link servedFieldGroupsByObject}).
+   */
+  fieldGroupArrangement?: AnyRec[];
+  /**
+   * [#41714] The `group` records of its `place` entries (`[]` when none): the
+   * field groups the extension adds to the target ({@link servedFieldGroupsByObject}).
+   */
+  placedGroups: AnyRec[];
+  /**
    * The record entries of its `relatedLists` (the `.custom` arrangement,
    * ADR-0146 D10; a bare name carries no title and is left out) and of its
    * `place` (`[]` when none). The ones naming a `list` are the child-list
@@ -517,6 +529,8 @@ export function objectExtensionsByTarget(
         fields: recordsOf(ext.fields),
         validations: recordsOf(ext.validations),
         fieldGroups: Array.isArray(ext.fieldGroups) ? ext.fieldGroups.filter(isRec) : [],
+        ...(Array.isArray(ext.fieldGroups) ? { fieldGroupArrangement: ext.fieldGroups.filter(isRec) } : {}),
+        placedGroups: groupsPlacedBy(ext.place),
         relatedListEntries: [
           ...(Array.isArray(ext.relatedLists) ? ext.relatedLists : []),
           ...(Array.isArray(ext.place) ? ext.place : []),
@@ -945,4 +959,88 @@ export function objectsWithoutTiedFields(served: { objects: AnyRec[]; tied: Map<
 export function indexServedObjectGraph(stack: unknown, options: { tied?: 'keep' | 'drop' } = {}): ObjectGraph {
   const served = objectsAsServed(stack);
   return indexObjectGraph({ objects: options.tied === 'drop' ? objectsWithoutTiedFields(served) : served.objects });
+}
+
+/** [#41714] The `group` records an extension's `place` entries add ({@link VisibleObjectExtension.placedGroups}). */
+function groupsPlacedBy(place: unknown): AnyRec[] {
+  if (!Array.isArray(place)) return [];
+  return place.filter(isRec).map((entry) => entry.group).filter(isRec);
+}
+
+/** [#41714] The child object a group's `relatedList` names (`child` or `child.field`), or `undefined`. */
+function placedListChild(relatedList: unknown): string | undefined {
+  const list = relatedListEntryName(relatedList);
+  if (list === undefined) return undefined;
+  const dot = list.indexOf('.');
+  return dot === -1 ? list : list.slice(0, dot);
+}
+
+/**
+ * [#41714] Object name → the field groups the registry SERVES it with: the
+ * arrangement the record page, the entry form and the inline grids read
+ * (`attachInlineSubforms` names a child's grid from the served parent's
+ * `fieldGroups`). The ONE reader for every rule here that asks "does a group
+ * of the parent place this child list" (`fieldGroupsPlaceRelationship` over
+ * its answer), so a group an extension places, or a `.custom` arrangement,
+ * is seen as the runtime sees it. Read as the registry fold applies the
+ * layers (`foldExtendersOntoDefinition` in `@objectstack/objectql`):
+ *
+ *  1. the owner's own `fieldGroups`;
+ *  2. each extension's `place` groups ({@link objectExtensionsByTarget} order),
+ *     as `applyExtensionPlacements` adds them: only where the owner declares a
+ *     non-empty `fieldGroups` (`PLACEMENT_ARRANGES_DECLARED_ONLY`), never a
+ *     key the owner declares or an earlier extension added, and never a group
+ *     whose `relatedList` names a child object another package of the stack
+ *     declares (a child the stack does not declare is no verdict, as at boot);
+ *  3. an extension that writes `fieldGroups` (the base's paired `.custom`
+ *     package, ADR-0146 D10; `os validate` refuses any other writer) replaces
+ *     the result of 1–2 whole (`registry-custom-arrangement.ts`). The registry
+ *     serves the object's own pair, chosen by role; lint knows no App, so of
+ *     two writers the last in fold order is read.
+ *
+ * Positions are not computed: an answer lists the served groups, the placed
+ * ones after the owner's. Each declared object appears once, its first
+ * declaration read; an object with no groups at any layer maps to `[]`.
+ */
+export function servedFieldGroupsByObject(stack: unknown): Map<string, AnyRec[]> {
+  const out = new Map<string, AnyRec[]>();
+  if (!isRec(stack)) return out;
+  const extensions = objectExtensionsByTarget(stack);
+  // With `packages[]`, the carrier (package position) that declares each object.
+  const declaredBy = new Map<string, number>();
+  if (Array.isArray(stack.packages)) {
+    stack.packages.forEach((entry: unknown, j: number) => {
+      const body = isRec(entry) ? entry.manifest : undefined;
+      if (!isRec(body)) return;
+      for (const obj of recordsOf(body.objects)) {
+        const name = strName(obj.name);
+        if (name && !declaredBy.has(name)) declaredBy.set(name, j);
+      }
+    });
+  }
+  for (const obj of recordsOf(stack.objects)) {
+    const name = strName(obj.name);
+    if (!name || out.has(name)) continue;
+    const own = Array.isArray(obj.fieldGroups) ? obj.fieldGroups.filter(isRec) : [];
+    const exts = extensions.get(name) ?? [];
+    const served = [...own];
+    if (own.length > 0) {
+      const taken = new Set(own.map((group) => strName(group.key)).filter((key): key is string => key !== undefined));
+      for (const ext of exts) {
+        for (const group of ext.placedGroups) {
+          const key = strName(group.key);
+          if (key === undefined || taken.has(key)) continue;
+          const child = placedListChild(group.relatedList);
+          const owner = child === undefined ? undefined : declaredBy.get(child);
+          if (owner !== undefined && owner !== ext.carrier) continue;
+          taken.add(key);
+          served.push(group);
+        }
+      }
+    }
+    let arrangement: AnyRec[] | undefined;
+    for (const ext of exts) if (ext.fieldGroupArrangement !== undefined) arrangement = ext.fieldGroupArrangement;
+    out.set(name, arrangement ?? served);
+  }
+  return out;
 }

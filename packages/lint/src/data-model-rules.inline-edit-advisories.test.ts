@@ -22,7 +22,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { ObjectFieldGroupSchema } from '@objectstack/spec/data';
-import { lintDataModel } from './data-model-rules.js';
+import { lintDataModel, lintInlineEditBulk, RELATIONSHIP_INLINE_EDIT_NEEDS_BULK } from './data-model-rules.js';
+import { runAuthoringRules } from './authoring-rules.js';
 
 const R5 = 'relationship/line-items-inline-edit';
 const R6 = 'relationship/association-inline-edit';
@@ -144,5 +145,48 @@ describe('R16 relationship/placed-child-form-factor — a placed long-text / JSO
   it('is advice only: lintDataModel reports it as a suggestion, never an error or a warning', () => {
     const all = lintDataModel(stackWith('order_line', undefined, true, { notes: { type: 'textarea' } }));
     expect(all.filter((i) => i.rule === R16).map((i) => i.severity)).toEqual(['suggestion']);
+  });
+});
+
+/**
+ * [#41714] The parent's field groups are read as the registry SERVES them
+ * (`servedFieldGroupsByObject`): a group an extension places, or a `.custom`
+ * arrangement, places the child as the parent's own group does.
+ */
+describe('#41714 — the inline-edit rules read the parent\'s served field groups', () => {
+  const PLACING_GROUP = { key: 'lines', label: 'Lines', relatedList: 'order_line' };
+  const owned = (): any[] => {
+    const [parent, child] = stack('order_line', undefined, false);
+    return [{ ...parent, fieldGroups: [{ key: 'main', label: 'Main' }] }, child];
+  };
+
+  it('⭐ R5 goes silent when an extension of the parent places the line items', () => {
+    const objects = owned();
+    const objectExtensions = [{ extend: 'order', place: [{ group: PLACING_GROUP }] }];
+    expect(lintDataModel(objects, { stack: { objects, objectExtensions } }).filter((i) => i.rule === R5)).toEqual([]);
+    // Control: the objects alone carry no placing group, so R5 suggests one.
+    expect(hits(objects, R5)).toHaveLength(1);
+  });
+
+  it('⭐ a `.custom` arrangement that drops the placing group un-places an association (R6 silent)', () => {
+    const objects = stack('order_comment', undefined, true);
+    const objectExtensions = [{ extend: 'order', fieldGroups: [{ key: 'main', label: 'Main' }] }];
+    expect(lintDataModel(objects, { stack: { objects, objectExtensions } }).filter((i) => i.rule === R6)).toEqual([]);
+    expect(hits(objects, R6)).toHaveLength(1);
+  });
+
+  it('⭐ inline-edit-needs-bulk reads a group an extension places', () => {
+    const [parent, child] = owned();
+    const objects = [{ ...parent, enable: { apiMethods: ['get', 'list', 'create', 'update', 'delete'] } }, child];
+    const objectExtensions = [{ extend: 'order', place: [{ group: PLACING_GROUP }] }];
+    const bulk = (stackOption?: unknown) =>
+      lintInlineEditBulk(objects, stackOption === undefined ? {} : { stack: stackOption }).filter((i) => i.rule === RELATIONSHIP_INLINE_EDIT_NEEDS_BULK);
+    expect(bulk({ objects, objectExtensions }).map((i) => i.where)).toHaveLength(1);
+    expect(bulk()).toEqual([]);
+    // The registry entry hands the rule the whole stack, on every command.
+    const stackWith = { objects, objectExtensions };
+    const viaRegistry = runAuthoringRules('validate', { normalized: stackWith, parsed: stackWith })
+      .filter((f) => f.rule === RELATIONSHIP_INLINE_EDIT_NEEDS_BULK);
+    expect(viaRegistry).toHaveLength(1);
   });
 });
