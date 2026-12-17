@@ -438,6 +438,16 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'landing',
     why: "planned, not yet rendered — each entry's `item` is refused at parse unless it names an openable entry of the app's own navigation, and its audience predicate is shape-checked, but no console opens an app on it until the landing redirect lands. A form control offered today would let an author set a landing nobody is sent to",
   },
+  // #41504 — a navigation row's `dataSource` is declared `[PLANNED — not yet
+  // rendered]` on the navigation item; the repeater's row inputs leave it out
+  // on purpose until a navigation renderer reads it.
+  {
+    kind: 'omit',
+    type: 'app',
+    path: 'navigation',
+    key: 'dataSource',
+    why: "planned, not yet rendered — a navigation item's `dataSource` is validated at parse and its describe is marked `[PLANNED — not yet rendered]`, but no navigation renderer reads it yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+  },
   // #22228 — a field's cell formatting rules land spec-first the same way:
   // `planned` in the liveness ledger, read by no renderer until objectui's cell
   // card. Offering the key in the field form first would be the UI half of
