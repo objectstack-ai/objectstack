@@ -365,6 +365,7 @@ const VALIDATION = [
   'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
   'validation-rule-required-when-injected-column-null-guard',
+  'injected-lookup-hop-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
   'publish-refuses-metadata-the-runtime-ignores',
 ];
@@ -399,7 +400,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
     stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused'],
+    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged'],
   },
   {
     site: 'objects[].validations',
@@ -409,7 +410,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objectExtensions[] fields, fieldGroups, relatedLists, place',
     stack: { objectExtensions: [{ extend: 'site_thing', fields: { extra: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT],
+    entries: [...FIELD, ...ARRANGEMENT, 'object-extension-field-rules-judged', 'injected-lookup-hop-judged'],
   },
   {
     site: 'objectExtensions[].validations',
