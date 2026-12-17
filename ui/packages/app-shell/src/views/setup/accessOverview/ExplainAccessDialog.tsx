@@ -204,7 +204,10 @@ type AnswerRead =
 export interface ExplainAccessDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The objects to offer, by label, each under its app's name. */
+  /**
+   * The objects to offer, by label, each under its group's name, in the order
+   * to draw them: consecutive objects of one group form that group.
+   */
   objects: readonly ExplainObjectOption[];
   positionLabel: (name: string) => string;
   setLabel: (name: string) => string;
@@ -261,10 +264,16 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   const options = React.useMemo(() => (people.state === 'ready' ? personOptions(people.people) : []), [people]);
   const personText = options.find((o) => o.id === personId)?.text ?? '';
   const objectLabel = objects.find((o) => o.name === objectName)?.label ?? '';
+  // The groups in the order the objects arrive (objectstack#41687: the page
+  // orders them); a group is a run of one app, never merged with a later run.
   const groups = React.useMemo(() => {
-    const byApp = new Map<string, ExplainObjectOption[]>();
-    for (const o of objects) byApp.set(o.app, [...(byApp.get(o.app) ?? []), o]);
-    return [...byApp.entries()];
+    const runs: Array<[string, ExplainObjectOption[]]> = [];
+    for (const o of objects) {
+      const last = runs[runs.length - 1];
+      if (last && last[0] === o.app) last[1].push(o);
+      else runs.push([o.app, [o]]);
+    }
+    return runs;
   }, [objects]);
 
   // A question missing its person or its object is not asked; the pick hint stands in for any answer.
@@ -365,8 +374,8 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
             data-testid="explain-access-object"
           >
             <option value="">{c('explain.object')}</option>
-            {groups.map(([app, list]) => (
-              <optgroup key={app} label={app}>
+            {groups.map(([app, list], i) => (
+              <optgroup key={`${i}:${app}`} label={app}>
                 {list.map((o) => (
                   <option key={o.name} value={o.name}>
                     {o.label}
