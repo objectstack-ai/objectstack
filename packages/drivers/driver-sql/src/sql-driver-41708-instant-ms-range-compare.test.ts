@@ -23,6 +23,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FilterCondition, QueryAST } from '@objectstack/spec/data';
 import { SqlDriver } from './sql-driver.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
@@ -45,9 +46,14 @@ const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 function measure(cell: DialectCell): void {
   describe(`[#41708] an instant compared at the millisecond the read presents — ${cell.label}`, () => {
     let driver: SqlDriver;
-    const read = async (id: string) => driver.findOne(TABLE, { object: TABLE, where: { id } } as any);
-    const writeIf = async (id: string, cond: Record<string, unknown>, data: Record<string, unknown>) =>
-      Number(await driver.updateMany(TABLE, { object: TABLE, where: { ...cond, id } } as any, data));
+    const read = async (id: string) => {
+      const query: QueryAST = { object: TABLE, where: { id } };
+      return driver.findOne(TABLE, query);
+    };
+    const writeIf = async (id: string, cond: Record<string, unknown>, data: Record<string, unknown>) => {
+      const query: QueryAST = { object: TABLE, where: { ...cond, id } as FilterCondition };
+      return Number(await driver.updateMany(TABLE, query, data));
+    };
 
     beforeAll(async () => {
       driver = new SqlDriver(cell.config());
