@@ -1487,6 +1487,18 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "columns.prefix": {
         label: "البادئة"
       },
+      "columns.prefix.field": {
+        label: "الحقل",
+        helpText: "الحقل الذي تظهر قيمته قبل قيمة الخلية."
+      },
+      "columns.prefix.type": {
+        label: "طريقة العرض",
+        helpText: "اعرض القيمة كشارة أو كنص عادي.",
+        options: {
+          badge: "شارة",
+          text: "نص"
+        }
+      },
       "columns.link": {
         label: "الرابط الأساسي"
       },
@@ -2338,6 +2350,160 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "areas.navigation": {
         label: "التنقل"
+      },
+      "areas.navigation.type": {
+        label: "النوع",
+        helpText: "نوع عنصر القائمة. يحدد الإعدادات الأخرى التي يتيحها العنصر.",
+        options: {
+          object: "كائن",
+          dashboard: "لوحة معلومات",
+          page: "صفحة",
+          report: "تقرير",
+          url: "رابط",
+          doc: "مستند",
+          component: "مكوّن",
+          action: "إجراء",
+          group: "مجموعة",
+          separator: "فاصل"
+        }
+      },
+      "areas.navigation.id": {
+        label: "معرّف العنصر",
+        helpText: "فريد داخل التطبيق، بأحرف صغيرة بصيغة snake_case."
+      },
+      "areas.navigation.label": {
+        label: "التسمية",
+        helpText: "النص الذي يراه المستخدمون. اتركه فارغًا لعرض اسم ما يفتحه العنصر."
+      },
+      "areas.navigation.icon": {
+        label: "الأيقونة",
+        helpText: "اسم أيقونة Lucide ‏(مثل \"users\"، \"briefcase\")"
+      },
+      "areas.navigation.objectName": {
+        label: "الكائن",
+        helpText: "الكائن الذي يفتح هذا العنصر سجلاته."
+      },
+      "areas.navigation.viewName": {
+        label: "طريقة العرض",
+        helpText: "طريقة عرض القائمة التي تُفتح. اتركها فارغة لفتح طريقة العرض الافتراضية للكائن."
+      },
+      "areas.navigation.recordId": {
+        label: "معرّف السجل",
+        helpText: "يفتح هذا السجل وحده بدلًا من قائمة."
+      },
+      "areas.navigation.recordMode": {
+        label: "وضع السجل",
+        helpText: "يفتح السجل للعرض أو للتحرير. يُستخدم فقط مع معرّف سجل.",
+        options: {
+          view: "عرض",
+          edit: "تحرير"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "عوامل التصفية",
+        helpText: "قيم حقول تصفّي القائمة التي تُفتح، بدلًا من طريقة عرض محفوظة. لا تُجمع مع طريقة عرض أو معرّف سجل."
+      },
+      "areas.navigation.runAction": {
+        label: "إجراء عند الفتح",
+        helpText: "إجراء يُفتح مربع حواره عند فتح قائمة الكائن."
+      },
+      "areas.navigation.dashboardName": {
+        label: "لوحة المعلومات",
+        helpText: "لوحة المعلومات التي يفتحها هذا العنصر."
+      },
+      "areas.navigation.pageName": {
+        label: "الصفحة",
+        helpText: "الصفحة التي يفتحها هذا العنصر."
+      },
+      "areas.navigation.reportName": {
+        label: "التقرير",
+        helpText: "التقرير الذي يفتحه هذا العنصر. اتركه فارغًا لفتح قائمة تقارير التطبيق."
+      },
+      "areas.navigation.url": {
+        label: "عنوان URL",
+        helpText: "عنوان ويب (http أو https)، أو عنوان mailto:، أو مسار داخل التطبيق يبدأ بـ /."
+      },
+      "areas.navigation.target": {
+        label: "طريقة الفتح",
+        helpText: "يفتح الرابط في علامة التبويب نفسها أو في علامة تبويب جديدة."
+      },
+      "areas.navigation.book": {
+        label: "الكتاب",
+        helpText: "الكتاب الذي يُفتح. حدّد كتابًا أو مستندًا أو كليهما."
+      },
+      "areas.navigation.doc": {
+        label: "المستند",
+        helpText: "المستند الذي يُفتح، باسمه. مع كتاب، يُفتح داخل ذلك الكتاب."
+      },
+      "areas.navigation.componentRef": {
+        label: "المكوّن",
+        helpText: "المكوّن المسجَّل الذي يعرضه هذا العنصر (مثل \"metadata:directory\")."
+      },
+      "areas.navigation.actionDef": {
+        label: "الإجراء",
+        helpText: "الإجراء الذي يُنفَّذ عند النقر على العنصر، والقيم التي تُمرَّر إليه."
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "اسم الإجراء",
+        helpText: "الإجراء المراد تنفيذه، باسمه (مثل \"convert_lead\")."
+      },
+      "areas.navigation.actionDef.params": {
+        label: "المعلمات",
+        helpText: "قيم تُمرَّر إلى الإجراء عند تنفيذه، والإجراء هو الذي يحدد ما يقرؤه منها."
+      },
+      "areas.navigation.params": {
+        label: "المعلمات",
+        helpText: "قيم تُمرَّر إلى الصفحة أو المكوّن الذي يفتحه هذا العنصر."
+      },
+      "areas.navigation.expanded": {
+        label: "موسّعة",
+        helpText: "هل تبدأ المجموعة مفتوحة في الشريط الجانبي."
+      },
+      "areas.navigation.children": {
+        label: "العناصر الفرعية",
+        helpText: "عناصر القائمة المتداخلة تحت هذا العنصر."
+      },
+      "areas.navigation.renamedFrom": {
+        label: "المعرّفات السابقة",
+        helpText: "المعرّفات السابقة لهذه المجموعة. عناصر القائمة التي تضيفها حزم أخرى تحت معرّف قديم تصل إلى هنا أيضًا."
+      },
+      "areas.navigation.order": {
+        label: "الترتيب",
+        helpText: "الموضع بين العناصر في المستوى نفسه. الأرقام الأصغر تأتي أولًا."
+      },
+      "areas.navigation.badge": {
+        label: "الشارة",
+        helpText: "نص قصير أو رقم يظهر على العنصر، مثل \"جديد\" أو \"3\"."
+      },
+      "areas.navigation.badgeVariant": {
+        label: "نمط الشارة",
+        helpText: "نمط الشارة.",
+        options: {
+          default: "افتراضي",
+          secondary: "ثانوي",
+          destructive: "تحذيري",
+          outline: "محدَّد"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "الكلمات المفتاحية",
+        helpText: "كلمات أخرى يمكن البحث بها للعثور على هذا العنصر، مثل اسمه القديم. تُستخدم في البحث فقط."
+      },
+      "areas.navigation.visible": {
+        label: "شرط الظهور",
+        helpText: "يُظهر العنصر فقط عندما يكون هذا الشرط (CEL) صحيحًا."
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "الأذونات المطلوبة",
+        helpText: "الأذونات التي يحتاجها الشخص لرؤية هذا العنصر."
+      },
+      "areas.navigation.requiresObject": {
+        label: "الكائن المطلوب",
+        helpText: "يُخفي العنصر ما لم يكن هذا الكائن مثبّتًا."
+      },
+      "areas.navigation.requiresService": {
+        label: "الخدمة المطلوبة",
+        helpText: "يُخفي العنصر ما لم تكن هذه الخدمة مثبّتة."
       },
       defaultAgent: {
         label: "الوكيل الافتراضي",
@@ -3504,7 +3670,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       instructions: {
         label: "التعليمات",
-        helpText: "موجّه النظام — أخبر الوكيل كيف يتصرف وما الذي يستطيع فعله"
+        helpText: "موجّه النظام — أخبر الوكيل كيف يتصرف وما الذي يستطيع فعله",
+        placeholder: "مثال: أنت تفرز تذاكر الدعم الجديدة. اقرأ كل تذكرة، وحدّد أولويتها، واكتب ملخصًا قصيرًا لمن سيتولاها."
       },
       model: {
         label: "النموذج",

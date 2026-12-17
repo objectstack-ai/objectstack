@@ -13,7 +13,7 @@
  * reads one.
  */
 import { describe, it, expect } from 'vitest';
-import { toEvalPermissions } from '@objectstack/formula';
+import { toEvalPermissions } from '@objectstack/formula/eval-permissions';
 import { evaluateValidationRules, needsPriorRecord, optionVisibilityReadsPermissions } from './rule-validator.js';
 import { ValidationError } from './record-validator.js';
 

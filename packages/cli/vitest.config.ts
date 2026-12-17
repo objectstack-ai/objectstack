@@ -963,6 +963,14 @@ export default defineConfig({
         find: /^@objectstack\/formula$/,
         replacement: path.resolve(__dirname, '../formula/src/index.ts'),
       },
+      // [#40029 batch 11] The same test builds its permissions map with
+      // `toEvalPermissions`, which is served by its own entry
+      // (`./eval-permissions`, built from `src/eval-permissions.ts`), not the
+      // main one. Anchored, so neither entry swallows the other.
+      {
+        find: /^@objectstack\/formula\/eval-permissions$/,
+        replacement: path.resolve(__dirname, '../formula/src/eval-permissions.ts'),
+      },
       // [ADR-0131 C3 stage 9] `utils/organization-ownership-apply.ts` asks
       // `@objectstack/plugin-sharing`'s own `translateDeclaredSharingRule`
       // which declared sharing rules are served before the ceremony renames a

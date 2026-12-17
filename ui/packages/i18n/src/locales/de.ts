@@ -3525,6 +3525,8 @@ const de = {
       resendUnavailable: "Für dieses System ist möglicherweise kein E-Mail-Versand konfiguriert. Kontaktieren Sie den Support, wenn das Problem bestehen bleibt.",
       noDeliveryTitle: "Hier kann keine Bestätigungs-E-Mail gesendet werden",
       noDeliveryDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Sie kein Bestätigungslink erreichen. Wenden Sie sich an einen Administrator: Er muss Ihr Konto anlegen oder es für Sie zulassen.",
+      noDeliveryInvitationTitle: "Ein Schritt fehlt: Ein Administrator fügt Sie hinzu",
+      noDeliveryInvitationDescription: "Diese Bereitstellung versendet keine E-Mails, daher kann Ihre Adresse nicht bestätigt und die Einladung hier nicht angenommen werden. Sagen Sie der Person, die Sie eingeladen hat: Ein Plattformadministrator öffnet Ihre Einladung und wählt „Direkt zur Organisation hinzufügen“. Melden Sie sich danach erneut an.",
     },
     setup: {
       welcomeTitle: "Willkommen bei ObjectStack",

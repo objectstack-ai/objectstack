@@ -59,6 +59,9 @@ import { getLazyFieldWidget } from '@object-ui/fields';
 import { ConsoleActionRuntimeProvider } from '../../../hooks/useConsoleActionRuntime';
 import { paramToField } from '../../../utils/paramToField';
 import '../productBlocks';
+// #40029 batch 11: the source under test reaches these through `import()`;
+// loading them here pays the transform during collection, not in a clocked case.
+import '@objectstack/formula/eval-permissions';
 
 // The row action inputs below (objectstack#41731) are drawn by the param
 // dialog through lazy field widgets; settle the two faces they draw (a

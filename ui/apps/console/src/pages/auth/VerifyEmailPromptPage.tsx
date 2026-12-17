@@ -25,7 +25,12 @@
  * can arrive, so the page says so, offers no send and no code field, and
  * names the way in: an administrator creates or admits the account. Only an
  * explicit `false` does this; an absent key or a failed config read keeps the
- * page as it is.
+ * page as it is. When the arrival came through an invitation link (`redirect`
+ * names `/accept-invitation/<id>`), the account already exists and the one
+ * step left is the administrator's: open that invitation and choose Add to
+ * Organization Directly (`sys_invitation.admit_invitation`), after which the
+ * person signs in again. The page names that step instead of the generic one,
+ * so the invitee can tell the person who invited them what to do.
  *
  * Ported from `framework/apps/account/src/routes/verify-email-prompt.tsx`.
  * Calls `useAuth().sendVerificationEmail(email, callbackURL)` on resend.
@@ -50,6 +55,7 @@ import {
 import { AuthLayout } from './AuthLayout';
 import { handoffMarkQuery, verificationCallbackURL } from './handoffRedirect';
 import { VERIFICATION_SENT_PARAM } from './verifyEmailPromptQuery';
+import { invitationIdOf } from '@object-ui/app-shell';
 import { withConsoleBaseRootRelative } from '../../utils/consoleBase';
 
 const AUTH_BASE = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
@@ -82,6 +88,8 @@ export function VerifyEmailPromptPage() {
   const [params] = useSearchParams();
   const email = params.get('email') ?? '';
   const redirect = params.get('redirect') ?? '';
+  // Came through an invitation link: the no-mail page names the admin's step.
+  const invitationArrival = invitationIdOf(redirect) !== null;
   // Did this arrival's server call already send the mail? Only the sign-up's.
   const sentOnArrival = params.get(VERIFICATION_SENT_PARAM) === '1';
   const { sendVerificationEmail, getAuthConfig } = useAuth();
@@ -268,15 +276,24 @@ export function VerifyEmailPromptPage() {
               <MailX className="size-8 text-amber-600 dark:text-amber-400" />
             </div>
             <CardTitle className="text-xl tracking-tight">
-              {t('auth.verifyEmail.noDeliveryTitle', {
-                defaultValue: "A verification email can't be sent here",
-              })}
+              {invitationArrival
+                ? t('auth.verifyEmail.noDeliveryInvitationTitle', {
+                    defaultValue: 'One step left: an administrator adds you',
+                  })
+                : t('auth.verifyEmail.noDeliveryTitle', {
+                    defaultValue: "A verification email can't be sent here",
+                  })}
             </CardTitle>
             <CardDescription>
-              {t('auth.verifyEmail.noDeliveryDescription', {
-                defaultValue:
-                  "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
-              })}
+              {invitationArrival
+                ? t('auth.verifyEmail.noDeliveryInvitationDescription', {
+                    defaultValue:
+                      "This deployment doesn't send email, so your address can't be verified and the invitation can't be accepted here. Tell the person who invited you: a platform administrator opens your invitation and chooses Add to Organization Directly. Then sign in again.",
+                  })
+                : t('auth.verifyEmail.noDeliveryDescription', {
+                    defaultValue:
+                      "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
+                  })}
             </CardDescription>
           </CardHeader>
           <CardContent>

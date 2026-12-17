@@ -265,8 +265,47 @@ export function __setCelFormulaLoader(
 function loadFormula(): Promise<FormulaModule | null> {
   if (loaderOverride) return Promise.resolve(loaderOverride()).catch(() => null);
   if (!cached) {
-    cached = import('@objectstack/formula')
-      .then((m) => m as unknown as FormulaModule)
+    // The names this module reads, each taken as a static member. The
+    // console's first load imports `@objectstack/formula` statically too, so
+    // this `import()` shares that module, and a namespace handed on whole (or
+    // passed to a function, spread, or walked) keeps EVERY export on the first
+    // load, the engine's synchronous `@objectstack/spec` parses included.
+    // ⛔ Never widen this back to the namespace: add the one name a new
+    // affordance needs here instead.
+    //
+    // `inferFormulaReturn` is its own entry (it reads `CurrencyConfigSchema`,
+    // which only this Studio surface needs), so it loads here and nowhere on
+    // the first load. Its failure leaves the other four working: the money
+    // verdict feature-detects its absence like any missing export.
+    //
+    // ⛔ Each `import()` is read in its OWN `.then((m) => m.name)`. The bundler
+    // follows a member read only there: the same reads through
+    // `Promise.all([import(...)])` and an array destructure count as the
+    // namespace escaping, and the first load gained ~190 KB gzip (zod with it)
+    // when this was written that way.
+    const engine = import('@objectstack/formula').then((m) => ({
+      validateExpression: m.validateExpression,
+      introspectScope: m.introspectScope,
+      inferExpressionType: m.inferExpressionType,
+      ExpressionEngine: m.ExpressionEngine,
+    }));
+    const formulaReturn = import('@objectstack/formula/formula-return').then(
+      (m) => m.inferFormulaReturn,
+      (err: unknown) => {
+        // Said once (this load is cached): the editors keep working, and only
+        // the formula inspector's currency stamp is skipped for the session.
+        console.error(
+          '[object-ui] @objectstack/formula/formula-return failed to load; formula fields keep their declared '
+            + `return type and are not re-stamped as money this session — ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return undefined;
+      },
+    );
+    cached = Promise.all([engine, formulaReturn])
+      .then(
+        ([names, inferFormulaReturn]): FormulaModule =>
+          ({ ...names, inferFormulaReturn }) as unknown as FormulaModule,
+      )
       .catch(() => null);
   }
   return cached;

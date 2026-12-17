@@ -38,6 +38,11 @@
  * `visible`. The answers are the action door's, as measured on that boot.
  */
 
+// Pay these dependencies' transforms during collection, not inside a clocked
+// case (check:test-source-alias, the source reach).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
@@ -181,8 +186,11 @@ const SYS_INVITATION = {
       resultDialog: {
         title: 'Invite link',
         description:
-          'Anyone who opens this link can accept the invitation, so share it only with the person you invited. '
-          + 'It stops working once the invitation is accepted, declined, canceled or expires.',
+          'Anyone who opens this link can use the invitation, so share it only with the person you invited. '
+          + 'It stops working once the invitation is accepted, declined, canceled or expires. '
+          + 'If this server sends no mail, they cannot verify their address after signing up: '
+          + 'a platform administrator then opens this invitation and chooses Add to Organization Directly, '
+          + 'and they sign in again.',
         acknowledge: 'Done',
         format: 'text',
         fields: [{ path: 'acceptUrl', label: 'Invite link' }],

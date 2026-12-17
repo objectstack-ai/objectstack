@@ -248,6 +248,51 @@ describe('a deployment that sends no mail', () => {
     expect(screen.queryByText(en.noDeliveryTitle)).toBeNull();
   });
 
+  /**
+   * objectstack#41698 — an arrival through an invitation link (`redirect`
+   * names `/accept-invitation/<id>`) has an account already; the one step
+   * left is an administrator's Add to Organization Directly, so the page names
+   * it instead of the generic "create or admit" line.
+   */
+  it.each([
+    ['the sign-up arrival', sentArrival('/accept-invitation/inv_41698')],
+    ['an arrival from the invitation page', `?email=${encodeURIComponent(EMAIL)}&redirect=${encodeURIComponent('/accept-invitation/inv_41698')}`],
+  ])('on %s through an invitation link, names the administrator\'s Add to Organization Directly step', async (_label, search) => {
+    const client = clientWithDelivery(false);
+    renderPromptIn('en', client, search);
+
+    expect(await screen.findByText(en.noDeliveryInvitationTitle)).toBeTruthy();
+    const description = screen.getByText(en.noDeliveryInvitationDescription);
+    expect(description.textContent).toContain('Add to Organization Directly');
+    expect(screen.queryByText(en.noDeliveryTitle)).toBeNull();
+    expect(screen.queryByText(en.noDeliveryDescription)).toBeNull();
+    expect(screen.queryByLabelText(en.codeLabel)).toBeNull();
+    expect(screen.getByRole('button', { name: en.backToLogin })).toBeTruthy();
+    expect(client.sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('keeps the ordinary page, without the invitation copy, on an invitation arrival where mail is delivered', async () => {
+    const client = clientWithDelivery(true);
+    renderPromptIn('en', client, `?email=${encodeURIComponent(EMAIL)}&redirect=${encodeURIComponent('/accept-invitation/inv_41698')}`);
+    await waitFor(() => expect(client.getConfig).toHaveBeenCalled());
+    expect(await screen.findByRole('button', { name: /^Send verification email$/ })).toBeTruthy();
+    expect(screen.queryByText(en.noDeliveryInvitationTitle)).toBeNull();
+    expect(screen.queryByText(en.noDeliveryTitle)).toBeNull();
+  });
+
+  it('keeps the generic no-mail line when the redirect names no invitation', async () => {
+    renderPromptIn('en', clientWithDelivery(false), sentArrival('/apps/crm'));
+    expect(await screen.findByText(en.noDeliveryTitle)).toBeTruthy();
+    expect(screen.queryByText(en.noDeliveryInvitationTitle)).toBeNull();
+  });
+
+  it('draws the zh invitation copy, naming the zh action label', async () => {
+    const zh = builtInLocales['zh-Hans'].auth.verifyEmail;
+    renderPromptIn('zh', clientWithDelivery(false), sentArrival('/accept-invitation/inv_41698'));
+    expect(await screen.findByText(zh.noDeliveryInvitationTitle)).toBeTruthy();
+    expect(screen.getByText(zh.noDeliveryInvitationDescription).textContent).toContain('直接加入组织');
+  });
+
   it.each([
     ['emailDelivery is true', true],
     ['the server sends no emailDelivery key', undefined],

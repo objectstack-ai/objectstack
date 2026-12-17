@@ -251,6 +251,21 @@ export interface MetadataResourceConfig {
   createDefaults?: Record<string, unknown>;
 
   /**
+   * Keys of the spec create seed (`getMetadataCreateSeed`, served on the
+   * `/meta/types` entry) whose seeded value is STAND-IN TEXT, not a structural
+   * default: the seed fills them only so it validates, and the author writes
+   * the real value. They are treated like the seed's placeholder identity
+   * (`name` / `label` / the object binding, `createBody.ts`): the create draft
+   * starts without them, the save never sends the seed's value, and one the
+   * type requires that is left blank refuses the save, named. The form row
+   * shows its own `placeholder` instead.
+   *
+   * Example: `agent` seeds `instructions` with an English sentence, which
+   * the create form used to show as a real value and save unchanged.
+   */
+  createSeedPlaceholders?: readonly string[];
+
+  /**
    * Optional body builder. When present, takes precedence over
    * `createDefaults`: receives the user's `createFields` draft and
    * returns the full body to PUT. Use this when the wire shape isn't

@@ -111,15 +111,25 @@ function customGroupNames(extensions: readonly Dict[], child: string, field: str
  * it carries none), or `undefined`. It draws the table only where
  * {@link placedGroupsApply}.
  */
-function placedGroupNaming(extensions: readonly Dict[], child: string, field: string): string | undefined {
+function placedGroupNaming(
+  extensions: readonly Dict[], child: string, field: string, ownGroups?: unknown,
+): string | undefined {
+  // The fold skips a placed group whose key the parent's own groups hold, so
+  // such a group names nothing: the conversion adds its own.
+  const ownKeys = new Set<unknown>(Array.isArray(ownGroups) ? ownGroups.map((g) => (isDict(g) ? g.key : undefined)) : []);
   for (const ext of extensions) {
     if (!Array.isArray(ext.place)) continue;
     for (const entry of ext.place) {
       const group = isDict(entry) ? entry.group : undefined;
-      if (isDict(group) && groupNames([group], child, field)) return typeof group.key === 'string' ? group.key : '';
+      if (isDict(group) && !ownKeys.has(group.key) && groupNames([group], child, field)) return typeof group.key === 'string' ? group.key : '';
     }
   }
   return undefined;
+}
+
+/** Does a `.custom` extension of the parent write `fieldGroups`, replacing the parent's own? */
+function customWritesGroups(extensions: readonly Dict[]): boolean {
+  return extensions.some((ext) => Array.isArray(ext.fieldGroups));
 }
 
 /** [#41714] Does an extension of the parent place anything in a group (a group, or a field into one)? */
@@ -299,12 +309,25 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
           const parentDef = objects[pIndex] as Dict;
           const extensions = extensionsOf(stack, parent);
           const named = groupNames(parentDef.fieldGroups, child, name) || customGroupNames(extensions, child, name);
-          const placedKey = named ? undefined : placedGroupNaming(extensions, child, name);
+          const placedKey = named ? undefined : placedGroupNaming(extensions, child, name, parentDef.fieldGroups);
           if (placedKey !== undefined && !placedGroupsApply(parentDef.fieldGroups)) {
             // [#41714] Only a group an extension places names the list, on a
             // parent that declares no groups: whether it applies is known once
             // pass 2 has run (an added group declares the parent).
             unapplied.push({ path, parent, entry: `${child}.${name}`, key: placedKey });
+            continue;
+          }
+          if (!named && placedKey === undefined && customWritesGroups(extensions)) {
+            // A `.custom` extension's `fieldGroups` replace the parent's whole,
+            // an added group with them: add none, and say the list is a tab.
+            emit({
+              from: "'primary'",
+              to: `(removed: a tab of '${parent}': a .custom extension of '${parent}' writes fieldGroups, which `
+                + `replace the groups of '${parent}', and none names '${child}.${name}'; add `
+                + `{ key, label, relatedList: '${child}.${name}' } to that extension's fieldGroups to put the table `
+                + "back in the record's body)",
+              path,
+            });
             continue;
           }
           emit({ from: "'primary'", to: '(removed)', path });

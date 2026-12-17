@@ -1136,7 +1136,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "复制邀请链接",
         resultDialog: {
           title: "邀请链接",
-          description: "任何打开此链接的人都可以接受该邀请，请只分享给您邀请的人。邀请被接受、拒绝、取消或过期后，链接即失效。",
+          description: "任何打开此链接的人都可以使用该邀请，请只分享给您邀请的人。邀请被接受、拒绝、取消或过期后，链接即失效。如果此服务器不发送邮件，对方注册后无法验证邮箱：请由平台管理员打开这份邀请，点“直接加入组织”，对方重新登录即可进入。",
           acknowledge: "完成",
           fields: {
             acceptUrl: "邀请链接"

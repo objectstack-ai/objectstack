@@ -1,9 +1,26 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 // test-budget: 20 — spawns the real producer once per single-cause fixture: 63 cases on real QuickJS sandboxes, the slowest being real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); 4.8 s in a local run; slowest CI reading 10.1 s (scheduled full-battery run 41237094739, Test Core shard log) x 1.25, rounded up
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { RELEASE_SYNC } from 'quickjs-emscripten';
 import { QuickJSScriptRunner, SandboxError } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
+
+// A pass-through spy on module construction, for the ADR-0102 isolation pin at
+// the end of this file: it records every module the runner builds and the
+// variant it was built from, and changes nothing else.
+const built = vi.hoisted(() => [] as Array<{ variant: unknown; memory: () => unknown }>);
+vi.mock('quickjs-emscripten', async (importOriginal) => {
+  const real = await importOriginal<typeof import('quickjs-emscripten')>();
+  return {
+    ...real,
+    newQuickJSWASMModule: async (...args: Parameters<typeof real.newQuickJSWASMModule>) => {
+      const mod = await real.newQuickJSWASMModule(...args);
+      built.push({ variant: args[0], memory: () => mod.getWasmMemory() });
+      return mod;
+    },
+  };
+});
 
 // Generous hook budget: these tests exercise sandbox *behaviour*, not the stock
 // 250ms hook budget. Every invocation compiles a fresh WASM module, and nested
@@ -1393,4 +1410,28 @@ describe('QuickJSScriptRunner — idle pump backoff (#3233)', () => {
     // Caught within a backoff slice of the ~120ms settlement, nowhere near the timeout.
     expect(Date.now() - start).toBeLessThan(1000);
   }, 10000);
+});
+
+describe('QuickJSScriptRunner — one fresh WASM module and memory per invocation (ADR-0102 D2 invariant)', () => {
+  const body = { language: 'js' as const, source: 'return { ok: true };', capabilities: [] };
+
+  it('builds a new module with its own linear memory for every run, concurrent runs included', async () => {
+    built.length = 0;
+    await runner.runScript(body, ctx(), hookOpts);
+    await Promise.all([runner.runScript(body, ctx(), hookOpts), runner.runScript(body, ctx(), actionOpts)]);
+
+    expect(built).toHaveLength(3);
+    expect(new Set(built.map((b) => b.memory())).size).toBe(3);
+  });
+
+  it('builds them from one precompiled variant, never the stock one that compiles per run (D3)', async () => {
+    built.length = 0;
+    await runner.runScript(body, ctx(), hookOpts);
+    await runner.runScript(body, ctx(), hookOpts);
+
+    expect(built).toHaveLength(2);
+    expect(built[0].variant).toBeDefined();
+    expect(built[0].variant).not.toBe(RELEASE_SYNC);
+    expect(built[1].variant).toBe(built[0].variant);
+  });
 });

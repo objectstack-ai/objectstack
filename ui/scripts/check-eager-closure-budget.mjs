@@ -1537,8 +1537,53 @@ import { isEntrypoint } from './invoked-as.mjs';
  * key's ceiling-minus-baseline gap. ⛔ Not moved: `vendor-objectstack` and
  * `i18n-locale-en` (0 bytes across the two builds) and
  * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was added.
+ *
+ * ## ⭐ RE-PINNED WHEN THE FORMULA ENGINE'S TWO SPEC-READING HELPERS LEFT ITS MAIN ENTRY (objectstack#40029 batch 11)
+ *
+ * From 2,224,277 to 1,732,637: the reading 1,376,797 on this change's branch
+ * commit `270c0fd5` (158 of 2755 chunks) plus
+ * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES} / 2 = 355,840, the formula the
+ * two entries above used, ⛔ not rounded.
+ *
+ * The control is `main` at `8a4e0946`, built in the same container by the same
+ * instrument (`CI=true pnpm exec vite build` in `apps/console`, reading
+ * `apps/console/dist/eager-closure.json`): 1,705,768 across 158 of 2753. It sat
+ * 162,669 under the previous {@link BASELINE}, the zod-free batches of
+ * objectstack#40029 that landed since `4768bde3`, which this re-pin does not
+ * hand out as headroom either. Gzipped bytes:
+ *
+ *   | chunk                | `8a4e0946` | `270c0fd5` |    delta |
+ *   |----------------------|-----------:|-----------:|---------:|
+ *   | `vendor-objectstack` |    468,286 |    138,663 | -329,623 |
+ *   | `ExpressionProvider` |      1,041 |      1,619 |     +578 |
+ *   | everything else      |  1,236,441 |  1,236,515 |      +74 |
+ *   | ⇒ aggregate          |  1,705,768 |  1,376,797 | -328,971 |
+ *
+ * `@objectstack/formula`'s main entry exported `toEvalPermissions` and
+ * `inferFormulaReturn`, whose static imports of `@objectstack/spec/security`
+ * and `@objectstack/spec/data` kept both spec modules and zod in
+ * `vendor-objectstack` by the import edge alone. The two now ship from
+ * `@objectstack/formula/eval-permissions` and
+ * `@objectstack/formula/formula-return`, which the console reaches through
+ * `import()` only (the permissions adapter starts at boot and the shell holds
+ * its first permission-gated frame until it lands, hence `ExpressionProvider`'s
+ * +578). "Everything else" moved by +74 across 156 other chunks.
+ *
+ * Headroom 355,840 bytes = 0.50x {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}
+ * over {@link BASELINE}. Left at 2,224,277 the line sat 829.7 KB over CI's
+ * reading, 1.19x {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}, and
+ * {@link evaluateHeadroomSensitivity} called it blind.
+ *
+ * What moved with it: the `vendor-objectstack` rows of
+ * {@link PER_CHUNK_GZIP_CEILINGS} and {@link PER_CHUNK_BASELINE}, re-pinned
+ * onto this build's 138,663 the way objectstack#25925 did, the ceiling lowered
+ * by exactly the 369,053 bytes between the old baseline row and that reading,
+ * which keeps the key's 335,014 gap. ⛔ Not moved: `framework` (+70 across
+ * the two builds), `ui-components` (+11) and `i18n-locale-en` (0), each still
+ * in range, and {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was
+ * added.
  */
-export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_224_277;
+export const MAX_EAGER_CLOSURE_GZIP_BYTES = 1_732_637;
 
 /**
  * The measurement the ceiling above was derived from. Exported so the two
@@ -1551,7 +1596,19 @@ export const BASELINE = Object.freeze({
   /**
    * `emitEagerClosureReport`'s `eagerGzipBytes` on this commit.
    *
-   * `4768bde3` is the branch commit of objectstack#39937, re-pinned with the
+   * `270c0fd5` is the branch commit of objectstack#40029 batch 11, re-pinned
+   * with the ceiling it was lowered with (the "formula engine's two
+   * spec-reading helpers left its main entry" entry on
+   * {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its table and its `8a4e0946`
+   * control, ⛔ not restated here). It is a branch commit because the pull
+   * request's own diff is what moved the figure. The commit that re-pins this
+   * file and its unit test reaches no bundler input, so it cannot move the
+   * figure it pins.
+   *
+   * ⚠️ The paragraph below describes the reading this one superseded,
+   * `4768bde3` (1,868,437 across 147 of 2696 chunks), kept as its provenance.
+   *
+   * `4768bde3` was the branch commit of objectstack#39937, re-pinned with the
    * ceiling it was lowered with (the "package chunk groups stopped claiming
    * lazy modules" entry on {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its
    * table and its `39a9781f` control, ⛔ not restated here). It is a branch
@@ -1758,10 +1815,10 @@ export const BASELINE = Object.freeze({
    * and not from `main` once it is squash-merged — the dead end objectui#9355
    * added `squashMerge` below to route around.
    */
-  gzipBytes: 1_868_437,
-  chunks: 147,
-  totalChunks: 2696,
-  commit: '4768bde3',
+  gzipBytes: 1_376_797,
+  chunks: 158,
+  totalChunks: 2755,
+  commit: '270c0fd5',
 
   /**
    * The squash merge that carried the reading above onto `main`, recorded when
@@ -1777,7 +1834,8 @@ export const BASELINE = Object.freeze({
    * objectstack#37572's first cut (`003fde60`, landed by the squash
    * `50b4bf82`), and `null` again after its second cut moved the field above
    * onto the branch commit `686c9993`, and objectstack#39937 onto its own
-   * branch commit `4768bde3`, whose squash does not exist yet. This field can only ever be BACK-FILLED: a squash sha does
+   * branch commit `4768bde3`, and objectstack#40029 batch 11 onto its own
+   * branch commit `270c0fd5`, whose squash does not exist yet. This field can only ever be BACK-FILLED: a squash sha does
    * not exist until the pull request merges, so the change that re-pins the
    * field above ⛔ cannot write its own here. ⛔ Do not guess one: a wrong sha in
    * this position is worse than an absent one, because it RESOLVES, and a
@@ -2374,7 +2432,18 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // half called it blind. Headroom 335,014 bytes = 0.47x
   // REGRESSION_THIS_GATE_MUST_CATCH_BYTES over the baseline below, what this
   // key had before, kept to the byte.
-  'vendor-objectstack': 842_730,
+  //
+  // ⭐ LOWERED again by objectstack#40029 batch 11, from 842,730 by exactly the
+  // 369,053 bytes between the baseline below and that change's branch commit
+  // `270c0fd5` (507,716 to 138,663: the batches of objectstack#40029 landed
+  // since, then `@objectstack/formula`'s two spec-reading helpers leaving its
+  // main entry; the batch 11 entry on MAX_EAGER_CLOSURE_GZIP_BYTES carries the
+  // table and its `8a4e0946` control). Left where it was, the line sat 687.6 KB
+  // over CI's reading, 0.99x REGRESSION_THIS_GATE_MUST_CATCH_BYTES, at the edge
+  // of the band the sensitivity half calls blind. Headroom 335,014 bytes =
+  // 0.47x REGRESSION_THIS_GATE_MUST_CATCH_BYTES over the baseline below, what
+  // this key had before, kept to the byte.
+  'vendor-objectstack': 473_677,
   // ⭐ LOWERED, and RE-KEYED, by objectui#7479 — this line used to read
   // `'i18n-locales': 465_000` and budget TEN catalogues. Nine of them are
   // `import()`ed on demand now, so the chunk that name pointed at no longer
@@ -2821,12 +2890,17 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
  * `686c9993` and again left every key where it was: across its two
  * builds (`eef1cbfe4` and `686c9993`) `vendor-objectstack` moved by −392,
  * `framework` by −18, `ui-components` by +583 and `i18n-locale-en` by 0.
- * objectstack#39937 re-pinned the aggregate onto BASELINE's `4768bde3` and
+ * objectstack#39937 re-pinned the aggregate onto `4768bde3` and
  * moved `framework` and `ui-components` with it, each by the bytes its chunk
  * lost across that change's two builds (`39a9781f` and `4768bde3`), which
  * keeps each key's gap and so is no longer one build's reading;
  * `vendor-objectstack` and `i18n-locale-en` moved by 0 and stayed where they
- * were. The aggregate is the later reading for every other key:
+ * were. objectstack#40029 batch 11 re-pinned the aggregate onto
+ * BASELINE's `270c0fd5` and `vendor-objectstack` with it, from the same build,
+ * as objectstack#25925 did; across its two builds (`8a4e0946` and `270c0fd5`)
+ * `framework` moved by +70, `ui-components` by +11 and `i18n-locale-en` by 0,
+ * and all three stayed in range and where they were.
+ * The aggregate is the later reading for every other key:
  * `bbf6b02d9` (2026-09-13, objectui#9251) for `ui-components`, and `3f775eeb8`
  * for `framework`. ⚠️ `i18n-locale-en`'s commit was `755d34a5f` when it
  * was taken and the aggregate has moved on since, which is exactly why the two
@@ -2906,7 +2980,11 @@ export const PER_CHUNK_BASELINE = Object.freeze({
   // Re-pinned by objectstack#25925 onto `cc378e93`, the same console build as
   // BASELINE above, from 1,531,986 to that build's 507,716, with its ceiling.
   // It is one build's reading again.
-  'vendor-objectstack': 507_716,
+  //
+  // Re-pinned by objectstack#40029 batch 11 onto `270c0fd5`, the same console
+  // build as BASELINE above, from 507,716 to that build's 138,663, with its
+  // ceiling. One build's reading.
+  'vendor-objectstack': 138_663,
   // `755d34a5f` (objectui#7479) — the SAME console build as
   // BASELINE above, so the two are directly comparable, and the same instrument
   // and container as the control build it is subtracted from. It supersedes

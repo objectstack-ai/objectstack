@@ -448,6 +448,15 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'dataSource',
     why: "planned, not yet rendered — a navigation item's `dataSource` is validated at parse and its describe is marked `[PLANNED — not yet rendered]`, but no navigation renderer reads it yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
   },
+  // #41739 — an area's navigation rows share the app's row inputs, so the
+  // same planned key is left out there for the same reason.
+  {
+    kind: 'omit',
+    type: 'app',
+    path: 'areas.navigation',
+    key: 'dataSource',
+    why: "planned, not yet rendered — an area's navigation items are the same item union as the app's own list, and their `dataSource` is the same `[PLANNED — not yet rendered]` key no navigation renderer reads yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+  },
   // #22228 — a field's cell formatting rules land spec-first the same way:
   // `planned` in the liveness ledger, read by no renderer until objectui's cell
   // card. Offering the key in the field form first would be the UI half of

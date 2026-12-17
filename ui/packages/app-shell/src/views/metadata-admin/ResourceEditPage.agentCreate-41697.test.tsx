@@ -1,0 +1,330 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41697 — AI Agent → New, on the real page over a REAL
+ * `MetadataClient` whose transport is an in-memory server that records every
+ * `PUT`. The `/meta/types` entry carries what the live server serves for
+ * `agent`: the spec's `agentForm` (localized for zh-CN by the platform's own
+ * `metadataForms` pack through `resolveMetadataFormLabels`), the JSON Schema
+ * derived from `AgentSchema` (output mode, so defaulted keys are listed as
+ * required) and the spec's create seed.
+ *
+ *  - the Instructions row starts EMPTY, with the served placeholder behind it;
+ *    the seed's stand-in English is neither shown nor saved, and a blank one
+ *    holds the save;
+ *  - the Role row carries no required star (the key is optional, defaulted);
+ *  - the create form offers the Skills and Write-back rows before the first
+ *    save, and one sitting writes name, instructions, skills and write-back;
+ *  - the write-back Object picker lists the served `isSystem` objects after
+ *    every other object, under their own heading.
+ */
+
+import '@testing-library/jest-dom/vitest';
+// The source under test reaches these through dynamic imports: their first
+// load is paid at collection (`check:test-source-alias`).
+import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { z } from 'zod';
+import { agentForm } from '@objectstack/spec/ai';
+import { getMetadataCreateSeed, getMetadataTypeSchema } from '@objectstack/spec/kernel';
+import { resolveMetadataFormLabels } from '@objectstack/spec/system';
+import type { TranslationData } from '@objectstack/spec/system';
+import { MetadataClient } from '@object-ui/data-objectstack';
+
+type FormsTable = NonNullable<TranslationData['metadataForms']>;
+type Locale = 'en-US' | 'zh-CN';
+
+const ZH_PACK = import.meta.glob<Record<string, FormsTable>>(
+  '../../../../../../packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts',
+  { eager: true },
+);
+const zhTable = Object.values(Object.values(ZH_PACK)[0] ?? {}).find((v) => v && typeof v === 'object') as
+  | FormsTable
+  | undefined;
+if (!zhTable) throw new Error('no zh-CN metadataForms table');
+
+/** The form `/meta/types` serves to a reader in `locale`. */
+function servedForm(locale: Locale) {
+  if (locale === 'en-US') return agentForm;
+  return resolveMetadataFormLabels(agentForm, 'agent', { 'zh-CN': { metadataForms: zhTable! } }, { locale: 'zh-CN' });
+}
+
+/** The served spec of a row, by its dot path (`writeBack.object` reaches into the composite). */
+function servedRow(locale: Locale, path: string): { label?: string; helpText?: string; placeholder?: string } {
+  const [head, sub] = path.split('.');
+  for (const section of servedForm(locale).sections ?? []) {
+    for (const f of section.fields ?? []) {
+      if (typeof f === 'string' || f.field !== head) continue;
+      if (!sub) return f as { label?: string; helpText?: string; placeholder?: string };
+      const child = (f.fields ?? []).find((c) => typeof c !== 'string' && c.field === sub);
+      if (child && typeof child !== 'string') return child as { label?: string; helpText?: string };
+    }
+  }
+  throw new Error(`agent form has no ${path} row`);
+}
+
+/** The served label of a section, by name. */
+function sectionLabel(locale: Locale, name: string): string {
+  const section = (servedForm(locale).sections ?? []).find((s) => s.name === name);
+  if (!section) throw new Error(`agent form has no ${name} section`);
+  return String(section.label ?? '');
+}
+
+const SEED = getMetadataCreateSeed('agent') as Record<string, unknown>;
+const SCHEMA = z.toJSONSchema(getMetadataTypeSchema('agent') as z.ZodType, { unrepresentable: 'any' }) as Record<
+  string,
+  unknown
+>;
+
+/**
+ * The object list the server serves. Two of the platform's own objects sort
+ * ahead of the customer's by name, one after: by name alone the customer's
+ * 工单 sits between them.
+ */
+const OBJECT_LIST = [
+  { name: 'aa_oauth_token', label: 'OAuth token', isSystem: true },
+  { name: 'ab_session', label: 'Session', isSystem: true },
+  { name: 'acme_task', label: 'Task' },
+  { name: 'acme_ticket', label: '工单' },
+  { name: 'sys_audit_log', label: 'Audit log', isSystem: true },
+  { name: 'zz_order', label: 'Order' },
+];
+const TICKET = {
+  name: 'acme_ticket',
+  label: '工单',
+  fields: {
+    subject: { type: 'text', label: 'Ticket subject' },
+    ai_summary: { type: 'markdown', label: 'Ticket AI summary' },
+  },
+};
+
+const server = {
+  puts: [] as Array<{ type: string; name: string; body: Record<string, unknown> }>,
+  /** Every object definition the page read, by name. */
+  objectReads: [] as string[],
+};
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const url = new URL(String(input), 'http://console.test');
+  const meta = url.pathname.match(/^\/api\/v1\/meta\/(.+)$/);
+  if (!meta) return json(200, []);
+  const seg = meta[1]!.split('/').map(decodeURIComponent);
+  if (seg[0] === '_drafts') return json(200, { drafts: [] });
+  if (seg.length === 1) return json(200, { items: seg[0] === 'object' ? OBJECT_LIST : [] });
+  if (method === 'PUT') {
+    server.puts.push({ type: seg[0]!, name: seg[1]!, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> });
+    return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: 'draft', message: `Saved ${seg[0]}/${seg[1]}` });
+  }
+  if (method === 'GET' && seg[0] === 'object' && seg[1] === TICKET.name && !url.searchParams.has('state')) {
+    server.objectReads.push(TICKET.name);
+    return json(200, TICKET);
+  }
+  return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
+}
+
+const client = vi.hoisted(() => ({ current: null as unknown }));
+const localeFixture = vi.hoisted(() => ({ current: 'en-US' as 'en-US' | 'zh-CN' }));
+
+vi.mock('./i18n', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => localeFixture.current,
+}));
+
+vi.mock('./useMetadata', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./useMetadata')>();
+  return {
+    ...mod,
+    useMetadataClient: () => client.current,
+    useMetadataTypes: () => ({
+      loading: false,
+      error: null,
+      entries: [
+        {
+          type: 'agent',
+          name: 'agent',
+          label: 'AI Agent',
+          allowEnvironmentOverlay: false,
+          allowRuntimeCreate: true,
+          schema: SCHEMA,
+          form: servedForm(localeFixture.current),
+          createSeed: getMetadataCreateSeed('agent'),
+        },
+      ],
+    }),
+  };
+});
+
+import { MetadataResourceEditPage } from './ResourceEditPage';
+import { registerDefaultMetadataSchemas } from './default-schemas';
+
+client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
+registerDefaultMetadataSchemas();
+
+beforeEach(() => {
+  // A create whose address names its package, as Setup's list writes it.
+  window.history.replaceState(null, '', '/?package=app.test');
+  server.puts = [];
+  server.objectReads = [];
+  window.localStorage.setItem('metadata-admin:autosave', '0');
+});
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+  window.localStorage.removeItem('metadata-admin:autosave');
+});
+
+function openNewAgent(locale: Locale) {
+  localeFixture.current = locale;
+  render(
+    <MemoryRouter initialEntries={['/metadata/agent/new']}>
+      <Routes>
+        <Route path="/metadata/agent/new" element={<MetadataResourceEditPage type="agent" name="" createMode />} />
+        <Route path="/metadata/agent/:name" element={<div data-testid="landed" />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** The control of a form row, by its dot path (the form's `mdf-` id, which its label names). */
+async function control(path: string): Promise<HTMLElement> {
+  return waitFor(
+    () => {
+      const el = document.getElementById(`mdf-${path}`);
+      if (!el) throw new Error(`no control for ${path}`);
+      return el;
+    },
+    { timeout: 8000 },
+  );
+}
+
+/** Whether the label of a form row draws the required marker. */
+function starred(path: string): boolean {
+  const label = document.querySelector(`label[for="mdf-${path}"]`);
+  if (!label) throw new Error(`no label for ${path}`);
+  return label.querySelector('[data-required-marker]') !== null;
+}
+
+/** Open a Radix select, once its catalog is loaded, and return its listbox. */
+async function openSelect(path: string): Promise<HTMLElement> {
+  const trigger = await waitFor(
+    () => {
+      const el = document.getElementById(`mdf-${path}`);
+      if (el?.getAttribute('role') !== 'combobox') throw new Error(`${path} is not a loaded picker yet`);
+      return el;
+    },
+    { timeout: 8000 },
+  );
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  return screen.findByRole('listbox', {}, { timeout: 8000 });
+}
+
+describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697)', () => {
+  for (const locale of ['en-US', 'zh-CN'] as const) {
+    it(`${locale}: Instructions starts empty under the served placeholder; Role carries no required star; Skills and Write-back are on the form`, async () => {
+      openNewAgent(locale);
+      const instructions = await control('instructions');
+      const placeholder = servedRow(locale, 'instructions').placeholder;
+      expect(placeholder, 'the served row carries a placeholder').toBeTruthy();
+      expect(instructions).toHaveValue('');
+      expect(instructions).toHaveAttribute('placeholder', placeholder);
+      // The seed's stand-in sentence is not a value anywhere on the page.
+      expect(screen.queryByDisplayValue(String(SEED.instructions))).toBeNull();
+
+      // Role is optional (it defaults); Instructions and Name are required (control).
+      expect(starred('role')).toBe(false);
+      expect(await control('role')).not.toHaveAttribute('aria-required');
+      expect(starred('instructions')).toBe(true);
+      expect(starred('name')).toBe(true);
+
+      // Skills and Write-back before the first save.
+      expect(screen.getByText(sectionLabel(locale, 'capabilities'))).toBeInTheDocument();
+      expect(screen.getByText(sectionLabel(locale, 'write_back'))).toBeInTheDocument();
+      for (const path of ['skills', 'writeBack.object', 'writeBack.field']) {
+        expect(screen.getByText(servedRow(locale, path).helpText!)).toBeInTheDocument();
+      }
+    });
+  }
+
+  it('zh-CN: the served placeholder is the pack’s Chinese, not the English source', () => {
+    expect(servedRow('zh-CN', 'instructions').placeholder).toBe(zhTable!.agent?.fields?.instructions?.placeholder);
+    expect(servedRow('zh-CN', 'instructions').placeholder).not.toBe(servedRow('en-US', 'instructions').placeholder);
+  });
+
+  it('the write-back Object picker lists the customer’s objects first and the platform’s own under their own heading', async () => {
+    openNewAgent('zh-CN');
+    const listbox = await openSelect('writeBack.object');
+    const order = within(listbox)
+      .getAllByRole('option')
+      .map((o) => o.getAttribute('data-object-name'));
+    expect(order).toEqual(['acme_task', 'acme_ticket', 'zz_order', 'aa_oauth_token', 'ab_session', 'sys_audit_log']);
+    const system = listbox.querySelector('[data-object-group="system"]') as HTMLElement;
+    expect(within(system).getByText('系统对象')).toBeInTheDocument();
+    expect(
+      within(system)
+        .getAllByRole('option')
+        .map((o) => o.getAttribute('data-object-name')),
+    ).toEqual(['aa_oauth_token', 'ab_session', 'sys_audit_log']);
+    // Still pickable: a system object is a legal write-back target.
+    expect(within(system).getByText('Session').closest('[role="option"]')).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('one sitting writes name, instructions, skills and write-back; the seed’s stand-in text is never sent', async () => {
+    openNewAgent('en-US');
+    fireEvent.change(await control('label'), { target: { value: 'Ticket Triage' } });
+    fireEvent.change(await control('name'), { target: { value: 'ticket_triage' } });
+    fireEvent.change(await control('instructions'), { target: { value: 'Summarise the ticket.' } });
+    const skills = await control('skills');
+    fireEvent.change(skills, { target: { value: 'ticket_summary' } });
+    fireEvent.keyDown(skills, { key: 'Enter' });
+    let listbox = await openSelect('writeBack.object');
+    fireEvent.click(within(listbox).getByText('工单'));
+    // The Field picker is bound to the picked object once its catalog arrives.
+    await waitFor(() => expect(server.objectReads).toContain('acme_ticket'), { timeout: 8000 });
+    await waitFor(
+      async () => {
+        listbox = await openSelect('writeBack.field');
+        expect(within(listbox).getByText('Ticket AI summary')).toBeInTheDocument();
+      },
+      { timeout: 8000 },
+    );
+    fireEvent.click(within(listbox).getByText('Ticket AI summary'));
+    // Past the live pass's debounce, so it cannot land after the Save.
+    await new Promise((r) => setTimeout(r, 400));
+    fireEvent.click(screen.getByTestId('resource-save'));
+    await waitFor(() => expect(server.puts.length).toBeGreaterThan(0), { timeout: 8000 });
+    const { type, name, body } = server.puts[0]!;
+    expect([type, name]).toEqual(['agent', 'ticket_triage']);
+    expect(body).toMatchObject({
+      name: 'ticket_triage',
+      label: 'Ticket Triage',
+      instructions: 'Summarise the ticket.',
+      skills: ['ticket_summary'],
+      writeBack: { object: 'acme_ticket', field: 'ai_summary' },
+    });
+    expect(JSON.stringify(body)).not.toContain(String(SEED.instructions));
+  });
+
+  it('a blank Instructions holds the save: no PUT is sent', async () => {
+    openNewAgent('en-US');
+    fireEvent.change(await control('label'), { target: { value: 'Ticket Triage' } });
+    fireEvent.change(await control('name'), { target: { value: 'ticket_triage' } });
+    await new Promise((r) => setTimeout(r, 400));
+    fireEvent.click(screen.getByTestId('resource-save'));
+    const refusal = await screen.findByText(/before saving: a new item is never saved with the placeholder/, {}, { timeout: 8000 });
+    expect(refusal.textContent).toContain('nstructions');
+    // Give any stray save a chance to land before reading the server's log.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.puts).toEqual([]);
+  });
+});

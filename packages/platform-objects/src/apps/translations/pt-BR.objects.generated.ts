@@ -1136,7 +1136,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Copiar link do convite",
         resultDialog: {
           title: "Link do convite",
-          description: "Qualquer pessoa que abrir este link pode aceitar o convite, portanto compartilhe-o apenas com a pessoa que você convidou. Ele deixa de funcionar quando o convite é aceito, recusado, cancelado ou expira.",
+          description: "Qualquer pessoa que abrir este link pode usar o convite, portanto compartilhe-o apenas com a pessoa convidada. Ele deixa de funcionar quando o convite é aceito, recusado, cancelado ou expira. Se este servidor não envia e-mails, a pessoa não consegue verificar o endereço depois de se cadastrar: um administrador da plataforma abre este convite e escolhe \"Adicionar diretamente à organização\", e a pessoa entra novamente.",
           acknowledge: "Concluído",
           fields: {
             acceptUrl: "Link do convite"

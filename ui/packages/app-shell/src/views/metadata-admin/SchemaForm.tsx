@@ -2006,10 +2006,14 @@ function fieldHostId(path: string): string {
 /* ----- inner field row ---------------------------------------------------- */
 
 /**
- * Set by a repeater row whose sub-fields were DERIVED from the item schema
- * (objectstack#41504): every row drawn beneath it — the nested form of an
- * object sub-field included — shows no schema description as help, only
- * curated help.
+ * Set by every repeater row, card or grid, its sub-fields derived from the item
+ * schema (objectstack#41504) or enumerated by the form (objectstack#41738):
+ * every row drawn beneath it — the nested form of an object sub-field included
+ * — shows no schema description as help, only curated help (a declared
+ * `helpText`, which the translation bundle localizes). The schema's
+ * `.describe()` is developer prose, English in every locale; an enumerated row
+ * that turned the rule off for itself showed that prose under every input that
+ * declared no help of its own, and under everything those inputs nest.
  */
 const NoSchemaHelpContext = React.createContext(false);
 
@@ -2066,9 +2070,9 @@ function FieldRow({
 }) {
   const locale = useMetadataLocale();
   const hostScope = usePredicateScope();
-  // A derived repeater row's sub-fields (and what they nest) take no schema
-  // description as help: with no form declaring them it is the spec's
-  // `.describe()` prose, written for developers and English in every locale.
+  // A repeater row's sub-fields (and what they nest) take no schema
+  // description as help: it is the spec's `.describe()` prose, written for
+  // developers and English in every locale.
   const helpFromSchema = !React.useContext(NoSchemaHelpContext);
   // `add10d8f9` — validation-display timing. `touched` flips on the first
   // focusout anywhere in this row (React's onBlur IS focusout, so it bubbles
@@ -2805,6 +2809,10 @@ function FieldControl({
   // that declares nothing keeps the value-driven choice.
   if (effectiveType === 'string') {
     const maxLength = fieldSpec?.maxLength;
+    // The form row's declared `placeholder` (the spec's `FormField.placeholder`,
+    // served localized) greys in behind an empty box. It is never a value:
+    // nothing is written until the author types (objectstack#41697).
+    const placeholder = typeof fieldSpec?.placeholder === 'string' && fieldSpec.placeholder ? fieldSpec.placeholder : undefined;
     const declaredSingleLine = inferWidget(fieldSpec, undefined) === 'text';
     const valueReadsLong =
       typeof value === 'string' &&
@@ -2822,6 +2830,7 @@ function FieldControl({
           aria-required={ariaRequired}
           rows={4}
           value={(value as string | undefined) ?? ''}
+          placeholder={placeholder}
           maxLength={maxLength}
           onChange={(e) => onChange(e.target.value || undefined)}
           readOnly={readOnly}
@@ -2834,6 +2843,7 @@ function FieldControl({
         aria-labelledby={ariaLabelledBy}
         aria-required={ariaRequired}
         value={(value as string | undefined) ?? ''}
+        placeholder={placeholder}
         maxLength={maxLength}
         onChange={(e) => onChange(e.target.value || undefined)}
         readOnly={readOnly}
@@ -3124,9 +3134,10 @@ function RepeaterField({
    * member its own value selects, never the first row's — the sub-fields that
    * member declares, and each sub-field's `visibleWhen` evaluated against THIS
    * row's values. A derived sub-field takes its requirement from the row's
-   * schema (a required key with no `default`) and draws no schema description
-   * as help: that is the spec's developer prose, not author-facing help. A
-   * sub-field the form enumerated keeps its own `required` / `helpText`.
+   * schema (a required key with no `default`). A sub-field the form enumerated
+   * keeps its own `required` / `helpText`. Neither draws a schema description
+   * as help ({@link NoSchemaHelpContext}): that is the spec's developer prose,
+   * not author-facing help.
    */
   const rowView = (row: Record<string, unknown> | undefined) => {
     const rowItems = (unionRows ? repeaterRowSchema(itemUnion, row) : (schema.items as JsonSchema | undefined)) ?? {};
@@ -3281,6 +3292,10 @@ function RepeaterField({
 
   if (useGrid) {
     return (
+      // A grid cell draws no help line of its own, but a cell whose value is an
+      // object draws a nested form, and that form's rows follow the same rule
+      // as a card row's ({@link NoSchemaHelpContext}).
+      <NoSchemaHelpContext.Provider value>
       <div className="space-y-2" role="group" aria-labelledby={ariaLabelledBy}>
         <div className="overflow-x-auto rounded-md border border-border/50">
           <table className="w-full text-sm">
@@ -3381,6 +3396,7 @@ function RepeaterField({
           </Button>
         )}
       </div>
+      </NoSchemaHelpContext.Provider>
     );
   }
 
@@ -3420,7 +3436,7 @@ function RepeaterField({
               )}
             </div>
             {isOpen && (
-              <NoSchemaHelpContext.Provider value={!fieldsDeclared}>
+              <NoSchemaHelpContext.Provider value>
               <div className="p-3 space-y-3">
                 {shown.map(({ spec: s, sub, retained }) => (
                   <FieldRow

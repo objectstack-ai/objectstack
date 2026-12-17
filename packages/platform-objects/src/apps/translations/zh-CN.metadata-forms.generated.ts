@@ -1487,6 +1487,18 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "columns.prefix": {
         label: "前缀"
       },
+      "columns.prefix.field": {
+        label: "字段",
+        helpText: "其值显示在单元格值之前的字段。"
+      },
+      "columns.prefix.type": {
+        label: "显示方式",
+        helpText: "将值显示为徽标或纯文本。",
+        options: {
+          badge: "徽标",
+          text: "文本"
+        }
+      },
       "columns.link": {
         label: "主链接"
       },
@@ -2338,6 +2350,160 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "areas.navigation": {
         label: "导航"
+      },
+      "areas.navigation.type": {
+        label: "类型",
+        helpText: "这是哪一类菜单项。类型决定此项还提供哪些设置。",
+        options: {
+          object: "对象",
+          dashboard: "仪表盘",
+          page: "页面",
+          report: "报表",
+          url: "链接",
+          doc: "文档",
+          component: "组件",
+          action: "动作",
+          group: "分组",
+          separator: "分隔线"
+        }
+      },
+      "areas.navigation.id": {
+        label: "菜单项 ID",
+        helpText: "在应用内唯一，使用小写 snake_case。"
+      },
+      "areas.navigation.label": {
+        label: "显示名称",
+        helpText: "用户看到的文字。留空则显示此项所打开内容的名称。"
+      },
+      "areas.navigation.icon": {
+        label: "图标",
+        helpText: "Lucide 图标名（如 users、briefcase）"
+      },
+      "areas.navigation.objectName": {
+        label: "对象",
+        helpText: "此项打开哪个对象的记录。"
+      },
+      "areas.navigation.viewName": {
+        label: "视图",
+        helpText: "要打开的列表视图。留空则打开对象的默认视图。"
+      },
+      "areas.navigation.recordId": {
+        label: "记录 ID",
+        helpText: "直接打开这一条记录，而不是列表。"
+      },
+      "areas.navigation.recordMode": {
+        label: "记录打开方式",
+        helpText: "以查看或编辑方式打开记录。仅在设置了记录 ID 时有效。",
+        options: {
+          view: "查看",
+          edit: "编辑"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "筛选条件",
+        helpText: "按字段值筛选所打开的列表，代替已保存的视图。不能与视图或记录 ID 同时使用。"
+      },
+      "areas.navigation.runAction": {
+        label: "打开时运行的动作",
+        helpText: "打开对象列表时弹出此动作的对话框。"
+      },
+      "areas.navigation.dashboardName": {
+        label: "仪表盘",
+        helpText: "此项打开的仪表盘。"
+      },
+      "areas.navigation.pageName": {
+        label: "页面",
+        helpText: "此项打开的页面。"
+      },
+      "areas.navigation.reportName": {
+        label: "报表",
+        helpText: "此项打开的报表。留空则打开应用的报表列表。"
+      },
+      "areas.navigation.url": {
+        label: "链接地址",
+        helpText: "网址（http 或 https）、mailto: 邮件地址，或以 / 开头的应用内路径。"
+      },
+      "areas.navigation.target": {
+        label: "打开方式",
+        helpText: "在当前标签页还是新标签页中打开链接。"
+      },
+      "areas.navigation.book": {
+        label: "文档集",
+        helpText: "要打开的文档集。文档集与文档至少设置一项，也可都设置。"
+      },
+      "areas.navigation.doc": {
+        label: "文档",
+        helpText: "要打开的文档，按名称指定。同时设置文档集时，在该文档集中打开。"
+      },
+      "areas.navigation.componentRef": {
+        label: "组件",
+        helpText: "此项显示的已注册组件（如 \"metadata:directory\"）。"
+      },
+      "areas.navigation.actionDef": {
+        label: "动作",
+        helpText: "点击此项时运行的动作，以及传给它的值。"
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "动作名称",
+        helpText: "要运行的动作，按名称填写（例如 \"convert_lead\"）。"
+      },
+      "areas.navigation.actionDef.params": {
+        label: "参数",
+        helpText: "动作运行时传给它的值。读取哪些由动作决定。"
+      },
+      "areas.navigation.params": {
+        label: "参数",
+        helpText: "传给此项所打开页面或组件的值。"
+      },
+      "areas.navigation.expanded": {
+        label: "默认展开",
+        helpText: "分组在侧边栏中是否默认展开。"
+      },
+      "areas.navigation.children": {
+        label: "子菜单项",
+        helpText: "嵌套在此项下的菜单项。"
+      },
+      "areas.navigation.renamedFrom": {
+        label: "曾用 ID",
+        helpText: "此分组以前的 ID。其他包添加到旧 ID 下的菜单项仍会落到这里。"
+      },
+      "areas.navigation.order": {
+        label: "排序",
+        helpText: "在同一层级中的位置。数字越小越靠前。"
+      },
+      "areas.navigation.badge": {
+        label: "徽标",
+        helpText: "显示在此项上的简短文字或数字，如“新”或“3”。"
+      },
+      "areas.navigation.badgeVariant": {
+        label: "徽标样式",
+        helpText: "徽标的样式。",
+        options: {
+          default: "默认",
+          secondary: "次要",
+          destructive: "警示",
+          outline: "描边"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "搜索关键词",
+        helpText: "用户搜索时可用来找到此项的其他词，如它的旧名称。只用于搜索。"
+      },
+      "areas.navigation.visible": {
+        label: "显示条件",
+        helpText: "仅当此条件（CEL）为真时显示此项。"
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "所需权限",
+        helpText: "用户需要哪些权限才能看到此项。"
+      },
+      "areas.navigation.requiresObject": {
+        label: "依赖对象",
+        helpText: "除非已安装此对象，否则隐藏此项。"
+      },
+      "areas.navigation.requiresService": {
+        label: "依赖服务",
+        helpText: "除非已安装此服务，否则隐藏此项。"
       },
       defaultAgent: {
         label: "默认智能体",
@@ -3504,7 +3670,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       instructions: {
         label: "指令",
-        helpText: "系统提示词——告诉代理如何行动与可以做什么"
+        helpText: "系统提示词——告诉代理如何行动与可以做什么",
+        placeholder: "例如：你负责分拣新的客服工单。阅读每张工单，设定优先级，并为接手的人写一段简短摘要。"
       },
       model: {
         label: "模型",
