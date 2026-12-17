@@ -2839,6 +2839,16 @@ export async function previewBooleanConvergence(this: Pick<SchemaSyncHost, 'bool
 }
 
 /** The body of `SqlDriver#nowColumnDefault`; the method's docblock there is its contract. */
+/**
+ * [#37333] The PostgreSQL `NOW()` column DEFAULT of a non-temporal (textual)
+ * column: the canonical UTC instant as text, `YYYY-MM-DDTHH:MM:SS.sssZ`,
+ * byte-for-byte what SQLite's `sqliteNowColumnDefaultSql` and MySQL's
+ * `MYSQL_NOW_TEXT_COLUMN_DEFAULT_SQL` store. `CURRENT_TIMESTAMP` on such a
+ * column is a `timestamptz` cast to text in the SERVER's zone (measured on
+ * PostgreSQL 16, an `Asia/Shanghai` server: `'2026-12-17 06:42:53.747569+08'`).
+ */
+export const PG_NOW_TEXT_COLUMN_DEFAULT_SQL = `(to_char(timezone('utc', now()), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
+
 export function nowColumnDefault(this: Pick<SchemaSyncHost, 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex'>, type: string): Knex.Raw {
   if (!this.isSqlite) {
     // A `time` column deserves the same reasoning on the native dialects
@@ -2874,6 +2884,11 @@ export function nowColumnDefault(this: Pick<SchemaSyncHost, 'isMysql' | 'isPostg
     // one source both read. Postgres keeps the bare form: its `timestamptz`
     // takes `CURRENT_TIMESTAMP` at microsecond precision, measured accepted.
     if (type === 'datetime' && this.isMysql) return this.knex.fn.now(MYSQL_DATETIME_PRECISION);
+    // [#37333] Any other type on Postgres is a non-temporal column, which
+    // would take `CURRENT_TIMESTAMP` as server-zone text: it takes the
+    // canonical instant, as SQLite's non-temporal arm below. (MySQL's
+    // textual columns get theirs in `createColumn`.)
+    if (type !== 'datetime' && this.isPostgres) return this.knex.raw(PG_NOW_TEXT_COLUMN_DEFAULT_SQL);
     return this.knex.fn.now();
   }
   return this.knex.raw(sqliteNowColumnDefaultSql(type));
