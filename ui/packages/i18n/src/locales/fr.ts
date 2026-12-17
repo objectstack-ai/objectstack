@@ -5360,6 +5360,7 @@ const fr = {
       pending: "En attente",
       running: "En cours",
       awaitingApproval: "En attente d’approbation",
+      awaitingForm: "En attente d’un formulaire",
       responded: "Répondu",
       completed: "Terminé",
       error: "Erreur",

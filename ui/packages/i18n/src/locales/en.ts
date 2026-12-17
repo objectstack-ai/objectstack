@@ -6240,6 +6240,7 @@ const en = {
       pending: 'Pending',
       running: 'Running',
       awaitingApproval: 'Awaiting approval',
+      awaitingForm: 'Waiting on a form',
       responded: 'Responded',
       completed: 'Completed',
       error: 'Error',

@@ -5261,6 +5261,7 @@ const ja = {
       pending: "待機中",
       running: "実行中",
       awaitingApproval: "承認待ち",
+      awaitingForm: "フォーム入力待ち",
       responded: "応答済み",
       completed: "完了",
       error: "エラー",

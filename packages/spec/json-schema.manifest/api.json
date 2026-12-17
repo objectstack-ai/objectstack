@@ -16,6 +16,7 @@
     "api/AiAgentBackgroundRefusalReason",
     "api/AiAgentBackgroundSwitch",
     "api/AiAgentBackgroundUpdateRequest",
+    "api/AiAgentBackgroundWriteBackAccess",
     "api/AiAgentCapabilities",
     "api/AiAgentChatRequest",
     "api/AiAgentRun",

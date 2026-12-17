@@ -33,6 +33,8 @@
     "AiAgentBackgroundSwitchSchema": "src/api/ai-agent-background.zod.ts#AiAgentBackgroundSwitchSchema (const)",
     "AiAgentBackgroundUpdateRequest": "src/api/ai-agent-background.zod.ts#AiAgentBackgroundUpdateRequest (type)",
     "AiAgentBackgroundUpdateRequestSchema": "src/api/ai-agent-background.zod.ts#AiAgentBackgroundUpdateRequestSchema (const)",
+    "AiAgentBackgroundWriteBackAccess": "src/api/ai-agent-background.zod.ts#AiAgentBackgroundWriteBackAccess (type)",
+    "AiAgentBackgroundWriteBackAccessSchema": "src/api/ai-agent-background.zod.ts#AiAgentBackgroundWriteBackAccessSchema (const)",
     "AiAgentCapabilities": "src/api/protocol.zod.ts#AiAgentCapabilities (type)",
     "AiAgentCapabilitiesSchema": "src/api/protocol.zod.ts#AiAgentCapabilitiesSchema (const)",
     "AiAgentChatRequest": "src/api/protocol.zod.ts#AiAgentChatRequest (type)",

@@ -353,6 +353,36 @@ describe('#40917 AgentPreview — the Background tab', () => {
     expect(await screen.findByTestId('agent-background-tab-idle')).toBeTruthy();
   });
 
+  it('#41751 reads the status again when the person comes back to the page, only while the Background tab is shown', async () => {
+    const spy = stubRoutes({ background: { status: 200, body: background() } });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} baseline={PUBLISHED} />);
+    await screen.findByTestId('agent-background-tab-idle');
+    expect(calls(spy, 'background')).toHaveLength(1);
+    // Another tab shown: coming back reads nothing.
+    fireEvent.focus(window);
+    fireEvent(document, new Event('visibilitychange'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls(spy, 'background')).toHaveLength(1);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Background/ }), { button: 0 });
+    await screen.findByTestId('agent-background-panel');
+    await vi.waitFor(() => expect(calls(spy, 'background')).toHaveLength(2));
+    fireEvent.focus(window);
+    await vi.waitFor(() => expect(calls(spy, 'background')).toHaveLength(3));
+    expect(calls(spy, 'background')[2]).toMatch(/\/ai\/agents\/ticket_summarizer\/background$/);
+  });
+
+  it('#41751 keeps the status shown when a re-read fails', async () => {
+    stubRoutes({ background: { status: 200, body: background() } });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} baseline={PUBLISHED} />);
+    await screen.findByTestId('agent-background-tab-idle');
+    const spy = stubRoutes({ background: { status: 500, body: { success: false, error: { code: 'INTERNAL_ERROR', message: 'boom' } } } });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Background/ }), { button: 0 });
+    await vi.waitFor(() => expect(calls(spy, 'background')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId('agent-background-reason-no_account')).toBeTruthy();
+    expect(screen.queryByTestId('agent-background-unreadable')).toBeNull();
+  });
+
   it('opens the panel on the published trigger, and reads the status again', async () => {
     const spy = stubRoutes({ background: { status: 200, body: background() } });
     render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} baseline={PUBLISHED} />);
