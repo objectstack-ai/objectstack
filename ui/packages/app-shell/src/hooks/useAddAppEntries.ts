@@ -16,7 +16,7 @@ import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useCanAuthorMetadata } from './useCanAuthorMetadata.js';
 import { isAiStudioEnabled, isMarketplaceEnabled } from '../runtime-config.js';
 import { useNewPackageDoor } from './useNewPackageDoorPath.js';
-import { openInPlaceClick } from './NewPackageDialogHost.js';
+import { openInPlaceClick } from './newPackageDialogContext.js';
 
 /** The marketplace, where apps are installed from. */
 const MARKETPLACE_PATH = '/apps/setup/system/marketplace';

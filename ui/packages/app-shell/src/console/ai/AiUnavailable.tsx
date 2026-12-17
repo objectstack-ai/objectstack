@@ -28,7 +28,7 @@ import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { isAiStudioEnabled } from '../../runtime-config.js';
 import { useNewPackageDoor } from '../../hooks/useNewPackageDoorPath.js';
-import { openInPlaceClick } from '../../hooks/NewPackageDialogHost.js';
+import { openInPlaceClick } from '../../hooks/newPackageDialogContext.js';
 
 export function AiUnavailable({
   hasError,

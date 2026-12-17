@@ -30,6 +30,11 @@ vi.mock('../../views/metadata-admin/PackagesPage.js', () => ({
     ) : null,
 }));
 
+// The host's lazy dialog module reaches dynamic `import('@objectstack/metadata-core')` and
+// `import('@objectstack/lint')`: pay their loads at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/lint';
 import { NewPackageDialogHost } from '../NewPackageDialogHost';
 import { useNewPackageDoor } from '../useNewPackageDoorPath';
 import { addAppEntryClick } from '../useAddAppEntries';

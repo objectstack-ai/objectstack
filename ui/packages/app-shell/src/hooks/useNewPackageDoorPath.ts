@@ -20,7 +20,7 @@
 
 import { usePermissions } from '@object-ui/permissions';
 import { newPackageDoorPath, SETUP_PACKAGES_CAPABILITIES } from '../views/studio-design/studioEntryPermissions.js';
-import { useOpenNewPackageDialog, type OpenNewPackageDialog } from './NewPackageDialogHost.js';
+import { useOpenNewPackageDialog, type OpenNewPackageDialog } from './newPackageDialogContext.js';
 
 export function useNewPackageDoorPath(): string {
   const { hasCapabilities } = usePermissions();

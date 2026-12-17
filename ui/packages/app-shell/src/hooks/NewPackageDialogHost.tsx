@@ -21,26 +21,13 @@
 
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { NewPackageDialogContext } from './newPackageDialogContext.js';
 import { forgetPackageListReads } from '../views/studio-design/packages-io.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 
 const CreatePackageDialog = React.lazy(() =>
   import('../views/metadata-admin/PackagesPage.js').then((m) => ({ default: m.CreatePackageDialog })),
 );
-
-/** Opens the console's New Package dialog over the current page. */
-export type OpenNewPackageDialog = () => void;
-
-const NewPackageDialogContext = React.createContext<OpenNewPackageDialog | null>(null);
-
-/**
- * The opener, or `null` outside a {@link NewPackageDialogHost} (an embedding
- * host that mounts the app-shell pages without the console shell); a door
- * then keeps its link.
- */
-export function useOpenNewPackageDialog(): OpenNewPackageDialog | null {
-  return React.useContext(NewPackageDialogContext);
-}
 
 export function NewPackageDialogHost({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
@@ -69,16 +56,4 @@ export function NewPackageDialogHost({ children }: { children: React.ReactNode }
       )}
     </NewPackageDialogContext.Provider>
   );
-}
-
-/**
- * A link's click handler that opens the dialog in place instead of following
- * the link. A modified click (new tab or window) still follows it.
- */
-export function openInPlaceClick(open: OpenNewPackageDialog): (e: React.MouseEvent) => void {
-  return (e) => {
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    open();
-  };
 }
