@@ -720,7 +720,7 @@ import type { IClusterService } from '@objectstack/spec/contracts'
 
 const cluster = ctx.getService<IClusterService>('cluster')
 
-const lease = await holdLease(cluster.lock, `ai-run:env:${env}`, {
+const lease = await holdLease(cluster.lock, `ai-run:${env}:env`, {
   slots: 2,
   ttlMs: 30_000,
   onLost: () => logger.warn('run slot lost; another replica may start a run'),
@@ -737,10 +737,10 @@ Which lease bounds what:
 
 | Bound | Key (one per scope) | Slots | Held from … until … |
 |-------|---------------------|-------|---------------------|
-| N at a time per environment | `…:env:<env>` | N | the work starts … it ends |
-| 1 at a time per agent, user, record … | `…:agent:<env>:<name>` | 1 | the work starts … it ends |
-| One pending item per record | `…:pending:<env>:<record>` | 1 | it is queued … it starts |
-| A count over a window ("100 an hour") | `…:count:<env>:<name>` | 1 | before the count is read … after the row that counts is written |
+| N at a time per environment | `…:<env>:env` | N | the work starts … it ends |
+| 1 at a time per agent, user, record … | `…:<env>:<name>:agent` | 1 | the work starts … it ends |
+| One pending item per record | `…:<env>:<record>:pending` | 1 | it is queued … it starts |
+| A count over a window ("100 an hour") | `…:<env>:<name>:count` | 1 | before the count is read … after the row that counts is written |
 
 The last row is how a rolling count stays a bound: the count is read from the
 rows and the new row written while the lease is held, so no other replica
@@ -761,7 +761,9 @@ Rules:
   the agent's). When a later one is refused, release the ones already held
   before the work waits, or the held slots idle while it waits.
 - A key may not end in `#` and digits: that is how slot keys are spelled, so
-  `holdLease` refuses it.
+  `holdLease` refuses it. So never end a key in a raw data value (a record id
+  such as `INV#42` ends that way): end it in a fixed segment, as the table
+  does.
 - On the Redis driver every distinct lock key also leaves a fencing-token
   counter (`…fence:<key>`) that does not expire. Prefer a bounded set of keys
   (per environment, per agent) where the bound allows; a key per record, as

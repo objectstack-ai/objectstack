@@ -27,9 +27,10 @@
  *   of the last renewal the store confirmed) plus `ttlMs`: past it the store
  *   may have expired the key and given the slot to another holder. So the
  *   lease ends when that deadline passes with no renewal confirmed (a store
- *   that does not answer, or hangs), or when a renewal is answered "not held":
- *   {@link HeldLease.isHeld} turns `false` and `onLost` is called once, at the
- *   deadline, whatever the driver's own view. A renewal that fails before the
+ *   that does not answer, or hangs), reported at the deadline whatever the
+ *   driver's own view, or when a renewal is answered "not held", reported at
+ *   the answer: {@link HeldLease.isHeld} turns `false` and `onLost` is called
+ *   once. The deadline runs on a monotonic clock. A renewal that fails before the
  *   deadline is retried at the next beat; `onRenewError` hears each failure.
  *   A holder reads `isHeld()` before each step its bound protects; `onLost` is
  *   the prompt notice that it should stop.
@@ -51,6 +52,15 @@ import type {
 
 /** How often a waiting {@link holdLease} asks the slots again, at most. */
 const LEASE_POLL_MS = 50;
+
+/** The longest delay a timer takes (2^31 - 1 ms); a longer TTL could not be watched. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * The lease's clock: monotonic, so a wall clock stepped back never moves a
+ * deadline later.
+ */
+const now = (): number => performance.now();
 
 /** A lease held by {@link holdLease}: one slot of one key, renewed until released. */
 export interface HeldLease {
@@ -82,7 +92,7 @@ export interface HoldLeaseOptions {
     /**
      * Lease length in ms: a holder that stops renewing (a dead process) frees
      * its slot this long after its last renewal. Renewed every `ttlMs / 3`
-     * while held.
+     * while held. At most 2^31 - 1 (about 24.8 days).
      */
     ttlMs: number;
     /** How many holders the key admits at once. A whole number, at least 1. Default 1. */
@@ -113,7 +123,9 @@ export interface HoldLeaseOptions {
  * one-slot lease, `key#slot` otherwise. Every holder of `key` must ask with the
  * same `slots`: a holder asking for `slots: 1` and one asking for `slots: 2`
  * do not see each other. {@link holdLease} refuses a key ending in `#` and
- * digits, the one spelling that could name another key's slot.
+ * digits, the one spelling that could name another key's slot, so a key never
+ * ends in a raw data value (a record id may end that way): end it in a fixed
+ * segment, as in `…:{recordId}:pending`.
  */
 export function leaseSlotKey(key: string, slot: number, slots: number): string {
     return slots === 1 ? key : `${key}#${slot}`;
@@ -128,8 +140,10 @@ function assertOptions(key: string, opts: HoldLeaseOptions): number {
             `holdLease("${key}"): a key may not end in "#" and digits, the spelling of another key's slot.`,
         );
     }
-    if (!Number.isFinite(opts.ttlMs) || opts.ttlMs <= 0) {
-        throw new RangeError(`holdLease("${key}"): ttlMs must be a positive number of milliseconds.`);
+    if (!Number.isFinite(opts.ttlMs) || opts.ttlMs <= 0 || opts.ttlMs > MAX_TIMER_MS) {
+        throw new RangeError(
+            `holdLease("${key}"): ttlMs must be a positive number of milliseconds, at most ${MAX_TIMER_MS} (the longest timer the runtime arms).`,
+        );
     }
     const slots = opts.slots ?? 1;
     if (!Number.isInteger(slots) || slots < 1) {
@@ -150,7 +164,7 @@ async function trySlots(
     opts: HoldLeaseOptions,
 ): Promise<{ handle: LockHandle; slot: number; askedAt: number } | null> {
     for (let slot = 0; slot < slots; slot++) {
-        const askedAt = Date.now();
+        const askedAt = now();
         const handle = await lock.acquire(leaseSlotKey(key, slot, slots), {
             ttlMs: opts.ttlMs,
             waitMs: 0,
@@ -170,7 +184,7 @@ async function trySlots(
  *
  * ```ts
  * const cluster = ctx.getService<IClusterService>('cluster');
- * const lease = await holdLease(cluster.lock, `ai-run:env:${env}`, { slots: 2, ttlMs: 30_000 });
+ * const lease = await holdLease(cluster.lock, `ai-run:${env}:env`, { slots: 2, ttlMs: 30_000 });
  * if (!lease) return; // both slots busy: keep the run queued, ask again later
  * try {
  *   await run({ stillHeld: () => lease.isHeld() });
@@ -185,10 +199,10 @@ export async function holdLease(
     opts: HoldLeaseOptions,
 ): Promise<HeldLease | null> {
     const slots = assertOptions(key, opts);
-    const deadline = Date.now() + (opts.waitMs ?? 0);
+    const waitUntil = now() + (opts.waitMs ?? 0);
     let got = await trySlots(lock, key, slots, opts);
-    while (!got && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, Math.min(LEASE_POLL_MS, Math.max(1, deadline - Date.now()))));
+    while (!got && now() < waitUntil) {
+        await new Promise((r) => setTimeout(r, Math.min(LEASE_POLL_MS, Math.max(1, waitUntil - now()))));
         got = await trySlots(lock, key, slots, opts);
     }
     if (!got) return null;
@@ -234,7 +248,7 @@ function keepRenewed(
         slot,
         lockKey: leaseSlotKey(key, slot, slots),
         fencingToken: handle.fencingToken,
-        isHeld: () => !ended && Date.now() < deadline && handle.isHeld(),
+        isHeld: () => !ended && now() < deadline && handle.isHeld(),
         async release(): Promise<void> {
             if (ended) return;
             stop();
@@ -261,19 +275,19 @@ function keepRenewed(
         if (deadlineTimer) clearTimeout(deadlineTimer);
         deadlineTimer = setTimeout(() => {
             deadlineTimer = undefined;
-            if (Date.now() >= deadline) {
+            if (now() >= deadline) {
                 lost(new Error(`Lease "${lease.lockKey}" passed its deadline with no renewal confirmed.`));
             } else {
                 armDeadline();
             }
-        }, Math.max(0, deadline - Date.now()));
+        }, Math.max(0, deadline - now()));
         deadlineTimer.unref?.();
     };
 
     const beat = async (): Promise<void> => {
         beatTimer = undefined;
         if (ended) return;
-        const sentAt = Date.now();
+        const sentAt = now();
         try {
             await handle.renew(opts.ttlMs);
             if (ended) return;

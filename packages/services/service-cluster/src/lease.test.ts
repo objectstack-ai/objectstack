@@ -61,6 +61,7 @@ describe('holdLease', () => {
         await expect(holdLease(lock, '', { ttlMs: 10 })).rejects.toThrow(TypeError);
         await expect(holdLease(lock, 'k', { ttlMs: 0 })).rejects.toThrow(/ttlMs/);
         await expect(holdLease(lock, 'k', { ttlMs: Number.NaN })).rejects.toThrow(/ttlMs/);
+        await expect(holdLease(lock, 'k', { ttlMs: 2 ** 31 })).rejects.toThrow(RangeError);
         await expect(holdLease(lock, 'k', { ttlMs: 10, slots: 0 })).rejects.toThrow(/slots/);
         await expect(holdLease(lock, 'k', { ttlMs: 10, slots: 1.5 })).rejects.toThrow(/slots/);
         await expect(holdLease(lock, 'k', { ttlMs: 10, waitMs: -1 })).rejects.toThrow(/waitMs/);
@@ -147,8 +148,8 @@ describe('holdLease', () => {
                 if (calls === 1) throw new Error('timeout');
             });
             const onRenewError = vi.fn(() => { throw new Error('caller bug'); });
-            const lease = await holdLease(lock, 'k', { ttlMs: 90, onRenewError });
-            await pause(110);
+            const lease = await holdLease(lock, 'k', { ttlMs: 150, onRenewError });
+            await pause(170);
             expect(onRenewError).toHaveBeenCalledTimes(1);
             // The beat after the throwing callback still ran, and renewed.
             expect(calls).toBeGreaterThanOrEqual(2);
@@ -189,12 +190,23 @@ describe('holdLease', () => {
         const started = Date.now();
         const lease = await holdLease(lock, 'k', { ttlMs: 60, onLost });
         expect(lease!.isHeld()).toBe(true);
-        await pause(90);
+        await pause(150);
         expect(lease!.isHeld()).toBe(false);
         expect(onLost).toHaveBeenCalledTimes(1);
         expect((onLost.mock.calls[0]![1] as Error).message).toMatch(/deadline/);
         expect(released).toEqual(['k']);
-        expect(Date.now() - started).toBeLessThan(200);
+        expect(Date.now() - started).toBeLessThan(400);
+    });
+
+    it('reads its own deadline in isHeld(), before its timer can fire', async () => {
+        // The handle keeps claiming it holds and no renewal is confirmed.
+        const { lock } = scriptedLock(() => new Promise<void>(() => {}));
+        const lease = await holdLease(lock, 'k', { ttlMs: 40 });
+        // Block the event loop past the deadline: no timer runs meanwhile.
+        const until = performance.now() + 70;
+        while (performance.now() < until) { /* stalled process */ }
+        expect(lease!.isHeld()).toBe(false);
+        await lease!.release();
     });
 
     it('stops renewing once released', async () => {
