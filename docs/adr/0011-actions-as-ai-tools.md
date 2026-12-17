@@ -291,6 +291,61 @@ asking; an action the user can't invoke simply isn't offered.
 > or an agent acting for a person, keeps the `confirm: true` gate as before, and REST `DELETE /api/v1/data/...` stays
 > outside it, for the account too.
 
+> **Note (2026-12-17): the two pending-confirmation seams are merged.** This is the ruling the in-app assistant door
+> bullet of the 2026-11-15 note above waits for. That bullet records the in-app door keeping "its own channel",
+> `IAIService`'s pending members staying, "Merging the two seams was not ruled" and "the seam merge is #33806": the
+> record on its date. The maintainer ruled the merge afterwards on #33806 (record `7237978621`, 2026-11-28T10:33Z,
+> option A, "merge the in-app pending-action queue into the AI-door confirmation seam now"), and the contract change
+> merged as PR #38273 (`b5032910`). The contract is the docblock of
+> `packages/spec/src/contracts/ai-service.ts#AI_ACTION_CONFIRMATION_CAPABILITY`, in its parts "The in-app assistant
+> door: the same rule, the same channel", "A stored `pending_approval` answer" and "When it binds"; it is the record,
+> and this note points at it without restating every case. Every AI door that cannot have the person answer on the
+> spot hands the call to one service (`packages/spec/src/contracts/ai-service.ts#IActionConfirmationService`,
+> registered under `packages/spec/src/contracts/ai-service.ts#ACTION_CONFIRMATION_SERVICE`) and answers one pending
+> literal, `pending_confirmation` with the item's `pendingId`
+> (`packages/spec/src/contracts/ai-service.ts#ActionConfirmationPending`); the doors differ only in how the person is
+> shown the item. `IAIService` no longer declares the pending-action queue (`proposePendingAction`,
+> `approvePendingAction`, `rejectPendingAction` and `listPendingActions` are retired), and the pending-confirmation
+> service carries the whole lifecycle. That is the contract from `@objectstack/spec` 19.0.0. The `pending_approval`
+> answer of [Invocation flow](#4-invocation-flow) and of the table above is therefore the answer from before the merge:
+> the contract retires it, a stored one is read through the same recogniser with its `pendingActionId` taken as the
+> `pendingId`, and a host whose in-app door still records on its own queue and answers it runs the FROM half of the
+> merge's breaking note until its implementing change ships. The rule that bullet records is unchanged: who decides,
+> on which credential, and as whom the approved action runs.
+
+> **Note (2026-12-17): `confirmText` is not a destructive trigger.** The first row of the table above, and the
+> `actionRequiresApproval` bullet of section 2 (the bridge), name three destructive triggers: `confirmText`,
+> `mode:'delete'` and `variant:'danger'`. The list is now the last two. A declared `ai.requiresConfirmation` decides
+> first, either way; with none declared, an action looks destructive on `mode: 'delete'` or `variant: 'danger'` and on
+> nothing else (`packages/runtime/src/action-execution.ts#actionLooksDestructive`; the `requiresConfirmation` key of
+> `packages/spec/src/ui/action.zod.ts#ActionAiSchema` says the same). `confirmText` is the confirm dialog's copy, and
+> its presence does not make an action destructive. The maintainer ruled it on #7828 (record `5265943521`, 2026-08-12,
+> Option A): the classifier reads "declared semantics only", and the `confirmText` leg is dropped.
+
+> **Note (2026-12-17): `run_action` and `resume_run` no longer take `confirm`.** This is the change the
+> **When it binds** bullet of the 2026-11-15 note above waits for. That bullet reads "Until that change ships, every
+> door gates on the member as before", and it keeps the addendum's sentence that a C action is refused "until the call
+> carries `confirm: true`" as the description of the running code. The 2026-10-30 addendum below says so in two
+> places: the paragraph "How the declarations reach an agent", and its last paragraph, where a C action "is still
+> refused `428` until the call is confirmed". All three were the record on their dates; the change has shipped, and as
+> descriptions of what the two MCP tools run they are superseded. The doors' change merged as PR #34202 (`60fca0f7`,
+> 2026-11-16): `run_action` and `resume_run` stopped reading the member and hand a declared-gated call to the person
+> (`packages/runtime/src/action-execution.ts#aiDoorConfirmation`, `#handOffActionConfirmation`). The maintainer then
+> retired the member from both tools' input on #34209: record `6909355256`, 2026-11-16T06:38Z, option A, in the
+> maintainer's words 「现在退役，随 #34209 一起改」. That merged as PR #34358 (`8c6ddc58`, 2026-11-16). A call that
+> carries `confirm`, `true` or `false`, is refused by the tool's closed input on every action, gated or not, before
+> anything is resolved or run, and the refusal tells the caller to resend without it
+> (`packages/mcp/src/mcp-http-tools.ts#RETIRED_CONFIRMATION_MEMBER`). Rule 5 of the contract
+> (`packages/spec/src/contracts/ai-service.ts#AI_ACTION_CONFIRMATION_CAPABILITY`) says the same: the two tools "do not
+> accept it at all". Both changes are in `@objectstack/mcp` 18.6.0. What a C action is answered over MCP is therefore
+> the "How the person is asked" sequence of the 2026-11-15 note: `428 ACTION_CONFIRMATION_REQUIRED` stays the envelope
+> of every refusal under the contract, a hand-off is no refusal, and no step falls back to the member. Outside these
+> two tools the member is still read: by the MCP `delete_record` and `delete_records` tools (the 2026-12-16 note
+> above), and by a host's own door under the `ai` posture
+> (`packages/spec/src/contracts/ai-service.ts#AI_ACTION_CONFIRMATION_MEMBER`). The addendum's buckets, and its rule
+> that a C action's confirmation is never relaxed, are unchanged. The rest of the addendum's last paragraph (the `401`
+> at the identity route, and the decision on #28178) is not re-read here.
+
 ---
 
 ## Migration Path
