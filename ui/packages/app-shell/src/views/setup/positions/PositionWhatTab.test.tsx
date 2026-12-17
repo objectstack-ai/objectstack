@@ -34,14 +34,22 @@ const held = vi.hoisted(() => {
   const describe = vi.fn();
   // One adapter for the whole run, as the provider hands one to every render.
   const adapter = { getClient: () => ({ security: { describePositionObjectAccess: describe } }) };
-  return { describe, adapter };
+  // The console language the copy reads; reset to zh-CN before each test.
+  return { describe, adapter, locale: 'zh-CN' };
 });
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMetadataLocale: () => 'zh-CN',
+  useMetadataLocale: () => held.locale,
 }));
-const OBJECT_ITEMS = vi.hoisted(() => [{ name: 'crm_account', label: '客户' }, { name: 'crm_opportunity', label: '商机' }]);
+// [#41587] Two apps each own a 产品 (one served by `packageId`, one by `_packageId`); `sys_user` is the platform's.
+const OBJECT_ITEMS = vi.hoisted(() => [
+  { name: 'crm_account', label: '客户' },
+  { name: 'crm_opportunity', label: '商机' },
+  { name: 'crm_product', label: '产品', packageId: 'com.acme.crm' },
+  { name: 'inv_product', label: '产品', _packageId: 'com.acme.inventory' },
+  { name: 'sys_user', label: '用户', _packageId: 'com.objectstack.platform' },
+]);
 // The registry serves a platform capability in English; `REGISTRY` marks a label the tab must not show (#41608).
 const CAPABILITY_ITEMS = vi.hoisted(() => [
   { name: 'approve_discount', label: '审批折扣' },
@@ -92,7 +100,12 @@ function answer(over: Partial<PositionObjectAccessAnswer> = {}): PositionObjectA
   };
 }
 
-function renderTab(position: ServedPosition, canWrite = true, language?: string) {
+function renderTab(
+  position: ServedPosition,
+  canWrite = true,
+  language?: string,
+  packages: PositionsContextValue['data']['packages'] = null,
+) {
   const value: PositionsContextValue = {
     canWrite,
     data: {
@@ -101,7 +114,7 @@ function renderTab(position: ServedPosition, canWrite = true, language?: string)
       positions: [position],
       sets: SETS,
       setsByName: new Map(SETS.map((s) => [s.name, s])),
-      packages: null,
+      packages,
       suggestions: { state: 'idle' },
       refresh: async () => {},
     },
@@ -120,6 +133,7 @@ const REP: ServedPosition = { name: 'sales_rep', label: '销售代表' };
 
 beforeEach(() => {
   held.describe.mockReset();
+  held.locale = 'zh-CN';
 });
 afterEach(cleanup);
 
@@ -308,5 +322,54 @@ describe('[#41608] the capability list names a platform capability from the loca
     const rows = await rowText();
     expect(rows.manage_users).toContain(packLabel('en', 'manage_users'));
     expect(Object.values(rows).join(' ')).not.toContain('REGISTRY');
+  });
+});
+
+describe('[#41587] 能做什么 names the app that owns each object', () => {
+  const PACKAGES = new Map([
+    ['com.acme.crm', { id: 'com.acme.crm', name: 'CRM', writable: true }],
+    ['com.acme.inventory', { id: 'com.acme.inventory', name: '进销存', writable: true }],
+  ]);
+  const row = (object: string): PositionObjectAccessAnswer['objects'][number] => ({
+    ...answer().objects[0],
+    object,
+    readScope: null,
+    writeScope: null,
+  });
+  const served = () => answer({ objects: [row('inv_product'), row('crm_product'), row('sys_user'), row('crm_account')] });
+  const appOf = (table: HTMLElement, object: string) =>
+    within(within(table).getByTestId(`position-what-row-${object}`)).queryByTestId('position-what-app')?.textContent ?? null;
+
+  it('two objects with one label are told apart by their apps, and sort by app', async () => {
+    held.describe.mockResolvedValue(served());
+    renderTab(REP, true, undefined, PACKAGES);
+    const table = await screen.findByTestId('position-what-table');
+    expect(appOf(table, 'crm_product')).toBe('CRM');
+    expect(appOf(table, 'inv_product')).toBe('进销存');
+    const order = within(table).getAllByTestId(/^position-what-row-/).map((r) => r.getAttribute('data-testid'));
+    expect(order.indexOf('position-what-row-crm_product')).toBeLessThan(order.indexOf('position-what-row-inv_product'));
+  });
+
+  it('a platform object says 平台 in zh-CN and Platform in en; an object with no package draws no app line', async () => {
+    held.describe.mockResolvedValue(served());
+    renderTab(REP, true, undefined, PACKAGES);
+    let table = await screen.findByTestId('position-what-table');
+    expect(appOf(table, 'sys_user')).toBe(ZH['source.platform']);
+    expect(appOf(table, 'crm_account')).toBeNull();
+    cleanup();
+
+    held.locale = 'en-US';
+    renderTab(REP, true, undefined, PACKAGES);
+    table = await screen.findByTestId('position-what-table');
+    expect(appOf(table, 'sys_user')).toBe(positionsCopy('en-US')['source.platform']);
+    expect(appOf(table, 'crm_product')).toBe('CRM');
+  });
+
+  it('while the package list is unknown, the package id still tells the two apart', async () => {
+    held.describe.mockResolvedValue(served());
+    renderTab(REP);
+    const table = await screen.findByTestId('position-what-table');
+    expect(appOf(table, 'crm_product')).toBe('com.acme.crm');
+    expect(appOf(table, 'inv_product')).toBe('com.acme.inventory');
   });
 });
