@@ -152,6 +152,21 @@ describe('#40917 AgentBackgroundPanel — why it is not running', () => {
     expect(screen.getByText(/The free plan cannot turn it on/)).toBeTruthy();
   });
 
+  // #41824 — a host that answers `free_plan` may refuse saving the agent and the Test run too (the cloud
+  // free plan does), so the strip promises neither: it says only that an upgrade turns background runs on.
+  it.each([
+    ['en', 'Background runs come with the paid plans. After upgrading, come back here and turn the switch on.', /Test run|trigger/i],
+    ['zh-CN', '后台运行只在付费套餐提供。升级后，回到这里打开开关即可。', /试运行|触发/],
+  ])('free plan, %s: the body promises no trigger edit and no Test run, only the upgrade', (locale, body, promise) => {
+    renderPanel(
+      ready(background({ switch: { enabled: false }, notRunningReason: 'free_plan', links: { plan: 'https://cloud.test/billing/plans' } })),
+      { locale },
+    );
+    const strip = screen.getByTestId('agent-background-reason-free_plan');
+    expect(within(strip).getByText(body)).toBeTruthy();
+    expect(within(strip).queryByText(promise)).toBeNull();
+  });
+
   it('paused: says who turned it off, and Resume sends enabled: true and installs the answer', async () => {
     const after = background({ switch: { enabled: true } });
     const bodies = stubPut(200, ok(after));
