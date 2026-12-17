@@ -228,8 +228,11 @@ the platform registers at runtime, so skill existence is judged at publish and
 at install, against the environment's skills and the package's own. At publish
 each name must also resolve the way the agent's run resolves it (ADR-0150 D3):
 the agent's own package or its customization pair first, then a single holder
-among the packages its package declares as dependencies, then a platform or
-environment skill. A name that only a package outside those dependencies holds,
+among the packages its package declares as dependencies and the platform's
+built-in skills, which count side by side. An environment skill that belongs to
+no package resolves only for an agent bound to no package; for an agent in a
+package it is named in the refusal, never used. A name that only a package
+outside those dependencies holds,
 that two holders in that reach hold (two dependency packages, or one of them and
 a platform skill), or whose own-package holder is switched off is refused at
 publish, and Studio's skill picker marks it with the reason. A package
