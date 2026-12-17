@@ -88,7 +88,7 @@ export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'targe
  * action is a menu entry, so `primary`, `secondary`, `ghost` and `link`
  * (button styles) would be accepted and drawn no differently.
  */
-export const ROW_TABLE_ACTION_VARIANTS = ['danger'] as const;
+const ROW_TABLE_ACTION_VARIANTS = ['danger'] as const;
 
 /** The keys one input of a row action reads, in the order its refusal names them. */
 export const ROW_TABLE_ACTION_PARAM_KEYS = ['name', 'label', 'type', 'required', 'placeholder', 'helpText', 'defaultFrom'] as const;
