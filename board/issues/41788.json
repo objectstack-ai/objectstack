@@ -1,0 +1,31 @@
+{
+  "number": 41788,
+  "kind": "issue",
+  "title": "Record page: paint the record, its field access and its lock first; fetch the slower parts after",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T15:34:13Z",
+  "updated_at": "2026-12-17T16:15:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41788",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-17: after the slow-network measurement and a Fable code analysis of it, 「立这 4 张」)\nReader: the objectstack lane that holds `packages/rest` (`record-page-routes.ts`), `packages/spec` (`api/record-page.zod.ts`) and `ui/packages/app-shell/src/views/RecordDetailView.tsx`; spec + route first, console after. Lands after or with the explain card filed beside this one (they touch the same route file).\nDedupe: `repo:objectstack-ai/objectstack record page payload slow` → 108 hits, `… record page deferred parts` → 126 hits. Nearest: #27713 / #28682 (closed; they made a record open one request — this card keeps one request for the first paint and moves the rest after it) and #28470 (closed). #40241 (open) is the shell's me/permissions, a different route.\nGrading: area:ux · Feature · priority:p2\n\n## 维护者速读\n现在详情页要等「记录 + 相关列表 + 权限判定 + 审批 + 讨论 + 动态 + 附件 + 时间线」整份算完才画字段。改成先拿记录、字段权限和锁（服务端约 0.1–0.26 秒）就画，其余部分随后取，或等对应页签可见时再取。\n\n## Facts\n- Measured 2026-12-17 on staging `os-4s63kc.objectos.app` (HotCRM 7.1.0, cloud pin `6231c902`) from the maintainer's own network: Chrome reports `3g`, rtt ~600 ms, downlink ~0.15 Mbps, Cloudflare colo PDX. Code read at objectstack `origin/main` `bb3f4c3f`.\n- List → record detail (crm_lead, click in the list): `/page` TTFB 1.76 s, header painted 1.9 s, last request 4.4 s. crm_account first open: `/page` 2.8 s, 49 KB. One crm_opportunity `/page` took 12 s while other requests competed.\n- Part timings (server `runtime;dur`): record 70–120 ms, fieldAccess ~160, dataLock ~100; everything else 150–710 ms (see the explain card).\n- The console sets the record only when the whole answer arrives (`RecordDetailView.tsx:1289-1297`, `2649-2667`).\n\n## Ask\nThe record page's first paint waits only on the record, its field access and its data lock; the remaining parts (explain, approvals, discussion, activity, attachments, timeline, related lists) arrive after it, in one follow-up request or per visible panel — the lane chooses, and says why in the PR. One-request-per-open for the first paint stays.\n\n## Acceptance\n- On the maintainer's network (or rtt ≥ 600 ms, ≤ 0.2 Mbps), list → crm_lead detail: field values visible within 1.2 s of the click (today ~1.9 s), the first request's `runtime;dur` ≤ 300 ms.\n- Header actions stay disabled-with-reason until their verdicts arrive, never enabled-then-refused."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 41787,
+  "kind": "issue",
+  "title": "Record page payload: the explain part asks its operations one after another and returns the full explanation; ask them together and offer a verdict-only answer",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T15:33:07Z",
+  "updated_at": "2026-12-17T16:15:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41787",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-17: after the slow-network measurement and a Fable code analysis of it, 「立这 4 张」)\nReader: the objectstack lane that holds `packages/rest` (`record-page-routes.ts`) and `packages/spec` (`api/record-page.zod.ts`, `security/explain.zod.ts`); the console side (`ui/packages/plugin-detail/src/useRecordEditable.ts`) in the same or a following PR.\nDedupe: `repo:objectstack-ai/objectstack record page explain` → 5620 hits, `… explain parallel` → 835 hits. Nearest open: #34311 (`security/explain` accepting several operations in one request; unassigned, p3) — that is the explain door's request shape; this card is the record-page route's own loop and answer size, a different file. If the lane lands both together, fine.\nGrading: area:ux · Feature · priority:p2\n\n## 维护者速读\n记录详情页的一次聚合请求里，「能否编辑 / 删除 / 转移」三项是逐个串行算的，0.65–0.71 秒，是整份答案里最慢的一项，整页都在等它；答案还带完整的判定过程（27KB，客户详情整页 49KB），而页面只用到「能 / 不能」。\n\n## Facts\n- Measured 2026-12-17 on staging `os-4s63kc.objectos.app` (HotCRM 7.1.0, cloud pin `6231c902`) from the maintainer's own network: Chrome reports `3g`, rtt ~600 ms, downlink ~0.15 Mbps, Cloudflare colo PDX. Code read at objectstack `origin/main` `bb3f4c3f`.\n- `POST /api/v1/data/crm_lead/{id}/page`, each part asked alone, server `runtime;dur`: record only 70–120 ms; fieldAccess ~160; **explain [update, delete, transfer] 650–710 ms, 27 KB**; approvals 170–240; dataLock ~100; discussion ~320; activity 150–490; attachments 340–376; timeline 360–460.\n- The route runs the parts with `Promise.all` (`packages/rest/src/record-page-routes.ts:690-700`), but the explain part is a `for … await` over the operations (`:613-634`), so its time is the sum of three explains.\n- The answer is the full `ExplainDecision` (layers, principal, readFilter; `packages/spec/src/security/explain.zod.ts:509-585`); the console reads `allowed` and `record.visible` (`ui/packages/plugin-detail/src/useRecordEditable.ts:312-321`). Check what the transfer affordance reads before trimming.\n\n## Ask\n1. The explain part asks its operations concurrently.\n2. The request can ask for verdicts only (allowed + the reason the console words), and the console asks that way.\n\n## Acceptance\n- The explain part alone: `runtime;dur` ≤ 250 ms on the same record (today 650–710), and ≤ 2 KB decoded with the verdict-only form.\n- Edit / Delete / Transfer enablement and their disabled reasons unchanged on a record the caller may edit and one they may not."
+}

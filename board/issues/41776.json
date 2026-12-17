@@ -1,0 +1,31 @@
+{
+  "number": 41776,
+  "kind": "issue",
+  "title": "记录动态里看不出改动是 AI 员工做的（cloud#5023）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T14:34:40Z",
+  "updated_at": "2026-12-17T15:20:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41776",
+  "body": "试运行把结果写回工单后，记录页动态只显示「Dev Admin 更新了 AI 摘要」。后台运行写回时显示「工单摘要服务账号 更新了」，也没有 agent 名。审计日志是对的：`sys_audit_log.metadata` 里有 `performed_by: ticket_summarizer`、`on_behalf_of` 和 `agent_run_id`。\n\n**原因：** `sys_activity` 行只写了操作人，没有把 `performed_by` 和运行 id 带过去（`plugin-audit/src/audit-writers.ts`）。\n\n**要做**\n- 写活动行时，带上 `performed_by` 和 `agent_run_id`。\n- 动态显示成「AI 员工 工单摘要员（以 Dev Admin 身份）更新了 AI 摘要」，点进去能看到对应的运行记录。\n\n**完成标准：** 试运行和后台运行各写回一次，两条动态都能看出是哪个 agent、哪次运行。\n\n来自 objectstack-ai/cloud#5023 的界面验收。\n"
+}

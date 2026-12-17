@@ -1,0 +1,32 @@
+{
+  "number": 41783,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0150 D3 records how a customer agent's skills resolve, and that a switched-off own skill holds its name",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T15:21:04Z",
+  "updated_at": "2026-12-17T16:51:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41783",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSAT6vqRrwBgQw8dnp14zsWY)_\n\nPart of #41770\nGoverned: docs/adr/** (Tier H) — for the maintainer's hand merge, after #41779.\n\n## 维护者速读\n\n- 这是什么：在 ADR-0150 D3 下加一段修订说明，写明 AI 代理（客户 agent）选的技能按什么规则认，以及你对 cloud#5023 决策记录 Q12 选的 A。A 的意思是：agent 所在应用（或它的配对包）里的同名技能被停用了，这个名字仍然归它，运行会失败且什么都不写，不会换用依赖应用、本环境或内置的同名技能。\n- 为什么单独开：评审（L2，cloud#5918 上的记录）要求 ADR 写明裁定 A；ADR 属受治理文件，需要你手动合并。\n- 合并顺序：请在 #41779 合并之后合。这段说明里提到的函数和测试由 #41779 新增。\n- 只改文档，不改代码，不需要 changeset。\n\n## What this records\n\nAn amendment note under ADR-0150 D3:\n\n- **The caller.** A customer agent (ADR-0164 D1) is a caller of its package P. Its skill names resolve in this order: P's own item; then the one holder in P's customization group (`pairsOf`, ADR-0146 D3: a module's pair is its App's pair); then the rule's step 2 over the active holders outside the group, where a platform skill is a candidate. An agent bound to no package resolves environment-wide.\n- **Ruling A.** A switched-off item in P or in P's group still holds the name. The run fails and no other holder stands in. A switched-off item of any other package holds nothing.\n- **One function.** `resolveAgentSkillName` (metadata-core, added by #41779) serves the publish door, Studio's picker and, after its pin moves, the cloud run. cloud#5921 carries that move.\n- **What the door reads.** The door reads the platform's skill rows beside the served list, because that list folds a package-less platform row into a package's slot (D4).\n\nThe note uses no code anchor that #41779 adds. The ADR gates pass on `main` at `476f386c`: `check-adr-symbol-anchors` (5070 anchors), `check-adr-links`, `check-adr-anchors`, `adr-index --report` and `check-governed-prose`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjN6Ms4cWf39qhp9ovq\n"
+}

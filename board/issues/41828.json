@@ -1,0 +1,31 @@
+{
+  "number": 41828,
+  "kind": "issue",
+  "title": "Actions without params: let the confirm dialog name its own title and confirm button",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T19:00:26Z",
+  "updated_at": "2026-12-17T19:15:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41828",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Problem\n\nAn action with no parameters can't set its confirm dialog's title or its confirm button. `confirmText` sets only the message. The title is always 「确认操作」 / \"Confirm action\", and the button is always 「继续」 / \"Continue\". `submitText` is refused unless the action has `params`, and `confirmLabel` is an alias of `submitText`.\n\nThe first user is objectstack-ai/cloud#5700 (PR cloud#5936). The AI workforce page's 全部暂停 (pause all) and 恢复运行 (resume) actions need a dialog whose title and button name the action, not a generic confirmation.\n\n## Ask\n\nLet an action that declares `confirmText` also declare its dialog title and its confirm-button verb, both as I18nLabel. For example, allow `submitText` beside `confirmText` when `params` is empty, and add `confirmTitle`. Keep today's defaults when neither is set.\n\n## Acceptance\n\n- An action with no params, carrying `confirmText`, a title and a button label, renders that title and that button in every shipped locale.\n- An action that sets neither renders exactly as it does today.\n- The spec, the docs and the metadata form carry the new keys, and the liveness ledger has a row for them."
+}

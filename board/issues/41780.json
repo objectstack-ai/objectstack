@@ -1,0 +1,36 @@
+{
+  "number": 41780,
+  "kind": "pull_request",
+  "title": "feat(showcase): demonstrate a shared picklist and its extension",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T14:41:33Z",
+  "updated_at": "2026-12-17T17:42:06Z",
+  "closed_at": "2026-12-17T17:42:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T17:42:04Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41780",
+  "body": "Fixes #39699\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在示例应用里,客户和联系人的表单上各多出一个「线索来源」下拉框,两处选项来自同一份共享列表,并带上另一个扩展追加的「展会」选项;中文界面已翻译。\n- 为什么做:示例应用是客户和 AI 抄写的范本,此前完全没有演示共享选项列表,覆盖清单里两项还挂着已过期的豁免理由。\n- 出错会怎样:只影响示例应用本身,最坏是这两个下拉框选项不对或启动报错;可直接撤回本次合并。\n- 要你做什么:无。\n\n## What changes\n\n- New `examples/app-showcase/src/data/picklists/lead-source.picklist.ts`: one shared list `showcase_lead_source` (web, referral, partner) and one `picklistExtensions` entry that appends `trade_show` to it. Wired in `objectstack.config.ts` as `picklists:` / `picklistExtensions:`.\n- `showcase_account.lead_source` and `showcase_contact.lead_source`: `Field.select` bound by `picklist: 'showcase_lead_source'`, no `options` of their own (Salesforce shares one lead-source value set across its objects the same way).\n- `src/coverage.ts`: `KIND_COVERAGE.picklist` and `STACK_COLLECTION_COVERAGE.picklistExtensions` flip from `waived` (citing the closed #19519) to `demonstrated`. `KIND_COVERAGE.picklist_extension` stays `waived`, pointing at this card, with its reason rewritten: the item is stored at runtime and a code package cannot ship one; the showcase demonstrates its code half.\n- `src/system/translations/index.ts`: en/zh-CN labels for both new fields, plus a zh-CN `picklists.showcase_lead_source` block (label, description, and every option including the extension's `trade_show`), so the list is translated once for both fields.\n- `test/seed.test.ts`: the contact `status` field group now carries `lead_source`.\n\nPremise check (origin/main 85e75885): `packages/objectql/src/picklist-resolution.ts` merges a list's own options with every `picklistExtensions` entry and serves the bound field with `options` resolved and `picklist` kept; `engine-picklist.test.ts` covers it, including a list and its extension declared by one package. A same-package extension is not refused anywhere (the spec's `describe` text says \"owned by another package\", the runtime does not enforce it).\n\nWhy account rather than inquiry: binding `showcase_inquiry` first made `os validate` warn `field-no-consumers` (the inquiry has its own form and views that would not show the field). Account and contact derive their forms from the object, so the field is shown with no extra UI edit.\n\n## Tests\n\nHead `b523d812`. New `test/shared-picklist-served.test.ts` registers the showcase's real stack through the `manifest` service of a kernel running ObjectQL (the door AppPlugin uses on boot) and reads both objects back from the registry.\n\n<details><summary>showcase suite, typecheck, validate</summary>\n\n- `pnpm --filter @objectstack/example-showcase typecheck` then `vitest run --maxWorkers=2`: Test Files 51 passed (51), Tests 556 passed (556), VERDICT command-exit 0.\n- `pnpm --filter @objectstack/example-showcase validate`: `Validation passed`, `Data: 24 Objects  217 Fields  1 Picklists  1 Extensions`; no finding names `lead_source` or the picklist.\n- Served values on both objects: `['web', 'referral', 'partner', 'trade_show']`; a write of `trade_show` is accepted, `cold_call` is refused with `VALIDATION_FAILED` on `lead_source`.\n</details>\n\n<details><summary>Ablation</summary>\n\nCommented out `picklistExtensions: allPicklistExtensions` in `objectstack.config.ts` on disk: the new file went 4 failed (4), e.g. `expected [ 'web', 'referral', 'partner' ] to deeply equal [ 'web', 'referral', 'partner', …(1) ]`. Restored with `git checkout HEAD --`, `git status --porcelain` empty.\n</details>\n\n<details><summary>Derived gates</summary>\n\n`dispatch-gates.mjs --commands` derived 48 families: 47 exit 0 locally. `check:dual-build-cjs-loads` is NOT MEASURED locally (PREREQUISITE NOT MET: no dist for studio, client-react, scenarios, none in the showcase closure); CI owns it. `--ran` reconciliation: 48 derived, 47 run, 1 NOT-MEASURED.\n</details>\n\n## Acceptance notes\n\n- No changeset: `@objectstack/example-showcase` is `private: true`, labelled `skip-changeset`.\n- The claim's file surface did not list `src/system/translations/index.ts`; the showcase's own zh-CN first-screen test requires every `showcase_contact` field label in the zh-CN bundle, so the label (and the shared list's translation) went there.\n- `PicklistExtensionSchema` and `stack.zod.ts` describe an extension as targeting a list \"owned by another package\", but nothing refuses a same-package one; the showcase's comment says the entry would ship from a second package in a real deployment.\n\n## Verification\n\nRead first: `examples/app-showcase/src/data/picklists/lead-source.picklist.ts`, then `test/shared-picklist-served.test.ts`, then the `coverage.ts` hunk.\n\nTwo-minute check: `pnpm --filter @objectstack/example-showcase exec vitest run test/shared-picklist-served.test.ts` should print 4 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzH7iVRXaYxswSsjo67k)_\n"
+}

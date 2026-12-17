@@ -1,0 +1,36 @@
+{
+  "number": 41819,
+  "kind": "pull_request",
+  "title": "docs(ai): teach the one pending-confirmation service on the actions-as-tools page",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T17:18:41Z",
+  "updated_at": "2026-12-17T19:06:54Z",
+  "closed_at": "2026-12-17T19:06:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T19:06:52Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41819",
+  "body": "Fixes #38324\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:读文档站「动作作为 AI 工具」一页的作者与智能体,看到的待确认说明与现行行为一致;产品本身用户无感。\n- 为什么做:收尾「AI 确认合并为一个待确认服务」这一系列的最后一步,替文档读者纠正两处过时说法。\n- 出错会怎样:只是文档页文字,写错时读者会被误导,可直接撤回本次改动。\n- 要你做什么:无。\n\n## What changes\n\n`content/docs/ai/actions-as-tools.mdx` only. Three corrections, each checked against `origin/main` (`a7759118`):\n\n1. **Human-in-the-loop section.** The ObjectOS callout said the in-app assistant keeps its own approval queue and answers the model `{ status: 'pending_approval', … }`. It now teaches the one pending-confirmation service (`IActionConfirmationService`, registered under `ACTION_CONFIRMATION_SERVICE` in `@objectstack/spec/contracts`): the caller gets `{ status: 'pending_confirmation', pendingId, message, actionName, objectName }` (`ActionConfirmationPending`), only the person the call ran as approves or rejects it in the app on a signed-in session, approval runs as that person with every gate re-checked, and a host that registers no service refuses an MCP call it cannot elicit `428 ACTION_CONFIRMATION_REQUIRED` with `details.reason: 'no_confirmation_service'` (the open build registers none). The callout now says the in-app assistant hands off to that same service, and that an assistant with no service wired does not offer a declared-gated action as a tool. That is the contract's own wording, so no 428 is claimed for the in-app door. It also says stored `pending_approval` answers still read.\n2. **Destructive signals.** `confirmText` is removed from the list. The classifier behind `list_actions`' `requiresConfirmation`, `actionLooksDestructive` in `packages/runtime/src/action-execution.ts`, reads a declared `ai.requiresConfirmation` first, then `mode: 'delete'` / `variant: 'danger'` only. `confirmText` stopped counting under the ruling cited in that function's header. The page now says `confirmText` is dialog copy and not a signal.\n3. **Intro callout.** \"adds a server-side approval queue\" (a second-queue sentence) now reads \"hands a gated call to the same pending-confirmation service the MCP doors use\".\n\nSources for each sentence:\n- `packages/spec/src/contracts/ai-service.ts`: `AI_ACTION_CONFIRMATION_CAPABILITY` (the three steps, \"The in-app assistant door: the same rule, the same channel\", \"A stored `pending_approval` answer\"), `ActionConfirmationPending`, `ACTION_CONFIRMATION_SERVICE` (\"The open build ships none\").\n- The claim that old conversations still read: `ui/packages/plugin-chatbot/src/toolResultParsers.ts`, where `detectPendingApproval` / `pendingAnswerIdKey` maps `pending_approval` to `pendingActionId`, through the same recogniser.\n- The rest of the page: line ~149 (`pending_confirmation`, and `428` where no pending-confirmation service is registered) already matched and is unchanged. No `pendingActionId` or two-queue sentence remains.\n\n## Tests\n\nDocs-only diff. No package source changed, so there is no package test.\n\n<details><summary>Derived docs gates (dispatch-gates --commands, 45 families), all exit 0 at 16bc4de7</summary>\n\nThe tree is `objectstack-ai/objectstack@16bc4de7`. Exit codes were captured before any pipe. The families include `check:doc-authoring`, `check:doc-anchors`, `check:doc-frontmatter`, `check:docs-single-h1`, `check:docs-spec-enumerations`, `check:docs-transcript-drift`, `check:corpus-claim-drift`, `check:published-readme-links`, `check:skill-identifier-liveness`, `check:nul-bytes`, `check:role-word`, `check-adr-links`, `check-doc-route-spelling --advisory` and spec `check:docs` (255 generated files in sync), plus `check:skill-examples` (351 prose examples type-check). `check:docs-transcript-drift`, lint `check:doc-*` and spec `check:skill-examples` first answered PREREQUISITE NOT MET (exit 3) because dist was missing. They went green after `pnpm turbo run build --filter='@objectstack/lint...'` and `--filter='@objectstack/client-react...'`. `dispatch-gates --ran`: 45 derived, 45 run, 0 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n## Acceptance notes\n\n- Two items fall outside this PR's file surface (the card's skill and ADR boxes were closed at the claim). `docs/adr/0011-actions-as-ai-tools.md` still lists `confirmText` among the destructive triggers (line ~232). Its 2026-11 revision note (lines ~268-275) still says the in-app door \"keeps its own channel\" and that \"Merging the two seams was not ruled\". That matches the record at the time, but the contract now records ruling 7237978621 (option A) merging them. Correcting it is an add-only ADR note, Tier H, which is not this PR's work. Filed #41820 (ADR-0011 revision note and the `confirmText` trigger list, Tier H); the seat keeps `Fixes #38324` here.\n- `skip-changeset`: `content/docs/**` ships in no package's `files[]`. A new sentence gets zero hits in built `dist/`, while `pending_confirmation` hits `packages/spec/dist` as the positive control.\n\n## Verification\n\nRead first:\n1. `content/docs/ai/actions-as-tools.mdx`, the Human-in-the-loop hunk (highest risk: each claim stands for a contract sentence).\n2. The same file's destructive-signals hunk (around line 139).\n\nTwo-minute check: `grep -n \"pending_approval\\|confirmText\" content/docs/ai/actions-as-tools.mdx` should show only the \"stored conversations still read it\" sentence and the \"`confirmText` … not a signal\" sentence.\n\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb -->"
+}

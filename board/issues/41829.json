@@ -1,0 +1,36 @@
+{
+  "number": 41829,
+  "kind": "pull_request",
+  "title": "fix(console): offer Refresh, not Try Again, when a Studio chunk failed to load",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T19:01:12Z",
+  "updated_at": "2026-12-17T19:44:26Z",
+  "closed_at": "2026-12-17T19:44:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T19:44:24Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41829",
+  "body": "Fixes #41544\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:应用搭建页面的搭建器下载失败、自动刷新一次后仍失败时,出错页上原来那个点了也没用的「重试」按钮换成「刷新」按钮,点一下就重新加载页面;其他类型的错误仍显示「重试」与「回首页」。\n- 为什么做:补上应用搭建页面加载失败自动恢复的最后一步,替遇到下载中断(例如刚发版)的搭建用户解决被困在出错页的问题。\n- 出错会怎样:最坏情况是用户在出错页多点一次刷新才进得去;每次点击最多换来一次自动刷新,不会无限刷新;改动只在前端,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- `ui/packages/app-shell/src/chrome/ErrorBoundary.tsx`: `ErrorBoundary` takes an optional `reloadFor(error)` answer. When it returns a function, the default fallback draws **Refresh** (`common.refresh`, an existing string translated in every locale pack) in place of Try Again, and Refresh's click runs that function. Without `reloadFor`, or when it answers `undefined`, the fallback is byte-for-byte today's. No other `ErrorBoundary` user passes it, so the Console's page boundary and the command palette are unchanged.\n- `ui/apps/console/src/components/studioChunkRecovery.tsx`: `StudioChunkRecovery` passes `reloadFor` for any chunk fetch error (`isChunkFetchError`). Its Refresh clears the reload counter, then calls `location.reload()`. The module docblock now says why Try Again cannot help (`lazy()` keeps its rejection for the page's life) and replaces the line that said Try again \"remounts the subtree\".\n- **Why the guard reset cannot loop:** only the click clears the counter. Drawing, mounting or re-failing the fallback writes nothing, so each click buys at most one automatic reload; the failure after it draws the fallback again and waits for the next click. A storage that cannot clear still reloads on the click (the user asked for it) and still never reloads by itself, because an unreadable counter never auto-reloads.\n- One patch changeset for `@object-ui/console`. `@object-ui/app-shell` is private, so it takes no changeset entry.\n\n## Tests\n\nThe pins are a new top-level `describe` in the existing harness file `StudioRoute.chunkRecovery-41189.test.tsx` (one harness per component), against the real `studioRoutes` tree and the real app-shell `ErrorBoundary`:\n\n1. a spent guard + chunk failure: Refresh and Go Home, no Try Again; drawing it leaves the counter at 1 and reloads nothing;\n2. Refresh clears the counter and reloads once;\n3. one click buys at most one automatic reload: click, then the reloaded page fails again (auto reload, counter 1), then the next page draws the fallback with no further reload;\n4. a chunk error thrown from a render (not the builder loader) also offers Refresh and never reloads by itself;\n5. any other error keeps Try Again and Go Home, with no Refresh (preservation pin).\n\n<details><summary>Red on origin/main, green on the fix (head 0563d2463)</summary>\n\nRed, test commit only on base `efcb1a7ed`:\n\n```\n     × offers Refresh and Go Home, not Try Again, and drawing it clears nothing\n     × Refresh clears the counter and reloads once\n     × one click buys at most one automatic reload: the next failure after it draws the fallback again\n     × a later chunk failure, not the builder loader, also offers Refresh and never reloads by itself\n      Tests  4 failed | 7 passed (11)\n```\n\nGreen with the fix:\n\n```\n      Tests  11 passed (11)\n```\n\nAblation (dropping the counter clear from the Refresh handler, via `scripts/ablation-replace.mjs`, restored and `git diff HEAD` empty afterwards):\n\n```\n     × Refresh clears the counter and reloads once\n     × one click buys at most one automatic reload: the next failure after it draws the fallback again\n      Tests  2 failed | 9 passed (11)\n```\n\n</details>\n\n<details><summary>Targeted runs and gates (head 0563d2463)</summary>\n\n- `pnpm --dir ui exec vitest run apps/console/src/components/ packages/app-shell/src/chrome/ packages/app-shell/src/__tests__/widget-dom-leak-sweep.test.tsx`: Test Files 101 passed, Tests 1285 passed.\n- `pnpm --filter @object-ui/app-shell run type-check`: exit 0. `pnpm --filter @object-ui/console run type-check` (after rebuilding app-shell's dist): exit 0.\n- `dispatch-gates --commands`: 38 derived commands, all run, all exit 0 (`pnpm --dir ui exec vitest run scripts/`: 174 files passed, 2 skipped). `--ran` reconciliation: 38 derived, 38 run, 0 unrun.\n- Narrowed: the full `@object-ui/console` and `@object-ui/app-shell` suites were not run locally; CI's Test UI runs them.\n\n</details>\n\n## Screenshots\n\nThe fallback was rendered in Chromium from the real `ErrorBoundary` with the Console's own stylesheet and the English pack (a throwaway dev-server page, not committed), light theme. The image files could not be attached from the agent container, so each is described here:\n\n- 1280 px, chunk failure: title \"Something went wrong\", the fetch error as the description, then Refresh (outline, refresh icon) and Go Home (ghost) side by side, centred. The label fits on one line.\n- 390 px, chunk failure: the same layout, both buttons on one row, nothing clipped.\n- 1280 px and 390 px, any other error: Try Again and Go Home, as today.\n\nLayout is unchanged; only one button's label and icon change, so the quality line is not re-judged.\n\n## Acceptance notes\n\n- Refresh is offered for every chunk fetch error that reaches the Studio fallback, not only the builder loader's own: a designer chunk that fails after the builder mounted is also a `lazy()` rejection that Try Again cannot clear. Automatic reloads stay limited to the builder loader's rejection, as before.\n- The string is `common.refresh` (\"Refresh\"; zh-Hans \"刷新\"). No new key.\n\n## Verification\n\nFiles to read first, by risk:\n\n1. `ui/apps/console/src/components/studioChunkRecovery.tsx`: `reloadClearingGuard` (the only place the counter is cleared besides a builder mount).\n2. `ui/packages/app-shell/src/chrome/ErrorBoundary.tsx`: the `reloadFor` prop and the Refresh/Try Again switch in `DefaultErrorFallback`.\n3. The new `describe` in `StudioRoute.chunkRecovery-41189.test.tsx`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run apps/console/src/components/StudioRoute.chunkRecovery-41189.test.tsx`, expect 11 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHB7tfziZ6QPUdqCuSb)_\n"
+}

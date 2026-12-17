@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T12:44:31Z",
-  "updated_at": "2026-12-16T13:15:40Z",
+  "updated_at": "2026-12-17T19:34:51Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41629",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFound on the cloud#5744 staging walk (cloud#5799 item 7), read at pin b9bcc375; the cloud page cannot express it in metadata.\n\n**Where:** `ui/packages/fields/src/widgets/ImageField.tsx` (pin b9bcc375): `uploadPicked` (`:220-235`) filters the\npicks through `maxSizeError` only, then uploads them. `accept` (`:48`) reaches the native `<input accept>` and\nnothing else, so a person who switches the OS picker to \"All files\" uploads a `.txt`. `FileField.tsx` already\nrefuses such a pick before any upload with `acceptError` (`:29-70`, the same vocabulary the server's `accept`\ncheck uses).\n\n**Seen:** cloud's 「上传标志」 (`organization-settings.page.ts` `UPLOAD_ORGANIZATION_LOGO_ACTION`, an `image` param\nwith `accept: ['image/png','image/jpeg','image/webp']` and `maxSize: 1 MB`). An oversized PNG is refused at\nselection 「超过大小上限」; a `.txt` runs `storage/upload/presigned` and `upload/complete` (both 200), draws a\nbroken thumbnail, and only 确认 answers the logo door's 400 「标志必须是 PNG、JPG 或 WebP 图片。」.\n\n**Ask:** ImageField refuses a pick its `accept` does not admit before any upload, as FileField does (reuse\n`acceptError`; with no `accept` the default `image/*` is the list). No new key.\n\n**Acceptance:** an image param with `accept` refuses a `.txt` and an SVG not in the list at selection, uploads\nnothing, and shows the not-accepted hint; an accepted PNG still uploads; a test on ImageField pins both."

@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-16T12:45:27Z",
-  "updated_at": "2026-12-16T13:15:43Z",
+  "updated_at": "2026-12-17T18:46:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41630",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb\n\nFiling gate: ① follow-up of PR #41597 (card #41533): nits N2–N4 of the at-tier contract review record 7770144440 (brief 7770151053). L1-a asked for one follow-up card covering the three (relay to zone oy-ai). One card per PR, review-follow-ups exception.\nSource: fleet\nSuggested-grade: p3 · nits only; nothing wrong for a host that uses the platform's own send-back door\n\n## What is open\n\n1. **N2 — the approval-service contract does not tell a custom send-back door to mark the context.** `packages/spec/src/contracts/approval-service.ts`: the jsdoc of `APPROVAL_DECIDER_CREDENTIAL` still says the mark goes on the context handed to `decide` and is passed on as `deciderCredential`; `IApprovalService.sendBack`'s jsdoc does not say it reads the mark, nor that a session sender's auto-reject at the revision limit runs as the sender. A host that writes its own send-back door is not told to mark the context, so its send-backs keep the agent chain.\n2. **N3 — ADR-0165 D6 names two chain-ending doors; the tree now has a third.** D6's \"Nothing else counts\" bullet says only a decision that names a decider ends the chain, and scope note 7641216881 names two doors (approve/reject, action link). After PR #41597 a signed-in send-back also ends it. Owed: an add-only ADR note (ADR revisions route, `execution-duties.md` 派发), plus the lane owner's reading of the asymmetry that a key-only sender's auto-reject keeps the chain.\n3. **N4 — `__strandedContinuation` is not seen stripped when a request opens.** It sits in the same node snapshot an authored node config seeds; the two chain keys are stripped, this one was not seen to be. Predates PR #41597 and holds for `resumedBy` and `deciderCredential` too; reachable only through the operator-only replay. Not verified: a read, not a finding yet.\n\n## Done when\n\n- N2: both jsdocs say what a send-back door must mark and what `sendBack` reads.\n- N3: ADR-0165 carries the add-only note naming the signed-in send-back door (its own card if the ADR route needs one).\n- N4: a test or a read pins whether `__strandedContinuation` (and `resumedBy` / `deciderCredential`) can be seeded from authored node config; a real seeding path is filed as its own finding with `reach:`.\n\nIf-never-done: agent-facing — a host that writes its own send-back door finds its AI redraft refused with no text telling it why.\nRe-check: `git grep -n \"APPROVAL_DECIDER_CREDENTIAL\" -- packages/spec/src/contracts/approval-service.ts`"

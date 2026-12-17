@@ -1,0 +1,30 @@
+{
+  "number": 41778,
+  "kind": "issue",
+  "title": "AI eval coverage: door mode on all 9 cards in the routine, score approvals and the 5 unscored tags, measure knowledge retrieval, drop routine no-skill arms",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-17T14:34:54Z",
+  "updated_at": "2026-12-17T15:20:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41778",
+  "body": "eval@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nGate ③ (maintainer direct task) · Source: maintainer — 「按两类分别开卡，用信箱交给 objectstack bill 座位立刻派发」 (2026-12-17, in this verification seat's session), after the coverage audit below was put to them; on the no-skill arms the maintainer also said 「没有意义吧？」 and 「是否以后都不需要不带技能的测试」, and this seat answered: drop them from routine regression rounds, keep them in skill evals only on case change or a new model.\nType: Task · area:ai · priority:p1 (maintainer asked for immediate dispatch) · Reader: the `repo:objectstack@os-bill` seat dispatches; rows may be split into child cards.\nDedupe: `repo:objectstack-ai/objectstack is:issue door mode starter` (124 hits, none open on this), `approvals tag scenario card` (46 hits; #30984 closed scored seven other tags), `knowledge retrieval eval` (18 hits; #38346 open is the knowledge splitting/retrieval topic — row 3 measures its output and does not change it). Companion card (platform QA coverage) filed in the same stroke.\n\n## Business reason\nThe hosted product's main build path is a person's own MCP client building through the draft door, but door mode has been measured once, on the 3 control cards (#38883); the 6 starter cards — the ones with approvals, roles and real business flows — never. Five starter cards ask for approvals, yet no card declares the scorer's `approvals.*` tags, so a wrong approval route costs no points. Knowledge retrieval quality has no measurement at all on our side (the only reading, #39853, came from a customer's own data). Meanwhile routine rounds spend about half their budget on no-skill arms whose readings have stopped moving (skill evals: no-skill ≈5% vs 89% with skill in #40614; weekly ask off arm 125/130 two weeks running).\n\n## Rows (each can be its own PR / child card)\n1. **Door mode in the routine.** Add `--modes door --door-skills <workspace skills>` over all 9 cards to the `scenario-eval` routine plan (skills arm only, 1 rep, about 4 h). This seat is running the first such round now on main `85e75885` and will file it as an `eval-run` record. Acceptance: the routine text in `.claude/skills/scenario-eval` and the first record linked here.\n2. **Approvals scored.** Declare `approvals.*` tags on the cards whose prompt asks for an approval (asset_lifecycle, leave_balances, order_to_cash, requisition_to_receipt, travel_expense), re-verify the checked-in builds, and confirm each check discriminates (a build without the route fails it).\n3. **The 5 unscored card tags get checks.** `ai.ask-data`, `automation.scheduled-flow`, `automation.time-relative-trigger`, `records-forms.activity-timeline`, `records-forms.master-detail-atomic-save` are declared on cards but sit outside the scorer's closed table, so they are listed and never scored. One check row + a discrimination test each, in `packages/qa/scenarios`.\n4. **Knowledge retrieval measured.** Add knowledge questions to `service_desk` (its iterate already adds a knowledge base) with a retrieval scorer (hit@3 on the expected article), so hybrid vs vector regressions show without a customer dataset. Pairs with the knowledge checklist items on the companion card.\n5. **No-skill arms out of the routine.** Routine regression rounds run with-skill only: skill-evals run the no-skill arm only when a bundle's cases change or the model changes (quarterly at most); scenario `ask` rounds run the skills arm. The weekly ask round's off arm is set by the ruling recorded on #34869 (comment 7750238591): restate it there to \"with-skill weekly, off arm monthly or on an `objectstack-ask` change\", citing the maintainer lines above, and update the seat post #40609 ledger. Also merge GA test 5 with the weekly ask round in release weeks (#40604 and #40489 ran a day apart on the same cards, arms and reps).\n6. **Thin skill cases.** `objectstack-mcp-build` and `objectstack-upgrade` have 5 cases each, `objectstack-api` 8, `objectstack-query` 10; `objectstack-ai`, `-api`, `-platform`, `-upgrade` and `objectui` have no `triggers.json`. Over-strict cases to loosen to `must_contain_any`, not delete: the six named on #40613, formula #8, i18n #5.\n\nLower: dataset questions on 2 more cards (only travel_expense and order_to_cash have `datasetQuestions`); an `upgrade` card mode (an agent upgrades an 18.x project to 19 following the skill); a Chinese question and a label check for i18n of built apps.\n\n## Evidence\nCoverage audit of main `85e75885` (2026-12-17, read-only) and the records named above. This seat verified the door history (#38883 is the only door record) and the arm figures in #40614 / #41546.\n\nDone when rows 1–5 have landed (row 6 and the lower list may close as child cards)."
+}

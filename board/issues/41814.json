@@ -1,0 +1,33 @@
+{
+  "number": 41814,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0102 records D3 (precompiled sandbox WebAssembly) as landed",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T16:51:43Z",
+  "updated_at": "2026-12-17T19:39:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41814",
+  "body": "Fixes #41782\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改一份架构决策记录,把沙箱「引擎只编译一次」这一项从「暂缓」改为「已落地」,并写清实际做法。\n- 沙箱提速那项改动合并后,决策记录还写着「暂缓」,后来的人照着读会以为这件事没做。\n- 写错的话只是文档与代码不符,不影响任何运行行为;撤回本 PR 即可。\n- 请你审阅并合并:这是受管的决策记录,只能由你合并。\n\n## What changes\n\n`docs/adr/0102-sandbox-cpu-budget-and-engine-variant.md`, and nothing else.\n\n- **Status line.** The D3 sentence now says D3 landed on 2026-12-17 by PR 41769 (merge commit `bb3f4c3f`), and names the key symbol (`sandboxVariant()` in `quickjs-runner.ts`) and the test that pins it. The D1 and D2 part of the line is byte-identical, so the generated ADR index does not change.\n- **D3 section.** \"DEFERRED\" is replaced by the shipped mechanism: how the `.wasm` bytes are obtained, the per-process cache, what each invocation still does, the `wasmMemory` ban (kept), the missing-bytes fallback, and the pins.\n- **Dated revision note** inside D3. It answers the old section's two reasons and its revisit condition as they stand on `main`:\n  - The \"no portable, edge-safe source for the bytes\" reason is still true. D3 landed on a Node-only read (`node:module` and `node:fs/promises`), with the stock per-run compile as its fallback.\n  - The \"uncertain payoff\" reason is answered with PR 41769's own bench readings, attributed to that PR.\n  - The revisit condition's second half (a portable precompiled-module handle from the library) was not met. The note says so.\n- **Not changed:** D1, D2 (the isolation rule), D4, the TL;DR, Consequences. The open question on issue 41727 (whether to revise the isolation rule) is named as open and is not decided here.\n\n## Tests\n\nNo code changes, so no unit tests. Every statement in the new text was checked against `main` at `fc4dffa9`:\n\n<details><summary>Facts read from the tree</summary>\n\n- `sandboxVariant()` in `packages/runtime/src/sandbox/quickjs-runner.ts`: `createRequire(createRequire(import.meta.url).resolve('quickjs-emscripten'))`, then `readFile` of `@jitl/quickjs-wasmfile-release-sync/wasm`, then `newVariant(RELEASE_SYNC, { wasmModule })`. The promise is memoised in one module-level variable. The `catch` branch warns once with a `[sandbox]` prefix and returns `RELEASE_SYNC`, and that result is memoised too.\n- `execute()` calls `newQuickJSWASMModule(await sandboxVariant())` once per invocation.\n- `@jitl/quickjs-wasmfile-release-sync@0.32.0` exports `./wasm` as `./dist/emscripten-module.wasm`. A Node probe resolved it from `quickjs-emscripten@0.32.0`'s location.\n- `quickjs-runner.ts` imports `node:module` and `node:fs/promises` statically. `default-host.ts` imports `node:fs` and `runtime-version.ts` imports `node:module`.\n- The describe `QuickJSScriptRunner — one fresh WASM module and memory per invocation (ADR-0102 D2 invariant)` exists in `quickjs-runner.test.ts` with the two cases the ADR text describes.\n- Merge commit `bb3f4c3f` is PR 41769, committed 2026-12-17.\n\n</details>\n\n<details><summary>Gates at 15b9a203 (the 21 commands `dispatch-gates.mjs --commands` derives for this diff)</summary>\n\nAll 21 exited 0. `--ran` reconciliation: `21 derived, 21 run, 0 NOT-MEASURED, 0 UNRUN`.\n\n- `node scripts/check-adr-links.mjs`: `1439 relative link destination(s) under docs/adr/ resolve`\n- `pnpm check:adr-anchors`: exit 0\n- `pnpm check:adr-index`: `OK — docs/adr/README.md is current, every record parsed`\n- `pnpm check:adr-symbol-anchors`: `5077 anchors across 169 records resolve`\n- `pnpm check:doc-authoring`, `pnpm check:nul-bytes`, `pnpm check:pm-governed-merges`, `pnpm check:pm-prior-rulings`: exit 0\n- `pnpm --filter @objectstack/lint run check:doc-formula-expressions`: first run exited 3 (prerequisite not built, nothing measured). After building `@objectstack/formula` and `@objectstack/lint` under the verify lock it exited 0.\n\n</details>\n\n## Acceptance notes\n\n- The new text does not soften one point: the precompiled path is Node-only. A host that cannot load `node:module` and `node:fs/promises` cannot import `quickjs-runner.ts` at all, and the fallback does not cover that case. PR 41769's notes said such a host \"keeps the stock path and gets one warning\". That is true only when the modules load and the file is missing or unreadable. The file header in `quickjs-runner.ts` still calls the engine \"edge-safe\". Both are observations, not filed.\n- The bench figures in the note are PR 41769's readings. They were not re-measured here.\n- No `scripts/adr-anchors/` entry exists for ADR-0102, and none is added: this card's file surface is the ADR only.\n- `docs/adr/README.md` is generated from the Status line. `pnpm check:adr-index` reports it current after this change, so it is not regenerated.\n\n## Verification\n\nRead first: (1) the D3 \"Revision (2026-12-17)\" note, first bullet. It is the honest answer to the old deferral reason and the riskiest wording. (2) The Status line. (3) The last paragraph of D3, which must leave the issue 41727 question open.\n\nTwo-minute check: open `sandboxVariant()` in `packages/runtime/src/sandbox/quickjs-runner.ts` (about 20 lines) beside the D3 bullets. Each bullet should match a line of that function.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzH7iVRXaYxswSsjo67k)_\n"
+}

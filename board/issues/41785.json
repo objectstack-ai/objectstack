@@ -1,0 +1,36 @@
+{
+  "number": 41785,
+  "kind": "pull_request",
+  "title": "fix(console): the agent runs list shows every run when one carries a skip word newer than the console",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T15:28:45Z",
+  "updated_at": "2026-12-17T17:15:29Z",
+  "closed_at": "2026-12-17T17:15:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T17:15:27Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41785",
+  "body": "Fixes #41747\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在智能体页面的运行记录里:以前只要有一条运行带着控制台还不认识的跳过原因,整页就显示“无法加载运行记录”;现在整页照常列出,那一条显示为“已跳过”、不写原因。\n- 属于 AI 员工专题的后台运行记录,替浏览器里开着旧版控制台、而服务端已更新的管理员解决。\n- 出错时最坏是某条运行的跳过原因不显示;其余形状不对的回答仍按失败处理,改动可直接撤回。\n- 无\n\n## What changes\n\n- `agent-run-api.ts`: the runs route's page goes through a narrow pre-read, `dropUnknownSkipReasons`, before the contract's `AiAgentRunsResponseSchema` judges it. A run whose `status` is `skipped` and whose `skipReason` is a string outside the bundle's `AiAgentRunSkipReasonSchema` loses that `skipReason`, so it reads as a skipped run with no reason and the rest of the page is shown. This mirrors the contract's own reading of an unknown `error.code` (jsdoc on `AiAgentRunErrorCodeSchema`: a client shows it as a generic failure \"rather than refusing the body\").\n- The tolerance is narrow on purpose: a non-string skip word, an unknown word on a run that is not skipped, an unknown status, or any other field off the contract is left untouched and still fails the parse (`unknown`), exactly as before. `classify()` gains an optional `readData` hook (identity by default), used only by `fetchAgentRuns`; the run, background and update routes are unchanged.\n- `AgentRunsPanel.tsx` needed no change: it already omits the reason line for a skipped run without a `skipReason`.\n- Changeset: `@object-ui/app-shell` patch.\n\n## Tests\n\nRun at `0084cdbb`.\n\n- New top-level `describe` in `AgentRunsPanel.test.tsx` (the component's shared harness file): a page of three runs, one skipped with a word the bundle's enum refuses, reads `ok` with all three runs, the unknown one `skipped` with no `skipReason`; the panel renders three rows, one reason line (the known `no_account` one) and never echoes the unknown word. A second case pins the narrowness: four off-contract pages still read `unknown`.\n- Ablation 1 (pre-read not wired into `fetchAgentRuns`, via `scripts/ablation-replace.mjs`, mutation landed and restored to the HEAD blob): the first case goes red with `expected 'unknown' to be 'ok'`; 22 others pass.\n- Ablation 2 (the `status !== 'skipped'` guard removed): the narrowness case goes red with `expected 'ok' to be 'unknown'`.\n\n<details><summary>Local readings</summary>\n\n- `vitest run` on `AgentRunsPanel.test.tsx`: 23 passed.\n- `vitest run` on the five agent preview test files (`AgentRunsPanel`, `AgentBackgroundPanel`, `AgentTestPanel`, `AgentPreview`, `AgentPreview.emptyCollection-8520`): 5 files, 101 tests passed.\n- `pnpm --filter @object-ui/app-shell run type-check` (both `tsc --noEmit` and `tsc -p tsconfig.test.json`): exit 0.\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 38 commands; all 38 run locally, all exit 0 (`check:query-options-erasure` first hit a 300 s local timeout on the shared box, re-run alone: exit 0). `--ran` reconciliation: 38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN. Also ran `pnpm check:changeset-fixed` (its roster is under `.changeset`): exit 0.\n- Whole `@object-ui/app-shell` package suite: NOT MEASURED locally (the `metadata-admin/` directory alone exceeded the foreground window on the shared box); CI `Test UI` owns it.\n\n</details>\n\n## Acceptance notes\n\n- The single-run route (`POST .../run`, `AiAgentRunResponseSchema`) carries the same `skipReason` enum and is not given this tolerance: the card names the runs list only, and a test-panel run is not recorded with a background skip word. Noted, not filed.\n- Contract-first: this is a consumer-side tolerance, accepted because the failure is version skew between a newer host and an older browser bundle, which no producer fix can reach; the spec schema is unchanged.\n\n## Verification\n\nRead first:\n1. `ui/packages/app-shell/src/views/metadata-admin/previews/agent-run-api.ts`, `dropUnknownSkipReasons` (risk: the narrowness conditions).\n2. Same file, `classify()` (risk: the parsed value is now the pre-read result, not `body.data`).\n3. `AgentRunsPanel.test.tsx`, the last `describe`.\n\nTwo-minute check: `cd ui/packages/app-shell && pnpm exec vitest run --root ../.. packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.test.tsx` and expect 23 passed.\n\nSigned: repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb\n"
+}

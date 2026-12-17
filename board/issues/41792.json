@@ -1,0 +1,36 @@
+{
+  "number": 41792,
+  "kind": "pull_request",
+  "title": "docs(audits): metadata UI inventory — declared vs hard-coded per Studio type",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T15:47:23Z",
+  "updated_at": "2026-12-17T18:01:53Z",
+  "closed_at": "2026-12-17T18:01:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T18:01:51Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41792",
+  "body": "Fixes #41773\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只新增一份盘点文档，Studio 和控制台的界面都不变。\n- 这是「元数据界面标准化」专题的第一步，弄清约 36 种元数据的列表、详情页、按钮和类型配置，哪些已按协议声明，哪些是控制台手写的。\n- 只是一份文档，出错也不影响任何用户，可以直接撤回；后面三步的卡依据它立。\n- 无\n\n## What changes\n\nAdds one file, `docs/audits/2026-12-metadata-ui-inventory.md`, a read-only inventory read at `origin/main` `476f386ca`:\n\n- **One table, one row per type.** It covers the 36 metadata types Studio or the console shows: the 34 rows of Studio's own `STUDIO_MENU_PLACEMENT`, plus `datasource`, which has no menu row and shows in Setup, and `field`, which the directory hides but which has its own list and form.\n- **Four columns per row.** They are list columns, detail form, buttons and actions (with whether the object `ActionSchema` keys `visible`, `disabled` and `disabledReason` are used), and type-specific config.\n- **Three cell values.** Each cell is `declared` (naming the spec `FILE:SYMBOL`), `hard-coded FILE:SYMBOL`, or `n/a`.\n- **A gap list, ordered by how many types share each gap.** There are 13 gaps (G1–G13), each mapped to step 2, 3 or 4 of #41772.\n\nThe headline result is in the shell. Every type's buttons are hard-coded in the generic list and detail toolbars, and no page reads `visible`, `disabled` or `disabledReason`. The one declared-action slot honours only `locations`. This feeds step 2.\n\nThere is no product code, no spec change, no generated file and no changeset in this PR. `docs/audits/` ships in no package's `files[]`, so it gets `skip-changeset`.\n\n**Read first (by risk):**\n\n1. the `## Gap list` table: the counts and the step mapping are what steps 2–4 get filed from;\n2. the `### The shell, cited once` paragraph: it is the basis for the \"ActionSchema keys: no\" answer on all 36 rows;\n3. the `object_extension` / `picklist_extension` / `external_catalog` rows, which carry the subtlest schema-binding claims.\n\n## Tests\n\n<details><summary>Citation spot-check — every FILE:SYMBOL resolves at 77e2268a8</summary>\n\nA scratch script (not committed) does the following for each backticked citation in the file:\n\n- expands the four path aliases;\n- requires the file to exist and declare `SYMBOL` (as a function, const, class, interface or type);\n- for `SYMBOL.key`, requires a `key:` entry;\n- for `SYMBOL#type`, requires a `type: 'type'` call in the file;\n- for the short `METADATA_LIST_REGISTRY.x` / `BUILTIN_METADATA_CREATE_SEEDS.x` forms, requires the entry in that registry.\n\n```\ncites 155 bad 0\n```\n\nNegative control: renaming one symbol (`objectForm` to `objectFormX`) and one key (`queue` to `quux`) in a copy turns the check red.\n\n```\nNOSYM SPEC/data/object.metadata-form.ts objectFormX\nNOKEY METADATA_LIST_REGISTRY quux\ncites 155 bad 2\n```\n</details>\n\n## Acceptance notes\n\n- **The type list.** `docs/audits/2026-06-metadata-functional-completeness.md` enumerates no metadata types: it catalogs constructs. So the inventory takes Studio's own declared list, `STUDIO_MENU_PLACEMENT`, and adds `datasource` and `field`. It does not re-derive a list. The audit's Method section says so.\n- **Dormant previews.** `registerBuiltinPreviews` still registers previews for the retired `profile`, `role` and `validation` kinds. They are dormant, because no list reaches them. This is recorded in the doc's Notes and filed as no card.\n- **No findings filed.** Every gap is a declared-versus-hard-coded observation that feeds a step of #41772. None is a reproducible defect.\n\n## Verification\n\n<details><summary>Derived gate families — 22 of 22 run locally, all exit 0, at 77e2268a8</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 22 families for this one-path diff. All of them were run, including the `@objectstack/lint` and `@objectstack/spec` ones after building their packages. The reconciliation:\n\n```\n✓ dispatch-gates --ran: 22 derived famil(ies) accounted for — 22 run, 0 NOT-MEASURED (a DERIVED zero — all 22 recorded an exit code and none of them is 3 or 99).\n```\n\nThe docs gates the dispatch named were also run, each exit 0:\n\n- `pnpm check:docs-audit-scope`\n- `pnpm check:issue-citations`\n- `pnpm check:adr-links`\n- `pnpm --filter @objectstack/spec run check:docs`, which reported `255 generated files in sync`\n\nThere is no line-citation gate to run, because the doc cites `FILE:SYMBOL` and never a `file:line`. No gate requires the file to be registered anywhere else, such as the `docs/audits/README.md` index.\n\nThe repo-wide scans are left to CI.\n</details>\n\nTwo-minute check: open `docs/audits/2026-12-metadata-ui-inventory.md` and pick any hard-coded cell, for example `MA/ResourceListPage.tsx:defaultColumns`. Run `git grep -n \"function defaultColumns\" ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx`. Expected: one hit.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHB7tfziZ6QPUdqCuSb\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 41822,
+  "kind": "pull_request",
+  "title": "docs(qa): promote six background-agent-run items after their first run (#40919)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "pm:accepted",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T18:30:49Z",
+  "updated_at": "2026-12-17T19:20:34Z",
+  "closed_at": "2026-12-17T19:20:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T19:20:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41822",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSXMpWeSGruXejgETKjdEFBw)_\n\nPart of #40919 — the card is closed by its seat after this PR merges.\n\n## What changes\n\nThe seven slice-2 items of card #40919 were run once with the checklist-test protocol on the cloud host's local stack (framework `6231c902` under objectstack-ai/cloud `2a949fa`, `pnpm dev:stack --prod-like --seed`, hosted posture, console built in for the one screenshot clause). The run record is #41823.\n\n| item | verdict | ledger edit |\n|---|---|---|\n| `ai.agent-chain-bounds` | pass | planned → active, revision 2 |\n| `ai.agent-chain-fan-out` | pass | planned → active, revision 2 |\n| `ai.agent-background-run-quota-fail-closed` | pass | planned → active, revision 2 |\n| `ai.agent-background-run-free-plan-refused` | pass | planned → active, revision 2 |\n| `access-security.agent-background-run-account-ceiling` | pass | planned → active, revision 2 |\n| `access-security.agent-background-run-account-suspended` | pass | planned → active, revision 2 |\n| `access-security.agent-background-run-no-field-leak` | **fail** (condition clause) | stays planned, revision 2; defect objectstack-ai/cloud#5938 |\n\nEach promoted item gains `steps`, a host line and the run's fixture recipe in `fixtures.requires`, rewritten `knownGaps`, sources read against ADR-0165 as merged (the draft-PR citations replaced), and a revision-2 history row with the run's numbers.\n\n## Why — clauses corrected against shipped behaviour\n\n- **Rate window** (`ai.agent-chain-bounds`): ADR-0165 point 18 proposes 5 runs per agent per record in 15 minutes; the host judges bound 3 (point 21) and the cloud host ships 5 started runs in any 60 minutes (cloud#5696, the maintainer's card words, stated in its `background-limits.ts`). The clause names the host's value; the gap is recorded in `knownGaps`.\n- **Decision clause** (`ai.agent-chain-bounds`): split into the API-key leg (ruling 7640870663: a key keeps the chain), driven live, and the automatic / SLA / OAuth / AI-account legs, which have no live door on a local stack and read the pinned `resume-decider-identity.integration.test.ts` (oracle `test`).\n- **Read-failure word** (`ai.agent-background-run-quota-fail-closed`): the contract has no budget-specific word for a start check that cannot be read; the run is skipped `check_unavailable`.\n- **Confirmation clause** (`access-security.agent-background-run-account-ceiling`): a background run is offered only its skills' read-only tools, so no gated action ever reaches it; the clause reads that, plus the action door's own test.\n- **Free plan** (`ai.agent-background-run-free-plan-refused`): the cloud host refuses creating and saving a customer agent on Free (cloud ADR-0112 D3 amendment, 「建不了、运行不了」), so the trigger cannot be authored there; \"visible\" is an agent authored before the move reading back, plus its Background tab. Title and first clause corrected; a downgrade-with-the-switch-on negative added.\n\n## Findings extracted\n\n- objectstack-ai/cloud#5938 — an agent whose trigger condition reads a field its account cannot read never runs in the background (the host re-judges the condition over the record read as the account; ADR-0165 D2 says the hook's row decides).\n- objectstack-ai/cloud#5939 — on Free with the switch off, a save's skipped row says `paused` while the Background status says `free_plan`.\n- #41824 — the free-plan Background panel says the trigger can be set and the agent run by hand in Test run; both are refused on Free.\n\n## Verification\n\n- `node scripts/check-platform-checklist.mjs` — OK, 16 areas, 470 items (454 active, 7 planned).\n- The run itself: #41823 (per-clause table, text evidence only).\n\nClause-②: no\nMetadata-protocol: none\n\nDocs/ledger only: nothing publishes, so no changeset.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (JSON ledger only)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset — nothing publishes.\n- [x] 6. `packages/spec` touched — no.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\nhttps://claude.ai/code/session_01Q4EjjMetBCkVUUhybxM5ne\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 41817,
+  "kind": "pull_request",
+  "title": "test(skills): record-page eval case 9 reference answer names fieldGroups",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:awaiting-merge",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T17:11:40Z",
+  "updated_at": "2026-12-17T17:46:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41817",
+  "body": "Fixes #41678\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感。只改了一道内部评测题的参考答案,对外发布的技能说明一个字没动。\n- 为什么做:界面技能的详情页评测里,有一道题(把一个字段分组排成两列)的参考答案自己通不过这道题的评分规则,这道题因此无法确认什么是对的答案。这是 AI 技能评测维护里的一处补漏。\n- 出错会怎样:最坏是这道题的参考答案仍与评分规则不符,和改之前一样;评测文件不随产品发布,可以直接撤回。\n- 要你做什么:请审批并合并。\n\n## What changes\n\n`skills/objectstack-ui/evals/record-page.json`, case 9, `expected_output` only (one line, +1 / -1):\n\n- before: \"... so the change is one key on the group: `{ key: 'contact_info', ... columns: 2, ... }`\"\n- after: \"... so the change is one key on that group in the object's `fieldGroups`: `{ key: 'contact_info', ... columns: 2, ... }`\"\n\nThe case requires two tokens, `fieldGroups` and `columns: 2`. The reference answer described the group without ever naming the object key that holds it, so it lacked the first token. The reference now names the key, which is what the skill teaches: `rules/record-page.md` step 1 (\"`fieldGroups` are the Details sections in array order\") and `SKILL.md` item 5 (\"A group's `columns: 2` sets its section to at most two\").\n\nThe grader line is right and is not edited: `fieldGroups` is the real key (`packages/spec/src/data/object.zod.ts`, the object schema's field-group list, whose entries carry `columns`, an integer 1 to 2, refused beside `relatedList`). No prompt, assertion or `files` entry changes, so the case hash (`hashCase` reads prompt, assertions, trigger flag and files, never the reference) is unchanged and recorded rounds stay comparable.\n\n### Line and token budget\n\n| file | lines before → after | bytes before → after | tokens (bytes / 4, rounded up) |\n|:--|:--|:--|:--|\n| `skills/objectstack-ui/evals/record-page.json` (eval fixture, unpriced) | 341 → 341 | 24110 → 24141 | 6028 → 6036 |\n\nWhole bundle: every `SKILL.md` together 2123 → 2123 lines (none touched). No authored (ratcheted) file moves; `node scripts/check-skills-token-ratchet.mjs` exits 0 with its table unedited.\n\n## Tests\n\nAll readings on head `625aaf5a`, merge base `a7759118` with `origin/main`. The grading script imports the runner's own `parseEvalFile` and `gradeAnswer` from `packages/qa/scenarios/src/skill-evals` and applies each case's assertions to its own `expected_output`.\n\n- Premise, on `a7759118`: 0 refusals, 10 cases, 9/10 reference answers pass. Case 9: `{\"pass\":false,\"missing\":[\"fieldGroups\"],\"forbidden\":[]}`.\n- After, on `625aaf5a`: 0 refusals, 10 cases, 10/10 pass. Case 9: `{\"pass\":true,\"missing\":[],\"forbidden\":[]}`.\n- Case 9 still fails the wrong answers it targets (three probes, each graded with case 9's assertions):\n  - a page file (`definePage(` with `record:details` sections): fails, forbidden `definePage(` and `sections:`;\n  - `columns` written on the `relatedList` group as well: fails, forbidden `relatedList: 'contract', columns`;\n  - `colSpan` on the fields: fails, missing `fieldGroups` and `columns: 2`, forbidden `colSpan:`.\n- `node ui/scripts/check-skill-eval-tokens.mjs`: exit 0, \"Every must_contain token and must_contain_any member is taught by its own skill bundle.\"\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0, \"63 authored bundle file(s) within their ceilings; 11 generator-owned file(s) and 43 eval fixture(s) measured, not ratcheted.\"\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"36 derived famil(ies) accounted for — 31 run, 5 NOT-MEASURED (5 DERIVED from a recorded exit 3)\". All 31 exit 0.\n- No ablation: the diff changes an eval fixture's reference text, not a tested behaviour.\n\nGates not measured locally, and why (each exit 3, PREREQUISITE NOT MET: it reads a workspace build, and this diff touches no package; left to CI):\n\n- `pnpm --filter @objectstack/lint run check:doc-formula-expressions`\n- `pnpm check:dts-closure`\n- `pnpm check:dual-build-cjs-loads`\n- `pnpm check:lean-entry-closure`\n- `pnpm check:sourcemap-no-sources-content`\n\nAlso NOT MEASURED: `skill-evals --dry-run --case objectstack-ui/record-page#9` (module not found for the spec build output; the loader half is covered by the `parseEvalFile` reading above, 0 refusals).\n\n## Live check\n\nNOT MEASURED: `skill-evals` needs the container's subscription login, and `claude auth status` answered `loggedIn: false`, `authMethod: none` here. The reference answer is not sent to a model on either arm, so this change cannot move a live score; a seat with the login can confirm with `pnpm --filter @objectstack/scenarios skill-evals --case objectstack-ui/record-page#9`.\n\n## Acceptance notes\n\n- **No changeset, `skip-changeset`**: eval fixtures do not publish. Measured after `pnpm --filter @objectstack/skills build` (\"75 file(s) across 14 skill(s) copied from skills/** (each skill's evals/ left out)\"): the new sentence has 0 hits under `packages/skills/dist`; the positive control (a sentence of `rules/record-page.md`) has 1.\n- **Attribution lines**: the commit carries the model-free trailer pair `AGENTS.md` prescribes, where the harness reminder asked for a spelling with a model name.\n- **Observed, not changed**: `rules/record-page.md` itself never mentions a group's `columns`; that teaching lives in `SKILL.md` item 5, which is inside the same bundle, so the token gate holds.\n\n## Verification\n\n- **Read first**: `skills/objectstack-ui/evals/record-page.json`, case 9's `expected_output`: the only hunk. The risk is a reference that now names a forbidden token; the 10/10 reading above rules that out.\n- **Two-minute check**: `git diff origin/main...HEAD --stat` shows one file, 1 insertion and 1 deletion; `node ui/scripts/check-skill-eval-tokens.mjs` exits 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb -->\n"
+}

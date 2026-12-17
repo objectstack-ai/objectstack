@@ -1,0 +1,31 @@
+{
+  "number": 41830,
+  "kind": "issue",
+  "title": "rest: export a non-spending check that a request is the agent forward in flight",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T19:24:41Z",
+  "updated_at": "2026-12-17T20:15:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41830",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Why\n\nSome host middleware runs ahead of an agent forward's target. Cloud's chat allowance check is one: it needs to know whether a request is the agent `api` forward currently in flight, so it can treat that request as a caller it cannot read instead of as nobody.\n\n`redeemForwardCredential` spends the credential the first time it is presented. A middleware therefore cannot call it without leaving the target nothing to redeem.\n\nobjectstack-ai/cloud#5923 works around this today by repeating the redeem's conditions against the process store. A test pins that copy, but cloud stays coupled to the store's internal shape.\n\n## Ask\n\nExport a non-spending check from `@objectstack/rest` beside `redeemForwardCredential`, for example `forwardCredentialInFlight(presented, method, url): boolean`. It applies exactly the redeem's conditions (handle, not spent, not expired, method, route) and changes nothing.\n\n## Acceptance\n\n- The check answers true inside the forward's chain and false outside it.\n- A redeem after the check still succeeds.\n- A request arriving over the network always answers false."
+}

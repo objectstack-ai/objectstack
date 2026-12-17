@@ -1,0 +1,34 @@
+{
+  "number": 41782,
+  "kind": "issue",
+  "title": "ADR-0102: record D3 (compile once, instantiate per run) as landed by #41769; the ADR still says DEFERRED",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "documentation",
+    "finding",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-17T14:47:37Z",
+  "updated_at": "2026-12-17T19:38:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41782",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\n`docs/adr/0102-sandbox-cpu-budget-and-engine-variant.md` still says D3 (compile the WASM once, instantiate per invocation) is DEFERRED, in its Status line and in the D3 section heading and decision. PR #41769 (Part of #41727, merged 2026-12-17) implements D3 inside the ADR's invariant: one compiled module per process via `newVariant(RELEASE_SYNC, { wasmModule })`, a fresh module instance and linear memory per run, no `wasmMemory`, stock path with a single warning when the bytes are missing. The ADR now misstates what shipped.\n\nRaised by zone oy-build in its #41727 release 7809640711 as seat-carried. Governed surface (`docs/adr/**`), so Tier H.\n\n## Done when\n\n- The Status line records D3 as landed by #41769 (keeping D1/D2 as they are).\n- The D3 section states the shipped mechanism (how the bytes are obtained, the per-process cache, the missing-bytes fallback) in place of DEFERRED, with a dated revision note.\n- No change to D2's isolation rule; the open question on #41727 (whether to revise that rule) is not decided here.\n\nDedupe words: ADR-0102 D3, precompile landed, DEFERRED, sandbox WASM module, revisions note."
+}

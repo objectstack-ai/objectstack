@@ -2,8 +2,8 @@
   "number": 41702,
   "kind": "issue",
   "title": "Ask chat: a flow action run that paused on a form is drawn as 已完成 (chatbot tool-step state)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "bug",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T23:58:23Z",
-  "updated_at": "2026-12-17T13:25:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-17T15:32:03Z",
+  "closed_at": "2026-12-17T14:59:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41702",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufziTEpcw1t25KMYgESN\n\ncarries item 2 (the chat badge half) of objectstack-ai/cloud#5864; cloud#5864 keeps items 1 and 3 and the confirmation-card half of item 2 (PR objectstack-ai/cloud#5876).\n\nFiling gate: ① product defect with a named location, split by the claiming zone from a card in flight (execution-duties: a queued card holding another lane's item is split by the seat that finds it). Source: cloud#5864 (ex objectstack#41554, a maintainer-ordered HotCRM AI test pass on 2026-12-15), measured by its dev at objectstack pin dd4fb02b (report objectstack-ai/cloud#issuecomment-7789794515).\n\n## 维护者速读\n\n- 做什么：「问 AI」里，流程类动作停在表单页（paused）时，工具步骤仍画成绿色「已完成」；要改成「等待填写表单」之类的状态。\n- 谁受益：用 AI 助手推进业务的用户。他们不会再以为事情办完了，而实际流程还停着。\n- 不做会怎样：cloud#5876 已让工具结果如实说明「在等表单」，但界面徽标仍显示已完成，用户只看徽标会误判。\n- 要你做什么：无。\n\n## What\n\nAcceptance item 2 of cloud#5864 (verbatim): \"When a run does pause, the chat does not draw the step as 「已完成」; it says the action is waiting on a form, and the confirmation card shows the parameters that will be sent.\"\n\nCloud PR #5876 delivers the parts a tool result can carry: the paused run is reported as not finished (the message names the form and the required fields the call did not send), and the confirmation card shows the flow inputs. The badge cannot follow from the result:\n\n- `ui/packages/plugin-chatbot/src/chat/toolSummary.tsx` line 67: `getToolState` draws every `output-available` tool step as completed.\n- `ui/packages/plugin-chatbot/src/chat/mapMessages.ts` line 600: the only result-driven state change promotes a pending-approval envelope to `approval-requested`.\n\n(Both read at pin dd4fb02b; re-read on main before building.)\n\n## Ask\n\nA tool step whose output is an action run with `status: 'paused'` and a `screen` gets its own awaiting state (not 「已完成」), with a short label that it waits on a form.\n\n## Acceptance\n\n- A paused-run tool output draws a non-completed, awaiting-form state; a completed run still draws 「已完成」.\n- A test in plugin-chatbot pins both.\n\nRe-check: `git grep -n \"getToolState\" ui/packages/plugin-chatbot/src/chat/toolSummary.tsx`\nResponsibility: objectstack console chat UI (`ui/packages/plugin-chatbot`) | the cloud Ask runtime now reports the pause in the result | every console Ask user whose assistant calls a flow action with a form\nDedupe: searched open issues for \"paused 已完成 chatbot\", \"getToolState\", \"tool step paused flow\": none"

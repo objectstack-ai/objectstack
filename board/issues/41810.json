@@ -1,0 +1,31 @@
+{
+  "number": 41810,
+  "kind": "issue",
+  "title": "Skills and docs: teach the page element API binding's face: 'quiet' and the stat value-only placeholder",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "documentation",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-17T16:09:07Z",
+  "updated_at": "2026-12-17T19:06:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41810",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · PR #41774 (card #41762), L1 REWORK 7812086433 item R1 (`Skills-docs: follow-up owed`, kind `added`)\nIf-never-done: shipped-text — the UI skill and the frontend docs never mention the new `face: 'quiet'` API binding or the stat block's value-only placeholder, so authors and the in-product assistant cannot learn them.\n\n## What\n\nPR #41774 adds an optional `face: 'quiet'` on a page element's API data binding, and the stat block's value-only placeholder. Nothing that teaches authors covers it yet:\n\n1. `skills/objectstack-ui/rules/pages.md`, the page element `dataSource` API-binding section: teach `face: 'quiet'` and the stat value-only placeholder.\n2. No `content/docs` frontend page covers binding faces at all (noted by the dev against `ui/AGENTS.md` rule 2): add or extend the page that documents page-element data bindings.\n\n## Done when\n\n- The skill section above teaches both, with a minimal example, and its evals exercise it.\n- A `content/docs` page documents binding faces including `quiet`.\n- PR #41774's body reads `Skills-docs: follow-up #N` naming this card.\n\nDedupe words: face quiet, API binding face, stat placeholder, page dataSource binding, skills-docs follow-up."
+}

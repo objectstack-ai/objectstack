@@ -1,0 +1,30 @@
+{
+  "number": 41795,
+  "kind": "issue",
+  "title": "Access overview: each object row lets an admin set who sees its records by default, marks an adjusted object and restores the app default",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-17T15:51:31Z",
+  "updated_at": "2026-12-17T16:19:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41795",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: epic #41276 phase 2 (design ruled 2026-12-17)\n\n## 维护者速读\n- **问题**：访问总览今天只能看每个对象「默认谁能看到记录」，不能改。\n- **本卡做**：每个对象一行加下拉（仅负责人 / 所有人可查看、负责人可编辑 / 所有人可读写）；改过的标「已调整」并能「恢复应用默认」；放宽时先确认；三种不能调的对象（子表、没有负责人的对象、平台对象）不给下拉，写清原因并指路。\n- **不做**：服务器规则（卡 #41794 已做）；保存对话框里「实际影响谁」的人名清单（卡 #41802 接入）。\n\n## Rulings\nAll 2026-12-17, maintainer, verbatim:\n- 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」\n- 「同名覆盖（原 O6）客户更好理解吧。你说的都是技术问题。」 — in place, marked 已调整, with restore.\n- 「按建议定，改效果图，不考虑二期」\n\n## Design reference\n- Evidence branch `evidence/positions-access-redesign` at `f6c86c20613e1617e071ff3af422929893404935`: `phase2-customization-design.md` §3.1 and scenarios S3–S7; the dialog sentences are in S3 (c), S5 (c), S6 (c), S7 (c).\n- Mockup `mockups/positions-v8.html` on the same commit: `#phase=2&go=ao` (the page) and `#phase=2&go=ao&modal={\"k\":\"owd\",\"o\":\"客户\"}` (the change dialog).\n\n```bash\ngit fetch origin evidence/positions-access-redesign\ngit show f6c86c2061:mockups/positions-v8.html > /tmp/positions-v8.html\n```\n\n## Scenarios with metadata\nThe page writes through #41794's per-key door and never composes a row itself. What each scenario stores and shows:\n\n```ts\n// S3 — 商机 → 仅负责人\n{ extend: 'crm_opportunity', sharingModel: 'private' }        // com.example.crm.custom\n// S4 — 客户 → 所有人可查看，负责人可编辑\n{ extend: 'crm_account', sharingModel: 'public_read' }        // com.example.crm.custom\n// S5 — 联系人 → 所有人可查看 (a widening: confirmation dialog)\n{ extend: 'showcase_contact', sharingModel: 'public_read' }   // com.example.showcase.custom\n```\n\n- S6 `crm_opportunity_line_item` (declared `controlled_by_parent`): no picker; the row reads 「跟随「商机」」 and the link moves to the 商机 row. Nothing stored.\n- S7 an object with no owner field: no picker; the row reads 「这个对象的记录不按负责人区分，用权限集控制谁能用它」. Nothing stored.\n- A platform object: no picker, with its own reason.\n- Expected after S3: the 商机 row shows 仅负责人 with 「已调整」 and \"应用默认：所有人可读写\"; 「恢复应用默认」 on it is a widening and asks to confirm. After S5: restoring is a tightening and does not ask.\n\n## Scope\n1. `ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewModel.ts` (`sharingModel` on the row type at `:26`, the label mapping ending at `:65`): read per-object `{ effective, appDefault, adjusted, adjustable, reason }` from #41794's read door instead of deriving from the object read alone.\n2. `ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.tsx`: the picker per row for callers who hold metadata management; read-only text for others (a delegated admin sees no picker, S37); the three non-adjustable cases with their reasons; the 「已调整」 mark with the app default; 「恢复应用默认」.\n3. The change dialog: the consequence sentences of S3 (c) and S5 (c). For a widening the dialog requires an explicit confirm and sends the confirmation flag; a \"confirmation required\" answer from the server never surfaces as a raw error. An optional note field is sent as the change note.\n4. Copy in `ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts`, zh-CN and en.\n5. The people lists in the dialog (\"销售经理岗位的 3 人…\", \"受影响：现有 41 人\") are NOT computed in this card: render the fixed consequence sentences and leave a typed slot the impact data of #41799 fills in #41802.\n\n## Not in scope\n- Server rules, refusals and storage (#41794). Impact people lists and the explain parenthetical (#41799, #41802). Upgrade notices (#41804).\n- Any Studio surface; any change to the 「按岗位查看」 selector or the Explain access dialog.\n\n## Acceptance\n- S3, S4, S5, S6, S7 each clicked through on `examples/app-crm` / `examples/app-showcase`; screens match `#phase=2&go=ao` and the `owd` modal of the mockup.\n- A widening shows the confirm step; a tightening does not; restoring follows the same rule in the opposite direction.\n- The 「已调整」 mark and the app default appear after a save without a page reload, and disappear after restore.\n- A caller without metadata management sees values and no picker.\n- No API name, ADR id or English sentence in zh-CN; en copy present for every new key.\n- Tests: `AccessOverviewPage.test.tsx` extended for the five scenarios and the non-admin case; a model unit test pinning the mapping of the door's `reason` values to copy keys.\n\n## Risks\n- R10 is carried by #41794's door; this card must not fall back to a whole-row write of the object extension under any error path. Pin with a test that the page issues only the per-key request.\n- R11 (a widening reaching external members): the S5 dialog states that external members and the guest are not affected by the widening.\n\nBlocked-by: #41794\n"
+}
