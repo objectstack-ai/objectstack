@@ -12,7 +12,10 @@
  *  4. a chip and 按岗位查看 open the position's 能做什么 tab with a crumb back;
  *  5. loading, failed (with a retry) and unserved (501) each say so, and the
  *     read-only admin sees the same page with one line saying so;
- *  6. the search narrows by object or app.
+ *  6. the search narrows by object or app;
+ *  7. (#41687) the explain picker groups as the table classifies: the apps by
+ *     name, then 平台 with the system objects the table shows, then
+ *     其他系统对象（N） with exactly the ones it folds; nothing is dropped.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -22,7 +25,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { accessOverviewCopy } from './accessOverviewCopy.js';
 import { ShellSidebarExpandSlotContext } from '../../../layout/shellPageActionsSlot.js';
-import type { AccessOverviewAnswer } from './accessOverviewModel.js';
+import { explainPickerGroups, isShownSystemRow as isShownSystemRowOf, type AccessOverviewAnswer, type AccessOverviewRow } from './accessOverviewModel.js';
 
 const held = vi.hoisted(() => {
   const describe = vi.fn();
@@ -269,7 +272,7 @@ describe('[#41583] the explain dialog, the position picker and the header', () =
     await screen.findByTestId('access-overview-table');
     fireEvent.click(screen.getByTestId('access-overview-explain'));
     const offered = screen.getAllByTestId('explain-object').map((li) => li.textContent);
-    expect(offered).toEqual(expect.arrayContaining(['HotCRM/客户', 'HotCRM/报价', '平台/附件', '平台/通知']));
+    expect(offered).toEqual(expect.arrayContaining(['HotCRM/客户', 'HotCRM/报价', '平台/附件', '其他系统对象（1）/通知']));
     expect(offered.join(' ')).not.toMatch(/crm_|sys_/);
   });
 
@@ -305,5 +308,73 @@ describe('[#41583] the explain dialog, the position picker and the header', () =
     const rowOfTitle = title.parentElement!.parentElement!;
     expect(rowOfTitle.contains(expand)).toBe(true);
     expect(expand.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('[#41687] the explain picker groups as the table classifies', () => {
+  const r = (object: string, label: string, packageId: string | undefined, positions: string[], exceptions: number | null = 0): AccessOverviewRow => ({
+    object,
+    label,
+    packageId,
+    positions,
+    exceptionHolderCount: exceptions,
+    sharingModel: 'private',
+    system: object.startsWith('sys_'),
+    adminOnly: positions.length === 0 && exceptions === 0,
+  });
+  const ROWS = [
+    r('sys_scim_user', 'SCIM User', undefined, ['everyone']),
+    r('crm_quote', 'Quote', 'com.hotcrm', ['sales_rep']),
+    r('sys_user', 'User', undefined, ['everyone', 'org_member']),
+    r('todo_task', 'Task', 'com.alpha', ['everyone']),
+    r('sys_audit_signing_key', 'Audit signing key', undefined, []),
+    r('crm_account', 'Account', 'com.hotcrm', []),
+    r('sys_grant', 'Grant', undefined, ['everyone'], 2),
+    r('loose', 'Loose', undefined, ['everyone']),
+    r('sys_jwks', 'JWKS', undefined, ['everyone'], null),
+  ];
+  const APPS: Record<string, string> = { 'com.hotcrm': 'HotCRM', 'com.alpha': 'Alpha' };
+  const groups = explainPickerGroups(ROWS, (row) => APPS[row.packageId ?? ''] ?? '', '(none)');
+
+  it('apps by name, each sorted by label; a row naming no app shares one group among them', () => {
+    expect(groups.apps.map((g) => [g.app, g.rows.map((x) => x.object)])).toEqual([
+      ['(none)', ['loose']],
+      ['Alpha', ['todo_task']],
+      ['HotCRM', ['crm_account', 'crm_quote']],
+    ]);
+  });
+
+  it('平台 holds the system rows the table shows; the last group exactly the ones it folds', () => {
+    expect(groups.platform.map((x) => x.object)).toEqual(['sys_grant', 'sys_user']);
+    expect(groups.otherSystem.map((x) => x.object)).toEqual(['sys_audit_signing_key', 'sys_jwks', 'sys_scim_user']);
+    const folded = ROWS.filter((x) => x.system && !isShownSystemRowOf(x)).map((x) => x.object).sort();
+    expect(groups.otherSystem.map((x) => x.object).sort()).toEqual(folded);
+  });
+
+  it('every row lands in exactly one group: nothing is dropped', () => {
+    const all = [...groups.apps.flatMap((g) => g.rows), ...groups.platform, ...groups.otherSystem].map((x) => x.object);
+    expect(all.sort()).toEqual(ROWS.map((x) => x.object).sort());
+  });
+
+  it('the page hands the dialog the apps, then 平台, then 其他系统对象（N）, the last the table\'s folded list', async () => {
+    held.describe.mockResolvedValue(answer());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    fireEvent.click(screen.getByTestId('access-overview-system-toggle'));
+    const foldedText = screen.getByTestId('access-overview-system-list').textContent ?? '';
+    fireEvent.click(screen.getByTestId('access-overview-explain'));
+    const offered = screen.getAllByTestId('explain-object').map((li) => li.textContent ?? '');
+    const groupOrder = offered.map((t) => t.split('/')[0]).filter((g, i, a) => a.indexOf(g) === i);
+    expect(groupOrder).toEqual(['HotCRM', ZH['app.platform'], '其他系统对象（1）']);
+    expect(offered.filter((t) => t.startsWith('其他系统对象'))).toEqual(['其他系统对象（1）/通知']);
+    expect(foldedText).toContain('通知');
+    expect(offered.filter((t) => t.startsWith(`${ZH['app.platform']}/`))).toEqual([`${ZH['app.platform']}/附件`]);
+    expect(offered).toHaveLength(answer().objects.length);
+  });
+
+  it('zh-CN and en name the two platform groups', () => {
+    expect(accessOverviewCopy('zh-CN')['app.otherSystem']).toBe('其他系统对象（{n}）');
+    expect(accessOverviewCopy('en')['app.otherSystem']).toBe('Other system objects ({n})');
+    expect(accessOverviewCopy('en')['app.platform']).toBe('Platform');
   });
 });

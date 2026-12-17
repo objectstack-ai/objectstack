@@ -104,6 +104,8 @@ const EN = {
   'retry': 'Try again',
   'more': 'Show {n} more',
   'app.platform': 'Platform',
+  'app.otherSystem': 'Other system objects ({n})',
+  'app.none': 'Other objects',
   'crumb': 'Access Overview',
   'notAllowed': 'Opening the access overview needs the {capability} capability.',
 };
@@ -199,6 +201,8 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'retry': '重试',
   'more': '再显示 {n} 个',
   'app.platform': '平台',
+  'app.otherSystem': '其他系统对象（{n}）',
+  'app.none': '其他对象',
   'crumb': '访问总览',
   'notAllowed': '打开访问总览需要 {capability} 权限。',
 };
