@@ -18,7 +18,7 @@ import {
 } from '@object-ui/mobile';
 import { registerPlaceholders } from '@object-ui/components';
 import { loadSpecUiRenderSchemas } from '@object-ui/react';
-import { initSentry, initRuntimeConfig, getProductName, getProductShortName, getFaviconUrl, getPwaDescription, getPwaThemeColor } from '@object-ui/app-shell';
+import { initSentry, initRuntimeConfig, loadEvalPermissionsAdapter, getProductName, getProductShortName, getFaviconUrl, getPwaDescription, getPwaThemeColor } from '@object-ui/app-shell';
 import { loadLanguage } from './loadLanguage';
 import { loadLocales } from './loadLocales';
 import { seedTenantLanguage } from './languageSeed';
@@ -104,6 +104,15 @@ void readConsoleDiscovery(SERVER_BASE).catch(() => undefined);
 // this load lands suspends on it (`useSpecUiRenderSchemas`). A failed load is
 // absorbed here: the render that needs the schemas asks again.
 void loadSpecUiRenderSchemas().catch(() => undefined);
+
+// The permissions adapter `current_user.can(...)` / `hasCapability(...)` bind
+// through (`@objectstack/formula/eval-permissions`, #40029 batch 11, ruling
+// 7790886204), started on every boot beside the permissions fetch and not
+// awaited. It is off the first load; a render that needs the binding before
+// this load lands suspends on it. Its failure is reported by the loader and
+// shown by the render that needs it, which loads it again; here it resolves
+// to null.
+void loadEvalPermissionsAdapter();
 
 // The third entry seeds the UI language from the server's resolved locale for
 // the signed-in caller (objectui#4035). It joins this existing gate rather than adding one of its

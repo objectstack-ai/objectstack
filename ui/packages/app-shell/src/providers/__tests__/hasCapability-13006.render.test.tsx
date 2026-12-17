@@ -55,17 +55,9 @@ import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAu
 // "nothing reported" is a reading, not a leftover from an earlier arm.
 import { __resetVisibilityPredicateWarnings } from '../../../../react/src/utils/visibilityDiagnostic';
 import { ExpressionProvider } from '../ExpressionProvider';
-import { loadEvalPermissionsAdapter } from '../evalPermissionsLoader';
 // The loader's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
 import { buildExpressionUser } from '../expressionUser';
-
-// The `can` binding waits for the lazily loaded permissions adapter
-// (objectstack#40029). Loaded here, in the import phase, so every render below
-// binds as soon as its permissions answer is in, as the console does once the
-// load it starts at mount has landed. The window before it lands is pinned in
-// `../evalPermissionsLoader.test.tsx`.
-await loadEvalPermissionsAdapter();
 
 const h = React.createElement;
 
@@ -136,14 +128,17 @@ afterEach(() => {
 describe('a page node gated on current_user.hasCapability (objectui#13006)', () => {
   for (const [name, { user, caps }] of Object.entries(PRINCIPALS)) {
     const shown = name === 'owner';
-    it(`${name}: ${shown ? 'shown' : 'hidden'}, with nothing reported`, () => {
+    it(`${name}: ${shown ? 'shown' : 'hidden'}, with nothing reported`, async () => {
       const id = `gated-${name}`;
       render(
         <MePermissionsProvider initialPermissions={payload(user.id, [...caps])}>
           {page(user, [gatedNode(id), COMPANION])}
         </MePermissionsProvider>,
       );
-      expect(screen.getByTestId('companion')).toBeInTheDocument();
+      // The first case renders before the permissions adapter has landed
+      // (objectstack#40029): the page is held, never drawn from an unbound
+      // scope, so it is awaited.
+      expect(await screen.findByTestId('companion')).toBeInTheDocument();
       if (shown) expect(screen.getByTestId(id)).toBeInTheDocument();
       else expect(screen.queryByTestId(id)).toBeNull();
       expect(warnings.filter((w) => w.includes('hasCapability'))).toEqual([]);

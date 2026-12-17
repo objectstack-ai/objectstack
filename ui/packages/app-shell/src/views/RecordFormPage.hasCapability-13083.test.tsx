@@ -52,17 +52,8 @@ import { __resetVisibilityPredicateWarnings } from '../../../react/src/utils/vis
 import { usePredicateScope } from '../../../react/src/hooks/useExpression';
 import { resolveFieldRuleState } from '@object-ui/core';
 import { RecordFormPage } from './RecordFormPage';
-import { loadEvalPermissionsAdapter } from '../providers/evalPermissionsLoader';
 // The loader's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
-
-// The `can` / `hasCapability` binding waits for the lazily loaded permissions
-// adapter (objectstack#40029). Loaded here, in the import phase, so every render
-// below binds as soon as its permissions answer is in, as the console does once
-// the load it starts at mount has landed. The window before it lands is pinned
-// in `providers/evalPermissionsLoader.test.tsx`.
-await loadEvalPermissionsAdapter();
-
 
 const h = React.createElement;
 
@@ -162,7 +153,6 @@ const formVerdict = (): { visible: boolean; faulted: boolean } => {
   const st = resolveFieldRuleState({ visibleWhen: cel(PREDICATE) }, {}, {}, undefined, lastScope());
   return { visible: st.visible, faulted: st.faults.visibleWhen !== undefined };
 };
-
 
 let warnings: string[];
 beforeEach(() => {

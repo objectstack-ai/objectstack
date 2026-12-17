@@ -17,6 +17,13 @@ export { AdapterProvider, useAdapter } from './providers/AdapterProvider.js';
 export { MetadataProvider, useMetadata, useMetadataItem } from './providers/MetadataProvider.js';
 export { ExpressionProvider, evaluateVisibility } from './providers/ExpressionProvider.js';
 /**
+ * Starts (or joins) the lazy load of `current_user.can` / `hasCapability`'s
+ * permissions adapter (objectstack#40029). The console calls it at boot so the
+ * predicate scope rarely has to wait for it; the scope starts it itself
+ * otherwise.
+ */
+export { loadEvalPermissionsAdapter } from './providers/evalPermissionsLoader.js';
+/**
  * The `user` normalisation `ExpressionProvider` is fed with — exported so every
  * console surface that mounts the provider publishes the SAME `current_user`
  * shape (objectui#6110). It supplies the defaults a predicate needs in order to

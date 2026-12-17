@@ -22,6 +22,7 @@ import type { EvalPermissions, EvalSystemPermissions } from '@objectstack/formul
 import {
   loadEvalPermissionsAdapter,
   loadedEvalPermissionsAdapter,
+  readEvalPermissionsAdapter,
   subscribeEvalPermissionsAdapter,
   type ToEvalPermissions,
 } from './evalPermissionsLoader.js';
@@ -286,22 +287,25 @@ function adaptEffectiveObjects(toEvalPermissions: ToEvalPermissions, objects: ob
  */
 export function useExpressionPermissions(): EvalPermissions | undefined {
   const { isLoaded, effectiveObjects } = usePermissions();
-  const toEvalPermissions = useEvalPermissionsAdapter();
-  return isLoaded && effectiveObjects && toEvalPermissions
+  const owed = Boolean(isLoaded && effectiveObjects);
+  const toEvalPermissions = useEvalPermissionsAdapter(owed);
+  return owed && effectiveObjects && toEvalPermissions
     ? adaptEffectiveObjects(toEvalPermissions, effectiveObjects)
     : undefined;
 }
 
 /**
- * `toEvalPermissions`, once `@objectstack/formula/eval-permissions` has loaded,
- * else `null` (objectstack#40029). The load starts on the first mount and is
- * shared by every caller; the hook re-renders its component when it lands.
- *
- * Not loaded reads exactly like "the permissions answer has not loaded": the
- * binding is absent and `can` refuses (Rider 1 above), never an empty map.
+ * `toEvalPermissions` from `@objectstack/formula/eval-permissions`, loaded with
+ * `import()` (objectstack#40029). Where a binding is OWED (the permissions
+ * answer has loaded) and the adapter has not landed, the render SUSPENDS on the
+ * load, or throws the load's failure to the error boundary
+ * (`readEvalPermissionsAdapter`): it never evaluates a predicate against a
+ * scope that cannot answer `can` / `hasCapability` while the answer is in
+ * hand. Where nothing is owed it answers `null` and only starts the load, so a
+ * mount with no permissions provider renders exactly as before.
  */
-function useEvalPermissionsAdapter(): ToEvalPermissions | null {
-  const toEvalPermissions = useSyncExternalStore(
+function useEvalPermissionsAdapter(owed: boolean): ToEvalPermissions | null {
+  const loaded = useSyncExternalStore(
     subscribeEvalPermissionsAdapter,
     loadedEvalPermissionsAdapter,
     loadedEvalPermissionsAdapter,
@@ -309,7 +313,8 @@ function useEvalPermissionsAdapter(): ToEvalPermissions | null {
   useEffect(() => {
     void loadEvalPermissionsAdapter();
   }, []);
-  return toEvalPermissions;
+  if (loaded) return loaded;
+  return owed ? readEvalPermissionsAdapter() : null;
 }
 
 /**

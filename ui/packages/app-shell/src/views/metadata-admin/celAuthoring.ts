@@ -291,7 +291,15 @@ function loadFormula(): Promise<FormulaModule | null> {
     }));
     const formulaReturn = import('@objectstack/formula/formula-return').then(
       (m) => m.inferFormulaReturn,
-      () => undefined,
+      (err: unknown) => {
+        // Said once (this load is cached): the editors keep working, and only
+        // the formula inspector's currency stamp is skipped for the session.
+        console.error(
+          '[object-ui] @objectstack/formula/formula-return failed to load; formula fields keep their declared '
+            + `return type and are not re-stamped as money this session — ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return undefined;
+      },
     );
     cached = Promise.all([engine, formulaReturn])
       .then(

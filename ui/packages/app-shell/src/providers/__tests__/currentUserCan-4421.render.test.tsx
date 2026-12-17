@@ -58,7 +58,6 @@ import { ComponentRegistry } from '@object-ui/core';
 import { ActionProvider, RecordContextProvider } from '@object-ui/react';
 import { MePermissionsProvider, usePermissions, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ExpressionProvider } from '../ExpressionProvider';
-import { loadEvalPermissionsAdapter } from '../evalPermissionsLoader';
 // The loader's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
 // Module-scope side-effect imports: the two registry renderers must be
@@ -67,13 +66,6 @@ import '@objectstack/formula/eval-permissions';
 import '../../../../components/src/renderers/action/action-button';
 import '../../../../components/src/renderers/layout/containers';
 import { RowActionMenu } from '../../../../plugin-grid/src/components/RowActionMenu';
-
-// The `can` binding waits for the lazily loaded permissions adapter
-// (objectstack#40029). Loaded here, in the import phase, so every render below
-// binds as soon as its permissions answer is in, as the console does once the
-// load it starts at mount has landed. The window before it lands is pinned in
-// `../evalPermissionsLoader.test.tsx`.
-await loadEvalPermissionsAdapter();
 
 const h = React.createElement;
 
