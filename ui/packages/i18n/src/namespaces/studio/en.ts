@@ -1947,6 +1947,22 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.addPermissionSetPlain': 'Add permission set',
   'engine.form.addPermissionSet': 'Add permission set…',
   'engine.form.allPermissionSetsAdded': 'All permission sets added',
+  // cloud#5879 — the agent form's skill picker (`ref-multi:skill`): where an
+  // offered skill comes from, and why a stored name is not offered. The
+  // reasons are the shared rule's (`resolveAgentSkillName`), one key each.
+  'engine.form.addSkillPlain': 'Add skill',
+  'engine.form.addSkill': 'Add skill…',
+  'engine.form.allSkillsAdded': 'All skills added',
+  'engine.form.skillFromOwnPackage': "From this agent's package",
+  'engine.form.skillFromPackage': 'From {package}',
+  'engine.form.skillBuiltIn': 'Built-in skill',
+  'engine.form.skillFromEnvironment': 'Created in this environment',
+  'engine.form.skillRefused.not-found': '(not found)',
+  'engine.form.skillRefused.inactive': '(switched off)',
+  'engine.form.skillRefused.outside-closure': '(outside the declared dependencies)',
+  'engine.form.skillRefused.ambiguous-in-closure': '(more than one package holds this name)',
+  'engine.form.skillRefused.wrong-surface': '(not a question-answering skill)',
+  'engine.form.skillRefused.unreadable': '(could not be checked)',
   // The `ref-multi:capability` picker of an audience gate (`requiredPermissions`
   // on a list view or a dashboard) and its position preview.
   'engine.form.addCapabilityPlain': 'Add capability',

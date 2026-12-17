@@ -69,6 +69,7 @@ import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
+import type { PackageClosureRegistry } from '@objectstack/metadata-core';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -658,8 +659,17 @@ export async function judgeRuntimeAuthoringRules(
         // [ADR-0164 D1] The deployment's skills, on an agent write only.
         readsAgentSkills ? listCollection('skill', 'skills') : undefined,
     ]);
+    // [ADR-0150 D3] With the agent's package and the registry its closure is
+    // read from, the rules judge each skill name by the rule the run resolves
+    // it with — not only whether some skill carries it.
     const agentSkills = agentSkillRows !== undefined
-        ? { skills: agentSkillRows, complete: typeof registry?.listItems === 'function' }
+        ? {
+            skills: agentSkillRows,
+            complete: typeof registry?.listItems === 'function',
+            ...(registry !== undefined && registry !== null
+                ? { packages: { callerPackageId: evt.packageId, registry: registry as PackageClosureRegistry } }
+                : {}),
+        }
         : undefined;
     // [#38649] The batch's own app drafts get the same fold, so a translation
     // published beside them judges them as they will be served.

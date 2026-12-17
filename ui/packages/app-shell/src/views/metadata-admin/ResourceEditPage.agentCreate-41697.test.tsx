@@ -105,6 +105,16 @@ const TICKET = {
   },
 };
 
+/**
+ * The skill list the server serves (cloud#5879): one the agent's own package
+ * holds, one only an undeclared package holds. The Skills picker offers the
+ * first and not the second, as the publish door judges them.
+ */
+const SKILL_LIST = [
+  { name: 'ticket_summary', label: 'Ticket summary', _packageId: 'app.test' },
+  { name: 'leave_policy', label: 'Leave policy', _packageId: 'other.test' },
+];
+
 const server = {
   puts: [] as Array<{ type: string; name: string; body: Record<string, unknown> }>,
   /** Every object definition the page read, by name. */
@@ -121,7 +131,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (!meta) return json(200, []);
   const seg = meta[1]!.split('/').map(decodeURIComponent);
   if (seg[0] === '_drafts') return json(200, { drafts: [] });
-  if (seg.length === 1) return json(200, { items: seg[0] === 'object' ? OBJECT_LIST : [] });
+  if (seg.length === 1) return json(200, { items: seg[0] === 'object' ? OBJECT_LIST : seg[0] === 'skill' ? SKILL_LIST : [] });
   if (method === 'PUT') {
     server.puts.push({ type: seg[0]!, name: seg[1]!, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> });
     return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: 'draft', message: `Saved ${seg[0]}/${seg[1]}` });
@@ -139,6 +149,16 @@ const localeFixture = vi.hoisted(() => ({ current: 'en-US' as 'en-US' | 'zh-CN' 
 vi.mock('./i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => localeFixture.current,
+}));
+
+// The package list the skill picker reads (`GET /packages`): the agent's
+// package and one it does not depend on.
+vi.mock('../studio-design/packages-io', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageManifests: async () =>
+    new Map(
+      ['app.test', 'other.test'].map((id) => [id, { id, name: id, writable: true, manifest: { id, type: 'app', version: '1.0.0' } }]),
+    ),
 }));
 
 vi.mock('./useMetadata', async (importOriginal) => {
@@ -284,9 +304,13 @@ describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697
     fireEvent.change(await control('label'), { target: { value: 'Ticket Triage' } });
     fireEvent.change(await control('name'), { target: { value: 'ticket_triage' } });
     fireEvent.change(await control('instructions'), { target: { value: 'Summarise the ticket.' } });
-    const skills = await control('skills');
-    fireEvent.change(skills, { target: { value: 'ticket_summary' } });
-    fireEvent.keyDown(skills, { key: 'Enter' });
+    // The Skills picker offers the agent's own skill, not the one only an
+    // undeclared package holds (cloud#5879).
+    const skillsAdd = await screen.findByRole('combobox', { name: 'Add skill' }, { timeout: 8000 });
+    fireEvent.keyDown(skillsAdd, { key: 'ArrowDown' });
+    const skillOptions = await screen.findByRole('listbox', {}, { timeout: 8000 });
+    expect(within(skillOptions).queryByText('leave_policy')).toBeNull();
+    fireEvent.click(within(skillOptions).getByText('ticket_summary'));
     let listbox = await openSelect('writeBack.object');
     fireEvent.click(within(listbox).getByText('工单'));
     // The Field picker is bound to the picked object once its catalog arrives.

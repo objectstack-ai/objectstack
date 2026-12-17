@@ -72,6 +72,7 @@ import { humanizeKey } from './inspectors/json-schema-to-fields.js';
 import { datasetSelectOptions } from './inspectors/dataset-picker-options.js';
 import type { DatasetCatalogEntry } from './previews/useDatasetCatalog.js';
 import { RETRIEVAL_MODES, type KnowledgeStoreRetrieval } from './knowledgeRetrieval.js';
+import type { AgentSkillCatalog } from './agentSkillCatalog.js';
 import { useMonacoFallback } from './useMonacoFallback.js';
 import { DraftChip } from '../studio-design/StudioDraftMark.js';
 import { isStudioHiddenSystemField } from '../studio-design/studioHiddenSystemField.js';
@@ -375,6 +376,16 @@ export interface WidgetContext {
    * offers the three modes.
    */
   knowledgeRetrieval?: LoadState<KnowledgeStoreRetrieval>;
+  /**
+   * cloud#5879 — the skills an agent's `skills[]` may name: the names that
+   * resolve for the agent's package by the rule the publish door and the run
+   * share (`resolveAgentSkillName`, ADR-0150 D3), where each comes from, and
+   * why every other listed name is refused (`agentSkillCatalog.ts`). Drives
+   * the `ref-multi:skill` picker. `ResourceEditPage` loads it only for a form
+   * that declares the hint; absent reads as {@link NOT_ASKED} and the picker
+   * takes typed names, which the publish door still judges.
+   */
+  agentSkills?: LoadState<AgentSkillCatalog>;
 }
 
 /* Stable empties for the arms that have no catalog to offer yet — `idle` and
@@ -995,6 +1006,13 @@ interface RefMultiRegistry {
   /** A second line under an offered item (the capability picker: the permission sets granting it). */
   detail?: (name: string, context: WidgetContext | undefined, locale: SupportedLocale) => string | undefined;
   /**
+   * Why a stored name the LOADED catalog does not offer is not offered, in
+   * place of the generic `(not found)` flag (the skill picker: switched off,
+   * outside the declared dependencies, held twice). `undefined` keeps the
+   * generic flag.
+   */
+  flag?: (name: string, context: WidgetContext | undefined, locale: SupportedLocale) => string | undefined;
+  /**
    * A CLOSED list (objectstack#34908): no typed-name box on any arm. A catalog
    * nobody fed says `unreadKey`, a completed read that found nothing says
    * `noneKey`, a failed read shows only the failure notice — so a name that
@@ -1111,7 +1129,9 @@ function RefMultiWidget({
                 {entry?.label && entry.label !== name && <span>{entry.label}</span>}
                 <code className="font-mono">{name}</code>
                 {notFound && (
-                  <span className="text-amber-700">{t('engine.form.notFound', locale)}</span>
+                  <span className="text-amber-700" data-testid={`${testId}-flag`}>
+                    {registry.flag?.(name, context, locale) ?? t('engine.form.notFound', locale)}
+                  </span>
                 )}
                 {!readOnly && (
                   <button
@@ -1190,6 +1210,50 @@ const PERMISSION_REGISTRY: RefMultiRegistry = {
 
 function RefMultiPermissionWidget(props: WidgetProps) {
   return <RefMultiWidget {...props} registry={PERMISSION_REGISTRY} />;
+}
+
+/**
+ * The `ref-multi:skill` registration (cloud#5879): an agent's skills, offered
+ * only where they resolve for the agent's package by the rule the publish door
+ * and the hosted run share. Each offer says where the skill comes from; a
+ * stored name that does not resolve stays listed, flagged with the reason the
+ * door will refuse it. Not `closed`: with no catalog (or a failed read) a
+ * typed name is still taken, and the publish door judges it.
+ */
+const SKILL_REGISTRY: RefMultiRegistry = {
+  type: 'skill',
+  catalog: (context) =>
+    context?.agentSkills ? mapLoaded(context.agentSkills, (c) => c.options) : undefined,
+  addLabelKey: 'engine.form.addSkillPlain',
+  addPlaceholderKey: 'engine.form.addSkill',
+  allAddedKey: 'engine.form.allSkillsAdded',
+  detail: (name, context, locale) => {
+    const state = context?.agentSkills;
+    if (state?.status !== 'loaded') return undefined;
+    const source = state.data.sources.get(name);
+    switch (source?.kind) {
+      case 'own':
+        return t('engine.form.skillFromOwnPackage', locale);
+      case 'package':
+        return tFormat('engine.form.skillFromPackage', locale, { package: source.packageName ?? source.packageId });
+      case 'platform':
+        return t('engine.form.skillBuiltIn', locale);
+      case 'environment':
+        return t('engine.form.skillFromEnvironment', locale);
+      default:
+        return undefined;
+    }
+  },
+  flag: (name, context, locale) => {
+    const state = context?.agentSkills;
+    if (state?.status !== 'loaded') return undefined;
+    const reason = state.data.refused.get(name);
+    return reason ? t(`engine.form.skillRefused.${reason}`, locale) : undefined;
+  },
+};
+
+function RefMultiSkillWidget(props: WidgetProps) {
+  return <RefMultiWidget {...props} registry={SKILL_REGISTRY} />;
 }
 
 /**
@@ -3942,6 +4006,7 @@ export const WIDGETS = {
   'ref:dataset': RefDatasetWidget,
   'ref-multi:permission': RefMultiPermissionWidget,
   'ref-multi:capability': RefMultiCapabilityWidget,
+  'ref-multi:skill': RefMultiSkillWidget,
   'filter-mode': FilterModeWidget,
   'object-selector': ObjectSelectorWidget,
   'field-selector': FieldSelectorWidget,
@@ -4060,6 +4125,7 @@ export const WIDGET_LABELLING: Record<RegisteredWidgetKey, WidgetLabelling> = {
   'ref:dataset': 'control',
   'ref-multi:permission': 'group',
   'ref-multi:capability': 'group',
+  'ref-multi:skill': 'group',
   'filter-mode': 'group',
   'object-selector': 'control',
   'field-selector': 'control',

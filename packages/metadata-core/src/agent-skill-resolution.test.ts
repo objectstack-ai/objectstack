@@ -1,0 +1,146 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The customer agent skill rule (ADR-0150 D3 over an agent's package, ruling A
+ * on an inactive own skill) as a pure function of served rows and a package
+ * registry. The publish door (`@objectstack/lint`) and Studio's picker read it
+ * through these same two entries; their own tests pin that they agree with it.
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  agentSkillCallerScope,
+  agentSkillHoldersFromRows,
+  agentSkillUnresolvedSentence,
+  resolveAgentSkillName,
+  resolveAgentSkillNames,
+} from './agent-skill-resolution.js';
+import type { PackageClosureRegistry } from './package-closure.js';
+
+/** A registry of installed packages, each `{ id, dependencies?, namespace?, type? }`. */
+function registry(...manifests: Array<{ id: string; dependencies?: Record<string, string>; namespace?: string; type?: string }>): PackageClosureRegistry {
+  const rows = manifests.map((m) => ({ manifest: { type: 'app', ...m } }));
+  return {
+    getPackage: (id: string) => rows.find((r) => r.manifest.id === id),
+    getAllPackages: () => rows,
+  } as PackageClosureRegistry;
+}
+
+const APP = 'com.acme.crm';
+const DEP = 'com.acme.base';
+const OTHER = 'com.acme.other';
+const DEP2 = 'com.acme.second';
+const REG = registry(
+  { id: APP, dependencies: { [DEP]: '^1', [DEP2]: '^1' } },
+  { id: DEP, type: 'module' },
+  { id: DEP2, type: 'module' },
+  { id: OTHER },
+  { id: `${APP}.custom` },
+);
+
+const skill = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, instructions: 'x', ...extra });
+const judge = (name: string, rows: unknown[], caller: string | null = APP, reg = REG) =>
+  resolveAgentSkillName(name, agentSkillHoldersFromRows(rows)(name), agentSkillCallerScope(caller, reg));
+
+describe('resolveAgentSkillName — the four agreement cases of the card', () => {
+  it('admits a skill a declared dependency holds (step 3, closure)', () => {
+    const r = judge('triage', [skill('triage', { _packageId: DEP })]);
+    expect(r).toMatchObject({ status: 'resolved', via: 'closure', packageId: DEP });
+  });
+
+  it('refuses a skill only an undeclared package holds (outside-closure)', () => {
+    const r = judge('triage', [skill('triage', { _packageId: OTHER })]);
+    expect(r).toMatchObject({ status: 'unresolved', reason: 'outside-closure', candidates: [OTHER] });
+  });
+
+  it('refuses a skill two packages in reach hold (ambiguous-in-closure)', () => {
+    const r = judge('triage', [skill('triage', { _packageId: DEP }), skill('triage', { _packageId: DEP2 })]);
+    expect(r).toMatchObject({ status: 'unresolved', reason: 'ambiguous-in-closure', candidates: [DEP, DEP2] });
+  });
+
+  it('refuses a platform skill beside a reachable package holder', () => {
+    const r = judge('triage', [skill('triage', { _provenance: 'platform' }), skill('triage', { _packageId: DEP })]);
+    expect(r).toMatchObject({ status: 'unresolved', reason: 'ambiguous-in-closure', candidates: [DEP, 'platform'] });
+  });
+});
+
+describe('resolveAgentSkillName — the other steps', () => {
+  it("resolves the agent's own skill over a dependency's and the platform's", () => {
+    const r = judge('triage', [
+      skill('triage', { _provenance: 'platform' }),
+      skill('triage', { _packageId: DEP }),
+      skill('triage', { _packageId: APP }),
+    ]);
+    expect(r).toMatchObject({ status: 'resolved', via: 'own', packageId: APP });
+  });
+
+  it('resolves a platform skill no package in reach holds', () => {
+    expect(judge('summarise', [skill('summarise', { _provenance: 'platform' })])).toMatchObject({ status: 'resolved', via: 'platform' });
+  });
+
+  it("resolves the customization pair's skill both ways", () => {
+    const pairRow = skill('triage', { _packageId: `${APP}.custom` });
+    expect(judge('triage', [pairRow])).toMatchObject({ status: 'resolved', via: 'pair', packageId: `${APP}.custom` });
+    const baseRow = skill('triage', { _packageId: APP });
+    expect(judge('triage', [baseRow], `${APP}.custom`)).toMatchObject({ status: 'resolved', via: 'pair', packageId: APP });
+  });
+
+  it('answers not-found for a name nothing holds', () => {
+    expect(judge('nothing', [skill('triage', { _packageId: APP })])).toMatchObject({ status: 'unresolved', reason: 'not-found' });
+  });
+
+  it('refuses a build-surface skill (wrong-surface)', () => {
+    expect(judge('triage', [skill('triage', { _packageId: APP, surface: 'build' })]))
+      .toMatchObject({ status: 'unresolved', reason: 'wrong-surface', candidates: [APP] });
+    expect(judge('triage', [skill('triage', { _packageId: APP, surface: 'both' })])).toMatchObject({ status: 'resolved' });
+  });
+
+  it('resolves environment-wide for an agent bound to no package', () => {
+    expect(judge('triage', [skill('triage', { _packageId: OTHER })], null)).toMatchObject({ status: 'resolved', packageId: OTHER });
+    expect(judge('triage', [skill('triage')], null)).toMatchObject({ status: 'resolved', via: 'environment' });
+    expect(judge('triage', [skill('triage', { _packageId: 'sys_metadata' })], null)).toMatchObject({ status: 'resolved', via: 'environment' });
+  });
+
+  it('answers unreadable when the packages cannot be read for step 3', () => {
+    const broken = { getPackage: () => { throw new Error('down'); }, getAllPackages: () => [] } as unknown as PackageClosureRegistry;
+    expect(judge('triage', [skill('triage', { _packageId: DEP })], APP, broken)).toMatchObject({ status: 'unresolved', reason: 'unreadable' });
+  });
+});
+
+describe('resolveAgentSkillName — an inactive own skill still holds the name (ruling A)', () => {
+  it("refuses the agent's own switched-off skill; the dependency's and the platform's do not take its place", () => {
+    const rows = [
+      skill('triage', { _packageId: APP, active: false }),
+      skill('triage', { _packageId: DEP }),
+      skill('triage', { _provenance: 'platform' }),
+    ];
+    const r = judge('triage', rows);
+    expect(r).toMatchObject({ status: 'unresolved', reason: 'inactive', candidates: [APP] });
+  });
+
+  it("refuses the pair's one switched-off skill the same way", () => {
+    const rows = [skill('triage', { _packageId: `${APP}.custom`, active: false }), skill('triage', { _provenance: 'platform' })];
+    expect(judge('triage', rows)).toMatchObject({ status: 'unresolved', reason: 'inactive' });
+  });
+
+  it("a dependency's or the platform's switched-off skill holds nothing", () => {
+    expect(judge('triage', [skill('triage', { _packageId: DEP, active: false })])).toMatchObject({ status: 'unresolved', reason: 'not-found' });
+    expect(judge('triage', [skill('triage', { _packageId: DEP, active: false }), skill('triage', { _packageId: DEP2 })]))
+      .toMatchObject({ status: 'resolved', packageId: DEP2 });
+    expect(judge('triage', [skill('triage', { _provenance: 'platform', active: false })])).toMatchObject({ status: 'unresolved', reason: 'not-found' });
+  });
+
+  it('says so in the sentence an author reads', () => {
+    const r = judge('triage', [skill('triage', { _packageId: APP, active: false })]);
+    if (r.status !== 'unresolved') throw new Error('expected unresolved');
+    expect(agentSkillUnresolvedSentence(r)).toContain('switched off');
+  });
+});
+
+describe('resolveAgentSkillNames', () => {
+  it('resolves each name once, in order', () => {
+    const rows = [skill('a', { _packageId: APP }), skill('b', { _packageId: OTHER })];
+    const out = resolveAgentSkillNames(['a', 'b', 'a'], agentSkillHoldersFromRows(rows), agentSkillCallerScope(APP, REG));
+    expect(out.map((r) => [r.name, r.status])).toEqual([['a', 'resolved'], ['b', 'unresolved']]);
+  });
+});
