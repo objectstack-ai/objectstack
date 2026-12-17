@@ -1271,7 +1271,7 @@ const SKILL_REGISTRY: RefMultiRegistry = {
     });
     if (flagged.length === 0) return null;
     return (
-      <ul className="space-y-1 text-xs text-amber-800" data-testid="ref-multi-skill-hints">
+      <ul className="space-y-1 text-xs text-warning" data-testid="ref-multi-skill-hints">
         {flagged.map(({ name, reason }) => (
           <li key={name}>
             {tFormat('engine.form.skillFlagged', locale, {

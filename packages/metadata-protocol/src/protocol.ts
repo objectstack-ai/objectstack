@@ -1953,11 +1953,7 @@ export class ObjectStackProtocolImplementation implements
             settledNotifyChannelRoster: (...a) => this.settledNotifyChannelRoster(...a),
             tenancyPostureInForce: (...a) => this.tenancyPostureInForce(...a),
             servicesRegistry: () => this.getServicesRegistry,
-            platformSkillRows: () => platformSkillHolderRows({
-                registry: this.engine?.registry,
-                findRows: (...a) => this.findEnvironmentRows(...a),
-                convert: (...a) => this.convertStoredItem(...a),
-            }),
+            platformSkillRows: () => platformSkillHolderRows(readEngine, (...a) => this.findEnvironmentRows(...a), (...a) => this.convertStoredItem(...a)),
         };
         return host;
     }

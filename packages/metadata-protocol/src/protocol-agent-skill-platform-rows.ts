@@ -29,12 +29,12 @@ import { agentSkillPackageOf } from '@objectstack/metadata-core';
 
 const PLATFORM_PROVENANCE = 'platform';
 
-/** What {@link platformSkillHolderRows} reads: the registry and the environment's stored rows. */
-export interface PlatformSkillRowsHost {
-    readonly registry: { listItems?: (type: string) => Iterable<unknown> } | null | undefined;
-    readonly findRows: (table: string, query: { where: Record<string, unknown>; context?: unknown }) => Promise<unknown[] | null | undefined>;
-    readonly convert: (type: string, data: unknown) => unknown;
-}
+/** The engine whose registry {@link platformSkillHolderRows} reads, read when the rows are. */
+export type PlatformSkillRowsEngine = { readonly registry?: { listItems?: (type: string) => Iterable<unknown> } | null } | null | undefined;
+/** The environment's stored-row read (`findEnvironmentRows`). */
+export type PlatformSkillRowsFind = (table: string, query: { where: Record<string, unknown>; context?: unknown }) => Promise<unknown[] | null | undefined>;
+/** The stored body's conversion to its current shape (`convertStoredItem`). */
+export type PlatformSkillRowsConvert = (type: string, data: unknown) => unknown;
 
 function isPlatformRow(body: unknown): body is Record<string, unknown> {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return false;
@@ -47,18 +47,23 @@ function isPlatformRow(body: unknown): body is Record<string, unknown> {
  * that fails leaves that half out: the door then judges the names against
  * what it could read, as it does for the served list.
  */
-export async function platformSkillHolderRows(host: PlatformSkillRowsHost): Promise<unknown[]> {
+export async function platformSkillHolderRows(
+    readEngine: () => PlatformSkillRowsEngine,
+    findRows: PlatformSkillRowsFind,
+    convert: PlatformSkillRowsConvert,
+): Promise<unknown[]> {
     const out: unknown[] = [];
     try {
-        if (typeof host.registry?.listItems === 'function') {
-            for (const item of host.registry.listItems('skill')) if (isPlatformRow(item)) out.push(item);
+        const registry = readEngine()?.registry;
+        if (typeof registry?.listItems === 'function') {
+            for (const item of registry.listItems('skill')) if (isPlatformRow(item)) out.push(item);
         }
     } catch {
         // The served list's own registry read fails the same way, and says so there.
     }
     let rows: unknown[];
     try {
-        rows = (await host.findRows('sys_metadata', {
+        rows = (await findRows('sys_metadata', {
             where: { type: 'skill', state: 'active' },
             context: { isSystem: true },
         })) ?? [];
@@ -78,7 +83,7 @@ export async function platformSkillHolderRows(host: PlatformSkillRowsHost): Prom
         if (r === null || typeof r !== 'object' || agentSkillPackageOf(r.package_id) !== undefined) continue;
         let body: unknown;
         try {
-            body = host.convert('skill', typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata);
+            body = convert('skill', typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata);
         } catch {
             // The served list's fold reads the same row and warns about it there.
             continue;
