@@ -11,10 +11,12 @@ Metadata-protocol: none
 
 - `MARKETPLACE_INSTALLED_UI_BUNDLE` -> delete (the bundle was empty; nothing replaces it)
 
-The bundle `com.objectstack.cloud-connection.marketplace-installed-ui` carried no page and an empty `navigationContributions` since Setup's "Installed Apps" entry moved to Setup › Packages. It stayed exported so that hosts which imported and registered it kept compiling; none does any more.
+The bundle `com.objectstack.cloud-connection.marketplace-installed-ui` carried no page and an empty `navigationContributions` since Setup's "Installed Apps" entry moved to Setup › Packages. It stayed exported so that hosts which imported and registered it kept compiling; cloud no longer imports it (cloud#5883); hotcrm never did.
 
 - **What changes.** `@objectstack/cloud-connection` no longer exports `MARKETPLACE_INSTALLED_UI_BUNDLE`, and `MarketplaceInstallLocalPlugin` no longer registers a manifest with that id at `kernel:ready`, so the engine no longer lists a package `com.objectstack.cloud-connection.marketplace-installed-ui`.
-- **Unchanged.** Nothing a user sees: the bundle added no page and no Setup entry. "Browse Marketplace" (`MARKETPLACE_BROWSE_UI_BUNDLE`) and Setup › Packages are not touched.
+- **Visible effect.** The bundle's row leaves `GET /api/v1/packages` (the registry listed it as a package named "Marketplace Installed UI", `scope: 'system'`, `type: 'plugin'`), so the Studio developer package list loses its "Marketplace Installed UI" (System) row.
+- **Precedent.** The same kind of retirement, one member of this export, shipped in 18.0.0 (a237d7f, #24200): `MARKETPLACE_INSTALLED_UI_BUNDLE.pages` was deleted with the same `runtime-export-retired` note.
+- **Unchanged.** No page and no Setup entry: the bundle added neither. "Browse Marketplace" (`MARKETPLACE_BROWSE_UI_BUNDLE`) and Setup › Packages are not touched.
 
 **BREAKING** for code that imported `MARKETPLACE_INSTALLED_UI_BUNDLE` from `@objectstack/cloud-connection`. No metadata changes.
 
