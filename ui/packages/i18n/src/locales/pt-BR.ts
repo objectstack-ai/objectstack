@@ -5359,6 +5359,7 @@ const pt = {
       pending: "Pendente",
       running: "Em execução",
       awaitingApproval: "Aguardando aprovação",
+      awaitingForm: "Aguardando formulário",
       responded: "Respondido",
       completed: "Concluído",
       error: "Erro",

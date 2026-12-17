@@ -5258,6 +5258,7 @@ const ko = {
       pending: "대기 중",
       running: "실행 중",
       awaitingApproval: "승인 대기",
+      awaitingForm: "양식 입력 대기",
       responded: "응답함",
       completed: "완료",
       error: "오류",

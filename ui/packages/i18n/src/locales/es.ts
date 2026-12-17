@@ -5364,6 +5364,7 @@ const es = {
       pending: "Pendiente",
       running: "En curso",
       awaitingApproval: "Esperando aprobación",
+      awaitingForm: "Esperando un formulario",
       responded: "Respondido",
       completed: "Completado",
       error: "Error",

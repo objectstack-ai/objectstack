@@ -5478,6 +5478,7 @@ const ru = {
       pending: "Ожидание",
       running: "Выполняется",
       awaitingApproval: "Ожидает подтверждения",
+      awaitingForm: "Ожидает заполнения формы",
       responded: "Отвечено",
       completed: "Завершено",
       error: "Ошибка",
