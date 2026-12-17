@@ -73,7 +73,7 @@ const result = AiAgentRunSchema.parse(data);
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
 | **error** | `{ code: string; message: string }` | optional | Present when status is failed |
-| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +11 more>` | optional | Why the run was skipped; present when status is skipped |
+| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +12 more>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 
 ### Allowed Values: `AiAgentRun.skipReason`
@@ -96,6 +96,7 @@ const result = AiAgentRunSchema.parse(data);
 * `no_seat`
 * `budget_exhausted`
 * `agent_run_cap`
+* `web_search_unavailable`
 * `check_unavailable`
 
 ### Nested Shape: `AiAgentRun.startedBy`
@@ -267,6 +268,7 @@ This schema accepts one of the following structures:
 * `no_seat`
 * `budget_exhausted`
 * `agent_run_cap`
+* `web_search_unavailable`
 * `check_unavailable`
 
 

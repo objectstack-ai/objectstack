@@ -308,8 +308,8 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
 
 describe('[#41708] every skip reason the run contract names has a sentence', () => {
   // The words a host records when a queued run starts (condition_not_met,
-  // field_locked, expired) and its own cap on one agent (agent_run_cap) joined
-  // the closed set; the panel must say each in words, never echo its key.
+  // field_locked, expired), its own cap on one agent (agent_run_cap) and a run
+  // that cannot search (web_search_unavailable) joined the closed set; the panel must say each in words, never echo its key.
   for (const locale of ['en', 'zh']) {
     it(`in ${locale}`, () => {
       for (const reason of AiAgentRunSkipReasonSchema.options) {

@@ -179,6 +179,9 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  * - `agent_run_cap`: the host's cap on one agent's background runs across
  *   records, in a window, is reached. The window and the number are the
  *   host's. Not `rate`, which is D6's bound 3 on one record.
+ * - `web_search_unavailable`: the agent asks for web search and the host
+ *   cannot provide it for this run. Why (no provider, a setting off, a model
+ *   without it) is the host's.
  * - `check_unavailable`: a store or a quota the host must read could not be
  *   read, so the host failed closed (D3).
  */
@@ -201,6 +204,7 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
   'no_seat',
   'budget_exhausted',
   'agent_run_cap',
+  'web_search_unavailable',
   'check_unavailable',
 ]));
 
