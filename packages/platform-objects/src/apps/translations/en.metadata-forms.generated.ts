@@ -3670,7 +3670,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       instructions: {
         label: "Instructions",
-        helpText: "System prompt — tell the agent how to behave and what it can do"
+        helpText: "System prompt — tell the agent how to behave and what it can do",
+        placeholder: "For example: You triage new support tickets. Read each ticket, set its priority and write a short summary for the person who picks it up."
       },
       model: {
         label: "Model",

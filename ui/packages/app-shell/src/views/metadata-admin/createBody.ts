@@ -44,15 +44,19 @@ export function specSeedPlaceholderObjects(): ReadonlySet<string> {
 
 /**
  * The top-level keys of a create seed that hold placeholder identity: `name`,
- * `label`, and every key whose value is the spec's placeholder object (the
- * object binding). These are the values a create flow must take from the
- * author, never from the seed.
+ * `label`, every key whose value is the spec's placeholder object (the
+ * object binding), and the keys the type declares as stand-in text
+ * (`createSeedPlaceholders`, e.g. an agent's `instructions`). These are the
+ * values a create flow must take from the author, never from the seed.
  */
-export function seedPlaceholderKeys(seed: Record<string, unknown> | undefined): string[] {
+export function seedPlaceholderKeys(
+  seed: Record<string, unknown> | undefined,
+  standIns: readonly string[] = [],
+): string[] {
   if (!seed) return [];
   const objects = specSeedPlaceholderObjects();
   return Object.keys(seed).filter((key) => {
-    if (SEED_IDENTITY_KEYS.has(key)) return true;
+    if (SEED_IDENTITY_KEYS.has(key) || standIns.includes(key)) return true;
     const value = seed[key];
     return typeof value === 'string' && objects.has(value);
   });
@@ -68,9 +72,12 @@ export function seedPlaceholderKeys(seed: Record<string, unknown> | undefined): 
  * (objectui#12866), so the designer shows before the first save what the save
  * writes.
  */
-export function seedStructuralDefaults(seed: Record<string, unknown> | undefined): Record<string, unknown> {
+export function seedStructuralDefaults(
+  seed: Record<string, unknown> | undefined,
+  standIns: readonly string[] = [],
+): Record<string, unknown> {
   const base = { ...(seed ?? {}) };
-  for (const key of seedPlaceholderKeys(seed)) delete base[key];
+  for (const key of seedPlaceholderKeys(seed, standIns)) delete base[key];
   return base;
 }
 
@@ -104,14 +111,16 @@ function isBlank(value: unknown): boolean {
  * precedence — it incorporates user input the static seed cannot.
  */
 export function buildCreateModeBody(
-  config: Pick<MetadataResourceConfig, 'createBuildBody' | 'createDefaults'>,
+  config: Pick<MetadataResourceConfig, 'createBuildBody' | 'createDefaults' | 'createSeedPlaceholders'>,
   draft: Record<string, unknown>,
   specCreateSeed: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
   if (config.createBuildBody) {
     return config.createBuildBody(draft) as Record<string, unknown>;
   }
-  const base = specCreateSeed ? seedStructuralDefaults(specCreateSeed) : { ...(config.createDefaults ?? {}) };
+  const base = specCreateSeed
+    ? seedStructuralDefaults(specCreateSeed, config.createSeedPlaceholders)
+    : { ...(config.createDefaults ?? {}) };
   return { ...base, ...draft };
 }
 
@@ -126,14 +135,14 @@ export function buildCreateModeBody(
  * out: an empty name already has its own refusal in the save path.
  */
 export function unsetSeedPlaceholders(
-  config: Pick<MetadataResourceConfig, 'createBuildBody'>,
+  config: Pick<MetadataResourceConfig, 'createBuildBody' | 'createSeedPlaceholders'>,
   body: Record<string, unknown>,
   specCreateSeed: Record<string, unknown> | undefined,
   required: unknown,
   identityField: string,
 ): string[] {
   if (config.createBuildBody || !Array.isArray(required)) return [];
-  return seedPlaceholderKeys(specCreateSeed).filter(
+  return seedPlaceholderKeys(specCreateSeed, config.createSeedPlaceholders).filter(
     (key) => key !== identityField && required.includes(key) && isBlank(body[key]),
   );
 }

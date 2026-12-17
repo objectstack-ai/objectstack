@@ -3670,7 +3670,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       instructions: {
         label: "지침",
-        helpText: "시스템 프롬프트로, 에이전트가 어떻게 행동하고 무엇을 할 수 있는지 알려 줍니다"
+        helpText: "시스템 프롬프트로, 에이전트가 어떻게 행동하고 무엇을 할 수 있는지 알려 줍니다",
+        placeholder: "예: 새 지원 티켓을 분류합니다. 각 티켓을 읽고 우선순위를 정한 뒤, 티켓을 맡을 담당자를 위해 짧은 요약을 작성합니다."
       },
       model: {
         label: "모델",

@@ -3670,7 +3670,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       instructions: {
         label: "指示",
-        helpText: "システムプロンプト — エージェントの振る舞いと可能な操作を指定"
+        helpText: "システムプロンプト — エージェントの振る舞いと可能な操作を指定",
+        placeholder: "例：あなたは新しいサポートチケットを振り分けます。各チケットを読み、優先度を設定し、対応する担当者向けに短い要約を書いてください。"
       },
       model: {
         label: "モデル",

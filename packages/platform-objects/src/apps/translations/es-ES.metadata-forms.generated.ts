@@ -3670,7 +3670,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       instructions: {
         label: "Instrucciones",
-        helpText: "Prompt del sistema — indica al agente cómo comportarse y qué puede hacer"
+        helpText: "Prompt del sistema — indica al agente cómo comportarse y qué puede hacer",
+        placeholder: "Por ejemplo: clasificas los nuevos tickets de soporte. Lee cada ticket, fija su prioridad y escribe un breve resumen para quien lo atienda."
       },
       model: {
         label: "Modelo",

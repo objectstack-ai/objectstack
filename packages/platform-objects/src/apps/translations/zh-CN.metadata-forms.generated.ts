@@ -3670,7 +3670,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       instructions: {
         label: "指令",
-        helpText: "系统提示词——告诉代理如何行动与可以做什么"
+        helpText: "系统提示词——告诉代理如何行动与可以做什么",
+        placeholder: "例如：你负责分拣新的客服工单。阅读每张工单，设定优先级，并为接手的人写一段简短摘要。"
       },
       model: {
         label: "模型",

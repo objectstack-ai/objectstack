@@ -2809,6 +2809,10 @@ function FieldControl({
   // that declares nothing keeps the value-driven choice.
   if (effectiveType === 'string') {
     const maxLength = fieldSpec?.maxLength;
+    // The form row's declared `placeholder` (the spec's `FormField.placeholder`,
+    // served localized) greys in behind an empty box. It is never a value:
+    // nothing is written until the author types (objectstack#41697).
+    const placeholder = typeof fieldSpec?.placeholder === 'string' && fieldSpec.placeholder ? fieldSpec.placeholder : undefined;
     const declaredSingleLine = inferWidget(fieldSpec, undefined) === 'text';
     const valueReadsLong =
       typeof value === 'string' &&
@@ -2826,6 +2830,7 @@ function FieldControl({
           aria-required={ariaRequired}
           rows={4}
           value={(value as string | undefined) ?? ''}
+          placeholder={placeholder}
           maxLength={maxLength}
           onChange={(e) => onChange(e.target.value || undefined)}
           readOnly={readOnly}
@@ -2838,6 +2843,7 @@ function FieldControl({
         aria-labelledby={ariaLabelledBy}
         aria-required={ariaRequired}
         value={(value as string | undefined) ?? ''}
+        placeholder={placeholder}
         maxLength={maxLength}
         onChange={(e) => onChange(e.target.value || undefined)}
         readOnly={readOnly}
