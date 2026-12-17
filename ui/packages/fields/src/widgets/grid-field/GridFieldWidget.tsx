@@ -19,6 +19,7 @@ import { formatDate, formatDateTime, resolveFieldRuleState, toDisplayDate, type 
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
+import type { LookupFilterEntry } from '../lookupRecordReference.js';
 import {
   amountCurrencyOf,
   pickedAmountCurrencyOf,
@@ -1451,6 +1452,13 @@ function GridFieldBody({
       );
     }
     if (c.type === 'lookup') {
+      // The child field's picker keys, carried onto the column in memory by
+      // `@object-ui/plugin-form`'s column derivation (objectstack#41749; the
+      // spec's inline column declares neither): the cell's candidates and its
+      // "+ New" follow the field's declaration, as on the record form. A
+      // `{ $record }` entry is left out by the picker: this cell carries no
+      // record-form stamp.
+      const picker = c as GridColumn & { lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean };
       return (
         <LookupField
           value={val}
@@ -1460,7 +1468,10 @@ function GridFieldBody({
           dataSource={cellSource}
           onSelectRecord={(rec: any, picked?: { sourceFields?: Readonly<Record<string, unknown>> | null }) => applyLookupSelection(rowIdx, c, rec, picked)}
           compact
-          field={{ reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—' } as any}
+          field={{
+            reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—',
+            lookupFilters: picker.lookupFilters, allowCreate: picker.allowCreate,
+          } as any}
           disabled={locked}
           // The published `error` slot, not a hand-rolled attribute: LookupField
           // already puts `aria-invalid` on its own focusable trigger from it.
