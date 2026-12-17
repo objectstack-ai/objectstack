@@ -3664,7 +3664,7 @@ const zhHant = {
       noDeliveryTitle: '此處無法傳送驗證郵件',
       noDeliveryDescription: '此部署不傳送郵件，因此驗證連結無法送達。請聯絡管理員：需要由管理員為你建立賬號，或准許你的賬號加入。',
       noDeliveryInvitationTitle: '還差一步：請管理員讓你加入組織',
-      noDeliveryInvitationDescription: '此部署不傳送郵件，無法驗證你的郵箱，所以不能在這裡接受邀請。請告訴邀請你的人：由平臺管理員開啟這份邀請，點「直接加入組織」。之後重新登入即可進入組織。',
+      noDeliveryInvitationDescription: '此部署不傳送郵件，無法驗證你的郵箱，所以不能在這裡接受邀請。請告訴邀請你的人：由平台管理員開啟這份邀請，點“直接加入組織”。之後重新登入即可進入組織。',
     },
     setup: {
       welcomeTitle: '歡迎使用 ObjectStack',
