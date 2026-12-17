@@ -29,7 +29,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { ActionRunner, type ActionResult, type ParamCollectionHandler, type ToastHandler } from '../ActionRunner';
+import { ActionRunner, type ActionDef, type ActionResult, type ParamCollectionHandler, type ToastHandler } from '../ActionRunner';
 
 const PARAMS = [
   { name: 'email', label: 'Email', type: 'text' },
@@ -206,5 +206,93 @@ describe('ActionRunner — the param-collection session (`run`, objectui#13161)'
     expect(api).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ success: false, error: REFUSAL });
     expect(toast).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * `ActionRunner.onParamDialog`: a surface that draws a busy face across
+ * `execute` hears when its param dialog waits on the person (`true`) and when
+ * the collected values go out (`false`), so the face is drawn only while they
+ * are out (Setup › API keys › Create key asks for a name and an expiry first).
+ * Each row records what the listener had said by the time the request was
+ * sent, which pins the order, not just the calls.
+ */
+describe('ActionRunner.onParamDialog — the param dialog waits on the person, the values go out', () => {
+  let runner: ActionRunner;
+  let said: boolean[];
+  let saidAtDispatch: boolean[][];
+  const listener = (open: boolean) => { said.push(open); };
+  const action = (): ActionDef => ({ type: 'api', name: 'create_api_key', actionParams: PARAMS });
+
+  beforeEach(() => {
+    runner = new ActionRunner({});
+    runner.setToastHandler(vi.fn<ToastHandler>());
+    said = [];
+    saidAtDispatch = [];
+    runner.registerHandler('api', async (def): Promise<ActionResult> => {
+      saidAtDispatch.push([...said]);
+      return def.params?.email === 'taken@example.com' ? { success: false, error: REFUSAL } : { success: true };
+    });
+  });
+
+  it('opens before the dialog is asked, and closes before the returned values are sent', async () => {
+    const dialog = deferred<Record<string, any> | null>();
+    let saidWhenAsked: boolean[] = [];
+    runner.setParamCollectionHandler(() => { saidWhenAsked = [...said]; return dialog.promise; });
+    const def = action();
+    runner.onParamDialog(def, listener);
+
+    const pending = runner.execute(def);
+    await vi.waitFor(() => expect(saidWhenAsked).toEqual([true]));
+    expect(saidAtDispatch).toEqual([]);
+
+    dialog.resolve({ email: 'ada@example.com' });
+    await expect(pending).resolves.toMatchObject({ success: true });
+    expect(saidAtDispatch).toEqual([[true, false]]);
+    expect(said).toEqual([true, false]);
+  });
+
+  it('a cancelled dialog says nothing after it opened, and nothing is sent', async () => {
+    runner.setParamCollectionHandler(async () => null);
+    const def = action();
+    runner.onParamDialog(def, listener);
+
+    await runner.execute(def);
+    expect(said).toEqual([true]);
+    expect(saidAtDispatch).toEqual([]);
+  });
+
+  it('session run: each run closes it before its request, and a refusal opens it again', async () => {
+    runner.setParamCollectionHandler(async (_p, _a, _i, run) => {
+      expect((await run!({ email: 'taken@example.com' })).success).toBe(false);
+      expect(said).toEqual([true, false, true]);
+      expect((await run!({ email: 'ada@example.com' })).success).toBe(true);
+      return { email: 'ada@example.com' };
+    });
+    const def = action();
+    runner.onParamDialog(def, listener);
+
+    await expect(runner.execute(def)).resolves.toMatchObject({ success: true });
+    expect(saidAtDispatch).toEqual([[true, false], [true, false, true, false]]);
+    expect(said).toEqual([true, false, true, false]);
+  });
+
+  it('reaches a dispatch made with a call context (a scoped runner); silent once released, or with no param dialog', async () => {
+    runner.setParamCollectionHandler(async () => ({ email: 'ada@example.com' }));
+    const def = action();
+    const release = runner.onParamDialog(def, listener);
+    await runner.execute(def, { objectName: 'sys_api_key' });
+    expect(said).toEqual([true, false]);
+
+    release();
+    await runner.execute(def);
+    expect(said).toEqual([true, false]);
+
+    const plain: ActionDef = { type: 'api', name: 'ping' };
+    const onPlain = vi.fn();
+    runner.onParamDialog(plain, onPlain);
+    await runner.execute(plain);
+    expect(saidAtDispatch).toHaveLength(3);
+    expect(onPlain).not.toHaveBeenCalled();
   });
 });
