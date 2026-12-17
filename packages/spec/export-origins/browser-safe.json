@@ -180,7 +180,6 @@
     "hasPlatformObjectPrefix": "src/system/constants/platform-object-names.ts#hasPlatformObjectPrefix (function)",
     "htmlToPlainText": "src/data/field-plain-text.ts#htmlToPlainText (function)",
     "isAcceptedFilterComparand": "src/data/filter-comparand-type.ts#isAcceptedFilterComparand (function)",
-    "isAggregateCompatibleWithFieldType": "src/data/aggregate-field-type-compatibility.ts#isAggregateCompatibleWithFieldType (function)",
     "isAggregatedViewContainer": "src/ui/view-container-expansion.ts#isAggregatedViewContainer (function)",
     "isBodyTableRelationship": "src/data/related-list-body-table.ts#isBodyTableRelationship (function)",
     "isContextToken": "src/data/context-tokens.ts#isContextToken (function)",

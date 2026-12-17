@@ -72,7 +72,6 @@ export { recordChangeTriggerHookEvents } from '../automation/record-change-trigg
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
-export { isAggregateCompatibleWithFieldType } from '../data/aggregate-field-type-compatibility';
 export { emptyGroupValueFor } from '../data/aggregation-policy';
 export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
 export { nextUtcCalendarDay, utcInstantMs, type UnboundedAbove } from '../data/calendar-day';

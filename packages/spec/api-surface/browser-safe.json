@@ -181,7 +181,6 @@
     "hasPlatformObjectPrefix (function)",
     "htmlToPlainText (function)",
     "isAcceptedFilterComparand (function)",
-    "isAggregateCompatibleWithFieldType (function)",
     "isAggregatedViewContainer (function)",
     "isBodyTableRelationship (function)",
     "isContextToken (function)",

@@ -79,6 +79,7 @@ import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLoc
 import { PaginationConfigSchema } from '@objectstack/spec/ui';
 import type { ColumnSummary, GroupingConfig } from '@objectstack/spec/ui';
 import {
+  isAggregateCompatibleWithFieldType,
   platformProvisionsStorage,
   resolveInjectedSystemColumns,
   type SearchFieldMeta,
@@ -86,7 +87,6 @@ import {
 import {
   BOOLEAN_VALUE_TYPES,
   canonicalAstOperator,
-  isAggregateCompatibleWithFieldType,
   isVirtualSearchField,
   normalizeFilterOperator,
   resolveI18nLabel as resolveInlineI18nLabel,
