@@ -153,6 +153,18 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  *   test panel still runs. A save made while it was off is not replayed.
  * - `record_not_readable`: the record is gone, or the account may not read it.
  *
+ * The checks the host owes again when a queued run starts (D3, "What the host
+ * owes at the start of a run"; objectstack#41708):
+ *
+ * - `condition_not_met`: the trigger's `condition` no longer holds on the
+ *   record when the run starts (the record changed after the save that handed
+ *   it over).
+ * - `field_locked`: the write-back field is read-only on that record when the
+ *   run starts (`readonly`, or `readonlyWhen`: a lock, a closed record), so the
+ *   write would be refused; the model is not called.
+ * - `expired`: the run was not started within the host's window after its
+ *   save (a queue backlog, a republish or a sleep). The window is the host's.
+ *
  * The three bounds of D6, as `AgentRunRefusalBound` spells the first two:
  *
  * - `same_agent`: the write's chain names this agent as its nearest run (bound 1).
@@ -164,6 +176,9 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  * - `free_plan`: the organization's plan runs no agent in the background.
  * - `no_seat`: the bound account holds no seat.
  * - `budget_exhausted`: the organization's AI budget is spent.
+ * - `agent_run_cap`: the host's cap on one agent's background runs across
+ *   records, in a window, is reached. The window and the number are the
+ *   host's. Not `rate`, which is D6's bound 3 on one record.
  * - `check_unavailable`: a store or a quota the host must read could not be
  *   read, so the host failed closed (D3).
  */
@@ -176,12 +191,16 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
   'agent_changed',
   'paused',
   'record_not_readable',
+  'condition_not_met',
+  'field_locked',
+  'expired',
   'same_agent',
   'chain_cap',
   'rate',
   'free_plan',
   'no_seat',
   'budget_exhausted',
+  'agent_run_cap',
   'check_unavailable',
 ]));
 
@@ -239,7 +258,8 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
     ),
     name: z.string().optional().describe('Display name, when the store resolved one'),
   }).optional().describe(
-    'Who ran it. Absent only on a background run skipped with no_account: no account was bound to run as',
+    'Who ran it. Absent until the account was entered: a queued run, and a run skipped before the entrance '
+    + '(no_account among them)',
   ),
   startedAt: z.string().describe('Start time (ISO 8601)'),
   endedAt: z.string().optional().describe('End time (ISO 8601); absent while running'),

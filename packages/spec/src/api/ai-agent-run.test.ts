@@ -153,12 +153,21 @@ describe('AiAgentRunSchema — a background run (ADR-0165, #40917)', () => {
   it('parses a skipped run with each reason ADR-0165 D3 and D6 name, and the host\'s', () => {
     for (const skipReason of [
       'no_account', 'account_suspended', 'account_retired', 'agent_disabled', 'agent_inactive', 'agent_changed',
-      'paused', 'record_not_readable', 'same_agent', 'chain_cap', 'rate', 'free_plan', 'no_seat',
-      'budget_exhausted', 'check_unavailable',
+      'paused', 'record_not_readable', 'condition_not_met', 'field_locked', 'expired', 'same_agent', 'chain_cap',
+      'rate', 'free_plan', 'no_seat', 'budget_exhausted', 'agent_run_cap', 'check_unavailable',
     ]) {
       const skipped = { ...background, status: 'skipped', writeBack: 'none', skipReason };
       expect(AiAgentRunSchema.safeParse(skipped).success, skipReason).toBe(true);
     }
+  });
+
+  it('parses a run skipped before the entrance, and a run still running, with no subject (#41708)', () => {
+    const { startedBy: _s, ...noSubject } = background;
+    for (const skipReason of ['agent_inactive', 'condition_not_met', 'expired', 'agent_run_cap']) {
+      expect(AiAgentRunSchema.safeParse({ ...noSubject, status: 'skipped', writeBack: 'none', skipReason }).success, skipReason).toBe(true);
+    }
+    const { endedAt: _e, durationMs: _d, ...open } = noSubject as Record<string, unknown>;
+    expect(AiAgentRunSchema.safeParse({ ...open, status: 'running', writeBack: 'none' }).success).toBe(true);
   });
 
   it('parses a run skipped with no account bound, which has no subject', () => {

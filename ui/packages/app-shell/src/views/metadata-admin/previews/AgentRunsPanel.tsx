@@ -132,12 +132,16 @@ const SKIP_KEY: Record<AiAgentRunSkipReason, string> = {
   agent_changed: 'engine.agentRun.skip.agentChanged',
   paused: 'engine.agentRun.skip.paused',
   record_not_readable: 'engine.agentRun.skip.recordNotReadable',
+  condition_not_met: 'engine.agentRun.skip.conditionNotMet',
+  field_locked: 'engine.agentRun.skip.fieldLocked',
+  expired: 'engine.agentRun.skip.expired',
   same_agent: 'engine.agentRun.skip.sameAgent',
   chain_cap: 'engine.agentRun.skip.chainCap',
   rate: 'engine.agentRun.skip.rate',
   free_plan: 'engine.agentRun.skip.freePlan',
   no_seat: 'engine.agentRun.skip.noSeat',
   budget_exhausted: 'engine.agentRun.skip.budgetExhausted',
+  agent_run_cap: 'engine.agentRun.skip.agentRunCap',
   check_unavailable: 'engine.agentRun.skip.checkUnavailable',
 };
 

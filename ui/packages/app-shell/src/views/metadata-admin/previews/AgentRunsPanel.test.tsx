@@ -9,8 +9,8 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
-import { AiAgentRunErrorSchema, AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
-import { AgentRunsPanel, RECENT_RUNS_COUNT } from './AgentRunsPanel';
+import { AiAgentRunErrorSchema, AiAgentRunSkipReasonSchema, AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
+import { AgentRunsPanel, RECENT_RUNS_COUNT, skipReasonText } from './AgentRunsPanel';
 import {
   AGENT_RUNS_FILTERS,
   fetchAgentRuns,
@@ -304,4 +304,19 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
     answer(200, { success: true, data: { runs: [{ id: 'r1' }] } });
     expect((await fetchAgentRuns('a')).kind).toBe('unknown');
   });
+});
+
+describe('[#41708] every skip reason the run contract names has a sentence', () => {
+  // The words a host records when a queued run starts (condition_not_met,
+  // field_locked, expired) and its own cap on one agent (agent_run_cap) joined
+  // the closed set; the panel must say each in words, never echo its key.
+  for (const locale of ['en', 'zh']) {
+    it(`in ${locale}`, () => {
+      for (const reason of AiAgentRunSkipReasonSchema.options) {
+        const text = skipReasonText(reason, locale);
+        expect(text, reason).not.toMatch(/^engine\.agentRun\.skip\./);
+        expect(text.length, reason).toBeGreaterThan(0);
+      }
+    });
+  }
 });
