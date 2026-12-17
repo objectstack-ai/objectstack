@@ -169,6 +169,11 @@
               "status": "planned",
               "verifiedAt": "2026-10-19",
               "note": "Planned with its container `navigation.dataSource` (see that row): the page element binding's own key, reused by reference, and read by no console on a navigation entry yet. The dotted path selecting the value the entry's `visible` reads as `data`."
+            },
+            "face": {
+              "status": "planned",
+              "verifiedAt": "2026-12-17",
+              "note": "Planned with its container `navigation.dataSource` (see that row): the page element binding's own key (#41762), reused by reference, and read by no console on a navigation entry. On a page element it is live (objectui: packages/react/src/SchemaRenderer.tsx draws `ElementApiDataSourceQuietFace` for `face: 'quiet'`); a navigation entry draws no face for its binding, and the key's describe says it changes nothing there. When the navigation renderer half lands, it either draws the quiet face or its card refuses the key on this door."
             }
           }
         },
