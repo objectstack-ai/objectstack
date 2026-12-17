@@ -290,6 +290,17 @@ describe('the new copy in the translated bundles', () => {
       }
     });
   }
+
+  // The link dialog names the no-mail way in by the admit action's label, so
+  // each locale must quote the label that locale draws on the button.
+  for (const [locale, bundle] of [['en', enObjects], ...TRANSLATED] as const) {
+    it(`${locale}: the Invite link dialog names Add to Organization Directly by its own label`, () => {
+      const label = bundleAction(bundle, 'sys_invitation', 'admit_invitation')?.label;
+      const description = bundleAction(bundle, 'sys_invitation', 'copy_invitation_link')?.resultDialog?.description;
+      expect(typeof label, `${locale} admit_invitation.label`).toBe('string');
+      expect(description, `${locale} copy_invitation_link.resultDialog.description`).toContain(label as string);
+    });
+  }
 });
 
 // ── sys_invitation.admit_invitation (ADR-0093 D1 amendment, ruling record

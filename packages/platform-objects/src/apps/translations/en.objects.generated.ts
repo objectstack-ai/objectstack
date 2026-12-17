@@ -1136,7 +1136,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Copy Invite Link",
         resultDialog: {
           title: "Invite link",
-          description: "Anyone who opens this link can accept the invitation, so share it only with the person you invited. It stops working once the invitation is accepted, declined, canceled or expires.",
+          description: "Anyone who opens this link can use the invitation, so share it only with the person you invited. It stops working once the invitation is accepted, declined, canceled or expires. If this server sends no mail, they cannot verify their address after signing up: a platform administrator then opens this invitation and chooses Add to Organization Directly, and they sign in again.",
           acknowledge: "Done",
           fields: {
             acceptUrl: "Invite link"
