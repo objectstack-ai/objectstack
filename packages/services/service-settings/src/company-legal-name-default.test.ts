@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineUpdateDispatch } from '@objectstack/objectql';
 import type { IDataEngine } from '@objectstack/spec/contracts';
-import { SettingsService } from './settings-service.js';
+import { SettingsService, type SettingsOrganizationSource } from './settings-service.js';
 import { wrapEngineAsSettingsEngine } from './settings-service-plugin.js';
 import type { SettingsEngine } from './settings-service.types.js';
 import { companySettingsManifest } from './manifests/company.manifest.js';
@@ -65,12 +65,15 @@ function makeEngine(organizations: Row[]) {
   };
 }
 
-function rig(organizations: Row[]) {
+function rig(
+  organizations: Row[],
+  derived: Awaited<ReturnType<SettingsOrganizationSource>> = { kind: 'no-organization-object' },
+) {
   const { engine, settingRows } = makeEngine(organizations);
   const logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() };
   const svc = new SettingsService({ env: {}, logger } as any);
   svc.registerManifest(companySettingsManifest);
-  svc.bindEngine(engine, undefined, { organization: async () => ({ kind: 'no-organization-object' }) });
+  svc.bindEngine(engine, undefined, { organization: async () => derived });
   return { svc, settingRows, logger };
 }
 
@@ -119,6 +122,17 @@ describe('Company legal name defaults to the organization name until saved (obje
     expect((await svc.get('company', 'legal_name', { tenantId: 'org_missing' })).value ?? null).toBeNull();
     expect((await svc.get('company', 'legal_name', { tenantId: 'org_blank' })).value ?? null).toBeNull();
     expect((await svc.get('company', 'legal_name', {})).value ?? null).toBeNull();
+  });
+
+  it('a caller with no organization of its own reads the derived organization name, and empty where none is derived', async () => {
+    // ADR-0131 D9: with no wall and one organization, the deployment derives
+    // that organization for a caller that names none.
+    const solo = rig([{ id: 'org_solo', name: 'Solo Trading' }], { kind: 'derived', organizationId: 'org_solo' });
+    expect(await solo.svc.get('company', 'legal_name', {}))
+      .toMatchObject({ value: 'Solo Trading', source: 'default' });
+    // Several organizations: D9 derives none, so nothing is named.
+    const several = rig(ORGS, { kind: 'refuse', reason: 'ambiguous-organization', organizationCount: 2 });
+    expect((await several.svc.get('company', 'legal_name', {})).value ?? null).toBeNull();
   });
 
   it('an organization read that fails leaves the legal name empty and says so once', async () => {
