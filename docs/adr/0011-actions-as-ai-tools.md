@@ -322,6 +322,30 @@ asking; an action the user can't invoke simply isn't offered.
 > its presence does not make an action destructive. The maintainer ruled it on #7828 (record `5265943521`, 2026-08-12,
 > Option A): the classifier reads "declared semantics only", and the `confirmText` leg is dropped.
 
+> **Note (2026-12-17): `run_action` and `resume_run` no longer take `confirm`.** This is the change the
+> **When it binds** bullet of the 2026-11-15 note above waits for. That bullet reads "Until that change ships, every
+> door gates on the member as before", and it keeps the addendum's sentence that a C action is refused "until the call
+> carries `confirm: true`" as the description of the running code. The 2026-10-30 addendum below says so in two
+> places: the paragraph "How the declarations reach an agent", and its last paragraph, where a C action "is still
+> refused `428` until the call is confirmed". All three were the record on their dates; the change has shipped, and as
+> descriptions of what the two MCP tools run they are superseded. The doors' change merged as PR #34202 (`60fca0f7`,
+> 2026-11-16): `run_action` and `resume_run` stopped reading the member and hand a declared-gated call to the person
+> (`packages/runtime/src/action-execution.ts#aiDoorConfirmation`, `#handOffActionConfirmation`). The maintainer then
+> retired the member from both tools' input on #34209: record `6909355256`, 2026-11-16T06:38Z, option A, in the
+> maintainer's words 「现在退役，随 #34209 一起改」. That merged as PR #34358 (`8c6ddc58`, 2026-11-16). A call that
+> carries `confirm`, `true` or `false`, is refused by the tool's closed input on every action, gated or not, before
+> anything is resolved or run, and the refusal tells the caller to resend without it
+> (`packages/mcp/src/mcp-http-tools.ts#RETIRED_CONFIRMATION_MEMBER`). Rule 5 of the contract
+> (`packages/spec/src/contracts/ai-service.ts#AI_ACTION_CONFIRMATION_CAPABILITY`) says the same: the two tools "do not
+> accept it at all". Both changes are in `@objectstack/mcp` 18.6.0. What a C action is answered over MCP is therefore
+> the "How the person is asked" sequence of the 2026-11-15 note: `428 ACTION_CONFIRMATION_REQUIRED` stays the envelope
+> of every refusal under the contract, a hand-off is no refusal, and no step falls back to the member. Outside these
+> two tools the member is still read: by the MCP `delete_record` and `delete_records` tools (the 2026-12-16 note
+> above), and by a host's own door under the `ai` posture
+> (`packages/spec/src/contracts/ai-service.ts#AI_ACTION_CONFIRMATION_MEMBER`). The addendum's buckets, and its rule
+> that a C action's confirmation is never relaxed, are unchanged. The rest of the addendum's last paragraph (the `401`
+> at the identity route, and the decision on #28178) is not re-read here.
+
 ---
 
 ## Migration Path
