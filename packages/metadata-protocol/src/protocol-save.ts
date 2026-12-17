@@ -33,6 +33,7 @@ import { ConflictError, itemDiscriminator, readLegacyOrganizationRows } from '@o
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
 import { authoringClientOf } from './draft-changes.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import {
     TRANSLATED_ECHO_NOTICE_ID,
