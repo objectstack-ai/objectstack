@@ -58,6 +58,13 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 // whole budget. The specifier must match `loadFormula`'s exactly — ESM caches
 // by resolved specifier, and a different spelling warms a different entry.
 import '@objectstack/formula';
+// The rest of the module graph's dynamic imports this file reaches —
+// `celAuthoring.ts` (lint), `ToolBindingFields.tsx` (metadata-core) and
+// `anchors.ts` (plugin-detail): their first load is paid at collection, never
+// inside a clocked case (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@object-ui/plugin-detail';
 
 // objectui#4697 — `ConditionBuilder` calls `useObjectFields(objectName)`
 // unconditionally, so a mount-time fetch would escape to the real network. The
