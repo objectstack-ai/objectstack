@@ -568,3 +568,112 @@ describe('openNodeRequest — organization attribution (cloud#1395, #10101)', ()
     expect((await globalObj.find('sys_approval_request', {}))[0].organization_id).toBe('org_actor');
   });
 });
+
+// ─── Service-written snapshot keys cannot be seeded from authored config ─────
+//
+// A request's node snapshot (`node_config_json`) is the authored node config
+// plus keys only the service writes. Three of them carry who a continuation
+// runs as: the stranded-continuation journal (`__strandedContinuation`, which
+// `continueRestoredRun` replays with its `resumedBy` / `deciderCredential` /
+// `chainEndedBy`), and those members as bare names. `openNodeRequest` copies
+// the config it is handed into the snapshot and deletes only the agent-chain
+// keys, so what keeps the others out is the node's config contract: a closed
+// object, which refuses an undeclared key when the flow is registered and
+// again when the executor parses the config, so no request opens with one.
+// The two agent-chain keys are pinned beside them as the control the service
+// also strips.
+describe('approval node config — service-written snapshot keys cannot be authored', () => {
+  const SEEDED: Record<string, unknown> = {
+    __strandedContinuation: {
+      decision: 'approve', branchLabel: 'approve', output: { decision: 'approve' },
+      resumedBy: 'u9', deciderCredential: 'session',
+    },
+    resumedBy: 'u9',
+    deciderCredential: 'session',
+    chainEndedBy: 'session',
+    __agentChain: [{ agent: 'a1' }],
+    __agentChainEnded: true,
+  };
+
+  let automation: AutomationEngine;
+  let fake: ReturnType<typeof makeFakeEngine>;
+
+  beforeEach(() => {
+    automation = new AutomationEngine(noopLogger as any);
+    fake = makeFakeEngine();
+    const service = new ApprovalService({ engine: fake as any, logger: noopLogger });
+    service.attachAutomation(automation);
+    registerApprovalNode(automation, service, noopLogger);
+    automation.registerNodeExecutor({ type: 'mark', async execute() { return { success: true }; } });
+  });
+
+  function registerSeededFlow(extra: Record<string, unknown>) {
+    automation.registerFlow('seeded_gate', {
+      name: 'seeded_gate', label: 'Seeded gate', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'gate', type: 'approval', label: 'Gate', config: { approvers: [{ type: 'user', value: 'u1' }], ...extra } },
+        { id: 'on_approved', type: 'mark', label: 'Approved' },
+        { id: 'on_rejected', type: 'mark', label: 'Rejected' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'gate' },
+        { id: 'e2', source: 'gate', target: 'on_approved', label: 'approve' },
+        { id: 'e3', source: 'gate', target: 'on_rejected', label: 'reject' },
+      ],
+    } as any);
+  }
+
+  it('the same flow without a seeded key opens its request (control)', async () => {
+    registerSeededFlow({});
+    const result = await automation.execute('seeded_gate', {
+      object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter',
+    });
+    expect(result.status).toBe('paused');
+    expect(await fake.find('sys_approval_request', {})).toHaveLength(1);
+  });
+
+  it.each(Object.keys(SEEDED))('a node config naming `%s` is refused and opens no request', async (key) => {
+    let refusal: unknown;
+    try {
+      registerSeededFlow({ [key]: SEEDED[key] });
+    } catch (err) {
+      refusal = err;
+    }
+    // Refused at registration, on the node's config, naming the key.
+    const issues = (refusal as { issues?: Array<{ path: unknown[]; message: string }> } | undefined)?.issues ?? [];
+    const onKey = issues.filter((i) => i.path.join('.') === `nodes.1.config.${key}`);
+    expect(onKey).toHaveLength(1);
+    expect(onKey[0].message).toContain(`\`${key}\``);
+    // And nothing runs: no flow was registered, so no request opened.
+    await automation.execute('seeded_gate', { object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter' }).catch(() => undefined);
+    expect(await fake.find('sys_approval_request', {})).toHaveLength(0);
+    expect(automation.listSuspendedRuns()).toHaveLength(0);
+  });
+
+  // Registration is not the only way a flow reaches the engine (a stored flow
+  // armed at rest, a direct caller), so the executor's own parse is the gate
+  // `openNodeRequest` sits behind: it is its only caller.
+  it.each(Object.keys(SEEDED))('the approval executor refuses a config naming `%s` before any request opens', async (key) => {
+    const engine = new AutomationEngine(noopLogger as any);
+    const executors: Array<{ type: string; execute: (...args: any[]) => Promise<any> }> = [];
+    const register = engine.registerNodeExecutor.bind(engine);
+    (engine as any).registerNodeExecutor = (executor: any) => { executors.push(executor); return register(executor); };
+    const engineDouble = makeFakeEngine();
+    const service = new ApprovalService({ engine: engineDouble as any, logger: noopLogger });
+    service.attachAutomation(engine);
+    registerApprovalNode(engine, service, noopLogger);
+    const approval = executors.find((e) => e.type === 'approval')!;
+
+    const result = await approval.execute(
+      { id: 'gate', type: 'approval', label: 'Gate', config: { approvers: [{ type: 'user', value: 'u1' }], [key]: SEEDED[key] } },
+      new Map<string, unknown>([['$runId', 'run_1'], ['$record', { id: 'd1' }]]),
+      { object: 'crm_deal', userId: 'submitter' },
+    );
+
+    expect(result.success).toBe(false);
+    // The refusal names the key (its wording is the contract's, not pinned here).
+    expect(String(result.error)).toContain(`\`${key}\``);
+    expect(await engineDouble.find('sys_approval_request', {})).toHaveLength(0);
+  });
+});
