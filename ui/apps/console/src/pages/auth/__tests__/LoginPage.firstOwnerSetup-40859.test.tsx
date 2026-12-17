@@ -125,3 +125,38 @@ describe('LoginPage — the empty instance leads to the first-run owner wizard (
     },
   );
 });
+
+describe('LoginPage — sign-up turned off on a deployment with no account yet (objectstack#41265)', () => {
+  function signUpOffConfig(): AuthPublicConfig & typeof DEV_SEED {
+    return {
+      ...DEV_SEED,
+      emailPassword: { enabled: true, disableSignUp: true, requireEmailVerification: false },
+      features: { audiencePosture: 'open' as AudiencePosture },
+    };
+  }
+
+  it('with zero users, the card asks to sign in and nobody is welcomed back', async () => {
+    renderLogin(signUpOffConfig(), false);
+    await screen.findByTestId('dev-admin-hint');
+    await screen.findByLabelText('Email');
+
+    expect(await screen.findByRole('heading', { name: en.login.title })).toBeInTheDocument();
+    expect(screen.getByText(en.login.description)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: en.login.welcomeTitle })).toBeNull();
+    // Sign-up is off: no owner path is offered either.
+    expect(screen.queryByRole('heading', { name: en.login.firstOwner.title })).toBeNull();
+    expect(screen.queryByTestId('first-owner-sign-up')).toBeNull();
+    expect(screen.queryByRole('link', FIRST_OWNER_LINK)).toBeNull();
+  });
+
+  it('with users present, the card keeps welcoming back', async () => {
+    renderLogin(signUpOffConfig(), true);
+    await screen.findByTestId('dev-admin-hint');
+    await screen.findByLabelText('Email');
+    await waitFor(() => expect(bootstrapProbes).toBeLessThanOrEqual(1));
+
+    expect(screen.getByRole('heading', { name: en.login.welcomeTitle })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: en.login.title })).toBeNull();
+    expect(screen.queryByRole('link', FIRST_OWNER_LINK)).toBeNull();
+  });
+});
