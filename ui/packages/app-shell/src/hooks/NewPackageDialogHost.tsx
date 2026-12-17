@@ -20,7 +20,7 @@
  */
 
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { NewPackageDialogContext } from './newPackageDialogContext.js';
 import { forgetPackageListReads } from '../views/studio-design/packages-io.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
@@ -30,6 +30,13 @@ const CreatePackageDialog = React.lazy(() =>
 );
 
 export function NewPackageDialogHost({ children }: { children: React.ReactNode }) {
+  // Outside a router (a host or test that renders the shell bare) there is
+  // nowhere to land a created package: the doors keep their links.
+  if (!useInRouterContext()) return <>{children}</>;
+  return <RoutedNewPackageDialogHost>{children}</RoutedNewPackageDialogHost>;
+}
+
+function RoutedNewPackageDialogHost({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const [open, setOpen] = React.useState(false);
   // Mounted on first open and kept, so closing plays the dialog's own exit.
