@@ -292,3 +292,20 @@ describe('applyConversionsToStoredItem (stored sys_metadata rows)', () => {
     expect(todos[0]!.reason).toContain('`$or`');
   });
 });
+
+describe('[#40481] an inherited object-member type name is a type with no collection', () => {
+  // Every table this seam reads (the two spelling maps and the stored-only
+  // collections) is an ordinary object, so each is read by own key: an
+  // inherited member must not become a collection the chain replays over.
+  it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf'])(
+    'a stored %s row comes back untouched, by reference, as a `fieldz` row does',
+    (type) => {
+      const control = { name: 'probe', label: 'Probe' };
+      expect(applyConversionsToStoredItem('fieldz', control)).toBe(control);
+      const row = { name: 'probe', label: 'Probe' };
+      const notices: ConversionNotice[] = [];
+      expect(applyConversionsToStoredItem(type, row, { onNotice: (n) => notices.push(n) })).toBe(row);
+      expect(notices).toEqual([]);
+    },
+  );
+});

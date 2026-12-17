@@ -18,6 +18,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  getMetadataTypeCarryForwardRetirement,
   getMetadataTypeRedactor,
   isStoredMetadataBodyObject,
   listMetadataTypeRedactorTypes,
@@ -504,5 +505,27 @@ describe('[ruling B+ on #24966] the third resolution: a redactor DERIVED from th
 
   it('the derivation is memoised per schema identity: one redactor across lookups', () => {
     expect(getMetadataTypeRedactor('webhook')).toBe(getMetadataTypeRedactor('webhook'));
+  });
+});
+
+describe('[#40481] an inherited object-member name is a type with no redactor, read by own key', () => {
+  // The built-in tables are ordinary objects: a bare index answered the
+  // `Object` function for `constructor` and a prototype method for
+  // `toString`, which the diff door then ran as the redactor (500).
+  const INHERITED = ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf'];
+
+  it.each(INHERITED)('getMetadataTypeRedactor(%s) answers undefined, as an unknown word does', (type) => {
+    expect(getMetadataTypeRedactor('fieldz')).toBeUndefined();
+    expect(getMetadataTypeRedactor(type)).toBeUndefined();
+  });
+
+  it.each(INHERITED)('getMetadataTypeCarryForwardRetirement(%s) answers undefined', (type) => {
+    expect(getMetadataTypeCarryForwardRetirement(type)).toBeUndefined();
+  });
+
+  it.each(INHERITED)('a stored %s body is served as-is, as a `fieldz` body is', (type) => {
+    const body = { name: 'probe', password: 'p' };
+    expect(redactStoredMetadataBody('fieldz', body)).toEqual({ ok: true, body });
+    expect(redactStoredMetadataBody(type, body)).toEqual({ ok: true, body });
   });
 });
