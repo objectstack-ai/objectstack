@@ -42,6 +42,7 @@ import {
   AiAgentBackgroundSchema,
   AiAgentRunErrorSchema,
   AiAgentRunResponseSchema,
+  AiAgentRunSkipReasonSchema,
   AiAgentRunsResponseSchema,
   type AiAgentBackground,
   type AiAgentBackgroundError,
@@ -92,10 +93,40 @@ function agentPath(agentName: string): string {
   return `${apiBase()}/ai/agents/${encodeURIComponent(agentName)}`;
 }
 
+/**
+ * A host newer than this bundle can record a skip word the bundle's
+ * `AiAgentRunSkipReasonSchema` does not hold yet. The contract's own reading of
+ * an unknown `error.code` (its jsdoc on `AiAgentRunErrorCodeSchema`: shown as a
+ * generic failure "rather than refusing the body") applies to it the same way:
+ * a skipped run whose `skipReason` is a word this bundle does not know reads as
+ * a skipped run with no reason, and the rest of the page is shown.
+ *
+ * Narrow on purpose: only a string `skipReason` outside the enum, on a run whose
+ * `status` is `skipped`, is dropped. Every other shape — a non-string word, an
+ * unknown word on a run that is not skipped, any other field off the contract —
+ * is left as it came and still fails the page's parse (`unknown`).
+ */
+function dropUnknownSkipReasons(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || !Array.isArray((data as { runs?: unknown }).runs)) return data;
+  const page = data as { runs: unknown[] };
+  let changed = false;
+  const runs = page.runs.map((run) => {
+    if (!run || typeof run !== 'object') return run;
+    const { skipReason, status } = run as { skipReason?: unknown; status?: unknown };
+    if (status !== 'skipped' || typeof skipReason !== 'string') return run;
+    if (AiAgentRunSkipReasonSchema.safeParse(skipReason).success) return run;
+    changed = true;
+    const { skipReason: _unknown, ...rest } = run as Record<string, unknown>;
+    return rest;
+  });
+  return changed ? { ...page, runs } : data;
+}
+
 async function classify<T, E = AiAgentRunError>(
   res: Response,
   dataSchema: ParseableSchema,
   errorSchema: ParseableSchema = AiAgentRunErrorSchema,
+  readData: (data: unknown) => unknown = (data) => data,
 ): Promise<AgentRunCallResult<T, E>> {
   const body = (await res.json().catch(() => null)) as
     | { success?: boolean; data?: T; error?: unknown }
@@ -105,8 +136,9 @@ async function classify<T, E = AiAgentRunError>(
     return { kind: 'not_configured' };
   }
   if (res.ok && body && body.success !== false && body.data !== undefined) {
-    return dataSchema.safeParse(body.data).success
-      ? { kind: 'ok', data: body.data }
+    const data = readData(body.data) as T;
+    return dataSchema.safeParse(data).success
+      ? { kind: 'ok', data }
       : { kind: 'unknown', status: res.status };
   }
   if (body === null && res.ok) return { kind: 'offline' };
@@ -161,7 +193,7 @@ export async function fetchAgentRuns(
       headers: { 'Content-Type': 'application/json' },
       signal,
     });
-    return await classify<AiAgentRunsResponse>(res, AiAgentRunsResponseSchema);
+    return await classify<AiAgentRunsResponse>(res, AiAgentRunsResponseSchema, AiAgentRunErrorSchema, dropUnknownSkipReasons);
   } catch {
     return { kind: 'offline' };
   }

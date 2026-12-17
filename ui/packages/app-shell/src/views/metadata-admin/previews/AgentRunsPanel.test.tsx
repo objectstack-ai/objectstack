@@ -320,3 +320,57 @@ describe('[#41708] every skip reason the run contract names has a sentence', () 
     });
   }
 });
+
+describe('a skip word newer than the bundle reads as a skipped run with no reason', () => {
+  // A host newer than this console can record a skip word the bundle's enum
+  // does not hold yet. The page is not parsed through the contract here: the
+  // point is a body the bundle's schema refuses as sent.
+  const NEW_WORD = 'a_word_from_a_newer_host';
+  const answerPage = (runs: unknown[]) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ success: true, data: { runs, nextCursor: 'c2' } }), { status: 200 })),
+    );
+  const skippedWith = (id: string, skipReason: unknown, over: Record<string, unknown> = {}) => ({
+    ...run(id, { trigger: 'record_update', status: 'skipped', writeBack: 'none', durationMs: undefined }),
+    skipReason,
+    ...over,
+  });
+
+  it('lists every run of the page, the unknown one as skipped with no reason line', async () => {
+    expect(AiAgentRunSkipReasonSchema.safeParse(NEW_WORD).success).toBe(false);
+    answerPage([run('3002'), skippedWith('3001', NEW_WORD), skippedWith('3000', 'no_account')]);
+    const result = await fetchAgentRuns('ticket_summarizer');
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') return;
+    expect(result.data.runs.map((r) => r.id)).toEqual(['3002', '3001', '3000']);
+    expect(result.data.nextCursor).toBe('c2');
+    expect(result.data.runs[1].status).toBe('skipped');
+    expect(result.data.runs[1]).not.toHaveProperty('skipReason');
+    expect(result.data.runs[2].skipReason).toBe('no_account');
+
+    render(<AgentRunsPanel state={ready(result.data.runs as AiAgentRun[], result.data.nextCursor)} variant="full" />);
+    expect(rows()).toHaveLength(3);
+    expect(within(rows()[1]).getAllByRole('cell')[0].textContent).toContain('Skipped');
+    // Only the known word has a reason line, and the new word is never echoed.
+    const reasons = screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain('no AI service account is bound');
+    expect(screen.queryByText(new RegExp(NEW_WORD))).toBeNull();
+  });
+
+  it('still reads any other shape off the contract as unknown', async () => {
+    // An unknown word on a run that is not skipped.
+    answerPage([run('3002'), { ...run('3001'), skipReason: NEW_WORD }]);
+    expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+    // A skip word that is not a string.
+    answerPage([run('3002'), skippedWith('3001', 7)]);
+    expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+    // An unknown word beside another field off the contract.
+    answerPage([run('3002'), skippedWith('3001', NEW_WORD, { writeBack: 'a_new_outcome' })]);
+    expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+    // An unknown status, whatever its skip word.
+    answerPage([run('3002'), skippedWith('3001', NEW_WORD, { status: 'a_new_status' })]);
+    expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+  });
+});
