@@ -1039,14 +1039,7 @@ export class ObjectQL implements IObjectQLEngine {
    *   inline `(ctx: any)`; the params on `ctx` are validated against the
    *   action's declared param contract at dispatch before the handler runs.
    *   The seam itself stays untyped so existing untyped handlers keep working.
-   * @param packageName Optional package owner (for cleanup)
-   * @param coordinate [ADR-0150 D4, #41815] Optional package coordinate of the
-   *   handler, for a registration whose owner label does not imply it: the
-   *   slot a call naming that package reaches. Omitted: the coordinate the
-   *   owner label implies. The engine plugin's authored-action resync passes a
-   *   package-stamped row's package here and keeps its `metadata-service`
-   *   label, so its teardown, the bare dispatch's owner count and the
-   *   runtime's plane gate read the entry as before.
+   * @param packageName Optional package owner (for cleanup); `coordinate`, optional: see `ActionsFacet.registerAction`
    *
    * [#24472] A key another package already holds is still replaced — the last
    * registration runs, as before — but no longer silently: the replacement is

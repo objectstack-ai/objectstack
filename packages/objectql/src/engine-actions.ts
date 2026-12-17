@@ -168,7 +168,19 @@ function isKernelPackageScope(manifest: unknown): boolean {
 
 /** The bodies of the "Action system and packaged-action activation" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class ActionsFacet {
-  /** The body of `ObjectQL#registerAction`; the method's docblock there is its contract. */
+  /**
+   * The body of `ObjectQL#registerAction`; the method's docblock there is its
+   * contract, together with this: [ADR-0150 D4, #41815] the optional
+   * `coordinate` is the handler's package coordinate, for a registration whose
+   * owner label does not imply it: the slot a call naming that package
+   * reaches. Omitted: the coordinate the label implies
+   * ({@link actionHandlerCoordinate}). The engine plugin's authored-action
+   * resync passes a package-stamped row's package and keeps its
+   * `metadata-service` label, so its teardown, the bare dispatch's owner count
+   * ({@link codeOwnerOf}) and the runtime's plane gate read the entry as
+   * before. (`engine.ts` is a facade under a line ceiling, so the contract's
+   * addition lives here.)
+   */
   static registerAction(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'logger' | 'registry'>, objectName: string, actionName: string, handler: (ctx: any) => Promise<any> | any, packageName?: string, coordinate?: string): void {
     const key = `${objectName}:${actionName}`;
     // [ADR-0150 D4, #31673] The package's own slot first: a registration
