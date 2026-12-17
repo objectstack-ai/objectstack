@@ -169,7 +169,7 @@ const CASES: Case[] = [
   { key: 'ref-multi:capability', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, ctx: { capabilityAudience: loaded({ capabilities: [{ name: 'view_deal_sales', grantedBy: ['sales_rep_set'] }], positions: [] }) }, value: ['view_deal_sales'] },
   // No `ctx` at all: a closed list says the capabilities are not available here, inside the same named list (objectstack#34908).
   { key: 'ref-multi:capability', variant: 'no-catalog', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, value: ['view_deal_sales'] },
-  { key: 'ref-multi:skill', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, ctx: { agentSkills: loaded({ options: [{ name: 'triage' }, { name: 'summary' }], sources: new Map(), refused: new Map() }) }, value: ['triage'] },
+  { key: 'ref-multi:skill', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, ctx: { agentSkills: loaded({ options: [{ name: 'triage' }, { name: 'summary' }], sources: new Map(), refused: new Map(), labels: new Map() }) }, value: ['triage'] },
   // No `ctx` at all: the hosts that feed no catalog get the typed-name box inside the same named list (cloud#5879).
   { key: 'ref-multi:skill', variant: 'no-catalog', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, value: ['triage'] },
   { key: 'filter-mode', schema: { type: 'object', title: TITLE }, ctx: { objectFields: loaded([{ name: 'status' }]) }, value: { element: 'dropdown' } },
