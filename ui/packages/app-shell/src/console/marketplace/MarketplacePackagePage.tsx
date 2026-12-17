@@ -2615,7 +2615,7 @@ function MarketplacePackagePageBody() {
           {deploy?.phase === 'served'
             && getRuntimeConfig().defaultEnvironmentId
             && getRuntimeConfig().defaultEnvironmentId === selectedEnv && (
-            <PackageSuggestedBindings packageId={pkg.manifest_id} />
+            <PackageSuggestedBindings packageId={pkg.manifest_id} packageName={suggestedPackageName(pkg.manifest_id)} />
           )}
 
           {/* The package's connector credentials, read from this runtime's
