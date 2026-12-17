@@ -318,7 +318,7 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >
 > 1. P's own item.
 > 2. Else the one item that P's customization group holds. The group is P, its base, and `pairsOf(base)` over the installed packages (ADR-0146 D3). A module's pair is therefore its App's pair, and a legacy `<module>.custom` counts only while it is installed. Two holders in the group are refused.
-> 3. Else the rule's step 2 runs over the active holders outside the group. In that step a platform skill (package-less, `_provenance: 'platform'`) and an environment item are candidates, as in `packages/metadata-core/src/package-scoped-resolution.ts#resolvePackageScopedHolders`. So a platform skill beside a holder in P's closure is two candidates, and that is refused.
+> 3. Else the rule's step 2 runs over the active holders outside the group, as in `packages/metadata-core/src/package-scoped-resolution.ts#resolvePackageScopedHolders`. A platform skill (package-less, `_provenance: 'platform'`) is a candidate beside the holders in P's closure, so a platform skill beside one of them is two candidates, and that is refused. An environment item is never a resolving candidate for an agent in a package (rule (a) above): it is only named in the `outside-closure` refusal. It resolves only for an agent bound to no package, which this rule judges environment-wide.
 >
 > An agent bound to no package resolves environment-wide. A resolved skill whose surface is not the agent's (`ask`, or `both`) is refused.
 >
