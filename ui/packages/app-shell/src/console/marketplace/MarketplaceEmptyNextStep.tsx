@@ -37,7 +37,7 @@ export function MarketplaceEmptyNextStep() {
   return (
     <div className="mt-4 flex flex-col items-center gap-3" data-testid="marketplace-empty-next-step">
       <p>{t('marketplace.emptyNextStep')}</p>
-      <Button size="sm" variant="outline" onClick={() => navigate(build.to)} data-testid="marketplace-empty-build">
+      <Button size="sm" variant="outline" onClick={() => (build.onSelect ? build.onSelect() : navigate(build.to))} data-testid="marketplace-empty-build">
         <Icon className="mr-1.5 h-4 w-4" aria-hidden />
         {build.label}
       </Button>
