@@ -1136,7 +1136,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Copiar enlace de invitación",
         resultDialog: {
           title: "Enlace de invitación",
-          description: "Cualquiera que abra este enlace puede aceptar la invitación, así que compártelo solo con la persona que invitaste. Deja de funcionar cuando la invitación se acepta, se rechaza, se cancela o caduca.",
+          description: "Cualquiera que abra este enlace puede usar la invitación, así que compártalo solo con la persona invitada. Deja de funcionar cuando la invitación se acepta, se rechaza, se cancela o caduca. Si este servidor no envía correos, la persona no puede verificar su dirección tras registrarse: un administrador de la plataforma abre esta invitación y elige «Añadir directamente a la organización», y la persona vuelve a iniciar sesión.",
           acknowledge: "Hecho",
           fields: {
             acceptUrl: "Enlace de invitación"

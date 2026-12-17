@@ -3663,6 +3663,8 @@ const zh = {
       resendUnavailable: '本系统可能未配置邮件发送服务。如果问题持续存在，请联系支持。',
       noDeliveryTitle: '此处无法发送验证邮件',
       noDeliveryDescription: '此部署不发送邮件，因此验证链接无法送达。请联系管理员：需要由管理员为你创建账号，或准许你的账号加入。',
+      noDeliveryInvitationTitle: '还差一步：请管理员让你加入组织',
+      noDeliveryInvitationDescription: '此部署不发送邮件，无法验证你的邮箱，所以不能在这里接受邀请。请告诉邀请你的人：由平台管理员打开这份邀请，点“直接加入组织”。之后重新登录即可进入组织。',
     },
     setup: {
       welcomeTitle: '欢迎使用 ObjectStack',

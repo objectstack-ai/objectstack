@@ -908,8 +908,13 @@ invitee who signs up with a password cannot verify the address or accept; a
 link handed over with the invitation's **Copy Invite Link** action admits the
 sign-up and nothing more. The one exception is an invitee who signs in through
 a social or SSO provider that verifies the address: that account counts as
-verified, so it can accept a copied link without any mail. To bring anyone
-else in there, a platform administrator creates the account
+verified, so it can accept a copied link without any mail. For anyone else
+who signed up through a copied link, a platform administrator opens the
+invitation and chooses **Add to Organization Directly**
+(`POST /api/v1/auth/organization/admit-invitation`): the account joins with the
+invitation's role, the invitation is marked accepted, and the person gets in
+after signing in again. The link's result dialog and the invitee's no-mail
+page both name that step. Otherwise a platform administrator creates the account
 (`POST /api/v1/auth/admin/create-user`), or attaches an account that already
 exists with the member list's **Add Member** action. Add Member is open to
 platform administrators only, and it attaches existing accounts only: it

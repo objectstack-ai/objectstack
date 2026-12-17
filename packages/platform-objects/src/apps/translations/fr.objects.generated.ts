@@ -1136,7 +1136,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Copier le lien d’invitation",
         resultDialog: {
           title: "Lien d’invitation",
-          description: "Toute personne qui ouvre ce lien peut accepter l’invitation : ne le partagez donc qu’avec la personne invitée. Il cesse de fonctionner dès que l’invitation est acceptée, refusée, annulée ou qu’elle expire.",
+          description: "Toute personne qui ouvre ce lien peut utiliser l’invitation : ne le partagez qu’avec la personne invitée. Il cesse de fonctionner dès que l’invitation est acceptée, refusée, annulée ou expirée. Si ce serveur n’envoie pas d’e-mails, la personne ne peut pas vérifier son adresse après l’inscription : un administrateur de la plateforme ouvre alors cette invitation et choisit « Ajouter directement à l’organisation », puis la personne se reconnecte.",
           acknowledge: "Terminé",
           fields: {
             acceptUrl: "Lien d’invitation"
