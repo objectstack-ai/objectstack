@@ -2166,6 +2166,160 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Navegación",
         helpText: "Árbol de navegación — estructura recursiva"
       },
+      "navigation.type": {
+        label: "Tipo",
+        helpText: "Qué clase de elemento de menú es. Decide qué otros ajustes ofrece el elemento.",
+        options: {
+          object: "Objeto",
+          dashboard: "Panel",
+          page: "Página",
+          report: "Informe",
+          url: "Enlace",
+          doc: "Documento",
+          component: "Componente",
+          action: "Acción",
+          group: "Grupo",
+          separator: "Separador"
+        }
+      },
+      "navigation.id": {
+        label: "ID del elemento",
+        helpText: "Único dentro de la aplicación, en snake_case en minúsculas."
+      },
+      "navigation.label": {
+        label: "Etiqueta",
+        helpText: "El texto que ve la gente. Déjelo vacío para mostrar el nombre de lo que abre el elemento."
+      },
+      "navigation.icon": {
+        label: "Icono",
+        helpText: "Nombre de icono Lucide (p. ej. \"users\", \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "Objeto",
+        helpText: "El objeto cuyos registros abre este elemento."
+      },
+      "navigation.viewName": {
+        label: "Vista",
+        helpText: "La vista de lista que se abre. Déjela vacía para abrir la vista predeterminada del objeto."
+      },
+      "navigation.recordId": {
+        label: "ID de registro",
+        helpText: "Abre este registro concreto en lugar de una lista."
+      },
+      "navigation.recordMode": {
+        label: "Modo del registro",
+        helpText: "Abre el registro para verlo o para editarlo. Solo se usa con un ID de registro.",
+        options: {
+          view: "Ver",
+          edit: "Editar"
+        }
+      },
+      "navigation.filters": {
+        label: "Filtros",
+        helpText: "Valores de campo que filtran la lista que se abre, en lugar de una vista guardada. No se combina con una vista ni con un ID de registro."
+      },
+      "navigation.runAction": {
+        label: "Acción al abrir",
+        helpText: "Una acción cuyo cuadro de diálogo se abre al abrir la lista del objeto."
+      },
+      "navigation.dashboardName": {
+        label: "Panel",
+        helpText: "El panel que abre este elemento."
+      },
+      "navigation.pageName": {
+        label: "Página",
+        helpText: "La página que abre este elemento."
+      },
+      "navigation.reportName": {
+        label: "Informe",
+        helpText: "El informe que abre este elemento. Déjelo vacío para abrir la lista de informes de la aplicación."
+      },
+      "navigation.url": {
+        label: "Dirección URL",
+        helpText: "Una dirección web (http o https), una dirección mailto: o una ruta de la aplicación que empiece por /."
+      },
+      "navigation.target": {
+        label: "Destino",
+        helpText: "Abre el enlace en la misma pestaña o en una nueva."
+      },
+      "navigation.book": {
+        label: "Libro",
+        helpText: "El libro que se abre. Indique un libro, un documento o ambos."
+      },
+      "navigation.doc": {
+        label: "Documento",
+        helpText: "El documento que se abre, por su nombre. Con un libro, se abre dentro de ese libro."
+      },
+      "navigation.componentRef": {
+        label: "Componente",
+        helpText: "El componente registrado que muestra este elemento (p. ej. \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "Acción",
+        helpText: "La acción que se ejecuta al hacer clic en el elemento y los valores que recibe."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Nombre de la acción",
+        helpText: "La acción que se ejecuta, por su nombre (p. ej., \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Parámetros",
+        helpText: "Valores que se pasan a la acción al ejecutarse. La acción decide cuáles lee."
+      },
+      "navigation.params": {
+        label: "Parámetros",
+        helpText: "Valores que se pasan a la página o al componente que abre este elemento."
+      },
+      "navigation.expanded": {
+        label: "Expandido",
+        helpText: "Si el grupo empieza abierto en la barra lateral."
+      },
+      "navigation.children": {
+        label: "Elementos hijos",
+        helpText: "Los elementos de menú anidados bajo este."
+      },
+      "navigation.renamedFrom": {
+        label: "ID anteriores",
+        helpText: "ID anteriores de este grupo. Los elementos de menú que otros paquetes añaden bajo un ID antiguo siguen llegando aquí."
+      },
+      "navigation.order": {
+        label: "Orden",
+        helpText: "Posición entre los elementos del mismo nivel. Los números menores van primero."
+      },
+      "navigation.badge": {
+        label: "Distintivo",
+        helpText: "Un texto corto o un número que se muestra en el elemento, como \"Nuevo\" o \"3\"."
+      },
+      "navigation.badgeVariant": {
+        label: "Estilo del distintivo",
+        helpText: "El estilo del distintivo.",
+        options: {
+          default: "Predeterminado",
+          secondary: "Secundario",
+          destructive: "Destacado en rojo",
+          outline: "Contorno"
+        }
+      },
+      "navigation.keywords": {
+        label: "Palabras clave",
+        helpText: "Otras palabras con las que la gente puede buscar este elemento, como su nombre anterior. Solo se usan en la búsqueda."
+      },
+      "navigation.visible": {
+        label: "Condición de visibilidad",
+        helpText: "Muestra el elemento solo cuando esta condición (CEL) es verdadera."
+      },
+      "navigation.requiredPermissions": {
+        label: "Permisos necesarios",
+        helpText: "Los permisos que necesita una persona para ver este elemento."
+      },
+      "navigation.requiresObject": {
+        label: "Objeto requerido",
+        helpText: "Oculta el elemento si este objeto no está instalado."
+      },
+      "navigation.requiresService": {
+        label: "Servicio requerido",
+        helpText: "Oculta el elemento si este servicio no está instalado."
+      },
       areas: {
         label: "Áreas",
         helpText: "Agrupa elementos en áreas plegables"

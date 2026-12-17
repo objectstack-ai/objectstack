@@ -103,6 +103,14 @@
  * `{{label}}` is the key set the row was matched by, by field LABEL joined
  * with ` + `, and `{{field}}` the same names as API names.
  *
+ * `import_non_scalar_match_key` is the row refusal for a row whose value for a
+ * match key field is an object or an array (`NON_SCALAR_MATCH_KEY`, ruling
+ * 7792937708 on #39764): such a value is no one value to compare, so the row
+ * is never matched and never created. `{{label}}` is those fields by LABEL
+ * joined with `, `, `{{field}}` the same names as API names. Both doors that
+ * match by `matchFields` speak it: the import's row report and the batch
+ * upsert's row error.
+ *
  * `public_form_file_refused` is the public form submit door's sentence for a
  * value in a file field (`POST /forms/:slug/submit`, wire code
  * `invalid_value`): an anonymous submission carries no file, so the door
@@ -228,6 +236,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: 'The row has no match key: every key set ({{label}}) has a blank field on it',
     import_multi_value_match_key: 'The match key cannot use {{label}}: a match key compares one value per field, and a field holding a list or a structured value has no one value to compare — match on single-value fields (a code, a name, an email) instead',
     import_ambiguous_match: 'The match key ({{label}}) matches more than one record, so the row was not written: match on fields whose values identify one record',
+    import_non_scalar_match_key: 'The row\'s value for {{label}} is a list or an object, so it cannot be a match key and the row was not written: give each match key field one plain value (a code, a number, a date)',
     public_form_file_refused: '{{label}} cannot take a file here: an anonymous public-form submission carries no file. Leave it empty, or sign in and provide the file from your account.',
     anonymous_write_file_refused: '{{label}} cannot take a file here: an anonymous write carries no file. Leave it empty, or sign in and provide the file from your account.',
   },
@@ -286,6 +295,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: '该行没有匹配键:每组匹配键({{label}})在该行都有空白字段',
     import_multi_value_match_key: '不能用{{label}}作为匹配键:匹配键每个字段只比较一个值,而列表或结构化值没有单一的值可比较,请改用单值字段(如编码、名称、邮箱)匹配',
     import_ambiguous_match: '匹配键({{label}})匹配到多条记录,因此该行未写入:请改用取值能唯一确定一条记录的字段匹配',
+    import_non_scalar_match_key: '该行{{label}}的值是列表或对象,不能作为匹配键,因此该行未写入:每个匹配键字段请只提供一个普通值(如编码、数字、日期)',
     public_form_file_refused: '{{label}}不能在这里上传文件:匿名提交的公开表单不携带文件。请留空,或登录后从你的账户提供该文件。',
     anonymous_write_file_refused: '{{label}}不能在这里上传文件:匿名写入不携带文件。请留空,或登录后从你的账户提供该文件。',
   },
@@ -341,6 +351,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: 'この行には一致キーがありません。どの一致キーの組み合わせ({{label}})にも空欄の項目があります',
     import_multi_value_match_key: '{{label}} は一致キーに使えません。一致キーは項目ごとに 1 つの値を比較しますが、リストや構造化された値を持つ項目には比較できる 1 つの値がありません。単一値の項目(コード、名前、メールアドレスなど)で照合してください',
     import_ambiguous_match: '一致キー({{label}})に一致するレコードが複数あるため、この行は書き込まれませんでした。値で 1 件のレコードを特定できる項目で照合してください',
+    import_non_scalar_match_key: 'この行の {{label}} の値はリストまたはオブジェクトのため一致キーに使えず、この行は書き込まれませんでした。一致キーの各項目には単一の値(コード、数値、日付など)を指定してください',
     public_form_file_refused: '{{label}}にはここでファイルを指定できません。匿名の公開フォーム送信はファイルを送れません。空欄のままにするか、サインインしてアカウントからファイルを指定してください。',
     anonymous_write_file_refused: '{{label}}にはここでファイルを指定できません。匿名の書き込みはファイルを送れません。空欄のままにするか、サインインしてアカウントからファイルを指定してください。',
   },
@@ -396,6 +407,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_blank_match_key: 'La fila no tiene clave de coincidencia: cada conjunto de claves ({{label}}) tiene un campo vacío en ella',
     import_multi_value_match_key: 'La clave de coincidencia no puede usar {{label}}: una clave de coincidencia compara un valor por campo, y un campo que contiene una lista o un valor estructurado no tiene un único valor que comparar; use campos de un solo valor (un código, un nombre, un correo) en su lugar',
     import_ambiguous_match: 'La clave de coincidencia ({{label}}) coincide con más de un registro, así que la fila no se escribió: use campos cuyos valores identifiquen un solo registro',
+    import_non_scalar_match_key: 'El valor de {{label}} en la fila es una lista o un objeto, así que no puede ser una clave de coincidencia y la fila no se escribió: dé a cada campo de la clave un único valor simple (un código, un número, una fecha)',
     public_form_file_refused: '{{label}} no puede recibir un archivo aquí: un envío anónimo de un formulario público no lleva archivos. Déjelo vacío, o inicie sesión y proporcione el archivo desde su cuenta.',
     anonymous_write_file_refused: '{{label}} no puede recibir un archivo aquí: una escritura anónima no lleva archivos. Déjelo vacío, o inicie sesión y proporcione el archivo desde su cuenta.',
   },

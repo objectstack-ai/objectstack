@@ -5736,10 +5736,12 @@ export class ObjectStackProtocolImplementation implements
     batchData(request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
+        const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof batchData> = {
             assertObjectRegistered: (...a) => this.assertObjectRegistered(...a),
             buildBatchDataResponse: (...a) => this.buildBatchDataResponse(...a),
             get engine() { return readEngine(); },
+            get getServicesRegistry() { return readGetServicesRegistry(); },
             runAtomicBatchData: (...a) => this.runAtomicBatchData(...a),
             runBatchDataLoop: (...a) => this.runBatchDataLoop(...a),
         };

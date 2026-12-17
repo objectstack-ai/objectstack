@@ -3300,7 +3300,7 @@ describe('ListAiConversationsResponseSchema declares the next-page signal', () =
   });
 
   it('the request keeps its three keys — `cursor` is described, not reshaped', () => {
-    expect(Object.keys((ListAiConversationsRequestSchema as any).shape)).toEqual(['agentId', 'limit', 'cursor']);
+    expect(Object.keys((ListAiConversationsRequestSchema as any).shape)).toEqual(['agentId', 'limit', 'cursor', 'packageId']);
     expect(ListAiConversationsRequestSchema.parse({ limit: 20, cursor: 'c1' })).toEqual({ limit: 20, cursor: 'c1' });
   });
 });
