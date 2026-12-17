@@ -22,13 +22,17 @@
  *   released, so a run longer than the TTL keeps its slot, and a process that
  *   dies stops renewing: its slot frees itself `ttlMs` after its last
  *   renewal. No sweep is needed for a dead holder.
- * - **Loss is reported, never guessed.** A renewal the store answers with "not
- *   held" (the TTL ran out between renewals, or the key was taken over) ends
- *   the lease: {@link HeldLease.isHeld} turns `false` and `onLost` is called
- *   once. A renewal the store does not answer (an outage) leaves the lease as
- *   the lock handle reports it and is retried at the next beat; `onRenewError`
- *   hears each failure. A holder that must not act without its slot reads
- *   `isHeld()` before acting.
+ * - **Loss is judged by the holder's own deadline.** The lease keeps the
+ *   instant it last proved it holds the slot (the send time of the acquire or
+ *   of the last renewal the store confirmed) plus `ttlMs`: past it the store
+ *   may have expired the key and given the slot to another holder. So the
+ *   lease ends when that deadline passes with no renewal confirmed (a store
+ *   that does not answer, or hangs), or when a renewal is answered "not held":
+ *   {@link HeldLease.isHeld} turns `false` and `onLost` is called once, at the
+ *   deadline, whatever the driver's own view. A renewal that fails before the
+ *   deadline is retried at the next beat; `onRenewError` hears each failure.
+ *   A holder reads `isHeld()` before each step its bound protects; `onLost` is
+ *   the prompt notice that it should stop.
  *
  * What it does not do: it never queues a waiter (a caller that cannot hold a
  * slot yet keeps its work and asks again, or passes `waitMs` to poll for one),
@@ -56,11 +60,17 @@ export interface HeldLease {
     readonly slot: number;
     /** The slot's lock key: {@link leaseSlotKey}`(key, slot, slots)`. */
     readonly lockKey: string;
-    /** The lock's fencing token for this acquisition (see `LockHandle.fencingToken`). */
+    /**
+     * The lock's fencing token for this acquisition (see `LockHandle.fencingToken`).
+     * Tokens grow per lock key, so they compare only between holders of the
+     * same slot, never across slots of one key.
+     */
     readonly fencingToken: bigint;
     /**
-     * `true` while the lease holds its slot: not released, not reported lost,
-     * and the lock handle still holds it.
+     * `true` while the lease holds its slot: not released, not lost, before its
+     * deadline (the last confirmed acquire or renewal's send time plus
+     * `ttlMs`), and the lock handle still holds it. Read it before each step
+     * the bound protects.
      */
     isHeld(): boolean;
     /** Stop renewing and free the slot. Idempotent; never throws. */
@@ -83,13 +93,15 @@ export interface HoldLeaseOptions {
      */
     waitMs?: number;
     /**
-     * Called once when the lease was lost while held: a renewal answered "not
-     * held". The slot may already be another holder's.
+     * Called once when the lease was lost while held: its deadline passed with
+     * no renewal confirmed, or a renewal answered "not held". The slot may
+     * already be another holder's. A throw from it is swallowed.
      */
     onLost?: (lease: HeldLease, cause: unknown) => void;
     /**
-     * Called when a renewal failed while the lock handle still reports the
-     * lease held (the store did not answer). The next beat renews again.
+     * Called when a renewal failed before the lease's deadline (the store did
+     * not answer). The next beat renews again. A throw from it is swallowed and
+     * never stops the renewal.
      */
     onRenewError?: (lease: HeldLease, error: unknown) => void;
     /** Context passed to the lock for logging / metrics. */
@@ -100,7 +112,8 @@ export interface HoldLeaseOptions {
  * The lock key of slot `slot` of `key` under `slots` slots: `key` itself for a
  * one-slot lease, `key#slot` otherwise. Every holder of `key` must ask with the
  * same `slots`: a holder asking for `slots: 1` and one asking for `slots: 2`
- * do not see each other.
+ * do not see each other. {@link holdLease} refuses a key ending in `#` and
+ * digits, the one spelling that could name another key's slot.
  */
 export function leaseSlotKey(key: string, slot: number, slots: number): string {
     return slots === 1 ? key : `${key}#${slot}`;
@@ -109,6 +122,11 @@ export function leaseSlotKey(key: string, slot: number, slots: number): string {
 function assertOptions(key: string, opts: HoldLeaseOptions): number {
     if (typeof key !== 'string' || key.length === 0) {
         throw new TypeError('holdLease: the key must be a non-empty string.');
+    }
+    if (/#\d+$/.test(key)) {
+        throw new TypeError(
+            `holdLease("${key}"): a key may not end in "#" and digits, the spelling of another key's slot.`,
+        );
     }
     if (!Number.isFinite(opts.ttlMs) || opts.ttlMs <= 0) {
         throw new RangeError(`holdLease("${key}"): ttlMs must be a positive number of milliseconds.`);
@@ -130,14 +148,15 @@ async function trySlots(
     key: string,
     slots: number,
     opts: HoldLeaseOptions,
-): Promise<{ handle: LockHandle; slot: number } | null> {
+): Promise<{ handle: LockHandle; slot: number; askedAt: number } | null> {
     for (let slot = 0; slot < slots; slot++) {
+        const askedAt = Date.now();
         const handle = await lock.acquire(leaseSlotKey(key, slot, slots), {
             ttlMs: opts.ttlMs,
             waitMs: 0,
             ...(opts.ctx ? { ctx: opts.ctx } : {}),
         });
-        if (handle) return { handle, slot };
+        if (handle) return { handle, slot, askedAt };
     }
     return null;
 }
@@ -173,7 +192,17 @@ export async function holdLease(
         got = await trySlots(lock, key, slots, opts);
     }
     if (!got) return null;
-    return keepRenewed(key, got.slot, slots, got.handle, opts);
+    return keepRenewed(key, got.slot, slots, got.handle, got.askedAt, opts);
+}
+
+/** Call a caller's callback; its throw is the caller's bug, never the lease's end. */
+function notify<A extends unknown[]>(fn: ((...args: A) => void) | undefined, ...args: A): void {
+    if (!fn) return;
+    try {
+        fn(...args);
+    } catch {
+        // Swallowed: a throwing callback must neither reject unhandled nor stop renewal.
+    }
 }
 
 function keepRenewed(
@@ -181,18 +210,23 @@ function keepRenewed(
     slot: number,
     slots: number,
     handle: LockHandle,
+    askedAt: number,
     opts: HoldLeaseOptions,
 ): HeldLease {
     const periodMs = Math.max(1, Math.floor(opts.ttlMs / 3));
     let ended = false; // released, or reported lost
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let beatTimer: ReturnType<typeof setTimeout> | undefined;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    // The store has the key as ours at least until this instant: the send time
+    // of the last acquire or renewal it confirmed, plus the TTL it was given.
+    let deadline = askedAt + opts.ttlMs;
 
     const stop = (): void => {
         ended = true;
-        if (timer) {
-            clearTimeout(timer);
-            timer = undefined;
-        }
+        if (beatTimer) clearTimeout(beatTimer);
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        beatTimer = undefined;
+        deadlineTimer = undefined;
     };
 
     const lease: HeldLease = {
@@ -200,7 +234,7 @@ function keepRenewed(
         slot,
         lockKey: leaseSlotKey(key, slot, slots),
         fencingToken: handle.fencingToken,
-        isHeld: () => !ended && handle.isHeld(),
+        isHeld: () => !ended && Date.now() < deadline && handle.isHeld(),
         async release(): Promise<void> {
             if (ended) return;
             stop();
@@ -217,35 +251,56 @@ function keepRenewed(
         stop();
         // Free the key if the store still has it as ours (the drivers' release
         // compares the holder), so a lease reported lost holds nothing.
-        void handle.release().catch(() => {});
-        opts.onLost?.(lease, cause);
+        void Promise.resolve()
+            .then(() => handle.release())
+            .catch(() => {});
+        notify(opts.onLost, lease, cause);
+    };
+
+    const armDeadline = (): void => {
+        if (deadlineTimer) clearTimeout(deadlineTimer);
+        deadlineTimer = setTimeout(() => {
+            deadlineTimer = undefined;
+            if (Date.now() >= deadline) {
+                lost(new Error(`Lease "${lease.lockKey}" passed its deadline with no renewal confirmed.`));
+            } else {
+                armDeadline();
+            }
+        }, Math.max(0, deadline - Date.now()));
+        deadlineTimer.unref?.();
     };
 
     const beat = async (): Promise<void> => {
-        timer = undefined;
+        beatTimer = undefined;
         if (ended) return;
+        const sentAt = Date.now();
         try {
             await handle.renew(opts.ttlMs);
+            if (ended) return;
+            deadline = Math.max(deadline, sentAt + opts.ttlMs);
+            armDeadline();
         } catch (err) {
             if (ended) return;
             if (!handle.isHeld()) {
                 lost(err);
                 return;
             }
-            opts.onRenewError?.(lease, err);
+            notify(opts.onRenewError, lease, err);
         }
         if (!ended) arm();
     };
 
     // Each beat is armed after the previous renewal settles, so a slow store
-    // never stacks renewals; the timer never keeps a process alive on its own.
+    // never stacks renewals; a renewal that hangs is caught by the deadline.
+    // Neither timer keeps a process alive on its own.
     const arm = (): void => {
-        timer = setTimeout(() => {
+        beatTimer = setTimeout(() => {
             void beat();
         }, periodMs);
-        timer.unref?.();
+        beatTimer.unref?.();
     };
 
+    armDeadline();
     arm();
     return lease;
 }

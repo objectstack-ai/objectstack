@@ -319,8 +319,10 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * `holdLease` over a driver's lock, as two replicas see it: the bounds hold
- * across both, a renewed lease outlives its TTL, and a holder that stops
- * renewing (a dead process) frees its slot on the TTL.
+ * across both, a renewed lease outlives its TTL, a holder that stops renewing
+ * (a dead process) frees its slot on the TTL, and a holder whose renewals stop
+ * reaching the store learns it lost the lease by its deadline. Not covered: a
+ * store that refuses every call (an outage of the whole store).
  */
 export function runLeaseContract(name: string, make: () => Promise<LeaseReplicas>) {
     describe(`holdLease across replicas — ${name}`, () => {
@@ -374,6 +376,37 @@ export function runLeaseContract(name: string, make: () => Promise<LeaseReplicas
             const lease = await holdLease(r.b, 'rec', { ttlMs: 5_000 });
             expect(lease?.isHeld()).toBe(true);
             await lease!.release();
+            await r.close();
+        });
+
+        it('a lease whose renewals stop reaching the store is lost at its deadline, and the slot passes on', async () => {
+            const r = await make();
+            // Replica a's renewals never arrive (a cut-off process): the store
+            // expires the key on its TTL, and a must learn so by then.
+            const cutOff: ILock = {
+                acquire: async (key, opts) => {
+                    const h = await r.a.acquire(key, opts);
+                    if (!h) return null;
+                    return {
+                        key: h.key,
+                        fencingToken: h.fencingToken,
+                        isHeld: () => h.isHeld(),
+                        renew: () => new Promise<void>(() => {}),
+                        release: () => h.release(),
+                    };
+                },
+                withLock: (key, fn, opts) => r.a.withLock(key, fn, opts),
+                close: () => r.a.close(),
+            };
+            const onLost = vi.fn();
+            const lease = await holdLease(cutOff, 'cut', { ttlMs: 90, onLost });
+            expect(lease?.isHeld()).toBe(true);
+            await pause(150);
+            expect(lease!.isHeld()).toBe(false);
+            expect(onLost).toHaveBeenCalledTimes(1);
+            const next = await holdLease(r.b, 'cut', { ttlMs: 5_000 });
+            expect(next?.isHeld()).toBe(true);
+            await next!.release();
             await r.close();
         });
 

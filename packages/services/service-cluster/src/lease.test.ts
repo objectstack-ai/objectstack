@@ -64,6 +64,9 @@ describe('holdLease', () => {
         await expect(holdLease(lock, 'k', { ttlMs: 10, slots: 0 })).rejects.toThrow(/slots/);
         await expect(holdLease(lock, 'k', { ttlMs: 10, slots: 1.5 })).rejects.toThrow(/slots/);
         await expect(holdLease(lock, 'k', { ttlMs: 10, waitMs: -1 })).rejects.toThrow(/waitMs/);
+        // The spelling of another key's slot: `a` at two slots holds `a#0`.
+        await expect(holdLease(lock, 'a#0', { ttlMs: 10 })).rejects.toThrow(/slot/);
+        await expect(holdLease(lock, 'a#12', { ttlMs: 10, slots: 2 })).rejects.toThrow(TypeError);
         await lock.close();
     });
 
@@ -131,6 +134,67 @@ describe('holdLease', () => {
         expect(onLost).not.toHaveBeenCalled();
         expect(lease!.isHeld()).toBe(true);
         await lease!.release();
+    });
+
+    it('a throwing onRenewError neither rejects unhandled nor stops renewal', async () => {
+        const unhandled: unknown[] = [];
+        const listen = (reason: unknown) => { unhandled.push(reason); };
+        process.on('unhandledRejection', listen);
+        try {
+            let calls = 0;
+            const { lock } = scriptedLock(async () => {
+                calls += 1;
+                if (calls === 1) throw new Error('timeout');
+            });
+            const onRenewError = vi.fn(() => { throw new Error('caller bug'); });
+            const lease = await holdLease(lock, 'k', { ttlMs: 90, onRenewError });
+            await pause(110);
+            expect(onRenewError).toHaveBeenCalledTimes(1);
+            // The beat after the throwing callback still ran, and renewed.
+            expect(calls).toBeGreaterThanOrEqual(2);
+            expect(lease!.isHeld()).toBe(true);
+            await lease!.release();
+            await pause(0);
+            expect(unhandled).toEqual([]);
+        } finally {
+            process.off('unhandledRejection', listen);
+        }
+    });
+
+    it('a throwing onLost does not reject unhandled', async () => {
+        const unhandled: unknown[] = [];
+        const listen = (reason: unknown) => { unhandled.push(reason); };
+        process.on('unhandledRejection', listen);
+        try {
+            const { lock } = scriptedLock(async (state) => {
+                state.held = false;
+                throw new Error('no longer held');
+            });
+            const onLost = vi.fn(() => { throw new Error('caller bug'); });
+            const lease = await holdLease(lock, 'k', { ttlMs: 30, onLost });
+            await pause(60);
+            expect(onLost).toHaveBeenCalledTimes(1);
+            expect(lease!.isHeld()).toBe(false);
+            await pause(0);
+            expect(unhandled).toEqual([]);
+        } finally {
+            process.off('unhandledRejection', listen);
+        }
+    });
+
+    it('reports a lease lost at its deadline when renewals hang, whatever the handle says', async () => {
+        // The store never answers a renewal, and the handle keeps claiming it holds.
+        const { lock, released } = scriptedLock(() => new Promise<void>(() => {}));
+        const onLost = vi.fn();
+        const started = Date.now();
+        const lease = await holdLease(lock, 'k', { ttlMs: 60, onLost });
+        expect(lease!.isHeld()).toBe(true);
+        await pause(90);
+        expect(lease!.isHeld()).toBe(false);
+        expect(onLost).toHaveBeenCalledTimes(1);
+        expect((onLost.mock.calls[0]![1] as Error).message).toMatch(/deadline/);
+        expect(released).toEqual(['k']);
+        expect(Date.now() - started).toBeLessThan(200);
     });
 
     it('stops renewing once released', async () => {

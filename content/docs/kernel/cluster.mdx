@@ -708,7 +708,11 @@ the cluster lock instead, with `holdLease` from `@objectstack/service-cluster`.
 A lease is one slot of a key; `slots: N` admits N holders at once. It is
 renewed every `ttlMs / 3` while held, so work longer than the TTL keeps its
 slot, and a holder that dies stops renewing, so its slot frees itself `ttlMs`
-after the last renewal. No sweep is needed for a dead holder.
+after the last renewal. No sweep is needed for a dead holder. The lease keeps
+its own deadline, the send time of the last acquire or renewal the store
+confirmed plus `ttlMs`: when it passes with no renewal confirmed (the store
+does not answer, or the renewal hangs), the lease is lost at once, because by
+then the store may have given the slot to another holder.
 
 ```ts
 import { holdLease } from '@objectstack/service-cluster'
@@ -749,19 +753,32 @@ Rules:
   object, record): one Redis serves every kernel of the deployment under one
   key prefix.
 - Every holder of a key asks with the same `slots`.
-- A rejected `holdLease` (the store is unreachable) proves nothing: do not
-  start the work. A lease reported lost (`onLost`, `isHeld()` turned `false`)
-  may already be another holder's slot: stop before the next step that the
-  bound protects.
+- Read `lease.isHeld()` before each step the bound protects; `onLost` is the
+  prompt notice that the lease ended. A rejected `holdLease` (the store is
+  unreachable) proves nothing: do not start the work. A lost lease may already
+  be another holder's slot: stop before the next protected step.
+- Work under several bounds takes several leases (an environment slot, then
+  the agent's). When a later one is refused, release the ones already held
+  before the work waits, or the held slots idle while it waits.
+- A key may not end in `#` and digits: that is how slot keys are spelled, so
+  `holdLease` refuses it.
+- On the Redis driver every distinct lock key also leaves a fencing-token
+  counter (`…fence:<key>`) that does not expire. Prefer a bounded set of keys
+  (per environment, per agent) where the bound allows; a key per record, as
+  the pending row above needs, leaves one counter per record that ever held a
+  lease.
 - The memory driver keeps its locks in the kernel's own instance. On it a
   lease bounds one kernel, which is the whole deployment only while one
   process runs one kernel.
 - A lease does not replace a write precondition: a write that must not
   overwrite a newer edit still needs the store to judge it.
 
-A driver certifies all of the above with `runLeaseContract` from
+A driver certifies the lease with `runLeaseContract` from
 `@objectstack/service-cluster/testing`, which drives two lock instances over
-one store as two replicas.
+one store as two replicas: one holder per slot, N slots admitting N, renewal
+past the TTL, a dead holder's slot freed on the TTL, a holder whose renewals
+stop reaching the store losing its lease by its deadline, and `waitMs`. It
+does not drive a store that refuses every call.
 
 ## 8. Configuration surface
 
