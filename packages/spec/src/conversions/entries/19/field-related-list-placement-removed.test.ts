@@ -108,3 +108,51 @@ describe('field-related-list-placement-removed — the parent\'s extensions in t
     expect(notices.find((n) => n.path === 'objects[0].fieldGroups[1]')!.to).not.toContain('draws above');
   });
 });
+
+describe('field-related-list-placement-removed — an extension\'s placed group on a parent that declares no groups (#41714)', () => {
+  // The fold applies a `place` group only where the parent declares a
+  // non-empty `fieldGroups` (`PLACEMENT_ARRANGES_DECLARED_ONLY`).
+  const bare = { name: 'quote', label: 'Quote', fields: { name: { type: 'text' } } };
+  const placesList = { extend: 'quote', place: [{ group: { key: 'pay', label: 'Pay', relatedList: 'payment.quote' } }] };
+
+  it('adds no group, and the notice says the list is a tab until the parent declares a field group, naming the extension\'s group', () => {
+    const { out, notices } = run({ objects: [bare, child({ relatedList: 'primary' })], objectExtensions: [placesList] });
+    expect(out.objects[0]).not.toHaveProperty('fieldGroups');
+    expect(out.objects[1]!.fields.quote).not.toHaveProperty('relatedList');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.path).toBe('objects[1].fields.quote.relatedList');
+    expect(notices[0]!.to).toContain("a tab of 'quote'");
+    expect(notices[0]!.to).toContain("the group 'pay'");
+    expect(notices[0]!.to).toContain('declares no fieldGroups');
+  });
+
+  it('only deletes it where a group added for another list declares the parent, so the extension\'s group applies', () => {
+    const invoice = { name: 'invoice', label: 'Invoice', fields: { quote: { type: 'lookup', reference: 'quote', relatedList: 'primary' } } };
+    const { out, notices } = run({ objects: [bare, child({ relatedList: 'primary' }), invoice], objectExtensions: [placesList] });
+    expect(out.objects[0]!.fieldGroups).toEqual([{ key: 'invoice', label: 'Invoice', relatedList: 'invoice.quote' }]);
+    expect(notices.find((n) => n.path === 'objects[1].fields.quote.relatedList')!.to).toBe('(removed)');
+    expect(notices.find((n) => n.path === 'objects[0].fieldGroups[0]')!.to).toContain('now declares field groups');
+  });
+
+  it('counts a field held by a placed group as held where the added group declares the parent', () => {
+    const parent = { name: 'quote', label: 'Quote', fields: {} };
+    const extension = { extend: 'quote', fields: { region: { type: 'text' } }, place: [{ group: { key: 'geo', label: 'Geo', fields: ['region'] } }] };
+    const { notices } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    const added = notices.find((n) => n.path === 'objects[0].fieldGroups[0]')!;
+    expect(added.to).not.toContain('draws above');
+    expect(added.to).toContain("'quote' now declares field groups");
+  });
+
+  it('names no newly applied placements where the parent already declared groups (control)', () => {
+    const parent = { ...bare, fieldGroups: [{ key: 'basics', label: 'Basics' }] };
+    const extension = { extend: 'quote', place: [{ group: { key: 'geo', label: 'Geo', fields: [] } }] };
+    const { notices } = run({ objects: [parent, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(notices.find((n) => n.path === 'objects[0].fieldGroups[1]')!.to).not.toContain('now declares');
+  });
+
+  it('does not take the key of a group an extension places for the added group', () => {
+    const extension = { extend: 'quote', place: [{ group: { key: 'payment', label: 'Other', relatedList: 'invoice' } }] };
+    const { out } = run({ objects: [bare, child({ relatedList: 'primary' })], objectExtensions: [extension] });
+    expect(out.objects[0]!.fieldGroups).toEqual([{ key: 'payment_quote', label: 'Payment', relatedList: 'payment.quote' }]);
+  });
+});
