@@ -55,7 +55,15 @@ import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAu
 // "nothing reported" is a reading, not a leftover from an earlier arm.
 import { __resetVisibilityPredicateWarnings } from '../../../../react/src/utils/visibilityDiagnostic';
 import { ExpressionProvider } from '../ExpressionProvider';
+import { loadEvalPermissionsAdapter } from '../evalPermissionsLoader';
 import { buildExpressionUser } from '../expressionUser';
+
+// The `can` binding waits for the lazily loaded permissions adapter
+// (objectstack#40029). Loaded here, in the import phase, so every render below
+// binds as soon as its permissions answer is in, as the console does once the
+// load it starts at mount has landed. The window before it lands is pinned in
+// `../evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
 
 const h = React.createElement;
 

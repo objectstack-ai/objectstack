@@ -69,6 +69,7 @@ import { ComponentRegistry, type ActionResult } from '@object-ui/core';
 import { ActionProvider, RecordContextProvider, useAction } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ExpressionProvider } from '../ExpressionProvider';
+import { loadEvalPermissionsAdapter } from '../evalPermissionsLoader';
 // Module-scope side-effect imports: the registry renderers must be registered
 // before the first render (AGENTS.md §测试纪律 — import phase, not a hook).
 // Deep paths into `src`, the same module instances the aliases resolve — the
@@ -77,6 +78,13 @@ import '../../../../components/src/renderers/complex/data-table';
 import '../../../../components/src/renderers/layout/containers';
 import { RowActionMenu } from '../../../../plugin-grid/src/components/RowActionMenu';
 import { RecordQuickActionsRenderer } from '../../../../plugin-detail/src/renderers/record-quick-actions';
+
+// The `can` binding waits for the lazily loaded permissions adapter
+// (objectstack#40029). Loaded here, in the import phase, so every render below
+// binds as soon as its permissions answer is in, as the console does once the
+// load it starts at mount has landed. The window before it lands is pinned in
+// `../evalPermissionsLoader.test.tsx`.
+await loadEvalPermissionsAdapter();
 
 const h = React.createElement;
 
