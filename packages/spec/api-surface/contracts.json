@@ -451,6 +451,8 @@
     "TransportSendResult (interface)",
     "UNMATCHED_ROUTE_PATTERN (const)",
     "Unsubscribe (type)",
+    "UpdatePreconditionOptions (interface)",
+    "UpdatePreconditionValue (type)",
     "UploadArtifactInput (interface)",
     "UploadArtifactResult (interface)",
     "UserModelMessage (type)",

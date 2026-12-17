@@ -2166,6 +2166,160 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Navigation",
         helpText: "Nav tree — recursive structure"
       },
+      "navigation.type": {
+        label: "Type",
+        helpText: "What kind of menu item this is. It decides which other settings the item offers.",
+        options: {
+          object: "Object",
+          dashboard: "Dashboard",
+          page: "Page",
+          report: "Report",
+          url: "Link",
+          doc: "Doc",
+          component: "Component",
+          action: "Action",
+          group: "Group",
+          separator: "Separator"
+        }
+      },
+      "navigation.id": {
+        label: "ID",
+        helpText: "Unique within the app, in lowercase snake_case."
+      },
+      "navigation.label": {
+        label: "Label",
+        helpText: "The text people see. Leave it empty to show the name of what the item opens."
+      },
+      "navigation.icon": {
+        label: "Icon",
+        helpText: "Lucide icon name (e.g. \"users\", \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "Object",
+        helpText: "The object whose records this item opens."
+      },
+      "navigation.viewName": {
+        label: "View",
+        helpText: "The list view to open. Leave it empty to open the object's default view."
+      },
+      "navigation.recordId": {
+        label: "Record ID",
+        helpText: "Open this one record instead of a list."
+      },
+      "navigation.recordMode": {
+        label: "Record Mode",
+        helpText: "Open the record for viewing or for editing. Used only with a record ID.",
+        options: {
+          view: "View",
+          edit: "Edit"
+        }
+      },
+      "navigation.filters": {
+        label: "Filters",
+        helpText: "Field values that filter the list it opens, in place of a saved view. Not combined with a view or a record ID."
+      },
+      "navigation.runAction": {
+        label: "Run Action",
+        helpText: "An action whose dialog opens when the object's list opens."
+      },
+      "navigation.dashboardName": {
+        label: "Dashboard",
+        helpText: "The dashboard this item opens."
+      },
+      "navigation.pageName": {
+        label: "Page",
+        helpText: "The page this item opens."
+      },
+      "navigation.reportName": {
+        label: "Report",
+        helpText: "The report this item opens. Leave it empty to open the app's list of reports."
+      },
+      "navigation.url": {
+        label: "URL",
+        helpText: "A web address (http or https), a mailto: address, or an in-app path that starts with /."
+      },
+      "navigation.target": {
+        label: "Target",
+        helpText: "Open the link in the same tab or in a new one."
+      },
+      "navigation.book": {
+        label: "Book",
+        helpText: "The book to open. Set a book, a doc, or both."
+      },
+      "navigation.doc": {
+        label: "Doc",
+        helpText: "The doc to open, by its name. With a book, it opens inside that book."
+      },
+      "navigation.componentRef": {
+        label: "Component",
+        helpText: "The registered component this item shows (e.g. \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "Action",
+        helpText: "The action to run when the item is clicked, and the values passed to it."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Action Name",
+        helpText: "The action to run, by its name (e.g. \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Params",
+        helpText: "Values passed to the action when it runs. The action decides which it reads."
+      },
+      "navigation.params": {
+        label: "Params",
+        helpText: "Values passed to the page or component this item opens."
+      },
+      "navigation.expanded": {
+        label: "Expanded",
+        helpText: "Whether the group starts open in the sidebar."
+      },
+      "navigation.children": {
+        label: "Children",
+        helpText: "The menu items nested under this one."
+      },
+      "navigation.renamedFrom": {
+        label: "Renamed From",
+        helpText: "Earlier IDs of this group. Menu items other packages add under an old ID still land here."
+      },
+      "navigation.order": {
+        label: "Order",
+        helpText: "Position among items at the same level. Lower numbers come first."
+      },
+      "navigation.badge": {
+        label: "Badge",
+        helpText: "A short text or number shown on the item, such as \"New\" or \"3\"."
+      },
+      "navigation.badgeVariant": {
+        label: "Badge Variant",
+        helpText: "The badge's style.",
+        options: {
+          default: "Default",
+          secondary: "Secondary",
+          destructive: "Destructive",
+          outline: "Outline"
+        }
+      },
+      "navigation.keywords": {
+        label: "Keywords",
+        helpText: "Other words people may search for to find this item, such as its old name. Used by search only."
+      },
+      "navigation.visible": {
+        label: "Visible",
+        helpText: "Show the item only when this condition (CEL) is true."
+      },
+      "navigation.requiredPermissions": {
+        label: "Required Permissions",
+        helpText: "Permissions a person needs to see this item."
+      },
+      "navigation.requiresObject": {
+        label: "Requires Object",
+        helpText: "Hide the item unless this object is installed."
+      },
+      "navigation.requiresService": {
+        label: "Requires Service",
+        helpText: "Hide the item unless this service is installed."
+      },
       areas: {
         label: "Areas",
         helpText: "Group items into collapsible areas"

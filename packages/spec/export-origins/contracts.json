@@ -451,6 +451,8 @@
     "TransportSendResult": "src/contracts/email-service.ts#TransportSendResult (interface)",
     "UNMATCHED_ROUTE_PATTERN": "src/contracts/http-server.ts#UNMATCHED_ROUTE_PATTERN (const)",
     "Unsubscribe": "src/contracts/cluster-service.ts#Unsubscribe (type)",
+    "UpdatePreconditionOptions": "src/contracts/data-engine.ts#UpdatePreconditionOptions (interface)",
+    "UpdatePreconditionValue": "src/contracts/data-engine.ts#UpdatePreconditionValue (type)",
     "UploadArtifactInput": "src/contracts/package-service.ts#UploadArtifactInput (interface)",
     "UploadArtifactResult": "src/contracts/package-service.ts#UploadArtifactResult (interface)",
     "UserModelMessage": "node_modules/@ai-sdk/provider-utils/dist/index.d.ts#UserModelMessage (type)",
