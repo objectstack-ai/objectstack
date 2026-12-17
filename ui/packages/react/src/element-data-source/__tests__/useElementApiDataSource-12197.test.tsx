@@ -232,6 +232,113 @@ describe('the API binding\'s panel titles read the page\'s language (objectui#12
   });
 });
 
+describe('the API binding\'s quiet face: `face: \'quiet\'` (objectstack#41762)', () => {
+  beforeEach(() => {
+    ComponentRegistry.register('api-probe', ApiProbe);
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister?.('api-probe');
+  });
+
+  const quietBinding = (url: string, extra: Record<string, unknown> = {}) =>
+    ({ provider: 'api', read: { url }, path: 'data', face: 'quiet', ...extra }) as ElementApiDataSource;
+  const renderIn = (language: string, schema: ApiProbeNode, apiFetch: ApiFetch) =>
+    render(
+      <I18nProvider persistLanguage={false} config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <SchemaRendererContext.Provider value={{ dataSource: null as DataSource | null, apiFetch }}>
+          <SchemaRenderer schema={schema} />
+        </SchemaRendererContext.Provider>
+      </I18nProvider>,
+    );
+
+  it('draws an inline muted placeholder while the read is in flight: no loading block', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    renderWithFetch(
+      { type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-quiet'), properties: { content: '${data.members.count}' } },
+      apiFetch,
+    );
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face.tagName).toBe('SPAN');
+    expect(face).toHaveAttribute('data-state', 'loading');
+    expect(face).toHaveAttribute('aria-busy', 'true');
+    expect(face.querySelector('[aria-hidden="true"]')?.textContent).toBe('\u2014');
+    expect(screen.queryByTestId('api-probe-resolving-view')).toBeNull();
+    expect(screen.queryByTestId('api-probe')).toBeNull();
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.getByTestId('api-probe-content').textContent).toBe('3'));
+    expect(screen.queryByTestId('api-probe-datasource-quiet')).toBeNull();
+  });
+
+  it('draws the same placeholder on a failed read, with no alert, and keeps the failure as its accessible text', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({ error: 'nope' }, 503));
+    renderWithFetch({ type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-quiet-503') }, apiFetch);
+    await waitFor(() => expect(screen.getByTestId('api-probe-datasource-quiet')).toHaveAttribute('data-state', 'error'));
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face.querySelector('[aria-hidden="true"]')?.textContent).toBe('\u2014');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('api-probe-datasource-error')).toBeNull();
+    // Discoverable, quietly: the hover title and the screen-reader text name the failure.
+    expect(face.getAttribute('title')).toContain('503');
+    expect(face.querySelector('.sr-only')?.textContent).toContain('503');
+    expect(screen.queryByTestId('api-probe')).toBeNull();
+  });
+
+  it('draws the placeholder for a refused binding, naming the refusal, and sends no request', () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse(HOME));
+    renderWithFetch(
+      { type: 'api-probe', dataSource: quietBinding('https://evil.example/api/v1/cloud/home') },
+      apiFetch,
+    );
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face).toHaveAttribute('data-state', 'refused');
+    expect(face.getAttribute('title')).toContain('same-origin');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('titles the failure in the page\'s language', async () => {
+    renderIn(
+      'zh-CN',
+      { type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-quiet-zh-503') },
+      vi.fn<ApiFetch>(async () => jsonResponse({}, 503)),
+    );
+    await waitFor(() => expect(screen.getByTestId('api-probe-datasource-quiet')).toHaveAttribute('data-state', 'error'));
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face.getAttribute('title')).toMatch(/^无法读取此组件的 API 数据源/);
+    expect(face.querySelector('.sr-only')?.textContent).toMatch(/^无法读取此组件的 API 数据源/);
+  });
+
+  it('still precedes `visibleWhen`: the placeholder stands while the read is in flight, then the predicate decides', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    renderWithFetch(
+      {
+        type: 'api-probe',
+        dataSource: quietBinding('/api/v1/cloud/home-quiet-hidden'),
+        visibleWhen: '${data.members.count > 5}',
+        properties: { content: 'shown' },
+      },
+      apiFetch,
+    );
+    expect(screen.getByTestId('api-probe-datasource-quiet')).toBeInTheDocument();
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.queryByTestId('api-probe-datasource-quiet')).toBeNull());
+    expect(screen.queryByTestId('api-probe')).toBeNull();
+  });
+
+  it('CONTROL: `face: \'panel\'` and an omitted face keep today\'s loading block and error panel', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({}, 503));
+    renderWithFetch(
+      { type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-panel-503', { face: 'panel' }) },
+      apiFetch,
+    );
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByTestId('api-probe-datasource-quiet')).toBeNull();
+    expect(await screen.findByTestId('api-probe-datasource-error')).toHaveAttribute('role', 'alert');
+  });
+});
+
 describe('selectElementApiPath', () => {
   it('walks dotted keys and numeric array segments', () => {
     expect(selectElementApiPath(HOME, 'data.environments.0.hostname')).toEqual({ found: true, value: 'acme.objectos.app' });

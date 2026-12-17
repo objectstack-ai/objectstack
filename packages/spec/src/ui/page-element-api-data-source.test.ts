@@ -226,6 +226,32 @@ describe('`path` — a dotted path into the response', () => {
   );
 });
 
+describe('`face` — how a page element draws the binding before it answers (#41762)', () => {
+  it('admits `quiet` and `panel` at the component door, and an omitted face', () => {
+    for (const face of ['quiet', 'panel', undefined]) {
+      const r = apiComponent({ url: '/api/v1/cloud/home' }, face === undefined ? {} : { face });
+      expect(r.success, String(face)).toBe(true);
+      expect(issuesAt(r, 'dataSource').map((i) => i.code)).not.toContain('unrecognized_keys');
+    }
+  });
+
+  it('refuses any other face, at `dataSource.face`', () => {
+    const r = ElementApiDataSourceSchema.safeParse({ provider: 'api', read: { url: '/api/x' }, face: 'hidden' });
+    expect(r.success).toBe(false);
+    expect(issuesAt(r, 'face').map((i) => i.code)).toEqual(['invalid_value']);
+  });
+
+  it('is published as a closed enum on the JSON Schema, with no default', () => {
+    const json = z.toJSONSchema(ElementApiDataSourceSchema) as unknown as {
+      properties: { face: { enum: string[]; default?: unknown } };
+      required?: string[];
+    };
+    expect([...json.properties.face.enum].sort()).toEqual(['panel', 'quiet']);
+    expect(json.properties.face.default).toBeUndefined();
+    expect(json.required ?? []).not.toContain('face');
+  });
+});
+
 describe('the API arm is closed', () => {
   it.each([
     ['object', { object: 'account' }],
