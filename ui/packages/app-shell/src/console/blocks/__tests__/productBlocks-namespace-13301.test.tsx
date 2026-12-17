@@ -102,7 +102,9 @@ describe('a page authoring the bare key still draws each block (objectui#13301)'
 
   it.each(pages)('`%s`', (_block, schema, text) => {
     renderNode(schema);
-    expect(screen.getByText(text)).toBeInTheDocument();
+    // `row-table` draws each row twice, as a table row from `md` up and as a
+    // phone card below it (objectstack#41731); one drawn copy is the pin.
+    expect(screen.getAllByText(text)[0]).toBeInTheDocument();
     expect(screen.queryByText(/Unknown component type/i)).toBeNull();
   });
 });

@@ -1065,7 +1065,9 @@ export type {
   TileGridBlockSchema,
   // `row-table` (#31856), the sixth product block.
   RowTableColumn,
+  RowTableSecondaryPart,
   RowTableRowAction,
+  RowTableRowActionParam,
   RowTableBlockProps,
   RowTableBlockSchema,
   // `avatar-stack`, the seventh.
