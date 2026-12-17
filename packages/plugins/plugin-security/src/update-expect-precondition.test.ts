@@ -37,7 +37,7 @@ const MEMBER_DEFAULT = defaultPermissionSets.find((p) => p.name === 'member_defa
 
 const NOTE = 'qa_cas_note';
 const ME = 'usr_cas_member';
-const CALLER = { userId: ME, permissions: ['qa_cas_set'], posture: 'MEMBER', tenantId: DEFAULT_ORGANIZATION_ID };
+const CALLER = { userId: ME, permissions: ['qa_cas_set'], posture: 'MEMBER' as const, tenantId: DEFAULT_ORGANIZATION_ID };
 const SYSTEM = { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID };
 
 interface Rig {
