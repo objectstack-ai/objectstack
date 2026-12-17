@@ -114,7 +114,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { RULING_REF_KEY, pullNumberFromSubject, readOneBareLine } from './check-governed-merges.mjs';
+import { RULING_REF_KEY, pullNumberFromSubject, readOneBareLine, rulingRefReading } from './check-governed-merges.mjs';
 import { pullNumberFromQueueRef, recordAuthorTrusted, recordTrustedAuthors } from './check-governed-queue-guard.mjs';
 import {
   DECISION_INBOX_LABEL,
@@ -313,26 +313,13 @@ export function maintainerAsk(text) {
 // The `Ruling-ref:` line — the existing reader, and what a held pull request's line must state
 // ---------------------------------------------------------------------------
 
-const QUOTED = /「[^」]+」|“[^”]+”|"[^"]+"/u;
-const DATED = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/u;
-
 /**
- * A body's `Ruling-ref:` line as a held pull request owes it: `{ ok, state, value?, reason? }`. `readOneBareLine`
- * decides whether there is ONE bare line and what it says; this adds only the three things the line must state —
- * his words in quotation marks, when, and where. Pure.
+ * A body's `Ruling-ref:` line as a held pull request owes it: `{ ok, state, value?, reason? }`, his words in
+ * quotation marks, when, and where. The reader lives in `check-governed-merges.mjs`, beside the key and
+ * `readOneBareLine`, so the queue guard's ruled-narrowing arm reads the same shape with the same function; it is
+ * re-exported here for this file's callers. Pure.
  */
-export function rulingRefReading(body) {
-  const line = readOneBareLine(body, RULING_REF_KEY, null);
-  if (line.state === 'missing') return { ok: false, state: 'missing', reason: `the body carries no \`${RULING_REF_KEY}:\` line` };
-  if (line.state !== 'read') return { ok: false, state: 'unreadable', reason: line.reason };
-  const lacks = [];
-  if (!QUOTED.test(line.value)) lacks.push('the maintainer\'s words in quotation marks');
-  if (!DATED.test(line.value)) lacks.push('when they were said (a YYYY-MM-DD date)');
-  const rest = line.value.replace(new RegExp(QUOTED.source, 'gu'), ' ').replace(/\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?/gu, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
-  if (rest.length < 2) lacks.push('where they were said');
-  if (lacks.length) return { ok: false, state: 'thin', value: line.value, reason: `its \`${RULING_REF_KEY}:\` line reads ${quoteOf(line.value, 160)} and lacks ${lacks.join(', ')}` };
-  return { ok: true, state: 'read', value: line.value };
-}
+export { rulingRefReading };
 
 // ---------------------------------------------------------------------------
 // The hold on a pull request — pure
@@ -1013,6 +1000,7 @@ export async function selfTest() {
     t('⛔ two lines, a quoted line and a fenced line are unreadable — the existing reader\'s verdicts, not re-spelled', [r(`${RULING_LINE}\n${RULING_LINE}`).state, r(`> ${RULING_LINE}`).state, r(`\`\`\`\n${RULING_LINE}\n\`\`\``).state], ['unreadable', 'unreadable', 'unreadable']);
     t('the reader is the imported one: the same body reads the same value there', readOneBareLine(`x\n${RULING_LINE}\n`, RULING_REF_KEY, null).value, r(RULING_LINE).value);
     t('the key is the one the `Rule-change: ruled` split reads', RULING_REF_KEY, 'Ruling-ref');
+    t('the shape reader is the register module\'s own function, re-exported: the queue guard\'s arm reads the same one', (await import('./check-governed-merges.mjs')).rulingRefReading === rulingRefReading);
   }
 
   battery('the hold on a pull request: an asking 速读 or a card in the decision box, cleared only by the line');
