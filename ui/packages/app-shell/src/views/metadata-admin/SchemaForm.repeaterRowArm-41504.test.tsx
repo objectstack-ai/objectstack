@@ -35,10 +35,12 @@ import { NavigationItemSchema } from '@objectstack/spec/ui';
 import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { SchemaForm } from './SchemaForm';
-// The form reaches both behind dynamic imports (the tool-binding widget, the
-// CEL condition builder); paid here at collection, never inside a case's clock.
+// The form reaches these behind dynamic imports (the tool-binding widget, the
+// CEL condition builder and its return-type inference); paid here at
+// collection, never inside a case's clock.
 import '@objectstack/metadata-core';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
 
 afterEach(cleanup);
 
