@@ -53,7 +53,10 @@ vi.mock('../../../runtime-config', () => ({
   isMarketplaceEnabled: () => runtime.marketplace,
   isAiStudioEnabled: () => true,
 }));
-vi.mock('../../../hooks/useNewPackageDoorPath', () => ({ useNewPackageDoorPath: () => '/apps/setup/new-package' }));
+vi.mock('../../../hooks/useNewPackageDoorPath', () => ({
+  useNewPackageDoorPath: () => '/apps/setup/new-package',
+  useNewPackageDoor: () => ({ to: '/apps/setup/new-package' }),
+}));
 
 const refresh = vi.fn(async () => undefined);
 vi.mock('../../../providers/MetadataProvider', () => ({ useMetadata: () => ({ apps: [], loading: false, refresh }) }));

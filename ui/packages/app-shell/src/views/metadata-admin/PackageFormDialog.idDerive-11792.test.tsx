@@ -30,10 +30,11 @@ await loadStudioCatalogue('zh');
 // The pinyin dictionary a Chinese name derives through, resident before any
 // case, as it is once a Console door has fetched it (objectstack#29690).
 import { loadHanRomanizer } from './romanizeHan';
-// The source under test reaches a dynamic `import('@objectstack/formula')` and `import('@objectstack/lint')`: pay its load at
+// The source under test reaches a dynamic `import('@objectstack/formula')`, `import('@objectstack/lint')` and `import('@objectstack/metadata-core')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 await loadHanRomanizer();
 
 let localeFixture: 'en-US' | 'zh-CN' = 'en-US';
@@ -111,6 +112,29 @@ describe('New package — the id follows the display name (objectui#11792)', () 
     const f = openCreate();
     fireEvent.change(f.name(), { target: { value: 'Repairs Center' } });
     expect(f.id().value).toBe('com.acme.repairs-center');
+  });
+
+  // The organization slug `objectstack` derived `com.objectstack.<name>`, an
+  // id under the platform's reserved prefix that every install door refuses
+  // (`400 INVALID_REQUEST`), so the default the dialog offered failed on
+  // Create. The slug is left out instead, as with no organization.
+  it('leaves out an organization slug that would land the id under com.objectstack.', () => {
+    orgFixture = { id: 'org_1', name: 'ObjectStack', slug: 'objectstack' };
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: 'test' } });
+    expect(f.id().value).toBe('com.test');
+    expect(f.ns().value).toBe('test');
+    expect(f.submit()).toBeEnabled();
+  });
+
+  it('refuses a typed id under com.objectstack. before it is sent', () => {
+    const f = openCreate();
+    fireEvent.change(f.name(), { target: { value: 'test' } });
+    fireEvent.change(f.id(), { target: { value: 'com.objectstack.test' } });
+    expect(screen.getByTestId('package-form-id-reserved')).toBeInTheDocument();
+    expect(f.submit()).toBeDisabled();
+    fireEvent.click(f.submit());
+    expect(calls).toHaveLength(0);
   });
 
   it('picks the organization up when it arrives after the name was typed', () => {
