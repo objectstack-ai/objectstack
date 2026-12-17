@@ -360,7 +360,6 @@ import {
 } from './local-manifest-source.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
-import { MARKETPLACE_INSTALLED_UI_BUNDLE } from './marketplace-ui.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
@@ -2264,14 +2263,6 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // is genuine local/user code. findConflict uses this to avoid
             // misreading an orphaned marketplace install as user code.
             this.captureBootUserCodeIds(ctx);
-
-            // Plugin-owned Setup UI (cloud ADR-0009). The bundle carries no
-            // nav entry since objectstack#36834 (Setup's own Packages entry
-            // lists what is installed); it is still registered under its id.
-            try {
-                const manifest = ctx.getService<{ register(m: any): void }>('manifest');
-                manifest?.register?.(MARKETPLACE_INSTALLED_UI_BUNDLE);
-            } catch { /* no manifest service */ }
 
             // 1. Rehydrate previously installed packages so they survive restart.
             await this.rehydrate(ctx);

@@ -2415,7 +2415,7 @@
       "title": "Marketplace console honesty: nav entries live and die with their capability, the disabled state renders the configuration conclusion (never a red 'failed to load') for every viewer ahead of the admin guard, Installed Apps drives the real same-origin lifecycle, and an enabled runtime turns a non-admin away with access-denied",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -2482,7 +2482,7 @@
       "traps": ["stale-console-bundle", "hydration-race", "absence-inference", "wrong-persona"],
       "source": [
         "objectui packages/app-shell/src/console/marketplace/MarketplaceDisabled.tsx (the configuration-conclusion card, #5504 — its header states the whole design rationale), MarketplaceAccessDenied.tsx + MarketplacePackagePage.tsx and MarketplacePage.tsx (resolution order: the MarketplaceDisabled return ahead of the !isAdmin guard, objectui#5557 — MarketplacePackagePage first, in 2573ff434; the admin guard ahead of the loading and load-failure branches, #5583), MarketplaceResolving.tsx (the no-flash window, #5533/#5557), marketplaceApi.ts (isMarketplaceEnabled reads the server-pushed runtime config, never infers from failure)",
-        "packages/cloud-connection/src/marketplace-ui.ts#MARKETPLACE_BROWSE_UI_BUNDLE (MARKETPLACE_BROWSE_UI_BUNDLE → nav_marketplace_browse owned by the proxy; MARKETPLACE_INSTALLED_UI_BUNDLE is still registered by install-local but carries no entry and no page since #36834, pinned by packages/cloud-connection/src/marketplace-installed-ui-entry.pin.test.ts)",
+        "packages/cloud-connection/src/marketplace-ui.ts#MARKETPLACE_BROWSE_UI_BUNDLE (MARKETPLACE_BROWSE_UI_BUNDLE → nav_marketplace_browse owned by the proxy; install-local registers no Setup UI bundle of its own: its Installed Apps entry retired with #36834 and the empty bundle left the package with #36935, pinned by packages/cloud-connection/src/marketplace-installed-ui-entry.pin.test.ts)",
         "packages/platform-objects/src/apps/setup-nav.contributions.ts#SETUP_NAV_CONTRIBUTIONS (nav_packages, 'Installed Apps': Setup's one package entry, the developer:packages page's admin face, gated manage_platform_settings)",
         "packages/cloud-connection/src/cloud-connection-ui.ts#CLOUD_CONNECTION_NAV_CONTRIBUTIONS (CLOUD_CONNECTION_NAV_CONTRIBUTIONS → nav_cloud_connection)",
         "objectui apps/console/src/AppContent.tsx (marketplace routes registered by DefaultAppContent for every host)",
@@ -2548,6 +2548,12 @@
           "date": "2026-12-07",
           "change": "steps[0], steps[2], steps[3], acceptance[0] (clause, verify), acceptance[2].clause, fixtures.requires[0] and source re-pointed off the retired install-local entry (card #36937, swept by #39768). #36933 retired nav_marketplace_installed (MARKETPLACE_INSTALLED_UI_BUNDLE now carries no entry and no page): Installed Apps is Setup's own nav_packages entry, on every boot, opening the package list's administration face, where Source = marketplace shows the install-local entries. Browse Marketplace's ownership rule and every other clause are unchanged. Read from source at base f29f0c84; not driven live",
           "ref": "#36937"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-17",
+          "change": "source[1] reworded: install-local no longer registers the empty Installed Apps UI bundle, and @objectstack/cloud-connection no longer exports it (card #36935, swept by #39771). No step, clause, fixture or negative changed. Read from source at base 8a4e0946; not driven live",
+          "ref": "#36935"
         }
       ]
     },

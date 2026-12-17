@@ -56,8 +56,9 @@ function makeRawApp() {
 
 /**
  * Mount the plugin through its real lifecycle (`start()` + `kernel:ready`).
- * `failRegisterOf` names the ONE manifest id whose register throws — the
- * plugin's own UI bundle still registers at `kernel:ready`, as on a real boot.
+ * `failRegisterOf` names the ONE manifest id whose register throws. The
+ * plugin registers no UI bundle of its own at `kernel:ready`: a boot registers
+ * only what its install ledger rehydrates.
  */
 async function mount(dir: string, opts: { controlPlaneUrl?: string; failRegisterOf?: string } = {}) {
     const rawApp = makeRawApp();
@@ -199,7 +200,8 @@ describe('install-local answers hotLoaded from what the hot-register did', () =>
 // [#23972] The registry row of a marketplace install says where it came from:
 // the plugin states `source: 'marketplace'` on the hot-register at install AND
 // on the boot rehydrate from its ledger, so a restart never reads it back as
-// code. Its own UI bundle is the plugin's code and states nothing (`'code'`).
+// code. The plugin registers nothing of its own at boot, so the rehydrated
+// package is the only register call a boot makes.
 describe('install-local registers its packages as source marketplace', () => {
     it('states marketplace on the install register and on the rehydrate after a restart', async () => {
         const first = await mount(dir);
@@ -210,9 +212,9 @@ describe('install-local registers its packages as source marketplace', () => {
         // A second boot over the same ledger: the rehydrate is the restart half.
         const second = await mount(dir);
         const atBoot = second.registerSources().slice(0, second.registeredAtBoot);
-        expect(atBoot.filter(([id]) => id === APP_ID)).toEqual([[APP_ID, 'marketplace']]);
-        // CONTROL: the plugin's own UI bundle registered at boot without a source.
-        expect(atBoot.filter(([id]) => id !== APP_ID).every(([, source]) => source === undefined)).toBe(true);
-        expect(atBoot.length).toBeGreaterThan(1);
+        // At boot the plugin registers only the rehydrated package, as marketplace.
+        expect(atBoot).toEqual([[APP_ID, 'marketplace']]);
+        // CONTROL: a boot over an empty ledger registers nothing at all.
+        expect(first.registeredAtBoot).toBe(0);
     });
 });
