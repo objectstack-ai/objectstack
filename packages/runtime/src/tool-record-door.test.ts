@@ -671,6 +671,47 @@ describe('a record bound to a script action of an environment-authored package r
         expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
         expect(bodies).toEqual(['gate_note']);
     });
+
+    // [ADR-0150 D5] The addressed doors name the package, so the dispatch is
+    // package-qualified: each reaches the stored body exactly as the bare
+    // dispatch does.
+    it('`dispatchAction` with the package\'s namespace runs the stored body: 200, once', async () => {
+        const { h, bodies } = authored();
+        const res: any = await dispatchAction(h.kernel, {
+            executionContext: PERSON as any, environmentId: 'platform', namespace: 'mz', objectName: 'mz_note', actionName: 'ping_note',
+        });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(bodies).toEqual(['ping_note']);
+    });
+
+    it('the REST addressed route `/actions/mz/mz_note/ping_note` runs the stored body: 200, once', async () => {
+        const { h, bodies } = authored();
+        const dispatcher = new HttpDispatcher(h.kernel);
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...PERSON });
+        const path = '/actions/mz/mz_note/ping_note';
+        const request = new Request(`http://localhost/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+        const res: any = (await dispatcher.dispatch('POST', path, {}, {}, { request } as any, '/api/v1')).response;
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(bodies).toEqual(['ping_note']);
+    });
+
+    it('MCP `run_action` with the package\'s namespace runs the stored body, once', async () => {
+        const { h, bodies } = authored();
+        await h.bridge().runAction('ping_note', { namespace: 'mz', objectName: 'mz_note' });
+        expect(bodies).toEqual(['ping_note']);
+    });
+
+    it('another package declaring the same name on the same key: the record runs its own package\'s stored body, never the other holder\'s', async () => {
+        const engine = new ObjectQL();
+        const bodies: string[] = [];
+        engine.registerAction('mz_note', 'ping_note', async () => { bodies.push('billing'); return { billing: true }; }, `app:${OTHER}`);
+        engine.registerAction('mz_note', 'ping_note', async () => { bodies.push('notes'); return { pong: true }; }, 'metadata-service');
+        const BILLING_PING = { ...scriptAction('mz_note', 'ping_note'), ai: { exposed: true }, _packageId: OTHER };
+        const h = harness({ tools: NOTE_TOOLS, objects: [NOTE], standalone: [PING, BILLING_PING], engine });
+        const res = await h.call('ping_it', NOTES);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(bodies).toEqual(['notes']);
+    });
 });
 
 describe('`expectedBinding`: the door runs only the binding the caller expects', () => {
