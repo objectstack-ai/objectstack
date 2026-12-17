@@ -160,6 +160,30 @@ export const AiAgentBackgroundRefusalSchema = lazySchema(() => z.object({
   ),
 }));
 
+/**
+ * Whether the bound account's own grants let a background run do the agent's
+ * write-back: the host's check of the account against the published
+ * trigger's write-back object and field (ADR-0165 D4, "The platform adds no
+ * grant"). The platform grants nothing on a bind, so an account bound without
+ * the grants would run, call the model, and fail every write-back; this says
+ * so before the first run does.
+ *
+ * - `ok`: the account can read the object and edit the field.
+ * - `cannot_read_object`: the account cannot read the write-back object, so a
+ *   run cannot read the record it was started for either.
+ * - `cannot_edit_field`: the account can read the object but cannot edit the
+ *   field, whether the object's edit grant or the field's is the one missing.
+ *
+ * A check is a reading of the grants when the answer was made, not a promise
+ * about a later run: a run still meets the grants it finds, and a refused
+ * write-back is still a failed run in the runs list.
+ */
+export const AiAgentBackgroundWriteBackAccessSchema = lazySchema(() => z.enum([
+  'ok',
+  'cannot_read_object',
+  'cannot_edit_field',
+]));
+
 /** The latest background run of the agent, as the runs list records it. */
 export const AiAgentBackgroundLastRunSchema = lazySchema(() => z.object({
   id: z.string().describe('Run id'),
@@ -196,6 +220,9 @@ export const AiAgentBackgroundSchema = lazySchema(() => z.object({
   ),
   lastRefusal: AiAgentBackgroundRefusalSchema.optional().describe(
     'The most recent refusal by the chain\'s cap or the rate; absent when there was none',
+  ),
+  writeBackAccess: AiAgentBackgroundWriteBackAccessSchema.optional().describe(
+    'Whether the bound account can read the write-back object and edit its field; absent when the host did not check: no account is bound, the published definition names no write-back, or the host predates the check',
   ),
   canChange: z.boolean().describe(
     'Whether this caller may PUT: the host\'s answer (an administrator of the agent\'s organization, ADR-0165 D4)',
@@ -255,6 +282,12 @@ export const AiAgentBackgroundErrorCodeSchema = lazySchema(() => z.union([Standa
  *   that (D4): no person is ever bound.
  * - `account_suspended` (409 RESOURCE_CONFLICT): the account is suspended.
  * - `account_retired` (409 RESOURCE_CONFLICT): the account is retired.
+ * - `account_bound_elsewhere` (409 RESOURCE_CONFLICT): the account already
+ *   serves another agent, on a host that holds each account to one agent (on
+ *   cloud, the maintainer's ruling 「一个 agent 一个账号」, cloud ruling record
+ *   7625466001). Binding the account this agent already has is not refused.
+ *   `details.boundAgent` names the other agent when the caller may read it.
+ *   Host-only.
  * - `free_plan` (409 RESOURCE_CONFLICT): `enabled: true` on a plan that runs
  *   no agent in the background. Host-only.
  *
@@ -265,6 +298,7 @@ export const AiAgentBackgroundRefusalReasonSchema = lazySchema(() => z.enum([
   'account_not_agent',
   'account_suspended',
   'account_retired',
+  'account_bound_elsewhere',
   'free_plan',
 ]));
 
@@ -273,6 +307,12 @@ export const AiAgentBackgroundErrorSchema = lazySchema(() => ApiErrorSchema.exte
   code: AiAgentBackgroundErrorCodeSchema.describe('Error code'),
   details: z.object({
     reason: AiAgentBackgroundRefusalReasonSchema.describe('The named refusal'),
+    boundAgent: z.object({
+      name: z.string().describe('The agent\'s machine name'),
+      label: z.string().optional().describe('The agent\'s display label, when it has one'),
+    }).optional().describe(
+      'On account_bound_elsewhere: the agent the account already serves. Absent when the caller may not read that agent, and on every other reason',
+    ),
   }).optional().describe('Present on a refusal with a named reason'),
 }));
 
@@ -283,6 +323,7 @@ export type AiAgentBackgroundAccount = z.input<typeof AiAgentBackgroundAccountSc
 export type AiAgentBackgroundSwitch = z.input<typeof AiAgentBackgroundSwitchSchema>;
 export type AiAgentBackgroundNotRunningReason = z.input<typeof AiAgentBackgroundNotRunningReasonSchema>;
 export type AiAgentBackgroundRefusal = z.input<typeof AiAgentBackgroundRefusalSchema>;
+export type AiAgentBackgroundWriteBackAccess = z.input<typeof AiAgentBackgroundWriteBackAccessSchema>;
 export type AiAgentBackgroundLastRun = z.input<typeof AiAgentBackgroundLastRunSchema>;
 export type AiAgentBackgroundLinks = z.input<typeof AiAgentBackgroundLinksSchema>;
 export type AiAgentBackground = z.input<typeof AiAgentBackgroundSchema>;

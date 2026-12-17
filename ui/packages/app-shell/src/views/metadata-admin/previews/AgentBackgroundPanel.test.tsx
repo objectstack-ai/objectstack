@@ -356,10 +356,93 @@ describe('#40917 AgentBackgroundPanel — binding an account', () => {
     expect(screen.queryByTestId('agent-background-write-error')).toBeNull();
   });
 
+  /** Open the bind dialog, pick the first account, press Bind, and read the alert it answers. */
+  async function bindRefused(reply: unknown, locale?: string): Promise<string | null> {
+    stubPut(409, reply);
+    renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), {
+      listAccounts: async () => ACCOUNTS,
+      locale,
+    });
+    fireEvent.click(screen.getByTestId('agent-background-bind'));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByTestId('agent-background-bind-confirm'));
+    const text = (await within(dialog).findByRole('alert')).textContent;
+    expect(screen.getByTestId('agent-background-bind-dialog')).toBeTruthy();
+    return text;
+  }
+
+  const boundElsewhere = (boundAgent?: { name: string; label?: string }) =>
+    refusal({
+      code: 'RESOURCE_CONFLICT',
+      message: 'account serves another agent',
+      details: { reason: 'account_bound_elsewhere', ...(boundAgent ? { boundAgent } : {}) },
+    });
+
+  it('an account that already serves another agent: names that agent when the host does, in en and zh-CN', async () => {
+    expect(await bindRefused(boundElsewhere({ name: 'invoice_triage', label: 'Invoice triage' }))).toBe(
+      'That account already runs “Invoice triage” in the background. Each AI service account serves one agent: choose another account or register a new one.',
+    );
+    cleanup();
+    expect(await bindRefused(boundElsewhere({ name: 'invoice_triage' }), 'zh-CN')).toBe(
+      '这个账号已在后台运行 AI 员工「invoice_triage」。一个 AI 服务账号只服务一个 AI 员工：换一个账号，或注册新的。',
+    );
+  });
+
+  it('an account that already serves an agent the caller may not read: the reason alone, in en and zh-CN', async () => {
+    expect(await bindRefused(boundElsewhere())).toBe(
+      'That account already runs another agent in the background. Each AI service account serves one agent: choose another account or register a new one.',
+    );
+    cleanup();
+    expect(await bindRefused(boundElsewhere(), 'zh-CN')).toBe(
+      '这个账号已在后台运行另一个 AI 员工。一个 AI 服务账号只服务一个 AI 员工：换一个账号，或注册新的。',
+    );
+  });
+
   it('says so when the organization has no AI service account', async () => {
     renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), { listAccounts: async () => [] });
     fireEvent.click(screen.getByRole('button', { name: 'Bind account' }));
     expect(await screen.findByTestId('agent-background-bind-none')).toBeTruthy();
+  });
+});
+
+describe('#41751 AgentBackgroundPanel — the host\'s check of the account\'s write-back grants', () => {
+  it('warns under the account when it cannot edit the field, and when it cannot read the object', () => {
+    renderPanel(ready(background({ writeBackAccess: 'cannot_edit_field' })));
+    expect(screen.getByTestId('agent-background-write-back-access-cannot_edit_field').textContent).toBe(
+      '“Ticket AI” can read support_ticket but cannot edit “ai_summary”. Every background run would fail when it writes back. Assign it permissions first.',
+    );
+    cleanup();
+    renderPanel(ready(background({ writeBackAccess: 'cannot_read_object' })), { locale: 'zh-CN' });
+    expect(screen.getByTestId('agent-background-write-back-access-cannot_read_object').textContent).toBe(
+      '「Ticket AI」读不了 support_ticket：后台运行既读不到触发它的记录，也写不了「ai_summary」，每次都会失败。先给它分配权限。',
+    );
+  });
+
+  it('draws nothing for ok, nor for an older host that answers no reading', () => {
+    renderPanel(ready(background({ writeBackAccess: 'ok' })));
+    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+    cleanup();
+    renderPanel(ready(background()));
+    expect(screen.getByTestId('agent-background-account')).toBeTruthy();
+    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+  });
+
+  it('shows the reading the PUT answers once the bind lands', async () => {
+    const after = background({ writeBackAccess: 'cannot_edit_field' });
+    stubPut(200, ok(after));
+    const { onChanged } = renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), {
+      listAccounts: async () => [{ id: 'usr_ai', name: 'Ticket AI', suspended: false }],
+    });
+    fireEvent.click(screen.getByTestId('agent-background-bind'));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByTestId('agent-background-bind-confirm'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(after));
+    cleanup();
+    // The host's page re-renders the panel with the answer it was handed.
+    renderPanel(ready(onChanged.mock.calls[0][0]));
+    expect(screen.getByTestId('agent-background-write-back-access-cannot_edit_field')).toBeTruthy();
   });
 });
 
