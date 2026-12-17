@@ -1,0 +1,122 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup › Company info: on an instance whose company settings were never
+ * saved, the legal name reads the caller organization's own name as its
+ * default (`source: 'default'`, nothing written); once saved, the stored value
+ * wins (objectstack#41378).
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+import { SettingsService } from './settings-service.js';
+import type { SettingsEngine } from './settings-service.types.js';
+import { companySettingsManifest } from './manifests/company.manifest.js';
+
+type Row = Record<string, unknown>;
+
+/** A `SettingsEngine` over plain arrays: equality `where` only. */
+function makeEngine(organizations: Row[]) {
+  const tables = new Map<string, Row[]>([['sys_organization', organizations.map((o) => ({ ...o }))]]);
+  const rowsOf = (object: string) => {
+    let rows = tables.get(object);
+    if (!rows) tables.set(object, (rows = []));
+    return rows;
+  };
+  const matches = (row: Row, where: Record<string, unknown> | undefined): boolean =>
+    !where || Object.entries(where).every(([k, v]) => {
+      if (k === '$or') return (v as Record<string, unknown>[]).some((branch) => matches(row, branch));
+      return (row[k] ?? null) === (v ?? null);
+    });
+  let nextId = 0;
+  const engine: SettingsEngine = {
+    async find(object, opts) {
+      const hits = rowsOf(object).filter((r) => matches(r, opts.where));
+      return (typeof opts.limit === 'number' ? hits.slice(0, opts.limit) : hits).map((r) => ({ ...r }));
+    },
+    async insert(object, data) {
+      const row = { id: `row_${++nextId}`, ...data };
+      rowsOf(object).push(row);
+      return { ...row };
+    },
+    async update(object, opts) {
+      for (const r of rowsOf(object)) if (matches(r, opts.where)) Object.assign(r, opts.data);
+      return {};
+    },
+    async delete(object: string, opts: { where: Record<string, unknown> }) {
+      tables.set(object, rowsOf(object).filter((r) => !matches(r, opts.where)));
+      return {};
+    },
+  } as SettingsEngine;
+  return { engine, settingRows: () => rowsOf('sys_setting') };
+}
+
+function rig(organizations: Row[]) {
+  const { engine, settingRows } = makeEngine(organizations);
+  const logger = { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() };
+  const svc = new SettingsService({ env: {}, logger } as any);
+  svc.registerManifest(companySettingsManifest);
+  svc.bindEngine(engine, undefined, { organization: async () => ({ kind: 'no-organization-object' }) });
+  return { svc, settingRows, logger };
+}
+
+const ORGS = [
+  { id: 'org_a', name: 'Acme Industries' },
+  { id: 'org_b', name: 'Globex' },
+];
+
+describe('Company legal name defaults to the organization name until saved (objectstack#41378)', () => {
+  it('never saved: the legal name reads the organization name, as the default, and nothing is written', async () => {
+    const { svc, settingRows } = rig(ORGS);
+
+    expect(await svc.get('company', 'legal_name', { tenantId: 'org_a' }))
+      .toMatchObject({ value: 'Acme Industries', source: 'default' });
+    const page = await svc.getNamespace('company', { tenantId: 'org_a' });
+    expect(page.values.legal_name).toMatchObject({ value: 'Acme Industries', source: 'default' });
+    // Each organization reads its own name.
+    expect((await svc.get('company', 'legal_name', { tenantId: 'org_b' })).value).toBe('Globex');
+    expect(settingRows()).toHaveLength(0);
+  });
+
+  it('once saved, the stored value wins; a clear returns to the organization name', async () => {
+    const { svc } = rig(ORGS);
+
+    await svc.set('company', 'legal_name', 'Acme Industries GmbH', { tenantId: 'org_a' });
+    expect(await svc.get('company', 'legal_name', { tenantId: 'org_a' }))
+      .toMatchObject({ value: 'Acme Industries GmbH', source: 'tenant' });
+    // Another organization's unsaved page is untouched by that save.
+    expect(await svc.get('company', 'legal_name', { tenantId: 'org_b' }))
+      .toMatchObject({ value: 'Globex', source: 'default' });
+
+    await svc.setMany('company', { legal_name: null }, { tenantId: 'org_a' });
+    expect(await svc.get('company', 'legal_name', { tenantId: 'org_a' }))
+      .toMatchObject({ value: 'Acme Industries', source: 'default' });
+  });
+
+  it('CONTROL: the other company keys keep their manifest defaults', async () => {
+    const { svc } = rig(ORGS);
+    const page = await svc.getNamespace('company', { tenantId: 'org_a' });
+    expect(page.values.registration_number?.value ?? null).toBeNull();
+    expect(page.values.address_line1?.value ?? null).toBeNull();
+  });
+
+  it('with no organization to name, or one with no name, the legal name stays empty', async () => {
+    const { svc } = rig([{ id: 'org_blank', name: '' }]);
+    expect((await svc.get('company', 'legal_name', { tenantId: 'org_missing' })).value ?? null).toBeNull();
+    expect((await svc.get('company', 'legal_name', { tenantId: 'org_blank' })).value ?? null).toBeNull();
+    expect((await svc.get('company', 'legal_name', {})).value ?? null).toBeNull();
+  });
+
+  it('an organization read that fails leaves the legal name empty and says so once', async () => {
+    const { svc, logger } = rig(ORGS);
+    const engine = (svc as any).engine as SettingsEngine;
+    const find = engine.find.bind(engine);
+    engine.find = async (object, opts) => {
+      if (object === 'sys_organization') throw new Error('store offline');
+      return find(object, opts);
+    };
+    expect((await svc.get('company', 'legal_name', { tenantId: 'org_a' })).value ?? null).toBeNull();
+    expect((await svc.get('company', 'legal_name', { tenantId: 'org_a' })).value ?? null).toBeNull();
+    const said = logger.warn.mock.calls.filter(([m]) => String(m).includes('company.legal_name'));
+    expect(said).toHaveLength(1);
+  });
+});
