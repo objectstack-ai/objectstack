@@ -323,7 +323,7 @@ const zh = {
         reopening: '重新打开中…',
         reopenedToast: '已重新打开「{{set}}」的建议：接受之前不授予任何权限。',
         grantConfirmTitle: '将「{{set}}」授予所有已登录用户（Everyone 岗位）？',
-        grantConfirmBody: '确认后，本环境中的所有已登录用户都会立即获得 {{package}} 的「{{set}}」权限集。之后可以在这里撤销。',
+        grantConfirmBody: '确认后，本环境中的所有已登录用户都会立即获得{{package}}的「{{set}}」权限集。之后可以在这里撤销。',
         grantConfirmAction: '授予所有人',
       },
       uninstall: {

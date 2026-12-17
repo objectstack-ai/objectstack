@@ -318,7 +318,7 @@ const zhHant = {
         reopening: '重新開啟中…',
         reopenedToast: '已重新開啟「{{set}}」的建議：接受之前不授予任何權限。',
         grantConfirmTitle: '將「{{set}}」授予所有已登入使用者（Everyone 職位）？',
-        grantConfirmBody: '確認後，本環境中的所有已登入使用者都會立即獲得 {{package}} 的「{{set}}」權限集。之後可以在這裡撤銷。',
+        grantConfirmBody: '確認後，本環境中的所有已登入使用者都會立即獲得{{package}}的「{{set}}」權限集。之後可以在這裡撤銷。',
         grantConfirmAction: '授予所有人',
       },
       uninstall: {
