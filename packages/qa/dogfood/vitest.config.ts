@@ -151,7 +151,8 @@ runProjectCliOverridePreflight({
 });
 
 // #20820 -- THE FILE-LEVEL SLICE ARRIVES AS AN ENV VAR, NOT AS A PASSTHROUGH.
-// The `Dogfood Regression Gate (k/3)` leg runs `OS_TEST_SHARD=k/3 turbo run test`,
+// The `Dogfood Regression Gate (k/N)` leg (N = the `dogfood` job's matrix size in
+// `ci.yml`) runs `OS_TEST_SHARD=k/N turbo run test`,
 // the same carrier `packages/cli/vitest.config.ts` documents (#19278). The value
 // reaches vitest HERE because vitest reads no shard variable of its own, and it
 // reaches this process at all only because `turbo.json` declares `OS_TEST_SHARD`
@@ -162,7 +163,7 @@ runProjectCliOverridePreflight({
 // is unsharded; a `--shard` on the command line still wins, because vitest
 // merges the CLI options OVER this block.
 //
-// Why a passthrough (`-- --shard=k/3`) is no longer the carrier: turbo folds a
+// Why a passthrough (`-- --shard=k/N`) is no longer the carrier: turbo folds a
 // run-level passthrough into the hash of every task in the run, so the leg had
 // to be `--only`, and `--only` drops the `^build` closure out of the test's hash
 // -- a shard could replay a main-seeded cache entry across an upstream change
