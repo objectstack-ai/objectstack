@@ -364,6 +364,7 @@ const ARRANGEMENT = [
 const VALIDATION = [
   'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
+  'validation-rule-nullable-reference-hop-refused',
   'validation-rule-required-when-injected-column-null-guard',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
   'publish-refuses-metadata-the-runtime-ignores',
