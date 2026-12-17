@@ -27,6 +27,7 @@ type Child = {
   required?: boolean;
   type?: string;
   options?: Array<{ value: string; label: string }>;
+  fields?: Child[];
 };
 
 function navigationRow(): { type?: string; fields?: Child[] } | undefined {
@@ -48,6 +49,22 @@ function navigationMembers(): Node[] {
   const items = deref(json.properties.navigation.items);
   return (items.anyOf ?? items.oneOf ?? []).map(deref);
 }
+
+/** A property's branches, through `$ref`, `anyOf` and `oneOf`. */
+function branches(node: Node | undefined, defs: Node, out: Node[] = []): Node[] {
+  const n = node && typeof node.$ref === 'string' ? defs[node.$ref.split('/').pop()!] : node;
+  if (!n) return out;
+  out.push(n);
+  for (const arm of [...(n.anyOf ?? []), ...(n.oneOf ?? [])]) branches(arm, defs, out);
+  return out;
+}
+
+const DEFS: Node = (z.toJSONSchema(AppSchema, { unrepresentable: 'any', io: 'input' }) as Node).$defs ?? {};
+
+/** The branches Studio draws as a nested form: an object with properties of its own. */
+const objectBranches = (p: Node | undefined): Node[] =>
+  branches(p, DEFS).filter((b) => b.type === 'object' && b.properties && Object.keys(b.properties).length > 0);
+const admitsString = (p: Node | undefined): boolean => branches(p, DEFS).some((b) => b.type === 'string');
 
 const members = navigationMembers();
 const children = navigationRow()?.fields ?? [];
@@ -71,6 +88,17 @@ describe('#41504 — app form · navigation row children', () => {
   // Left undeclared on purpose: no console reads it yet, so the form offers no input for it.
   const NOT_OFFERED = ['dataSource'];
 
+  // An object-valued child is drawn as a nested form under the row. Left to the
+  // schema, that form names its inputs by property name and explains them with
+  // the schema's English `.describe()` prose in every locale: a declared row
+  // turns the derived row's no-schema-help rule off for everything under it.
+  // So each such child declares its nested inputs, as a composite.
+  const NESTED_DECLARED = ['actionDef'];
+  // `visible`: its expression envelope is an object, but the key admits a CEL
+  // string, and Studio draws a predicate named `visible` with the condition
+  // editor, which reads and writes the envelope itself: no nested form.
+  const STRING_EDITED = ['visible'];
+
   it('declares one child for every property of every member, and none for a key no member has', () => {
     const declared = children.map((c) => c.field);
     expect(new Set(declared).size, 'a child is declared twice').toBe(declared.length);
@@ -92,8 +120,39 @@ describe('#41504 — app form · navigation row children', () => {
       expect(titles.size, `${key}: members disagree on the title`).toBe(1);
       expect(child.label, key).toBe([...titles][0]);
       expect(typeof child.helpText === 'string' && child.helpText.length > 0, `${key} has no helpText`).toBe(true);
-      // No `type`: each input keeps its schema-derived widget.
-      expect(child.type, `${key} declares a type`).toBeUndefined();
+      // No `type`: each input keeps its schema-derived widget, unless its
+      // nested inputs are declared (pinned in the next case).
+      if (child.type !== undefined) expect(NESTED_DECLARED, `${key} declares a type`).toContain(key);
+    }
+  });
+
+  it('a child whose value is an object with its own properties declares those inputs', () => {
+    const objectValued = [...keyMembers]
+      .filter(([key, ms]) => !NOT_OFFERED.includes(key) && ms.some((m) => objectBranches(m.properties[key]).length > 0))
+      .map(([key]) => key)
+      .sort();
+    // Control: the walk finds the object-valued keys, and each is classified.
+    expect(objectValued).toEqual([...NESTED_DECLARED, ...STRING_EDITED].sort());
+
+    for (const key of STRING_EDITED) {
+      for (const m of keyMembers.get(key)!) expect(admitsString(m.properties[key]), `${key} no longer admits a string`).toBe(true);
+      expect(byField.get(key)?.fields, `${key} declares nested inputs`).toBeUndefined();
+    }
+
+    for (const key of NESTED_DECLARED) {
+      const child = byField.get(key)!;
+      const objs = keyMembers.get(key)!.flatMap((m) => objectBranches(m.properties[key]));
+      expect(child.type, key).toBe('composite');
+      const nested = child.fields ?? [];
+      const props = [...new Set(objs.flatMap((o) => Object.keys(o.properties)))].sort();
+      expect(nested.map((c) => c.field).sort(), `${key}: nested inputs`).toEqual(props);
+      for (const c of nested) {
+        const id = `${key}.${c.field}`;
+        expect(typeof c.label === 'string' && c.label.length > 0, `${id} has no label`).toBe(true);
+        expect(typeof c.helpText === 'string' && c.helpText.length > 0, `${id} has no helpText`).toBe(true);
+        const requiredBy = objs.filter((o) => (o.required ?? []).includes(c.field)).length;
+        expect(Boolean(c.required), `${id} required`).toBe(requiredBy === objs.length);
+      }
     }
   });
 
