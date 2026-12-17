@@ -107,11 +107,12 @@ void loadSpecUiRenderSchemas().catch(() => undefined);
 
 // The permissions adapter `current_user.can(...)` / `hasCapability(...)` bind
 // through (`@objectstack/formula/eval-permissions`, #40029 batch 11, ruling
-// 7790886204), started on every boot beside the permissions fetch and not
-// awaited. It is off the first load; a render that needs the binding before
-// this load lands suspends on it. Its failure is reported by the loader and
-// shown by the render that needs it, which loads it again; here it resolves
-// to null.
+// 7790886204), started on every boot, ahead of the permissions fetch, and not
+// awaited. It is off the first load; the shell is held behind the permissions
+// fallback until both it and the answer have landed
+// (`EvalPermissionsAdapterGate` in `ConsolePermissionsScope`). Its failure is
+// reported by the loader and shown by that gate, whose mount and Retry load it
+// again; here it resolves to null.
 void loadEvalPermissionsAdapter();
 
 // The third entry seeds the UI language from the server's resolved locale for

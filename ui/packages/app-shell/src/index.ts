@@ -17,11 +17,13 @@ export { AdapterProvider, useAdapter } from './providers/AdapterProvider.js';
 export { MetadataProvider, useMetadata, useMetadataItem } from './providers/MetadataProvider.js';
 export { ExpressionProvider, evaluateVisibility } from './providers/ExpressionProvider.js';
 /**
- * Starts (or joins) the lazy load of `current_user.can` / `hasCapability`'s
- * permissions adapter (objectstack#40029). The console calls it at boot so the
- * predicate scope rarely has to wait for it; the scope starts it itself
- * otherwise.
+ * The lazy load of `current_user.can` / `hasCapability`'s permissions adapter
+ * (objectstack#40029). A host calls `loadEvalPermissionsAdapter` at boot, and
+ * mounts `EvalPermissionsAdapterGate` directly under its
+ * `MePermissionsProvider`: the shell is held until the adapter lands, and a
+ * failed load shows the host's error fallback with a retry.
  */
+export { EvalPermissionsAdapterGate, type EvalPermissionsAdapterGateProps } from './providers/ExpressionProvider.js';
 export { loadEvalPermissionsAdapter } from './providers/evalPermissionsLoader.js';
 /**
  * The `user` normalisation `ExpressionProvider` is fed with — exported so every
