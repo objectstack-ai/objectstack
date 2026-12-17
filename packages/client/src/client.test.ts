@@ -1125,6 +1125,37 @@ describe('AI namespace (#3718)', () => {
         expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
     });
 
+    // The app a conversation is started in (`packageId`, served by cloud
+    // service-ai): create sends it in the body, list sends it as the query
+    // parameter the route filters on, and rows carry it back in the type.
+    it('conversations.create sends packageId in the body and returns it on the row', async () => {
+        const { client, fetchMock } = createMockClient({
+            id: 'c1', messages: [], createdAt: 'now', updatedAt: 'now', packageId: 'com.acme.crm',
+        });
+        const created = await client.ai.conversations.create({ title: 'Q3', packageId: 'com.acme.crm' });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ title: 'Q3', packageId: 'com.acme.crm' });
+        const recorded: string | undefined = created.packageId;
+        expect(recorded).toBe('com.acme.crm');
+    });
+
+    it('conversations.list sends packageId as a query parameter and returns it on rows', async () => {
+        const { client, fetchMock } = createMockClient({
+            conversations: [{ id: 'c1', messages: [], createdAt: 'now', updatedAt: 'now', packageId: 'com.acme.crm' }],
+            hasMore: false,
+        });
+        const rows = await client.ai.conversations.list({ limit: 10, packageId: 'com.acme.crm' });
+        expect(fetchMock.mock.calls[0][0]).toBe(
+            'http://localhost:3000/api/v1/ai/conversations?limit=10&packageId=com.acme.crm',
+        );
+        expect(rows.map((r) => r.packageId)).toEqual(['com.acme.crm']);
+    });
+
+    it('conversations.list sends no packageId when none is given, so every conversation is listed', async () => {
+        const { client, fetchMock } = createMockClient({ conversations: [], hasMore: false });
+        await client.ai.conversations.list({ packageId: '' });
+        expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/v1/ai/conversations');
+    });
+
     it('chatStream parses the UI Message Stream frames, ignoring [DONE] and `g:` lines', async () => {
         const sse = [
             'data: {"type":"start"}\n\n',
