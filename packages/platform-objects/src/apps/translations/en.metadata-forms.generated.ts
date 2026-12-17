@@ -2312,10 +2312,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Requires Service",
         helpText: "Hide the item unless this service is installed."
       },
-      "navigation.dataSource": {
-        label: "Data Source",
-        helpText: "Planned, not used yet: an API value the visibility condition will read as data."
-      },
       areas: {
         label: "Areas",
         helpText: "Group items into collapsible areas"

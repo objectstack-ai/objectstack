@@ -2312,10 +2312,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "依赖服务",
         helpText: "除非已安装此服务，否则隐藏此项。"
       },
-      "navigation.dataSource": {
-        label: "数据源",
-        helpText: "计划中，尚未启用：显示条件将以 data 读取的一个 API 值。"
-      },
       areas: {
         label: "区域",
         helpText: "将菜单项组织为可折叠分组"

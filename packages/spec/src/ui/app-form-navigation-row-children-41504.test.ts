@@ -68,14 +68,25 @@ describe('#41504 — app form · navigation row children', () => {
     expect(keyMembers.size).toBeGreaterThan(25);
   });
 
+  // Left undeclared on purpose: no console reads it yet, so the form offers no input for it.
+  const NOT_OFFERED = ['dataSource'];
+
   it('declares one child for every property of every member, and none for a key no member has', () => {
     const declared = children.map((c) => c.field);
     expect(new Set(declared).size, 'a child is declared twice').toBe(declared.length);
-    expect([...declared].sort()).toEqual([...keyMembers.keys()].sort());
+    expect([...declared].sort()).toEqual([...keyMembers.keys()].filter((k) => !NOT_OFFERED.includes(k)).sort());
+  });
+
+  it('dataSource stays unoffered only while its schema still marks it planned', () => {
+    expect(keyMembers.get('dataSource')?.length ?? 0).toBeGreaterThan(0);
+    for (const m of keyMembers.get('dataSource') ?? []) {
+      expect(String(m.properties.dataSource.description)).toContain('[PLANNED — not yet rendered]');
+    }
   });
 
   it("labels each child with its members' schema title, and gives each curated help", () => {
     for (const [key, ms] of keyMembers) {
+      if (NOT_OFFERED.includes(key)) continue;
       const child = byField.get(key)!;
       const titles = new Set(ms.map((m) => m.properties[key]?.title));
       expect(titles.size, `${key}: members disagree on the title`).toBe(1);
@@ -91,6 +102,7 @@ describe('#41504 — app form · navigation row children', () => {
     // `children`: required on a group, optional on an object entry — unmarked.
     const APPROXIMATED = new Map([['id', true], ['children', false]]);
     for (const [key, ms] of keyMembers) {
+      if (NOT_OFFERED.includes(key)) continue;
       const requiredBy = ms.filter((m) => (m.required ?? []).includes(key)).length;
       const expected = APPROXIMATED.has(key) ? APPROXIMATED.get(key) : requiredBy === ms.length;
       expect(Boolean(byField.get(key)?.required), key).toBe(expected);

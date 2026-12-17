@@ -59,10 +59,15 @@ export const appForm = defineMetadataForm({
           // catalog key per row input and the panel names it in the console's
           // language rather than by the item schema's English title. A
           // navigation item is a union discriminated on `type`: this list is
-          // every authorable property of every member, `label` equal to the
-          // member schema's `.meta({ title })`, and Studio draws on each row
-          // only the entries its own member declares. No `type` here, so each
-          // input keeps its schema-derived widget.
+          // every authorable property of every member but one, `label` equal
+          // to the member schema's `.meta({ title })`, and Studio draws on each
+          // row only the entries its own member declares. No `type` here, so
+          // each input keeps its schema-derived widget.
+          //
+          // Not offered: `dataSource`. No console reads it yet (its describe
+          // says `[PLANNED — not yet rendered]`), and its nested binding form
+          // would draw the schema's English developer prose under every
+          // input. A stored value is kept by the row as it is.
           //
           // A declared row child is drawn with its own `helpText` and
           // `required`, never the schema's: so every child carries curated
@@ -140,7 +145,6 @@ export const appForm = defineMetadataForm({
             { field: 'requiredPermissions', label: 'Required Permissions', helpText: 'Permissions a person needs to see this item.' },
             { field: 'requiresObject', label: 'Requires Object', helpText: 'Hide the item unless this object is installed.' },
             { field: 'requiresService', label: 'Requires Service', helpText: 'Hide the item unless this service is installed.' },
-            { field: 'dataSource', label: 'Data Source', helpText: 'Planned, not used yet: an API value the visibility condition will read as data.' },
           ],
         },
         {

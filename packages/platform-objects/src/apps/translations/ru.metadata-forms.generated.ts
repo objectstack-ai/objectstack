@@ -2312,10 +2312,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Требуемая служба",
         helpText: "Скрывает пункт, если эта служба не установлена."
       },
-      "navigation.dataSource": {
-        label: "Источник данных",
-        helpText: "Запланировано, пока не используется: значение API, которое условие видимости будет читать как data."
-      },
       areas: {
         label: "Области",
         helpText: "Группировать пункты в сворачиваемые области"

@@ -2312,10 +2312,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "必要なサービス",
         helpText: "このサービスがインストールされていない場合は項目を隠します。"
       },
-      "navigation.dataSource": {
-        label: "データソース",
-        helpText: "計画中で、まだ使われていません。表示条件が data として読む API の値です。"
-      },
       areas: {
         label: "領域",
         helpText: "項目を折りたたみ可能なエリアにグループ化"

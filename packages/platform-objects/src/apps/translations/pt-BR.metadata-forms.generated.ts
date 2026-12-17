@@ -2312,10 +2312,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Serviço necessário",
         helpText: "Oculta o item a menos que este serviço esteja instalado."
       },
-      "navigation.dataSource": {
-        label: "Fonte de dados",
-        helpText: "Planejado, ainda sem uso: um valor de API que a condição de visibilidade vai ler como data."
-      },
       areas: {
         label: "Áreas",
         helpText: "Agrupar itens em áreas recolhíveis"

@@ -2312,10 +2312,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "依賴服務",
         helpText: "除非已安裝此服務，否則隱藏此項。"
       },
-      "navigation.dataSource": {
-        label: "資料來源",
-        helpText: "規劃中，尚未啟用：顯示條件將以 data 讀取的一個 API 值。"
-      },
       areas: {
         label: "區域",
         helpText: "將選單項目組織為可摺疊分組"

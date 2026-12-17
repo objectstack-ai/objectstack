@@ -2312,10 +2312,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الخدمة المطلوبة",
         helpText: "يُخفي العنصر ما لم تكن هذه الخدمة مثبّتة."
       },
-      "navigation.dataSource": {
-        label: "مصدر البيانات",
-        helpText: "مخطط له ولم يُستخدم بعد: قيمة من واجهة API سيقرؤها شرط الظهور باسم data."
-      },
       areas: {
         label: "المناطق",
         helpText: "تجميع العناصر في مناطق قابلة للطي"

@@ -2312,10 +2312,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Benötigter Dienst",
         helpText: "Blendet den Eintrag aus, solange dieser Dienst nicht installiert ist."
       },
-      "navigation.dataSource": {
-        label: "Datenquelle",
-        helpText: "Geplant, noch nicht genutzt: ein API-Wert, den die Sichtbarkeitsbedingung als data lesen wird."
-      },
       areas: {
         label: "Bereiche",
         helpText: "Einträge in einklappbare Bereiche gruppieren"

@@ -2312,10 +2312,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "필요한 서비스",
         helpText: "이 서비스가 설치되어 있지 않으면 항목을 숨깁니다."
       },
-      "navigation.dataSource": {
-        label: "데이터 소스",
-        helpText: "계획된 기능으로 아직 사용되지 않습니다. 표시 조건이 data로 읽을 API 값입니다."
-      },
       areas: {
         label: "영역",
         helpText: "항목을 접을 수 있는 영역으로 그룹화"

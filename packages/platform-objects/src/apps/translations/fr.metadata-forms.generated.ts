@@ -2312,10 +2312,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Service requis",
         helpText: "Masque l’élément tant que ce service n’est pas installé."
       },
-      "navigation.dataSource": {
-        label: "Source de données",
-        helpText: "Prévu, pas encore utilisé : une valeur d’API que la condition d’affichage lira comme data."
-      },
       areas: {
         label: "Zones",
         helpText: "Regrouper les éléments dans des zones repliables"
