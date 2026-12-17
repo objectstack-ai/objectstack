@@ -97,6 +97,10 @@ export const Account = ObjectSchema.create({
       ],
       group: 'profile',
     }),
+    // How the account first reached us — bound to the SHARED list
+    // `showcase_lead_source` (src/data/picklists), the one
+    // `showcase_contact.lead_source` binds too: no copied `options` array.
+    lead_source: Field.select({ label: 'Lead Source', picklist: 'showcase_lead_source', group: 'profile' }),
     signed_on: Field.date({ label: 'Customer Since', group: 'profile' }),
     // EIN-style tax id — the `format` rule below enforces the NN-NNNNNNN shape
     // with a regex (a deliberately non-trivial pattern, unlike the built-in

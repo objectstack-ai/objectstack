@@ -50,6 +50,7 @@ import { ShowcaseTranslationBundle } from './src/system/translations/index.js';
 import { ShowcaseSeedData } from './src/data/seed/index.js';
 import { allCubes } from './src/data/analytics/showcase.cube.js';
 import { allObjectExtensions } from './src/data/extensions/account.extension.js';
+import { allPicklists, allPicklistExtensions } from './src/data/picklists/lead-source.picklist.js';
 import { allMappings } from './src/data/mappings/index.js';
 
 // Ambient `process` for the env-var overrides below — the showcase tsconfig
@@ -214,6 +215,10 @@ export default defineStack({
   // Additive overlay merged into showcase_account at registration — the
   // package-extends-an-object mechanism (see src/data/extensions/).
   objectExtensions: allObjectExtensions,
+  // One shared option list bound by showcase_account and showcase_contact, and
+  // an extension appending a value to it at registration (see src/data/picklists/).
+  picklists: allPicklists,
+  picklistExtensions: allPicklistExtensions,
   // Analytics semantic layer served by the foundational analytics capability
   // (`/api/v1/analytics/*`) — no `requires` token needed; the CLI always
   // loads it and registers these cubes (see src/data/analytics/).
