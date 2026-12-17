@@ -23,12 +23,15 @@ const FILE_REFUSED_KEYS: ReadonlySet<string> = new Set(['id', 'metadataRefused']
 /**
  * Whether `value` is a refused file value, `{ id, metadataRefused: true }`:
  * the answer `FileRefusedValueSchema.safeParse(value).success` gives. A
- * non-array object whose own keys are only `id` and `metadataRefused`, whose
- * `id` is a file id and whose `metadataRefused` is `true`.
+ * non-array object whose enumerable keys (inherited ones included) are only
+ * `id` and `metadataRefused`, whose `id` is a file id and whose
+ * `metadataRefused` is `true`.
  */
 export function isFileRefusedValueShape(value: unknown): value is FileRefusedValue {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  for (const key of Object.keys(value)) {
+  // Every enumerable key, inherited ones included, as the schema's strict key
+  // check walks them (an extra key on the prototype refuses there too).
+  for (const key in value) {
     if (!FILE_REFUSED_KEYS.has(key)) return false;
   }
   const { id, metadataRefused } = value as { id?: unknown; metadataRefused?: unknown };

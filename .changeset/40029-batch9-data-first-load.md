@@ -5,10 +5,8 @@
 '@object-ui/data-objectstack': patch
 '@object-ui/fields': patch
 '@object-ui/plugin-detail': patch
-'@object-ui/plugin-grid': patch
 '@object-ui/plugin-list': patch
 '@object-ui/plugin-report': patch
-'@object-ui/plugin-view': patch
 '@object-ui/types': patch
 ---
 

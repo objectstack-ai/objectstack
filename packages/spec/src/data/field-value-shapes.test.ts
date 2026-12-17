@@ -8,6 +8,7 @@ import { FileReferenceIdValueSchema, FileRefusedValueSchema } from './field-valu
 // corpus walks every arm the schema judges: the container, the closed key set,
 // each key's value, and the prototype a key may be read through.
 const inherited = Object.create({ id: 'file_1', metadataRefused: true }) as object;
+const inheritedExtra = Object.assign(Object.create({ name: 'a.pdf' }) as object, { id: 'file_1', metadataRefused: true });
 const refusedCorpus: ReadonlyArray<readonly [string, unknown]> = [
   ['the refused value', { id: 'file_1', metadataRefused: true }],
   ['a 64-character id', { id: 'a'.repeat(64), metadataRefused: true }],
@@ -24,6 +25,7 @@ const refusedCorpus: ReadonlyArray<readonly [string, unknown]> = [
   ['an extra undefined key', { id: 'file_1', metadataRefused: true, url: undefined }],
   ['a resolved file value', { id: 'file_1', name: 'a.pdf', url: '/files/file_1' }],
   ['keys read through the prototype', inherited],
+  ['an extra key inherited from the prototype', inheritedExtra],
   ['a bare id', 'file_1'],
   ['null', null],
   ['undefined', undefined],
@@ -34,6 +36,14 @@ const refusedCorpus: ReadonlyArray<readonly [string, unknown]> = [
 describe('isFileRefusedValueShape', () => {
   it.each(refusedCorpus)('agrees with FileRefusedValueSchema on %s', (_label, value) => {
     expect(isFileRefusedValueShape(value)).toBe(FileRefusedValueSchema.safeParse(value).success);
+  });
+
+  // The corpus cannot see the schema gaining a key (every extra-key row uses a
+  // key both sides refuse today), so the closed key set the predicate holds is
+  // pinned to the schema's own shape: a key added to or removed from
+  // `FileRefusedValueSchema` reds this until the predicate follows.
+  it('holds the closed key set FileRefusedValueSchema declares', () => {
+    expect(Object.keys(FileRefusedValueSchema.shape)).toEqual(['id', 'metadataRefused']);
   });
 
   it('accepts the refused value (positive control: the corpus is not all refusals)', () => {
