@@ -3066,7 +3066,18 @@ export function registerAuthzMiddleware(
     // before the RLS injection below: RLS / sharing filters legitimately
     // reference fields the caller cannot read (e.g. owner_id) and must not be
     // rejected.
-    if (opCtx.ast) {
+    //
+    // [ADR-0142 D4] A by-id update's caller precondition (`expect`, the
+    // contract's `UpdatePreconditionOptions`) is a predicate over the stored
+    // row too: its 409 answers whether the field still holds the value named,
+    // so a field the caller cannot read is refused there exactly as in `where`.
+    // A by-id write carries no `ast`, so the precondition opens this step on
+    // its own.
+    const callerExpect = opCtx.operation === 'update'
+      ? (opCtx.options as { expect?: unknown } | undefined)?.expect
+      : undefined;
+    const hasCallerExpect = callerExpect !== null && typeof callerExpect === 'object';
+    if (opCtx.ast || hasCallerExpect) {
       // [ADR-0090 D10] A field readable only by the agent is not queryable on
       // the delegator's behalf, and [#8993] a field this caller sees
       // PARTIALLY MASKED is just as probe-able as a hidden one — both are
@@ -3086,9 +3097,14 @@ export function registerAuthzMiddleware(
         // order and never mistakes an injected filter for a probe. Reads keep
         // guarding the ast: the read seed is the caller's query verbatim and
         // this middleware runs before its own RLS injection.
+        const callerWhere = opCtx.options?.where;
         const guardTarget: Record<string, unknown> =
           opCtx.operation === 'update' || opCtx.operation === 'delete'
-            ? { where: opCtx.options?.where }
+            ? {
+              where: hasCallerExpect
+                ? (callerWhere === undefined ? callerExpect : { $and: [callerWhere, callerExpect] })
+                : callerWhere,
+            }
             : (opCtx.ast as unknown as Record<string, unknown>);
         try {
           assertReadableQueryFields(guardTarget, guardPerms, opCtx.object);

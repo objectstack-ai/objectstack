@@ -289,6 +289,64 @@ export interface WriteObservabilityOptions {
 }
 
 /**
+ * The scalar a by-id update's precondition compares a stored column against —
+ * see {@link UpdatePreconditionOptions.expect}.
+ */
+export type UpdatePreconditionValue = string | number | boolean | null;
+
+/**
+ * The compare-and-set option of a BY-ID `update` (ADR-0142 D4's precondition,
+ * opened to in-process callers).
+ *
+ * A caller that read a record, worked on it, and now writes back must not
+ * overwrite an edit someone else made in between. Reading `updated_at` again
+ * and then writing leaves that window open; `expect` closes it: the write is
+ * conditional on the stored row still holding the values the caller read.
+ *
+ *   await engine.update('account', { id, summary }, {
+ *     context,
+ *     expect: { updated_at: rowAsRead.updated_at },
+ *   });
+ *
+ * ## Semantics
+ *
+ * - **Atomic in the driver.** The engine lowers the write to the driver's
+ *   conditional `updateMany` over `{ id, ...expect }` and re-reads the row by
+ *   id; the comparison is in the UPDATE's own WHERE, never a second read.
+ * - **A match** writes as a by-id update does today: `before*` hooks, field
+ *   security, read-only strips (`strictReadonlyWrites`), validation, formulas,
+ *   `after*` hooks, the event and the roll-up, unchanged.
+ * - **No match** (the row changed since it was read) writes nothing, runs no
+ *   `after*` hook, and throws `409 CONCURRENT_UPDATE` (`ConcurrentUpdateError`
+ *   in `@objectstack/objectql`; branch on `code`) — the data path's one code for
+ *   "another writer got there first", the same answer `expectedVersion` gives at
+ *   the data door. The `before*` hooks have run by then, as they run before any
+ *   refusal the driver makes. Retrying is the caller's call: read the row
+ *   again and decide.
+ * - **Equality only.** Each key is a field the object declares, and each value
+ *   is a scalar (`null` meaning "stored empty"). An operator object, an array,
+ *   `undefined`, a key the object does not declare, an empty `expect`, or
+ *   `expect` on a predicate (`where` / `multi`) update is refused before
+ *   anything runs: a predicate update states its condition in `where`.
+ * - **Judged like a read.** A non-system caller may not compare a `secret` /
+ *   `password` column, and, where the security plugin is mounted, a field the
+ *   caller cannot read is refused `403` as a filter on it would be — otherwise
+ *   the 409 would answer what the field holds.
+ * - **Compare the value as read.** Pass the value an engine read of the row
+ *   returned (`updated_at` as `find` / `findOne` present it). A driver with no
+ *   conditional `updateMany` writes unconditionally, logged once per process.
+ *
+ * In-process only, like `strictReadonlyWrites`: a write precondition is not
+ * settable from a wire body, so it lives on this contract and not in the
+ * serializable `EngineUpdateOptionsSchema`. The data door's optimistic lock is
+ * `expectedVersion` (`UpdateDataRequestSchema`).
+ */
+export interface UpdatePreconditionOptions {
+  /** The stored values the by-id write is conditional on: `{ <field>: <value as read> }`. */
+  expect?: Readonly<Record<string, UpdatePreconditionValue>>;
+}
+
+/**
  * A datasource *definition* as the engine retains it (ADR-0015) — the
  * declarative facts a datasource states about itself, never a live driver
  * connection (that is `registerDriver`).
@@ -417,7 +475,7 @@ export interface IDataEngine {
    */
   findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
-  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions): Promise<Record<string, any> | number | null>;
+  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<Record<string, any> | number | null>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<boolean | number>;
   count(objectName: string, query?: EngineCountOptions, options?: BaseEngineOptions): Promise<number>;
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;

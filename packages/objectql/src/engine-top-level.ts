@@ -321,7 +321,9 @@ const ENGINE_DRIVER_PASSTHROUGH_KEYS = [
  * contract-declared, deliberately outside the serializable Zod schema: the
  * first because a function is unrepresentable in JSON Schema, the second
  * because #5126 ruled that a write-refusal switch must not be settable from a
- * wire body); and the driver pass-through keys above. The alias spellings
+ * wire body); `expect` (`UpdatePreconditionOptions`, contract-declared for the
+ * same reason as `strictReadonlyWrites`: a write precondition, never settable
+ * from a wire body); and the driver pass-through keys above. The alias spellings
  * (`filter`/`top`) are folded and deleted BEFORE this check runs, so they
  * never reach it.
  *
@@ -335,7 +337,7 @@ const ENGINE_FIND_OPTION_KEYS: ReadonlySet<string> = new Set([
   ...ENGINE_DRIVER_PASSTHROUGH_KEYS,
 ]);
 const ENGINE_UPDATE_OPTION_KEYS: ReadonlySet<string> = new Set([
-  'context', 'where', 'multi', 'returning', 'onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites',
+  'context', 'where', 'multi', 'returning', 'onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites', 'expect',
   ...ENGINE_DRIVER_PASSTHROUGH_KEYS,
 ]);
 const ENGINE_DELETE_OPTION_KEYS: ReadonlySet<string> = new Set([
@@ -4247,14 +4249,17 @@ export interface OperationContext {
    * stored row (`{ <field>: <value> }`) the write is conditional on. Set by an
    * enforcement layer's middleware — the ownership gate sets `{ owner_id: null }`
    * on a claim, so two members claiming at once produce exactly one owner — and
-   * by the engine's own assignment cursor (`{ version }`). Engine-internal:
-   * reachable from no data door, and read only on a by-id `update`.
+   * by the engine's own assignment cursor (`{ version }`) — and, merged under
+   * those, by an in-process caller's `expect` (`UpdatePreconditionOptions`,
+   * judged in `update-precondition.ts`). Reachable from no data door, and read
+   * only on a by-id `update`.
    *
    * The engine lowers the write to the driver's conditional
    * `updateMany(object, { where: { id, ...expect } }, data)`; one affected row
    * is re-read by id and the by-id branch continues unchanged (hooks, formulas,
    * the event, the roll-up, the response); zero rows answer 409
-   * `CONCURRENT_UPDATE` ("the record was taken"). A driver with no `updateMany`
+   * `CONCURRENT_UPDATE` ("the record was taken"; "the record changed since it
+   * was read" when the caller's `expect` took part). A driver with no `updateMany`
    * degrades to the pre-image check its setter already made, and the write
    * goes through unconditionally, logged once per process at `warn`.
    */
