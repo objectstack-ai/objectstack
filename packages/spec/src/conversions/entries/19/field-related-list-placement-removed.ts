@@ -15,8 +15,11 @@ import { type Dict, isDict } from '../shared.js';
  * could place) are retired; `false` stays ("this relationship derives no
  * related list", ruling Q1).
  *
- * The edits, per `lookup` / `master_detail` field of `objects[]` and
- * `objectExtensions[]` (the two places a field definition is authored):
+ * The edits, per field of `objects[]` and `objectExtensions[]` (the two
+ * places a field definition is authored). The parse refuses both values on
+ * every field type, so on a field that is not a `lookup` / `master_detail`
+ * either value is deleted too (it never drew anything there). On a
+ * relationship field:
  *
  *  - `true` — deleted. It drew a tab, which is what an absent key draws on a
  *    parent no group places it in. A group naming it was refused, so none
@@ -25,18 +28,26 @@ import { type Dict, isDict } from '../shared.js';
  *    the list — deleted: the group already places the table.
  *  - `'primary'` whose parent is in `objects[]` with no group naming it —
  *    deleted, and a group `{ key, label, relatedList: '<child>.<field>' }` is
- *    appended to the parent's `fieldGroups`, so the table stays in the
- *    record's body. One notice for each.
+ *    inserted into the parent's `fieldGroups`, before its trailing run of
+ *    `collapse: 'collapsed'` groups, so the table stays in the record's body.
+ *    One notice for each; the group's notice names what else changes at that
+ *    site: the table keeps a tab, the child is inlined in the parent's New /
+ *    Edit form, and on a parent with fields no group holds, the table draws
+ *    above them (they draw after every group), where the `'primary'` table
+ *    drew after them.
  *  - `'primary'` whose parent is not in `objects[]` (another package's or the
  *    platform's object, or a stored row read alone): in sources it is left as
  *    stored and reported as a TODO, since the group belongs on a parent the
  *    pass cannot edit; at rest (`context.atRest`) it is deleted, because a row
- *    the parse refuses would break with no author in the loop: the list then
- *    shows as a tab until the parent's owner adds the group.
+ *    the parse refuses would break with no author in the loop. The stored-row
+ *    door converts each row alone, so a runtime-authored child's `'primary'`
+ *    is deleted with no group even when its parent lives in the same
+ *    environment: the list then shows as a tab until someone adds a field
+ *    group naming it to the parent, which the notice says.
  *
  * Idempotent by construction: a second pass finds no `true` or `'primary'`,
- * and the appended group names the list, so the second pass would delete
- * rather than append. Retired from the load path: a live author is refused at
+ * and the added group names the list, so the second pass would delete
+ * rather than add. Retired from the load path: a live author is refused at
  * the parse with the prescription, while stored rows, built artifacts and
  * `os migrate meta --from 18` replay the edits.
  */
@@ -132,12 +143,20 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
         let changed = false;
         const nextFields: Dict = {};
         for (const [name, def] of Object.entries(owner.fields)) {
-          if (!isDict(def) || !RELATIONSHIP_TYPES.has(def.type) || (def.relatedList !== true && def.relatedList !== 'primary')) {
+          if (!isDict(def) || (def.relatedList !== true && def.relatedList !== 'primary')) {
             nextFields[name] = def;
             continue;
           }
           const path = `${ownerPath}.fields.${name}.relatedList`;
           const { relatedList, ...rest } = def;
+          if (!RELATIONSHIP_TYPES.has(def.type)) {
+            // Not a relationship: the value never drew anything, and the parse
+            // refuses it on every field type.
+            emit({ from: relatedList === true ? 'true' : "'primary'", to: '(removed)', path });
+            nextFields[name] = rest;
+            changed = true;
+            continue;
+          }
           if (relatedList === true) {
             emit({ from: 'true', to: '(removed)', path });
             nextFields[name] = rest;
@@ -161,7 +180,12 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
               nextFields[name] = def;
               continue;
             }
-            emit({ from: "'primary'", to: '(removed)', path });
+            emit({
+              from: "'primary'",
+              to: `(removed: a tab of '${parent}' until a field group of '${parent}' names '${child}.${name}' `
+                + "(fieldGroups[].relatedList), which puts the table back in the record's body)",
+              path,
+            });
             nextFields[name] = rest;
             changed = true;
             continue;
@@ -214,13 +238,17 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
       const key = freeGroupKey(groups, namesFor(site.parent), site.child, site.field);
       const entry = `${site.child}.${site.field}`;
       const at = insertionIndex(groups);
+      const grouped = new Set(groups.map((g) => (isDict(g) && typeof g.key === 'string' ? g.key : undefined)));
+      const ungrouped = isDict(parentDef.fields)
+        && Object.values(parentDef.fields).some((f) => isDict(f) && (typeof f.group !== 'string' || !grouped.has(f.group)));
       nextObjects[pIndex] = {
         ...parentDef,
         fieldGroups: [...groups.slice(0, at), { key, label: site.childLabel, relatedList: entry }, ...groups.slice(at)],
       };
       emit({
         from: `${site.ownerPath}.fields.${site.field}.relatedList: 'primary'`,
-        to: `{ key: '${key}', relatedList: '${entry}' }`,
+        to: `{ key: '${key}', relatedList: '${entry}' } (the table keeps a tab, and the child is inlined in `
+          + `the parent's New / Edit form${ungrouped ? '; it draws above the fields no group holds, which draw after every group' : ''})`,
         path: `objects[${pIndex}].fieldGroups[${at}]`,
       });
     }
@@ -247,6 +275,8 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
             quote: { type: 'lookup', reference: 'rlpr_quote', relatedList: true },
             // `false` rides through untouched.
             shipment: { type: 'lookup', reference: 'rlpr_order', relatedList: false },
+            // Not a relationship: the parse refuses it there too, so deleted.
+            note: { type: 'text', label: 'Note', relatedList: true },
           },
         },
         {
@@ -285,6 +315,7 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
             order: { type: 'master_detail', reference: 'rlpr_order' },
             quote: { type: 'lookup', reference: 'rlpr_quote' },
             shipment: { type: 'lookup', reference: 'rlpr_order', relatedList: false },
+            note: { type: 'text', label: 'Note' },
           },
         },
         {
@@ -306,9 +337,10 @@ const fieldRelatedListPlacementRemoved: MetadataConversion = {
         },
       ],
     },
-    // Four notices: the grouped `'primary'`, the `true`, the ungrouped
-    // `'primary'`, and the group added for it. `false` emits none.
-    expectedNotices: 4,
+    // Five notices: the grouped `'primary'`, the `true`, the text field's
+    // `true`, the ungrouped `'primary'`, and the group added for it. `false`
+    // emits none.
+    expectedNotices: 5,
   },
 };
 
