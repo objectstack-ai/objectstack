@@ -76,7 +76,7 @@ import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLoc
 // objectui's keyed `{ key, defaultValue, params }` ref — that vocabulary lives
 // on the FLAT `schema.ariaLabel` and is resolved by `SchemaRenderer` instead
 // (objectui#5134).
-import { resolveI18nLabel as resolveInlineI18nLabel, normalizeFilterOperator, PaginationConfigSchema } from '@objectstack/spec/ui';
+import { PaginationConfigSchema } from '@objectstack/spec/ui';
 import type { ColumnSummary, GroupingConfig } from '@objectstack/spec/ui';
 import {
   platformProvisionsStorage,
@@ -88,6 +88,8 @@ import {
   canonicalAstOperator,
   isAggregateCompatibleWithFieldType,
   isVirtualSearchField,
+  normalizeFilterOperator,
+  resolveI18nLabel as resolveInlineI18nLabel,
   resolveSearchFieldResolution,
   SystemFieldName,
 } from '@objectstack/spec/browser-safe';

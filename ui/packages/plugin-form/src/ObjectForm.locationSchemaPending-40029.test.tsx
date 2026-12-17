@@ -19,6 +19,10 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, waitFor, fireEvent, cleanup, act } from '@testing-library/react';
 import React from 'react';
 import * as actualSchemas from '../../fields/src/specDataValueSchemas';
+// Paid at collection, not inside a clocked test body (check:test-source-alias);
+// each test still takes a fresh copy through `vi.resetModules()` + `import()`.
+import '@object-ui/fields';
+import './ObjectForm';
 
 const WRAPPER = '../../fields/src/specDataValueSchemas';
 
