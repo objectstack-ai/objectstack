@@ -21,7 +21,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   - `showOnCreate: false` → left out of create; still on edit, the record
  *                   page and lists. Here: `title` and `account` (context, not
  *                   needed to bring a contact into being), `stage` (it has a
- *                   default, so it self-fills), `lead_score` (readonly — it
+ *                   default, so it self-fills), `lead_source` (asked once
+ *                   the contact is worked), `lead_score` (readonly — it
  *                   cannot be set) and `notes` (edit-time only). The create
  *                   form therefore asks for name, email, phone and company.
  */
