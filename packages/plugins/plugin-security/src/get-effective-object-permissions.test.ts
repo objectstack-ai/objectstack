@@ -30,7 +30,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled, servedObjectPermissions } from '@objectstack/core';
-import { ExpressionEngine, toEvalPermissions } from '@objectstack/formula';
+import { ExpressionEngine } from '@objectstack/formula';
+import { toEvalPermissions } from '@objectstack/formula/eval-permissions';
 import { SysAttachment, SysMember, SysSecret, SysUser, SysUserPreference } from '@objectstack/platform-objects';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { canServeApiOperation } from '@objectstack/spec/data';

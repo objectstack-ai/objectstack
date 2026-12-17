@@ -3,6 +3,12 @@
 /**
  * #22727 — the authoring producer of a formula field's declared result.
  *
+ * Published as its own entry, `@objectstack/formula/formula-return`, and NOT
+ * from the main entry: `CurrencyConfigSchema` is a `@objectstack/spec/data`
+ * edge a browser bundle follows whether or not anything calls this, so a page
+ * that only evaluates formulas never loads the field schemas (#40029). It
+ * shares the engine's modules with the main entry (`tsup.config.ts`).
+ *
  * `FieldSchema.returnType` is "stamped from the inferred CEL type". For the
  * four scalar members that inference is {@link inferExpressionType}. A money
  * result needs more than a CEL type: cel-js types `record.amount * 0.1` as a

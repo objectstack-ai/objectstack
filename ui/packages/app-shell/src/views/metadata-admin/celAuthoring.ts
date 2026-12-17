@@ -265,20 +265,28 @@ export function __setCelFormulaLoader(
 function loadFormula(): Promise<FormulaModule | null> {
   if (loaderOverride) return Promise.resolve(loaderOverride()).catch(() => null);
   if (!cached) {
-    // The five names this module reads, each taken as a static member. The
+    // The names this module reads, each taken as a static member. The
     // console's first load imports `@objectstack/formula` statically too, so
     // this `import()` shares that module, and a namespace handed on whole (or
     // passed to a function, spread, or walked) keeps EVERY export on the first
     // load, the engine's synchronous `@objectstack/spec` parses included.
     // ⛔ Never widen this back to the namespace: add the one name a new
     // affordance needs here instead.
-    cached = import('@objectstack/formula')
+    //
+    // `inferFormulaReturn` is its own entry (it reads `CurrencyConfigSchema`,
+    // which only this Studio surface needs), so it loads here and nowhere on
+    // the first load. Its failure leaves the other four working: the money
+    // verdict feature-detects its absence like any missing export.
+    cached = Promise.all([
+      import('@objectstack/formula'),
+      import('@objectstack/formula/formula-return').catch(() => null),
+    ])
       .then(
-        (m): FormulaModule => ({
+        ([m, formulaReturn]): FormulaModule => ({
           validateExpression: m.validateExpression,
           introspectScope: m.introspectScope,
           inferExpressionType: m.inferExpressionType,
-          inferFormulaReturn: m.inferFormulaReturn,
+          inferFormulaReturn: formulaReturn?.inferFormulaReturn,
           ExpressionEngine: m.ExpressionEngine,
         }) as unknown as FormulaModule,
       )

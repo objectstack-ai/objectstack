@@ -14,11 +14,17 @@
  * ```
  */
 
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { ExpressionEvaluator, bindSubjectCapabilities, bindSubjectPermissions } from '@object-ui/core';
 import { PredicateScopeProvider, reportUnresolvableVisibilityPredicate, usePredicateScope } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { toEvalPermissions, type EvalPermissions, type EvalSystemPermissions } from '@objectstack/formula';
+import type { EvalPermissions, EvalSystemPermissions } from '@objectstack/formula';
+import {
+  loadEvalPermissionsAdapter,
+  loadedEvalPermissionsAdapter,
+  subscribeEvalPermissionsAdapter,
+  type ToEvalPermissions,
+} from './evalPermissionsLoader';
 
 export interface ExpressionContextValue {
   /** Current authenticated user */
@@ -221,7 +227,7 @@ export function buildExpressionScope({
  */
 const ADAPTED_PERMISSIONS = new WeakMap<object, EvalPermissions | null>();
 
-function adaptEffectiveObjects(objects: object): EvalPermissions | undefined {
+function adaptEffectiveObjects(toEvalPermissions: ToEvalPermissions, objects: object): EvalPermissions | undefined {
   let adapted = ADAPTED_PERMISSIONS.get(objects);
   if (adapted === undefined) {
     try {
@@ -278,7 +284,30 @@ function adaptEffectiveObjects(objects: object): EvalPermissions | undefined {
  */
 export function useExpressionPermissions(): EvalPermissions | undefined {
   const { isLoaded, effectiveObjects } = usePermissions();
-  return isLoaded && effectiveObjects ? adaptEffectiveObjects(effectiveObjects) : undefined;
+  const toEvalPermissions = useEvalPermissionsAdapter();
+  return isLoaded && effectiveObjects && toEvalPermissions
+    ? adaptEffectiveObjects(toEvalPermissions, effectiveObjects)
+    : undefined;
+}
+
+/**
+ * `toEvalPermissions`, once `@objectstack/formula/eval-permissions` has loaded,
+ * else `null` (objectstack#40029). The load starts on the first mount and is
+ * shared by every caller; the hook re-renders its component when it lands.
+ *
+ * Not loaded reads exactly like "the permissions answer has not loaded": the
+ * binding is absent and `can` refuses (Rider 1 above), never an empty map.
+ */
+function useEvalPermissionsAdapter(): ToEvalPermissions | null {
+  const toEvalPermissions = useSyncExternalStore(
+    subscribeEvalPermissionsAdapter,
+    loadedEvalPermissionsAdapter,
+    loadedEvalPermissionsAdapter,
+  );
+  useEffect(() => {
+    void loadEvalPermissionsAdapter();
+  }, []);
+  return toEvalPermissions;
 }
 
 /**
