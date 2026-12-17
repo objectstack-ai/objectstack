@@ -58,6 +58,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 // whole budget. The specifier must match `loadFormula`'s exactly — ESM caches
 // by resolved specifier, and a different spelling warms a different entry.
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 // The rest of the module graph's dynamic imports this file reaches —
 // `celAuthoring.ts` (lint), `ToolBindingFields.tsx` (metadata-core) and
 // `anchors.ts` (plugin-detail): their first load is paid at collection, never

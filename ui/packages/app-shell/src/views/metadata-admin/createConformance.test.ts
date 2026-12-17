@@ -20,6 +20,7 @@
 import '@object-ui/core';
 import '@object-ui/plugin-detail';
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
 import { registerBuiltinAnchors } from './anchors';
