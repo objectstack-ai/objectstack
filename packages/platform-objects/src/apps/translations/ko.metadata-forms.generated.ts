@@ -3526,6 +3526,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "스킬",
         helpText: "스킬 이름(에이전트→스킬→도구 아키텍처)"
       },
+      webSearch: {
+        label: "Web Search",
+        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
+      },
       writeBack: {
         label: "Write Back",
         helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."

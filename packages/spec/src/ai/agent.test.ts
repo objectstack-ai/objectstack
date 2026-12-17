@@ -12,6 +12,7 @@ import {
   type StructuredOutputFormat,
   type TransformPipelineStep,
 } from './agent.zod';
+import { agentForm } from './agent.metadata-form';
 
 describe('AIModelConfigSchema', () => {
   it('should accept minimal model config', () => {
@@ -897,5 +898,51 @@ describe('agent memory contract — what the runtime honours is what authoring a
     expect(() =>
       defineStack(stackWith({ ...MEMORY_AGENT, memory: { longTerm: { enabled: true, maxEntries: 5 }, reflectionInterval: 3 } }) as never),
     ).not.toThrow();
+  });
+});
+
+/**
+ * `webSearch` (cloud#5791): a per-agent switch for the model provider's own web
+ * search, read only where cloud runs customer agents. Off unless set; the spec
+ * does not judge whether a run can search (that is the deployment's AI settings
+ * and the model's provider, known at run time).
+ */
+describe('AgentSchema.webSearch', () => {
+  const minimal = { name: 'lead_researcher', label: 'Lead researcher', instructions: 'Find the company background.' };
+
+  it('defaults to false, so an agent written before the key parses with the switch off', () => {
+    expect(AgentSchema.parse(minimal).webSearch).toBe(false);
+  });
+
+  it('takes true and false as written', () => {
+    expect(AgentSchema.parse({ ...minimal, webSearch: true }).webSearch).toBe(true);
+    expect(AgentSchema.parse({ ...minimal, webSearch: false }).webSearch).toBe(false);
+  });
+
+  it('refuses anything that is not a boolean', () => {
+    for (const value of ['true', 1, null, { enabled: true }]) {
+      const r = AgentSchema.safeParse({ ...minimal, webSearch: value });
+      expect(r.success, JSON.stringify(value)).toBe(false);
+      expect(r.error!.issues[0]?.path).toEqual(['webSearch']);
+    }
+  });
+
+  it('passes defineStack, so a stack can publish an agent with it on', () => {
+    expect(() => defineStack({
+      manifest: { id: 'com.example.research', version: '1.0.0', type: 'app', name: 'Research' },
+      agents: [{ ...minimal, webSearch: true }],
+    } as never)).not.toThrow();
+  });
+
+  it('the Studio agent form offers it in Capabilities, saying where the queries go, what comes back, that it is not in effect yet and that a run can be refused', () => {
+    const section = (agentForm.sections ?? []).find((s) => s.name === 'capabilities');
+    const row = (section?.fields ?? []).find((f) => typeof f !== 'string' && f.field === 'webSearch');
+    expect(row).toBeDefined();
+    const help = typeof row === 'string' ? '' : (row?.helpText ?? '');
+    expect(help).toMatch(/runs them as web searches, so that text leaves the model call/);
+    expect(help).toMatch(/can change the reply/);
+    expect(help).toMatch(/Off by default/);
+    expect(help).toMatch(/Not in effect yet/);
+    expect(help).toMatch(/refused/);
   });
 });

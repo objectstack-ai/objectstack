@@ -260,6 +260,11 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
     'Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started '
     + 'a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one',
   ),
+  webSearches: z.number().int().nonnegative().optional().describe(
+    'How many web searches the model provider ran for this run (the agent\'s webSearch). A count only: the '
+    + 'queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, '
+    + 'and on a producer that does not stamp one',
+  ),
 }));
 
 /**
@@ -366,6 +371,12 @@ export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardError
  *   (F6 of card #40905, ruling 7652931504).
  * - `record_not_of_write_back_object` (422 VALIDATION_ERROR): the record is not
  *   a record of the `writeBack` object.
+ * - `web_search_unavailable` (409 RESOURCE_CONFLICT): the definition the run
+ *   executes sets `webSearch`, and this environment cannot give the run a web
+ *   search: the deployment's AI settings do not allow it, or the model resolves
+ *   to a provider without one (objectstack-ai/cloud#5791). Refused rather than
+ *   run without search, which would write an answer that was never checked
+ *   against the web.
  *
  * A record the caller cannot read answers 404 RECORD_NOT_FOUND, with no reason,
  * the same as a record that does not exist. A `published` run of an agent never
@@ -380,6 +391,7 @@ export const AiAgentRunRefusalReasonSchema = lazySchema(() => z.enum([
   'draft_outside_bounds',
   'agent_has_no_write_back',
   'record_not_of_write_back_object',
+  'web_search_unavailable',
 ]));
 
 /** The `error` of a run route failure. */
