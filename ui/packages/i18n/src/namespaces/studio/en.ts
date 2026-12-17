@@ -3523,6 +3523,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBackground.account.assign': 'Assign permissions',
   'engine.agentBackground.account.writeBackAccess.cannotReadObject': '“{account}” cannot read {object}. A background run could not read the record it starts on or write “{field}”, so every run would fail. Assign it permissions first.',
   'engine.agentBackground.account.writeBackAccess.cannotEditField': '“{account}” can read {object} but cannot edit “{field}”. Every background run would fail when it writes back. Assign it permissions first.',
+  'engine.agentBackground.account.writeBackAccess.cannotReadObjectReadOnly': '“{account}” cannot read {object}. A background run could not read the record it starts on or write “{field}”, so every run would fail until an organization administrator assigns it permissions.',
+  'engine.agentBackground.account.writeBackAccess.cannotEditFieldReadOnly': '“{account}” can read {object} but cannot edit “{field}”. Every background run would fail when it writes back, until an organization administrator assigns it permissions.',
   'engine.agentBackground.account.none': 'No account bound',
   'engine.agentBackground.account.noneHint': 'Background runs use an AI service account’s identity, never a person’s. Use “Bind account” above to pick one or register a new one.',
   'engine.agentBackground.account.noneHintReadOnly': 'Background runs use an AI service account’s identity, never a person’s.',

@@ -443,6 +443,7 @@ export type Iso_api_aiAgentBackground__AiAgentBackgroundRefusalSchema = Assert<E
 export type Iso_api_aiAgentBackground__AiAgentBackgroundSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundSchema >, z.infer< typeof M210.AiAgentBackgroundSchema > >>;
 export type Iso_api_aiAgentBackground__AiAgentBackgroundSwitchSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundSwitchSchema >, z.infer< typeof M210.AiAgentBackgroundSwitchSchema > >>;
 export type Iso_api_aiAgentBackground__AiAgentBackgroundUpdateRequestSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundUpdateRequestSchema >, z.infer< typeof M210.AiAgentBackgroundUpdateRequestSchema > >>;
+export type Iso_api_aiAgentBackground__AiAgentBackgroundWriteBackAccessSchema = Assert<Eq< z.input< typeof M210.AiAgentBackgroundWriteBackAccessSchema >, z.infer< typeof M210.AiAgentBackgroundWriteBackAccessSchema > >>;
 
 // api/ai-agent-run.zod.ts
 export type Iso_api_aiAgentRun__AiAgentRunErrorCodeSchema = Assert<Eq< z.input< typeof M209.AiAgentRunErrorCodeSchema >, z.infer< typeof M209.AiAgentRunErrorCodeSchema > >>;

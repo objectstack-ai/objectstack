@@ -3179,6 +3179,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBackground.account.assign': '去分配权限',
   'engine.agentBackground.account.writeBackAccess.cannotReadObject': '「{account}」读不了 {object}：后台运行既读不到触发它的记录，也写不了「{field}」，每次都会失败。先给它分配权限。',
   'engine.agentBackground.account.writeBackAccess.cannotEditField': '「{account}」能读 {object}，但改不了「{field}」：每次后台运行写回时都会失败。先给它分配权限。',
+  'engine.agentBackground.account.writeBackAccess.cannotReadObjectReadOnly': '「{account}」读不了 {object}：后台运行既读不到触发它的记录，也写不了「{field}」，在组织管理员给它分配权限之前每次都会失败。',
+  'engine.agentBackground.account.writeBackAccess.cannotEditFieldReadOnly': '「{account}」能读 {object}，但改不了「{field}」：在组织管理员给它分配权限之前，每次后台运行写回时都会失败。',
   'engine.agentBackground.account.none': '还没绑定账号',
   'engine.agentBackground.account.noneHint': '后台运行只用 AI 服务账号的身份，不会用任何人的身份。用上方「绑定账号」选一个或注册新的。',
   'engine.agentBackground.account.noneHintReadOnly': '后台运行只用 AI 服务账号的身份，不会用任何人的身份。',
