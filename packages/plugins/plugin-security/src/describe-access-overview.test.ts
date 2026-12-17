@@ -297,3 +297,82 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
     expect(admitted.objects.map((o) => [o.object, o.positions])).toEqual(system.objects.map((o) => [o.object, o.positions]));
   });
 });
+
+/**
+ * `ISecurityService.describeObjectAccess` (objectstack-ai/cloud#5439) — who
+ * may do what on ONE object, per set and per position, on the same harness.
+ * Agreements again: a position row is that position's `describePositionObjectAccess`
+ * row for the object; a set row is the same computation over the set alone,
+ * with `describePermissionSetUsage`'s positions and counts.
+ */
+describe('describeObjectAccess — who may do what on one object', () => {
+  const VERBS = ['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowExport', 'allowTransfer', 'readScope', 'writeScope'] as const;
+  const pick = (row: Record<string, unknown> | undefined) => Object.fromEntries(VERBS.map((k) => [k, row?.[k]]));
+
+  it('each position row is that position\'s describePositionObjectAccess row for the object', async () => {
+    const { svc } = await boot();
+    for (const object of ['account', 'opportunity', 'forecast', 'note']) {
+      const out = await svc.describeObjectAccess!(object, ADMIN);
+      const expected: Array<[string, Record<string, unknown>]> = [];
+      for (const position of ['everyone', 'sales_manager', 'sales_rep', 'switched_off']) {
+        const tab = await svc.describePositionObjectAccess!(position, {}, ADMIN);
+        const row = tab.objects.find((o) => o.object === object);
+        if (row) expected.push([position, { ...pick(row as any), grantedBy: row.grantedBy }]);
+      }
+      expect(out.positions.map((p) => [p.position, { ...pick(p as any), grantedBy: p.grantedBy }]), object).toEqual(expected);
+    }
+  });
+
+  it('lists every set that grants a verb on its own, with the positions and people describePermissionSetUsage reads', async () => {
+    const { svc } = await boot();
+    const out = await svc.describeObjectAccess!('opportunity', ADMIN);
+    expect(out).toMatchObject({ object: 'opportunity', registered: true, organizationId: ORG });
+    // A create-only set is listed: the question is any verb, not read.
+    expect(out.permissionSets.map((s) => s.permissionSet)).toEqual(['crm_sales_user', 'opportunity_creator']);
+    const creator = out.permissionSets.find((s) => s.permissionSet === 'opportunity_creator')!;
+    expect(pick(creator as any)).toMatchObject({ allowRead: false, allowCreate: true, allowEdit: false, allowDelete: false });
+    const usage = await svc.describePermissionSetUsage!(['crm_sales_user', 'opportunity_creator'], ADMIN);
+    expect(out.permissionSets.map((s) => [s.positions, s.holderCount, s.directHolderCount]))
+      .toEqual(usage.map((u) => [u.positions, u.holderCount, u.directHolderCount]));
+    // Reached only by a direct grant: no position, still listed.
+    expect(creator.positions).toEqual([]);
+    // A position row is the merge of its own sets: sales_rep reads, and creates nothing.
+    expect(out.positions.find((p) => p.position === 'sales_rep')).toMatchObject({ allowRead: true, allowCreate: false, grantedBy: ['crm_sales_user'] });
+  });
+
+  it('a switched-off set grants nothing and is not listed; a name no object carries reads registered: false', async () => {
+    const data = tables();
+    data.sys_metadata_activation.push({ metadata_type: 'permission', name: 'forecasting', package_id: null, active: false });
+    const { svc } = await boot(data);
+    const out = await svc.describeObjectAccess!('forecast', ADMIN);
+    expect(out.permissionSets.map((s) => s.permissionSet)).toEqual([]);
+    const ghost = await svc.describeObjectAccess!('no_such_object', ADMIN);
+    expect(ghost).toEqual({ object: 'no_such_object', registered: false, organizationId: ORG, permissionSets: [], positions: [] });
+  });
+
+  it('counts are null for a caller who may not read the rows they count, and with no organization', async () => {
+    const { svc } = await boot();
+    const out = await svc.describeObjectAccess!('account', {
+      userId: 'u1', tenantId: ORG, positions: ['sales_rep'], permissions: ['crm_sales_user'], systemPermissions: ['studio.access'],
+    } as any);
+    expect(out.permissionSets.length).toBeGreaterThan(0);
+    expect(out.permissionSets.every((s) => s.holderCount === null && s.directHolderCount === null)).toBe(true);
+    expect(out.positions.every((p) => p.holderCount === null)).toBe(true);
+    const none = await svc.describeObjectAccess!('account', { isSystem: true } as any);
+    expect(none.organizationId).toBeNull();
+    expect(none.positions.every((p) => p.holderCount === null)).toBe(true);
+  });
+
+  it('throws when a read fails — never an answer that nobody may act', async () => {
+    const { svc } = await boot(tables(), { failOn: 'sys_user_permission_set' });
+    await expect(svc.describeObjectAccess!('account', ADMIN)).rejects.toThrow();
+  });
+
+  it('admits only a system caller or a studio.access holder; setup.access alone is refused 403', async () => {
+    const { svc } = await boot();
+    for (const caller of [undefined, { userId: 'u_org_admin', tenantId: ORG, systemPermissions: ['setup.access', 'manage_users'] }]) {
+      await expect(svc.describeObjectAccess!('account', caller as any))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED', statusCode: 403 });
+    }
+  });
+});

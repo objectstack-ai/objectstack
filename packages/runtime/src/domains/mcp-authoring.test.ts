@@ -332,7 +332,7 @@ describe('the open draft door is served only where the token consents AND the us
     expect(served.automationAsks).toEqual(['env_1']);
   });
 
-  it('a metadata:write token whose user holds manage_metadata lists the five tools, and a read is served', async () => {
+  it('a metadata:write token whose user holds manage_metadata lists the six tools, and a read is served', async () => {
     const ec = await oauthEnvelope(['metadata:write'], ADMIN);
     // The envelope itself carries no capability: the door read the human's grant.
     expect(ec.systemPermissions).toEqual([]);
@@ -1895,5 +1895,137 @@ describe('list_metadata_items type object_extension: each row is named by its ta
         expect(pinned.body.item.extend, `${door} ${state}`).toBe(row.name);
       }
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// describe_object_access (objectstack-ai/cloud#5439)
+// ---------------------------------------------------------------------------
+
+describe('describe_object_access answers who may do what on one object, as the admitted human', () => {
+  const HUMAN = { userId: 'u1', tenantId: 'org_1', systemPermissions: [...ADMIN, 'studio.access'], mayWriteItem: true };
+  const ROWS = {
+    object: 'account',
+    registered: true,
+    organizationId: 'org_1',
+    permissionSets: [{
+      permissionSet: 'sales_rep', packageId: null, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', positions: ['sales'], holderCount: 4, directHolderCount: 0,
+    }],
+    positions: [{
+      position: 'sales', holderCount: 4, allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false,
+      allowExport: false, allowTransfer: false, readScope: 'own', writeScope: 'own', grantedBy: ['sales_rep'],
+    }],
+  };
+  const coded = (code: string, status: number, message: string) => Object.assign(new Error(message), { code, status });
+
+  function door(security: unknown, logger?: { warn: (...a: unknown[]) => void }) {
+    const { protocol, calls } = fakeProtocol();
+    const readGate: OpenAuthoringReadGateSources = (p) => ({
+      resolveCaller: async () => HUMAN,
+      resolveSecurityService: async () => security as never,
+      listMetaItems: (type) => p.getMetaItems?.({ type }),
+      serviceProbe: () => null,
+      navPruneLogged: new Set<string>(),
+    });
+    const authoring: OpenAuthoringInjection = {
+      registry: createOpenAuthoringRegistry({ admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate, ...(logger ? { logger } : {}) }),
+      principal: { userId: 'u1', scopes: ['metadata:write'] },
+    };
+    return { authoring, calls };
+  }
+
+  it('is listed among the read tools and answers the service\'s rows, asked with the human as the caller', async () => {
+    const asked: unknown[][] = [];
+    const { authoring, calls } = door({ describeObjectAccess: async (...a: unknown[]) => { asked.push(a); return ROWS; } });
+    expect(authoring.registry.getAll().map((t) => t.name)).toContain('describe_object_access');
+    const read = await call(authoring, 'describe_object_access', { object: 'account' });
+    expect(read.isError).toBe(false);
+    expect(read.body).toEqual({ ...ROWS, notRead: [] });
+    expect(asked).toEqual([['account', HUMAN]]);
+    // No metadata protocol read: the answer is the security service's.
+    expect(calls).toEqual([]);
+  });
+
+  it('a security service that does not serve the read is a refusal naming it, never an empty answer', async () => {
+    const { authoring } = door({});
+    const read = await call(authoring, 'describe_object_access', { object: 'account' });
+    expect(read.isError).toBe(true);
+    expect(read.body.error).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503, issues: [{ part: 'access', code: 'SERVICE_UNAVAILABLE' }] });
+  });
+
+  it('the service\'s own refusal (no studio.access) keeps its code and sentence', async () => {
+    const { authoring } = door({
+      describeObjectAccess: async () => { throw coded('PERMISSION_DENIED', 403, 'needs studio.access'); },
+    });
+    const read = await call(authoring, 'describe_object_access', { object: 'account' });
+    expect(read.isError).toBe(true);
+    expect(read.body.error).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, message: 'needs studio.access' });
+  });
+
+  it('a named person is explained per verb with their id and the human as the asker; a refused verb is named in notRead', async () => {
+    const explained: unknown[][] = [];
+    const { authoring } = door({
+      describeObjectAccess: async () => ROWS,
+      explain: async (request: any, caller: unknown) => {
+        explained.push([request, caller]);
+        if (request.operation === 'delete') throw coded('PERMISSION_DENIED', 403, 'explaining another user requires manage_users');
+        return {
+          allowed: request.operation !== 'update',
+          object: 'account',
+          operation: request.operation,
+          principal: { userId: 'u2', positions: ['sales'], permissionSets: ['sales_rep'] },
+          layers: [
+            { layer: 'object_crud', verdict: request.operation === 'update' ? 'denies' : 'grants', detail: 'from sales_rep' },
+            { layer: 'depth', verdict: 'narrows', detail: 'own records' },
+          ],
+          ...(request.recordId ? { record: { recordId: request.recordId, visible: false, decidedBy: 'depth' } } : {}),
+        };
+      },
+    });
+    const read = await call(authoring, 'describe_object_access', { object: 'account', userId: 'u2', recordId: 'r9' });
+    expect(read.isError).toBe(false);
+    expect(explained.map(([r]) => (r as any).operation)).toEqual(['read', 'create', 'update', 'delete']);
+    expect(explained.every(([r, c]) => (r as any).userId === 'u2' && (r as any).recordId === 'r9' && c === HUMAN)).toBe(true);
+    expect(read.body.permissionSets).toEqual(ROWS.permissionSets);
+    expect(read.body.person).toEqual({
+      userId: 'u2',
+      positions: ['sales'],
+      permissionSets: ['sales_rep'],
+      verbs: {
+        read: { allowed: true, narrowedBy: ['depth'], record: { recordId: 'r9', allowed: false, decidedBy: 'depth' } },
+        create: { allowed: true, narrowedBy: ['depth'], record: { recordId: 'r9', allowed: false, decidedBy: 'depth' } },
+        update: { allowed: false, deniedBy: [{ layer: 'object_crud', detail: 'from sales_rep' }], record: { recordId: 'r9', allowed: false, decidedBy: 'depth' } },
+      },
+    });
+    expect(read.body.notRead).toEqual([
+      { part: 'person.delete', code: 'PERMISSION_DENIED', message: 'explaining another user requires manage_users', status: 403 },
+    ]);
+  });
+
+  it('a fault is named without its text beside what was read, and said once to the log', async () => {
+    const warn = vi.fn();
+    const { authoring } = door({
+      describeObjectAccess: async () => { throw new Error('db connection reset'); },
+      explain: async (request: any) => ({ allowed: true, object: 'account', operation: request.operation, principal: { userId: 'u1', positions: [], permissionSets: [] }, layers: [] }),
+    }, { warn });
+    const read = await call(authoring, 'describe_object_access', { object: 'account', recordId: 'r1' });
+    expect(read.isError).toBe(false);
+    expect(read.body.permissionSets).toBeUndefined();
+    expect(read.body.person.userId).toBe('u1');
+    expect(read.body.notRead).toEqual([{ part: 'access', code: 'INTERNAL_ERROR', message: 'This part could not be read because of a server fault.', status: 500 }]);
+    expect(JSON.stringify(read.body)).not.toContain('db connection reset');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a call that names no object, and a blank userId or recordId, before any read', async () => {
+    const describe = vi.fn(async () => ROWS);
+    const { authoring } = door({ describeObjectAccess: describe });
+    for (const input of [{}, { object: '' }, { object: 'account', userId: ' ' }, { object: 'account', recordId: '' }]) {
+      const refused = await call(authoring, 'describe_object_access', input);
+      expect(refused.isError).toBe(true);
+      expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    }
+    expect(describe).not.toHaveBeenCalled();
   });
 });
