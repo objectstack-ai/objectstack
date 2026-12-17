@@ -16,7 +16,11 @@
  *  - a caller without the row grant, or outside a delegated scope, sees the
  *    same rows with every write control absent and one line saying so;
  *  - a refused read is said in the server's words, never drawn as empty;
- *  - the Chinese copy is the mockup's.
+ *  - the Chinese copy is the mockup's;
+ *  - objectstack#41587: after an add, a remove and an end early the page's
+ *    positions are read again with the rows, so the served people count the
+ *    page header and the tab label show moves without a reload, and the
+ *    active filter stays.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -123,6 +127,8 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { MembersTab } from './MembersTab';
+import { PositionsContext, type PositionsContextValue } from '../positionsUi';
+import type { SetupPositionsData } from '../useSetupPositions';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -156,8 +162,57 @@ function seed() {
   ];
 }
 
+/** The served holder count of `sales_mgr` as the page's position read would answer it now: rows not yet ended. */
+const servedHolders = () =>
+  new Set(
+    rows
+      .filter((r) => r.position === 'sales_mgr')
+      .filter((r) => typeof r.valid_until !== 'string' || Date.parse(r.valid_until) > Date.now())
+      .map((r) => r.user_id),
+  ).size;
+const pageReads = { n: 0 };
+
+/**
+ * The positions page above the tab: its data's `refresh` re-reads the served
+ * holder count, drawn where the page header draws it. A fresh data object per
+ * read, as `useSetupPositions` installs one.
+ */
+function PageDouble({ children }: { children: React.ReactNode }): React.ReactElement {
+  const [count, setCount] = React.useState(servedHolders);
+  const refresh = React.useCallback(async () => {
+    pageReads.n += 1;
+    setCount(servedHolders());
+  }, []);
+  const value = React.useMemo<PositionsContextValue>(
+    () => ({
+      data: {
+        loading: false,
+        error: null,
+        positions: [{ name: 'sales_mgr', label: 'Sales manager', _holderCount: count }],
+        sets: [],
+        setsByName: new Map(),
+        packages: null,
+        suggestions: { state: 'idle' },
+        refresh,
+      } as SetupPositionsData,
+      canWrite: true,
+    }),
+    [count, refresh],
+  );
+  return (
+    <PositionsContext.Provider value={value}>
+      <span data-testid="page-people">{count}</span>
+      {children}
+    </PositionsContext.Provider>
+  );
+}
+
 async function mount(position = { name: 'sales_mgr', label: 'Sales manager', delegatable: true }) {
-  const view = render(<MembersTab position={position} />);
+  const view = render(
+    <PageDouble>
+      <MembersTab position={position} />
+    </PageDouble>,
+  );
   await waitFor(() => expect(screen.queryByTestId('position-members-loading')).toBeNull());
   return view;
 }
@@ -177,6 +232,7 @@ beforeEach(() => {
   readRefusal = null;
   createRefusal = null;
   toasts.length = 0;
+  pageReads.n = 0;
 });
 
 afterEach(() => {
@@ -473,7 +529,11 @@ describe('an org admin who may manage members but not author metadata (no manage
 describe('reading', () => {
   it("says a refused read in the server's words, never as an empty list, and reads again on retry", async () => {
     readRefusal = Object.assign(new Error('You may not read user positions'), { httpStatus: 403 });
-    render(<MembersTab position={{ name: 'sales_mgr' }} />);
+    render(
+      <PageDouble>
+        <MembersTab position={{ name: 'sales_mgr' }} />
+      </PageDouble>,
+    );
     expect(await screen.findByTestId('position-members-read-failed')).toHaveTextContent('You may not read user positions');
     expect(screen.queryByTestId('position-members-empty')).toBeNull();
     readRefusal = null;
@@ -507,5 +567,75 @@ describe('the Chinese copy is the mockup’s', () => {
     expect(within(rowOf('u_3')).getByTestId('position-members-note')).toHaveTextContent('代理 替 Zhang Wei，Leave cover');
     expect(within(rowOf('u_3')).getByTestId('position-members-end-early')).toHaveTextContent('提前结束');
     expect(screen.getByTestId('position-members-add')).toHaveTextContent('添加成员');
+  });
+});
+
+describe("objectstack#41587 — the page's people count moves with the tab's writes", () => {
+  const pressed = (f: string) => screen.getByTestId(`position-members-filter-${f}`).getAttribute('aria-pressed');
+
+  it('after an add: the page reads its positions again and the count moves; the active filter stays', async () => {
+    await mount();
+    expect(screen.getByTestId('page-people')).toHaveTextContent('3');
+    fireEvent.click(screen.getByTestId('position-members-filter-endingSoon'));
+    fireEvent.click(screen.getByTestId('position-members-add'));
+    const option = (await screen.findAllByTestId('position-members-add-option')).find(
+      (o) => o.getAttribute('data-user') === 'u_4',
+    )!;
+    fireEvent.click(within(option).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+
+    await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('4'));
+    expect(pageReads.n).toBe(1);
+    expect(pressed('endingSoon')).toBe('true');
+    expect(shownUsers()).toEqual(['u_3']);
+    expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 4');
+  });
+
+  it('after a remove: the count moves without a reload', async () => {
+    await mount();
+    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
+
+    await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('2'));
+    expect(pageReads.n).toBe(1);
+    expect(pressed('current')).toBe('true');
+  });
+
+  it('after an end early: the count moves and the delegates filter stays', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('position-members-filter-delegation'));
+    fireEvent.click(within(rowOf('u_3')).getByTestId('position-members-end-early'));
+    fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
+
+    await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('2'));
+    expect(pageReads.n).toBe(1);
+    expect(pressed('delegation')).toBe('true');
+    expect(screen.getByTestId('position-members-filter-delegation')).toHaveTextContent('Delegates 0');
+  });
+
+  it('a row someone else already removed: the page reads again too, the count following the server', async () => {
+    adapter.delete.mockImplementationOnce(async (_object: string, id: string) => {
+      rows = rows.filter((r) => r.id !== id);
+      throw Object.assign(new Error('Record not found'), { code: 'NOT_FOUND', httpStatus: 404 });
+    });
+    await mount();
+    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
+
+    await waitFor(() => expect(screen.getByTestId('page-people')).toHaveTextContent('2'));
+    expect(pageReads.n).toBe(1);
+  });
+
+  it('a refused remove writes nothing and the page is not read again', async () => {
+    adapter.delete.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('Access denied'), { code: 'PERMISSION_DENIED', httpStatus: 403 });
+    });
+    await mount();
+    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
+    fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
+
+    await screen.findByTestId('position-members-remove-error');
+    expect(pageReads.n).toBe(0);
+    expect(screen.getByTestId('page-people')).toHaveTextContent('3');
   });
 });

@@ -92,12 +92,36 @@ export function SourceBadge({
   );
 }
 
+/**
+ * Why a position has no people count. `guest`: the server never counts the
+ * guest anchor, whose holders are signed-out visitors (objectstack#41587);
+ * `unknown`: the caller may not read the holders, or no organization is active.
+ */
+export type PeopleCountReason = 'guest' | 'unknown';
+
+const PEOPLE_REASON_KEY: Record<PeopleCountReason, PositionsCopyKey> = {
+  guest: 'people.guest',
+  unknown: 'people.unknown',
+};
+
 /** The served people count, or "—" with its reason — ⛔ never 0 for a count nobody measured. */
-export function PeopleCount({ count }: { count: number | null }): React.ReactElement {
+export function PeopleCount({
+  count,
+  reason = 'unknown',
+}: {
+  count: number | null;
+  /** Why a `null` count has no number; read only when `count` is `null`. */
+  reason?: PeopleCountReason;
+}): React.ReactElement {
   const { c } = usePositionsCopy();
   if (count === null) {
     return (
-      <span className="text-muted-foreground" title={c('people.unknown')} data-testid="position-people">
+      <span
+        className="text-muted-foreground"
+        title={c(PEOPLE_REASON_KEY[reason])}
+        data-testid="position-people"
+        data-reason={reason}
+      >
         —
       </span>
     );
