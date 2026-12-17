@@ -132,6 +132,7 @@ import {
   STUDIO_MENU_ADVANCED_COOKIE,
   STUDIO_MENU_COOKIE,
   buildStudioMenu,
+  studioMenuDraftedTypes,
   readStudioMenuAdvancedCookie,
   studioMenuAllTypesEntry,
   studioMenuCurrentKey,
@@ -362,7 +363,10 @@ function StudioMenuBody({
   const current = studioMenuCurrentKey({ segment, pathname, search });
   // objectstack#37565 — the catalog's lists open on Setup's page only for whoever may open Setup.
   const setupDirectory = holdsSetupAccess(useStudioEntryPermissions());
-  const menu = buildStudioMenu({ scope, types, counts, settled: data.countsAnswered, setupDirectory });
+  // objectstack#37454 — the ledger the surface holds: 概览's badge, and (objectstack#41589) the types it drafts.
+  const pendingDrafts = React.useContext(StudioPendingDraftsContext);
+  const draftedTypes = React.useMemo(() => studioMenuDraftedTypes(pendingDrafts?.entries), [pendingDrafts?.entries]);
+  const menu = buildStudioMenu({ scope, types, counts, settled: data.countsAnswered, setupDirectory, draftedTypes });
   const searching = query.trim().length > 0;
   const matching = menu
     .map((g) => ({ ...g, entries: g.entries.filter((e) => studioMenuEntryMatches(e, labelOf(e), query)) }))
@@ -371,7 +375,6 @@ function StudioMenuBody({
   const allTypes = studioMenuAllTypesEntry(scope);
   const allTypesMatches = !!allTypes && studioMenuEntryMatches(allTypes, labelOf(allTypes), query);
   // objectstack#37454 — 概览 Overview, a package's first row, with the pending count as its badge.
-  const pendingDrafts = React.useContext(StudioPendingDraftsContext);
   const overview = studioMenuOverviewEntry(scope, pendingDrafts?.count ?? null);
   const overviewLabel = t(STUDIO_MENU_OVERVIEW_LABEL_KEY, locale);
   const overviewMatches = !!overview && studioMenuOverviewMatches(overviewLabel, query);
@@ -420,7 +423,8 @@ function StudioMenuBody({
           >
             <Icon aria-hidden="true" data-testid={`studio-menu-icon-${entry.key}`} />
             <span className={cn('min-w-0 flex-1 truncate', entry.empty && !isCurrent && 'text-muted-foreground')}>{label}</span>
-            {entry.count !== undefined && !entry.empty && (
+            {/* objectstack#41589 — a drafted type the sweep counts 0 of draws no "0", as an empty one draws none. */}
+            {entry.count !== undefined && !entry.empty && !(entry.drafted && entry.count === 0) && (
               <span
                 className={cn('tabular-nums text-xs', !isCurrent && 'text-muted-foreground')}
                 title={tFormat('engine.studio.menu.itemCount', locale, { count: entry.count })}

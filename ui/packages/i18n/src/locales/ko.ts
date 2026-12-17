@@ -1495,6 +1495,7 @@ const ko = {
     undo: "실행 취소",
     redo: "다시 실행",
     canvasMinimap: "캔버스 미니맵",
+    relatedListsRemainder: "나머지 목록",
   },
   detail: {
     editInlineHint: "더블클릭하여 편집",
@@ -1931,7 +1932,6 @@ const ko = {
     showEmptyFields_other: "{{count}}개의 빈 필드 표시",
     hideEmptyFields: "빈 필드 숨기기",
     noValue: "값 없음",
-    longTextTabAdd: '{{field}} 추가',
     unresolvedReference: "확인되지 않은 참조: {{value}}을(를) 사용자로 확인하지 못했습니다",
     unresolvedLookupReference: "확인되지 않은 참조: {{value}}을(를) 이 화면에서 레코드로 확인하지 못했습니다",
     restrictedLookupReference: "제한된 레코드",

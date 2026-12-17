@@ -606,7 +606,10 @@ fieldGroups: [
 ```
 
 A placed table keeps its tab, and the record page's Edit saves the record and its rows in one
-save. `relatedList: 'primary'` on the FK puts the table in the overview with no group.
+save. A `lookup` child is placed the same way as a `master_detail` one. Where the table sits is
+the parent's declaration: the FK's own `relatedList` only says `false` (no related list at all),
+and its former `'primary'` / `true` values are refused (`os migrate meta --from 18` rewrites
+them).
 
 **The inline grid in the Console.** With `inlineEdit: 'grid'` (or no `inlineEdit` resolving to the grid)
 the parent's form edits the children as rows of a table:

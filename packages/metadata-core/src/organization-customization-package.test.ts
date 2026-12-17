@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { PackageExportManifestSchema } from '@objectstack/spec/api';
 import {
     isInstalledOrganizationCustomizationPackage,
     isOrganizationCustomizationManifest,
@@ -14,6 +15,8 @@ import {
     organizationCustomizationManifestRefusal,
     organizationCustomizationRefusalError,
     organizationCustomizationRefusalMessage,
+    organizationCustomizationTypeRefusalMessage,
+    ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION,
     type OrganizationCustomizationRefusedAct,
 } from './organization-customization-package.js';
 
@@ -108,5 +111,69 @@ describe('organizationCustomizationManifestRefusal: only the manifest its ensure
 
     it('is silent for any manifest that is not the package', () => {
         expect(organizationCustomizationManifestRefusal({ ...ENSURED, namespace: 'x', name: 'Y' })).toBeUndefined();
+    });
+});
+
+describe('organizationCustomizationManifestRefusal, export shape: a real export of the package installs (L2 N4)', () => {
+    const EXPORTED = PackageExportManifestSchema.parse({
+        id: ID,
+        name: 'Organization customization',
+        version: ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION,
+        namespace: NS,
+        positions: [{ name: 'sales_rep', label: 'Sales rep' }],
+        permissions: [{ name: 'sales_read', label: 'Sales read' }],
+    });
+
+    it('an export as GET /packages/:id/export writes it (no `type`, no `scope`, items beside) is accepted', () => {
+        expect(organizationCustomizationManifestRefusal(EXPORTED, { shape: 'export' })).toBeUndefined();
+    });
+
+    it('the same body is refused by the install shape, which takes only the ensured keys', () => {
+        expect(organizationCustomizationManifestRefusal(EXPORTED)).toMatch(/`positions`/);
+    });
+
+    it('`type: module`, `scope: project` and empty dependencies are accepted', () => {
+        expect(organizationCustomizationManifestRefusal(
+            { ...EXPORTED, type: 'module', scope: 'project', dependencies: {} }, { shape: 'export' },
+        )).toBeUndefined();
+    });
+
+    it('an export whose describing keys differ is refused, each one named', () => {
+        const message = organizationCustomizationManifestRefusal({
+            ...EXPORTED,
+            name: 'Renamed',
+            version: '2.0.0',
+            type: 'app',
+            scope: 'system',
+            dependencies: { 'com.acme.crm': '^1.0.0' },
+            description: 'mine',
+            engines: { objectstack: '>=1' },
+        }, { shape: 'export' });
+        for (const key of ['name', 'version', 'type', 'scope', 'dependencies', 'description', 'engines']) {
+            expect(message, key).toContain(`\`${key}\``);
+        }
+        expect(message).toMatch(/Nothing was installed\.$/);
+    });
+});
+
+describe('organizationCustomizationTypeRefusalMessage: the type gate (merge question 18)', () => {
+    it('positions and permission sets are admitted', () => {
+        for (const type of ['position', 'permission']) {
+            for (const verb of ['save', 'publish', 'install'] as const) {
+                expect(organizationCustomizationTypeRefusalMessage(type, 'x', verb), `${type} ${verb}`).toBeUndefined();
+            }
+        }
+    });
+
+    it('any other type is refused with the type, the name, the package and the admitted types', () => {
+        const message = organizationCustomizationTypeRefusalMessage('view', 'all_accounts', 'save');
+        expect(message).toContain("Cannot save view 'all_accounts' into package 'com.objectstack.organization-customization'");
+        expect(message).toContain('`position` and `permission`');
+        expect(message).toMatch(/Nothing was written\.$/);
+    });
+
+    it('each verb says what was not done', () => {
+        expect(organizationCustomizationTypeRefusalMessage('flow', 'f', 'publish')).toMatch(/Discard the draft.*Nothing was published\.$/);
+        expect(organizationCustomizationTypeRefusalMessage('object', 'o', 'install')).toMatch(/Remove it from the body.*Nothing was installed\.$/);
     });
 });

@@ -805,6 +805,8 @@
     "MarkNotificationsReadRequestSchema (const)",
     "MarkNotificationsReadResponse (type)",
     "MarkNotificationsReadResponseSchema (const)",
+    "MatchFields (type)",
+    "MatchFieldsSchema (const)",
     "MePermissionsAnonymousResponse (type)",
     "MePermissionsAnonymousResponseSchema (const)",
     "MePermissionsAuthenticatedResponse (type)",

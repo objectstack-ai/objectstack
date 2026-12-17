@@ -159,15 +159,12 @@ contract**, and canonical patterns.
 
 ## Metadata Protection (`protection`)
 
-The `protection` block is **declared on the source schema** (`*.object.ts`,
-`*.app.ts`, `*.view.ts`, …) and stripped at load time — it never appears in
-the runtime envelope. The runtime instead populates `_lock`, `_lockReason`,
+The `protection` block is **declared on the source schema** and stripped at load time.
+The runtime instead populates `_lock`, `_lockReason`,
 `_lockDocsUrl`, `_lockSource`, and `_packageId`, which REST returns to Studio
 and the lock banner reads.
 
 ### Schema
-
-A type excerpt, so `check:skill-examples` skips it:
 
 ```ts
 protection?: {
@@ -218,14 +215,12 @@ Leave it unset and search auto-defaults to the `nameField` plus the object's
 short-text and enum columns (`text` / `email` / `phone` / `url` / `autonumber` /
 `textarea` / `markdown` / `select`) plus every field marked `searchable: true`,
 of any type except `secret` / `password` / `vector` or a virtual `formula`. `searchable: false`, the
-default, never removes a field the type default scans; declare
-`searchableFields` to choose the set. Views may narrow it, never widen it.
+default, never removes a field the type default scans. Views may narrow it, never widen it.
 
 ### ⛔ Searching by a related record's title — mirror the value, always
 
-`$search` scans **the queried object's own columns**. A dotted path is never a
-search target: unlike `fields` / `sort` / `filters`, the search axis does not
-resolve traversal, and `project_id.name` in `searchableFields` (or in a
+`$search` scans **the queried object's own columns**: unlike `fields` / `sort` / `filters`,
+it resolves no dotted path, and `project_id.name` in `searchableFields` (or in a
 `$searchFields` override) is **refused** (`os validate`
 `searchable-field-unknown`; a request, `400 INVALID_FIELD`).
 
@@ -255,7 +250,7 @@ a `formula` entry in any `searchableFields` is refused — `os validate`
 **Mirror maintenance is the trade-off.** Cover both paths: a `beforeInsert` / `beforeUpdate` hook on `task`
 stamps `project_name` from the incoming `project_id`'s parent; an `afterUpdate`
 hook on `project` re-stamps its tasks when it is renamed. Rows written past the hooks (bulk import, direct SQL) need a
-one-off backfill. See [Lifecycle Hooks](./data-hooks.md).
+one-off backfill.
 
 ## Object Extension Model
 
@@ -269,6 +264,9 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
+A lookup to the target that the package adds to another package's object is its list too, as
+`child.field`: `{ list: 'crm_case.vendor', label: 'Vendor cases' }`. A target `relatedLists`
+entry of that exact name keeps its place and takes the placement's `label` / `columns` it omits.
 `os validate` / `os build` accept a child list on another app package's object only in one
 artifact (`composeStacks`, `manifest: 'preserve'`), not through `dependencies`.
 

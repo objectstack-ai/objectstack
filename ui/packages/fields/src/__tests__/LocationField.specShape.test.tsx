@@ -34,7 +34,8 @@
  * that the widget must agree with the contract, not with a copy of it.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { loadSpecDataValueSchemas } from '../loadSpecDataValueSchemas';
 import React from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -44,6 +45,11 @@ import type { LocationValue as SpecLocationValue } from '@objectstack/spec/data'
 import { LocationField, type LocationValue } from '../widgets/LocationField';
 import { getCellRenderer, resolveCellRendererType } from '../index';
 import { clearPair, latitudeBox } from './locationPairBoxes';
+
+// The widget judges a typed pair with the spec's location schema, which loads on
+// first need (#40029); load it before any test, as a page that has been open a
+// moment has.
+beforeAll(() => loadSpecDataValueSchemas());
 
 /* -------------------------------------------------------------------------- */
 /* Compile-time pin: the exported name IS the spec's, not a local re-spelling.  */

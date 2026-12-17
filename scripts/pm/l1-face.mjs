@@ -78,7 +78,7 @@ import { entriesIn } from '../check-changeset-no-major.mjs';
 import { REQUIRED_CONTEXTS } from '../check-required-contexts.mjs';
 import { closingKeywordTargets, DECISION_INBOX_LABEL, DEFAULT_SWEEP_REPO, h7PartOfWithClosingKeyword, partOfDeclarationTargets, partOfTargets, refsTargets, SEAT_SIGNATURE_LINE, stripMarkdownCode } from './check-half-states.mjs';
 import { readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
-import { addedExports, addedPackKeys, dirsUp, entrySourceMatchers, publishedWidenings, widenSentence } from './l1-face-widening.mjs';
+import { addedExports, addedPackKeys, dirsUp, entrySourceMatchers, I18N_LOCALE_FILE, publishedWidenings, widenSentence } from './l1-face-widening.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 import { landDogfoodMarkers } from './label-write.mjs';
 import { DOGFOOD_LANE_CHECK, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict } from './land-dogfood-lane.mjs';
@@ -658,7 +658,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'PR shape and the card relation: the first line, the shared parser, other open cards': 12,
   'scope and changeset: the release path, published packages, empty changesets': 12,
   // Raised 6 → 17 with the diff comparison: a pack key or a published entry export under `Clause-②: no` flags.
-  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 17,
+  // Raised 17 → 20 with the namespace catalogues (#41716): a namespace key flags, a reworded one and a helper module do not.
+  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 20,
   // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
   'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 14,
   '+0/-0: the blob decides': 5,
@@ -797,13 +798,20 @@ export function selfTest() {
     const hunk = (...lines) => `@@ -1,3 +1,4 @@\n${lines.join('\n')}`;
     const KEY_PATCH = hunk('   group: {', "     old: 'Old',", "+    logoUpload: 'Upload image',", "+    'logo-hint': 'PNG: up to 1 MB',", '   },');
     const LOCALES = 'ui/packages/i18n/src/locales';
-    const UI = { 'package.json': JSON.stringify({ name: 'root', private: true }), 'ui/packages/i18n/package.json': JSON.stringify({ name: '@object-ui/i18n', exports: { '.': { import: './dist/index.js' }, './locales/*': { types: './dist/locales/*.d.ts', import: './dist/locales/*.js' } } }), 'ui/packages/app-shell/package.json': JSON.stringify({ name: '@object-ui/app-shell', private: true, exports: { '.': { import: './dist/index.js' } } }), 'packages/apps/workbench/package.json': JSON.stringify({ name: '@objectstack/workbench', exports: { '.': { import: { types: './dist/index.d.mts', default: './dist/index.mjs' } } } }) };
+    const UI = { 'package.json': JSON.stringify({ name: 'root', private: true }), 'ui/packages/i18n/package.json': JSON.stringify({ name: '@object-ui/i18n', exports: { '.': { import: './dist/index.js' }, './locales/*': { types: './dist/locales/*.d.ts', import: './dist/locales/*.js' }, './namespaces/marketplace': { types: './dist/namespaces/marketplace/index.d.ts', import: './dist/namespaces/marketplace/index.js' } } }), 'ui/packages/app-shell/package.json': JSON.stringify({ name: '@object-ui/app-shell', private: true, exports: { '.': { import: './dist/index.js' } } }), 'packages/apps/workbench/package.json': JSON.stringify({ name: '@objectstack/workbench', exports: { '.': { import: { types: './dist/index.d.mts', default: './dist/index.mjs' } } } }) };
     const widen = (c2, files) => read(fixture({ row: { body: bodyOf('Part of #500', c2, 'Metadata-protocol: none'), changed_files: files.length }, files: { 7: files }, contents: UI }));
     const packNo = widen('Clause-②: no', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH }), file(`${LOCALES}/de.ts`, { patch: KEY_PATCH })]);
     t('⭐ a new `@object-ui/i18n` pack key under `Clause-②: no` flags, naming the first added key and counting the rest', [v(packNo, 'declarations'), at(packNo, 'declarations').evidence.includes('new pack key `logoUpload` in @object-ui/i18n (ui/packages/i18n/src/locales/en.ts; 3 more in 2 file(s))'), at(packNo, 'declarations').evidence.includes('`Clause-②: yes (widening)`')], [FLAG, true, true]);
     t('⭐ the same pack key under `Clause-②: yes (widening)` is ok, and the diff is not compared', [v(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('not compared')], [OK, true]);
     t('`no (narrowing)` is not compared: its arm owes more than a widening, and `yes (widening)` would drop it', [v(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('`(narrowing)` arm already owes more')], [OK, true]);
     t('a reworded pack value and a moved key are no new key: ok under `no`', [addedPackKeys(hunk("-    title: 'A',", "+    title: 'B',", "+    // comment: x", "+      'continued: text',")), v(widen('Clause-②: no', [file(`${LOCALES}/fr.ts`, { patch: hunk("-    title: 'A',", "+    title: 'B',") })]), 'declarations')], [[], OK]);
+    // PR #41707 at ad59ad31: three keys added to each of the 11 `marketplace` namespace catalogues, read clean before #41716.
+    const NS = 'ui/packages/i18n/src/namespaces';
+    const NS_PATCH = hunk("         reopenedToast: 'Reopened.',", "+        grantConfirmTitle: 'Grant \"{{set}}\" to everyone?',", "+        grantConfirmBody: 'Every signed-in user gets it.',", "+        grantConfirmAction: 'Grant to everyone',", '       },');
+    const nsNo = widen('Clause-②: no', ['ar', 'de', 'en', 'es', 'fr', 'ja', 'ko', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant'].map((tag) => file(`${NS}/marketplace/${tag}.ts`, { patch: NS_PATCH })));
+    t('⭐ a new key in an `@object-ui/i18n` namespace catalogue (`src/namespaces/<ns>/<tag>.ts`) under `Clause-②: no` flags, in the pack-key shape', [v(nsNo, 'declarations'), at(nsNo, 'declarations').evidence.includes('new pack key `grantConfirmTitle` in @object-ui/i18n (ui/packages/i18n/src/namespaces/marketplace/ar.ts; 32 more in 11 file(s))')], [FLAG, true]);
+    t('a reworded value and a moved key in a namespace catalogue are no new key: ok under `no`', v(widen('Clause-②: no', [file(`${NS}/marketplace/en.ts`, { patch: hunk("-        title: 'A',", "+        title: 'B',") }), file(`${NS}/developer/de.ts`, { patch: hunk("-    keep: 'K',", '   group: {', "+    keep: 'K',") })]), 'declarations'), OK);
+    t('⭐ a key-shaped line in a non-catalogue namespace module (the `packNamespace.ts` runtime, a namespace `index.ts`) is no pack key: ok under `no`', [v(widen('Clause-②: no', [file(`${NS}/packNamespace.ts`, { patch: hunk('+  ready: false,') }), file(`${NS}/marketplace/index.ts`, { patch: hunk("+  en: () => import('./en.js'),") })]), 'declarations'), I18N_LOCALE_FILE.test(`${NS}/packNamespace.ts`), I18N_LOCALE_FILE.test(`${NS}/marketplace/index.ts`), I18N_LOCALE_FILE.test(`${NS}/timesheet/pt-BR.ts`)], [OK, false, false, true]);
     const WB = hunk(' export const A = 1;', '-export { WORKBENCH_APP };', '+export { WORKBENCH_APP, WorkbenchHomePage };', '+import { x } from "y";');
     const wbNo = widen('Clause-②: no', [file('packages/apps/workbench/src/index.ts', { patch: WB })]);
     t('⭐ a new name a published entry exports (`dist/index.mjs` read as `src/index.ts`) flags under `no`, naming it', [v(wbNo, 'declarations'), at(wbNo, 'declarations').evidence.includes('new export `WorkbenchHomePage` in @objectstack/workbench (packages/apps/workbench/src/index.ts)')], [FLAG, true]);

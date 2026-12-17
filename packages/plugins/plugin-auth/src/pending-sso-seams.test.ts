@@ -9,6 +9,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import {
+  EnvironmentUserHostRefusal,
   notifyEnvironmentUserHost,
   readEnvironmentUserRosterStates,
   ROSTER_STATE_READ_MAX_IDS,
@@ -23,7 +24,7 @@ import {
 } from './user-session-admission';
 import { USER_ROW_READ_FAULT_REFUSAL } from './service-account-identity';
 import { engineUserBanWriter } from './user-ban-write';
-import { runAdminBanUser, runAdminUnbanUser, type AuthBanContextLike } from './admin-ban-endpoints';
+import { BAN_OUTCOME_HOST_DEFERRED, runAdminBanUser, runAdminUnbanUser, type AuthBanContextLike } from './admin-ban-endpoints';
 import { isPendingSsoSource, pendingSsoPasswordRefusal, PENDING_SSO_MESSAGES, PENDING_SSO_SOURCE } from './pending-sso-marker';
 
 const EVENT: EnvironmentUserEvent = {
@@ -392,5 +393,108 @@ describe('[#41302] the roster-state reader fails open to no state', () => {
       }
       expect(read).not.toHaveBeenCalled();
     });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41342] A host that accepts a deactivation as deferred
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('[#41342] a deactivation the host accepts as deferred', () => {
+  const ADMIN = { id: 'usr_admin', email: 'admin@example.com' };
+  const post = (body: unknown) =>
+    new Request('http://local/api/v1/auth/admin/ban-user', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  /** An engine that records the admin audit rows it is asked to write. */
+  const auditingEngine = () => {
+    const engine = rowEngine({ id: 'usr_t', source: 'idp_provisioned' });
+    const audits: Array<Record<string, unknown>> = [];
+    return Object.assign(engine, {
+      audits,
+      insert: vi.fn(async (object: string, data: Record<string, unknown>) => {
+        if (object === 'sys_audit_log') audits.push(data);
+        return data;
+      }),
+    });
+  };
+  const banDeps = (userDeactivated: EnvironmentUserHost['userDeactivated']) => {
+    const writes: Array<Record<string, unknown>> = [];
+    const engine = auditingEngine();
+    const ctx: AuthBanContextLike = {
+      internalAdapter: {
+        findUserById: async (id) => ({ id, email: 'target@example.com', name: 'Target' }),
+        updateUser: async (_id, data) => void writes.push(data),
+        deleteUserSessions: async () => true,
+      },
+      adapter: { findOne: async () => null, findMany: async () => [] },
+    };
+    const host: EnvironmentUserHost = { userAdded: vi.fn(), userDeactivated, userReactivated: vi.fn() };
+    return { writes, engine, deps: { getAuthContext: async () => ctx, host: () => host, getDataEngine: () => engine } };
+  };
+  const auditMetadata = (audits: Array<Record<string, unknown>>): Record<string, unknown> => {
+    const raw = audits.at(-1)?.metadata;
+    return typeof raw === 'string' ? JSON.parse(raw) : (raw as Record<string, unknown>);
+  };
+
+  it('the notifier answers notified and deferred for { deferred: true }', async () => {
+    const host = { userAdded: vi.fn(), userDeactivated: vi.fn(async () => ({ deferred: true as const })), userReactivated: vi.fn() };
+    expect(await notifyEnvironmentUserHost(() => host, 'deactivated', EVENT)).toEqual({ notified: true, deferred: true });
+  });
+
+  it('CONTROL: any other value the member resolves is the plain answer, never deferred', async () => {
+    for (const answer of [undefined, null, {}, { deferred: false }, { deferred: 'true' }, { deferred: 1 }, true, 'deferred']) {
+      const host = { userAdded: vi.fn(), userDeactivated: vi.fn(async () => answer as never), userReactivated: vi.fn() };
+      expect(await notifyEnvironmentUserHost(() => host, 'deactivated', EVENT), String(JSON.stringify(answer))).toEqual({ notified: true });
+    }
+  });
+
+  it('only the deactivation reads it: a removal answered by userDeactivated, and every other member, is not deferred', async () => {
+    const deferred = async () => ({ deferred: true as const });
+    const host = { userAdded: deferred, userDeactivated: deferred, userReactivated: deferred } as unknown as EnvironmentUserHost;
+    for (const kind of ['added', 'reactivated', 'removed'] as const) {
+      expect(await notifyEnvironmentUserHost(() => host, kind, EVENT), kind).toEqual({ notified: true });
+    }
+  });
+
+  it('the ban lands, and the door answers the host as deferred with outcome host_deferred inside data', async () => {
+    const { deps, writes, engine } = banDeps(async () => ({ deferred: true }));
+    const res = await runAdminBanUser(deps, ADMIN, post({ userId: 'usr_t' }));
+    expect(res.status).toBe(200);
+    expect(writes.map((w) => w.banned)).toEqual([true]);
+    expect(res.body).toMatchObject({
+      success: true,
+      data: { userId: 'usr_t', banned: true, host: { notified: true, deferred: true }, outcome: BAN_OUTCOME_HOST_DEFERRED },
+    });
+    // Inside `data`, never beside it: every road to the result unwraps `data`.
+    expect(res.body).not.toHaveProperty('outcome');
+    expect(BAN_OUTCOME_HOST_DEFERRED).toBe('host_deferred');
+    expect(auditMetadata(engine.audits)).toMatchObject({ event: 'user.admin_banned', hostNotified: true, hostDeferred: true });
+  });
+
+  it('CONTROL: a host that answers nothing gives the plain answer, with no outcome and no hostDeferred', async () => {
+    const { deps, engine } = banDeps(async () => {});
+    const res = await runAdminBanUser(deps, ADMIN, post({ userId: 'usr_t' }));
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('outcome');
+    expect(res.body.data).not.toHaveProperty('outcome');
+    expect(res.body.data).toMatchObject({ host: { notified: true } });
+    expect(res.body.data?.host).not.toHaveProperty('deferred');
+    const metadata = auditMetadata(engine.audits);
+    expect(metadata).toMatchObject({ hostNotified: true });
+    expect(metadata).not.toHaveProperty('hostDeferred');
+  });
+
+  it('CONTROL: a refusal still wins over a deferral — nothing is written and no outcome is answered', async () => {
+    const { deps, writes } = banDeps(async () => {
+      throw new EnvironmentUserHostRefusal(409, 'RESOURCE_CONFLICT', 'An organization owner cannot be deactivated here.');
+    });
+    const res = await runAdminBanUser(deps, ADMIN, post({ userId: 'usr_t' }));
+    expect(res.status).toBe(409);
+    expect(res.body).not.toHaveProperty('outcome');
+    expect(res.body).not.toHaveProperty('data');
+    expect(writes).toEqual([]);
   });
 });

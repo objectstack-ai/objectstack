@@ -37,10 +37,11 @@
  *   declared, never derived): the id AND the namespace, so a package under
  *   the id with any other namespace stays refused. The doors that admit it
  *   are the install doors that keep it a writable, authored package — the
- *   ensure door, `POST /packages` and the boot hydration of `sys_packages`;
- *   a publish door, `os doctor`, a duplicate's target, the unmanaged import
- *   and (until its routing lands) the marketplace's local install admit
- *   nothing, and their refusal names the ensure door.
+ *   ensure door, `POST /packages`, the boot hydration of `sys_packages` and
+ *   the marketplace's local install (which routes it to its items branch,
+ *   never registering it as code); a publish door, `os doctor`, a
+ *   duplicate's target and the unmanaged import admit nothing, and their
+ *   refusal names the ensure door.
  *
  * Readers trust these markers: the framework treats `namespace: 'sys'` as the
  * kernel's (permission-set holders), and the control plane keeps a platform

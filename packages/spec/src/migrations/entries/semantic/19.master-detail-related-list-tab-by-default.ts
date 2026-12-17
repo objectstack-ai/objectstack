@@ -36,13 +36,10 @@ export const entry: SemanticMigration = {
     + 'record page\'s Edit saves the record and its rows together. The same group is what keeps a child that '
     + 'sets `inlineEdit` inlined in the parent\'s form derived from its relationships: `inlineEdit` alone no '
     + 'longer does, and now only picks the form factor (`\'grid\'` or `\'form\'`; absent is `\'grid\'`, '
-    + 'whatever the child\'s fields) of a child a group places. A group may name only a list it can place, so for an '
-    + '`inlineEdit` child that is not a plain master_detail the FK changes too: on a lookup FK, or a FK declaring '
-    + '`relatedList: true`, write `relatedList: \'primary\'` and add the group (a master_detail FK may instead '
-    + 'drop `relatedList: true`); a FK declaring `relatedList: false` hides the list, and a group naming it is '
-    + 'refused (`related-list-group-not-body`). '
-    + 'To keep a table in the overview with no group, write `relatedList: \'primary\'` on the '
-    + 'child\'s FK instead (that does not inline it in the form).',
+    + 'whatever the child\'s fields) of a child a group places. A group may name any lookup or master_detail list '
+    + '(the FK\'s `relatedList: true` and `\'primary\'` are retired in the same major: the D2 conversion '
+    + '`field-related-list-placement-removed` deletes them); a FK declaring `relatedList: false` derives no list, '
+    + 'and a group naming it is refused (`related-list-group-not-body`).',
   reason:
     'The maintainer ruled that a master-detail child should not be put into the overview by its relationship '
     + 'type alone: 「主从子表我认为不应该自动申明放在概览中，除非我通过 fieldGroup 强制指定」, while keeping '

@@ -192,6 +192,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "封禁用户",
         description: "要封禁该用户吗？封禁后会立即登出，在解除封禁前无法再次登录，其 API 密钥也会被拒绝，OAuth 访问令牌与令牌续期同样被拒绝。解除封禁后这些密钥恢复可用。封禁还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；解除封禁不会恢复这些。",
         successMessage: "用户已封禁",
+        outcomeMessages: {
+          host_deferred: "已在本系统停用；与云端的同步稍后完成"
+        },
         params: {
           banReason: {
             label: "封禁原因"
@@ -206,6 +209,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "停用用户",
         description: "停用该用户？对方会立即登出并被移出托管组织，释放席位；重新启用会重新发送邀请。其名下的 AI 服务账号、OAuth 应用和 SCIM 凭据也会停用，重新启用后不会恢复。",
         successMessage: "用户已停用",
+        outcomeMessages: {
+          host_deferred: "已在本系统停用；与云端的同步稍后完成"
+        },
         params: {
           banReason: {
             label: "原因"

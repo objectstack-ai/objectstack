@@ -1148,29 +1148,22 @@ describe('FieldSchema', () => {
       });
     });
 
-    it('should accept the relatedList prominence tri-state (false | true | primary)', () => {
-      for (const relatedList of [false, true, 'primary'] as const) {
-        const field: Field = {
-          name: 'account',
-          label: 'Account',
-          type: 'lookup',
-          reference: 'crm_account',
-          relatedList,
-        };
-        const result = FieldSchema.parse(field);
-        expect(result.relatedList).toBe(relatedList);
-      }
+    it('should accept relatedList: false, the one value left (#41413)', () => {
+      const field: Field = { name: 'account', label: 'Account', type: 'lookup', reference: 'crm_account', relatedList: false };
+      expect(FieldSchema.parse(field).relatedList).toBe(false);
     });
 
-    it('should reject an unknown relatedList string (only \'primary\' is allowed)', () => {
-      const field = {
-        name: 'account',
-        label: 'Account',
-        type: 'lookup',
-        reference: 'crm_account',
-        relatedList: 'secondary',
-      };
-      expect(() => FieldSchema.parse(field)).toThrow();
+    it('should refuse the retired layout values true and \'primary\' with the prescription, and any other value (#41413)', () => {
+      for (const relatedList of [true, 'primary'] as const) {
+        const r = FieldSchema.safeParse({ name: 'account', label: 'Account', type: 'lookup', reference: 'crm_account', relatedList });
+        expect(r.success).toBe(false);
+        expect(r.error!.issues[0]!.path).toEqual(['relatedList']);
+        expect(r.error!.issues[0]!.message).toMatch(/^`field\.relatedList: 'primary'` and `field\.relatedList: true` were removed in @objectstack\/spec 19\.1\.0/);
+        expect(r.error!.issues[0]!.message).toContain("add `{ key, label, relatedList: '<child object>.<field>' }` to the parent's `fieldGroups`");
+      }
+      const other = FieldSchema.safeParse({ name: 'account', label: 'Account', type: 'lookup', reference: 'crm_account', relatedList: 'secondary' });
+      expect(other.success).toBe(false);
+      expect(other.error!.issues[0]!.message).not.toContain('were removed');
     });
 
     // [#13294, following #11345's browser-verified acceptance run] the
@@ -1204,7 +1197,6 @@ describe('FieldSchema', () => {
         label: 'Account',
         type: 'lookup',
         reference: 'crm_account',
-        relatedList: 'primary',
         relatedListTitle: 'Open Tasks',
         // The motivating soft-delete case, plus an explicit-operator sibling.
         relatedListFilter: { status: { $ne: 'deleted' }, archived: false },

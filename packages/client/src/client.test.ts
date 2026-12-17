@@ -567,6 +567,14 @@ describe('Security explain & global search (#3587 gap closure)', () => {
         expect(JSON.parse(init.body)).toEqual({ object: 'lead', operation: 'read', recordIds: ['r1', 'r2'] });
     });
 
+    it('security.explain types and forwards the export operation (#41642)', async () => {
+        // The operation is the spec's `ExplainOperation`, so `export` (#3544)
+        // type-checks here and goes over the wire as given.
+        const { client, fetchMock } = createMockClient({ allowed: true });
+        await client.security.explain({ object: 'lead', operation: 'export', userId: 'u1' });
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ object: 'lead', operation: 'export', userId: 'u1' });
+    });
+
     it('search pins GET /search with q/objects/limit/perObject', async () => {
         const { client, fetchMock } = createMockClient({ results: [] });
         await client.search('acme', { objects: ['lead', 'account'], limit: 20, perObject: 5 });

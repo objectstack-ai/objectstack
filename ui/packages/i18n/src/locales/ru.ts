@@ -1565,6 +1565,7 @@ const ru = {
     undo: "Отменить",
     redo: "Повторить",
     canvasMinimap: "Миникарта холста",
+    relatedListsRemainder: "Остальные списки",
   },
   detail: {
     editInlineHint: "Дважды щёлкните для редактирования",
@@ -2049,7 +2050,6 @@ const ru = {
     showEmptyFields_other: "Показать {{count}} пустого поля",
     hideEmptyFields: "Скрыть пустые поля",
     noValue: "Нет значения",
-    longTextTabAdd: 'Добавить: {{field}}',
     unresolvedReference: "Неразрешённая ссылка: {{value}} не удалось сопоставить с пользователем",
     unresolvedLookupReference: "Неразрешённая ссылка: {{value}} не удалось сопоставить с записью на этом экране",
     restrictedLookupReference: "Запись с ограниченным доступом",

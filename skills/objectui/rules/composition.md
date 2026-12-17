@@ -52,7 +52,7 @@ Dialog, Sheet, and Drawer **always need a Title** for accessibility.
 
 **❌ FORBIDDEN:**
 ```typescript
-// ❌ Missing title - accessibility violation
+// ❌ No title: inaccessible
 <Dialog>
   <DialogContent>
     <p>Are you sure?</p>
@@ -129,7 +129,7 @@ Dialog, Sheet, and Drawer **always need a Title** for accessibility.
 
 **❌ FORBIDDEN:**
 ```typescript
-// ❌ Missing fallback - shows nothing if image fails
+// ❌ No fallback
 <Avatar>
   <AvatarImage src={user.avatar} />
 </Avatar>
@@ -137,10 +137,12 @@ Dialog, Sheet, and Drawer **always need a Title** for accessibility.
 
 ## Rule: Use Existing Components, Not Custom Markup
 
-**Callouts use Alert:**
+**Callouts use Alert.** In a schema write `{ "type": "alert", "severity": "error" }`
+(`info`/`warning`/`error`/`success`); the JSX `<Alert>` has none: use
+`ALERT_SEVERITY_CLASSES` from `@object-ui/components`:
 ```typescript
 // ✅ Correct
-<Alert variant="destructive">
+<Alert variant={null} className={ALERT_SEVERITY_CLASSES.error}>
   <AlertTitle>Error</AlertTitle>
   <AlertDescription>Something went wrong.</AlertDescription>
 </Alert>
@@ -162,8 +164,7 @@ Dialog, Sheet, and Drawer **always need a Title** for accessibility.
   <EmptyDescription>Try adjusting your search</EmptyDescription>
 </Empty>
 
-// ❌ Wrong — `icon` / `title` / `description` are not props; they land on the
-//    underlying <div> as unknown attributes and nothing renders.
+// ❌ Wrong — not props: they land on the <div> and nothing renders.
 <Empty icon={<InboxIcon />} title="No results found" />
 ```
 Parts: `EmptyHeader`, `EmptyMedia`, `EmptyTitle`, `EmptyDescription`,
@@ -188,13 +189,14 @@ Parts: `EmptyHeader`, `EmptyMedia`, `EmptyTitle`, `EmptyDescription`,
 <div className="animate-pulse bg-gray-200 h-64 w-full" />
 ```
 
-**Use Badge instead of styled spans:**
+**Use Badge instead of styled spans;** a status takes `tone`
+(`neutral`/`info`/`success`/`warning`/`danger`):
 ```typescript
 // ✅ Correct
-<Badge variant="secondary">New</Badge>
+<Badge tone="success">Active</Badge>
 
 // ❌ Wrong
-<span className="px-2 py-1 bg-gray-200 rounded">New</span>
+<span className="px-2 py-1 bg-green-100 rounded">Active</span>
 ```
 
 ## Rule: Toast via Sonner
@@ -250,10 +252,8 @@ import { SearchIcon, ChevronRightIcon } from 'lucide-react';
 // ❌ Manual sizing or spacing classes on the icon — the base string does both
 <Button><SearchIcon className="mr-2 size-4" />Search</Button>
 
-// ❌ There is no `icon` prop. `ButtonProps` is ButtonHTMLAttributes +
-//    variant/size + `asChild`, so this reaches the DOM as an unknown
-//    attribute and renders nothing. (`size="icon"` is the square-button
-//    SIZE variant — a different key with a confusingly similar name.)
+// ❌ No `icon` prop: it reaches the DOM and renders nothing
+//    (`size="icon"` is the square-button SIZE variant).
 <Button icon={CheckIcon}>Save</Button>
 ```
 

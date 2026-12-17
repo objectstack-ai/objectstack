@@ -192,6 +192,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "停權使用者",
         description: "要停權該使用者嗎？停權後會立即登出，在解除停權前無法再次登入，其 API 金鑰也會被拒絕，OAuth 存取權杖與權杖續期同樣被拒絕。解除停權後這些金鑰恢復可用。停權還會暫停該使用者負責的 AI 服務帳號、停用其註冊的 OAuth 應用程式並撤銷其建立的 SCIM 憑證；解除停權不會恢復這些。",
         successMessage: "使用者已停權",
+        outcomeMessages: {
+          host_deferred: "已在本系統停用；與雲端的同步稍後完成"
+        },
         params: {
           banReason: {
             label: "停權原因"
@@ -206,6 +209,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "停用使用者",
         description: "停用該使用者？對方會立即登出並被移出託管組織，釋放席位；重新啟用會重新傳送邀請。其名下的 AI 服務帳號、OAuth 應用程式和 SCIM 憑證也會停用，重新啟用後不會恢復。",
         successMessage: "使用者已停用",
+        outcomeMessages: {
+          host_deferred: "已在本系統停用；與雲端的同步稍後完成"
+        },
         params: {
           banReason: {
             label: "原因"

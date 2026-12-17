@@ -3270,6 +3270,12 @@ export class SettingsService {
    * 'platform'`); a clear is refused too. Nothing is stored and no history row
    * or change event is written (see `cloud-managed-settings.ts`).
    *
+   * The batch's change events go out once every row of it is written: one
+   * per key, in patch order, to this replica's subscribers and to its peers.
+   * A subscriber that re-reads the namespace in its handler reads the whole
+   * batch, never part of it. When a row fails part-way, the rows written
+   * before it are announced all the same, and then the error is thrown.
+   *
    * `display` picks the language of a write predicate's refusal and hands it
    * the request the write arrived on, and nothing else (see
    * {@link refuseByWritePredicates}).
@@ -3422,183 +3428,203 @@ export class SettingsService {
       this.assertEncryptionAvailable(namespace, key);
     }
 
-    for (const [key, rawValue] of Object.entries(patch)) {
-      const scope = reg.scopes.get(key)!;
-      // global rows are deployment-wide and land in `sys_platform_setting`,
-      // which has no organization and no user column (ADR-0131 D7, see
-      // `rowIdentity`); user rows pin to the caller's user id, which the
-      // pre-flight above guarantees is present. Tenant and user rows both
-      // carry the organization the reach owns, HERE — the caller's, or the one
-      // D9 derives for a caller that names none: this write runs under the
-      // service's system context, which names no organization, so the row's
-      // identity probe (`upsertRow`) must name the organization the row lands
-      // in, or a second write misses the first and inserts beside it. Only a
-      // composition with no organization object stores a row with none.
-      const userId = scope === 'user' ? callerUserId : null;
-      const organizationId = scope !== 'global' && reach ? organizationReachRowOwner(reach) ?? null : null;
-      const isEncrypted = reg.encryptedKeys.has(key);
-      const isNull = rawValue === null || typeof rawValue === 'undefined';
+    // The batch is announced once it is written, never row by row. A
+    // subscriber re-reads the namespace on each event (plugin-auth rebuilds
+    // its whole audience from it), so an event fired between two rows of one
+    // batch let it run a state nobody wrote: `audience_posture: 'open'`
+    // applied with the permission set the batch was about to replace, kept
+    // until a later pass landed. Each row's change is collected here and the
+    // collected events go out below, one per key in patch order, the same
+    // shape as before, to the local subscribers and to peer replicas alike.
+    // In a `finally`: a row that fails part-way leaves the rows before it
+    // written, and those are announced all the same, so no subscriber keeps
+    // reading a value the store no longer holds. Neither announcement can
+    // throw over the write's own error (`emitChange` swallows a listener's,
+    // `publishSettingsChange` is fire-and-forget).
+    const changes: SettingsChangeEvent[] = [];
+    try {
+      for (const [key, rawValue] of Object.entries(patch)) {
+        const scope = reg.scopes.get(key)!;
+        // global rows are deployment-wide and land in `sys_platform_setting`,
+        // which has no organization and no user column (ADR-0131 D7, see
+        // `rowIdentity`); user rows pin to the caller's user id, which the
+        // pre-flight above guarantees is present. Tenant and user rows both
+        // carry the organization the reach owns, HERE — the caller's, or the one
+        // D9 derives for a caller that names none: this write runs under the
+        // service's system context, which names no organization, so the row's
+        // identity probe (`upsertRow`) must name the organization the row lands
+        // in, or a second write misses the first and inserts beside it. Only a
+        // composition with no organization object stores a row with none.
+        const userId = scope === 'user' ? callerUserId : null;
+        const organizationId = scope !== 'global' && reach ? organizationReachRowOwner(reach) ?? null : null;
+        const isEncrypted = reg.encryptedKeys.has(key);
+        const isNull = rawValue === null || typeof rawValue === 'undefined';
 
-      let storedValue: unknown | null = null;
-      let storedEnc: string | null = null;
-      // The fingerprint both ledgers record. `null` only for a secret no
-      // keyed digest could be computed for — see `secretAuditDigest`.
-      let digest: string | null = null;
+        let storedValue: unknown | null = null;
+        let storedEnc: string | null = null;
+        // The fingerprint both ledgers record. `null` only for a secret no
+        // keyed digest could be computed for — see `secretAuditDigest`.
+        let digest: string | null = null;
 
-      if (!isNull) {
-        if (isEncrypted) {
-          const plain = typeof rawValue === 'string' ? rawValue : JSON.stringify(rawValue);
-          // Phase 3 split: when a sys_secret store + ICryptoProvider are
-          // wired, persist the ciphertext in sys_secret and keep the
-          // handle id in sys_setting.value_enc. Otherwise fall back to
-          // the legacy inline crypto adapter path for back-compat.
-          if (this.cryptoProvider && this.secretStore) {
-            // ADR-0128 D1: the settings producer's own scope.
-            const handle = await this.cryptoProvider.encrypt(plain, {
-              scope: 'settings',
-              namespace,
-              key,
-              tenantId: ctx.tenantId,
-            });
-            await this.secretStore.insert({
-              id: handle.id,
-              namespace,
-              key,
-              kms_key_id: handle.kmsKeyId,
-              alg: handle.alg,
-              version: handle.version,
-              ciphertext: handle.ciphertext,
-              // [ADR-0131 D7] No organization: `sys_secret` is deployment-level
-              // (`systemFields.tenant: false`); the owning `sys_setting` row
-              // carries the organization, and the cipher is read by its id.
-            });
-            storedEnc = handle.id;
-            digest = await this.secretAuditDigest(namespace, key, plain);
+        if (!isNull) {
+          if (isEncrypted) {
+            const plain = typeof rawValue === 'string' ? rawValue : JSON.stringify(rawValue);
+            // Phase 3 split: when a sys_secret store + ICryptoProvider are
+            // wired, persist the ciphertext in sys_secret and keep the
+            // handle id in sys_setting.value_enc. Otherwise fall back to
+            // the legacy inline crypto adapter path for back-compat.
+            if (this.cryptoProvider && this.secretStore) {
+              // ADR-0128 D1: the settings producer's own scope.
+              const handle = await this.cryptoProvider.encrypt(plain, {
+                scope: 'settings',
+                namespace,
+                key,
+                tenantId: ctx.tenantId,
+              });
+              await this.secretStore.insert({
+                id: handle.id,
+                namespace,
+                key,
+                kms_key_id: handle.kmsKeyId,
+                alg: handle.alg,
+                version: handle.version,
+                ciphertext: handle.ciphertext,
+                // [ADR-0131 D7] No organization: `sys_secret` is deployment-level
+                // (`systemFields.tenant: false`); the owning `sys_setting` row
+                // carries the organization, and the cipher is read by its id.
+              });
+              storedEnc = handle.id;
+              digest = await this.secretAuditDigest(namespace, key, plain);
+            } else {
+              // #8026 — the legacy inline-adapter path persists only through an
+              // adapter that declares real confidentiality. The base64 default
+              // is refused here rather than silently writing a reversible
+              // `value_enc` that reads as protected. Kept AT the write (not only
+              // in the pre-flight above) so no future caller can reach this
+              // branch and fall open.
+              this.assertEncryptionAvailable(namespace, key);
+              storedEnc = await this.crypto.encrypt(plain, { namespace, key });
+              // Not `this.crypto.digest` — an adapter's digest is not keyed by
+              // contract, and a secret is never fingerprinted with an unkeyed one.
+              digest = await this.secretAuditDigest(namespace, key, plain);
+            }
           } else {
-            // #8026 — the legacy inline-adapter path persists only through an
-            // adapter that declares real confidentiality. The base64 default
-            // is refused here rather than silently writing a reversible
-            // `value_enc` that reads as protected. Kept AT the write (not only
-            // in the pre-flight above) so no future caller can reach this
-            // branch and fall open.
-            this.assertEncryptionAvailable(namespace, key);
-            storedEnc = await this.crypto.encrypt(plain, { namespace, key });
-            // Not `this.crypto.digest` — an adapter's digest is not keyed by
-            // contract, and a secret is never fingerprinted with an unkeyed one.
-            digest = await this.secretAuditDigest(namespace, key, plain);
+            storedValue = rawValue;
+            // The declared SHA-256 (#26465), not the adapter's digest.
+            digest = settingAuditDigest(stableStringify(rawValue));
           }
-        } else {
-          storedValue = rawValue;
-          // The declared SHA-256 (#26465), not the adapter's digest.
-          digest = settingAuditDigest(stableStringify(rawValue));
         }
-      }
 
-      // Hoisted so the reap below can re-read the SAME row this write targeted
-      // (#8262) — the composite key is what makes the verification meaningful.
-      const rowForKey: SettingsRow = {
-        namespace,
-        key,
-        scope,
-        user_id: userId,
-        organization_id: organizationId,
-        value: storedValue,
-        value_enc: storedEnc,
-        encrypted: isEncrypted,
-        updated_at: new Date().toISOString(),
-        updated_by: ctx.userId ?? null,
-      };
-      const { previousEnc, previous, rowId } = await this.upsertRow(rowForKey);
+        // Hoisted so the reap below can re-read the SAME row this write targeted
+        // (#8262) — the composite key is what makes the verification meaningful.
+        const rowForKey: SettingsRow = {
+          namespace,
+          key,
+          scope,
+          user_id: userId,
+          organization_id: organizationId,
+          value: storedValue,
+          value_enc: storedEnc,
+          encrypted: isEncrypted,
+          updated_at: new Date().toISOString(),
+          updated_by: ctx.userId ?? null,
+        };
+        const { previousEnc, previous, rowId } = await this.upsertRow(rowForKey);
 
-      // The audit's `old_hash`, taken HERE: after the upsert's probe named the
-      // previous row, and before the reap below destroys the ciphertext a
-      // secret's previous handle points at (#26534). Only an audited write
-      // pays for it, and only a secret overwrite pays a read and a decrypt.
-      // [#30923] Both ledgers read it: the `config_change` row's before half
-      // carries the same fingerprint (see `auditPrevious`).
-      const oldHash = !this.auditWriter && !this.audit
-        ? null
-        : isEncrypted
-          ? await this.previousSecretAuditDigest(namespace, key, previous)
-          : SettingsService.previousAuditDigest(previous);
+        // The audit's `old_hash`, taken HERE: after the upsert's probe named the
+        // previous row, and before the reap below destroys the ciphertext a
+        // secret's previous handle points at (#26534). Only an audited write
+        // pays for it, and only a secret overwrite pays a read and a decrypt.
+        // [#30923] Both ledgers read it: the `config_change` row's before half
+        // carries the same fingerprint (see `auditPrevious`).
+        const oldHash = !this.auditWriter && !this.audit
+          ? null
+          : isEncrypted
+            ? await this.previousSecretAuditDigest(namespace, key, previous)
+            : SettingsService.previousAuditDigest(previous);
 
-      // Destroy the ciphertext the row USED to name (#8030) — but only once a
-      // re-read confirms the row really stopped naming it (#8262); "a new
-      // ciphertext was written" is not evidence that the repoint landed.
-      // Ordered after the repoint on purpose, and never allowed to fail the
-      // write — a guarantee that now covers the verification read as well as
-      // the delete; see `reapRotatedSecret`. Not gated on `isEncrypted`: a key
-      // that STOPS being encrypted (a manifest edit) orphans its handle in
-      // exactly the same way, and the helper is self-guarding.
-      await this.reapRotatedSecret(rowForKey, previousEnc, storedEnc);
+        // Destroy the ciphertext the row USED to name (#8030) — but only once a
+        // re-read confirms the row really stopped naming it (#8262); "a new
+        // ciphertext was written" is not evidence that the repoint landed.
+        // Ordered after the repoint on purpose, and never allowed to fail the
+        // write — a guarantee that now covers the verification read as well as
+        // the delete; see `reapRotatedSecret`. Not gated on `isEncrypted`: a key
+        // that STOPS being encrypted (a manifest edit) orphans its handle in
+        // exactly the same way, and the helper is self-guarding.
+        await this.reapRotatedSecret(rowForKey, previousEnc, storedEnc);
 
-      if (this.audit) {
-        try {
-          await this.audit.record({
-            namespace,
-            key,
-            scope,
-            userId: ctx.userId,
-            // [#8145] The ledger row's tenant context. Its absence is what makes
-            // an audit row invisible to RLS readers — see `SettingsAuditSink`.
-            tenantId: ctx.tenantId,
-            action: isNull ? 'reset' : 'set',
-            valueDigest: isEncrypted ? SettingsService.maskedSecretDigest(digest) : digest ?? '',
-            // [#30923] The after half, readable — never for a secret-valued
-            // key (`auditReadable`), and never on a reset, which stores nothing.
-            ...(!isNull && SettingsService.auditReadable(isEncrypted, null) ? { value: rawValue } : {}),
-            // [#30923] The before half: what the same stored row held.
-            previous: SettingsService.auditPrevious(previous, isEncrypted, oldHash),
-            encrypted: isEncrypted,
-            requestId: ctx.requestId,
-            // The stored settings row this write landed on, so the ledger row
-            // names it as its record (see `upsertRow`).
-            recordId: rowId,
-          });
-        } catch {
-          // [#8145] Never fail a write because a ledger is unhappy — the same
-          // rule `auditWriter` below has always had, now applied to both sinks.
-          // Load-bearing rather than defensive: this sink writes `sys_audit_log`,
-          // owned by the OPTIONAL plugin-audit, so on a deployment without that
-          // plugin the insert throws on every single settings write. The sink
-          // the plugin supplies swallows and reports on its own; this guard is
-          // what protects a HOST-supplied sink from taking down the write path.
+        if (this.audit) {
+          try {
+            await this.audit.record({
+              namespace,
+              key,
+              scope,
+              userId: ctx.userId,
+              // [#8145] The ledger row's tenant context. Its absence is what makes
+              // an audit row invisible to RLS readers — see `SettingsAuditSink`.
+              tenantId: ctx.tenantId,
+              action: isNull ? 'reset' : 'set',
+              valueDigest: isEncrypted ? SettingsService.maskedSecretDigest(digest) : digest ?? '',
+              // [#30923] The after half, readable — never for a secret-valued
+              // key (`auditReadable`), and never on a reset, which stores nothing.
+              ...(!isNull && SettingsService.auditReadable(isEncrypted, null) ? { value: rawValue } : {}),
+              // [#30923] The before half: what the same stored row held.
+              previous: SettingsService.auditPrevious(previous, isEncrypted, oldHash),
+              encrypted: isEncrypted,
+              requestId: ctx.requestId,
+              // The stored settings row this write landed on, so the ledger row
+              // names it as its record (see `upsertRow`).
+              recordId: rowId,
+            });
+          } catch {
+            // [#8145] Never fail a write because a ledger is unhappy — the same
+            // rule `auditWriter` below has always had, now applied to both sinks.
+            // Load-bearing rather than defensive: this sink writes `sys_audit_log`,
+            // owned by the OPTIONAL plugin-audit, so on a deployment without that
+            // plugin the insert throws on every single settings write. The sink
+            // the plugin supplies swallows and reports on its own; this guard is
+            // what protects a HOST-supplied sink from taking down the write path.
+          }
         }
-      }
 
-      if (this.auditWriter) {
-        try {
-          await this.auditWriter.write({
-            namespace,
-            key,
-            scope,
-            action: isNull ? 'reset' : 'set',
-            source: 'api',
-            actorId: ctx.userId,
-            // [ADR-0131 D3/D9] The organization whose value changed — the same
-            // owner the settings row carries; none for a global value.
-            ...(organizationId ? { organizationId } : {}),
-            // #26465 / #26534: the previous value's digest, off the row the
-            // upsert already read — keyed for a secret, see `oldHash` above.
-            oldHash,
-            newHash: isNull ? null : digest,
-            encrypted: isEncrypted,
-            requestId: ctx.requestId,
-          });
-        } catch {
-          // never fail a write because the audit table is unhappy.
+        if (this.auditWriter) {
+          try {
+            await this.auditWriter.write({
+              namespace,
+              key,
+              scope,
+              action: isNull ? 'reset' : 'set',
+              source: 'api',
+              actorId: ctx.userId,
+              // [ADR-0131 D3/D9] The organization whose value changed — the same
+              // owner the settings row carries; none for a global value.
+              ...(organizationId ? { organizationId } : {}),
+              // #26465 / #26534: the previous value's digest, off the row the
+              // upsert already read — keyed for a secret, see `oldHash` above.
+              oldHash,
+              newHash: isNull ? null : digest,
+              encrypted: isEncrypted,
+              requestId: ctx.requestId,
+            });
+          } catch {
+            // never fail a write because the audit table is unhappy.
+          }
         }
-      }
 
-      const change: SettingsChangeEvent = {
-        namespace,
-        key,
-        scope,
-        action: isNull ? 'reset' : 'set',
-        at: new Date().toISOString(),
-      };
-      this.emitChange(change);
-      this.publishSettingsChange(change);
+        const change: SettingsChangeEvent = {
+          namespace,
+          key,
+          scope,
+          action: isNull ? 'reset' : 'set',
+          at: new Date().toISOString(),
+        };
+        changes.push(change);
+      }
+    } finally {
+      for (const change of changes) {
+        this.emitChange(change);
+        this.publishSettingsChange(change);
+      }
     }
 
     // Re-resolve so callers see the post-write effective values.

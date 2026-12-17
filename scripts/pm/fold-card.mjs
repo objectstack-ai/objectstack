@@ -125,7 +125,9 @@ import {
   PARKED_STATE_LABELS,
   PM_RESIDUE_LABELS,
   PROXY_FLAG,
+  blockedByTargets,
   claimGovernance,
+  hasBlockedByLine,
   proxyRearmPlan,
   readSignatureLine,
   resolveSweepRepo,
@@ -180,8 +182,6 @@ const DEPENDENCY_TITLE = /^\s*(?:chore|build|fix)\(deps(?:-dev)?\)|\bbump(?:s|ed
 const BUNDLE_TITLE = /\breview follow-ups? of PR #\d+|\bloose ends\b/i;
 /** An open task item. */
 const OPEN_TASK = /^\s*[-*]\s+\[ \]\s+\S/gm;
-/** A `Blocked-by:` line, list markers and bold tolerated. */
-const BLOCKED_BY = /^\s*(?:[-*]\s+)?\**Blocked-by:\**\s*\S/im;
 /** The `Source:` value (`filing-gate.md`: maintainer | topic #N | fleet), wherever on a line it is written. */
 const SOURCE_LINE = /(?:^|[\s·(])Source:\s*\**\s*(maintainer|topic|fleet)\b/im;
 /** The size a triage audit writes after its grade line (`· size XS|S|M|L`). */
@@ -335,6 +335,15 @@ export function newestMarker(comments, target) {
 }
 
 /**
+ * The shared `Blocked-by` key is case-sensitive; the fold bar is not, so a lowercase `blocked-by:` line
+ * still bars a fold. The fold is line-anchored (the shared prefix: indent, one list marker, backtick or
+ * bold markers): a mid-line or mid-word `blocked-by` is left as written.
+ */
+export function foldBlockedByKey(body) {
+  return String(body ?? '').replace(/^([ \t]*(?:[-*][ \t]+)?(?:(?:`|\*\*)[ \t]*)*)blocked-by/gim, '$1Blocked-by');
+}
+
+/**
  * Every barred class the source hits, as `{ cls, why }` rows — empty when it may be folded. Pure over the reads:
  * `comments` the whole thread, `events` the label events (null when unread), `timeline` close-cards'
  * `prReferences` answer (null when unread), `declaredSize` the seat's `--size`.
@@ -355,7 +364,8 @@ export function barredClasses(card, { comments = [], events = null, refs = null,
   }
   if (hasLabel(card, 'dependencies') || DEPENDENCY_TITLE.test(title)) add('dependency-upgrade', 'a dependency upgrade');
   const parked = namesOf(card?.labels).filter((n) => PARKED_STATE_LABELS.some((p) => labelKey(p) === labelKey(n)));
-  if (BLOCKED_BY.test(body) || parked.length) add('blocked-behind-pr', `blocked behind other work (${[BLOCKED_BY.test(body) ? 'a `Blocked-by:` line' : null, ...parked.map((p) => `\`${p}\``)].filter(Boolean).join(', ')})`);
+  const blockedBody = foldBlockedByKey(body);
+  if (hasBlockedByLine(blockedBody) || parked.length) add('blocked-behind-pr', `blocked behind other work (${[hasBlockedByLine(blockedBody) ? ['a `Blocked-by:` line', ...blockedByTargets(blockedBody).map((r) => `${r.repo ?? ''}#${r.number}`)].join(' ') : null, ...parked.map((p) => `\`${p}\``)].filter(Boolean).join(', ')})`);
   const grade = gradeOf(card);
   if (grade === null) add('ungraded', 'it carries no `priority:*` grade — the sweep takes p2 and p3, graded');
   else if (typeof grade === 'object') add('ungraded', `it carries two grades (${grade.many.join(', ')})`);
@@ -768,7 +778,7 @@ let selfTestReachedVerdict = false;
 
 const SELF_TEST_BATTERIES = Object.freeze({
   'append: one row after the last list item of the Rows section, the count moved only when it agreed, every other line byte-for-byte; the fold packs row → comment → strip → close as ONE stroke and reads both cards back': 9,
-  'refusal of each barred class: bundle, ADR or rule text, dependency upgrade, blocked, p1 and ungraded, wrong data, security, size M+ and unrecorded, topic child, claimed (assignee, dispatched, claim, open PR, unread timeline), maintainer-filed or graded, decision, epic — and nothing sent': 22,
+  'refusal of each barred class: bundle, ADR or rule text, dependency upgrade, blocked, p1 and ungraded, wrong data, security, size M+ and unrecorded, topic child, claimed (assignee, dispatched, claim, open PR, unread timeline), maintainer-filed or graded, decision, epic — and nothing sent': 23,
   'the target: another repository, a non-sweep card, a closed card, no Rows heading, an unsigned body — each refused before any write': 6,
   'idempotence: a folded card changes nothing and says so; a half-done fold sends only the steps still owed; a card folded elsewhere is refused': 5,
   'the stale-body re-read: a tick a seat writes between the plan read and the write survives in the body sent and is proved stored': 3,
@@ -935,7 +945,8 @@ export async function selfTest() {
     t('an ADR title is rule text', classes({ title: 'ADR-0087: amend the window' }), ['adr-or-rule-text']);
     t('a governed path in the body is rule text', classes({ body: `${SIG}\nEdit .claude/skills/pm-dispatch/SKILL.md line 3.` }), ['adr-or-rule-text']);
     t('a dependency bump', classes({ title: 'chore(deps): bump zod to 4.1' }), ['dependency-upgrade']);
-    t('a Blocked-by: line', classes({ body: `${SIG}\nBlocked-by: #9\n` }), ['blocked-behind-pr']);
+    t('a Blocked-by: line, its colon ASCII or full-width (U+FF1A, the shared check-half-states key), its key in any case, read with its targets', [classes({ body: `${SIG}\nBlocked-by: #9\n` }), classes({ body: `${SIG}\n- **blocked-by:** #9\n` }), barredClasses({ ...base, body: `${SIG}\nBlocked-by\uFF1A#9, objectstack-ai/objectui#12\n` }, ctx({ events: fleetEvents(base.labels) })).map((b) => b.why)], [['blocked-behind-pr'], ['blocked-behind-pr'], ['blocked behind other work (a `Blocked-by:` line #9 objectstack-ai/objectui#12)']]);
+    t('the key-case fold is line-anchored: a line-start key folds, a mid-line or mid-word blocked-by is left as written', [foldBlockedByKey('- **blocked-by:** #9'), foldBlockedByKey('see the blocked-by: #9 note'), foldBlockedByKey('unblocked-by: #9'), foldBlockedByKey('x\nblocked-by: #9 and blocked-by too')], ['- **Blocked-by:** #9', 'see the blocked-by: #9 note', 'unblocked-by: #9', 'x\nBlocked-by: #9 and blocked-by too']);
     t('p1', classes({ labels: [{ name: 'priority:p1' }] }), ['p1']);
     t('ungraded', classes({ labels: [] }), ['ungraded']);
     t('wrong data', classes({ title: 'export writes wrong data for a null date' }), ['wrong-data']);

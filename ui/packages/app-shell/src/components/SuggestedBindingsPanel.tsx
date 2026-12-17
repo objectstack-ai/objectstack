@@ -2,7 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { ShieldBan, ShieldCheck, ShieldAlert, ShieldOff, ShieldQuestion } from 'lucide-react';
-import { Button, cn } from '@object-ui/components';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  cn,
+} from '@object-ui/components';
 import { toast } from 'sonner';
 import {
   listSuggestedBindings,
@@ -42,6 +53,12 @@ import {
  * names; this surface does not decide the baseline (the server refuses its
  * dismiss `409`), so it is not drawn.
  *
+ * Grant on a pending Everyone row gives every signed-in user the set at once,
+ * so a mount that supplies `strings.grantConfirm` asks first (objectstack#39472,
+ * ruled A): a dialog names the position in words and the package and says
+ * every signed-in user gets the set. Cancel makes no call; confirm runs the
+ * same accept as an unasked Grant.
+ *
  * Every refusal (403 / 404 / 409, and a 501 from a service without the
  * re-open door) is surfaced with the server's own message, and the panel
  * then re-reads the list so it shows what the server holds.
@@ -75,6 +92,20 @@ export interface SuggestedBindingsStrings {
   reopening: string;
   /** Toast after a re-open. Says the row is pending again, never that the set is granted. */
   reopenedToast: (s: SuggestedBinding) => string;
+  /**
+   * The question asked before Grant on a pending Everyone row (objectstack#39472).
+   * The title and body name the position in words and the package, and the body
+   * says every signed-in user gets the set. A mount without it grants at once.
+   */
+  grantConfirm?: SuggestedGrantConfirmStrings;
+}
+
+export interface SuggestedGrantConfirmStrings {
+  title: (s: SuggestedBinding) => string;
+  body: (s: SuggestedBinding) => string;
+  /** The dialog's grant button: runs the same accept as an unasked Grant. */
+  confirm: string;
+  cancel: string;
 }
 
 type RowState = 'pending' | 'guest' | 'accepted' | 'notInForce' | 'dismissed';
@@ -104,6 +135,10 @@ export function SuggestedBindingsPanel({
 }) {
   const [rows, setRows] = useState<SuggestedBinding[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // The pending Everyone row whose Grant waits on the dialog's answer. Kept
+  // after the dialog closes so its words stay put while it animates out.
+  const [asking, setAsking] = useState<SuggestedBinding | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
   // Accepts answered `bindingCreated: false` in this session, by row id.
   const [notInForce, setNotInForce] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -207,7 +242,14 @@ export function SuggestedBindingsPanel({
               <Button
                 size="sm"
                 disabled={busy}
-                onClick={() => act(s, 'confirm')}
+                onClick={() => {
+                  if (strings.grantConfirm) {
+                    setAsking(s);
+                    setAskOpen(true);
+                  } else {
+                    void act(s, 'confirm');
+                  }
+                }}
                 data-testid={`suggested-binding-confirm-${s.permission_set_name}`}
               >
                 {busy ? strings.confirming : strings.confirm}
@@ -249,7 +291,58 @@ export function SuggestedBindingsPanel({
           </div>
         );
       })}
+      {strings.grantConfirm && (
+        <GrantConfirmDialog
+          strings={strings.grantConfirm}
+          asking={asking}
+          open={askOpen}
+          onCancel={() => setAskOpen(false)}
+          onConfirm={(s) => {
+            setAskOpen(false);
+            void act(s, 'confirm');
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** The question before a Grant on a pending Everyone row; Cancel makes no call. */
+function GrantConfirmDialog({
+  strings,
+  asking,
+  open,
+  onCancel,
+  onConfirm,
+}: {
+  strings: SuggestedGrantConfirmStrings;
+  asking: SuggestedBinding | null;
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: (s: SuggestedBinding) => void;
+}) {
+  return (
+    <AlertDialog open={open && asking !== null} onOpenChange={(open) => { if (!open) onCancel(); }}>
+      <AlertDialogContent data-testid="suggested-binding-grant-confirm-dialog">
+        {asking && (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{strings.title(asking)}</AlertDialogTitle>
+              <AlertDialogDescription>{strings.body(asking)}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel data-testid="suggested-binding-grant-confirm-cancel">{strings.cancel}</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => onConfirm(asking)}
+                data-testid="suggested-binding-grant-confirm-accept"
+              >
+                {strings.confirm}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        )}
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

@@ -712,6 +712,39 @@ describe('the copy', () => {
 });
 
 /**
+ * objectstack#41587 — the guest row's "—" says why it has no count: guests
+ * are signed-out visitors, whom the server never counts. Every other position
+ * served without a count keeps the reason it had (no read of the holders, or
+ * no active organization).
+ */
+describe('[#41587] the reason a people count is missing', () => {
+  const titleOf = (position: string) =>
+    within(rows().find((r) => r.getAttribute('data-position') === position)!).getByTestId('position-people');
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    it(`the guest row gives the guest reason; another uncounted row keeps the old one (${locale})`, async () => {
+      held.locale = locale;
+      catalog.positions = POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _holderCount: null } : p));
+      await mount();
+      const copy = positionsCopy(locale);
+      expect(copy['people.guest']).not.toBe(copy['people.unknown']);
+
+      expect(titleOf('guest')).toHaveTextContent('—');
+      expect(titleOf('guest')).toHaveAttribute('title', copy['people.guest']);
+      expect(titleOf('guest')).toHaveAttribute('data-reason', 'guest');
+
+      expect(titleOf('sales_rep')).toHaveTextContent('—');
+      expect(titleOf('sales_rep')).toHaveAttribute('title', copy['people.unknown']);
+      expect(titleOf('sales_rep')).toHaveAttribute('data-reason', 'unknown');
+
+      // A counted row carries no reason at all.
+      expect(titleOf('everyone')).toHaveTextContent('9');
+      expect(titleOf('everyone')).not.toHaveAttribute('title');
+    });
+  }
+});
+
+/**
  * objectstack#41585 — inside the shell with the sidebar collapsed, the
  * position page's crumb row leads with the sidebar's expand button, so the
  * shell's corner fallback (which takes no room) stays away from the crumbs.

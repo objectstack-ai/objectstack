@@ -2300,7 +2300,6 @@ const en = {
     showEmptyFields_other: 'Show {{count}} empty fields',
     hideEmptyFields: 'Hide empty fields',
     noValue: 'No value',
-    longTextTabAdd: 'Add {{field}}',
     unresolvedReference: 'Unresolved reference: {{value}} was not resolved to a user',
     unresolvedLookupReference: 'Unresolved reference: {{value}} was not resolved to a record on this screen',
     restrictedLookupReference: 'Restricted record',
@@ -2467,6 +2466,9 @@ const en = {
     undo: 'Undo',
     redo: 'Redo',
     canvasMinimap: 'Canvas minimap',
+    // objectstack#41620 — the bare `'*'` entry of an object's `relatedLists`
+    // (the remaining lists), as the metadata-admin object form's chip names it.
+    relatedListsRemainder: 'Remaining lists',
   },
   // objectstack#36906 — the × of an app page opened from a Studio list.
   studioReturn: {

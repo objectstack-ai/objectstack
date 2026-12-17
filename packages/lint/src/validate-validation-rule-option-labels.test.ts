@@ -1148,7 +1148,9 @@ describe('#40293 — object-door display positions comparing a choice field with
   const displayFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
     fs.filter((f) => f.rule === DISPLAY_RULE_OPTION_LABEL);
 
-  const atDoor = (item: unknown, objects: unknown[] = [ORDER]) =>
+  // #41413: the header places the line's lookup `dossier` with a field group, which is what makes it draw a line grid.
+  const PLACING = { ...ORDER, fieldGroups: [{ key: 'dossiers', label: 'Dossiers', relatedList: 'fx_line.dossier' }] };
+  const atDoor = (item: unknown, objects: unknown[] = [PLACING]) =>
     runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
 
   /**
@@ -1171,7 +1173,6 @@ describe('#40293 — object-door display positions comparing a choice field with
           type: 'lookup',
           label: 'Dossier',
           reference: 'fx_order',
-          relatedList: 'primary',
           inlineColumns: [{ name: 'note', readonlyWhen: spell('record.status', own), requiredWhen: spell('parent.status', header) }],
         },
       },
@@ -1235,7 +1236,7 @@ describe('#40293 — object-door display positions comparing a choice field with
   it('the build and validate commands refuse the same positions with the door\'s findings', () => {
     const body = everyPosition(EQ, true);
     const door = displayFindings(atDoor(body).errors);
-    const stack = { objects: [ORDER, body] };
+    const stack = { objects: [PLACING, body] };
     for (const command of ['build', 'validate'] as const) {
       expect(displayFindings(runAuthoringRules(command, { normalized: stack, parsed: stack })), command).toEqual(door);
     }
@@ -1274,7 +1275,7 @@ describe('#40293 — object-door display positions comparing a choice field with
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).toEqual([]);
     });
 
-    it('a lookup that draws no line grid (not `relatedList: \'primary\'`) has its `inlineColumns` left unjudged on either root', () => {
+    it('a lookup that draws no line grid (no field group of its target places it, #41413) has its `inlineColumns` left unjudged on either root', () => {
       const columns = [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Confirmed'" }];
       for (const relatedList of [undefined, true, false]) {
         const body = line({}, { dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList, inlineColumns: columns } });
@@ -1283,17 +1284,17 @@ describe('#40293 — object-door display positions comparing a choice field with
     });
 
     it('a field\'s `uiReadonlyWhen` `parent.F` is not judged where the grid has no single header', () => {
-      const OTHER = { ...ORDER, name: 'fx_other' };
+      const OTHER = { ...PLACING, name: 'fx_other' };
       const note = { type: 'text', label: 'Note', uiReadonlyWhen: "parent.status == 'Confirmed'" };
       // Two grid-drawing relationships to two different headers: no single `parent`.
-      const two = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_other', relatedList: 'primary' } });
-      expect(validateValidationRuleOptionLabels({ objects: [ORDER, OTHER, two] })).toEqual([]);
-      // The only master_detail draws no grid (an auxiliary panel): nothing binds `parent`.
-      const panel = line({}, { note }, { relatedList: true });
+      const two = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_other' } });
+      expect(validateValidationRuleOptionLabels({ objects: [PLACING, OTHER, two] })).toEqual([]);
+      // The only master_detail derives no list (`relatedList: false`): nothing binds `parent`.
+      const panel = line({}, { note }, { relatedList: false });
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, panel] })).toEqual([]);
       // Control: two grid-drawing relationships to the SAME header bind it.
-      const same = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList: 'primary' } });
-      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, same] })).map((f) => f.path)).toEqual([
+      const same = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order' } });
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, same] })).map((f) => f.path)).toEqual([
         'objects.fx_line.fields.note.uiReadonlyWhen',
       ]);
     });

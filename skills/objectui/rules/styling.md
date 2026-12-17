@@ -26,6 +26,12 @@ is a colour the *component* chose. A colour the *author* declared is the one cas
 `style` is permitted, and only in one shape — see **Rule: Author-Declared, Data-Driven
 Colour**.
 
+## Rule: Type Scale Only
+
+Font sizes are `text-3xl` (30px), `text-2xl` (24), `text-base` (16), `text-sm` (14),
+`text-xs` (12), `text-2xs` (11) — never `text-[Npx]`, `text-lg`, `text-xl` or `text-4xl`+.
+A page never writes its own `<h1>`: the page frame draws the title, so headings start at `<h2>`.
+
 ## Rule: Use `cn()` for Class Merging
 
 When combining classes programmatically, always use the `cn()` utility:
@@ -62,6 +68,9 @@ className="bg-[#3b82f6]"             // ❌ Arbitrary value — a colour literal
 ```
 
 **Why:** Semantic tokens support theming and dark mode automatically.
+
+A **status** colour is a tone pair, `bg-TONE-subtle text-TONE-subtle-foreground` for
+`neutral`/`info`/`success`/`warning`/`danger` (or `<Badge tone>`), never `bg-green-100`.
 
 What is banned is the colour **literal**, not the arbitrary-value syntax itself:
 `bg-[color:var(--os-badge-bg)]` carries a custom property rather than a colour, and is the
@@ -107,21 +116,14 @@ const HEX_BADGE_CLASSES =
 - colour the **component** chose, in any form — that is what semantic tokens are for;
 - colour **literals** in class strings (`bg-blue-500`, `bg-[#3b82f6]`);
 - **any** inline style that hard-codes a colour such that dark mode renders identically.
-  That last one is the property that actually decides a case — not whether the word
-  `style` appears in the diff.
+  That last one decides a case — not whether the word `style` appears in the diff.
 
-**Why:** semantic tokens exist so that theming and dark mode work automatically. A pattern
-that preserves that property satisfies the rule; a pattern that defeats it does not.
-Routing an author's value through custom properties keeps both themes under the design
-system's control — the component supplies *values*, the stylesheet still supplies the
-*rules*, and a theme can still restyle or override them. Writing the value into
-`backgroundColor` hands the component the rules as well, and dark mode is the first thing
-that is lost.
+**Why:** through custom properties the component supplies *values* and the stylesheet
+still supplies the *rules*, so a theme can restyle them; written into `backgroundColor`,
+dark mode is the first thing lost.
 
-Read that rationale as the test. It decides cases this page does not list: a new widget
-that paints an author's colour, a token added to the palette, a helper that returns a
-style object. If the design system keeps theme control, the pattern is in; if the rendered
-colour is the same byte in both themes, it is out.
+Read that rationale as the test: if the design system keeps theme control, the pattern is
+in; if the rendered colour is the same byte in both themes, it is out.
 
 Scope: **colour only**, and only where the value is an author's declaration. This is not a
 general licence for `style={{}}` — layout, spacing and sizing stay on utilities, and a
@@ -171,7 +173,7 @@ const buttonVariants = cva(
 ```jsonc
 {
   "type": "card",
-  "className": "bg-red-500",  // ✅ User can override styles
+  "className": "bg-muted",  // ✅ User can override styles
   "title": "Alert"
 }
 ```
@@ -317,4 +319,4 @@ channel triples, not finished colours:
 
 See [Theming](https://objectstack.ai/docs/frontend/theming) for tokens and `ThemeProvider`.
 
-**Without these imports, ObjectUI components will render but look completely unstyled.**
+**Without these imports, ObjectUI components will render unstyled.**

@@ -51,7 +51,7 @@ export const appForm = defineMetadataForm({
       label: 'Navigation',
       description: 'Sidebar items and area grouping.',
       fields: [
-        { field: 'navigation', type: 'composite', helpText: 'Nav tree — recursive structure' },
+        { field: 'navigation', type: 'repeater', helpText: 'Nav tree — recursive structure' },
         {
           field: 'areas',
           type: 'repeater',

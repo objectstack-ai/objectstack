@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { FieldType as SpecFieldType } from '@objectstack/spec/data';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
+// `FieldType` is `z.enum(FIELD_TYPES)`: the list comes from its zod-free home (#40029).
+import { FIELD_TYPES, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 /**
  * The served form of a picklist-bound field, turned back into the authored
@@ -113,7 +113,7 @@ function withoutServedOptions(def: unknown): unknown {
   return authored;
 }
 
-const SPEC_FIELD_TYPES: ReadonlySet<string> = new Set(SpecFieldType.options);
+const SPEC_FIELD_TYPES: ReadonlySet<string> = new Set(FIELD_TYPES);
 
 /**
  * Does a `reference` mean anything on a field of this type? The same set the

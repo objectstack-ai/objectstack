@@ -120,6 +120,13 @@ export const Account = ObjectSchema.create({
     { key: 'profile', label: 'Profile' },
     { key: 'contact', label: 'Contact & Location' },
     { key: 'tax_support', label: 'Tax & Support' },
+    // Where a child's table sits is the parent's layout, never the child FK's
+    // (objectstack#41407): these two groups draw the Invoices and Projects
+    // tables in the account's details, after its field sections. Each names
+    // one relationship as `object.field`. With no `relatedLists` declared, a
+    // table a group places keeps its tab as well.
+    { key: 'invoices', label: 'Invoices', relatedList: 'showcase_invoice.account' },
+    { key: 'projects', label: 'Projects', relatedList: 'showcase_project.account' },
   ],
 
   // A third `state_machine` example with a different topology than

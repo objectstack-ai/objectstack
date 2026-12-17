@@ -441,7 +441,7 @@ describe('master-detail inline edit — placed by a field group of the master, n
     (onChild.objects[1] as Bag).fieldGroups = [{ key: 'tasks', label: 'Tasks', relatedList: 'task' }];
     expect(inline(onChild)?.pass).toBe(false);
     const tab = richArtifact();
-    field(tab, 'task', 'project').relatedList = true;
+    field(tab, 'task', 'project').relatedList = false;
     expect(inline(tab)?.pass).toBe(false);
   });
 

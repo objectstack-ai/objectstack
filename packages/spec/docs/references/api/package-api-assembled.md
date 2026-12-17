@@ -210,6 +210,7 @@ Get installed package response
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 ### Nested Shape: `GetInstalledPackageResponse.data[option 2]`
 
@@ -231,6 +232,7 @@ Get installed package response
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 
 ---
@@ -265,6 +267,7 @@ This schema accepts one of the following structures:
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 ### Nested Shape: `InstalledPackageAtEitherStage[option 1].manifest`
 
@@ -330,6 +333,7 @@ This schema accepts one of the following structures:
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
 | **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
 | **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 ### Nested Shape: `InstalledPackageAtEitherStage[option 2].manifest`
 

@@ -780,6 +780,8 @@
     "MarkNotificationsReadRequestSchema": "src/api/protocol.zod.ts#MarkNotificationsReadRequestSchema (const)",
     "MarkNotificationsReadResponse": "src/api/protocol.zod.ts#MarkNotificationsReadResponse (type)",
     "MarkNotificationsReadResponseSchema": "src/api/protocol.zod.ts#MarkNotificationsReadResponseSchema (const)",
+    "MatchFields": "src/api/batch.zod.ts#MatchFields (type)",
+    "MatchFieldsSchema": "src/api/batch.zod.ts#MatchFieldsSchema (const)",
     "MePermissionsAnonymousResponse": "src/api/auth.zod.ts#MePermissionsAnonymousResponse (type)",
     "MePermissionsAnonymousResponseSchema": "src/api/auth.zod.ts#MePermissionsAnonymousResponseSchema (const)",
     "MePermissionsAuthenticatedResponse": "src/api/auth.zod.ts#MePermissionsAuthenticatedResponse (type)",

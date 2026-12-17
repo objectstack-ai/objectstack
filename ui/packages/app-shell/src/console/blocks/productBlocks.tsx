@@ -93,6 +93,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { formatDisplayNumber, pickLocalized, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from '@object-ui/plugin-grid/core';
 import { getPersonInitials } from '@object-ui/types';
 import type { DeclaredNode } from '@object-ui/types';
 import { getIcon } from '../../utils/getIcon.js';
@@ -674,18 +675,24 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
       </p>
     );
   }
+  // The grid's compact row (`@object-ui/plugin-grid/core`): a row-table drawn
+  // beside an object list has the list's 36px rows, header included.
   return (
     <div className={cn('w-full', className)} data-testid="row-table-block">
       <Table>
         <TableHeader>
           <TableRow>
             {columns.map((column, index) => (
-              <TableHead key={`${column.path}-${index}`} data-testid={`row-table-head-${index}`}>
+              <TableHead
+                key={`${column.path}-${index}`}
+                className={OBJECT_GRID_COMPACT_HEAD_CLASS}
+                data-testid={`row-table-head-${index}`}
+              >
                 {pickLocalized(column.label, language)}
               </TableHead>
             ))}
             {actions && (
-              <TableHead className="w-px" data-testid="row-table-head-actions">
+              <TableHead className={cn(OBJECT_GRID_COMPACT_HEAD_CLASS, 'w-px')} data-testid="row-table-head-actions">
                 <span className="sr-only">{t('table.rowActions', { defaultValue: 'Row actions' })}</span>
               </TableHead>
             )}
@@ -697,7 +704,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
               {columns.map((column, index) => (
                 <TableCell
                   key={`${column.path}-${index}`}
-                  className={cn(column.format === 'datetime' && 'tabular-nums whitespace-nowrap')}
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, column.format === 'datetime' && 'tabular-nums whitespace-nowrap')}
                 >
                   {column.format === 'badge' ? (
                     <RowTableBadgeCell row={row} column={column} text={rowTableCell(row, column, language, locale)} />
@@ -707,7 +714,10 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                 </TableCell>
               ))}
               {actions && (
-                <TableCell className="w-px text-right" data-testid={`row-table-actions-${rowIndex}`}>
+                <TableCell
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-right')}
+                  data-testid={`row-table-actions-${rowIndex}`}
+                >
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} />
                 </TableCell>
               )}

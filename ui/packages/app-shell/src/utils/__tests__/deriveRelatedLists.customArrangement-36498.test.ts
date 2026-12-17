@@ -149,14 +149,15 @@ describe('every tab of a declared list hidden: the served list is empty, and sti
 
 describe('PIN — no `.custom` arrangement served: the derivation is what it was', () => {
   const declared = { ...lead, relatedLists: ['note', { list: 'event.related_to', label: 'Meetings', columns: ['subject'] }] };
-  // Literal values, as the derivation answered before the decoration existed.
+  // Literal values, as the derivation answered before the decoration existed
+  // (objectstack#41413: a plain lookup list is placeable by a parent group).
   const DECLARED = [
-    { childObject: 'note', childLabel: 'note', referenceField: 'lead_id', isOwned: false, isPrimary: false, isPlaceable: false },
+    { childObject: 'note', childLabel: 'note', referenceField: 'lead_id', isOwned: false, isPrimary: false, isPlaceable: true },
     {
-      childObject: 'event', childLabel: 'event', referenceField: 'related_to', isOwned: false, isPrimary: false, isPlaceable: false,
+      childObject: 'event', childLabel: 'event', referenceField: 'related_to', isOwned: false, isPrimary: false, isPlaceable: true,
       title: 'Meetings', columns: ['subject'],
     },
-    { childObject: 'audit', childLabel: 'audit', referenceField: 'lead_id', isOwned: false, isPrimary: false, isPlaceable: false },
+    { childObject: 'audit', childLabel: 'audit', referenceField: 'lead_id', isOwned: false, isPrimary: false, isPlaceable: true },
   ];
   const AUTOMATIC = ['task.lead_id', 'note.lead_id', 'event.who_id', 'event.related_to', 'audit.lead_id'];
 

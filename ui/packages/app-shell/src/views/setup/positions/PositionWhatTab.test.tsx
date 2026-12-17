@@ -23,6 +23,8 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { I18nProvider } from '@object-ui/i18n';
+import { builtInLocales } from '@object-ui/i18n/locales';
 import { positionsCopy } from './positionsCopy.js';
 import { PositionsContext, type PositionsContextValue } from './positionsUi.js';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
@@ -40,7 +42,12 @@ vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   useMetadataLocale: () => 'zh-CN',
 }));
 const OBJECT_ITEMS = vi.hoisted(() => [{ name: 'crm_account', label: '客户' }, { name: 'crm_opportunity', label: '商机' }]);
-const CAPABILITY_ITEMS = vi.hoisted(() => [{ name: 'approve_discount', label: '审批折扣' }]);
+// The registry serves a platform capability in English; `REGISTRY` marks a label the tab must not show (#41608).
+const CAPABILITY_ITEMS = vi.hoisted(() => [
+  { name: 'approve_discount', label: '审批折扣' },
+  { name: 'manage_users', label: 'REGISTRY Manage Users' },
+  { name: 'setup.access', label: 'REGISTRY Setup Access' },
+]);
 vi.mock('../../../providers/MetadataProvider.js', () => ({
   useMetadataType: (type: string) => ({ items: type === 'capability' ? CAPABILITY_ITEMS : OBJECT_ITEMS }),
 }));
@@ -85,7 +92,7 @@ function answer(over: Partial<PositionObjectAccessAnswer> = {}): PositionObjectA
   };
 }
 
-function renderTab(position: ServedPosition, canWrite = true) {
+function renderTab(position: ServedPosition, canWrite = true, language?: string) {
   const value: PositionsContextValue = {
     canWrite,
     data: {
@@ -99,10 +106,13 @@ function renderTab(position: ServedPosition, canWrite = true) {
       refresh: async () => {},
     },
   };
-  return render(
+  const tab = (
     <PositionsContext.Provider value={value}>
       <PositionWhatTab position={position} source={{ kind: 'own' }} editable={canWrite} />
-    </PositionsContext.Provider>,
+    </PositionsContext.Provider>
+  );
+  return render(
+    language ? <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>{tab}</I18nProvider> : tab,
   );
 }
 
@@ -255,5 +265,48 @@ describe('[#41447] 字段 and 系统功能 draw the server answer', () => {
     cleanup();
     renderTab({ name: 'platform_admin', label: '平台管理员' });
     expect(screen.queryByTestId('position-what-capabilities')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#41608 — a platform capability is named in the console's language
+ * (the locale pack's `capability.label`), not by the registry's English label;
+ * a capability an app declares keeps its registry label.
+ */
+describe('[#41608] the capability list names a platform capability from the locale pack', () => {
+  const packLabel = (pack: keyof typeof builtInLocales, key: string) =>
+    ((builtInLocales[pack] as { capability: { label: Record<string, string> } }).capability.label)[key];
+  const served = () =>
+    answer({
+      capabilities: [
+        { name: 'manage_users', grantedBy: ['crm_sales_user'] },
+        { name: 'setup.access', grantedBy: ['crm_sales_user'] },
+        { name: 'approve_discount', grantedBy: ['crm_sales_user'] },
+      ],
+    });
+  const rowText = async () => {
+    const list = await screen.findByTestId('position-what-capabilities');
+    return Object.fromEntries(
+      within(list).getAllByTestId('position-what-capability').map((r) => [r.getAttribute('data-capability'), r.textContent ?? '']),
+    );
+  };
+
+  it('in a Chinese console, the zh pack names the platform capabilities', async () => {
+    held.describe.mockResolvedValue(served());
+    renderTab(REP, true, 'zh');
+    const rows = await rowText();
+    expect(rows.manage_users).toContain(packLabel('zh-Hans', 'manage_users'));
+    expect(rows['setup.access']).toContain(packLabel('zh-Hans', 'setup_access'));
+    // An app-declared capability keeps the label its declaration carries.
+    expect(rows.approve_discount).toContain('审批折扣');
+    expect(Object.values(rows).join(' ')).not.toContain('REGISTRY');
+  });
+
+  it('with no locale provider, the English pack text, not the registry label', async () => {
+    held.describe.mockResolvedValue(served());
+    renderTab(REP);
+    const rows = await rowText();
+    expect(rows.manage_users).toContain(packLabel('en', 'manage_users'));
+    expect(Object.values(rows).join(' ')).not.toContain('REGISTRY');
   });
 });

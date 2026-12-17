@@ -300,6 +300,8 @@
     "src/security/object-permission-verbs.ts",
     "src/ui/dashboard-date-range-default.ts",
     "src/ui/inline-locale-map.ts",
+    "src/data/crud-affordances.ts",
+    "src/data/field-value-shapes.ts",
     "CHANGELOG.md",
     "api-surface",
     "spec-changes.json",

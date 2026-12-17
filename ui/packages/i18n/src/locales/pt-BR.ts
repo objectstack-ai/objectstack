@@ -1527,6 +1527,7 @@ const pt = {
     undo: "Desfazer",
     redo: "Refazer",
     canvasMinimap: "Minimapa da tela",
+    relatedListsRemainder: "Listas restantes",
   },
   detail: {
     editInlineHint: "Clique duas vezes para editar",
@@ -1985,7 +1986,6 @@ const pt = {
     showEmptyFields_other: "Mostrar {{count}} campos vazios",
     hideEmptyFields: "Ocultar campos vazios",
     noValue: "Sem valor",
-    longTextTabAdd: 'Adicionar {{field}}',
     unresolvedReference: "Referência não resolvida: {{value}} não foi resolvida como um usuário",
     unresolvedLookupReference: "Referência não resolvida: {{value}} não foi resolvida como um registro nesta tela",
     restrictedLookupReference: "Registro restrito",

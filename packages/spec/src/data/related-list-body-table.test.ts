@@ -21,6 +21,13 @@
  * parent field group places it. The set a group may place
  * (`isGroupPlaceableRelationship`) is #35597's body-table set, unchanged, so
  * the refusal still answers the same names.
+ *
+ * #41413 moved the rest: where a child's table sits is the parent's
+ * declaration (#41407), so every `lookup` / `master_detail` FK whose list is
+ * not suppressed (`relatedList: false`) may be placed, and none is a body table
+ * without a group. `'primary'` and `true` are no longer FK values (the parse
+ * refuses them); the predicate, reading a stored body, treats them as absent
+ * keys.
  */
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
@@ -35,22 +42,18 @@ import {
 describe('isBodyTableRelationship — the verdict table', () => {
   it.each([
     // type, relatedList, inlineEdit → group may place? · body with no group? · body when a group places it?
-    ['lookup', undefined, undefined, false, false, false],
-    ['lookup', true, undefined, false, false, false],
+    ['lookup', undefined, undefined, true, false, true],
     ['lookup', false, undefined, false, false, false],
-    ['lookup', 'primary', undefined, true, true, true],
-    ['lookup', undefined, 'grid', false, false, false],
+    ['lookup', undefined, 'grid', true, false, true],
     ['master_detail', undefined, undefined, true, false, true],
-    ['master_detail', undefined, false, true, false, true],
-    ['master_detail', undefined, true, true, false, true],
     ['master_detail', undefined, 'grid', true, false, true],
     ['master_detail', undefined, 'form', true, false, true],
-    ['master_detail', 'primary', undefined, true, true, true],
-    ['master_detail', true, undefined, false, false, false],
     ['master_detail', false, undefined, false, false, false],
-    ['master_detail', true, 'grid', false, false, false],
     ['master_detail', false, 'grid', false, false, false],
-    ['text', 'primary', undefined, false, false, false],
+    // A retired value on a stored body reads as an absent key (#41413).
+    ['lookup', 'primary', undefined, true, false, true],
+    ['master_detail', true, undefined, true, false, true],
+    ['text', undefined, undefined, false, false, false],
   ] as const)('%s · relatedList %s · inlineEdit %s → placeable %s · body %s · body when placed %s', (type, relatedList, inlineEdit, placeable, body, placedBody) => {
     const field: Record<string, unknown> = { type };
     if (relatedList !== undefined) field.relatedList = relatedList;
@@ -69,50 +72,50 @@ describe('isBodyTableRelationship — the verdict table', () => {
 });
 
 describe('fieldGroupBodyTableRefusal — the sentence both surfaces write', () => {
-  const side: NamedInboundRelationship = { child: 'task', field: 'lead_id', def: { type: 'lookup' } };
+  const lookup: NamedInboundRelationship = { child: 'task', field: 'lead_id', def: { type: 'lookup' } };
   const hidden: NamedInboundRelationship = { child: 'note', field: 'lead_id', def: { type: 'lookup', relatedList: false } };
   const body: NamedInboundRelationship = { child: 'line', field: 'lead_id', def: { type: 'master_detail', inlineEdit: 'grid' } };
-  // #35597 / #35889: a group may place a plain master_detail (no inlineEdit, no relatedList).
   const plainOwned: NamedInboundRelationship = { child: 'step', field: 'lead_id', def: { type: 'master_detail' } };
 
   it('is undefined when a group may place every named relationship, or none is named', () => {
     expect(fieldGroupBodyTableRefusal('lead', 0, 'line', [body])).toBeUndefined();
     expect(fieldGroupBodyTableRefusal('lead', 0, 'step', [plainOwned])).toBeUndefined();
+    // #41413: a plain lookup is placeable too.
+    expect(fieldGroupBodyTableRefusal('lead', 0, 'task', [lookup])).toBeUndefined();
     expect(fieldGroupBodyTableRefusal('lead', 0, 'nope', [])).toBeUndefined();
   });
 
-  it('names the position, the entry, each FK that is not a body table, and the remedy', () => {
-    expect(fieldGroupBodyTableRefusal('lead', 2, 'task', [side])).toBe(
-      "Object 'lead' fieldGroups[2].relatedList 'task' names a related list that is not a body table: " +
-        "'task.lead_id' is a side card. A field group's relatedList only places a body table (a FK declaring " +
-        "relatedList: 'primary', or a master_detail FK that declares no relatedList, which the group makes one), so the " +
-        "record page draws nothing at the group for any other list. Set relatedList: 'primary' on that FK, or " +
-        "remove the group's relatedList.",
+  it('names the position, the entry, each FK that derives no list, and the remedy', () => {
+    expect(fieldGroupBodyTableRefusal('lead', 2, 'note', [hidden])).toBe(
+      "Object 'lead' fieldGroups[2].relatedList 'note' names a related list that does not exist: " +
+        "'note.lead_id' declares relatedList: false, which derives no related list, so the record page draws " +
+        "nothing at the group. Remove relatedList: false from that FK, or remove the group's relatedList.",
     );
-    expect(fieldGroupBodyTableRefusal('lead', 0, 'note', [hidden])).toContain("'note.lead_id' is hidden (relatedList: false)");
   });
 
-  it('points a mixed bare name at object.field for its body tables', () => {
+  it('points a mixed bare name at object.field for its placeable lists', () => {
     const msg = fieldGroupBodyTableRefusal('lead', 0, 'event', [
-      { ...side, child: 'event', field: 'who_id' },
+      { ...lookup, child: 'event', field: 'who_id' },
       { ...hidden, child: 'event', field: 'what_id' },
+      { ...hidden, child: 'event', field: 'about_id' },
       { ...body, child: 'event', field: 'related_to' },
     ]);
-    expect(msg).toContain("'event.who_id' is a side card, 'event.what_id' is hidden (relatedList: false).");
-    expect(msg).toContain("Set relatedList: 'primary' on those FKs, name only the body table as object.field ('event.related_to'), or remove");
+    expect(msg).toContain("'event.what_id', 'event.about_id' declare relatedList: false");
+    expect(msg).toContain("Remove relatedList: false from those FKs, name only a placeable list as object.field ('event.who_id', 'event.related_to'), or remove");
   });
 });
 
-describe('fieldGroups[i].relatedList describes the body-table rule it enforces', () => {
+describe('fieldGroups[i].relatedList describes the placement rule it enforces', () => {
   const root = z.toJSONSchema(ObjectFieldGroupSchema as z.ZodType, { unrepresentable: 'any', io: 'input' }) as {
     properties?: Record<string, { description?: string }>;
   };
   const text = root.properties?.relatedList?.description ?? '';
 
-  it('says it names a body table only, and that any other list is refused with the remedy', () => {
-    expect(text).toContain("It names a body table only (a FK declaring relatedList: 'primary', or a master_detail FK that declares no relatedList, which is a tab unless a group places it; placed, it is drawn here, and the parent's entry form inlines it here too, or below its fields when the form's sections name no field group)");
-    expect(text).toContain('a group naming a side card or a list hidden by relatedList: false draws nothing, so it is refused');
-    expect(text).toContain("set relatedList: 'primary' on it, name only the body table as object.field when a bare child name also names a side card, or remove the group's relatedList");
+  it('says any lookup or master_detail list may be placed, and only a suppressed one is refused with the remedy', () => {
+    expect(text).toContain('Any lookup or master_detail list may be placed, and placed it is a body table');
+    expect(text).toContain("Where a child's table sits is the parent's declaration, never the FK's.");
+    expect(text).toContain('A group naming a list its FK suppresses with relatedList: false draws nothing, so it is refused');
+    expect(text).not.toContain("'primary'");
   });
 
   it('no longer says relatedList: false still hides a placed table', () => {

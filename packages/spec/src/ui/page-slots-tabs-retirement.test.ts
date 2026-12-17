@@ -49,7 +49,7 @@ import { PageSchema, definePage } from './page.zod';
 // Unanchored, because a thrown `ZodError`'s message is the JSON of its issues;
 // the key-first house convention is asserted on the issue message itself below.
 const PRESCRIPTION =
-  /`page\.slots\.tabs` was removed in @objectstack\/spec 18\.3\.0 \(ADR-0085\).*Delete the key\..*`relatedList: 'primary'`.*`kind: 'full'`.*`os migrate meta --from 17`/s;
+  /`page\.slots\.tabs` was removed in @objectstack\/spec 18\.3\.0 \(ADR-0085\).*Delete the key\..*`fieldGroups\[\]\.relatedList`.*`kind: 'full'`.*`os migrate meta --from 17`/s;
 
 const STRIP = { type: 'page:tabs', properties: { items: [{ label: 'Related', children: [{ type: 'record:related_list' }] }] } };
 const RECORD_PAGE = { name: 'account_detail', label: 'Account', type: 'record', object: 'account', kind: 'slotted', regions: [] } as const;
@@ -86,7 +86,7 @@ describe('page slots.tabs retirement — the tombstone', () => {
     expect(r.success).toBe(false);
     const message = r.error!.issues.map((i) => i.message).join('\n');
     expect(message).toContain('`related` / `relatedLists` are not slots');
-    expect(message).toContain("`relatedList: 'primary'`");
+    expect(message).toContain('`fieldGroups[].relatedList`');
     expect(message).toContain("`kind: 'full'`");
     // Not steered into the tombstone: no "did you mean `tabs`".
     expect(message).not.toMatch(/did you mean[^\n]*`tabs`/i);

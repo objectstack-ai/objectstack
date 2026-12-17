@@ -1675,9 +1675,9 @@ export function lintDataModel(objects: any[]): LintIssue[] {
         // A field group of the parent that places them satisfies it
         // (objectstack#35889: that, not the FK's `inlineEdit`, inlines a child
         // in the parent's form and its record page's body). Only a FK a group
-        // MAY place is asked: one declaring `relatedList: true` / `false` would
-        // have its group refused (`related-list-group-not-body`), so the
-        // author chose a tab, or no list, on purpose.
+        // MAY place is asked: one declaring `relatedList: false` would have its
+        // group refused (`related-list-group-not-body`), so the author chose
+        // no list on purpose.
         if (isLineItemName(obj.name) && isGroupPlaceableRelationship(def) && !formInlines(obj.name, fieldName, def, parent)) {
           const groupLabel = String(typeof obj.label === 'string' && obj.label ? obj.label : obj.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
           issues.push({

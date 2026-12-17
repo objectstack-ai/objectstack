@@ -192,6 +192,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Заблокировать пользователя",
         description: "Заблокировать этого пользователя? Он выйдет из системы, не сможет войти, а его API-ключи, токены доступа OAuth и обновления токенов будут отклоняться до разблокировки. После разблокировки ключи снова заработают. Блокировка также приостанавливает сервисные ИИ-аккаунты, за которые он отвечает, отключает зарегистрированные им OAuth-приложения и отзывает выпущенные им учётные данные SCIM; разблокировка ничего из этого не восстанавливает.",
         successMessage: "Пользователь заблокирован",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Причина блокировки"
@@ -206,6 +209,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Деактивировать пользователя",
         description: "Деактивировать этого пользователя? Его сеанс будет завершён, а сам он будет удалён из организации-хостинга, что освободит место; при повторной активации отправляется новое приглашение. Его сервисные ИИ-аккаунты, OAuth-приложения и учётные данные SCIM тоже отключаются и не восстанавливаются.",
         successMessage: "Пользователь деактивирован",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Причина"

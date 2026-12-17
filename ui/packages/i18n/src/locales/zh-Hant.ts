@@ -1522,6 +1522,7 @@ const zhHant = {
     undo: '撤銷',
     redo: '重做',
     canvasMinimap: '畫布縮圖',
+    relatedListsRemainder: '其餘列表',
   },
   detail: {
     back: '返回',
@@ -1974,7 +1975,6 @@ const zhHant = {
     showEmptyFields_other: '顯示 {{count}} 個空欄位',
     hideEmptyFields: '隱藏空欄位',
     noValue: '無',
-    longTextTabAdd: '新增{{field}}',
     unresolvedReference: '未解析的引用：{{value}} 未能解析為使用者',
     unresolvedLookupReference: '未解析的引用：{{value}} 在本屏未能解析為記錄',
     restrictedLookupReference: '受限記錄',
@@ -2461,7 +2461,7 @@ const zhHant = {
     },
     studio: {
       title: '應用搭建',
-      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“系統設定 → 權限與共享 → 權限集”中通過權限集授予。',
+      accessRequired: '你需要應用搭建訪問權限才能開啟應用搭建。管理員可以在“系統設定 → 訪問與共享 → 權限集”中通過權限集授予。',
     },
     saveAdvisoryTitle: '已儲存 — 編輯檢查提出了 {{count}} 條建議',
     saveAdvisoryTitle_one: '已儲存 — 編輯檢查提出了 {{count}} 條建議',

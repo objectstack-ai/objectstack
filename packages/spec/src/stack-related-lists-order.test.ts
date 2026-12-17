@@ -169,13 +169,15 @@ describe('defineStack — relatedLists names an inbound relationship', () => {
 });
 
 /**
- * [#27478, ruling B on #27055] A field group's `relatedList` only POSITIONS a
- * body table; body-ness is the FK's own keys (`isBodyTableRelationship`). A
- * group naming a side card or a hidden list would draw nothing at the group,
- * so `defineStack` refuses it with a prescription. Each refusal's control
- * differs from it by the FK's keys or by the entry alone.
+ * [#27478, ruling B on #27055, as amended by #41413] A field group's
+ * `relatedList` places a body table, and where a child's table sits is the
+ * parent's declaration (#41407): any `lookup` / `master_detail` list may be
+ * placed. A group naming a list its FK suppresses (`relatedList: false`) would
+ * draw nothing at the group, so `defineStack` refuses it with a prescription.
+ * Each refusal's control differs from it by the FK's keys or by the entry
+ * alone.
  */
-describe('defineStack — a field group relatedList names body tables only', () => {
+describe('defineStack — a field group relatedList names placeable lists only', () => {
   const groups = (relatedList: string) => [{ key: 'basics', label: 'Basics' }, { key: 'lines', label: 'Lines', relatedList }];
   const withChild = (child: Record<string, unknown>, relatedList: string) =>
     ({ manifest, objects: [lead({ fieldGroups: groups(relatedList) }), child] }) as any;
@@ -188,48 +190,36 @@ describe('defineStack — a field group relatedList names body tables only', () 
     fields: { lead_id: { ...line.fields.lead_id, ...keys } },
   });
 
-  it('accepts a group naming what it may place: relatedList primary, or a master_detail with no relatedList (controls)', () => {
-    expect(() => defineStack(withChild(taskFk({ relatedList: 'primary' }), 'rlo_task'))).not.toThrow();
+  it('accepts a group naming a plain lookup or master_detail list (#41413), with or without inlineEdit', () => {
+    expect(() => defineStack(withChild(task, 'rlo_task'))).not.toThrow();
     expect(() => defineStack(withChild(line, 'rlo_line'))).not.toThrow();
     expect(() => defineStack(withChild(lineFk({ inlineEdit: 'grid' }), 'rlo_line.lead_id'))).not.toThrow();
-    // #35597 / #35889: a group may name a plain master_detail (no inlineEdit); the group makes it a body table.
     expect(() => defineStack(withChild(lineFk({ inlineEdit: undefined }), 'rlo_line'))).not.toThrow();
   });
 
-  it('refuses a group naming a side card, with the FK and the prescription', () => {
-    const refusal = refusalOf(() => defineStack(withChild(task, 'rlo_task')));
+  it('refuses a group naming a list its FK suppresses, with the FK and the prescription', () => {
+    const refusal = refusalOf(() => defineStack(withChild(taskFk({ relatedList: false }), 'rlo_task')));
     expect(refusal?.code).toBe('STACK_CROSS_REFERENCE_INVALID');
     expect(typeof refusal?.status).toBe('number');
     expect(refusal?.issues).toHaveLength(1);
     expect(refusal?.issues?.[0]).toContain(
-      "Object 'rlo_lead' fieldGroups[1].relatedList 'rlo_task' names a related list that is not a body table: 'rlo_task.lead_id' is a side card.",
+      "Object 'rlo_lead' fieldGroups[1].relatedList 'rlo_task' names a related list that does not exist: 'rlo_task.lead_id' declares relatedList: false",
     );
-    expect(refusal?.issues?.[0]).toContain("Set relatedList: 'primary' on that FK, or remove the group's relatedList.");
-  });
-
-  it("refuses an inline-edited master_detail that keeps itself a side card with relatedList: true", () => {
-    const refusal = refusalOf(() => defineStack(withChild(lineFk({ relatedList: true }), 'rlo_line')));
-    expect(refusal?.code).toBe('STACK_CROSS_REFERENCE_INVALID');
-    expect(refusal?.issues).toEqual([expect.stringContaining("'rlo_line.lead_id' is a side card")]);
-  });
-
-  it('refuses a hidden list and a master_detail hidden by relatedList: false, naming which', () => {
+    expect(refusal?.issues?.[0]).toContain("Remove relatedList: false from that FK, or remove the group's relatedList.");
     expect(refusalOf(() => defineStack(withChild(lineFk({ inlineEdit: undefined, relatedList: false }), 'rlo_line')))?.issues)
-      .toEqual([expect.stringContaining("'rlo_line.lead_id' is hidden (relatedList: false)")]);
-    expect(refusalOf(() => defineStack(withChild(taskFk({ relatedList: false }), 'rlo_task')))?.issues)
-      .toEqual([expect.stringContaining("'rlo_task.lead_id' is hidden (relatedList: false)")]);
+      .toEqual([expect.stringContaining("'rlo_line.lead_id' declares relatedList: false")]);
   });
 
-  it('refuses a bare child name when any FK it names is not a body table, pointing at object.field', () => {
+  it('refuses a bare child name when any FK it names is suppressed, pointing at object.field', () => {
     const mixed = {
       ...event,
-      fields: { ...event.fields, related_to: { ...event.fields.related_to, relatedList: 'primary' } },
+      fields: { ...event.fields, who_id: { ...event.fields.who_id, relatedList: false } },
     };
     const refusal = refusalOf(() => defineStack(withChild(mixed, 'rlo_event')));
     expect(refusal?.issues).toHaveLength(1);
-    expect(refusal?.issues?.[0]).toContain("'rlo_event.who_id' is a side card");
-    expect(refusal?.issues?.[0]).toContain("name only the body table as object.field ('rlo_event.related_to')");
-    // Control: the one FK that is a body table, named as object.field.
+    expect(refusal?.issues?.[0]).toContain("'rlo_event.who_id' declares relatedList: false");
+    expect(refusal?.issues?.[0]).toContain("name only a placeable list as object.field ('rlo_event.related_to')");
+    // Control: the FK that derives a list, named as object.field.
     expect(() => defineStack(withChild(mixed, 'rlo_event.related_to'))).not.toThrow();
   });
 
@@ -390,18 +380,18 @@ describe('defineStack — relatedLists names a child that points here through a 
     }), call()))).not.toThrow();
   });
 
-  it('refuses that group naming the pointer by child.field, and names the FK side card as before (controls)', () => {
+  it('refuses that group naming the pointer by child.field, and names a suppressed FK as before (controls)', () => {
     const pointer = refusalOf(() => defineStack(pointerStack(lead({
       fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call.record_id' }],
     }), call())));
     expect(pointer?.issues).toHaveLength(1);
     expect(pointer?.issues?.[0]).toContain("names a record pointer list ('rlo_call.record_id')");
-    // The FK made a side card: the body-table sentence names the FK alone, not the pointer.
+    // The FK suppressed: the placement sentence names the FK alone, not the pointer.
     const side = refusalOf(() => defineStack(pointerStack(lead({
       fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call' }],
-    }), call({ relatedList: true }))));
+    }), call({ relatedList: false }))));
     expect(side?.issues).toHaveLength(1);
-    expect(side?.issues?.[0]).toContain("'rlo_call.lead_id' is a side card");
+    expect(side?.issues?.[0]).toContain("'rlo_call.lead_id' declares relatedList: false");
     expect(side?.issues?.[0]).not.toContain('record_id');
   });
 

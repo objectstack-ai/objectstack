@@ -24,8 +24,8 @@ describe('the Studio access refusal names who grants it (objectstack#27521)', ()
     expect(sentence('en')).toMatch(/Setup → Access & Sharing → Permission Sets\./u);
   });
 
-  it('zh: 管理员，在「系统设置 → 权限与共享 → 权限集」', () => {
+  it('zh: 管理员，在「系统设置 → 访问与共享 → 权限集」', () => {
     expect(sentence('zh-Hans')).toMatch(/管理员/u);
-    expect(sentence('zh-Hans')).toMatch(/系统设置 → 权限与共享 → 权限集”/u);
+    expect(sentence('zh-Hans')).toMatch(/系统设置 → 访问与共享 → 权限集”/u);
   });
 });

@@ -58,7 +58,7 @@ export const zhCN: TranslationData = {
       description: '平台设置与管理',
       navigation: {
         group_users_org: { label: '用户与组织', keywords: ['人员与组织'] },
-        group_access_sharing: { label: '权限与共享', keywords: ['访问控制'] },
+        group_access_sharing: { label: '访问与共享', keywords: ['访问控制'] },
         group_apps_ai: { label: '应用与 AI', keywords: ['应用'] },
         group_routing_approvals: { label: '分派与审批', keywords: ['审批'] },
         group_audit_data: { label: '审计与数据', keywords: ['诊断'] },

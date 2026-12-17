@@ -14,8 +14,10 @@
  * here from a grep.
  */
 
-import { FieldSchema } from '@objectstack/spec/data';
-import { FIELD_KEY_GUIDANCE } from '@objectstack/spec/browser-safe';
+// `FIELD_DECLARED_KEYS` is `Object.keys(FieldSchema.shape)`, pinned equal to it
+// in the spec, served zod-free so the fold costs the first load no schema graph
+// (#40029).
+import { FIELD_DECLARED_KEYS, FIELD_KEY_GUIDANCE } from '@objectstack/spec/browser-safe';
 
 /**
  * Backend object schemas follow the ObjectStack convention and name a
@@ -136,8 +138,9 @@ import { FIELD_KEY_GUIDANCE } from '@objectstack/spec/browser-safe';
  *
  * Maintainer route ruling (2026-09-09, objectui#7650 comment 5605081157): fold
  * by the spec's OWN alias-probe rule — lowercase, strip `_`, `-` and space —
- * matched EXACTLY against `FieldSchema`'s declared key set, which this repo can
- * read off `FieldSchema.shape`.
+ * matched EXACTLY against `FieldSchema`'s declared key set, which this repo
+ * reads as the spec's `FIELD_DECLARED_KEYS` (`Object.keys(FieldSchema.shape)`,
+ * pinned equal to it in the spec).
  *
  * Two properties of that rule are the reason it was chosen over a hand-written
  * three-row table:
@@ -213,7 +216,8 @@ let probeFolds: ReadonlyMap<string, string> | null = null;
 let collidingProbes: ReadonlyMap<string, readonly string[]> | null = null;
 
 /**
- * `probe -> canonical declared key`, derived once from `FieldSchema.shape`.
+ * `probe -> canonical declared key`, derived once from `FieldSchema`'s
+ * declared keys (`FIELD_DECLARED_KEYS`).
  *
  * Derived rather than listed on purpose: a table would have to be edited every
  * time the spec grows a camel key whose snake twin is still in stored
@@ -229,7 +233,7 @@ let collidingProbes: ReadonlyMap<string, readonly string[]> | null = null;
  */
 function fieldKeyFolds(): ReadonlyMap<string, string> {
   if (probeFolds) return probeFolds;
-  const declared = Object.keys(FieldSchema.shape as Record<string, unknown>);
+  const declared = [...FIELD_DECLARED_KEYS];
   const seen = new Map<string, string[]>();
   for (const key of declared) {
     const probe = aliasProbe(key);

@@ -1527,6 +1527,7 @@ const fr = {
     undo: "Annuler",
     redo: "Rétablir",
     canvasMinimap: "Mini-carte du canevas",
+    relatedListsRemainder: "Listes restantes",
   },
   detail: {
     editInlineHint: "Double-cliquez pour modifier",
@@ -1986,7 +1987,6 @@ const fr = {
     showEmptyFields_other: "Afficher {{count}} champs vides",
     hideEmptyFields: "Masquer les champs vides",
     noValue: "Aucune valeur",
-    longTextTabAdd: 'Ajouter {{field}}',
     unresolvedReference: "Référence non résolue : {{value}} n'a pas été résolue en utilisateur",
     unresolvedLookupReference: "Référence non résolue : {{value}} n'a pas été résolue en enregistrement sur cet écran",
     restrictedLookupReference: "Enregistrement restreint",

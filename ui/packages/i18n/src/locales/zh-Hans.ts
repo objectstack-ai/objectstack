@@ -1522,6 +1522,7 @@ const zh = {
     undo: '撤销',
     redo: '重做',
     canvasMinimap: '画布缩略图',
+    relatedListsRemainder: '其余列表',
   },
   detail: {
     back: '返回',
@@ -1974,7 +1975,6 @@ const zh = {
     showEmptyFields_other: '显示 {{count}} 个空字段',
     hideEmptyFields: '隐藏空字段',
     noValue: '无',
-    longTextTabAdd: '添加{{field}}',
     unresolvedReference: '未解析的引用：{{value}} 未能解析为用户',
     unresolvedLookupReference: '未解析的引用：{{value}} 在本屏未能解析为记录',
     restrictedLookupReference: '受限记录',
@@ -2461,7 +2461,7 @@ const zh = {
     },
     studio: {
       title: '应用搭建',
-      accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“系统设置 → 权限与共享 → 权限集”中通过权限集授予。',
+      accessRequired: '你需要应用搭建访问权限才能打开应用搭建。管理员可以在“系统设置 → 访问与共享 → 权限集”中通过权限集授予。',
     },
     saveAdvisoryTitle: '已保存 — 编辑检查提出了 {{count}} 条建议',
     saveAdvisoryTitle_one: '已保存 — 编辑检查提出了 {{count}} 条建议',

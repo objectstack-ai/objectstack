@@ -45,6 +45,7 @@ import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
 import { ExplainAccessDialog, type ExplainObjectOption } from './ExplainAccessDialog.js';
 import {
+  explainPickerGroups,
   overviewRows,
   sharingCopyKey,
   visibleRows,
@@ -272,11 +273,17 @@ function AccessOverview(): React.ReactElement {
     }
     return n === null ? label : c('byPosition.option', { position: label, n });
   };
-  const explainObjects: ExplainObjectOption[] = rows.map((row) => ({
-    name: row.object,
-    label: row.label,
-    app: appLabel(row.packageId, row) || c('app.platform'),
-  }));
+  // objectstack#41687 — the picker groups as the table classifies: the apps,
+  // then the platform objects the table shows, then the ones it folds, last.
+  const explainObjects: ExplainObjectOption[] = (() => {
+    const groups = explainPickerGroups(rows, (row) => appLabel(row.packageId, row), c('app.none'));
+    const option = (app: string) => (row: AccessOverviewRow) => ({ name: row.object, label: row.label, app });
+    return [
+      ...groups.apps.flatMap(({ app, rows: list }) => list.map(option(app))),
+      ...groups.platform.map(option(c('app.platform'))),
+      ...groups.otherSystem.map(option(c('app.otherSystem', { n: groups.otherSystem.length }))),
+    ];
+  })();
   const setLabel = (name: string) => setLabelOf(positionsData.setsByName, name);
 
   return (

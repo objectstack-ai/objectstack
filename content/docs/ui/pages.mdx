@@ -84,7 +84,7 @@ title, description and regions, laid out by its `template`, sit in one centred c
 type does not choose the width; the blocks do. The column is 720px wide, or 960px when the
 page holds a table anywhere in its tree, a table in a hidden tab included. A `main` region
 declared `width: 'full'` is the one way out, and makes the page full-bleed. The page's
-`title` is the column's one `h1`, 24px semibold (20px below 768px), drawn first in the
+`label` is the column's one `h1`, 24px semibold (20px below 768px), drawn first in the
 column; a titled `page:header` block takes its place. A source page (`kind: 'html'` or
 `'react'`) composes its own layout and keeps its type's width cap instead of the column.
 **A `home` page is not a landing
@@ -193,9 +193,9 @@ record has approval requests, and **动态** (Activity) last, each with its coun
 list is a tab by default, a `master_detail` child's too. The header carries the title
 (`nameField`) and, for an object with a `stageField`, a status tag whose menu moves the stage;
 the page draws no stage bar and no key-field strip (`highlightFields` feed hover cards, pickers
-and related-list columns). A relationship whose child field declares `relatedList: 'primary'`
-is part of the record's body: its list is a full-width table in the details, after the field
-sections drawn open, with no tab of its own. **动态**
+and related-list columns). A related list a field group of the parent names
+(`fieldGroups[].relatedList`) is part of the record's body: its list is a full-width table in
+the details, at that group's position, and keeps its tab. **动态**
 (`?related=timeline`) holds the record's system entries: its activity and, with
 `enable: { trackHistory: true }`, its field changes; there is no separate History tab. An object
 with `enable: { feeds: false, activities: false }` and no `trackHistory` gives the stream

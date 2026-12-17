@@ -173,6 +173,53 @@ const CURATED_CAPABILITY_LABELS = new Set([
   'manage_knowledge_sources',
 ]);
 
+/** The translate function {@link capabilityLabelOf} asks: `useFieldTranslation`'s `t`. */
+export type CapabilityLabelTranslate = (key: string, options?: Record<string, unknown>) => string;
+
+/**
+ * The label a capability is shown by, wherever it is shown (objectstack#41608):
+ * this picker, the permission-set editor's system-functions tab and the position
+ * page's capability list. A
+ * curated platform capability reads `capability.label.<name>` from the locale
+ * pack; a package- or admin-declared one keeps the label its registry
+ * declaration carries, and a name the registry does not serve reads as itself.
+ *
+ * One resolver, so the three surfaces cannot disagree on what a capability is
+ * called; ⛔ never restate the key-building or the curated set at a call site.
+ */
+export function capabilityLabelOf(
+  t: CapabilityLabelTranslate,
+  name: string,
+  registryLabel?: string,
+): string {
+  const fallback = registryLabel || name;
+  const norm = name.replace(/\./g, '_');
+  if (!CURATED_CAPABILITY_LABELS.has(norm)) return fallback;
+  // objectui#6285 — the membership is open-ended: a capability the spec adds
+  // joins this set the moment the pin is bumped, which is the point, but its
+  // `capability.label.*` key still has to be authored by a human in every pack.
+  // `defaultValue` makes that window degrade to the registry's English label
+  // instead of rendering a raw i18n key at the user, which would be strictly
+  // worse. It is a fallback of last resort, not the mechanism: the spec-parity
+  // test fails in CI on the same event, and the per-pack pin (objectstack#41608)
+  // on a pack that lacks the translation, so the window should never reach a
+  // screen.
+  return t(`capability.label.${norm}`, { defaultValue: fallback });
+}
+
+/**
+ * {@link capabilityLabelOf} bound to the field-widget translation, for a host
+ * outside this package (Setup's permission-set and position pages). With no
+ * I18nProvider mounted it answers the English defaults, as this picker does.
+ */
+export function useCapabilityLabel(): (name: string, registryLabel?: string) => string {
+  const { t } = useFieldTranslation();
+  return React.useCallback(
+    (name: string, registryLabel?: string) => capabilityLabelOf(t, name, registryLabel),
+    [t],
+  );
+}
+
 export function CapabilityMultiSelectField({
   value,
   onChange,
@@ -250,21 +297,7 @@ export function CapabilityMultiSelectField({
 
   // Curated platform caps get a localized label (objectui#2600 B5); everything
   // else keeps the registry-served label.
-  const labelFor = (name: string) => {
-    const registryLabel = byName.get(name)?.label || name;
-    const norm = name.replace(/\./g, '_');
-    if (!CURATED_CAPABILITY_LABELS.has(norm)) return registryLabel;
-    // objectui#6285 — the membership is now open-ended: a capability the spec
-    // adds joins this set the moment the pin is bumped, which is the point, but
-    // its `capability.label.*` key still has to be authored by a human in the
-    // ten packs. `defaultValue` makes that window degrade to the registry's
-    // English label — exactly what this picker did for `manage_sharing` before
-    // this change — instead of rendering a raw i18n key at the user, which
-    // would be strictly worse than the defect being fixed. It is a fallback of
-    // last resort, not the mechanism: the spec-derivation test fails in CI on
-    // the same event, so the window should never reach a screen.
-    return t(`capability.label.${norm}`, { defaultValue: registryLabel });
-  };
+  const labelFor = (name: string) => capabilityLabelOf(t, name, byName.get(name)?.label);
 
   // Group options by scope for the editable grid. Computed BEFORE the readonly
   // early-return so the hook order stays stable regardless of `readonly`.

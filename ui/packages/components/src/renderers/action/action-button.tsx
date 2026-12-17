@@ -17,7 +17,7 @@
  * - Variant / size / className overrides from schema
  */
 
-import React, { forwardRef, useCallback, useState } from 'react';
+import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
@@ -157,6 +157,7 @@ const ActionButtonRenderer = forwardRef<
 
     const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
+    const inFlight = useRef(false);
     // Every read of the label below goes through this guard (see `renderableLabel`);
     // `data-obj-id` is the component id `SchemaRenderer` hands down.
     const label = renderableLabel(schema.label, dataObjId ?? schema.name ?? 'action:button');
@@ -223,7 +224,11 @@ const ActionButtonRenderer = forwardRef<
     // `fromAddress`: the auto-trigger's open-only mode (see `./auto-trigger`),
     // which executes only a payload `addressOpens` says asks first.
     const runAction = useCallback(async (fromAddress: boolean) => {
-      if (loading) return;
+      // The ref, not `loading`, guards a second run: the face ends when the
+      // request answers (below), while the run lasts until its result dialog
+      // is acknowledged and its chain has run.
+      if (inFlight.current) return;
+      inFlight.current = true;
       setLoading(true);
 
       try {
@@ -429,13 +434,21 @@ const ActionButtonRenderer = forwardRef<
         // An address opens a dialog or a confirmation, never runs an action
         // directly: `addressOpens` judges the exact object the runner receives
         // (`runnerExecute`), the payload literal below.
-        const execute = (def: ActionDef) =>
-          fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
+        // The face ends once the request has answered: an open result dialog
+        // (a one-time key) waits on the person, not on this button. So does an
+        // open param dialog: the face is drawn only while its values are out.
+        const execute = async (def: ActionDef) => {
+          if (fromAddress && !addressOpens(def, runner)) return;
+          const releaseAnswer = runner.onResultDialogOpen(def, () => setLoading(false));
+          const releaseParams = runner.onParamDialog(def, (open) => setLoading(!open));
+          try { await runnerExecute(def); } finally { releaseAnswer(); releaseParams(); }
+        };
         await execute({ ...forwarded, ...localContext });
       } finally {
+        inFlight.current = false;
         setLoading(false);
       }
-    }, [schema, label, runnerExecute, runner, loading, localContext, recordInScope]);
+    }, [schema, label, runnerExecute, runner, localContext, recordInScope]);
     const handleClick = useCallback(() => runAction(false), [runAction]);
     const openFromAddress = useCallback(() => runAction(true), [runAction]);
 

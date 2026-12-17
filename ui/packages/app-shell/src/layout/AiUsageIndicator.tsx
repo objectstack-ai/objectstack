@@ -196,27 +196,22 @@ export function AiUsageIndicator({ apiBase, enabled = true, className }: AiUsage
 
   // "N hours" until the reset, rounded UP and never below 1: a reset under an
   // hour away reads "1 hour", never "0 hours", and the line never promises a
-  // reset earlier than the real one. The `resetsWeeklyHours` copy names no
-  // window ("Resets in N hours" in every locale pack), so the weekly arm's
-  // final day and the whole 5-hour window share it.
+  // reset earlier than the real one. The weekly arm's final day reads it.
   const hoursResetLabel = (diffMs: number): string => {
     const hours = Math.max(1, Math.ceil(diffMs / ONE_HOUR_MS));
     return t('console.ai.usage.resetsWeeklyHours', { count: hours, defaultValue: 'Resets in {{count}} hours' });
   };
 
-  // The rolling windows (`weekly`: 7 days, cloud PR #1852; `fiveHour`: the
-  // 5-hour pace, cloud#2059) count down from `resetsAt` and the `now` state
-  // above — PURE given those two inputs, no clock read here. Contract-first
-  // (objectui#7371) — `resetsAt` is the ONE source of the reset instant;
-  // never re-derive or guess it client-side.
+  // The rolling window (`weekly`: 7 days, cloud PR #1852) counts down from
+  // `resetsAt` and the `now` state above — PURE given those two inputs, no
+  // clock read here. Contract-first (objectui#7371) — `resetsAt` is the ONE
+  // source of the reset instant; never re-derive or guess it client-side.
   const weeklyResetLabel = (resetsAt: string, nowMs: number): string => {
     const diffMs = new Date(resetsAt).getTime() - nowMs;
     if (diffMs <= ONE_DAY_MS) return hoursResetLabel(diffMs);
     const days = Math.ceil(diffMs / ONE_DAY_MS);
     return t('console.ai.usage.resetsWeeklyDays', { count: days, defaultValue: 'Resets in {{count}} days' });
   };
-  const fiveHourResetLabel = (resetsAt: string, nowMs: number): string =>
-    hoursResetLabel(new Date(resetsAt).getTime() - nowMs);
 
   // `null` = render nothing for this line — an unrecognized `resetKind` (a
   // future backend value this build doesn't know yet) fails soft instead of
@@ -230,8 +225,6 @@ export function AiUsageIndicator({ apiBase, enabled = true, className }: AiUsage
       return t('console.ai.usage.resetsMonthly', { defaultValue: 'Resets next cycle' });
     if (meter.resetKind === 'weekly')
       return meter.resetsAt && now !== null ? weeklyResetLabel(meter.resetsAt, now) : null;
-    if (meter.resetKind === 'fiveHour')
-      return meter.resetsAt && now !== null ? fiveHourResetLabel(meter.resetsAt, now) : null;
     return null;
   };
 

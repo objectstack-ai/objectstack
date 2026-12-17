@@ -46,11 +46,18 @@ import {
     ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
     ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
 } from '@objectstack/spec/kernel';
-import { isOrganizationCustomizationManifest } from '@objectstack/metadata-core';
+import {
+    ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION,
+    isInstalledOrganizationCustomizationPackage,
+    isOrganizationCustomizationManifest,
+    organizationCustomizationTypeRefusalMessage,
+    type OrganizationCustomizationTypeVerb,
+} from '@objectstack/metadata-core';
+import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 import type { InstallPackageDoorMembers } from './protocol-package-install.js';
 
 /** The version the created package starts at: the default `installPackage` gives a versionless package. */
-const CREATED_VERSION = '0.1.0';
+const CREATED_VERSION = ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION;
 
 /**
  * The `ObjectStackProtocolImplementation` members the body reads — `engine` (a
@@ -155,4 +162,41 @@ async function ensureOnce(
         admitOrganizationCustomization: true,
     } as InstallPackageRequest & InstallPackageDoorMembers);
     return { packageId: id, namespace, created: true, writable: isWritablePackage(this.engine, id) };
+}
+
+/**
+ * THE TYPE GATE (merge question 18): the organization customization package
+ * takes positions and permission sets and no other type. `null` unless
+ * `request.packageId` is the INSTALLED package (the id AND the namespace,
+ * read off the registry: a package under the id with another namespace is an
+ * author's and takes any type) and the type is not one it takes; else the
+ * refusal, `422 WRITABLE_PACKAGE_REQUIRED` — the code of the named-base rule
+ * it is asked beside, whose consumer branch ("name another writable
+ * package") is the way out. Registry reads only, so a door asks it before
+ * any store read or write. Asked by the save door (a package named, or the
+ * binding a save inherits), the publish promotion and the local install's
+ * items branch; every author write — Studio, Setup, the CLI, MCP, the
+ * in-app AI, move-in — reaches one of them.
+ */
+export function organizationCustomizationTypeRefusal(
+    engine: unknown,
+    request: { type: string; name: string; packageId?: string | null },
+    verb: OrganizationCustomizationTypeVerb = 'save',
+): Error | null {
+    const packageId = request.packageId;
+    if (!packageId) return null;
+    const registry = (engine as { registry?: { getPackage?: (id: string) => unknown } } | undefined)?.registry;
+    const lookup = registry && typeof registry.getPackage === 'function'
+        ? (id: string) => registry.getPackage!(id)
+        : undefined;
+    if (!isInstalledOrganizationCustomizationPackage(packageId, lookup)) return null;
+    const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+    const message = organizationCustomizationTypeRefusalMessage(type, request.name, verb);
+    if (message === undefined) return null;
+    return Object.assign(new Error(message), {
+        code: 'WRITABLE_PACKAGE_REQUIRED',
+        status: 422,
+        packageId,
+        docs: 'docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md',
+    });
 }

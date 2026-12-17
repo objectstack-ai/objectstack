@@ -1,7 +1,8 @@
 /**
  * objectstack#27069 — an object declares the business order of its related
- * lists (`relatedLists`), and `relatedList: 'primary'` places a list rather
- * than ordering it.
+ * lists (`relatedLists`), and a field group of the parent places a list
+ * rather than ordering it (objectstack#41413 moved placement off the FK's
+ * retired `relatedList: 'primary'`).
  *
  * The lead fixture reproduces the measured state the card names: two owned
  * children and three lookup children, so the derived order (discovery order,
@@ -80,15 +81,13 @@ describe('relatedLists — the declared business order (objectstack#27069)', () 
     expect(out.map((r) => r.childObject)).toEqual(['note']);
   });
 
-  it('primary no longer orders: an unlisted primary list keeps its derived position', () => {
-    const primaryCampaign = {
-      ...campaignMember,
-      fields: { lead_id: { type: 'lookup', reference: 'lead', relatedList: 'primary' } },
-    };
-    const out = deriveRelatedLists({ ...lead, relatedLists: ['task'] }, [lead, note, task, primaryCampaign]);
+  it('a body table does not order: an unlisted group-placed list keeps its derived position', () => {
+    const placing = { ...lead, relatedLists: ['task'], fieldGroups: [{ key: 'members', relatedList: 'campaign_member' }] };
+    const out = deriveRelatedLists(placing, [placing, note, task, campaignMember]);
     // `note` is an owned child with no relatedList: a tab since
     // objectstack#35889 (no group of the lead places it), and unlisted, so it
-    // shows none (objectstack#35897); the unlisted primary list stays.
+    // shows none (objectstack#35897); the unlisted group-placed lookup list
+    // stays (objectstack#41413).
     expect(out.map((r) => [r.childObject, r.isPrimary])).toEqual([
       ['task', false],
       ['campaign_member', true],
@@ -106,7 +105,7 @@ describe('relatedLists — the declared business order (objectstack#27069)', () 
   });
 });
 
-describe("relatedList: 'primary' as body placement (objectstack#27069)", () => {
+describe('a parent field group as body placement (objectstack#27069, objectstack#41413)', () => {
   const quote = { name: 'quote', label: 'Quote', fields: { name: { type: 'text' } } };
   const lineOf = (fk: Record<string, unknown>) => ({
     name: 'quote_line_item',
@@ -138,23 +137,21 @@ describe("relatedList: 'primary' as body placement (objectstack#27069)", () => {
     }
   });
 
-  it('an explicit relatedList: true keeps it a tab even when a group names it', () => {
-    expect(primaryOf({ inlineEdit: true, relatedList: true })).toBe(false);
-    expect(placedPrimaryOf({ relatedList: true })).toBe(false);
-  });
-
-  it("'primary' is primary with or without a group (objectstack#27069)", () => {
-    expect(primaryOf({ relatedList: 'primary' })).toBe(true);
-    expect(placedPrimaryOf({ relatedList: 'primary' })).toBe(true);
+  it("a stored retired relatedList: true / 'primary' reads as absent: a tab with no group, a body table with one (objectstack#41413)", () => {
+    for (const relatedList of [true, 'primary']) {
+      expect(primaryOf({ relatedList }), String(relatedList)).toBe(false);
+      expect(placedPrimaryOf({ relatedList }), String(relatedList)).toBe(true);
+    }
   });
 
   it('relatedList: false hides a plain master_detail: no list at all (objectstack#35597)', () => {
     expect(deriveRelatedLists(quote, [quote, lineOf({ relatedList: false })])).toEqual([]);
   });
 
-  it('a lookup FK with inlineEdit is not primary by default (owned children only)', () => {
-    const line = { name: 'quote_line_item', label: 'Line', fields: { quote: { type: 'lookup', reference: 'quote', inlineEdit: true } } };
+  it('a lookup FK is not primary by default, and a group naming it makes it one (objectstack#41413)', () => {
+    const line = { name: 'quote_line_item', label: 'Line', fields: { quote: { type: 'lookup', reference: 'quote', inlineEdit: 'grid' } } };
     expect(deriveRelatedLists(quote, [quote, line])[0].isPrimary).toBe(false);
+    expect(deriveRelatedLists(placedQuote('quote_line_item'), [placedQuote('quote_line_item'), line])[0].isPrimary).toBe(true);
   });
 });
 

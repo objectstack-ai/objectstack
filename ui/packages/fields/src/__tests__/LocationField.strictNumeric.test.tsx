@@ -65,7 +65,8 @@
  * third input class. The pre-existing arms are pinned here as UNDISTURBED.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { loadSpecDataValueSchemas } from '../loadSpecDataValueSchemas';
 import React from 'react';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
@@ -73,6 +74,11 @@ import { valueSchemaFor } from '@objectstack/spec/data';
 
 import { LocationField, type LocationValue } from '../widgets/LocationField';
 import { clearPair, latitudeBox, pairText } from './locationPairBoxes';
+
+// The widget judges a typed pair with the spec's location schema, which loads on
+// first need (#40029); load it before any test, as a page that has been open a
+// moment has.
+beforeAll(() => loadSpecDataValueSchemas());
 
 const LOCATION_SCHEMA = valueSchemaFor({ type: 'location' } as any)!;
 

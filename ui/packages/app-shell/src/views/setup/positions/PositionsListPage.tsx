@@ -9,7 +9,8 @@
  *  - columns position / source / people / permission sets used; the built-in
  *    everyone and guest first;
  *  - the people column is the server's count (`_holderCount`), "—" when it
- *    served none; the sets column is the sets the server says the position
+ *    served none, titled with why (the guest row: guests are signed-out
+ *    visitors, so the server never counts them — objectstack#41587); the sets column is the sets the server says the position
  *    grants;
  *  - the everyone row says how many app suggestions wait for a decision;
  *  - a row opens the position's page in Setup, never Studio;
@@ -196,7 +197,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                           <SourceBadge source={sourceOfItem.position(p)} />
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
-                          <PeopleCount count={holderCountOf(p)} />
+                          <PeopleCount count={holderCountOf(p)} reason={isGuest(p.name) ? 'guest' : 'unknown'} />
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
                           <div className="flex flex-wrap gap-1" data-testid="setup-position-sets">

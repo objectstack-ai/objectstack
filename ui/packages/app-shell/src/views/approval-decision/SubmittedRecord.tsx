@@ -87,7 +87,7 @@
  * The snapshot keeps the record's own row only (the card's 不做: no change to
  * the snapshot's storage). So the child tables are the record's CURRENT rows,
  * each headed with that fact. They are the object's owned children
- * (`master_detail`) and its body tables (`relatedList: 'primary'`), from
+ * (`master_detail`) and its body tables (lists a field group places), from
  * `deriveRelatedLists`, the record page's derivation, gated on the reader's
  * read of the child object. Each is the plugin's `RelatedList` with no New,
  * Add, edit, delete or row action: the request page never edits the record.

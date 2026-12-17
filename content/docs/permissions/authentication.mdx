@@ -1685,7 +1685,13 @@ answers with that status, code and sentence: a refused deactivation or
 reactivation writes nothing, and a refused add takes that person back out
 (on an import, that row alone fails). Any other host failure refuses a
 deactivation with `503` and writes nothing, since only the host can say
-whether the person is an organization owner or admin. It never undoes or
+whether the person is an organization owner or admin. A host that accepts a
+deactivation but can deliver it to the organization only later resolves
+`userDeactivated` with `{ deferred: true }`, and only after it has itself
+settled that the person is not an owner or admin it would refuse: the ban is
+written, and the answer's `data` carries `host: { notified: true, deferred:
+true }` and `outcome: 'host_deferred'`, which **Ban User** and **Deactivate
+User** show as a warning that the organization is updated later. A host failure never undoes or
 blocks an add or a reactivation: the answer carries `host: { notified: false,
 reason }`. Adding a person who is still pending again tells the host again
 and changes nothing else: positions, permission sets or a manager sent with
@@ -1757,7 +1763,8 @@ deployment without it the ban is written by the platform, and a banned user is
 refused a session with the same `403 BANNED_USER` answer the admin plugin
 gives. A ban or an unban that committed writes one `sys_audit_log` row naming
 the administrator (`action: 'update'`, `metadata` `{ event, hostNotified }`, the
-event `user.admin_banned` or `user.admin_unbanned`); a refused one writes none.
+event `user.admin_banned` or `user.admin_unbanned`, with `hostDeferred: true` on
+a ban the host deferred); a refused one writes none.
 A ban's row also counts what it ended beside the ban (`suspendedServiceAccounts`,
 `revokedOwnedApps`, `revokedScimCredentials`, `revocationComplete`; see
 [What a ban, a deactivation or a removal ends](#what-a-ban-a-deactivation-or-a-removal-ends)).

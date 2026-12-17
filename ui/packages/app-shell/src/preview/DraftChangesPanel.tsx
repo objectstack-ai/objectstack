@@ -103,8 +103,8 @@ import {
   discriminateDefaultValueShape,
   injectedSystemColumnDefs,
   isInjectedColumnDefinition,
-  provisionPrimary,
 } from '@objectstack/spec/data';
+import { provisionPrimary } from '@objectstack/spec/browser-safe';
 import { diffFields, readFields } from '../views/metadata-admin/previews/object-fields-io.js';
 // objectui#13125 — the Data pillar's rule for a column the platform injected
 // and hides (objectui#11780), reused rather than restated. A leaf module with

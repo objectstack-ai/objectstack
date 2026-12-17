@@ -31,16 +31,16 @@ export const RELATED_LIST_GROUP_NOT_BODY_EXPLANATION: RuleExplanation = {
   covers: 'which related list a field group may place',
   paragraphs: [
     'A field group\'s `relatedList` places one related list\'s table among the field sections of the ' +
-      'record\'s details column. It may place a list whose FK declares `relatedList: \'primary\'` (a body ' +
-      'table with or without a group), or a `master_detail` FK that declares no `relatedList`, which is a ' +
-      'tab of the record page until a group names it and then a body table at the group, inlined in the ' +
-      'parent\'s entry form too. Every other list is a tab (`relatedList: true`, or a `lookup` with no ' +
-      '`relatedList`), or hidden (`relatedList: false`), and a group cannot place it.',
-    'A group naming a side card or a hidden list draws nothing at the group, silently, so it is an ' +
+      'record\'s details column. Where a child\'s table sits is the parent\'s declaration, never the ' +
+      'child FK\'s: a group may place the list of any `lookup` or `master_detail` FK, which is a tab of ' +
+      'the record page until a group names it and then a body table at the group, inlined in the ' +
+      'parent\'s entry form too. Only a FK declaring `relatedList: false` derives no list, and a group ' +
+      'cannot place it.',
+    'A group naming a list its FK suppresses draws nothing at the group, silently, so it is an ' +
       'error, the verdict `defineStack` gives on `os validate` and `os build` and the runtime publish ' +
       'gate gives too. A bare child name names every FK of that child, so it is refused when any of ' +
-      'them is not a body table. The fix is on the relationship (mark it `relatedList: \'primary\'`), ' +
-      'in the name (`object.field` for the one FK that is a body table), or removing the group\'s ' +
+      'them declares `relatedList: false`. The fix is on the relationship (remove `relatedList: false`), ' +
+      'in the name (`object.field` for a FK that derives a list), or removing the group\'s ' +
       '`relatedList`.',
     'Judged on the children this rule can see, the same ones `related-list-ref-unknown` judges: a ' +
       'child outside the stack (another package\'s object) is not judged here.',
