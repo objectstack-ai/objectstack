@@ -198,6 +198,22 @@ function measure(cell: DialectCell): void {
       expect(new Date(row.t_at).getUTCMilliseconds()).toBe(678);
     }, 60_000);
 
+    it('relax_not_null on a varchar whose literal DEFAULT holds a quote and a backslash: the DEFAULT round-trips unchanged', async () => {
+      const value = String.raw`it's \ x`;
+      const quoted = (notNull: boolean) => ({ name: T, fields: { title: { type: 'string' }, t_q: { type: 'string', defaultValue: value, storage: { notNull } } } });
+      const next = quoted(false);
+      const driver = await upgrade(quoted(true), next);
+      const before = await column(driver, T, 't_q');
+      expect(before.dflt).toBe(value);
+
+      const { applied, skipped } = await driver.applyPublishedColumnChanges(next as any);
+      expect(skipped).toEqual([]);
+      expect(applied.map((d) => [d.column, d.op.type])).toEqual([['t_q', 'relax_not_null']]);
+      expect(await column(driver, T, 't_q')).toEqual({ ...before, nullable: true });
+      expect((await insertUnset(driver, T, 'r1')).t_q).toBe(value);
+      expect(await driver.detectManagedDrift([next as any])).toEqual([]);
+    }, 60_000);
+
     it('widen_varchar on a NOT NULL column: the length changes, the NOT NULL and the DEFAULT stay', async () => {
       const first = { name: T, fields: fields(true, 50) };
       const next = { name: T, fields: fields(true, 100) };

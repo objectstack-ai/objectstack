@@ -2838,7 +2838,6 @@ export async function previewBooleanConvergence(this: Pick<SchemaSyncHost, 'bool
   }
 }
 
-/** The body of `SqlDriver#nowColumnDefault`; the method's docblock there is its contract. */
 /**
  * [#37333] The PostgreSQL `NOW()` column DEFAULT of a non-temporal (textual)
  * column: the canonical UTC instant as text, `YYYY-MM-DDTHH:MM:SS.sssZ`,
@@ -2849,6 +2848,7 @@ export async function previewBooleanConvergence(this: Pick<SchemaSyncHost, 'bool
  */
 export const PG_NOW_TEXT_COLUMN_DEFAULT_SQL = `(to_char(timezone('utc', now()), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
 
+/** The body of `SqlDriver#nowColumnDefault`; the method's docblock there is its contract. */
 export function nowColumnDefault(this: Pick<SchemaSyncHost, 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex'>, type: string): Knex.Raw {
   if (!this.isSqlite) {
     // A `time` column deserves the same reasoning on the native dialects
