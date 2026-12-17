@@ -36,6 +36,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 vi.mock('../../../hooks/useCanAuthorMetadata', () => ({ useCanAuthorMetadata: () => viewer.canAuthor }));
 vi.mock('../../../hooks/useNewPackageDoorPath', () => ({
   useNewPackageDoorPath: () => '/apps/setup/component/developer/packages?face=admin&new=package',
+  useNewPackageDoor: () => ({ to: '/apps/setup/component/developer/packages?face=admin&new=package' }),
 }));
 const deployment = { aiStudio: true, marketplace: true };
 vi.mock('../../../runtime-config', async (importOriginal) => ({
