@@ -99,7 +99,6 @@ import { CONNECT_AGENT_UI_BUNDLE } from '@objectstack/mcp';
 import {
   CLOUD_CONNECTION_UI_BUNDLE,
   MARKETPLACE_BROWSE_UI_BUNDLE,
-  MARKETPLACE_INSTALLED_UI_BUNDLE,
 } from '@objectstack/cloud-connection';
 
 type AppName = 'setup' | 'account';
@@ -157,7 +156,7 @@ const CONTRIBUTORS: readonly Contributor[] = [
     source: '@objectstack/cloud-connection',
     apps: ['setup'],
     load: () => ({
-      manifests: [CLOUD_CONNECTION_UI_BUNDLE, MARKETPLACE_BROWSE_UI_BUNDLE, MARKETPLACE_INSTALLED_UI_BUNDLE] as Manifest[],
+      manifests: [CLOUD_CONNECTION_UI_BUNDLE, MARKETPLACE_BROWSE_UI_BUNDLE] as Manifest[],
     }),
   },
   // Object-only: registers `sys_exchange_rate` (Setup → `nav_exchange_rates`)

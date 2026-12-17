@@ -15,7 +15,7 @@ import { SchemaRegistry, checkNavContributionGroupRenames } from '@objectstack/o
 // the checkout rather than a build of it (`check:test-source-alias`).
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects';
 import { CLOUD_CONNECTION_UI_BUNDLE } from './cloud-connection-ui.js';
-import { MARKETPLACE_BROWSE_UI_BUNDLE, MARKETPLACE_INSTALLED_UI_BUNDLE } from './marketplace-ui.js';
+import { MARKETPLACE_BROWSE_UI_BUNDLE } from './marketplace-ui.js';
 
 type AnyRec = Record<string, any>;
 
@@ -36,7 +36,7 @@ function mergedGroup(contributions: AnyRec[], groupId: string): string[] {
   return (group?.children ?? []).map((c: AnyRec) => String(c?.id));
 }
 
-const bundles = (): AnyRec[] => [MARKETPLACE_BROWSE_UI_BUNDLE, MARKETPLACE_INSTALLED_UI_BUNDLE, CLOUD_CONNECTION_UI_BUNDLE] as AnyRec[];
+const bundles = (): AnyRec[] => [MARKETPLACE_BROWSE_UI_BUNDLE, CLOUD_CONNECTION_UI_BUNDLE] as AnyRec[];
 
 describe('#39058 — cloud-connection names its new Setup groups', () => {
   it('contributes Apps & AI and Integrations & Developer, with no retired-group-id diagnostic', () => {

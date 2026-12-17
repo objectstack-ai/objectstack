@@ -55,7 +55,7 @@ import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { appSwitcherOrder } from '../console/workbenchApp.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
-import { useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
+import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
 import { useDesignMode } from './designMode.js';
 import { useAppStudioEntry } from './ShellPageActions.js';
@@ -146,7 +146,7 @@ function AddAppSubmenu({ entries }: { entries: readonly AddAppEntry[] }) {
         <DropdownMenuSubContent className="w-56">
           {entries.map((entry) => (
             <DropdownMenuItem key={entry.key} asChild className="flex items-center gap-2.5 py-2">
-              <Link to={entry.to} data-testid={`sidebar-app-menu-add-${entry.key}`}>
+              <Link to={entry.to} onClick={addAppEntryClick(entry)} data-testid={`sidebar-app-menu-add-${entry.key}`}>
                 <entry.icon className="size-4 text-muted-foreground" />
                 <span className="flex-1 truncate">{entry.label}</span>
               </Link>

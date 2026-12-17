@@ -2166,6 +2166,160 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "탐색",
         helpText: "탐색 트리(재귀 구조)"
       },
+      "navigation.type": {
+        label: "유형",
+        helpText: "이 메뉴 항목의 종류입니다. 종류에 따라 이 항목에서 설정할 수 있는 다른 항목이 정해집니다.",
+        options: {
+          object: "개체",
+          dashboard: "대시보드",
+          page: "페이지",
+          report: "보고서",
+          url: "링크",
+          doc: "문서",
+          component: "컴포넌트",
+          action: "작업",
+          group: "그룹",
+          separator: "구분선"
+        }
+      },
+      "navigation.id": {
+        label: "메뉴 항목 ID",
+        helpText: "앱 안에서 고유해야 하며 소문자 snake_case로 씁니다."
+      },
+      "navigation.label": {
+        label: "표시 이름",
+        helpText: "사용자에게 보이는 텍스트입니다. 비워 두면 이 항목이 여는 대상의 이름이 표시됩니다."
+      },
+      "navigation.icon": {
+        label: "아이콘",
+        helpText: "Lucide 아이콘 이름(예: \"users\", \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "개체",
+        helpText: "이 항목이 레코드를 여는 개체입니다."
+      },
+      "navigation.viewName": {
+        label: "보기",
+        helpText: "열 목록 보기입니다. 비워 두면 개체의 기본 보기가 열립니다."
+      },
+      "navigation.recordId": {
+        label: "레코드 ID",
+        helpText: "목록 대신 이 레코드 하나를 엽니다."
+      },
+      "navigation.recordMode": {
+        label: "레코드 열기 방식",
+        helpText: "레코드를 보기 또는 편집 모드로 엽니다. 레코드 ID가 있을 때만 사용됩니다.",
+        options: {
+          view: "보기",
+          edit: "편집"
+        }
+      },
+      "navigation.filters": {
+        label: "필터",
+        helpText: "저장된 보기 대신 필드 값으로 여는 목록을 필터링합니다. 보기나 레코드 ID와 함께 쓸 수 없습니다."
+      },
+      "navigation.runAction": {
+        label: "열 때 실행할 작업",
+        helpText: "개체 목록이 열릴 때 이 작업의 대화 상자가 열립니다."
+      },
+      "navigation.dashboardName": {
+        label: "대시보드",
+        helpText: "이 항목이 여는 대시보드입니다."
+      },
+      "navigation.pageName": {
+        label: "페이지",
+        helpText: "이 항목이 여는 페이지입니다."
+      },
+      "navigation.reportName": {
+        label: "보고서",
+        helpText: "이 항목이 여는 보고서입니다. 비워 두면 앱의 보고서 목록이 열립니다."
+      },
+      "navigation.url": {
+        label: "URL 주소",
+        helpText: "웹 주소(http 또는 https), mailto: 주소 또는 /로 시작하는 앱 내 경로입니다."
+      },
+      "navigation.target": {
+        label: "열기 방식",
+        helpText: "링크를 같은 탭에서 열지 새 탭에서 열지 정합니다."
+      },
+      "navigation.book": {
+        label: "문서집",
+        helpText: "열 문서집입니다. 문서집과 문서 중 하나 이상을 설정하며, 둘 다 설정할 수도 있습니다."
+      },
+      "navigation.doc": {
+        label: "문서",
+        helpText: "열 문서를 이름으로 지정합니다. 문서집도 설정하면 그 문서집 안에서 열립니다."
+      },
+      "navigation.componentRef": {
+        label: "컴포넌트",
+        helpText: "이 항목이 표시하는 등록된 컴포넌트입니다(예: \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "작업",
+        helpText: "이 항목을 클릭할 때 실행할 작업과 그 작업에 전달할 값입니다."
+      },
+      "navigation.actionDef.actionName": {
+        label: "작업 이름",
+        helpText: "실행할 작업의 이름입니다(예: \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "매개변수",
+        helpText: "작업이 실행될 때 전달할 값입니다. 어떤 값을 읽을지는 작업이 정합니다."
+      },
+      "navigation.params": {
+        label: "매개변수",
+        helpText: "이 항목이 여는 페이지나 컴포넌트에 전달할 값입니다."
+      },
+      "navigation.expanded": {
+        label: "기본으로 펼치기",
+        helpText: "그룹이 사이드바에서 처음부터 펼쳐져 있는지 여부입니다."
+      },
+      "navigation.children": {
+        label: "하위 항목",
+        helpText: "이 항목 아래에 중첩된 메뉴 항목입니다."
+      },
+      "navigation.renamedFrom": {
+        label: "이전 ID",
+        helpText: "이 그룹의 이전 ID입니다. 다른 패키지가 이전 ID 아래에 추가한 메뉴 항목도 여기에 들어갑니다."
+      },
+      "navigation.order": {
+        label: "순서",
+        helpText: "같은 수준에서의 위치입니다. 숫자가 작을수록 앞에 옵니다."
+      },
+      "navigation.badge": {
+        label: "배지",
+        helpText: "항목에 표시되는 짧은 텍스트나 숫자입니다(예: \"새 항목\", \"3\")."
+      },
+      "navigation.badgeVariant": {
+        label: "배지 스타일",
+        helpText: "배지의 스타일입니다.",
+        options: {
+          default: "기본",
+          secondary: "보조",
+          destructive: "경고",
+          outline: "윤곽선"
+        }
+      },
+      "navigation.keywords": {
+        label: "검색 키워드",
+        helpText: "이 항목을 찾을 때 검색할 수 있는 다른 단어입니다(예: 이전 이름). 검색에만 사용됩니다."
+      },
+      "navigation.visible": {
+        label: "표시 조건",
+        helpText: "이 조건(CEL)이 참일 때만 항목을 표시합니다."
+      },
+      "navigation.requiredPermissions": {
+        label: "필요한 권한",
+        helpText: "이 항목을 보려면 필요한 권한입니다."
+      },
+      "navigation.requiresObject": {
+        label: "필요한 개체",
+        helpText: "이 개체가 설치되어 있지 않으면 항목을 숨깁니다."
+      },
+      "navigation.requiresService": {
+        label: "필요한 서비스",
+        helpText: "이 서비스가 설치되어 있지 않으면 항목을 숨깁니다."
+      },
       areas: {
         label: "영역",
         helpText: "항목을 접을 수 있는 영역으로 그룹화"
@@ -3371,6 +3525,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       skills: {
         label: "스킬",
         helpText: "스킬 이름(에이전트→스킬→도구 아키텍처)"
+      },
+      webSearch: {
+        label: "Web Search",
+        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
       },
       writeBack: {
         label: "Write Back",
