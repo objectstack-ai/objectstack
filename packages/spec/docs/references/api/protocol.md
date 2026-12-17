@@ -203,6 +203,7 @@ const result = AiAgentCapabilitiesSchema.parse(data);
 | **createdAt** | `string` | ✅ | Creation timestamp (ISO 8601) |
 | **updatedAt** | `string` | ✅ | Last update timestamp (ISO 8601) |
 | **metadata** | `Record<string, any>` | optional | Conversation metadata |
+| **packageId** | `string` | optional | The package id of the app the conversation was started in, as the create recorded it (`CreateAiConversationRequestSchema.packageId`). Absent when no app was recorded: the create named none, or named a package that ships no app the creating caller could see, which the server drops without an error. Never null. It labels the owner's own conversations for the per-app list (`ListAiConversationsRequestSchema.packageId`); it grants no access and is not read as the app a chat turn runs in. |
 
 ### Nested Shape: `AiConversation.messages[number]`
 
@@ -623,6 +624,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **title** | `string` | optional | Initial title |
 | **agentId** | `string` | optional | Agent to bind the conversation to |
 | **metadata** | `Record<string, any>` | optional | Conversation metadata |
+| **packageId** | `string \| null` | optional | The package id of the app the conversation is started in. Omitted, null or an empty string records no app. A value that is not a package id is refused with 400 `VALIDATION_ERROR`: a package id is letters, digits, `_`, `.` and `-`, starts with a letter or digit, and is at most 128 characters (surrounding whitespace is trimmed); the placeholder `AI` and the store sentinel `sys_metadata` are not package ids. A well-formed value is recorded only when it is the package of an app the caller can see in their app list; otherwise, and whenever the server cannot read that list, it is dropped silently and the conversation is created with no app, the same answer for an app that does not exist and one the caller may not open. The response is the stored row, so a dropped value shows as a row with no `packageId` (`AiConversationSchema.packageId`). |
 
 
 ---
