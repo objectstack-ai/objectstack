@@ -3141,7 +3141,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBackground.reason.notConfigured.title': '这个环境不运行后台 AI 员工',
   'engine.agentBackground.reason.notConfigured.body': '触发条件可以照常保存和发布，但这里没有后台运行服务，记录保存后不会有 AI 员工运行。部署到提供后台运行的环境后，这里会显示绑定账号和开关。',
   'engine.agentBackground.reason.freePlan.title': '没在后台运行：免费版不能后台运行',
-  'engine.agentBackground.reason.freePlan.body': '后台运行只在付费套餐提供。升级后，回到这里打开开关即可。',
+  'engine.agentBackground.reason.freePlan.body': '后台运行只在付费套餐提供。升级后可在这里开启。',
   'engine.agentBackground.reason.agentDisabled.title': '没在后台运行：这个 AI 员工已停用',
   'engine.agentBackground.reason.agentDisabled.body': '停用后，「试运行」和后台运行都不会发生。在 AI 员工清单里重新启用。',
   'engine.agentBackground.reason.agentInactive.title': '没在后台运行：已发布版本没有启用',
