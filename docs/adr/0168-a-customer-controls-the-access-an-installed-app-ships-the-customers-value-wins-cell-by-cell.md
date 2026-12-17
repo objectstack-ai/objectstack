@@ -35,7 +35,7 @@
 - ADR-0005: for the security types "overlays would create silent privilege drift".
 - ADR-0094 D5-R: for a packaged set the supported channel is "edit the package and re-publish".
 - ADR-0090, Consequences: restriction is done "by *not granting* (additive model), never by authoring 'subtraction sets'".
-- The ruling of 2026-08-24, recorded in the header of `packages/plugins/plugin-security/src/packaged-permission-set-lock.ts`: lock the base, clone to customize. That header names an explicit in-place layer (badge, customization list, difference against the base, revert, upgrade report) as "the mature direction if customer pull for in-place customization ever appears".
+- The ruling of 2026-08-24, recorded in the header of `packages/plugins/plugin-security/src/packaged-permission-set-lock.ts`: lock the base, clone to customize. That header names an explicit in-place layer (badge, customization list, difference against the base, revert, upgrade report) as "the mature direction if customer pull for in-place customization ever appears". [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) restates the ruling in two places, §1.3 and D3.
 
 The rulings of 2026-12-17 are that pull. **The in-place layer that header names as the mature direction is now the model.**
 
@@ -47,7 +47,7 @@ The design corrected five points of the proposal that preceded it. Each is a fac
 |---|---|---|
 | A | The object extension is a closed shape with no default-visibility key, so the key is new, and it is written by the paired package only, as the arrangement keys are. | `packages/spec/src/data/object.zod.ts#ObjectExtensionSchema`; `packages/metadata-protocol/src/protocol-extension-arrangement.ts#judgeExtensionArrangement` |
 | B | The tighten-only gate (R1, `owd_widening_forbidden`) is registered for whole `object` saves only. An extension never passes it. What this record supersedes is the principle and the gate's sentence, not a piece of blocking code. | `packages/plugins/plugin-security/src/object-posture-gate.ts#registerObjectPostureGate` |
-| C | Six texts hold the superseded principle, not three. | [Supersede table](#supersede-table) |
+| C | Six texts hold the superseded principle, not three. | [Supersede table](#supersede-table); ADR-0131 also restates the 2026-08-24 ruling, in two places |
 | D | A set name on a position is resolved from the package that declares the position. A composed position that replaced the definition object would be read as the environment's reference, and where a name repeats the app's own sets would stop resolving. | `packages/core/src/security/security-catalog.ts#createSecurityCatalogReader`; pinned by `packages/qa/dogfood/test/position-in-package-binds-outside-sets-38149.dogfood.test.ts` |
 | E | A shape's spec lands with its enforcement, never ahead of it (ADR-0049, ADR-0078). | [Implementation split](#implementation-split) |
 
@@ -80,13 +80,13 @@ Three consequences, all intended:
 
 1. **A difference is normalised at save and never cleaned up at an upgrade.** If the customer turned a cell off and the vendor later turns it off too, the cell stays in the difference. Otherwise the customer's decision would lapse without notice when a later version turns it on again.
 2. **There is no state "pinned at a value equal to the default".** A cell cannot be held at its present value against future versions while that value equals the app's.
-3. **An unreadable difference never falls back to the app's default.** Falling back could widen. The set it targets grants nothing, and the failure is reported ([D4](#d4) decision 7; [Consequences](#consequences), R3).
+3. **An unreadable difference never falls back to the app's default.** Falling back could widen. What is served instead is the closed value of the shape, and the failure is reported. For a permission set that is decided: it grants nothing ([D4](#d4) decision 7). For the other two shapes this record proposes the same rule: a position distributes no set, and an object is served `private` ([D4.7](#d4-7); [Consequences](#consequences), R3).
 
 ### D3 — Three stored shapes and the rules they share {#d3}
 
 The rules common to the three:
 
-- **Who writes.** Only the app's paired `.custom` package. Another package, or another `.custom` package, is refused at the save, at draft promotion and at install. A row that reaches the registry past those doors is skipped at the fold and named in the boot log. This is what the arrangement keys do today (`packages/metadata-protocol/src/protocol-extension-arrangement.ts#judgeExtensionArrangement`).
+- **Who writes.** Only the app's paired `.custom` package. Another package, or another `.custom` package, is refused at the save, at draft promotion and at install. A row that reaches the registry past those doors is skipped at the fold and named in the boot log. This is what the arrangement keys do today (`packages/metadata-protocol/src/protocol-extension-arrangement.ts#judgeExtensionArrangement`). Such a row is not the customer's difference, so leaving it out is not the fall-back that [D2](#d2)'s third consequence rules out. The pair's own row that cannot be read is the case of [D4.7](#d4-7).
 - **Where.** One `sys_metadata` row per package per target: `package_id` is the pair, the row's name is the target's name. This is what the object extension does today (`packages/metadata-protocol/src/protocol-object-extension-item.ts#OBJECT_EXTENSION_TYPE`).
 - **Restore.** Deleting the row, or deleting a key of it. There is no separate restore mechanism.
 - **Who operates.** A holder of the metadata-management permission. A delegated administrator does not.
@@ -124,7 +124,7 @@ The effective result of each: a cell the customer wrote is the customer's value,
 - **Keys.** `extend` (the app position's name); `addSets`, each entry a set's `name` and optionally the `package` that holds it; `removeSets`, names the app's position declares; `basedOn`.
 - **Why an added set names its package.** A set's identity is (package, name), and a name on a position is resolved from the package that declares the position. A set the customer adds often lives in another app or in the organization customization package, out of that reach. So each added set carries its own scope: with `package`, read from exactly that package; without, read as the environment's reference. The app's own sets keep the scope they have.
 - **At save.** The target is a position an app package declares. Every `addSets` entry resolves to exactly one set, repeats no set the app declares, and is not also in `removeSets`. Every `removeSets` entry is a set the app's position declares at that moment. Both lists empty deletes the row. A position holds one name per deployment (ADR-0150 D7), so the row's name is the position's name. The refusal is [D5](#d5)'s row 2. A position the customer created needs no extension: it is edited directly.
-- **Effective value.** The app's declared sets less `removeSets`, in the app's order and scope, then `addSets`. A `removeSets` name the app no longer declares is ignored at read.
+- **Effective value.** The app's declared sets less `removeSets`, in the app's order and scope, then `addSets`. A `removeSets` name the app no longer declares is ignored at read. An `addSets` entry that resolves to a set a later version of the app's position declares is listed once, in the app's place.
 - **Composed at the security catalog read**, and without a new definition object. The catalog entry keeps the app's definition as it is and carries the adjustment beside it; one function answers the list of (name, scope), and every reader of a position's sets calls it: authorization (`packages/core/src/security/resolve-authz-context.ts#positionSetNamesOf`, `#catalogSetBody`), the position's grants in force, a set's reach, explain, the position access description, the delegated-administration gate and the boot reference report ([Consequences](#consequences), R6).
 
 #### D3.3 — `permission_extension` {#d3-3}
@@ -149,6 +149,22 @@ Each as decided: the design's §7, all seven as recommended (「按建议定，�
 5. **A single permission added to a position creates a visible permission set** labelled 「〈岗位名〉· 补充权限」, marked as used by that position only, at most one per position. It is a set the customer creates, so it lives where decision 1 puts those.
 6. **Four items are not considered** ([Not in scope](#not-in-scope)).
 7. **An unreadable difference means the set it targets grants nothing**, until the difference is repaired or deleted. Nothing falls back to the app's default, and boot is not refused.
+
+#### D4.7 — Decision 7, shape by shape {#d4-7}
+
+Decision 7 as decided names the permission set. Its principle is [D2](#d2)'s third consequence, which holds for all three shapes, so this record states the closed value for the other two. **Those two rows are this record's proposal, not a ruling repeated**: the design does not speak of them.
+
+| Shape | Unreadable | Served until the row is repaired or deleted |
+|---|---|---|
+| `permission_extension` | The pair's row for the set does not parse as the shape. | The set grants nothing (decision 7, as decided). |
+| `position_extension` | The pair's row for the position does not parse as the shape. | The position distributes no set, the app's own included. Who holds the position is unchanged, and so are queues and assignment rules ([M2](#m2)). The delegated-administration gate does not read "no set" as "nothing outside the allowlist": it refuses a delegate's assignment writes on the position, as it does today when the catalog cannot be read (`packages/plugins/plugin-security/src/delegated-admin-gate.ts#setsBoundToPosition`). |
+| `object_extension` | The pair's row for the object carries a `sharingModel` that is not one of the key's three values, or its body cannot be read far enough to say whether it carries the key. | The object is served `private`. The other keys of a row that can be read are treated as they are today. |
+
+- **What unreadable means.** Corrupt data, or a shape another version wrote. The target is known from the row's address, the pair and the row's name ([D3](#d3)), so the rule holds for a body that cannot be read at all.
+- **What it does not mean.** A row or a key written by a package that is not the pair is no difference of the customer's: it is skipped and named, and the app's value is served ([D3](#d3)). A row that parses and names something the app no longer has is [Consequences](#consequences) R4 and the `removeSets` rule of [D3.2](#d3-2).
+- **Which targets.** Only a target a difference may have. A `permission_extension` or `position_extension` row addressed to what [D5](#d5) row 2 puts out of reach closes nothing: it is skipped and named. On an object that takes no `sharingModel` from a difference (rows 2, 3 and 4) the key is not applied, whatever it holds, and the object is served as declared. So no unreadable row closes a platform set, a built-in position or a platform object.
+- **The object row is new behaviour against today's code.** Today a stored object extension the schema refuses is registered as stored and named in the boot log, and one with no `extend` is not registered (`packages/metadata-protocol/src/protocol-object-extension-item.ts#registrableStoredObjectExtension`). An arrangement key of the pair that is not the form the fold expects is not applied and is named (`packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement`). Each serves the app's value for what could not be read. That is right for fields and arrangement. For `sharingModel` it would widen wherever the customer had set a tighter value than the app's. The two new types have no behaviour today.
+- **Who builds it.** Card #41794 the object row, #41796 the position row, #41797 the set row.
 
 ### D5 — The platform floor: exactly five refusals {#d5}
 
@@ -184,7 +200,7 @@ Set-up: `showcase_project` (declared `public_read_write`, owner field present, f
 | `evaluateAllRulesForObject('showcase_project')` called (it answered 2 rules) | `private` | 5 (3 declared, 2 authored) | 4 |
 
 - **Why no row exists while public.** On a public object with a real owner field, a rule row is written only for an external member (`packages/plugins/plugin-sharing/src/sharing-service.ts#inertGrantReason`). The authored rule saved (201), and its evaluate answered 2 matched records, 1 expanded user and 0 grants created. The declared rule's backfill was recorded complete in `sys_sharing_rule_backfill` with no row written.
-- **Why nothing recomputes.** `packages/plugins/plugin-sharing/src/sharing-plugin.ts#backfillRuleGrants` has one call site, at boot, and leaves declared rules out. A declared rule's backfill runs once per version of the declaration, and that version hashes the rule's object, criteria, recipient, access level and active flag, not the object's default visibility (`packages/plugins/plugin-sharing/src/declared-rule-backfill.ts#declaredRuleVersion`). So by the code a restart does not redo it either; that last point was read, not run.
+- **Why nothing recomputes on a running server.** `packages/plugins/plugin-sharing/src/sharing-plugin.ts#backfillRuleGrants` has one call site, at boot. That pass reconciles every administrator-authored rule and leaves declared rules out. A declared rule's backfill runs once per version of the declaration, and that version hashes the rule's object, criteria, recipient, access level and active flag, not the object's default visibility (`packages/plugins/plugin-sharing/src/declared-rule-backfill.ts#declaredRuleVersion`). So by the code, a restart that still serves the object private would write the authored rule's rows and would not redo the declared rule's backfill. Both halves were read, not run.
 - **The function card #41794 calls after a save**: `packages/plugins/plugin-sharing/src/sharing-rule-service.ts#evaluateAllRulesForObject`. It lists the object's rules through `#listRules`, which in the probe answered both the authored rule and the declared one, and reconciles each. Its one caller today is the re-grant after a bulk write (`packages/plugins/plugin-sharing/src/rule-hooks.ts#bindRuleHooks`).
 - **How the change was made.** No extension path changes a packaged object's default visibility yet: the object extension has no such key (fact A), and a registry extension contribution carrying `sharingModel` left the served value unchanged for three package ids, the pair's among them. So the probe set the value on the definition the engine serves. Card #41794 repeats the reading through its own door.
 - **Not measured.** The opposite change, private to public.
@@ -213,7 +229,9 @@ Set-up: a member holding the Showcase delegate set (`examples/app-showcase/src/s
 | Delete its own assignment on the allowlisted position | 200 |
 
 - **Code path.** `packages/plugins/plugin-security/src/delegated-admin-gate.ts#assertAssignmentWrite` asks `#scopeAllows` of every set the position distributes (`#setsBoundToPosition`, which reads the position's definition from the catalog), for the row written and for the stored row an edit or a delete replaces.
-- **What follows under this record.** The gate reads the position's definition from the catalog, which today is the app's declaration. Card #41796 makes it read the effective sets, as [D3.2](#d3-2) lists. From then on, adding a set outside a delegate's allowlist to an app's position takes that position out of that delegate's reach, for assigning, editing and removing alike, and removing the off-list set brings it back. The supplementary set of [D4](#d4) decision 5 is on no allowlist an app declares, so the single-permission path has this effect on every delegate that staffs the position. The gate's rule is unchanged, and this record does not relax it.
+- **What follows under this record.** The gate reads the position's definition from the catalog, which today is the app's declaration. Card #41796 makes it read the effective sets, as [D3.2](#d3-2) lists. From then on, adding a set outside a delegate's allowlist to an app's position takes that position out of that delegate's reach, for assigning, editing and removing alike. The supplementary set of [D4](#d4) decision 5 is on no allowlist an app declares, so the single-permission path has this effect on every delegate that staffs the position.
+- **The two ways back.** Removing the off-list set from the position brings the position back into reach. The allowlist of an app's delegate set cannot be widened in place: `adminScope`, which holds it, is not carried by `permission_extension` ([D3.3](#d3-3)). So the other way is a delegate set the customer authors, whose allowlist names every set the position then distributes.
+- **The outcome: the gate stays as measured, fail-closed.** Its rule is unchanged and this record does not relax it; ADR-0090 D12 is under "Leaves unchanged". Two other answers were not taken. Letting a delegate remove a member from such a position would change D12's rule, which binds a delegate the same way for assigning and for removing. Refusing the adjustment would be a sixth refusal ([D4](#d4) decision 4). Card #41796 makes the gate read the effective sets and repeats this reading in its acceptance.
 - **No decision turns on it.** The three options the design weighed for decision 5 all add a set to the position, so the reading is the same under each.
 
 ## Supersede table {#supersede-table}
@@ -226,7 +244,7 @@ Set-up: a member holding the Showcase delegate set (`examples/app-showcase/src/s
 | [ADR-0005](./0005-metadata-customization-overlay.md), security row | "overlays would create silent privilege drift" | The conclusion that an installed app's access cannot be customized by the environment. | The row itself: no whole-document overlay of a security type. The drift it names is what [D2](#d2) and R2 answer by storing differences and reporting every one an upgrade touches. |
 | [ADR-0094](./0094-sys-permission-set-pure-projection.md) D5-R | "The supported channel is the one ADR-0086 always named: edit the package and re-publish." | That it is the only channel. | The ADR-0005 overlay of a packaged set stays retired and refused. |
 | [ADR-0090](./0090-permission-model-v2-concept-convergence.md), Consequences | "Restriction is done by *not granting* (additive model), never by authoring 'subtraction sets'." | An administrator also restricts by adjusting an installed app's set or position in place. | The union of the sets a principal holds: no set subtracts from another. |
-| The ruling of 2026-08-24 (the lock header) | the in-place layer is "explicitly NOT chartered" | It is chartered: it is this record's model. | The lock on whole-set saves of a packaged set, and the clone door. |
+| The ruling of 2026-08-24 (the lock header; restated by [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) in §1.3 and in D3) | the in-place layer is "explicitly NOT chartered"; in ADR-0131, "Customization is a **new org-owned row**, never an edit of the mirror" and "(clone to customize)" | It is chartered: it is this record's model. A clone is no longer the only way to customize. | The lock on whole-set saves of a packaged set, and the clone door. The packaged item itself is still never edited: a difference is a row of the pair. |
 
 ## Consequences {#consequences}
 
@@ -236,7 +254,7 @@ The design's risk register, R1 to R12. "Opens" means access a customer believes 
 |---|---|---|---|---|
 | R1 | A reader of a set's or a position's content that bypasses the composed catalog read sees the app's original. | Opens, for a tightening; the page and the verdict disagree. | Card #41797 inventories every reader first; one end-to-end case per enforcement surface (query, export, field masking, app list, explain). | Composition at the catalog read only, and an architecture check that no other module reads a `permission` or `position` registry item for a verdict. |
 | R2 | **A cell the customer widened holds back a vendor's security tightening. Accepted by [D4](#d4) decision 3.** | Opens, by design. | **Four places report it**: the upgrade plan before the upgrade runs, the boot report after it (#41803), the upgrade notices page in Setup (#41804) and the notification to administrators. | The notices page pins it on top, marked wider than the app's new default, with a one-click adopt of the app's value. |
-| R3 | An unreadable difference: the set it targets grants nothing. | Closes, for everyone who holds the set. | Boot report, notices page, a named log line. | Strict validation at save. The main administrator enters Setup through a platform set, which no difference targets, and can delete the adjustment. |
+| R3 | An unreadable difference: the set grants nothing, the position distributes no set, the object is served `private` ([D4.7](#d4-7)). | Closes: for everyone who holds the set or the position, and for everyone who reads the object's records by its default visibility. | Boot report, notices page, a named log line. | Strict validation at save. The main administrator enters Setup through a platform set, which no difference targets, as none targets a built-in position or a platform object ([D5](#d5) row 2), and can delete the adjustment. |
 | R4 | A vendor's rename leaves a customer's tightening pointing at nothing. | Opens. | The upgrade plan, before the upgrade. | The plan lists "a tightening stops applying" on its own and asks for confirmation; a position that declares what it was renamed from gets a one-click move. |
 | R5 | A node serves old content after another node saved. | Either, briefly. | #41797's acceptance. | Differences ride the existing metadata change signal; the composition cache is keyed by the identity of the two definitions. |
 | R6 | Composing a position by replacing its definition object changes the scope every set name of it resolves from. | Closes: the app's own sets stop resolving where a name repeats. | #41796's acceptance. | No new definition object; each set carries its scope ([D3.2](#d3-2)). |
@@ -247,16 +265,16 @@ The design's risk register, R1 to R12. "Opens" means access a customer believes 
 | R11 | Widening a set that external members hold. | Opens, inside the owner-only floor externals have on records. | The save dialog. | A prominent prompt; not refused ([D5](#d5)). |
 | R12 | The record-scope choice lists a tier this edition does not enforce, and choosing it yields own-records only. | Closes. | #41801's acceptance. | Only enforced tiers are listed. |
 
-Two more, from the measurements. A position adjustment can take the position out of a delegated administrator's reach, or bring it in ([M3](#m3)). A position adjustment changes no queue and no assignment ([M2](#m2)).
+Two more, from the measurements. A position adjustment can take the position out of a delegated administrator's reach, or bring it in; the gate stays fail-closed, as measured ([M3](#m3)). A position adjustment changes no queue and no assignment ([M2](#m2)).
 
 ## Implementation split {#implementation-split}
 
 | Card | Owns |
 |---|---|
 | #41793 | This record, the amendments it names, the three measurements. |
-| #41794 | [D3.1](#d3-1): the key, the fold by role, the judge, the key-wise door, the reconcile after a save, the R1 gate's sentence. |
+| #41794 | [D3.1](#d3-1): the key, the fold by role, the judge, the key-wise door, the reconcile after a save, the R1 gate's sentence, the unreadable case ([D4.7](#d4-7)). |
 | #41795, #41800, #41801, #41802 | The Setup pages: access overview, position page, permission set page, and the 已调整 mark and the affected people in overview, explain and every save dialog. |
-| #41796 | [D3.2](#d3-2): the type, the one function every reader calls, the readers. |
+| #41796 | [D3.2](#d3-2): the type, the one function every reader calls, the readers, the unreadable case ([D4.7](#d4-7)). |
 | #41797 | [D3.3](#d3-3), read side: the type, the composition at the catalog read, the reader inventory, the unreadable case. |
 | #41798 | [D3.3](#d3-3), save side: the door that stores the difference, the floor, the confirmation and the audit. |
 | #41799 | Who loses or gains what, asked before a save; explain says when an answer comes from an adjustment. |
@@ -281,4 +299,5 @@ Two more, from the measurements. A position adjustment can take the position out
 - [ADR-0150](./0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md) — one name per deployment for a position; a set's address is (package, name).
 - [ADR-0090](./0090-permission-model-v2-concept-convergence.md) — the permission model, delegated administration (D12), externals (D11).
 - [ADR-0086](./0086-authz-metadata-config-boundary-and-cross-package-composition.md), [ADR-0094](./0094-sys-permission-set-pure-projection.md), [ADR-0005](./0005-metadata-customization-overlay.md) — the texts amended.
+- [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) — restates the 2026-08-24 ruling in §1.3 and in D3; each place carries the dated pointer.
 - [ADR-0049](./0049-no-unenforced-security-properties.md), [ADR-0078](./0078-no-silently-inert-metadata.md) — why no shape lands ahead of its enforcement.
