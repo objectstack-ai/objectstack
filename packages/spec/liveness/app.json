@@ -173,7 +173,7 @@
             "face": {
               "status": "planned",
               "verifiedAt": "2026-12-17",
-              "note": "Planned with its container `navigation.dataSource` (see that row): the page element binding's own key (#41762), reused by reference, and read by no console on a navigation entry. On a page element it is live (objectui: packages/react/src/SchemaRenderer.tsx draws `ElementApiDataSourceQuietFace` for `face: 'quiet'`); a navigation entry draws no face for its binding, and the key's describe says it changes nothing there. When the navigation renderer half lands, it either draws the quiet face or its card refuses the key on this door."
+              "note": "Planned with its container `navigation.dataSource` (see that row): the page element binding's own key (#41762), reused by reference. On a page element it is live (ui/packages/react/src/SchemaRenderer.tsx#SchemaRenderer draws `ElementApiDataSourceQuietFace` for `face: 'quiet'`). A navigation entry draws no face for its binding, and the key's describe says it changes nothing there; whether the navigation door draws the quiet face or refuses the key is open on #41811, which owns that choice."
             }
           }
         },
