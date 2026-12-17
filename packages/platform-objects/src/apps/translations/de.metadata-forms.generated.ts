@@ -2166,6 +2166,156 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Navigation",
         helpText: "Navigationsbaum – rekursive Struktur"
       },
+      "navigation.type": {
+        label: "Typ",
+        helpText: "Welche Art Menüeintrag dies ist. Sie bestimmt, welche weiteren Einstellungen der Eintrag bietet.",
+        options: {
+          object: "Objekt",
+          dashboard: "Dashboard-Ansicht",
+          page: "Seite",
+          report: "Bericht",
+          url: "Verknüpfung",
+          doc: "Dokument",
+          component: "Komponente",
+          action: "Aktion",
+          group: "Gruppe",
+          separator: "Trennlinie"
+        }
+      },
+      "navigation.id": {
+        label: "Eintrags-ID",
+        helpText: "Innerhalb der App eindeutig, in Kleinbuchstaben als snake_case."
+      },
+      "navigation.label": {
+        label: "Bezeichnung",
+        helpText: "Der angezeigte Text. Leer lassen, um den Namen dessen anzuzeigen, was der Eintrag öffnet."
+      },
+      "navigation.icon": {
+        label: "Symbol",
+        helpText: "Name des Lucide-Symbols (z. B. „users“, „briefcase“)"
+      },
+      "navigation.objectName": {
+        label: "Objekt",
+        helpText: "Das Objekt, dessen Datensätze dieser Eintrag öffnet."
+      },
+      "navigation.viewName": {
+        label: "Ansicht",
+        helpText: "Die Listenansicht, die geöffnet wird. Leer lassen, um die Standardansicht des Objekts zu öffnen."
+      },
+      "navigation.recordId": {
+        label: "Datensatz-ID",
+        helpText: "Öffnet diesen einen Datensatz statt einer Liste."
+      },
+      "navigation.recordMode": {
+        label: "Datensatzmodus",
+        helpText: "Öffnet den Datensatz zum Ansehen oder zum Bearbeiten. Nur zusammen mit einer Datensatz-ID wirksam.",
+        options: {
+          view: "Ansehen",
+          edit: "Bearbeiten"
+        }
+      },
+      "navigation.filters": {
+        label: "Filter",
+        helpText: "Feldwerte, die die geöffnete Liste filtern, anstelle einer gespeicherten Ansicht. Nicht mit einer Ansicht oder Datensatz-ID kombinierbar."
+      },
+      "navigation.runAction": {
+        label: "Aktion beim Öffnen",
+        helpText: "Eine Aktion, deren Dialog sich beim Öffnen der Objektliste öffnet."
+      },
+      "navigation.dashboardName": {
+        label: "Dashboard-Ansicht",
+        helpText: "Die Dashboard-Ansicht, die dieser Eintrag öffnet."
+      },
+      "navigation.pageName": {
+        label: "Seite",
+        helpText: "Die Seite, die dieser Eintrag öffnet."
+      },
+      "navigation.reportName": {
+        label: "Bericht",
+        helpText: "Der Bericht, den dieser Eintrag öffnet. Leer lassen, um die Berichtsliste der App zu öffnen."
+      },
+      "navigation.url": {
+        label: "Adresse (URL)",
+        helpText: "Eine Webadresse (http oder https), eine mailto:-Adresse oder ein App-interner Pfad, der mit / beginnt."
+      },
+      "navigation.target": {
+        label: "Öffnen in",
+        helpText: "Öffnet den Link im selben oder in einem neuen Tab."
+      },
+      "navigation.book": {
+        label: "Buch",
+        helpText: "Das Buch, das geöffnet wird. Ein Buch, ein Dokument oder beides angeben."
+      },
+      "navigation.doc": {
+        label: "Dokument",
+        helpText: "Das Dokument, das geöffnet wird, nach seinem Namen. Mit einem Buch öffnet es sich in diesem Buch."
+      },
+      "navigation.componentRef": {
+        label: "Komponente",
+        helpText: "Die registrierte Komponente, die dieser Eintrag anzeigt (z. B. „metadata:directory“)."
+      },
+      "navigation.actionDef": {
+        label: "Aktion",
+        helpText: "Die Aktion, die beim Klick auf den Eintrag ausgeführt wird, und die Werte, die sie erhält."
+      },
+      "navigation.params": {
+        label: "Parameter",
+        helpText: "Werte, die an die Seite oder Komponente übergeben werden, die dieser Eintrag öffnet."
+      },
+      "navigation.expanded": {
+        label: "Aufgeklappt",
+        helpText: "Ob die Gruppe in der Seitenleiste anfangs geöffnet ist."
+      },
+      "navigation.children": {
+        label: "Untereinträge",
+        helpText: "Die Menüeinträge, die unter diesem verschachtelt sind."
+      },
+      "navigation.renamedFrom": {
+        label: "Frühere IDs",
+        helpText: "Frühere IDs dieser Gruppe. Menüeinträge, die andere Pakete unter einer alten ID hinzufügen, landen weiterhin hier."
+      },
+      "navigation.order": {
+        label: "Reihenfolge",
+        helpText: "Position unter den Einträgen derselben Ebene. Kleinere Zahlen stehen weiter vorn."
+      },
+      "navigation.badge": {
+        label: "Abzeichen",
+        helpText: "Ein kurzer Text oder eine Zahl auf dem Eintrag, etwa „Neu“ oder „3“."
+      },
+      "navigation.badgeVariant": {
+        label: "Abzeichenstil",
+        helpText: "Der Stil des Abzeichens.",
+        options: {
+          default: "Standard",
+          secondary: "Sekundär",
+          destructive: "Warnung",
+          outline: "Umriss"
+        }
+      },
+      "navigation.keywords": {
+        label: "Suchbegriffe",
+        helpText: "Weitere Wörter, mit denen man diesen Eintrag finden kann, etwa sein früherer Name. Nur für die Suche."
+      },
+      "navigation.visible": {
+        label: "Sichtbarkeitsbedingung",
+        helpText: "Zeigt den Eintrag nur, wenn diese Bedingung (CEL) wahr ist."
+      },
+      "navigation.requiredPermissions": {
+        label: "Erforderliche Berechtigungen",
+        helpText: "Die Berechtigungen, die man braucht, um diesen Eintrag zu sehen."
+      },
+      "navigation.requiresObject": {
+        label: "Benötigtes Objekt",
+        helpText: "Blendet den Eintrag aus, solange dieses Objekt nicht installiert ist."
+      },
+      "navigation.requiresService": {
+        label: "Benötigter Dienst",
+        helpText: "Blendet den Eintrag aus, solange dieser Dienst nicht installiert ist."
+      },
+      "navigation.dataSource": {
+        label: "Datenquelle",
+        helpText: "Geplant, noch nicht genutzt: ein API-Wert, den die Sichtbarkeitsbedingung als data lesen wird."
+      },
       areas: {
         label: "Bereiche",
         helpText: "Einträge in einklappbare Bereiche gruppieren"

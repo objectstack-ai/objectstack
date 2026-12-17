@@ -2166,6 +2166,156 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "التنقل",
         helpText: "شجرة التنقل — بنية متداخلة"
       },
+      "navigation.type": {
+        label: "النوع",
+        helpText: "نوع عنصر القائمة. يحدد الإعدادات الأخرى التي يتيحها العنصر.",
+        options: {
+          object: "كائن",
+          dashboard: "لوحة معلومات",
+          page: "صفحة",
+          report: "تقرير",
+          url: "رابط",
+          doc: "مستند",
+          component: "مكوّن",
+          action: "إجراء",
+          group: "مجموعة",
+          separator: "فاصل"
+        }
+      },
+      "navigation.id": {
+        label: "معرّف العنصر",
+        helpText: "فريد داخل التطبيق، بأحرف صغيرة بصيغة snake_case."
+      },
+      "navigation.label": {
+        label: "التسمية",
+        helpText: "النص الذي يراه المستخدمون. اتركه فارغًا لعرض اسم ما يفتحه العنصر."
+      },
+      "navigation.icon": {
+        label: "الأيقونة",
+        helpText: "اسم أيقونة Lucide ‏(مثل \"users\"، \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "الكائن",
+        helpText: "الكائن الذي يفتح هذا العنصر سجلاته."
+      },
+      "navigation.viewName": {
+        label: "طريقة العرض",
+        helpText: "طريقة عرض القائمة التي تُفتح. اتركها فارغة لفتح طريقة العرض الافتراضية للكائن."
+      },
+      "navigation.recordId": {
+        label: "معرّف السجل",
+        helpText: "يفتح هذا السجل وحده بدلًا من قائمة."
+      },
+      "navigation.recordMode": {
+        label: "وضع السجل",
+        helpText: "يفتح السجل للعرض أو للتحرير. يُستخدم فقط مع معرّف سجل.",
+        options: {
+          view: "عرض",
+          edit: "تحرير"
+        }
+      },
+      "navigation.filters": {
+        label: "عوامل التصفية",
+        helpText: "قيم حقول تصفّي القائمة التي تُفتح، بدلًا من طريقة عرض محفوظة. لا تُجمع مع طريقة عرض أو معرّف سجل."
+      },
+      "navigation.runAction": {
+        label: "إجراء عند الفتح",
+        helpText: "إجراء يُفتح مربع حواره عند فتح قائمة الكائن."
+      },
+      "navigation.dashboardName": {
+        label: "لوحة المعلومات",
+        helpText: "لوحة المعلومات التي يفتحها هذا العنصر."
+      },
+      "navigation.pageName": {
+        label: "الصفحة",
+        helpText: "الصفحة التي يفتحها هذا العنصر."
+      },
+      "navigation.reportName": {
+        label: "التقرير",
+        helpText: "التقرير الذي يفتحه هذا العنصر. اتركه فارغًا لفتح قائمة تقارير التطبيق."
+      },
+      "navigation.url": {
+        label: "عنوان URL",
+        helpText: "عنوان ويب (http أو https)، أو عنوان mailto:، أو مسار داخل التطبيق يبدأ بـ /."
+      },
+      "navigation.target": {
+        label: "طريقة الفتح",
+        helpText: "يفتح الرابط في علامة التبويب نفسها أو في علامة تبويب جديدة."
+      },
+      "navigation.book": {
+        label: "الكتاب",
+        helpText: "الكتاب الذي يُفتح. حدّد كتابًا أو مستندًا أو كليهما."
+      },
+      "navigation.doc": {
+        label: "المستند",
+        helpText: "المستند الذي يُفتح، باسمه. مع كتاب، يُفتح داخل ذلك الكتاب."
+      },
+      "navigation.componentRef": {
+        label: "المكوّن",
+        helpText: "المكوّن المسجَّل الذي يعرضه هذا العنصر (مثل \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "الإجراء",
+        helpText: "الإجراء الذي يُنفَّذ عند النقر على العنصر، والقيم التي تُمرَّر إليه."
+      },
+      "navigation.params": {
+        label: "المعلمات",
+        helpText: "قيم تُمرَّر إلى الصفحة أو المكوّن الذي يفتحه هذا العنصر."
+      },
+      "navigation.expanded": {
+        label: "موسّعة",
+        helpText: "هل تبدأ المجموعة مفتوحة في الشريط الجانبي."
+      },
+      "navigation.children": {
+        label: "العناصر الفرعية",
+        helpText: "عناصر القائمة المتداخلة تحت هذا العنصر."
+      },
+      "navigation.renamedFrom": {
+        label: "المعرّفات السابقة",
+        helpText: "المعرّفات السابقة لهذه المجموعة. عناصر القائمة التي تضيفها حزم أخرى تحت معرّف قديم تصل إلى هنا أيضًا."
+      },
+      "navigation.order": {
+        label: "الترتيب",
+        helpText: "الموضع بين العناصر في المستوى نفسه. الأرقام الأصغر تأتي أولًا."
+      },
+      "navigation.badge": {
+        label: "الشارة",
+        helpText: "نص قصير أو رقم يظهر على العنصر، مثل \"جديد\" أو \"3\"."
+      },
+      "navigation.badgeVariant": {
+        label: "نمط الشارة",
+        helpText: "نمط الشارة.",
+        options: {
+          default: "افتراضي",
+          secondary: "ثانوي",
+          destructive: "تحذيري",
+          outline: "محدَّد"
+        }
+      },
+      "navigation.keywords": {
+        label: "الكلمات المفتاحية",
+        helpText: "كلمات أخرى يمكن البحث بها للعثور على هذا العنصر، مثل اسمه القديم. تُستخدم في البحث فقط."
+      },
+      "navigation.visible": {
+        label: "شرط الظهور",
+        helpText: "يُظهر العنصر فقط عندما يكون هذا الشرط (CEL) صحيحًا."
+      },
+      "navigation.requiredPermissions": {
+        label: "الأذونات المطلوبة",
+        helpText: "الأذونات التي يحتاجها الشخص لرؤية هذا العنصر."
+      },
+      "navigation.requiresObject": {
+        label: "الكائن المطلوب",
+        helpText: "يُخفي العنصر ما لم يكن هذا الكائن مثبّتًا."
+      },
+      "navigation.requiresService": {
+        label: "الخدمة المطلوبة",
+        helpText: "يُخفي العنصر ما لم تكن هذه الخدمة مثبّتة."
+      },
+      "navigation.dataSource": {
+        label: "مصدر البيانات",
+        helpText: "مخطط له ولم يُستخدم بعد: قيمة من واجهة API سيقرؤها شرط الظهور باسم data."
+      },
       areas: {
         label: "المناطق",
         helpText: "تجميع العناصر في مناطق قابلة للطي"
