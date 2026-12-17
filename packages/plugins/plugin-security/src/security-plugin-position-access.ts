@@ -51,7 +51,9 @@
  * {@link objectAccessEntryOf} for the one object asked, so a set's row reads
  * what that set grants and a position's row is its 能做什么 row for that object.
  * The counts are the permission-set list's and the overview's, behind the same
- * row reads.
+ * row reads. Neither counts the member baseline, which is applied at set
+ * resolution rather than by a position or a grant row: a baseline set's row
+ * says `baseline` instead, and the `everyone` row carries it.
  *
  * ## Who may ask
  *
@@ -107,6 +109,7 @@ import { objectPermissionGrants, type EffectiveObjectPermission, type Permission
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { PermissionDeniedError } from './errors.js';
+import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
 import {
   computePartialMaskRules,
   computeQueryGuardFieldPerms,
@@ -604,6 +607,11 @@ export async function describeObjectAccess(
       permissionSet: entry.name,
       packageId,
       ...verbsOf(access),
+      // The baseline is applied at set resolution, never by a position or a
+      // grant row, so the reach below does not count it: the row says so.
+      baseline: entry.name === EXTERNAL_DEFAULT_PERMISSION_SET
+        ? 'external'
+        : this.baselinePermissionSets.includes(entry.name) ? 'member' : null,
       positions: [...(reach.positionsBySet.get(entry.name) ?? [])],
       holderCount: reach.holders ? reach.holders.get(entry.name) ?? 0 : null,
       directHolderCount: reach.directHolders ? reach.directHolders.get(entry.name) ?? 0 : null,

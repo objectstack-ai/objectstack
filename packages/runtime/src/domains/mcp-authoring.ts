@@ -113,6 +113,13 @@
  * access. The `object` type's read admission applies first, as on the item
  * read.
  *
+ * The rows are metadata, inside `metadata:write`. People and record facts are
+ * not: `metadata:write` is a tool-surface grant, not a data grant, so on the
+ * MCP door a person's verdict, a record's and the holder counts are served
+ * only when the token's grant also names `data:read`; otherwise they are named
+ * in `notRead` with the missing scope. The in-process entry has no token and
+ * serves them to the signed-in person.
+ *
  * ## What the writes do (E3: the save answers with the publish verdict)
  *
  *  - `save_metadata_draft` saves through `saveMetaItem` with `mode: 'draft'`,
@@ -173,7 +180,7 @@
  */
 
 import { createRequire } from 'node:module';
-import { resolveUserAuthzGrants, userTextLocalesOf } from '@objectstack/core';
+import { contextOfUserGrants, resolveUserAuthzGrants, userTextLocalesOf } from '@objectstack/core';
 import {
     authoredKnowledgeSourceRefusal,
     metaWriteCapabilityVerdict,
@@ -191,7 +198,7 @@ import {
     type MetaItemReadGateSources,
     type MetaReadGateCaller,
 } from '@objectstack/rest';
-import { MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
+import { MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
 import { SEMVER_2_0_0_VERSION_PATTERN } from '@objectstack/spec/kernel';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import type { ErrorCode, ListDraftsResponse, MetadataAuthoringSurface, MetadataProtocol, RuntimeAuthoringIssue } from '@objectstack/spec/api';
@@ -393,10 +400,16 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
             + 'permission set and per position, whether it allows read, create, edit, delete, export and transfer, '
             + 'and the record depth it declares (`readScope` / `writeScope`; `null` = the object\'s own default record '
             + 'visibility). A set row is what that set grants on its own, with the positions that grant it and how many '
-            + 'people it reaches; a position row is what a holder of that position alone gets. `platform_admin` may always '
-            + 'access everything and is not listed. Use it for any question such as "can sales reps see contracts?" or '
+            + 'people it reaches; a position row is what a holder of that position alone gets. A set row with `baseline` '
+            + '`member` (or `external`) is held by every member (every external member) beside its positions and counts, '
+            + 'which do not include that baseline. `platform_admin` may always '
+            + 'access everything, and `guest` (signed-out visitors) is a separate audience: neither is listed, so do not '
+            + 'conclude from these rows what a signed-out visitor may do. Two set rows of the same name share one '
+            + 'reach: do not add their counts. Use it for any question such as "can sales reps see contracts?" or '
             + '"who can delete accounts?" before reading permission sets one by one. Pass `userId` to also get that '
-            + 'person\'s own verdict per verb (their positions and sets included), and `recordId` to judge one record. '
+            + 'person\'s own verdict per verb (their positions and sets included), and `recordId` to judge one record; '
+            + '`record.allowed: false` with no `decidedBy` means the record was not found or you cannot read it, not that '
+            + 'access is denied. '
             + 'A part that could not be read is listed under `notRead`, with why: say so in your answer, never treat it '
             + 'as no access.',
         parameters: {
@@ -595,7 +608,7 @@ export async function resolveOpenAuthoringInjection(
     const organizationId = typeof ec?.tenantId === 'string' && ec.tenantId.length > 0 ? (ec.tenantId as string) : undefined;
     const clientId = typeof ec?.performedBy?.clientId === 'string' ? (ec.performedBy.clientId as string) : undefined;
 
-    const { registry } = await buildOpenAuthoringRegistry(deps, context, { userId, organizationId, clientId, surface: 'mcp' });
+    const { registry } = await buildOpenAuthoringRegistry(deps, context, { userId, organizationId, clientId, surface: 'mcp', grantedScopes });
     return {
         registry,
         principal: {
@@ -635,9 +648,11 @@ export async function buildOpenAuthoringRegistry(
         /** The OAuth client an MCP token was issued to; an in-process caller has none. */
         clientId: string | undefined;
         surface: OpenAuthoringSurface;
+        /** The OAuth grant's scopes on the MCP door ({@link createOpenAuthoringRegistry}'s `grantedScopes`); none in process. */
+        grantedScopes?: readonly string[];
     },
 ): Promise<{ registry: OpenAuthoringRegistry; admitted: boolean }> {
-    const { userId, organizationId, clientId, surface } = principal;
+    const { userId, organizationId, clientId, surface, grantedScopes } = principal;
     const reader = await resolveHumanReader(deps, context, userId, organizationId, surface);
     const admitted = reader !== undefined;
     return {
@@ -656,6 +671,7 @@ export async function buildOpenAuthoringRegistry(
             ...(reader ? { readGate: openReadGateSources(deps, context, reader), writer: openWriter(deps, context, clientId, reader) } : {}),
             logger: deps.logger,
             surface,
+            ...(grantedScopes ? { grantedScopes } : {}),
         }),
     };
 }
@@ -690,6 +706,12 @@ async function resolveHumanReader(
         // passed, and an agent envelope's system permissions are not read.
         if (!metaWriteCapabilityVerdict({ systemPermissions: grants.systemPermissions, operation: 'save' }).allowed) return undefined;
         return {
+            // The enforcement context the resolver describes for this user
+            // (organization reach, email, posture, audience), as REST's
+            // `/security/explain` hands its caller's: `explain` and its by-id
+            // record read evaluate policies on it. The fields below are the
+            // gates' own and win.
+            ...contextOfUserGrants(userId, grants),
             userId,
             ...(organizationId ? { tenantId: organizationId } : {}),
             positions: grants.positions,
@@ -842,6 +864,15 @@ export function createOpenAuthoringRegistry(opts: {
      * the verdict did not admit is refused with, and the warnings' prefix.
      */
     surface?: OpenAuthoringSurface;
+    /**
+     * On the `mcp` surface, the scopes the OAuth grant names. `metadata:write`
+     * is a tool-surface grant, not a data grant, so `describe_object_access`
+     * serves people and record facts there (a person's verdict, a record's,
+     * holder counts) only when the grant also names `data:read`; absent reads
+     * as not named. Not read in process, where no token stands between the
+     * person and their own reads.
+     */
+    grantedScopes?: readonly string[];
 }): OpenAuthoringRegistry {
     const { admitted, userId, getProtocol, getAutomation, readGate, writer } = opts;
     const surface: OpenAuthoringSurface = opts.surface ?? 'mcp';
@@ -1189,6 +1220,7 @@ export function createOpenAuthoringRegistry(opts: {
                             object,
                             ...(personId ? { userId: personId } : {}),
                             ...(recordId ? { recordId } : {}),
+                            peopleReads: surface !== 'mcp' || (opts.grantedScopes ?? []).includes(MCP_OAUTH_SCOPE_DATA_READ),
                         }, (message, meta) => (opts.logger ?? console).warn?.(`${logPrefix} describe_object_access: ${message}`, meta));
                         if (reply.whollyRefused) {
                             const first = reply.body.notRead[0]!;
@@ -1337,7 +1369,11 @@ const PERSON_OPERATIONS = ['read', 'create', 'update', 'delete'] as const;
 
 /** One part `describe_object_access` could not read, and why. */
 export interface ObjectAccessNotRead {
-    /** `access` (the per-set and per-position rows) or `person.<operation>`. */
+    /**
+     * `access` (the per-set and per-position rows), `counts` (the holder
+     * counts in them), `person` (the named person, every verb: a refusal, or a
+     * token without `data:read`), or `person.<operation>` (one verb's fault).
+     */
     part: string;
     code: string;
     message: string;
@@ -1351,7 +1387,11 @@ export interface ObjectAccessPersonVerdict {
     deniedBy?: Array<{ layer: string; detail: string }>;
     /** The layers that narrow it to fewer rows (record depth, sharing, row rules), when allowed. */
     narrowedBy?: string[];
-    /** With `recordId`: whether it is allowed on that record, and the layer that decided. */
+    /**
+     * With `recordId`: whether it is allowed on that record, and the layer that
+     * decided. `allowed: false` with no `decidedBy` means the record was not
+     * found, or the asker cannot read it (`explain` says no more than that).
+     */
     record?: { recordId: string; allowed: boolean; decidedBy?: string };
 }
 
@@ -1371,28 +1411,54 @@ export interface ObjectAccessPersonVerdict {
  */
 export async function objectAccessReply(
     sources: { resolveCaller(): Promise<MetaReadGateCaller | undefined>; resolveSecurityService(): Promise<unknown> },
-    args: { object: string; userId?: string; recordId?: string },
+    args: {
+        object: string;
+        userId?: string;
+        recordId?: string;
+        /**
+         * May people and record facts be told (a person's verdict, a record's,
+         * holder counts)? `false` on an MCP token whose grant names no
+         * `data:read`: the rows are still served, those parts are named in
+         * `notRead`. Default `true`.
+         */
+        peopleReads?: boolean;
+    },
     warn: (message: string, meta: Record<string, unknown>) => void,
 ): Promise<{ whollyRefused: boolean; body: Record<string, unknown> & { notRead: ObjectAccessNotRead[] } }> {
     const { object, userId, recordId } = args;
+    const peopleReads = args.peopleReads !== false;
+    const scopeWithheld = (part: string, what: string): ObjectAccessNotRead => ({
+        part,
+        code: PERMISSION_DENIED,
+        message: `This token's grant does not include \`${MCP_OAUTH_SCOPE_DATA_READ}\`, so ${what} not read. Connect with \`${MCP_OAUTH_SCOPE_DATA_READ}\` to read it.`,
+        status: 403,
+    });
     const caller = await sources.resolveCaller();
-    const security = (await sources.resolveSecurityService().catch(() => undefined)) as
-        | Partial<Pick<ISecurityService, 'describeObjectAccess' | 'explain'>>
-        | undefined;
+    // A service that could not be resolved is a fault, not an absence: each
+    // part then reads as a server fault (and is warned), never as "not served".
+    let resolveFault: { error: unknown } | undefined;
+    const security = (await sources.resolveSecurityService().catch((error: unknown) => {
+        resolveFault = { error };
+        return undefined;
+    })) as Partial<Pick<ISecurityService, 'describeObjectAccess' | 'explain'>> | undefined;
     const notRead: ObjectAccessNotRead[] = [];
-    const failed = (part: string, error: unknown): void => {
+    /** Names `part` in `notRead`; `true` when the error was the service's own refusal, `false` for a fault. */
+    const failed = (part: string, error: unknown): boolean => {
         const code = (error as { code?: unknown } | null)?.code;
         const status = (error as { status?: unknown } | null)?.status;
         if (typeof code === 'string' && code !== '' && typeof status === 'number' && status < 500) {
             notRead.push({ part, code, message: error instanceof Error ? error.message : String(error), status });
-            return;
+            return true;
         }
         warn('a read failed', { part, error: error instanceof Error ? error.message : String(error) });
         notRead.push({ part, code: INTERNAL_ERROR, message: 'This part could not be read because of a server fault.', status: 500 });
+        return false;
     };
 
     let access: ObjectAccess | undefined;
-    if (typeof security?.describeObjectAccess !== 'function') {
+    if (resolveFault !== undefined) {
+        failed('access', resolveFault.error);
+    } else if (typeof security?.describeObjectAccess !== 'function') {
         notRead.push({
             part: 'access',
             code: SERVICE_UNAVAILABLE,
@@ -1406,10 +1472,24 @@ export async function objectAccessReply(
             failed('access', error);
         }
     }
+    if (access && !peopleReads) {
+        // The rows are metadata; how many people hold each is not.
+        access = {
+            ...access,
+            permissionSets: access.permissionSets.map((row) => ({ ...row, holderCount: null, directHolderCount: null })),
+            positions: access.positions.map((row) => ({ ...row, holderCount: null })),
+        };
+        notRead.push(scopeWithheld('counts', 'how many people hold each set and position was'));
+    }
 
     let person: Record<string, unknown> | undefined;
     if (userId !== undefined || recordId !== undefined) {
-        if (typeof security?.explain !== 'function') {
+        if (!peopleReads) {
+            notRead.push(scopeWithheld('person', recordId !== undefined ? 'the person\'s and the record\'s access were' : 'the person\'s access was'));
+        } else if (resolveFault !== undefined) {
+            // The same fault the `access` part named and warned: named again, said once.
+            notRead.push({ part: 'person', code: INTERNAL_ERROR, message: 'This part could not be read because of a server fault.', status: 500 });
+        } else if (typeof security?.explain !== 'function') {
             notRead.push({ part: 'person', code: SERVICE_UNAVAILABLE, message: 'This environment\'s security service explains no access, so the person\'s verdict was not read.', status: 503 });
         } else {
             const verbs: Record<string, ObjectAccessPersonVerdict> = {};
@@ -1425,7 +1505,12 @@ export async function objectAccessReply(
                     principal ??= decision.principal;
                     verbs[operation] = personVerdictOf(decision);
                 } catch (error) {
-                    failed(`person.${operation}`, error);
+                    // A refusal (the person may not be explained by this asker, or
+                    // does not exist) holds for every verb: named once, as `person`.
+                    if (failed(`person.${operation}`, error)) {
+                        notRead[notRead.length - 1]!.part = 'person';
+                        break;
+                    }
                 }
             }
             if (Object.keys(verbs).length > 0) {

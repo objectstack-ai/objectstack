@@ -20,7 +20,7 @@
  * resolution that throws admits nothing.
  *
  * [#37944] The last group pins the in-process entry
- * (`createInProcessAuthoringRegistry`) against this door: the same five tool
+ * (`createInProcessAuthoringRegistry`) against this door: the same tool
  * definitions, the same refusal shape for a person without `manage_metadata`,
  * the same writer, and saves stamped `copilot` where this door stamps `mcp`.
  */
@@ -61,6 +61,7 @@ import {
 import { createInProcessAuthoringRegistry } from '../in-process-authoring.js';
 // [ADR-0161 K8, note on item 12] The platform's service, read as not enabled, for the draft save's held refusal.
 import { KnowledgeService } from '@objectstack/service-knowledge';
+import { SecurityPlugin } from '@objectstack/plugin-security';
 import { resolveExecutionContext } from '../security/resolve-execution-context.js';
 import { bindCatalogFromTables } from '../security/security-catalog.testkit.js';
 
@@ -1558,7 +1559,7 @@ describe('done when: an OAuth author saves an app-crm flow draft with no routabl
 });
 
 // ---------------------------------------------------------------------------
-// [#37944] The in-process entry: the same five tools, as the signed-in person
+// [#37944] The in-process entry: the same tools, as the signed-in person
 // ---------------------------------------------------------------------------
 
 /**
@@ -1610,13 +1611,13 @@ async function inProcessCall(authoring: { execute: (call: any) => Promise<any> }
   return { isError: result.isError === true, body: JSON.parse(result.output.value) };
 }
 
-describe('[#37944] createInProcessAuthoringRegistry serves the MCP door\'s five tools in process, as the signed-in person', () => {
+describe('[#37944] createInProcessAuthoringRegistry serves the MCP door\'s tools in process, as the signed-in person', () => {
   it('is the runtime package\'s public entry', async () => {
     const runtime = await import('../index.js');
     expect(runtime.createInProcessAuthoringRegistry).toBe(createInProcessAuthoringRegistry);
   });
 
-  it('a person holding manage_metadata is listed the same five tool definitions the MCP door lists, with no OAuth grant', async () => {
+  it('a person holding manage_metadata is listed the same tool definitions the MCP door lists, with no OAuth grant', async () => {
     const host = inProcessHost();
     const authoring = await createInProcessAuthoringRegistry(host.kernel, { executionContext: SESSION_EC });
     expect(authoring.admitted).toBe(true);
@@ -1919,17 +1920,25 @@ describe('describe_object_access answers who may do what on one object, as the a
   };
   const coded = (code: string, status: number, message: string) => Object.assign(new Error(message), { code, status });
 
-  function door(security: unknown, logger?: { warn: (...a: unknown[]) => void }) {
+  /** A token granting `metadata:write` and `data:read` unless `scopes` says otherwise. */
+  function door(security: unknown, logger?: { warn: (...a: unknown[]) => void }, opts: { scopes?: string[]; surface?: 'mcp' | 'copilot'; resolveRejects?: boolean } = {}) {
     const { protocol, calls } = fakeProtocol();
     const readGate: OpenAuthoringReadGateSources = (p) => ({
       resolveCaller: async () => HUMAN,
-      resolveSecurityService: async () => security as never,
+      resolveSecurityService: async () => {
+        if (opts.resolveRejects) throw new Error('service registry down');
+        return security as never;
+      },
       listMetaItems: (type) => p.getMetaItems?.({ type }),
       serviceProbe: () => null,
       navPruneLogged: new Set<string>(),
     });
     const authoring: OpenAuthoringInjection = {
-      registry: createOpenAuthoringRegistry({ admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate, ...(logger ? { logger } : {}) }),
+      registry: createOpenAuthoringRegistry({
+        admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate, ...(logger ? { logger } : {}),
+        surface: opts.surface ?? 'mcp',
+        ...(opts.surface === 'copilot' ? {} : { grantedScopes: opts.scopes ?? ['metadata:write', 'data:read'] }),
+      }),
       principal: { userId: 'u1', scopes: ['metadata:write'] },
     };
     return { authoring, calls };
@@ -1999,8 +2008,52 @@ describe('describe_object_access answers who may do what on one object, as the a
       },
     });
     expect(read.body.notRead).toEqual([
-      { part: 'person.delete', code: 'PERMISSION_DENIED', message: 'explaining another user requires manage_users', status: 403 },
+      { part: 'person', code: 'PERMISSION_DENIED', message: 'explaining another user requires manage_users', status: 403 },
     ]);
+  });
+
+  it('a person the asker may not explain, or who does not exist, is named once, not once per verb', async () => {
+    const explain = vi.fn(async () => { throw coded('USER_NOT_FOUND', 404, 'no such user'); });
+    const { authoring } = door({ describeObjectAccess: async () => ROWS, explain });
+    const read = await call(authoring, 'describe_object_access', { object: 'account', userId: 'u404' });
+    expect(read.isError).toBe(false);
+    expect(read.body.person).toBeUndefined();
+    expect(read.body.notRead).toEqual([{ part: 'person', code: 'USER_NOT_FOUND', message: 'no such user', status: 404 }]);
+    expect(explain).toHaveBeenCalledTimes(1);
+  });
+
+  it('[M1] an MCP token without data:read is served the rows, never a person, a record or a count, and is told why', async () => {
+    const explain = vi.fn();
+    const { authoring } = door({ describeObjectAccess: async () => ROWS, explain }, undefined, { scopes: ['metadata:write'] });
+    const read = await call(authoring, 'describe_object_access', { object: 'account', userId: 'u2', recordId: 'r9' });
+    expect(read.isError).toBe(false);
+    expect(explain).not.toHaveBeenCalled();
+    expect(read.body.person).toBeUndefined();
+    expect(read.body.permissionSets).toEqual(ROWS.permissionSets.map((row) => ({ ...row, holderCount: null, directHolderCount: null })));
+    expect(read.body.positions).toEqual(ROWS.positions.map((row) => ({ ...row, holderCount: null })));
+    expect(read.body.notRead.map((n: any) => [n.part, n.code, n.status])).toEqual([['counts', 'PERMISSION_DENIED', 403], ['person', 'PERMISSION_DENIED', 403]]);
+    expect(read.body.notRead.every((n: any) => n.message.includes('`data:read`'))).toBe(true);
+  });
+
+  it('[M1] the in-process entry has no token: the person and the counts are served without data:read', async () => {
+    const explain = vi.fn(async (request: any) => ({ allowed: true, object: 'account', operation: request.operation, principal: { userId: 'u1', positions: [], permissionSets: [] }, layers: [] }));
+    const { authoring } = door({ describeObjectAccess: async () => ROWS, explain }, undefined, { surface: 'copilot' });
+    const read = await call(authoring, 'describe_object_access', { object: 'account', recordId: 'r1' });
+    expect(read.body.permissionSets).toEqual(ROWS.permissionSets);
+    expect(read.body.person.userId).toBe('u1');
+    expect(read.body.notRead).toEqual([]);
+    expect(explain).toHaveBeenCalledTimes(4);
+  });
+
+  it('a security service that could not be resolved is a fault, warned, never "not served"', async () => {
+    const warn = vi.fn();
+    const { authoring } = door({ describeObjectAccess: async () => ROWS }, { warn }, { resolveRejects: true });
+    const read = await call(authoring, 'describe_object_access', { object: 'account', userId: 'u2' });
+    expect(read.isError).toBe(true);
+    expect(read.body.error).toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+    expect(read.body.error.issues.map((n: any) => n.part)).toEqual(['access', 'person']);
+    expect(JSON.stringify(read.body)).not.toContain('service registry down');
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('a fault is named without its text beside what was read, and said once to the log', async () => {
@@ -2027,5 +2080,108 @@ describe('describe_object_access answers who may do what on one object, as the a
       expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
     }
     expect(describe).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// describe_object_access over the REAL security service (cloud#5439, contract S1)
+// ---------------------------------------------------------------------------
+
+/**
+ * The in-process entry over a real `SecurityPlugin` and the real grant
+ * resolver, on one engine double that serves both: the rows are the
+ * service's own, and `explain` is handed the enforcement context the resolver
+ * describes for the person (`contextOfUserGrants`: organization reach, email),
+ * never the read gates' thin caller alone.
+ */
+describe('describe_object_access over the real security service, as enforcement resolves the person', () => {
+  const ORG = 'org_real';
+  const SETS = [
+    { name: 'member_default', label: 'Member', objects: {}, fields: {}, systemPermissions: [], tabPermissions: {} },
+    { name: 'studio_admin', label: 'Studio admin', objects: {}, fields: {}, systemPermissions: ['manage_metadata', 'studio.access'], tabPermissions: {} },
+    { name: 'crm_sales_user', label: 'Sales', objects: { account: { allowRead: true, allowEdit: true } }, fields: {}, systemPermissions: [], tabPermissions: {} },
+  ];
+  const POSITIONS = [{ name: 'sales_rep', permissionSets: ['crm_sales_user'] }];
+  const OBJECTS = [{ name: 'account', fields: {} }];
+  const TABLES: Record<string, Array<Record<string, unknown>>> = {
+    sys_member: [
+      { user_id: 'u1', organization_id: ORG, role: 'member' },
+      { user_id: 'u2', organization_id: ORG, role: 'member' },
+    ],
+    sys_user: [{ id: 'u1', email: 'u1@example.invalid' }],
+    sys_user_position: [{ user_id: 'u1', organization_id: ORG, position: 'sales_rep' }],
+    sys_user_permission_set: [{ user_id: 'u1', organization_id: ORG, permission_set: 'studio_admin', granted_by: 'u9' }],
+    sys_metadata_activation: [],
+  };
+
+  async function realHost() {
+    const definitions = (type: string): any[] => (type === 'position' ? POSITIONS : type === 'permission' ? SETS : []);
+    const matches = (row: Record<string, unknown>, where: Record<string, any> | undefined) =>
+      Object.entries(where ?? {}).every(([k, v]) =>
+        v !== null && typeof v === 'object' ? (Array.isArray(v.$in) ? v.$in.includes(row[k]) : true) : (v ?? null) === (row[k] ?? null));
+    const ql: any = {
+      registerMiddleware: () => {},
+      getSchema: (name: string) => OBJECTS.find((o) => o.name === name) ?? null,
+      registry: {
+        getItem: (type: string, name: string) => definitions(type).find((d) => d.name === name),
+        listItems: definitions,
+        isPackageDisabled: () => false,
+        getObject: (name: string) => OBJECTS.find((o) => o.name === name),
+        getAllObjects: () => OBJECTS,
+      },
+      find: async (object: string, opts: any) =>
+        (TABLES[object] ?? []).filter((row) => matches(row, opts?.where)).slice(0, opts?.limit ?? Infinity),
+    };
+    const pluginServices: Record<string, any> = {
+      manifest: { register: () => {} },
+      objectql: ql,
+      metadata: { get: async () => null, list: async (type: string) => definitions(type) },
+    };
+    const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    const ctx: any = {
+      logger: quiet,
+      registerService: (name: string, value: unknown) => { pluginServices[`registered:${name}`] = value; },
+      getService: (name: string) => {
+        if (!(name in pluginServices)) throw new Error(`service not registered: ${name}`);
+        return pluginServices[name];
+      },
+    };
+    const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' } as any);
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    const security = pluginServices['registered:security'];
+    const explained: unknown[] = [];
+    const explain = security.explain.bind(security);
+    security.explain = async (request: unknown, context: unknown) => {
+      explained.push(context);
+      return explain(request, context);
+    };
+    const fake = fakeProtocol();
+    const services: Record<string, unknown> = { protocol: fake.protocol, security, objectql: ql, logger: quiet };
+    const resolve = (name: string): any => services[name] ?? null;
+    const kernel: any = { getService: resolve, getServiceAsync: async (name: string) => resolve(name), context: { getService: resolve } };
+    return { kernel, explained };
+  }
+
+  it('answers the service\'s rows, and explains the person on the resolver\'s enforcement context', async () => {
+    const host = await realHost();
+    const authoring = await createInProcessAuthoringRegistry(host.kernel, { executionContext: { ...SESSION_EC, tenantId: ORG } });
+    expect(authoring.admitted).toBe(true);
+    const read = await inProcessCall(authoring, 'describe_object_access', { object: 'account', userId: 'u1' });
+    expect(read.isError).toBe(false);
+    expect(read.body.permissionSets.map((s: any) => [s.permissionSet, s.allowRead, s.allowEdit, s.positions])).toEqual([
+      ['crm_sales_user', true, true, ['sales_rep']],
+    ]);
+    expect(read.body.positions.map((p: any) => [p.position, p.allowRead, p.allowEdit])).toEqual([['sales_rep', true, true]]);
+    expect(read.body.person.positions).toContain('sales_rep');
+    expect(read.body.person.verbs.read).toMatchObject({ allowed: true });
+    expect(read.body.notRead).toEqual([]);
+    // The asker's context is the resolver's, as REST `/security/explain` hands it.
+    expect(host.explained.length).toBe(4);
+    for (const context of host.explained as any[]) {
+      expect(context).toMatchObject({ userId: 'u1', tenantId: ORG, isSystem: false });
+      expect(context.org_user_ids).toEqual(expect.arrayContaining(['u1', 'u2']));
+      expect(context.accessible_org_ids).toEqual(expect.arrayContaining([ORG]));
+    }
   });
 });

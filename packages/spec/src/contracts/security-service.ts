@@ -399,14 +399,32 @@ export interface ObjectAccessPermissionSet extends ObjectAccessVerbs {
   /** The package that holds this definition of the set; `null` for the environment's own. */
   packageId: string | null;
   /**
+   * Whether every member holds this set as their baseline, beside any position
+   * or grant: `'member'` for a set of the human member baseline (the security
+   * plugin's `baselinePermissionSets`), `'external'` for the external
+   * members' baseline (`external_default`), `null` otherwise. The baseline is
+   * applied when a person's sets are resolved, not by a position's definition
+   * or a grant row, so `positions` and the counts below do NOT include it: a
+   * baseline set can read `positions: []` and `holderCount: 0` while every
+   * member (or every external member) holds it. The `everyone` position row
+   * carries the member baseline.
+   */
+  baseline: 'member' | 'external' | null;
+  /**
    * The positions whose definition grants the set IN FORCE, in catalog order,
    * as {@link PermissionSetUsageSummary.positions} lists them. Empty for a set
-   * that reaches people only through a direct grant, or nobody.
+   * that reaches people only through a direct grant or the baseline
+   * ({@link baseline}), or nobody.
    */
   positions: string[];
-  /** As {@link PermissionSetUsageSummary.holderCount}: `null` when no count is a fact here. */
+  /**
+   * As {@link PermissionSetUsageSummary.holderCount}: `null` when no count is a
+   * fact here. Reach is keyed by the set's name, so two rows of one name (two
+   * packages' definitions, ADR-0150 D4) carry the same `positions` and counts:
+   * they are one reach, not two to add up.
+   */
   holderCount: number | null;
-  /** As {@link PermissionSetUsageSummary.directHolderCount}. */
+  /** As {@link PermissionSetUsageSummary.directHolderCount}; keyed by name as `holderCount` is. */
   directHolderCount: number | null;
 }
 
@@ -1418,8 +1436,10 @@ export interface ISecurityService {
    * object, run over one set alone (a set row) or over the position's own sets
    * (a position row), so a row here, a chip on the overview and the position
    * page cannot disagree. The positions a set is granted by and the people it
-   * reaches are {@link describePermissionSetUsage}'s readings; a position's
-   * holders are {@link describePositionGrants}'s count.
+   * reaches are {@link describePermissionSetUsage}'s readings, which do not
+   * count the member baseline (a set row says `baseline` instead); a
+   * position's holders are counted as {@link describeAccessOverview} counts
+   * them.
    *
    * Admits exactly the callers {@link describeAccessOverview} admits — a holder
    * of `studio.access` or a system caller — and refuses anyone else before

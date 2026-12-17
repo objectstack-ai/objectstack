@@ -296,8 +296,8 @@ export type { ActionResumeRequest } from './action-dispatch.js';
 // that lacks a person's confirmation, and forwards to the target's own door.
 export { dispatchToolRecord } from './tool-record-door.js';
 export type { ToolRecordCallRequest, ToolRecordCallAnswer } from './tool-record-door.js';
-// [#37944] The light authoring door's five tools (the MCP draft door's
-// list/get/list-drafts reads and draft save/discard) for a host's in-process
+// [#37944] The light authoring door's tools (the MCP draft door's
+// list/get/list-drafts reads, the object access read, and draft save/discard) for a host's in-process
 // AI assistant, as the signed-in person: one implementation with the MCP
 // door, admitted on the person's own `manage_metadata`, saves stamped
 // `surface: 'copilot'`, no publish tool.

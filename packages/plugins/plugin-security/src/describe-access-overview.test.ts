@@ -99,25 +99,27 @@ function matches(row: Record<string, unknown>, where: Record<string, any> | unde
   return true;
 }
 
-async function boot(data = tables(), opts: { failOn?: string } = {}) {
+async function boot(data = tables(), opts: { failOn?: string; extraSets?: PermissionSet[]; extraObjects?: string[] } = {}) {
+  const sets = [...SETS, ...(opts.extraSets ?? [])];
+  const objects = [...OBJECTS, ...(opts.extraObjects ?? []).map((name) => ({ name, fields: {} }))];
   const definitions = (type: string) =>
-    type === 'position' ? POSITIONS : type === 'permission' ? SETS.map((s) => ({ ...s })) : [];
+    type === 'position' ? POSITIONS : type === 'permission' ? sets.map((s) => ({ ...s })) : [];
   const ql: any = {
     registerMiddleware: () => {},
-    getSchema: (name: string) => OBJECTS.find((o) => o.name === name) ?? null,
+    getSchema: (name: string) => objects.find((o) => o.name === name) ?? null,
     registry: {
       getItem: (type: string, name: string) => definitions(type).find((d: any) => d.name === name),
       listItems: (type: string) => definitions(type),
       isPackageDisabled: () => false,
-      getObject: (name: string) => (name in data ? { name } : OBJECTS.find((o) => o.name === name)),
-      getAllObjects: () => OBJECTS,
+      getObject: (name: string) => (name in data ? { name } : objects.find((o) => o.name === name)),
+      getAllObjects: () => objects,
     },
     find: async (object: string, query: any) => {
       if (object === opts.failOn) throw Object.assign(new Error('store down'), { code: 'ECONNREFUSED' });
       return (data[object] ?? []).filter((r) => matches(r, query?.where)).slice(0, query?.limit ?? Infinity);
     },
   };
-  const metadata: any = { get: async () => null, list: async (type: string) => (type === 'position' ? POSITIONS : SETS) };
+  const metadata: any = { get: async () => null, list: async (type: string) => (type === 'position' ? POSITIONS : sets) };
   const services: Record<string, any> = { manifest: { register: vi.fn() }, objectql: ql, metadata };
   const ctx: any = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -361,6 +363,28 @@ describe('describeObjectAccess — who may do what on one object', () => {
     const none = await svc.describeObjectAccess!('account', { isSystem: true } as any);
     expect(none.organizationId).toBeNull();
     expect(none.positions.every((p) => p.holderCount === null)).toBe(true);
+  });
+
+  it('a person with studio.access who may read both assignment tables is told the counts, as the system is', async () => {
+    const auditor = set('access_auditor', { sys_user_position: { allowRead: true }, sys_user_permission_set: { allowRead: true } });
+    // The grant tables are registered here, so the person's own read admission decides.
+    const { svc } = await boot(tables(), { extraSets: [auditor], extraObjects: ['sys_user_position', 'sys_user_permission_set'] });
+    const asSystem = await svc.describeObjectAccess!('account', ADMIN);
+    const asPerson = await svc.describeObjectAccess!('account', {
+      userId: 'u1', tenantId: ORG, positions: ['sales_rep'], permissions: ['crm_sales_user', 'access_auditor'], systemPermissions: ['studio.access'],
+    } as any);
+    expect(asPerson.permissionSets.some((s) => s.holderCount !== null)).toBe(true);
+    expect(asPerson.positions.some((p) => p.holderCount !== null)).toBe(true);
+    expect(asPerson).toEqual(asSystem);
+  });
+
+  it('a baseline set says so: its positions and counts do not include the baseline every member holds', async () => {
+    const { svc } = await boot();
+    const out = await svc.describeObjectAccess!('note', ADMIN);
+    const baseline = out.permissionSets.find((s) => s.permissionSet === 'member_default');
+    expect(baseline).toMatchObject({ baseline: 'member', allowRead: true, positions: [], holderCount: 0 });
+    const account = await svc.describeObjectAccess!('account', ADMIN);
+    expect(account.permissionSets.every((s) => s.baseline === null)).toBe(true);
   });
 
   it('throws when a read fails — never an answer that nobody may act', async () => {
