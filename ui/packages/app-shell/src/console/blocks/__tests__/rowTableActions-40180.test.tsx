@@ -309,7 +309,7 @@ describe('row-table row action inputs (objectstack#41731)', () => {
     const menu = await openMenu(0);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Turn off' }));
     await waitFor(() => expect(apiHandler).toHaveBeenCalledTimes(1));
-    expect(onConfirm.mock.calls[0][0]).toBe('Turn this AI off?');
+    expect((onConfirm.mock.calls[0] as unknown[])[0]).toBe('Turn this AI off?');
     expect(onParamCollection).not.toHaveBeenCalled();
   });
 
