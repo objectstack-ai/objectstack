@@ -5678,6 +5678,7 @@ const ar = {
       pending: "قيد الانتظار",
       running: "قيد التنفيذ",
       awaitingApproval: "بانتظار الموافقة",
+      awaitingForm: "بانتظار تعبئة النموذج",
       responded: "تمت الاستجابة",
       completed: "مكتمل",
       error: "خطأ",

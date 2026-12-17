@@ -5260,6 +5260,7 @@ const de = {
       pending: "Ausstehend",
       running: "Läuft",
       awaitingApproval: "Wartet auf Freigabe",
+      awaitingForm: "Wartet auf Formular",
       responded: "Beantwortet",
       completed: "Abgeschlossen",
       error: "Fehler",

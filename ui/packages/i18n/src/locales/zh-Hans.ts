@@ -5519,6 +5519,7 @@ const zh = {
       pending: '等待中',
       running: '运行中',
       awaitingApproval: '待确认',
+      awaitingForm: '待填写表单',
       responded: '已回复',
       completed: '已完成',
       error: '出错',

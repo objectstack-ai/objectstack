@@ -40,6 +40,10 @@
  * too. The face is off while that dialog waits on the person, comes on when
  * the collected values go out, and ends at the answer as above; a cancelled
  * dialog leaves it idle (see the last `describe`s).
+ *
+ * An `action:group` member builds its own def, so it draws the same face in
+ * both display modes: its own button inline, the group's trigger in a
+ * dropdown (the closing `describe`).
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -53,6 +57,7 @@ import { ActionProvider } from '@object-ui/react';
 import '../action-button';
 import '../action-icon';
 import '../action-menu';
+import '../action-group';
 
 const LABEL = 'Create key';
 const KEY = 'osk_one_time_value';
@@ -338,6 +343,102 @@ describe('the busy face is off while the param dialog is open, and on once the v
     await act(async () => { close(null); });
     expect(isBusy(face)).toBe(false);
     await pressAgain(kind);
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(2));
+    await act(async () => { close(null); });
+  });
+});
+
+describe('action:group — a member\'s face is drawn only while its request is out', () => {
+  type Mode = 'inline' | 'dropdown';
+  const MODES: Mode[] = ['inline', 'dropdown'];
+  const PARAMS = [{ name: 'name', label: 'Name', type: 'text', required: true }];
+  const RESULT = { resultDialog: { title: 'Key created', fields: [{ path: 'key' }] } };
+
+  let close: (values: Record<string, unknown> | null) => void;
+  let paramDialog: ReturnType<typeof vi.fn<ParamCollectionHandler>>;
+  beforeEach(() => {
+    paramDialog = vi.fn<ParamCollectionHandler>(
+      () => new Promise<Record<string, any> | null>((resolve) => { close = resolve; }),
+    );
+  });
+
+  /** Mount a group of one member and press it; answer the element that draws its face. */
+  async function pressMember(mode: Mode, decl: Record<string, unknown>, mount = true) {
+    if (mount) {
+      render(
+        <ActionProvider handlers={{ script }} onParamCollection={paramDialog} onResultDialog={resultDialog} onToast={vi.fn()}>
+          {surface('action:group', { type: 'action:group', display: mode, actions: [decl] })}
+        </ActionProvider>,
+      );
+    }
+    if (mode === 'inline') {
+      const button = screen.getByRole('button', { name: LABEL });
+      fireEvent.click(button);
+      return button;
+    }
+    // The menu stays open after a press (`onSelect` prevents its close), and
+    // while it is open the trigger is hidden from the accessibility tree.
+    const open = screen.queryByRole('menu');
+    const trigger = open ? null : screen.getByRole('button', { name: /actions/i });
+    if (trigger) fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(within(open ?? await screen.findByRole('menu')).getByRole('menuitem', { name: LABEL }));
+    return trigger as HTMLElement;
+  }
+
+  it.each(MODES)('%s — not busy while the result dialog is open', async (mode) => {
+    const face = await pressMember(mode, declaration(RESULT));
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    expect(resultDialog.mock.calls[0][1]).toEqual({ key: KEY });
+    await waitFor(() => expect(isBusy(face), `${mode} member still busy behind the open result dialog`).toBe(false));
+    await act(async () => { acknowledge(); });
+    expect(isBusy(face)).toBe(false);
+  });
+
+  it.each(MODES)('%s — not busy while the param dialog is open', async (mode) => {
+    const face = await pressMember(mode, declaration({ params: PARAMS }));
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+    expect(script).not.toHaveBeenCalled();
+    await waitFor(() => expect(isBusy(face), `${mode} member busy behind the open param dialog`).toBe(false));
+    await act(async () => { close(null); });
+  });
+
+  it.each(MODES)('%s — busy once the collected values go out, and not behind the result dialog the answer opens', async (mode) => {
+    let answer!: (result: ActionResult) => void;
+    script.mockImplementation(() => new Promise<ActionResult>((resolve) => { answer = resolve; }));
+    const face = await pressMember(mode, declaration({ params: PARAMS, ...RESULT }));
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+
+    await act(async () => { close({ name: 'ci' }); });
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(1));
+    expect(script.mock.calls[0][0].params).toEqual(expect.objectContaining({ name: 'ci' }));
+    expect(isBusy(face), `${mode} member not busy while the collected values are in flight`).toBe(true);
+
+    await act(async () => { answer({ success: true, data: { key: KEY } }); });
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isBusy(face), `${mode} member still busy behind the open result dialog`).toBe(false));
+    await act(async () => { acknowledge(); });
+    expect(isBusy(face)).toBe(false);
+  });
+
+  it.each(MODES)('%s — a cancelled param dialog leaves the face idle', async (mode) => {
+    const face = await pressMember(mode, declaration({ params: PARAMS }));
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+    await act(async () => { close(null); });
+    expect(script).not.toHaveBeenCalled();
+    expect(isBusy(face)).toBe(false);
+  });
+
+  it.each(MODES)('%s — a second press while the param dialog is open does not dispatch again', async (mode) => {
+    await pressMember(mode, declaration({ params: PARAMS }));
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+
+    await pressMember(mode, declaration(), false);
+    await act(async () => {});
+    expect(paramDialog, `${mode} member opened a second param dialog while the first was open`).toHaveBeenCalledTimes(1);
+
+    // Released once the dialog is cancelled: a press opens it again.
+    await act(async () => { close(null); });
+    await pressMember(mode, declaration(), false);
     await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(2));
     await act(async () => { close(null); });
   });

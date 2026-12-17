@@ -27,7 +27,7 @@ import {
 import type { detectPackageRemovedResult } from '../mapMessages';
 import type { ChatbotEnhancedProps, ChatbotEnhancedToolInvocation, ToolDecisionState } from './types';
 import { PENDING_ACTION_SESSION_REQUIRED_REASON } from '../pendingActionLapse';
-import { SmartToolOutput, ToolRunningTimer } from './toolSummary';
+import { SmartToolOutput, ToolRunningTimer, isPausedScreenRun } from './toolSummary';
 import {
   formatRecordWriteFile,
   formatRecordWriteValue,
@@ -224,7 +224,17 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
     expired: { state: 'output-denied', label: expiredLabel },
     error: { state: 'output-error', label: toolStatusLabels['output-error'] },
   };
-  const badge = recordWriteOutcome ? recordWriteBadge[recordWriteOutcome] : undefined;
+  // objectstack#41702 — a call that answered with a flow run paused on a form
+  // is not done: its badge waits (the clock), and says it waits on a form,
+  // instead of the part's 「已完成」.
+  const pausedRunBadge: { state: keyof ToolStatusLabels; label?: string } | undefined =
+    state === 'output-available' && isPausedScreenRun(tool.result)
+      ? {
+          state: 'approval-requested',
+          label: tt('chatbot.toolState.awaitingForm', 'Waiting on a form'),
+        }
+      : undefined;
+  const badge = recordWriteOutcome ? recordWriteBadge[recordWriteOutcome] : pausedRunBadge;
   const hidePendingPayload =
     state === 'approval-requested' && Boolean(tool.pendingActionId);
   // objectui#7254 / cloud#1658 — `humanizeToolName`'s translator seam has

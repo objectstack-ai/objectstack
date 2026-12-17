@@ -40,6 +40,7 @@ import * as React from 'react';
 import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
+  AiAgentBackgroundWriteBackAccessSchema,
   AiAgentRunErrorSchema,
   AiAgentRunResponseSchema,
   AiAgentRunsResponseSchema,
@@ -96,10 +97,12 @@ async function classify<T, E = AiAgentRunError>(
   res: Response,
   dataSchema: ParseableSchema,
   errorSchema: ParseableSchema = AiAgentRunErrorSchema,
+  readData: (data: unknown) => unknown = (data) => data,
 ): Promise<AgentRunCallResult<T, E>> {
   const body = (await res.json().catch(() => null)) as
     | { success?: boolean; data?: T; error?: unknown }
     | null;
+  if (body && body.data !== undefined) body.data = readData(body.data) as T;
   const raw = body && typeof body.error === 'object' && body.error !== null ? (body.error as Record<string, unknown>) : null;
   if (res.status === 501 || (res.status === 404 && raw?.code === 'ROUTE_NOT_FOUND')) {
     return { kind: 'not_configured' };
@@ -307,6 +310,51 @@ export function formatRunSeconds(ms: number | undefined): string | null {
 // ── The background routes ─────────────────────────────────────────────────
 
 /** `GET .../background`: the agent's background state as the host keeps it. */
+const WRITE_BACK_ACCESS_VALUES: ReadonlySet<string> = new Set(AiAgentBackgroundWriteBackAccessSchema.options);
+
+/**
+ * The background answer as this console reads it: a `writeBackAccess`
+ * reading it does not know (a value a newer host added) is dropped, so an
+ * advisory reading never fails the whole answer and blanks the tab. Every
+ * other member is judged by the contract as it stands.
+ */
+export function readBackgroundAnswer(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const reading = (data as { writeBackAccess?: unknown }).writeBackAccess;
+  if (reading === undefined || (typeof reading === 'string' && WRITE_BACK_ACCESS_VALUES.has(reading))) return data;
+  const { writeBackAccess: _unknown, ...rest } = data as Record<string, unknown>;
+  return rest;
+}
+
+/**
+ * Re-read while the Background tab is shown and the person comes back to the
+ * page (the window regains focus or the document becomes visible again): the
+ * fix for a warning on the tab, such as assigning the account permissions, is
+ * made in another tab. Back-to-back focus and visibility events within a
+ * second count once.
+ */
+export function useReloadOnReturn(active: boolean, reload: () => void): void {
+  const reloadRef = React.useRef(reload);
+  reloadRef.current = reload;
+  React.useEffect(() => {
+    if (!active || typeof window === 'undefined') return;
+    let last = 0;
+    const onReturn = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - last < 1000) return;
+      last = now;
+      reloadRef.current();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [active]);
+}
+
 export async function fetchAgentBackground(
   agentName: string,
   signal?: AbortSignal,
@@ -317,7 +365,12 @@ export async function fetchAgentBackground(
       headers: { 'Content-Type': 'application/json' },
       signal,
     });
-    return await classify<AiAgentBackground, AiAgentBackgroundError>(res, AiAgentBackgroundSchema, AiAgentBackgroundErrorSchema);
+    return await classify<AiAgentBackground, AiAgentBackgroundError>(
+      res,
+      AiAgentBackgroundSchema,
+      AiAgentBackgroundErrorSchema,
+      readBackgroundAnswer,
+    );
   } catch {
     return { kind: 'offline' };
   }
@@ -338,7 +391,12 @@ export async function updateAgentBackground(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    return await classify<AiAgentBackground, AiAgentBackgroundError>(res, AiAgentBackgroundSchema, AiAgentBackgroundErrorSchema);
+    return await classify<AiAgentBackground, AiAgentBackgroundError>(
+      res,
+      AiAgentBackgroundSchema,
+      AiAgentBackgroundErrorSchema,
+      readBackgroundAnswer,
+    );
   } catch {
     return { kind: 'offline' };
   }
@@ -359,7 +417,10 @@ export function isBackgroundIdle(state: AgentBackgroundState): boolean {
 /**
  * The agent's background state, read when `enabled` first turns on and again
  * on each `reloadKey` change. `replace` installs the answer a `PUT` returned,
- * which is the same shape, without a second read.
+ * which is the same shape, without a second read. Once a state is shown, a
+ * re-read that fails keeps it, and a re-read that started before the latest
+ * `PUT` answer was installed is dropped: it would put back what the write
+ * changed.
  */
 export function useAgentBackground(
   agentName: string,
@@ -367,16 +428,20 @@ export function useAgentBackground(
   reloadKey: number,
 ): { state: AgentBackgroundState; replace: (data: AiAgentBackground) => void } {
   const [state, setState] = React.useState<AgentBackgroundState>({ status: 'loading' });
+  // Bumped by each installed `PUT` answer: a read that started before it carries an older state.
+  const writes = React.useRef(0);
 
   React.useEffect(() => {
     if (!enabled || !agentName) return;
     const controller = new AbortController();
     let alive = true;
+    const startedAfter = writes.current;
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     (async () => {
       const result = await fetchAgentBackground(agentName, controller.signal);
-      if (!alive) return;
-      setState(toBackgroundState(result));
+      if (!alive || writes.current !== startedAfter) return;
+      // A re-read that fails keeps the state already shown rather than replacing it with the failure.
+      setState((prev) => (prev.status === 'ready' && result.kind !== 'ok' ? prev : toBackgroundState(result)));
     })();
     return () => {
       alive = false;
@@ -384,7 +449,10 @@ export function useAgentBackground(
     };
   }, [agentName, enabled, reloadKey]);
 
-  const replace = React.useCallback((data: AiAgentBackground) => setState({ status: 'ready', data }), []);
+  const replace = React.useCallback((data: AiAgentBackground) => {
+    writes.current += 1;
+    setState({ status: 'ready', data });
+  }, []);
   return { state, replace };
 }
 

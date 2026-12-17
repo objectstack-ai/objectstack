@@ -5519,6 +5519,7 @@ const zhHant = {
       pending: '等待中',
       running: '執行中',
       awaitingApproval: '待確認',
+      awaitingForm: '待填寫表單',
       responded: '已回覆',
       completed: '已完成',
       error: '出錯',

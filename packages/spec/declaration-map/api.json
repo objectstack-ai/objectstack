@@ -30,6 +30,8 @@
     "AiAgentBackgroundSwitchSchema": "api/AiAgentBackgroundSwitch",
     "AiAgentBackgroundUpdateRequest": "api/AiAgentBackgroundUpdateRequest",
     "AiAgentBackgroundUpdateRequestSchema": "api/AiAgentBackgroundUpdateRequest",
+    "AiAgentBackgroundWriteBackAccess": "api/AiAgentBackgroundWriteBackAccess",
+    "AiAgentBackgroundWriteBackAccessSchema": "api/AiAgentBackgroundWriteBackAccess",
     "AiAgentCapabilities": "api/AiAgentCapabilities",
     "AiAgentCapabilitiesSchema": "api/AiAgentCapabilities",
     "AiAgentChatRequest": "api/AiAgentChatRequest",
