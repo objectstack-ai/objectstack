@@ -300,8 +300,9 @@ export type UpdatePreconditionValue = string | number | boolean | null;
  *
  * A caller that read a record, worked on it, and now writes back must not
  * overwrite an edit someone else made in between. Reading `updated_at` again
- * and then writing leaves that window open; `expect` closes it: the write is
- * conditional on the stored row still holding the values the caller read.
+ * and then writing leaves that window open; `expect` narrows it to the grain
+ * of the values compared: the write is conditional on the stored row still
+ * holding the values the caller read (see "An instant compares at 1 ms").
  *
  *   await engine.update('account', { id, summary }, {
  *     context,
@@ -323,18 +324,34 @@ export type UpdatePreconditionValue = string | number | boolean | null;
  *   the data door. The `before*` hooks have run by then, as they run before any
  *   refusal the driver makes. Retrying is the caller's call: read the row
  *   again and decide.
- * - **Equality only.** Each key is a field the object declares, and each value
- *   is a scalar (`null` meaning "stored empty"). An operator object, an array,
- *   `undefined`, a key the object does not declare, an empty `expect`, or
- *   `expect` on a predicate (`where` / `multi`) update is refused before
- *   anything runs: a predicate update states its condition in `where`.
+ * - **Equality only.** Each key is a stored column the object declares (or
+ *   `id` / `created_at` / `updated_at`, which every table carries), and each
+ *   value is a scalar (`null` meaning "stored empty"). An operator object, an
+ *   array, a `Date`, `undefined`, a key the object does not declare, a
+ *   `formula` field (computed on read, no column to compare), an empty
+ *   `expect`, or `expect` on a predicate (`where` / `multi`) update is refused
+ *   before anything runs: a predicate update states its condition in `where`.
+ * - **An instant compares at 1 ms.** On a `datetime` field and on
+ *   `created_at` / `updated_at`, the value is an instant (the ISO string a read
+ *   returned, or epoch milliseconds), and it matches any stored value within
+ *   that millisecond: the engine compares `[t, t + 1 ms)`, because PostgreSQL
+ *   stores microseconds and a read presents the millisecond. Two writes inside
+ *   one millisecond can therefore leave `updated_at` reading the same, and a
+ *   compare on it alone cannot tell them apart; compare a field the write
+ *   itself sets as well when that window matters.
  * - **Judged like a read.** A non-system caller may not compare a `secret` /
  *   `password` column, and, where the security plugin is mounted, a field the
  *   caller cannot read is refused `403` as a filter on it would be — otherwise
  *   the 409 would answer what the field holds.
  * - **Compare the value as read.** Pass the value an engine read of the row
- *   returned (`updated_at` as `find` / `findOne` present it). A driver with no
- *   conditional `updateMany` writes unconditionally, logged once per process.
+ *   returned (`updated_at` as `find` / `findOne` present it: the ISO string).
+ *   A caller holding a `Date` passes its `toISOString()`.
+ * - **Where it does not hold.** A driver with no conditional `updateMany`
+ *   writes unconditionally, logged once per process: the protection is only
+ *   as strong as the driver under the object. An `IDataEngine` implementation
+ *   that cannot honour `expect` must refuse a call that carries it, never
+ *   ignore it, since ignoring it turns a conditional write into an
+ *   unconditional one with no sign.
  *
  * In-process only, like `strictReadonlyWrites`: a write precondition is not
  * settable from a wire body, so it lives on this contract and not in the

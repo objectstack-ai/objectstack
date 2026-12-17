@@ -20,8 +20,13 @@
  *  - two writers holding the same read: exactly one lands;
  *  - a field the caller cannot read is refused 403 in `expect` as in `where`;
  *  - a credential column is refused for a non-system caller (ADR-0100);
- *  - misuse (predicate update, empty, undeclared field, non-scalar) is refused
- *    before anything runs.
+ *  - misuse (predicate update, empty, undeclared field, a formula field,
+ *    non-scalar, an instant column given no instant) is refused before
+ *    anything runs.
+ *
+ * SQLite stores the millisecond the read presents; the PostgreSQL / MySQL
+ * half of the `updated_at` compare (microsecond storage on PostgreSQL) is
+ * pinned in driver-sql's `sql-driver-41708-instant-ms-range-compare.test.ts`.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -80,6 +85,7 @@ async function boot(): Promise<Rig> {
           rating: { name: 'rating', type: 'number', label: 'Rating' },
           salary: { name: 'salary', type: 'number', label: 'Salary' },
           pin: { name: 'pin', type: 'password', label: 'PIN' },
+          double_rating: { name: 'double_rating', type: 'formula', expression: 'rating * 2', label: 'Double rating' },
         },
       },
     ],
@@ -237,6 +243,8 @@ describe('[ADR-0142 D4] by-id update `expect` — misuse is refused before anyth
     ['naming an undeclared field', (e) => e.update(NOTE, { id: 'n1', summary: 'x' }, { context: { ...CALLER }, expect: { colour: 'red' } }), /'colour'.*does not declare/],
     ['with an operator value', (e) => e.update(NOTE, { id: 'n1', summary: 'x' }, { context: { ...CALLER }, expect: { rating: { $gt: 1 } } as never }), /equality only/],
     ['with an undefined value', (e) => e.update(NOTE, { id: 'n1', summary: 'x' }, { context: { ...CALLER }, expect: { rating: undefined } as never }), /equality only/],
+    ['naming a formula field (no stored column)', (e) => e.update(NOTE, { id: 'n1', summary: 'x' }, { context: { ...CALLER }, expect: { double_rating: 6 } }), /'double_rating'.*no stored column/],
+    ['with a value on updated_at that names no instant', (e) => e.update(NOTE, { id: 'n1', summary: 'x' }, { context: { ...CALLER }, expect: { updated_at: 'yesterday' } }), /compares an instant on 'updated_at'/],
     ['not a plain object', (e) => e.update(NOTE, { id: 'n1', summary: 'x' }, { context: { ...CALLER }, expect: [['rating', 3]] as never }), /plain object/],
   ];
   for (const [name, call, why] of cases) {
