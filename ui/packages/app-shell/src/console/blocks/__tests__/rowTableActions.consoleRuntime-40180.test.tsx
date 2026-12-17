@@ -54,8 +54,21 @@ import {
   createElementApiReread,
 } from '@object-ui/react';
 import type { DeclaredNode } from '@object-ui/types';
+import type { ActionParamDef } from '@object-ui/core';
+import { getLazyFieldWidget } from '@object-ui/fields';
 import { ConsoleActionRuntimeProvider } from '../../../hooks/useConsoleActionRuntime';
+import { paramToField } from '../../../utils/paramToField';
 import '../productBlocks';
+
+// The row action inputs below (objectstack#41731) are drawn by the param
+// dialog through lazy field widgets; settle the two faces they draw (a
+// textarea and a tags list) at module scope, where no test or hook timeout
+// applies, asked for exactly as the dialog asks (`paramToField(param).type`).
+await Promise.all(
+  (['textarea', 'tags'] as const).map((type) =>
+    (getLazyFieldWidget(paramToField({ name: 'x', label: 'x', type } as ActionParamDef).type) as unknown as { load(): Promise<unknown> }).load(),
+  ),
+);
 
 const SENTENCE = 'Company Name is required';
 
@@ -152,5 +165,114 @@ describe('row-table row actions through the console runtime (objectstack#40180)'
     expect(onRefresh).not.toHaveBeenCalled();
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('row-table-row-2')).toBeNull();
+  });
+});
+
+describe('row-table row action inputs through the console runtime (objectstack#41731)', () => {
+  const ACTORS = [{ id: 'a1', name: 'Scout' }];
+  const TURN_OFF = {
+    name: 'turn_off',
+    label: { en: 'Turn off', 'zh-CN': '停用' },
+    type: 'api',
+    target: '/api/v1/ai-governance/workforce/disable',
+    values: { actorId: 'id' },
+    confirmText: { en: 'Turn this AI off in this organization?', 'zh-CN': '在本组织停用这个 AI 吗?' },
+    params: [{
+      name: 'reason',
+      label: { en: 'Reason', 'zh-CN': '原因' },
+      type: 'textarea',
+      required: true,
+      placeholder: { en: 'Why it is turned off', 'zh-CN': '为什么停用' },
+    }],
+  };
+  const LIMIT = {
+    name: 'limit',
+    label: { en: 'Limit access', 'zh-CN': '限定访问' },
+    type: 'api',
+    target: '/api/v1/ai-governance/workforce/scope',
+    values: { actorId: 'id' },
+    confirmText: { en: 'Limit this AI to these objects?', 'zh-CN': '把这个 AI 限定在这些对象上吗?' },
+    params: [{ name: 'grants', label: { en: 'Objects', 'zh-CN': '对象' }, type: 'tags', required: true }],
+  };
+
+  function renderActors(language: string) {
+    authFetchSpy.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ success: true }),
+    });
+    const schema = {
+      type: 'row-table',
+      properties: { rows: ACTORS, columns: [{ path: 'name', label: 'AI' }], rowActions: [TURN_OFF, LIMIT] },
+    } as unknown as DeclaredNode;
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <MemoryRouter>
+          <ConsoleActionRuntimeProvider dataSource={{}} objects={[]} onRefresh={vi.fn()}>
+            <SchemaRendererContext.Provider value={{ dataSource: null }}>
+              <SchemaRenderer schema={schema} />
+            </SchemaRendererContext.Provider>
+          </ConsoleActionRuntimeProvider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+  }
+
+  async function pick(label: string) {
+    const trigger = await screen.findByTestId('row-table-actions-trigger-0');
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: label }));
+    return screen.findByRole('dialog');
+  }
+
+  it('refuses an empty required reason in the dialog, then sends the reason with the row\'s values', async () => {
+    renderActors('en');
+    const dialog = await pick('Turn off');
+    expect(within(dialog).getByText('Turn this AI off in this organization?')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByText('Reason is required')).toBeInTheDocument();
+    expect(authFetchSpy).not.toHaveBeenCalled();
+    // Still open, so the person can say why.
+    const reason = await within(dialog).findByLabelText(/Reason/);
+    expect(reason.tagName).toBe('TEXTAREA');
+    fireEvent.change(reason, { target: { value: 'Wrong replies\nto customers' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(authFetchSpy).toHaveBeenCalledTimes(1));
+    const [url, init] = authFetchSpy.mock.calls[0];
+    expect(String(url)).toContain('/api/v1/ai-governance/workforce/disable');
+    expect(JSON.parse(init.body)).toEqual({ actorId: 'a1', reason: 'Wrong replies\nto customers' });
+  });
+
+  it('sends a list input as its items', async () => {
+    renderActors('en');
+    const dialog = await pick('Limit access');
+    const objects = await within(dialog).findByLabelText(/Objects/);
+    for (const item of ['account:read', 'opportunity:write']) {
+      fireEvent.change(objects, { target: { value: item } });
+      fireEvent.keyDown(objects, { key: 'Enter' });
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(authFetchSpy).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(authFetchSpy.mock.calls[0][1].body)).toEqual({
+      actorId: 'a1',
+      grants: ['account:read', 'opportunity:write'],
+    });
+  });
+
+  it('shows no English in the dialog under zh-CN, its refusal included', async () => {
+    renderActors('zh');
+    const dialog = await pick('停用');
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+    expect(await within(dialog).findByText('原因 为必填项')).toBeInTheDocument();
+    const text = dialog.textContent ?? '';
+    expect(text).toContain('停用');
+    expect(text).toContain('在本组织停用这个 AI 吗?');
+    // "AI" is the product's own word in the Chinese copy; nothing else is Latin script.
+    expect(text.replace(/\bAI\b/gu, '')).not.toMatch(/\p{Script=Latin}/u);
+    expect((within(dialog).getByLabelText(/原因/) as HTMLTextAreaElement).placeholder).toBe('为什么停用');
+    expect(authFetchSpy).not.toHaveBeenCalled();
   });
 });

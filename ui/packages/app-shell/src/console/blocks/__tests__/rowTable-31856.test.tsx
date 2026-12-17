@@ -21,6 +21,7 @@ import { I18nProvider } from '@object-ui/i18n';
 import { SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { DeclaredNode } from '@object-ui/types';
 import { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from '@object-ui/plugin-grid/core';
+import { RowTableBlockSchema, RowTableSecondaryPartSchema } from '@object-ui/types/zod';
 import '../productBlocks';
 
 const ACTORS = {
@@ -242,5 +243,126 @@ describe('row-table compact rows (#41645)', () => {
       }
       expect(th.classList.contains('h-12'), `header "${th.className}" keeps the primitive's 48px`).toBe(false);
     }
+  });
+});
+
+describe('row-table second line and phone cards (#41731)', () => {
+  const PEOPLE = [
+    { name: 'Ada', state: 'off', off: { byName: 'Li Xiaomei', reason: 'Wrong replies', at: '2026-11-09T08:30:00Z' } },
+    { name: 'Grace', state: 'on', off: null },
+    { name: 'Linus', state: 'off', off: { reason: 'Paused by audit' } },
+  ];
+  const STATE = {
+    path: 'state',
+    label: { en: 'Status', 'zh-CN': '状态' },
+    format: 'badge',
+    enum: { on: 'On', off: 'Off' },
+    tones: { on: 'success', off: 'neutral' },
+    secondary: [{ path: 'off.byName', label: { en: 'By', 'zh-CN': '操作人' } }, { path: 'off.reason' }],
+  };
+  const PEOPLE_COLUMNS = [{ path: 'name', label: 'Name' }, STATE];
+
+  it('draws a column\'s second line, muted, under the value, only on the rows that have it', () => {
+    renderTable({ rows: PEOPLE, columns: PEOPLE_COLUMNS }, false);
+    const line = screen.getByTestId('row-table-secondary-0-1');
+    expect(line.textContent).toBe('By Li Xiaomei · Wrong replies');
+    expect(line.className).toContain('text-muted-foreground');
+    // The value is still drawn above it, as the column's badge.
+    expect(within(screen.getByTestId('row-table-row-0')).getByText('Off')).toHaveAttribute('data-tone', 'neutral');
+    // A row whose parts hold nothing draws no line at all, not an empty one.
+    expect(screen.queryByTestId('row-table-secondary-1-1')).toBeNull();
+    expect(cells(1)[1]).toBe('On');
+    // A part with no value is left out, and its word with it.
+    expect(screen.getByTestId('row-table-secondary-2-1').textContent).toBe('Paused by audit');
+  });
+
+  it('draws a datetime part as an instant in the display time zone', () => {
+    setDisplayTimeZone('Asia/Tokyo');
+    renderTable({
+      rows: PEOPLE,
+      columns: [{ path: 'name', label: 'Name', secondary: [{ path: 'off.at', label: 'Since', format: 'datetime' }] }],
+    }, false);
+    expect(screen.getByTestId('row-table-secondary-0-0').textContent)
+      .toBe(`Since ${formatDateTime('2026-11-09T08:30:00Z', { locale: 'en', style: 'compact' })}`);
+    expect(screen.queryByTestId('row-table-secondary-1-0')).toBeNull();
+  });
+
+  it.each([
+    [[], 'row-table: columns[1].secondary is not a list of 1 to 4 parts'],
+    [[{ path: 'a' }, { path: 'b' }, { path: 'c' }, { path: 'd' }, { path: 'e' }], 'row-table: columns[1].secondary is not a list of 1 to 4 parts'],
+    [[{ path: 'off.reason', tone: 'warning' }], 'row-table: columns[1].secondary[0].tone is not a key a second-line part reads: path, label, format.'],
+    [[{ path: '${data.x}' }], 'row-table: columns[1].secondary[0].path is not a dotted path into the row.'],
+    [[{ path: 'off.reason', label: ' ' }], 'row-table: columns[1].secondary[0].label is not a string or a translation map.'],
+    [[{ path: 'off.reason', format: 'enum' }], 'row-table: columns[1].secondary[0].format "enum" is not one of text, datetime.'],
+  ])('refuses a second line it cannot read with the error panel (%#)', (secondary, sentence) => {
+    renderTable({ rows: PEOPLE, columns: [{ path: 'name', label: 'Name' }, { ...STATE, secondary }] }, false);
+    expect(screen.getByTestId('row-table-datasource-error').textContent).toContain(sentence);
+    expect(screen.queryByTestId('row-table-block')).toBeNull();
+  });
+
+  it('draws the table from md up and one card per row below it, the card holding every column', () => {
+    renderTable({ rows: PEOPLE, columns: [...PEOPLE_COLUMNS, { path: 'off.reason', label: 'Reason' }] }, false);
+    // Two faces of the same rows, switched by the viewport, never by a script.
+    expect(screen.getByTestId('row-table-table-face').className.split(/\s+/)).toEqual(['hidden', 'md:block']);
+    const cards = screen.getByTestId('row-table-cards');
+    expect(cards.className.split(/\s+/)).toContain('md:hidden');
+    expect(within(cards).getAllByRole('listitem')).toHaveLength(3);
+    // The card leads with the first column, then lists every other column as
+    // its label and its value, the second line included.
+    expect(screen.getByTestId('row-table-card-lead-0').textContent).toBe('Ada');
+    const terms = within(screen.getByTestId('row-table-card-0')).getAllByRole('term').map((t) => t.textContent);
+    expect(terms).toEqual(['Status', 'Reason']);
+    expect(within(screen.getByTestId('row-table-card-value-0-1')).getByText('Off')).toHaveAttribute('data-tone', 'neutral');
+    expect(screen.getByTestId('row-table-card-secondary-0-1').textContent).toBe('By Li Xiaomei · Wrong replies');
+    expect(screen.getByTestId('row-table-card-value-1-2').textContent).toBe('—');
+  });
+
+  it('keeps a row\'s menu in its card\'s top corner, beside the first column, with a 44px target', () => {
+    renderTable({
+      rows: PEOPLE,
+      columns: PEOPLE_COLUMNS,
+      rowActions: [{ name: 'turn_on', label: 'Turn on', visible: "record.state == 'off'", type: 'api', target: '/x' }],
+      rowActionsFallback: 'Nothing to do',
+    }, false);
+    const corner = screen.getByTestId('row-table-card-actions-0');
+    // In the card's first line, after the lead: the card's head is the lead and the corner.
+    expect(corner.parentElement?.firstElementChild).toBe(screen.getByTestId('row-table-card-lead-0'));
+    const trigger = within(corner).getByTestId('row-table-card-actions-trigger-0');
+    expect(trigger.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-11', 'w-11']));
+    expect(trigger.className).not.toMatch(/\bsm:/);
+    // A row that offers nothing shows the fallback there, and the table face keeps its own ids.
+    expect(screen.getByTestId('row-table-card-actions-fallback-1').textContent).toBe('Nothing to do');
+    expect(screen.getByTestId('row-table-actions-trigger-0')).toBeInTheDocument();
+  });
+});
+
+describe('row-table second line — the zod arm (#41731)', () => {
+  const node = (columns: unknown[]) => ({ type: 'row-table', properties: { rows: [], columns } });
+
+  it('accepts a second line of parts, a word on each optional', () => {
+    const parsed = RowTableBlockSchema.safeParse(node([{
+      path: 'state',
+      label: 'Status',
+      format: 'badge',
+      secondary: [{ path: 'off.byName', label: { en: 'By', 'zh-CN': '操作人' } }, { path: 'off.at', format: 'datetime' }],
+    }]));
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  });
+
+  it.each([
+    [[], ['properties', 'columns', 0, 'secondary']],
+    [[{ path: 'a' }, { path: 'b' }, { path: 'c' }, { path: 'd' }, { path: 'e' }], ['properties', 'columns', 0, 'secondary']],
+    [[{ path: 'a..b' }], ['properties', 'columns', 0, 'secondary', 0, 'path']],
+    [[{ path: 'a', label: ' ' }], ['properties', 'columns', 0, 'secondary', 0, 'label']],
+    [[{ path: 'a', format: 'badge' }], ['properties', 'columns', 0, 'secondary', 0, 'format']],
+  ])('refuses a malformed second line at its path (%#)', (secondary, path) => {
+    const parsed = RowTableBlockSchema.safeParse(node([{ path: 'name', label: 'Name', secondary }]));
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(path);
+  });
+
+  it('refuses a part key it does not read', () => {
+    const parsed = RowTableSecondaryPartSchema.safeParse({ path: 'a', tone: 'warning' });
+    expect(parsed.error?.issues.map((issue) => issue.code)).toContain('unrecognized_keys');
   });
 });

@@ -24,7 +24,7 @@ import type { ActionDef, ActionResult } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
 import { ActionProvider, SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { DeclaredNode } from '@object-ui/types';
-import { RowTableRowActionSchema, RowTableBlockSchema } from '@object-ui/types/zod';
+import { RowTableRowActionParamSchema, RowTableRowActionSchema, RowTableBlockSchema } from '@object-ui/types/zod';
 import '../productBlocks';
 
 const APPS = [
@@ -240,5 +240,126 @@ describe('row-table row actions — the zod arm (objectstack#40180)', () => {
     expect(repeated.error?.issues.map((issue) => issue.path)).toContainEqual(['properties', 'rowActions', 1, 'name']);
     const orphan = RowTableBlockSchema.safeParse(node({ rows: [], columns: COLUMNS, rowActionsFallback: 'x' }));
     expect(orphan.error?.issues.map((issue) => issue.path)).toContainEqual(['properties', 'rowActionsFallback']);
+  });
+});
+
+describe('row-table row action inputs (objectstack#41731)', () => {
+  const ACTORS = [{ id: 'a1', name: 'Scout', state: 'on' }];
+  const TURN_OFF = {
+    name: 'turn_off',
+    label: { en: 'Turn off', 'zh-CN': '停用' },
+    type: 'api',
+    target: '/api/v1/ai-governance/workforce/disable',
+    values: { actorId: 'id' },
+    confirmText: { en: 'Turn this AI off?', 'zh-CN': '在本组织停用这个 AI 吗?' },
+    params: [
+      {
+        name: 'reason',
+        label: { en: 'Reason', 'zh-CN': '原因' },
+        type: 'textarea',
+        required: true,
+        placeholder: { en: 'Why it is turned off', 'zh-CN': '为什么停用' },
+        helpText: { en: 'Shown on the row', 'zh-CN': '显示在这一行' },
+      },
+    ],
+  };
+
+  function renderWithCollector(language: string, action: Record<string, unknown> = TURN_OFF) {
+    const apiHandler = vi.fn(async (_action: ActionDef) => ({ success: true }) as ActionResult);
+    const onConfirm = vi.fn(async () => true);
+    const onParamCollection = vi.fn(async () => ({ reason: 'Wrong replies' }));
+    const schema = { type: 'row-table', properties: { rows: ACTORS, columns: COLUMNS, rowActions: [action] } } as unknown as DeclaredNode;
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <MemoryRouter>
+          <ActionProvider onConfirm={onConfirm} onToast={() => {}} onParamCollection={onParamCollection} handlers={{ api: apiHandler }}>
+            <SchemaRendererContext.Provider value={{ dataSource: null }}>
+              <SchemaRenderer schema={schema} />
+            </SchemaRendererContext.Provider>
+          </ActionProvider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return { apiHandler, onConfirm, onParamCollection };
+  }
+
+  it('asks once, in the input dialog headed by its question, every copy slot in the viewer\'s language', async () => {
+    const { apiHandler, onConfirm, onParamCollection } = renderWithCollector('zh');
+    const menu = await openMenu(0);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '停用' }));
+    await waitFor(() => expect(apiHandler).toHaveBeenCalledTimes(1));
+    // One dialog: the yes/no confirmation is not asked first.
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onParamCollection).toHaveBeenCalledTimes(1);
+    const [params, dispatched] = onParamCollection.mock.calls[0] as unknown as [unknown[], ActionDef];
+    expect(params).toEqual([
+      { name: 'reason', label: '原因', type: 'textarea', required: true, placeholder: '为什么停用', helpText: '显示在这一行' },
+    ]);
+    expect(dispatched.label).toBe('停用');
+    expect(dispatched.description).toBe('在本组织停用这个 AI 吗?');
+    expect(dispatched.confirmText).toBeUndefined();
+    // What was typed is sent beside the row's values.
+    const sent = apiHandler.mock.calls[0][0] as ActionDef;
+    expect(sent.params).toMatchObject({ actorId: 'a1', reason: 'Wrong replies', _rowRecord: ACTORS[0] });
+  });
+
+  it('keeps the yes/no confirmation for an action with no inputs', async () => {
+    const { params: _drop, ...noInputs } = TURN_OFF;
+    const { onConfirm, onParamCollection, apiHandler } = renderWithCollector('en', noInputs);
+    const menu = await openMenu(0);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Turn off' }));
+    await waitFor(() => expect(apiHandler).toHaveBeenCalledTimes(1));
+    expect(onConfirm.mock.calls[0][0]).toBe('Turn this AI off?');
+    expect(onParamCollection).not.toHaveBeenCalled();
+  });
+
+  const input = (patch: Record<string, unknown>) => ({ ...TURN_OFF, params: [{ ...TURN_OFF.params[0], ...patch }] });
+
+  it.each([
+    [{ ...TURN_OFF, type: 'url', values: undefined, target: '/x' }, 'row-table: rowActions[0].params is read only by an action of type api.'],
+    [{ ...TURN_OFF, params: [] }, 'row-table: rowActions[0].params is not a list of at least one input.'],
+    [{ ...TURN_OFF, params: ['reason'] }, 'row-table: rowActions[0].params[0] is not an input.'],
+    [input({ options: [] }), 'row-table: rowActions[0].params[0].options is not a key an input reads: name, label, type, required, placeholder, helpText.'],
+    [input({ type: 'select' }), 'row-table: rowActions[0].params[0].type "select" is not one of text, textarea, tags.'],
+    [input({ name: 'recordId' }), 'row-table: rowActions[0].params[0].name is not a request key'],
+    [input({ name: '_reason' }), 'row-table: rowActions[0].params[0].name is not a request key'],
+    [input({ name: 'actorId' }), 'row-table: rowActions[0].params[0].name "actorId" is a values key too'],
+    [input({ required: 'yes' }), 'row-table: rowActions[0].params[0].required is not true or false.'],
+    [input({ label: '' }), 'row-table: rowActions[0].params[0].label is not a string or a translation map.'],
+    [input({ placeholder: 3 }), 'row-table: rowActions[0].params[0].placeholder is not a string or a translation map.'],
+    [{ ...TURN_OFF, params: [TURN_OFF.params[0], TURN_OFF.params[0]] }, 'row-table: rowActions[0].params[1].name "reason" names an earlier input too.'],
+  ])('refuses inputs it cannot draw with the read-error face naming the key (%#)', (action, sentence) => {
+    renderTable({ rows: ACTORS, columns: COLUMNS, rowActions: [action] });
+    expect(screen.getByTestId('row-table-datasource-error').textContent).toContain(sentence);
+    expect(screen.queryByTestId('row-table-block')).toBeNull();
+  });
+
+  it('the zod arm accepts the inputs the renderer draws', () => {
+    const parsed = RowTableRowActionSchema.safeParse({
+      ...TURN_OFF,
+      params: [...TURN_OFF.params, { name: 'grants', label: 'Objects', type: 'tags' }, { name: 'note', label: 'Note', type: 'text' }],
+    });
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  });
+
+  it.each([
+    [{ ...TURN_OFF, type: 'url', values: undefined, target: '/x' }, ['params']],
+    [{ ...TURN_OFF, params: [] }, ['params']],
+    [input({ type: 'select' }), ['params', 0, 'type']],
+    [input({ name: 'recordId' }), ['params', 0, 'name']],
+    [input({ name: '_reason' }), ['params', 0, 'name']],
+    [input({ name: 'actorId' }), ['params', 0, 'name']],
+    [input({ label: ' ' }), ['params', 0, 'label']],
+    [input({ helpText: ' ' }), ['params', 0, 'helpText']],
+    [{ ...TURN_OFF, params: [TURN_OFF.params[0], TURN_OFF.params[0]] }, ['params', 1, 'name']],
+  ])('the zod arm refuses malformed inputs at their path (%#)', (action, path) => {
+    const parsed = RowTableRowActionSchema.safeParse(action);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(path);
+  });
+
+  it('the zod arm refuses an input key it does not read', () => {
+    const parsed = RowTableRowActionParamSchema.safeParse({ ...TURN_OFF.params[0], options: [] });
+    expect(parsed.error?.issues.map((issue) => issue.code)).toContain('unrecognized_keys');
   });
 });
