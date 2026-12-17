@@ -42,20 +42,6 @@ export function ElementApiDataSourcePanel({
   return <ElementDataSourceErrorPanel testId={testId} title={title} message={message} />;
 }
 
-/**
- * Does this node's API binding ask for the quiet face (objectstack#41762)?
- *
- * Read off the AUTHORED binding, not the parsed one, because a refused binding
- * has no parsed config and its author still chose the face. Only the literal
- * `'quiet'` answers yes: anything else, a misspelling included, keeps the
- * panels, and the spec's refusal names the misspelling.
- */
-export function isQuietElementApiFace(schema: unknown): boolean {
-  if (!schema || typeof schema !== 'object') return false;
-  const binding = (schema as { dataSource?: unknown }).dataSource;
-  return !!binding && typeof binding === 'object' && (binding as { face?: unknown }).face === 'quiet';
-}
-
 export interface ElementApiDataSourceQuietFaceProps {
   /** `data-testid` stem — the node's registry key. */
   testId: string;

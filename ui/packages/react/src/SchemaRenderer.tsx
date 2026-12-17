@@ -33,7 +33,6 @@ import { ElementDataSourceLoadingPanel } from './element-data-source/ElementData
 import {
   ElementApiDataSourcePanel,
   ElementApiDataSourceQuietFace,
-  isQuietElementApiFace,
 } from './element-data-source/ElementApiDataSourcePanel.js';
 import { usePageVariables } from './hooks/usePageVariables.js';
 import { resolveKeyedI18nLabel } from './utils/i18n.js';
@@ -1191,6 +1190,20 @@ type ForwardedProps = Record<string, any>;
  * judges the TYPE ARGUMENT only, for exactly this reason: an index signature
  * there is an accidental eraser, whereas one here is a stated contract.
  */
+/**
+ * Does this node's API binding ask for the quiet face (objectstack#41762)?
+ *
+ * Read off the AUTHORED binding, not the parsed one, because a refused binding
+ * has no parsed config and its author still chose the face. Only the literal
+ * `'quiet'` answers yes: anything else, a misspelling included, keeps the
+ * panels, and the spec's refusal names the misspelling.
+ */
+function isQuietElementApiFace(schema: unknown): boolean {
+  if (!schema || typeof schema !== 'object') return false;
+  const binding = (schema as { dataSource?: unknown }).dataSource;
+  return !!binding && typeof binding === 'object' && (binding as { face?: unknown }).face === 'quiet';
+}
+
 export const SchemaRenderer: ForwardRefExoticComponent<
   SchemaRendererProps & ForwardedProps & RefAttributes<unknown>
 > = forwardRef<unknown, SchemaRendererProps>(({ schema, ...props }: SchemaRendererProps & ForwardedProps, _ref) => {
