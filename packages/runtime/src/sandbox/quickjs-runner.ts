@@ -34,6 +34,9 @@
 
 import {
   newQuickJSWASMModule,
+  newVariant,
+  RELEASE_SYNC,
+  type QuickJSSyncVariant,
   type QuickJSContext,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
@@ -50,6 +53,8 @@ import type {
   ScriptRunner,
 } from './script-runner.js';
 import { installSandboxIntl } from './sandbox-intl.js';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
 
 const DEFAULT_HOOK_TIMEOUT_MS = 250;
 const DEFAULT_ACTION_TIMEOUT_MS = 5000;
@@ -73,6 +78,32 @@ const DEFAULT_WALL_CEILING_MS = 30_000;
 // "threw" path instead of at the wall ceiling. A fixed sentence: it names no
 // host detail and no stack, because there is nothing readable to name.
 const UNREADABLE_REJECTION_SENTENCE = 'the script threw a value that could not be read';
+
+// ADR-0102 D3: compile the engine's WebAssembly once per process and give every
+// invocation a variant built on that compiled `WebAssembly.Module`. A run then
+// pays only instantiation, which still creates a NEW instance with its OWN linear
+// memory (the D2 invariant); `wasmMemory` is never passed. Without this, every
+// run re-read and re-compiled the .wasm, and every module object added its own
+// external-memory accounting, which starts full V8 collections whose cost grows
+// with the size of the host heap. `quickjs-runner.heap.bench.ts` measures it.
+let precompiledVariant: Promise<QuickJSSyncVariant> | undefined;
+function sandboxVariant(): Promise<QuickJSSyncVariant> {
+  return (precompiledVariant ??= (async () => {
+    try {
+      // Resolved from quickjs-emscripten's own location: the bytes of exactly the
+      // release-sync build whose glue code RELEASE_SYNC carries.
+      const fromQuickjs = createRequire(createRequire(import.meta.url).resolve('quickjs-emscripten'));
+      const bytes = await readFile(fromQuickjs.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'));
+      return newVariant(RELEASE_SYNC, { wasmModule: await WebAssembly.compile(bytes) });
+    } catch (err) {
+      console.warn(
+        `[sandbox] could not precompile the QuickJS WebAssembly (${err instanceof Error ? err.message : String(err)}); ` +
+          'every sandboxed run will compile it again, which is slower and grows with the host heap. Hooks still run isolated.',
+      );
+      return RELEASE_SYNC;
+    }
+  })());
+}
 
 export interface QuickJSScriptRunnerOptions {
   /** Default per-invocation **CPU-time** budget for hooks (ms). */
@@ -205,7 +236,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // can't reach another invocation's marshalled data (D4). Asyncify was dropped
     // because nothing suspends the WASM stack anymore: host calls are deferred
     // QuickJS promises drained by the pump loop, never `newAsyncifiedFunction`.
-    const mod = await newQuickJSWASMModule();
+    // The variant shares only the compiled, stateless code (D3); each call still
+    // builds a new instance and a new memory.
+    const mod = await newQuickJSWASMModule(await sandboxVariant());
     const vm = mod.newContext();
     const runtime = vm.runtime;
     runtime.setMemoryLimit(args.memoryMb * 1024 * 1024);
