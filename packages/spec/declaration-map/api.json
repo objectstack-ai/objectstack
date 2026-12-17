@@ -605,6 +605,8 @@
     "MarkNotificationsReadRequestSchema": "api/MarkNotificationsReadRequest",
     "MarkNotificationsReadResponse": "api/MarkNotificationsReadResponse",
     "MarkNotificationsReadResponseSchema": "api/MarkNotificationsReadResponse",
+    "MatchFields": "api/MatchFields",
+    "MatchFieldsSchema": "api/MatchFields",
     "MePermissionsAnonymousResponse": "api/MePermissionsAnonymousResponse",
     "MePermissionsAnonymousResponseSchema": "api/MePermissionsAnonymousResponse",
     "MePermissionsAuthenticatedResponse": "api/MePermissionsAuthenticatedResponse",

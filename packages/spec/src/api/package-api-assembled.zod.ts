@@ -162,8 +162,15 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  *   package off. `true` for a writable base and for a module of an installed
  *   app (a `type: 'module'` package that directly depends on an installed
  *   `type: 'app'` package, outside a `system` / `cloud` scope); `false` for
- *   every other read-only package. It answers about the PACKAGE only: the
- *   caller's own permission and a catalog wall are still asked at the door.
+ *   every other read-only package, and for the organization customization
+ *   package (ADR-0146 D3), which is writable and never disabled. It answers
+ *   about the PACKAGE only: the caller's own permission and a catalog wall are
+ *   still asked at the door.
+ * - `uninstallable` — the uninstall door's verdict (#40333): the same
+ *   predicate `DELETE /packages/:id` asks before it uninstalls the package.
+ *   `true` for a writable base; `false` for a read-only package and for the
+ *   organization customization package, which is writable and never
+ *   uninstalled. A client offers Delete from it, never from `writable`.
  *
  * ⛔ `writable` and the row's `source` are two statements, neither derived from
  * the other: `source` says where the package came from, `writable` what this
@@ -171,10 +178,13 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  * or the other way round: a module of an installed app is `disableable` and
  * not `writable` (it may be switched off, never authored into), so a client
  * offers Disable / Enable from `disableable` and authoring from `writable`.
+ * ⛔ Nor is `uninstallable` derived from `writable`: the organization
+ * customization package is writable and not uninstallable.
  */
 const SERVED_ROW_VERDICTS = {
   writable: z.boolean().describe('Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server\'s own predicate, never stored'),
-  disableable: z.boolean().describe('Whether this server lets an org disable this package: the disable door\'s own verdict, true for a writable base and for a module of an installed app, false for every other read-only package. A client offers Disable / Enable from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
+  disableable: z.boolean().describe('Whether this server lets an org disable this package: the disable door\'s own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
+  uninstallable: z.boolean().describe('Whether this server lets an org uninstall (delete) this package: the uninstall door\'s own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
 };
 
 /**

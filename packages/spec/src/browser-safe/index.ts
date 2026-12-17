@@ -265,9 +265,11 @@ export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS } from '../ui/action-
 export { AI_CHAT_COMPONENT_REF } from '../ui/ai-chat-component-ref';
 export { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '../ui/anonymous-form-intake';
 export { chartAggregateCategoryKey, chartAggregateValueKey } from '../ui/chart-aggregate';
+export { DASHBOARD_DATE_RANGE_DEFAULT_RANGE } from '../ui/dashboard-date-range-default';
 export { defaultRecordPageObject } from '../ui/default-record-page';
 export { EXPRESSION_BINDABLE_TEXT_KEYS, expressionBindableTextKeysFor } from '../ui/expression-bindable-text-key-vocabulary';
 export { resolveI18nLabel } from '../ui/i18n-label-resolver';
+export { matchesInlineLocaleMap } from '../ui/inline-locale-map';
 export { navigationTargetRefusal } from '../ui/navigation-target';
 export { checkPageRecordPlacesComponent } from '../ui/page-record-places-component';
 export { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '../ui/page-template-slots';

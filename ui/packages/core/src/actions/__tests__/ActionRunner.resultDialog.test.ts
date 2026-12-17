@@ -312,3 +312,105 @@ describe('ResultDialogFieldSpec carries the contract\'s `columns`', () => {
     expect(field.columns?.map((column) => column.path)).toEqual(['email', 'notApplied']);
   });
 });
+
+describe('ActionRunner.onResultDialogOpen — the request has answered, acknowledgement still pending', () => {
+  let runner: ActionRunner;
+  let acknowledge: () => void;
+  let resultDialog: Mock<ResultDialogHandler>;
+
+  beforeEach(() => {
+    runner = new ActionRunner({});
+    resultDialog = vi.fn<ResultDialogHandler>(() => new Promise<void>((resolve) => { acknowledge = resolve; }));
+    runner.setResultDialogHandler(resultDialog);
+    runner.registerHandler('reveal', () => ({ success: true, data: { secret: 'abc' } }));
+  });
+
+  const reveal = (extra: Partial<ActionDef> = {}): ActionDef => ({
+    type: 'reveal',
+    resultDialog: { title: 'Save this', fields: [{ path: 'secret' }] },
+    ...extra,
+  });
+
+  it('fires when the dialog opens, while refreshAfter and the chain still wait for acknowledgement', async () => {
+    const chained = vi.fn(() => ({ success: true }));
+    runner.registerHandler('after', chained);
+    const action = reveal({ refreshAfter: true, chain: [{ type: 'after' }] });
+    const opened = vi.fn();
+    runner.onResultDialogOpen(action, opened);
+
+    let settled = false;
+    const run = runner.execute(action).then((r) => { settled = true; return r; });
+
+    await vi.waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(chained).not.toHaveBeenCalled();
+    expect(settled).toBe(false);
+
+    acknowledge();
+    const result = await run;
+    expect(chained).toHaveBeenCalledTimes(1);
+    expect(result.reload).toBe(true);
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('reaches a dispatch made with a call context (a scoped runner)', async () => {
+    const action = reveal();
+    const opened = vi.fn();
+    runner.onResultDialogOpen(action, opened);
+    const run = runner.execute(action, { objectName: 'sys_api_key' });
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    acknowledge();
+    await run;
+  });
+
+  it('never fires for a run that opens no result dialog, nor once released', async () => {
+    const plain: ActionDef = { type: 'reveal' };
+    const onPlain = vi.fn();
+    runner.onResultDialogOpen(plain, onPlain);
+    await runner.execute(plain);
+    expect(onPlain).not.toHaveBeenCalled();
+
+    const action = reveal();
+    const released = vi.fn();
+    runner.onResultDialogOpen(action, released)();
+    const run = runner.execute(action);
+    await vi.waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    acknowledge();
+    await run;
+    expect(released).not.toHaveBeenCalled();
+  });
+
+  // The param-collected path (Setup › API keys asks for a name and an expiry
+  // before the request): the runner writes the collected values onto the def
+  // in place, so the listener keyed by that def still fires. Both ways a
+  // collection hands its values back are read: returned from the handler, and
+  // through the handler-driven session's `run` (objectui#13161).
+  it.each(['returned', 'session run'] as const)(
+    'fires for a param-collected dispatch of the same def (values %s)',
+    async (mode) => {
+      const seen = vi.fn();
+      runner.registerHandler('collected', (def) => { seen(def.params); return { success: true, data: { secret: 'abc' } }; });
+      const action: ActionDef = {
+        type: 'collected',
+        actionParams: [{ name: 'name', label: 'Name', type: 'text', required: true }],
+        resultDialog: { title: 'Save this', fields: [{ path: 'secret' }] },
+      };
+      runner.setParamCollectionHandler(async (_params, _action, _interpolate, run) => {
+        if (mode === 'returned') return { name: 'ci' };
+        await run!({ name: 'ci' });
+        return { name: 'ci' };
+      });
+      const opened = vi.fn();
+      runner.onResultDialogOpen(action, opened);
+
+      const run = runner.execute(action);
+      await vi.waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+      // Positive control: the values were collected and dispatched.
+      expect(seen).toHaveBeenCalledWith(expect.objectContaining({ name: 'ci' }));
+      expect(opened).toHaveBeenCalledTimes(1);
+      acknowledge();
+      await run;
+      expect(opened).toHaveBeenCalledTimes(1);
+    },
+  );
+});

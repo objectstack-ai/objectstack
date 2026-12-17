@@ -60,7 +60,7 @@ const widget: DashboardWidget = {
 ```
 
 **The real decision is not "inline vs dataset" — it is "can a dataset express
-this?"** Decide on **expressibility**; reuse/governance is Level B.
+this?"**
 
 **Level A — the dataset envelope:**
 
@@ -116,9 +116,9 @@ Standardized answers to the recurring ambiguous cases:
 **Level B — naming is governance, not expressibility.** An inline dataset draft
 (Studio Live Canvas) and a saved named dataset have **identical** expressibility;
 naming one is a reuse/governance call (canonical/shared metric, RLS, shared
-labels/formats → `defineDataset`). Persisted widgets already require a named
-dataset, so Level B only surfaces in Studio previews and hand-coded react-page
-`<ObjectChart>` blocks (a single-object inline `aggregate`, no dataset binding).
+labels/formats → `defineDataset`). Level B only surfaces in Studio previews
+and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
+`aggregate`, no dataset binding).
 
 - **The two paths key their result rows differently — this is the #1 way a
   chart renders blank.** A DATASET returns rows keyed by the declared measure
@@ -150,7 +150,7 @@ export const SalesDashboard: Dashboard = {
   label: 'Sales Performance',
   columns: 12,
   gap: 4,
-  refreshIntervalSeconds: 180, // auto-refresh cadence
+  refreshIntervalSeconds: 180,
 
   header: {
     showTitle: true,
@@ -161,10 +161,8 @@ export const SalesDashboard: Dashboard = {
     ],
   },
 
-  // Date-range scrubber bound to a field on the underlying objects:
   dateRange: { field: 'close_date', defaultRange: 'this_quarter', allowCustomRange: true },
 
-  // Filters applied to ALL widgets
   globalFilters: [
     { field: 'owner', label: 'Sales Rep', type: 'lookup', scope: 'dashboard',
       optionsFrom: { object: 'user', valueField: 'id', labelField: 'name' } },
@@ -213,7 +211,6 @@ vocabularies.
 ```typescript
 import type { DashboardWidget } from '@objectstack/spec/ui';
 
-// One control, two objects: re-target on one widget, opt the other out.
 const widgets: DashboardWidget[] = [
 { id: 'revenue_by_region', dataset: 'crm_order_metrics', values: ['total_sum'],
   filterBindings: { region: 'sales_region' } },
@@ -308,16 +305,30 @@ defineDataset({
 // A money measure may set `currency` (ISO 4217, e.g. `'USD'`). Chain:
 // measure `currency` → the field's `defaultCurrency` (`fixed` only) →
 // tenant `localization.currency`; omit it for counts. A
-// `currencyMode: 'record'` amount refuses `currency`, and sum/avg/min/max
-// unless grouped by its code field (a parent-path `currencyField` admits
-// none, objectstack-data → Field Types → Currency: measure its `homeAmount`
-// field or the parent's `summary`). A `fixed`
+// `currencyMode: 'record'` amount refuses `currency`. Its sum/avg/min/max,
+// or a `unitMode: 'record'` quantity's, with no dimension over its code or
+// unit field is refused by `os validate` and at save or publish (422,
+// `measure-record-mode-ungrouped-refused`), and the whole dataset stops
+// answering. Fix: add that dimension and select it with the measure, or
+// measure the amount's `homeAmount` field (a parent-path `currencyField`,
+// objectstack-data → Field Types → Currency, admits only that or the
+// parent's `summary`). Along an `include` path both fixes carry the path:
+// `order.amount` takes `order.currency_code` (not the base object's
+// `currency_code`) or `order.amount_home`. A derived sum/difference of a
+// record-unit quantity and a measure outside its unit field (another one,
+// a `fixed` unit, none) is refused too
+// (`measure-derived-unit-mixed-refused`; ratio/product and a count operand
+// are not judged): derive it from one unit field. An object save that
+// newly leaves a stored dataset's total ungrouped (its field made
+// `record`-mode, or the code or unit field re-pointed) is refused 422,
+// naming the dataset: add the dimension to it first. A package's "Publish
+// all" and a package-bound draft's verdict do not refuse it: publish that
+// object on its own, or run `os validate` first. A `fixed`
 // field, or a derived sum/difference over one `fixed` code, refuses another
 // `currency` (delete it, the column takes that code; restating is fine); a
 // derived measure refuses operands in two `fixed` codes (derive from one
 // currency or drop one).
 
-// The widget just selects the dimension by name:
 const signedByMonth: DashboardWidget = { id: 'signed_by_month', type: 'line',
   dataset: 'crm_contract_metrics', dimensions: ['signed_date'], values: ['signed_count'],
   filter: { signed_date: { $gte: '{12_months_ago}' } },
@@ -349,8 +360,8 @@ These five change the dataset SQL; a typo (`sortDirection`) parses too, and draw
 
 | Key | Value | Effect |
 |:--|:--|:--|
-| `dateGranularity` | `day` / `week` / `month` / `quarter` / `year` | Buckets this widget's selected DATE dimensions. **Overrides** the dataset dimension's own default, for this widget only. |
-| `sortBy` | a name this widget selects | Order by that dimension or measure. It must be one of this widget's own `dimensions` / `values` entries. |
+| `dateGranularity` | `day` / `week` / `month` / `quarter` / `year` | Buckets this widget's selected DATE dimensions. |
+| `sortBy` | one of this widget's own `dimensions` / `values` entries | Order by that dimension or measure. |
 | `sortOrder` | `'asc'` \| `'desc'` | Direction for `sortBy` (default ascending). |
 | `limit` | positive integer | Max rows, applied **after** ordering — so "top 10 accounts" is `limit` **plus** `sortBy`. Without `sortBy` the runtime orders by the selected dimensions: deterministic, but not the top of anything. |
 | `stageOrder` | array of **stored** values | Explicit stage order for `funnel`; no other type reads it. Stored values, not display labels; omit to inherit the field's picklist order. |
@@ -364,9 +375,6 @@ const options: DashboardWidget['options'] = { sortBy: 'revenue_sum', sortOrder: 
 ```
 
 ### Drilldown
-
-Dashboards drill in two ways: **drill-through** turns an aggregate into the rows
-behind it; **drill-to-record** opens one record.
 
 * **`table` / `pivot` widgets drill through.** Clicking an aggregated table row
   or pivot cell opens a side drawer listing the underlying records. The dataset
@@ -393,23 +401,19 @@ defaults `true`) opens the identical in-place drawer on row/cell click.
 ```typescript
 import { defineReport } from '@objectstack/spec/ui';
 
-// ADR-0021: the `crm_opportunity_metrics` dataset defines the
-// object, the `amount_sum` measure, and the `forecast_category` + `close_date`
-// (dateGranularity: 'quarter') dimensions — see Guides → Analytics Datasets.
 export const PipelineCoverageReport = defineReport({
   name: 'crm_pipeline_coverage_by_quarter',
   label: 'Pipeline Coverage (Quarter)',
   type: 'matrix',
   dataset: 'crm_opportunity_metrics',
-  rows: ['forecast_category'], // down axis
-  columns: ['close_date'], // across axis — matrix pivots rows × columns
-  values: ['amount_sum'], // measures placed in the cells
+  rows: ['forecast_category'],
+  columns: ['close_date'],
+  values: ['amount_sum'],
   runtimeFilter: { stage: { $ne: 'closed_lost' } },
   // Period: ONE `type: 'date'` dataset dimension, not a dashboard-style raw `field`.
   dateRange: { dimension: 'close_date', defaultRange: 'this_year' },
   exportOptions: { formats: ['csv', 'xlsx'] }, // the download; optional `includeHeaders`, `fileNamePrefix`
-  order: [{ by: 'amount_sum', direction: 'desc' }], // by measure; dates default to chronological
-  // `seriesBy`: one bar per quarter inside each category.
+  order: [{ by: 'amount_sum', direction: 'desc' }],
   chart: { type: 'bar', xAxis: 'forecast_category', yAxis: 'amount_sum', seriesBy: 'close_date' },
 });
 ```
@@ -452,7 +456,7 @@ import { defineCube } from '@objectstack/spec/data';
 export const opportunityCube = defineCube({
   name: 'crm_opportunity',
   title: 'Opportunities',
-  sql: 'opportunity', // underlying object name (snake_case)
+  sql: 'opportunity',
   public: true,
   measures: {
     count: { label: 'Count', type: 'count', sql: '*' },

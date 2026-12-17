@@ -8,9 +8,10 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
+import { AI_CHAT_COMPONENT_REF, AiChatNavParamsSchema } from '@objectstack/spec/ui';
 import {
   askPageConversationScope,
+  aiChatEntryDeclaresCopy,
   askPageCreateMetadata,
   conversationBelongsToAskPage,
   findAiChatNavEntry,
@@ -20,6 +21,9 @@ import {
 } from '../appAskPageModel';
 import { componentRefToUrlSegments } from '../../../services/componentRegistry';
 import { isAppAskPagePath } from '../../../layout/consoleRoutePaths';
+
+// The schema the console reads through `useSpecUiRenderSchemasWhen` (#40029).
+const copySchemas = { AiChatNavParamsSchema };
 
 const askEntry = {
   id: 'nav_ask',
@@ -67,24 +71,33 @@ describe('readAiChatPageCopy', () => {
           placeholder: 'P',
           suggestions: ['a', 'b', 'c', 'd'],
         },
-      }),
+      }, copySchemas),
     ).toEqual({ title: 'T', subtitle: 'S', placeholder: 'P', suggestions: ['a', 'b', 'c', 'd'] });
   });
 
   it('an omitted key is absent, so the page falls back to its neutral copy', () => {
-    expect(readAiChatPageCopy({ ...askEntry, params: { title: 'Only a title' } })).toEqual({
+    expect(readAiChatPageCopy({ ...askEntry, params: { title: 'Only a title' } }, copySchemas)).toEqual({
       title: 'Only a title',
       subtitle: undefined,
       placeholder: undefined,
       suggestions: [],
     });
-    expect(readAiChatPageCopy({ ...askEntry, params: undefined })).toEqual({ suggestions: [] });
-    expect(readAiChatPageCopy(undefined)).toEqual({ suggestions: [] });
+    expect(readAiChatPageCopy({ ...askEntry, params: undefined }, copySchemas)).toEqual({ suggestions: [] });
+    expect(readAiChatPageCopy(undefined, copySchemas)).toEqual({ suggestions: [] });
+  });
+
+  it('needs the schema only for an entry that declares params, and refuses to read them without it (#40029)', () => {
+    expect(aiChatEntryDeclaresCopy(askEntry)).toBe(true);
+    expect(aiChatEntryDeclaresCopy({ ...askEntry, params: undefined })).toBe(false);
+    expect(aiChatEntryDeclaresCopy(undefined)).toBe(false);
+    expect(readAiChatPageCopy({ ...askEntry, params: undefined }, undefined)).toEqual({ suggestions: [] });
+    expect(readAiChatPageCopy(undefined, undefined)).toEqual({ suggestions: [] });
+    expect(() => readAiChatPageCopy(askEntry, undefined)).toThrow(/no AiChatNavParamsSchema was handed in/);
   });
 
   it('a record the spec refuses declares nothing, and the console says why', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(readAiChatPageCopy({ ...askEntry, params: { title: 'T', agent: 'build' } })).toEqual({ suggestions: [] });
+    expect(readAiChatPageCopy({ ...askEntry, params: { title: 'T', agent: 'build' } }, copySchemas)).toEqual({ suggestions: [] });
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

@@ -52,9 +52,6 @@ os build        # same gates, plus the artifact
 
 Both exit non-zero with a located, corrective message.
 
-**Rule of thumb: never report a metadata change as done until `os validate`
-passes.**
-
 ## Ports & networking
 
 Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
@@ -62,8 +59,6 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 ```
 --port <n>  ›  $OS_PORT  ›  $PORT  ›  3000   (default)
 ```
-
-**Conflict behaviour is mode-dependent — this is deliberate:**
 
 | Mode | If the resolved port is busy |
 |:-----|:-----------------------------|
@@ -149,8 +144,7 @@ config). The vitest shape: [Testing Plugins](./plugin-development.md#testing-plu
 the other imports: [Using Plugins](./plugin-development.md#using-plugins).
 
 - **Reset between tests:** create a fresh `LiteKernel` per test, and there is no `reset()`.
-- **HTTP-level tests:** mount `createHonoApp({ kernel })` from
-  `@objectstack/hono` and drive it with `app.request(...)` / `fetch`.
+- **HTTP-level tests:** mount `createHonoApp({ kernel })` and drive it with `app.request(...)` / `fetch`.
 
 ## Driver Selection Guide
 
@@ -171,7 +165,7 @@ own plugins), never a driver. Construct `DriverPlugin` yourself only when
 **you** own the runtime — embedding via `Runtime` / `ObjectKernel`, or a test
 that boots a kernel directly:
 `new DriverPlugin(new SqlDriver({ client: 'pg', connection: process.env.DATABASE_URL }))`
-(`@objectstack/runtime` / `@objectstack/driver-sql`; a full boot:
+(`@objectstack/runtime`; a full boot:
 [Programmatic Bootstrap](./bootstrap.md#programmatic-bootstrap-without-cli)).
 
 ## HTTP Layer (Hono)
@@ -187,6 +181,8 @@ handler) or call the dispatcher yourself. `createHonoApp` creates an
 everything else to it. The auth service's `basePath` defaults to
 `/api/v1/auth` (`AuthPlugin`); when a `prefix` it is not inside refuses the
 boot, the refusal names both values.
+Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, maxRequests } }`
+(without `enabled: true`: unmetered, no warning); `server.security.rateLimit` reaches only the CLI's own server.
 
 ## Deployment targets
 

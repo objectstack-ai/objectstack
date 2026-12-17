@@ -34,6 +34,8 @@
  * `packages-readonly-gate.test.ts` does next door.
  */
 
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { describe, it, expect } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { HttpDispatcher } from '../http-dispatcher.js';
@@ -206,10 +208,14 @@ describe('GET /packages — the verdict is additive and computed, never stored (
         expect(rows).toHaveLength(records.length);
         for (const record of records) {
             // [#28318] `disableable` is the other served verdict, pinned in
-            // `packages-disableable-verdict.test.ts`; set aside here by name.
-            const { writable, disableable, ...rest } = byId(rows, record.manifest.id);
+            // `packages-disableable-verdict.test.ts`, and [#40333]
+            // `uninstallable` the third, pinned in
+            // `packages-organization-customization-lifecycle.test.ts`; set
+            // aside here by name.
+            const { writable, disableable, uninstallable, ...rest } = byId(rows, record.manifest.id);
             expect(typeof writable).toBe('boolean');
             expect(typeof disableable).toBe('boolean');
+            expect(typeof uninstallable).toBe('boolean');
             // Built from the pre-change shape (the registry record itself), not
             // re-derived from the new code.
             expect(rest).toEqual(record);

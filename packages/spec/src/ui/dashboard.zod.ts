@@ -11,6 +11,7 @@ import { analyticsCarrierFilter } from './analytics-carrier-filter';
 import { DateGranularity } from '../data/query.zod';
 import { DATE_MACRO_WRAPPED_RE, isDateMacroToken } from '../data/date-macros.zod';
 import { DATE_RANGE_PRESETS } from '../data/date-range-presets';
+import { DASHBOARD_DATE_RANGE_DEFAULT_RANGE } from './dashboard-date-range-default';
 import { ChartTypeSchema, ChartConfigSchema, type ChartType } from './chart.zod';
 import { ActionType } from './action.zod';
 import { navigationTargetRefusal } from './navigation-target';
@@ -1475,6 +1476,10 @@ export const DATE_RANGE_DEFAULT_RANGES = [...DATE_RANGE_PRESETS, 'custom'] as co
 
 export type DateRangeDefaultRange = (typeof DATE_RANGE_DEFAULT_RANGES)[number];
 
+// [#40029] Declared in the zod-free `./dashboard-date-range-default`, so a browser's first load reads it
+// without the schema graph; `@objectstack/spec/browser-safe` serves the same binding.
+export { DASHBOARD_DATE_RANGE_DEFAULT_RANGE } from './dashboard-date-range-default';
+
 /**
  * ISO calendar date, optionally carrying a time part — `2026-01-15`,
  * `2026-01-15T08:30:00Z`. Deliberately narrower than `Date.parse`, which also
@@ -1832,7 +1837,7 @@ export const DashboardSchema = lazySchema(() => strictObject({
     aliases: { dateField: 'field', fieldName: 'field', preset: 'defaultRange', range: 'defaultRange', default: 'defaultRange', allowCustom: 'allowCustomRange', custom: 'allowCustomRange' },
   }, {
     field: z.string().optional().describe('Default date field name for time-based filtering'),
-    defaultRange: z.enum(DATE_RANGE_DEFAULT_RANGES).default('this_month').describe('Default date range preset'),
+    defaultRange: z.enum(DATE_RANGE_DEFAULT_RANGES).default(DASHBOARD_DATE_RANGE_DEFAULT_RANGE).describe('Default date range preset'),
     allowCustomRange: z.boolean().default(true).describe('Allow users to pick a custom date range'),
   }).optional().describe('Global dashboard date range filter configuration'),
 

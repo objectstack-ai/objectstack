@@ -130,6 +130,10 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 import { MetadataCtx } from '@object-ui/react';
 import { ActionRunner, type PreflightReadFiller } from '@object-ui/core';
 import { RecordDetailView } from './RecordDetailView';
+// The schema module `resolveParamDialogCompanion` loads with `import()`
+// (#40029), loaded before the first test: the collect step below waits a fixed
+// flush, which a cold load can outlast under a busy runner.
+import '../specUiSchemas';
 
 const OBJECT_NAME = 'sys_user';
 const RECORD_ID = 'u_lee';

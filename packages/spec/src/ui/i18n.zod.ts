@@ -53,6 +53,7 @@ import { z } from 'zod';
 
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { INLINE_LOCALE_KEY } from './inline-locale-map';
 
 /**
  * Display-label and ARIA-label primitives shared by every `ui/` shape.
@@ -74,47 +75,8 @@ import { strictObject } from '../shared/strict-object';
  */
 
 /**
- * The key face of an inline locale map: a BCP-47-shaped language tag (`en`,
- * `zh`, `zh-CN`, `pt-BR`, `zh-Hans-CN`), plus the literal `default`, which the
- * renderer's `pickLocalized` reads as the untagged fallback entry.
- *
- * ## Why the key is constrained rather than left as `z.string()`
- *
- * A bare `z.record(z.string(), z.string())` would re-admit the **retired**
- * `I18nObjectSchema` dialect through the front door: `{ key: 'views.x.label',
- * defaultValue: 'Task List' }` is, structurally, a map of strings to strings.
- * It would parse clean and then reach objectui's `pickLocalized`, whose last
- * resort is "the first string value in the object" — so the *i18n key itself*
- * renders as the visible label, in every locale. That is the silent-strip
- * failure class this file's own header exists to record, arriving through the
- * one shape #5055 deliberately removed.
- *
- * Constraining the key keeps both halves of the #5728 ruling true at once: the
- * inline locale map the resolver really honours is authorized, and the dead
- * key-reference dialect stays rejected — declared = enforced in both
- * directions, which is exactly the #4667 consistency the ruling asks for.
- * Every inline map authored in this repo (across three platform pages) uses
- * `en` / `zh-CN` / `ja-JP` / `es-ES`, so the constraint costs no real
- * authoring surface.
- *
- * The two retired spellings are rejected BY NAME, in any combination
- * (#10492). An earlier revision of this comment argued the opposite — that the
- * key-reference form "always carried `defaultValue`" and a lone three-letter
- * `key` was indistinguishable from a language subtag — and that reasoning left
- * an enforcement hole in the #5055 retirement: `{ key: 'common.save' }` alone
- * parsed as a "language `key` locale map" and then rendered the raw dotted key
- * on screen (the resolvers' last resort is the first string value — see the
- * message below), while the emitted type had already made the same spelling a
- * compile error (#9925's `key?: never` limb). Runtime and type axis now refuse
- * the same two names. This is not a deny-list of English words that "look
- * like" tags — it is exactly the two spellings #5055 retired, nothing else:
- * `deu`, `fra`, or any other real three-letter subtag still parses.
- */
-const INLINE_LOCALE_KEY = /^(?!(?:key|defaultValue)$)(default|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$/;
-
-/**
  * The emitted type of an inline locale map — hand-tied, because the key regex
- * above is a Zod runtime refinement that does NOT survive into a derived type:
+ * ({@link INLINE_LOCALE_KEY}, in `./inline-locale-map`) is a Zod runtime refinement that does NOT survive into a derived type:
  * `z.input` of a bare `z.record(z.string().regex(…), z.string())` erases to
  * `Record<string, string>`, on which **every** string key type-checks. The
  * retired `{ key, defaultValue }` key-reference form therefore stayed
@@ -225,6 +187,11 @@ export const InlineLocaleMapSchema: z.ZodType<
   ),
   z.string(),
 ).describe('Inline locale map: BCP-47 tag → translated string'));
+
+// [#40029] The key grammar above lives in the zod-free `./inline-locale-map`, beside the
+// schema-free test of a whole map that `@objectstack/spec/browser-safe` serves; this schema
+// is built from the same regex, and `inline-locale-map.test.ts` pins the two verdicts equal.
+export { matchesInlineLocaleMap } from './inline-locale-map';
 
 /**
  * I18n Label Schema

@@ -26,10 +26,10 @@ no route serves yet, and `EnsureCustomizationPackageRequestSchema` /
 door of a base's paired `.custom` package — see their own docblocks. A third
 pair, `EnsureOrganizationCustomizationPackageRequestSchema` /
 `EnsureOrganizationCustomizationPackageResponseSchema` (ADR-0146 D3, as
-amended 2026-12-09), declares the contract of the organization customization
-package's ensure door AHEAD of its producer: no protocol verb or route
-serves it yet, and the producer that will parse its request arrives in a
-later slice of the card that declared it.
+amended 2026-12-09), declares the organization customization package's
+ensure door, `POST /api/v1/packages/ensure-organization-customization`,
+whose producer (`ensureOrganizationCustomizationPackage`,
+`@objectstack/metadata-protocol`) parses its request through it.
 
 `packages.publish`'s contract is NOT here: its producer
 (`MetadataManager.publishPackage`) already has an exact published schema,

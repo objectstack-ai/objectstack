@@ -137,6 +137,47 @@ describe('[#40601] platformReservedMarkerRefusal', () => {
   });
 });
 
+describe('[#40333] the organization customization package: admitted only where the door says so, with its namespace', () => {
+  const ID = 'com.objectstack.organization-customization';
+  const PKG = { id: ID, namespace: 'org_customization', scope: 'project' };
+
+  it('is a marker at a door that does not admit it (publish, os doctor, duplicate target, import, install-local)', () => {
+    expect(platformReservedMarkersOf(PKG)).toEqual([{ marker: 'id', value: ID }]);
+    expect(platformReservedMarkersOf(PKG, { admitOrganizationCustomization: false })).toEqual([{ marker: 'id', value: ID }]);
+    const r = platformReservedMarkerRefusal(PKG, { action: 'published' })!;
+    expect(r.message).toContain('does not arrive through this door');
+    expect(r.message).toContain('POST /api/v1/packages/ensure-organization-customization');
+    expect(r.message).toContain('Nothing was published.');
+  });
+
+  it('is not a marker at a door that admits it, with the namespace org_customization', () => {
+    expect(platformReservedMarkersOf(PKG, { admitOrganizationCustomization: true })).toEqual([]);
+    expect(platformReservedMarkerRefusal(PKG, { admitOrganizationCustomization: true })).toBeUndefined();
+  });
+
+  it('the id AND the namespace: another namespace, or none, stays refused at an admitting door', () => {
+    for (const namespace of ['orgcust', 'organization_customization', undefined]) {
+      const manifest = { id: ID, namespace, scope: 'project' };
+      expect(platformReservedMarkersOf(manifest, { admitOrganizationCustomization: true }), String(namespace))
+        .toEqual([{ marker: 'id', value: ID }]);
+      const r = platformReservedMarkerRefusal(manifest, { admitOrganizationCustomization: true })!;
+      expect(r.message).toContain("admitted here only with `namespace: 'org_customization'`");
+    }
+  });
+
+  it('admits no other id under the prefix, and still judges its namespace and scope', () => {
+    expect(platformReservedMarkersOf({ id: 'com.objectstack.audit', namespace: 'org_customization' }, { admitOrganizationCustomization: true }))
+      .toEqual([{ marker: 'id', value: 'com.objectstack.audit' }]);
+    expect(platformReservedMarkersOf({ ...PKG, scope: 'system' }, { admitOrganizationCustomization: true }))
+      .toEqual([{ marker: 'scope', value: 'system' }]);
+  });
+
+  it('a refusal of another id adds no organization customization sentence', () => {
+    const r = platformReservedMarkerRefusal({ id: 'com.objectstack.audit' }, { admitOrganizationCustomization: true })!;
+    expect(r.message).not.toContain('organization customization');
+  });
+});
+
 describe('[#40601] platformReservedMarkerError: the thrown carrier a door below HTTP throws', () => {
   it('carries 400, INVALID_REQUEST, the message and the markers, and is recognised', () => {
     const refusal = platformReservedMarkerRefusal({ id: 'com.acme.x', namespace: 'sys' })!;

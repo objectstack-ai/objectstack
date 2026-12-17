@@ -514,6 +514,35 @@ export interface AuthPluginOptions extends Partial<AuthConfig> {
   registerOrganizationRecordPage?: boolean;
 
   /**
+   * Whether the identity objects keep the platform's invitation action,
+   * `invite_user`, declared on `sys_organization` (its record page header),
+   * `sys_member` and `sys_invitation` (their list toolbars, which an
+   * organization record draws for its Members and Invitations) and `sys_user`
+   * (its list toolbar). Its dialog offers every membership role the caller may
+   * grant and the optional placement (business unit, positions).
+   *
+   * A host that offers its own invitation instead, with fewer roles or no
+   * placement, passes `false`: the objects are then registered without
+   * `invite_user`, so no surface offers it, whatever page or layout draws the
+   * record. The standard record page a phone, a drawer and a split pane draw
+   * reads the object's own actions, so a host page that leaves the action out
+   * does not reach those surfaces, and a same-named host action does not
+   * replace the platform's.
+   *
+   * It withdraws the offer, not the door: `POST /organization/invite-member`
+   * answers as before, under the invitation role cap, and the host's own
+   * invitation posts there. The AI action tools are derived from the
+   * registered actions, so they lose `invite_user` too.
+   *
+   * Only an explicit `false` withholds it; `true` and an absent key keep
+   * today's objects. Read from this option alone (no env var, no setting), so
+   * the code that composes the host's own invitation is the one place the
+   * choice is stated.
+   * @default true
+   */
+  offerInviteUserAction?: boolean;
+
+  /**
    * Whether `baseUrl` is the HOST's own loopback fallback rather than a
    * configured origin. `os serve` sets it when none of `OS_AUTH_URL`,
    * `BETTER_AUTH_URL` or `OS_BASE_URL` is set and it filled `baseUrl` with
@@ -1145,6 +1174,9 @@ export class AuthPlugin implements Plugin {
     // Only an explicit `false` leaves the organization page out — see
     // `AuthPluginOptions.registerOrganizationRecordPage`.
     const registerOrganizationRecordPage = this.options.registerOrganizationRecordPage !== false;
+    // Only an explicit `false` withholds `invite_user` — see
+    // `AuthPluginOptions.offerInviteUserAction`.
+    const offerInviteUserAction = this.options.offerInviteUserAction !== false;
 
     const accessControlNavItems = [
       ...(this.authManager.isSsoWired()
@@ -1188,7 +1220,10 @@ export class AuthPlugin implements Plugin {
       //   client secret that used to sit in cleartext inside `oidc_config`. See
       //   `manifest.ts` for why the field is declared there and not on the
       //   object file.
-      ...authIdentityManifest({ datasource: this.options.manifestDatasource }),
+      //
+      // `offerInviteUserAction: false` registers the objects without the
+      // platform's `invite_user`, for a host that offers its own invitation.
+      ...authIdentityManifest({ datasource: this.options.manifestDatasource, offerInviteUserAction }),
       // ADR-0048 — Setup/Studio/Account apps (and the Setup nav contributions)
       // moved to their own one-app packages (@objectstack/{setup,studio,account}),
       // each registering under its own package id so /apps/<packageId> resolves
@@ -1265,6 +1300,15 @@ export class AuthPlugin implements Plugin {
         ctx.getService<{ register(m: unknown): void }>('manifest')?.register?.(AUTHORIZED_ASSISTANTS_UI_BUNDLE);
       } catch { /* no manifest service (bare kernels, tests) */ }
     });
+    if (!offerInviteUserAction) {
+      // Said once at boot, so a missing invitation button is never left to be
+      // diagnosed from its absence.
+      ctx.logger.info(
+        '[auth] invite_user is not declared on sys_organization, sys_member, sys_invitation or sys_user ' +
+          '(offerInviteUserAction: false): the host offers its own invitation. No list toolbar or record ' +
+          'header offers the platform invitation dialog; the invite-member endpoint is unchanged.',
+      );
+    }
     if (!registerOrganizationRecordPage) {
       // A deliberate composition, said once at boot so a missing tab strip is
       // never left to be diagnosed from its absence.

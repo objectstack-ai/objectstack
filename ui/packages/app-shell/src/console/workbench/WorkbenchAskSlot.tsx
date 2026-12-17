@@ -46,6 +46,7 @@ import { ArrowUp, MessageCircle, Paperclip, Sparkles, X } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { Button, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSpecUiRenderSchemasWhen } from '@object-ui/react';
 import {
   AttachmentRefusedNotice,
   CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
@@ -64,6 +65,7 @@ import { useHomeAiAvailability } from '../home/HomePage.js';
 import { useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import {
   appDeclaredAskQuestions,
+  appsDeclareAskCopy,
   overdueTaskCount,
   workbenchAskSuggestions,
   type WorkbenchAskSuggestion,
@@ -130,12 +132,15 @@ function useWorkbenchAskSuggestions(
   const own = useWorkbenchTasks({ read: !given });
   const tasks = given ?? own;
   const productApps = launcher.pending ? [] : launcher.apps.filter(isProductApp);
+  // The schema the apps' declared questions are judged by, loaded on demand
+  // (#40029): suspends only when an app declares them.
+  const askCopySchemas = useSpecUiRenderSchemasWhen(appsDeclareAskCopy(productApps));
   return workbenchAskSuggestions(
     {
       hasProductApp: productApps.length > 0,
       overdueTaskCount: overdueTaskCount(tasks),
       pendingApprovalCount: pendingApprovalsStatus === 'ready' ? pendingApprovalsCount : 0,
-      appQuestions: appDeclaredAskQuestions(productApps),
+      appQuestions: appDeclaredAskQuestions(productApps, askCopySchemas),
       mayBuild: isAdmin && canAuthor && buildAvailable,
     },
     t,

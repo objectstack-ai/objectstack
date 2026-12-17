@@ -18,12 +18,12 @@ and `kind: 'full' | 'html' | 'react'` pages read neither; an object extension is
 refused both (the defining package declares them).
 - `pinOverview: false`: the desktop full page never pins: Details is its first
   tab, open by default, fields in up to three columns by width, child table or
-  not (`true` forces nothing). The side preview, a phone and a narrow page never
-  pin either way.
+  not (`true` forces nothing). The side preview and a phone never pin either way.
 - `fieldTabs: [{ key, groups }]`: the named `fieldGroups` leave Details for one
   tab per entry, right after it and before the step 2 tabs, in order; readers
   cannot move or hide them. The first group's `label` and `icon` title the tab.
-  Refused: an undeclared group, a group in two tabs, a `relatedList` group, a
+  A `relatedList` group draws its table there, its own tab merged in.
+  Refused: an undeclared group, one in two tabs, a
   repeated `key`, and `fields` (the form-level `FormSchema.fieldTabs`, same
   name, lists field names). The entry form is unchanged.
 
@@ -75,7 +75,7 @@ export const Quote = ObjectSchema.create({
     { key: 'basic', label: 'Basic', fields: ['amount', 'name'] },
     { key: 'terms', label: 'Terms', fields: ['terms'] },
   ],
-  pinOverview: false, fieldTabs: [{ key: 'terms', groups: ['terms'] }], // each only when asked
+  pinOverview: false, fieldTabs: [{ key: 'terms', groups: ['terms'] }],
   relatedLists: [{ list: 'quote_line', label: 'Lines', columns: ['product'] }, 'sys_activity'],
 });
 ```

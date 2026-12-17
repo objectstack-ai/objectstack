@@ -22,8 +22,12 @@
 
 import type { DashboardComponentSchema, DashboardWidgetSchema, I18nLabel, PageVariable } from '@object-ui/types';
 import { liftLegacyGlobalFilterDefault } from '@object-ui/types';
-import { DATE_RANGE_PRESETS, DATE_RANGE_PRESET_MACRO_WINDOWS, isDateRangePresetName } from '@objectstack/spec/browser-safe';
-import { DashboardSchema as SpecDashboardSchema } from '@objectstack/spec/ui';
+import {
+  DASHBOARD_DATE_RANGE_DEFAULT_RANGE,
+  DATE_RANGE_PRESETS,
+  DATE_RANGE_PRESET_MACRO_WINDOWS,
+  isDateRangePresetName,
+} from '@objectstack/spec/browser-safe';
 import { resolveDateMacros, resolvePeriodKeyTokens } from './date-macros.js';
 import { resolveContextTokens, type FilterTokenScope } from './filter-tokens.js';
 
@@ -42,23 +46,16 @@ const DATE_RANGE_DEFAULT_FIELD = 'created_at';
  * carries that preset, and a renderer that treated the omission as "no filter"
  * showed an UNFILTERED dashboard for a document the protocol says is filtered
  * (#7759 ruling 5617465269, rule 1: the read site implements every arm the spec
- * declares). The value is derived by parsing an EMPTY `dateRange` element
- * through the spec's own schema: the only keys that come back are the ones the
- * spec supplies by default, so this reads the spec's answer rather than a
- * hand-copied string that could drift from it. `allowCustomRange` is the
- * sibling default and needs no such read — it is consumed as `!== false`,
- * which already is its spec default.
- *
- * Computed on first use and cached: `DashboardSchema` is a lazy schema, and
- * forcing its construction at module load would cost every importer of
- * `@object-ui/core` for a value only a dashboard with a bare `dateRange` needs.
+ * declares). The schema's `.default(...)` reads the spec's own zod-free
+ * constant, `DASHBOARD_DATE_RANGE_DEFAULT_RANGE`, so this reads the very value
+ * the parse supplies rather than a hand-copied string that could drift from it
+ * (the spec pins the two equal), and without loading the schema graph on the
+ * console's first load (#40029). `allowCustomRange` is the sibling default and
+ * needs no such read — it is consumed as `!== false`, which already is its
+ * spec default.
  */
-let specDateRangeDefault: string | undefined;
-function specDefaultDateRangePreset(): string | undefined {
-  if (specDateRangeDefault === undefined) {
-    specDateRangeDefault = SpecDashboardSchema.shape.dateRange.parse({})?.defaultRange;
-  }
-  return specDateRangeDefault;
+function specDefaultDateRangePreset(): string {
+  return DASHBOARD_DATE_RANGE_DEFAULT_RANGE;
 }
 
 export interface DashboardFilterDef {

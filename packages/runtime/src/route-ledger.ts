@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 160 rows.
+ * CENSUS (generated): this list holds 161 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -602,6 +602,9 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   { route: 'POST /packages/:id/ensure-customization', domain: '/packages', disposition: 'sdk', client: 'packages.ensureCustomization',
     responseSchema: 'EnsureCustomizationPackageResponseSchema',
     note: 'ADR-0146 D3 — the ONE creation path of a base\'s paired customization package `<id>.custom`. Enveloped — the named schema is the `data`: `ensureCustomizationPackage`\'s declared return; `201` when the call created the pair, `200` when it was already installed (returned unchanged). The route reads NO body (the base is the path\'s `:id`; a body carrying keys is refused 400) and no query parameter, so no `requestSchema` is named here: `EnsureCustomizationPackageRequestSchema` is the PROTOCOL verb\'s request, parsed by its producer. Gated as the install door is — `manage_metadata`, then the walled refusal (a tenant administrator under `group` / `isolated` is refused 403). Conformance: `domains/packages-ensure-customization.test.ts` drives THIS handler over the real protocol and registry and parses each answer through the schema; spec `api/package-lifecycle.test.ts`' },
+  { route: 'POST /packages/ensure-organization-customization', domain: '/packages', disposition: 'sdk', client: 'packages.ensureOrganizationCustomization',
+    responseSchema: 'EnsureOrganizationCustomizationPackageResponseSchema',
+    note: 'ADR-0146 D3 (as amended 2026-12-09) — the ONE creation path of the deployment\'s organization customization package (`com.objectstack.organization-customization`, namespace `org_customization`, one per deployment). Enveloped — the named schema is the `data`: `ensureOrganizationCustomizationPackage`\'s declared return; `201` when the call created the package, `200` when it was already installed (returned unchanged). The route reads NO body (a body carrying keys is refused 400) and no query parameter, so no `requestSchema` is named here: `EnsureOrganizationCustomizationPackageRequestSchema` is the PROTOCOL verb\'s request, parsed by its producer. A package under the id that does not declare the namespace is refused 409 and never adopted; the namespace held by another package 422 `NAMESPACE_CONFLICT`. Gated as the install door is — `manage_metadata`, then the walled refusal (a tenant administrator under `group` / `isolated` is refused 403). Conformance: `domains/packages-ensure-organization-customization.test.ts` drives THIS handler over the real protocol and registry and parses each answer through the schema; spec `api/package-lifecycle.test.ts`' },
 
   // ── automation ────────────────────────────────────────────────────────────
   { route: 'POST /automation/trigger/:name', domain: '/automation', disposition: 'sdk', client: 'automation.trigger',

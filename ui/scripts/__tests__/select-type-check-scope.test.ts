@@ -146,6 +146,8 @@ const ROOT_PROGRAM_PACKAGES = [
   '@object-ui/i18n',
   '@object-ui/plugin-dashboard',
   '@object-ui/plugin-grid',
+  // objectstack#40029: the setup that primes the first-render spec/ui schema load.
+  '@object-ui/react',
 ];
 
 describe('select-type-check-scope — the packages the repo-root programs need built (objectui#12272)', () => {

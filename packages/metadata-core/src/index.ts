@@ -200,6 +200,14 @@ export {
     type PlatformReservedInstalledPackage,
 } from './platform-reserved-markers.js';
 
+// [#40333, ADR-0146 D3] The organization customization package as the doors
+// meet it — which installed package is it (id AND namespace), and the five
+// acts every door refuses on it, one sentence each. Here beside the reserved
+// markers, whose id exemption it shares, so the runtime's HTTP doors, the
+// protocol's primitives, the registry's boot seed and the package service's
+// hydration ask one predicate.
+export * from './organization-customization-package.js';
+
 // [ADR-0141, ADR-0150 D3 · epic #31527 child R2] A package's declared
 // dependency closure — the one walk the save door, the runtime authoring gate,
 // Studio's object pickers and the package-scoped resolution rule all read
