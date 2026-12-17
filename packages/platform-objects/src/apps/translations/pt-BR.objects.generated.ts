@@ -192,6 +192,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Banir usuário",
         description: "Banir este usuário? Ele será desconectado, não poderá entrar e suas chaves de API serão recusadas até o desbanimento, assim como seus tokens de acesso OAuth e as renovações de token. As chaves voltam a funcionar após o desbanimento. O banimento também suspende as contas de serviço de IA pelas quais ele é responsável, desativa os aplicativos OAuth que ele registrou e revoga as credenciais SCIM que ele emitiu; o desbanimento não restaura nada disso.",
         successMessage: "Usuário banido",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo do banimento"
@@ -206,6 +209,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Desativar usuário",
         description: "Desativar este usuário? Ele é desconectado e removido da organização de hospedagem, o que libera a vaga; ao reativá-lo, um novo convite é enviado. As contas de serviço de IA, apps OAuth e credenciais SCIM dele também são desativadas e não são restauradas.",
         successMessage: "Usuário desativado",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo"

@@ -192,6 +192,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Ban User",
         description: "Ban this user? They will be signed out, unable to sign in, and their API keys refused until unbanned, as are their OAuth access tokens and token refreshes. The keys work again after the unban. The ban also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; the unban restores none of these.",
         successMessage: "User banned",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Ban Reason"
@@ -206,6 +209,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Deactivate User",
         description: "Deactivate this user? They are signed out and removed from the hosting organization, which frees their seat; reactivating sends a new invitation. The AI service accounts, OAuth apps and SCIM credentials they own are turned off too and are not restored.",
         successMessage: "User deactivated",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Reason"

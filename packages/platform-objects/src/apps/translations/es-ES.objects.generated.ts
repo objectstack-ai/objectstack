@@ -192,6 +192,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Bloquear usuario",
         description: "¿Bloquear a este usuario? Cerrará sesión, no podrá volver a iniciarla y sus claves de API se rechazarán hasta que se desbloquee, al igual que sus tokens de acceso OAuth y sus renovaciones de token. Las claves vuelven a funcionar tras el desbloqueo. El bloqueo también suspende las cuentas de servicio de IA de las que es responsable, desactiva las aplicaciones OAuth que registró y revoca las credenciales SCIM que emitió; el desbloqueo no restaura nada de esto.",
         successMessage: "Usuario bloqueado",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo del bloqueo"
@@ -206,6 +209,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Desactivar usuario",
         description: "¿Desactivar a este usuario? Se cerrará su sesión y se le quitará de la organización de alojamiento, lo que libera su plaza; al reactivarlo se envía una nueva invitación. Sus cuentas de servicio de IA, aplicaciones OAuth y credenciales SCIM también se desactivan y no se restauran.",
         successMessage: "Usuario desactivado",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo"

@@ -192,6 +192,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "حظر المستخدم",
         description: "هل تريد حظر هذا المستخدم؟ سيُسجَّل خروجه ولن يتمكن من تسجيل الدخول، وستُرفض مفاتيح API الخاصة به إلى أن يُلغى الحظر، وكذلك رموز الوصول عبر OAuth وتحديثات الرموز. تعود المفاتيح للعمل بعد إلغاء الحظر. يؤدي الحظر أيضًا إلى تعليق حسابات خدمة الذكاء الاصطناعي التي يكون مسؤولًا عنها، وتعطيل تطبيقات OAuth التي سجّلها، وإلغاء بيانات اعتماد SCIM التي أصدرها؛ ولا يعيد رفع الحظر أيًا من ذلك.",
         successMessage: "تم حظر المستخدم",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "سبب الحظر"
@@ -206,6 +209,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "إلغاء تنشيط المستخدم",
         description: "هل تريد إلغاء تنشيط هذا المستخدم؟ سيتم تسجيل خروجه وإزالته من المؤسسة المستضيفة، مما يحرّر مقعده؛ وعند إعادة تنشيطه تُرسل دعوة جديدة. كما تُعطَّل حسابات خدمة الذكاء الاصطناعي وتطبيقات OAuth وبيانات اعتماد SCIM التي يملكها ولا تُستعاد.",
         successMessage: "تم إلغاء تنشيط المستخدم",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "السبب"
