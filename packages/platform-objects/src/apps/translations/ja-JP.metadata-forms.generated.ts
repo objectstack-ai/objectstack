@@ -3372,6 +3372,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "スキル",
         helpText: "スキル名（Agent→Skill→Tool アーキテクチャ）"
       },
+      webSearch: {
+        label: "Web 検索",
+        helpText: "実行時に、モデルプロバイダー自身の検索ツールで Web を検索できるようにします。検索クエリは実行が読み取ったレコードの内容からモデルが作成し、モデルプロバイダーに送信されます。既定ではオフです。この環境の AI 設定またはモデルのプロバイダーが Web 検索に対応していない場合、実行は拒否されます。"
+      },
       writeBack: {
         label: "書き戻し先",
         helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"

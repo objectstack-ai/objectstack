@@ -3372,6 +3372,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "技能",
         helpText: "技能名称（Agent→Skill→Tool 架构）"
       },
+      webSearch: {
+        label: "联网搜索",
+        helpText: "允许运行通过模型供应商自带的搜索工具搜索网页。搜索词由模型根据运行读取的记录内容生成，并发送给模型供应商。默认关闭。当前环境的 AI 设置或模型所属供应商不支持联网搜索时，运行会被拒绝。"
+      },
       writeBack: {
         label: "回写字段",
         helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"

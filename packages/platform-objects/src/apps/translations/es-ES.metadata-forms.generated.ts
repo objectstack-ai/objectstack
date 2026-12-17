@@ -3372,6 +3372,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Habilidades",
         helpText: "Nombres de skill (arquitectura Agent→Skill→Tool)"
       },
+      webSearch: {
+        label: "Búsqueda web",
+        helpText: "Permite que una ejecución busque en la web con la herramienta de búsqueda propia del proveedor del modelo. El modelo redacta las consultas a partir de lo que la ejecución lee en el registro, y se envían al proveedor del modelo. Desactivada por defecto. La ejecución se rechaza si la configuración de IA de este entorno o el proveedor del modelo no permiten la búsqueda web."
+      },
       writeBack: {
         label: "Destino de escritura",
         helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."

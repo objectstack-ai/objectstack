@@ -3372,6 +3372,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Compétences",
         helpText: "Noms des compétences (architecture Agent→Compétence→Outil)"
       },
+      webSearch: {
+        label: "Web Search",
+        helpText: "Let a run search the web through the model provider's own search tool. The model writes the search queries from what the run reads on the record, and they are sent to the model provider. Off by default. A run is refused when this environment's AI settings or the model's provider do not allow web search."
+      },
       writeBack: {
         label: "Write Back",
         helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
