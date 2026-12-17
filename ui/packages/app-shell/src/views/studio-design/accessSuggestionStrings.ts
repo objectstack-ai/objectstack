@@ -5,6 +5,13 @@
  * the designer locale, naming each suggestion's set by `setLabel`. Moved out
  * of the Access pillar unchanged (objectstack#36905) so the permission set's
  * full-screen page draws the same strip with the same words.
+ *
+ * Grant on a pending Everyone row gives every signed-in user the set at once,
+ * so the strip asks first (objectstack#39472 item 6, ruling A; the Studio half,
+ * objectstack#41723): the question names the set by its label, the position in
+ * the designer's words (every member, never the anchor's machine name or the
+ * 「Everyone 岗位」 term, objectstack#34795) and the package, and Cancel grants
+ * nothing.
  */
 
 import type { SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
@@ -14,6 +21,8 @@ import { t, tFormat } from '../metadata-admin/i18n.js';
 export function accessSuggestionStrings(
   locale: string,
   setLabel: (s: SuggestedBinding) => string,
+  /** The package as the page names it: its label where the page reads one, else its id. */
+  packageName: string,
 ): SuggestedBindingsStrings {
   return {
     describe: (s) =>
@@ -38,5 +47,12 @@ export function accessSuggestionStrings(
     reopen: t('engine.studio.access.suggestReopen', locale),
     reopening: t('engine.studio.access.suggestReopening', locale),
     reopenedToast: (s) => tFormat('engine.studio.access.suggestReopenedToast', locale, { set: setLabel(s) }),
+    grantConfirm: {
+      title: (s) => tFormat('engine.studio.access.suggestGrantConfirmTitle', locale, { set: setLabel(s) }),
+      body: (s) =>
+        tFormat('engine.studio.access.suggestGrantConfirmBody', locale, { set: setLabel(s), package: packageName }),
+      confirm: t('engine.studio.access.suggestGrantConfirmAction', locale),
+      cancel: t('engine.studio.cancel', locale),
+    },
   };
 }

@@ -2756,6 +2756,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.access.suggestReopen': '重新考虑',
   'engine.studio.access.suggestReopening': '重新打开中…',
   'engine.studio.access.suggestReopenedToast': '已重新打开「{set}」的建议：确认授予之前，成员不会拥有它。',
+  'engine.studio.access.suggestGrantConfirmTitle': '将「{set}」默认授予所有成员？',
+  'engine.studio.access.suggestGrantConfirmBody':
+    '确认后，本环境中的所有已登录用户都会立即获得 {package} 的「{set}」权限集，新加入的人也会自动获得。之后可以在这里取消默认授予。',
+  'engine.studio.access.suggestGrantConfirmAction': '授予所有成员',
   'engine.studio.access.heading': '权限集',
   'engine.studio.access.search': '搜索权限…',
   'engine.studio.access.none': '还没有权限集 — 点上方的「+」新建',
