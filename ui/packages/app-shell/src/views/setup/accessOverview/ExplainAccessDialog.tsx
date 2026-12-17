@@ -9,7 +9,8 @@
  *
  * The answer is the SERVER's: the same `explain` the Studio drawer asks
  * (`client.security.explain`), read through its structured fields — `allowed`,
- * each layer's `layer` and `verdict`, a contributor's `source`, the depth
+ * each layer's `layer` and `verdict`, a contributor's `source` (with a
+ * personal exception's `until`, #41642), the depth
  * layer's `scope` and the record baseline's `owd`. This dialog words them; it
  * never parses the report's English `detail`, and it decides nothing.
  */
@@ -17,16 +18,18 @@
 import * as React from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, cn } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
+import { useLocalization } from '@object-ui/i18n';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import type { ExplainDecision } from '@objectstack/spec/security';
 import { membershipOrganization } from '../../metadata-admin/organization-members.js';
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
+import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { useAccessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
-/** The operations the dialog offers, in the mockup's order. */
-export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete'] as const;
+/** The operations the dialog offers, in the mockup's order (导出 last, #41642). */
+export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete', 'export'] as const;
 export type ExplainDialogOperation = (typeof EXPLAIN_OPERATIONS)[number];
 
 /** One object the picker offers: its label, under its app's name. */
@@ -46,6 +49,12 @@ export interface ExplainWording {
   operation: ExplainDialogOperation;
   positionLabel: (name: string) => string;
   setLabel: (name: string) => string;
+  /**
+   * The last day a personal exception holds, from its stored exclusive end
+   * (`source.until`, #41642), in the organization's calendar; `null` for an
+   * end that does not parse.
+   */
+  endDay: (until: string) => string | null;
 }
 
 /** The answer, as the dialog draws it: a verdict line and the sentences under it. */
@@ -68,10 +77,12 @@ function sourceSentence(contributor: Contributor, w: ExplainWording): string {
   switch (source.kind) {
     case 'position':
       return w.c('explain.src.position', { position: w.positionLabel(source.position ?? ''), set });
-    case 'direct':
+    case 'direct': {
+      const own = directSentence(source.until, set, w);
       return source.position
-        ? `${w.c('explain.src.direct', { set })}${w.c('explain.join')}${w.c('explain.src.position', { position: w.positionLabel(source.position), set })}`
-        : w.c('explain.src.direct', { set });
+        ? `${own}${w.c('explain.join')}${w.c('explain.src.position', { position: w.positionLabel(source.position), set })}`
+        : own;
+    }
     case 'baseline':
       return w.c('explain.src.baseline', { set });
     case 'external_baseline':
@@ -79,11 +90,22 @@ function sourceSentence(contributor: Contributor, w: ExplainWording): string {
   }
 }
 
+/**
+ * "个人例外（至 日期） → 权限集「Y」": a personal exception with the day it
+ * ends, 「长期」 when it has none (`until: null`), and no day at all when the
+ * answer does not say (`until` absent) or says one that does not parse.
+ */
+function directSentence(until: string | null | undefined, set: string, w: ExplainWording): string {
+  if (until === null) return w.c('explain.src.directNoEnd', { set });
+  const day = until === undefined ? null : w.endDay(until);
+  return day === null ? w.c('explain.src.direct', { set }) : w.c('explain.src.directUntil', { set, date: day });
+}
+
 /** "能修改哪些记录：…": the records an allowed operation reaches, from the bypass, the baseline and the depth. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
   if (layerOf(d, 'vama_bypass')?.verdict === 'widens') {
-    return w.c('explain.records', { op: verb, reach: w.c(w.operation === 'read' ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
+    return w.c('explain.records', { op: verb, reach: w.c(w.operation === 'read' || w.operation === 'export' ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
   }
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const depth = layerOf(d, 'depth');
@@ -204,6 +226,8 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
   const { objects: registered } = useMetadata();
   const organization = membershipOrganization(auth.activeOrganization?.id ?? null, registered);
   const selfId = auth.user?.id ? String(auth.user.id) : '';
+  const { timezone } = useLocalization();
+  const zone = calendarZone(timezone);
 
   const [people, setPeople] = React.useState<PeopleRead>({ state: 'loading' });
   const [personId, setPersonId] = React.useState('');
@@ -284,6 +308,10 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
       operation: answer.operation,
       positionLabel,
       setLabel,
+      endDay: (until) => {
+        const at = Date.parse(until);
+        return Number.isNaN(at) ? null : endDayOf(at, zone);
+      },
     });
     result = (
       <div className="space-y-2" data-testid="explain-access-answer" data-allowed={String(said.allowed)}>

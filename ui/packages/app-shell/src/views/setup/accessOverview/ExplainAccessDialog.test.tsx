@@ -14,7 +14,9 @@
  *     a Chinese session; the English session has English words;
  *  3. the object picker offers labels under their app, never an API name;
  *  4. picking a person and an object asks the server and draws its answer;
- *     a 403 says the caller may not check other people.
+ *     a 403 says the caller may not check other people;
+ *  5. (#41642) 导出 is offered and asked as `export`, and a personal
+ *     exception says the day it ends, or 「长期」 when it has none.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -27,6 +29,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type { ExplainDecision } from '@objectstack/spec/security';
 import { accessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 import { fill } from '../positions/positionsCopy.js';
+import { endDayOf } from '../positions/members/membersModel.js';
 
 // Seeded from this file (the DOM environment's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -75,7 +78,19 @@ const wording = (locale: string) => ({
   operation: 'update' as const,
   positionLabel,
   setLabel,
+  endDay: (until: string) => endDayOf(Date.parse(until), 'UTC'),
 });
+
+/** The seed's personal exception, its direct source saying when it ends. */
+function exceptionUntil(until: string | null | undefined): ExplainDecision {
+  const d = structuredClone(SEED.exception);
+  for (const layer of d.layers) {
+    for (const c of layer.contributors ?? []) {
+      if (c.source?.kind === 'direct') c.source = until === undefined ? { kind: 'direct' } : { kind: 'direct', until };
+    }
+  }
+  return d;
+}
 
 describe('[#41583] the answer is the engine\'s, in plain words', () => {
   it('allowed through a position: 能修改, from the position → the set, and which records', () => {
@@ -98,6 +113,23 @@ describe('[#41583] the answer is the engine\'s, in plain words', () => {
         '能修改哪些记录：本人负责的，加上默认可见的。共享规则可能再放宽，选一条具体记录可以查到底。',
       ],
     });
+  });
+
+  it('(#41642) a personal exception says the last day it holds, from the exclusive stored end', () => {
+    expect(explainAnswerOf(exceptionUntil('2027-01-16T00:00:00.000Z'), wording('zh-CN')).lines[0]).toBe(
+      '来自：个人例外（至 2027-01-15） → 权限集「交易审批台」。',
+    );
+    expect(explainAnswerOf(exceptionUntil('2027-01-16T00:00:00.000Z'), wording('en')).lines[0]).toBe(
+      'From: personal exception (until 2027-01-15) → permission set "交易审批台".',
+    );
+  });
+
+  it('(#41642) no end date reads 长期; an answer that does not say, or says what does not parse, names no day', () => {
+    expect(explainAnswerOf(exceptionUntil(null), wording('zh-CN')).lines[0]).toBe('来自：个人例外（长期） → 权限集「交易审批台」。');
+    expect(explainAnswerOf(exceptionUntil(undefined), wording('zh-CN')).lines[0]).toBe('来自：个人例外 → 权限集「交易审批台」。');
+    expect(
+      explainAnswerOf(exceptionUntil('soon'), { ...wording('zh-CN'), endDay: () => null }).lines[0],
+    ).toBe('来自：个人例外 → 权限集「交易审批台」。');
   });
 
   it('denied: 不能修改, with the reason the refusing layer gives', () => {
@@ -213,6 +245,19 @@ describe('[#41583] the dialog', () => {
     fireEvent.keyDown(record, { key: 'Enter' });
     expect(await screen.findByText('能修改这条记录。')).toBeInTheDocument();
     expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang', recordId: 'r9' });
+  });
+
+  it('(#41642) offers 导出 last, and asks the server about export', async () => {
+    held.explain.mockResolvedValue({ ...SEED.position, operation: 'export' });
+    renderDialog();
+    await screen.findByRole('option', { name: '王芳' });
+    const op = screen.getByTestId('explain-access-operation') as HTMLSelectElement;
+    expect([...op.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['查看', '创建', '修改', '删除', '导出']);
+    fireEvent.change(screen.getByTestId('explain-access-person'), { target: { value: 'u_wang' } });
+    fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_opportunity' } });
+    fireEvent.change(op, { target: { value: 'export' } });
+    expect(await screen.findByText('能导出。')).toBeInTheDocument();
+    expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'export', userId: 'u_wang' });
   });
 
   it('a 403 says the caller may not check other people', async () => {

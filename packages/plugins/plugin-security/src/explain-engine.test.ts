@@ -1230,6 +1230,8 @@ describe('buildContextForUser', () => {
       accessible_org_ids: [],
       droppedGrants: [],
       delegatedPositions: [],
+      // [#41642] When each conferring direct grant ends: u2's row is open-ended.
+      directGrantUntil: { payroll_reader: null },
       hasPlatformAdminGrant: false,
     });
   });

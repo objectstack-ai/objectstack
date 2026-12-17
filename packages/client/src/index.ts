@@ -231,7 +231,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { ExplainDecision } from '@objectstack/spec/security';
+import type { ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -7087,11 +7087,12 @@ export class ObjectStackClient {
        * (`ExplainRequestSchema` in `@objectstack/spec` is the authority;
        * this method forwards the body verbatim and does not itself
        * validate it). Sent via the POST transport; the GET query form is
-       * the same contract. (#3587 gap closure)
+       * the same contract. (#3587 gap closure) `operation` is the spec's
+       * `ExplainOperation`, `export` included (#41642).
        */
       explain: async (request: {
           object: string;
-          operation?: 'read' | 'create' | 'update' | 'delete' | 'transfer' | 'restore' | 'purge';
+          operation?: ExplainOperation;
           userId?: string;
           recordId?: string;
           recordIds?: string[];
