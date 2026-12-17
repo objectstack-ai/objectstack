@@ -56,7 +56,7 @@ function isNonScalarMatchValue(value: unknown): boolean {
 
 /**
  * [#39764 R-c, ruling 7792937708] The fields of any key set whose value on the
- * row is an object or an array ({@link isNonScalarMatchValue}), each once, in
+ * row is an object or an array (`isNonScalarMatchValue`), each once, in
  * the order the key sets name them; `[]` when every key value is plain. Every
  * key set is read, not only the one the row would be matched by: the ruling
  * refuses a row whose `matchFields` value is an object or an array, whichever
@@ -131,7 +131,7 @@ export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous' 
  * ({@link keySetOf}), its values, and the scope ({@link matchScopeOf}) — a key
  * set that names the tenant column keeps the row's own value. At most two
  * records are asked for. Answers the record, or a sentinel: `'non_scalar'`
- * (a key field holds an object or an array, {@link nonScalarMatchKeyFields};
+ * (a key field holds an object or an array, `nonScalarMatchKeyFields`;
  * judged first, and nothing is read), `'blank'` (every key set has a blank
  * field), `'none'` (no record the caller can read matches), `'ambiguous'`
  * (more than one does — too risky to update); and the key set the row was
@@ -178,7 +178,7 @@ export async function findExisting(args: {
  * COERCED cells, the batch its rows' `data`. A row handed as `undefined` (its
  * key columns failed coercion) or blank on every key set has no key here; its
  * own row report answers for it, and so does a row with a key value that is an
- * object or an array ({@link nonScalarMatchKeyFields}), which is refused as
+ * object or an array (`nonScalarMatchKeyFields`), which is refused as
  * such and not as a duplicate.
  */
 export function rowsSharingKey(
