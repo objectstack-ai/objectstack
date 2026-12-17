@@ -139,6 +139,7 @@ export const ShowcaseTranslationBundle = {
           billing_email: { label: 'Billing Email' },
           support_config: { label: 'Support Config' },
           churn_reason: { label: 'Churn Reason' },
+          lead_source: { label: 'Lead Source' },
         },
         // An author-written `validations[].message` is emitted VERBATIM unless
         // the bundle carries it here (#14253) — see the note on
@@ -186,6 +187,7 @@ export const ShowcaseTranslationBundle = {
           title: { label: 'Job title' },
           account: { label: 'Account' },
           stage: { label: 'Stage' },
+          lead_source: { label: 'Lead source' },
           lead_score: { label: 'Lead score' },
           notes: { label: 'Notes' },
         },
@@ -644,6 +646,9 @@ export const ShowcaseTranslationBundle = {
           // (`filterBindings: { region: 'sales_region' }`), worded as the
           // dataset's dimension describes it (销售区域).
           sales_region: { label: '销售区域', options: { amer: '美洲', emea: '欧洲、中东和非洲', apac: '亚太' } },
+          // Bound to the shared `showcase_lead_source` list: its option labels
+          // translate once, under `picklists` below, never per field.
+          lead_source: { label: '线索来源' },
         },
         // The zh-CN mirror of the `en` `_validations` block — see the note
         // there. Vocabulary is the one this bundle already established:
@@ -684,6 +689,7 @@ export const ShowcaseTranslationBundle = {
             label: '阶段',
             options: { new: '新建', working: '跟进中', qualified: '合格', closed: '已关闭' },
           },
+          lead_source: { label: '线索来源' },
           lead_score: { label: '线索评分', help: '由评分规则计算,不可手动编辑。' },
           notes: { label: '备注' },
         },
@@ -1128,6 +1134,15 @@ export const ShowcaseTranslationBundle = {
     // 工作地点地图 · 看板 · 日历 from `showcase_task._views`, 排期 from its
     // `_sections`, 分流 from `showcase_inquiry._views.triage`, 业务单元 from
     // the platform bundle's `sys_business_unit`.
+    // The shared option list (src/data/picklists): one translation serves every
+    // field bound to it, the extension's `trade_show` included.
+    picklists: {
+      showcase_lead_source: {
+        label: '线索来源',
+        description: '客户与联系人最初接触我们的渠道。',
+        options: { web: '官网', referral: '转介绍', partner: '合作伙伴', trade_show: '展会' },
+      },
+    },
     apps: {
       showcase_app: {
         // The app's own name, rendered at the top of the same sidebar

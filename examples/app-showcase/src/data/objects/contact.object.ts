@@ -21,7 +21,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   - `showOnCreate: false` → left out of create; still on edit, the record
  *                   page and lists. Here: `title` and `account` (context, not
  *                   needed to bring a contact into being), `stage` (it has a
- *                   default, so it self-fills), `lead_score` (readonly — it
+ *                   default, so it self-fills), `lead_source` (asked once
+ *                   the contact is worked), `lead_score` (readonly — it
  *                   cannot be set) and `notes` (edit-time only). The create
  *                   form therefore asks for name, email, phone and company.
  */
@@ -65,6 +66,9 @@ export const Contact = ObjectSchema.create({
         { label: 'Closed', value: 'closed', color: '#6B7280' },
       ],
     }),
+    // Bound to the SHARED list `showcase_lead_source` (src/data/picklists),
+    // the one `showcase_account` binds too: no copied `options` array.
+    lead_source: Field.select({ label: 'Lead source', picklist: 'showcase_lead_source', group: 'status', showOnCreate: false }),
     lead_score: Field.number({ label: 'Lead score', readonly: true, group: 'status', showOnCreate: false, inlineHelpText: 'Computed by scoring rules — not user-editable.' }),
 
     // ── Notes group: long-form, edit-time only. ──
