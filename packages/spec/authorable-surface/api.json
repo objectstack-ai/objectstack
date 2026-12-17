@@ -18,6 +18,7 @@
     "api/AiAgentBackground:notRunningReason",
     "api/AiAgentBackground:runsLast24Hours",
     "api/AiAgentBackground:switch",
+    "api/AiAgentBackground:writeBackAccess",
     "api/AiAgentBackgroundAccount:email",
     "api/AiAgentBackgroundAccount:id",
     "api/AiAgentBackgroundAccount:name",
