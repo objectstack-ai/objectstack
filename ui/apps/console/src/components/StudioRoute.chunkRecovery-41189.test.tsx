@@ -237,15 +237,21 @@ describe('/studio/* — a builder chunk that fails to load (objectstack#41189)',
   });
 });
 
+// No I18nProvider is mounted, so a button's name is its translation key: the
+// pins name the keys, which also pins that Refresh reuses a translated string.
+const REFRESH = 'common.refresh';
+const TRY_AGAIN = 'console.errors.tryAgain';
+const GO_HOME = 'console.errors.goHome';
+
 describe('/studio/* — the fallback for a chunk that failed to load offers Refresh (objectstack#41544)', () => {
   it('offers Refresh and Go Home, not Try Again, and drawing it clears nothing', async () => {
     window.sessionStorage.setItem(RELOAD_KEY, '1');
     builder.mode = 'chunk';
     await renderStudio('/studio');
 
-    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Go Home' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: REFRESH })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: GO_HOME })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: TRY_AGAIN })).not.toBeInTheDocument();
     expect(window.sessionStorage.getItem(RELOAD_KEY)).toBe('1');
     expect(reload).not.toHaveBeenCalled();
   });
@@ -255,7 +261,7 @@ describe('/studio/* — the fallback for a chunk that failed to load offers Refr
     builder.mode = 'chunk';
     await renderStudio('/studio');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+    fireEvent.click(await screen.findByRole('button', { name: REFRESH }));
     expect(reload).toHaveBeenCalledTimes(1);
     expect(window.sessionStorage.getItem(RELOAD_KEY)).toBeNull();
   });
@@ -264,7 +270,7 @@ describe('/studio/* — the fallback for a chunk that failed to load offers Refr
     window.sessionStorage.setItem(RELOAD_KEY, '1');
     builder.mode = 'chunk';
     await renderStudio('/studio');
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+    fireEvent.click(await screen.findByRole('button', { name: REFRESH }));
     expect(reload).toHaveBeenCalledTimes(1);
     cleanup();
 
@@ -276,7 +282,7 @@ describe('/studio/* — the fallback for a chunk that failed to load offers Refr
 
     // The page after that: the guard is spent, so the fallback draws and nothing reloads.
     await renderStudio('/studio');
-    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: REFRESH })).toBeInTheDocument();
     expect(reload).toHaveBeenCalledTimes(2);
   });
 
@@ -284,8 +290,8 @@ describe('/studio/* — the fallback for a chunk that failed to load offers Refr
     builder.mode = 'render-chunk-message';
     await renderStudio('/studio');
 
-    expect(await screen.findByRole('button', { name: 'Refresh' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try Again' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: REFRESH })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: TRY_AGAIN })).not.toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -293,8 +299,8 @@ describe('/studio/* — the fallback for a chunk that failed to load offers Refr
     builder.mode = 'render-error';
     await renderStudio('/studio');
 
-    expect(await screen.findByRole('button', { name: 'Try Again' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Go Home' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: TRY_AGAIN })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: GO_HOME })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: REFRESH })).not.toBeInTheDocument();
   });
 });
