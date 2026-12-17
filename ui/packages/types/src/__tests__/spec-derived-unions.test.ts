@@ -521,6 +521,10 @@ describe('unions derived from a spec vocabulary stay derived (#2944)', () => {
     // (read from `./browser-safe` since #40029), and it lists exactly the enum's members.
     expect(ACTION_PARAM_FIELD_TYPES).toBe(FIELD_TYPES);
     expect([...ACTION_PARAM_FIELD_TYPES]).toEqual(SpecFieldType.options);
+    // The published type stays the mutable array it was (type-checked: a
+    // readonly tuple does not assign here).
+    const published: ActionParamFieldType[] = ACTION_PARAM_FIELD_TYPES;
+    expect(published).toBe(FIELD_TYPES);
   });
 
   it('ActionParamFieldType covers the spec vocabulary the 16-member fork dropped (#4074)', () => {

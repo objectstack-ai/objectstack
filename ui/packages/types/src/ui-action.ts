@@ -512,10 +512,14 @@ export type ActionParamFieldType = SpecFieldType;
  * the alias above with a restated literal union (which is exactly how the 16-member
  * fork got there). This array is what the guard in
  * `__tests__/spec-derived-unions.test.ts` pins by identity against
- * `FIELD_TYPES`, the array `FieldType` is built from, so a hand-listed copy fails. It is also the list a
- * param-type dropdown should render.
+ * `FIELD_TYPES`, the array `FieldType` is built from, so a hand-listed copy
+ * fails. It is also the list a param-type dropdown should render.
+ *
+ * Typed `ActionParamFieldType[]`, the mutable array `FieldType.options` gave it
+ * before #40029: `FIELD_TYPES` is declared `as const`, and this published
+ * export keeps its type rather than narrowing to a readonly tuple.
  */
-export const ACTION_PARAM_FIELD_TYPES = FIELD_TYPES;
+export const ACTION_PARAM_FIELD_TYPES = FIELD_TYPES as unknown as ActionParamFieldType[];
 
 /**
  * Param-only `type` spellings objectui still resolves that the spec's
