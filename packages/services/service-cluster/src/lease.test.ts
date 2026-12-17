@@ -6,8 +6,9 @@ import { holdLease, leaseSlotKey } from './lease.js';
 import { MemoryLock } from './memory/lock.js';
 import { runLeaseContract } from './testing.js';
 
-// The memory driver is per-process, so two "replicas" of one process share one
-// instance: the kernel-switch case, two executors in one process.
+// The memory driver holds its locks in the instance, and one deployment on it is
+// one process: two holders there share one instance. (Each kernel builds its own
+// memory driver, so two kernels of one process do not see each other's leases.)
 runLeaseContract('memory', async () => {
     const lock = new MemoryLock();
     return { a: lock, b: lock, close: () => lock.close() };

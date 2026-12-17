@@ -9,9 +9,11 @@
  * only as long as one process does the work. Under several replicas, and
  * during a kernel switch, each process holds its own count, so the bounds add
  * up. The cluster lock is the store every process already shares: a
- * `SET NX PX` on the Redis driver, a per-process mutex on the memory driver
- * (one process, so one store). What a host otherwise writes by hand on top of
- * it is what this module carries:
+ * `SET NX PX` on the Redis driver, which every kernel of every replica reaches.
+ * (The memory driver keeps its locks in the kernel's own instance: one process,
+ * one kernel's view. Two kernels of one process share nothing through it.)
+ * What a host otherwise writes by hand on top of the lock is what this module
+ * carries:
  *
  * - **Slots.** `slots: N` admits N holders of one key at a time: slot `i` is
  *   the lock key {@link leaseSlotKey}`(key, i, N)`, and a holder takes the
