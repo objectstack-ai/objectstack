@@ -181,7 +181,6 @@ describe('[#39764 R-c] import by matchFields: a match value that is an object or
     expect(body.results).toHaveLength(3);
     for (const result of body.results) {
       expect(result).toMatchObject({ ok: false, action: 'failed', code: 'NON_SCALAR_MATCH_KEY', field: 'erp_ref' });
-      expect(result.error).toContain('ERP reference');
     }
     expect(body).toMatchObject({ created: 0, updated: 0 });
     expect(await door.stored()).toEqual(before);

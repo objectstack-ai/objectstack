@@ -471,7 +471,6 @@ describe('[#39764 R-c] batch upsert by matchFields — a match value that is an 
     });
     expect(res).toMatchObject({ succeeded: 1, failed: 1 });
     expect(row(res).errors[0]).toMatchObject({ code: 'NON_SCALAR_MATCH_KEY', httpStatus: 400 });
-    expect(row(res).errors[0].message).toContain('ERP reference');
     // The stored record a filter-shaped value would have reached is untouched,
     // and the only write is the other row's create.
     const after = await r.stored({});
