@@ -99,7 +99,9 @@
     "webSearch": {
       "status": "planned",
       "verifiedAt": "2026-12-17",
-      "note": "PLANNED RECORD (cloud#5023, card #41499): lets a run of a customer agent search the web through the model provider's own search tool; default false. Declared spec-first because AgentSchema is strict and cloud pins this repository, so the key must exist here before cloud can read it. Its reader is cloud's customer-agent run gate (objectstack-ai/cloud#5791), which refuses a run with web_search_unavailable when the deployment's AI settings or the model's provider cannot give it a search, and counts searches onto the run record (webSearches). The open edition runs no agent and the platform agents (ask, build) never read it. Re-grade to live with a cross-repo pointer (cloud @<sha>) once that card merges."
+      "authorWarn": true,
+      "authorHint": "Keep it, but nothing reads it yet: the hosted runtime that runs a customer agent with web search, or refuses the run when the environment cannot search, has not shipped, so until it does a run neither searches nor is refused.",
+      "note": "PLANNED RECORD (cloud#5023, card #41499): lets a run of a customer agent search the web through the model provider's own search tool; default false. Declared spec-first because AgentSchema is strict and cloud pins this repository, so the key must exist here before cloud can read it. Its reader is cloud's customer-agent run gate (objectstack-ai/cloud#5791), which refuses a run with web_search_unavailable when the deployment's AI settings or the model's provider cannot give it a search, and counts searches onto the run record (webSearches). The open edition runs no agent and the platform agents (ask, build) never read it. `authorWarn` is set because no run reads the switch yet: an agent that sets it today runs without search and is not refused. Flip to `live` with a cross-repo pointer (cloud @<sha>) once that card merges, and drop `authorWarn` / `authorHint` in that same edit."
     },
     "active": {
       "status": "live",

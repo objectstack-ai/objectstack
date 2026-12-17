@@ -616,16 +616,23 @@ export const AgentSchema = lazySchema(() => strictObject({
    * allow it is refused before the model is called
    * (`web_search_unavailable`, `AiAgentRunRefusalReasonSchema`).
    *
-   * The model writes the search queries from what the run reads, and they go
-   * to the model provider: switching it on gives a run an outbound channel
-   * that a run without it does not have (ADR-0164 point 7 keeps the queries
-   * and results out of the run record, which counts searches only). The
-   * person who publishes the agent decides that.
+   * The model writes the search queries from what the run reads (the record,
+   * and anything its skills' tools read), and the provider runs them as web
+   * searches, so that text leaves the model call: switching it on gives a run
+   * an outbound channel that a run without it does not have. The results are
+   * text from the public web; they enter the run and can change the reply.
+   * The run record counts searches only and keeps no query and no result
+   * (ADR-0164 point 7). The person who publishes the agent decides that.
+   *
+   * NOT READ YET: until cloud's runtime ships, a run neither searches nor is
+   * refused, and `os validate` / `os lint` warn when an agent sets it
+   * (`packages/spec/liveness/agent.json`, `authorWarn`).
    */
   webSearch: z.boolean().default(false).describe(
-    'Let a run search the web through the model provider\'s own search tool (default false). Read only where '
-    + 'cloud runs customer agents; whether a run can search is up to the deployment\'s AI settings and the '
-    + 'provider of the model, and a run the environment does not allow is refused. The open edition runs no agent',
+    'Let a run search the web through the model provider\'s own search tool (default false). Not read yet: until '
+    + 'the hosted runtime that reads it ships, a run neither searches nor is refused. It is read only where cloud '
+    + 'runs customer agents; whether a run can search will be up to the deployment\'s AI settings and the provider '
+    + 'of the model, and a run the environment does not allow will be refused. The open edition runs no agent',
   ),
 
   /** Interface */

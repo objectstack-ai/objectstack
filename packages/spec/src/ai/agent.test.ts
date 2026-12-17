@@ -934,13 +934,15 @@ describe('AgentSchema.webSearch', () => {
     } as never)).not.toThrow();
   });
 
-  it('the Studio agent form offers it in Capabilities, saying where the queries go and that a run can be refused', () => {
+  it('the Studio agent form offers it in Capabilities, saying where the queries go, what comes back, that it is not in effect yet and that a run can be refused', () => {
     const section = (agentForm.sections ?? []).find((s) => s.name === 'capabilities');
     const row = (section?.fields ?? []).find((f) => typeof f !== 'string' && f.field === 'webSearch');
     expect(row).toBeDefined();
     const help = typeof row === 'string' ? '' : (row?.helpText ?? '');
-    expect(help).toMatch(/sent to the model provider/);
+    expect(help).toMatch(/runs them as web searches, so that text leaves the model call/);
+    expect(help).toMatch(/can change the reply/);
     expect(help).toMatch(/Off by default/);
+    expect(help).toMatch(/Not in effect yet/);
     expect(help).toMatch(/refused/);
   });
 });

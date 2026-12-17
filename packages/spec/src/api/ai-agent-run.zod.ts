@@ -166,6 +166,14 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  * - `budget_exhausted`: the organization's AI budget is spent.
  * - `check_unavailable`: a store or a quota the host must read could not be
  *   read, so the host failed closed (D3).
+ *
+ * The web-search gate (objectstack-ai/cloud#5791):
+ *
+ * - `web_search_unavailable`: the published definition sets `webSearch`, and
+ *   the environment cannot give the run a web search (the deployment's AI
+ *   settings do not allow it, or the model resolves to a provider without
+ *   one). The background counterpart of the run route's refusal of the same
+ *   name: the run is not started without search.
  */
 export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
   'no_account',
@@ -183,6 +191,7 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
   'no_seat',
   'budget_exhausted',
   'check_unavailable',
+  'web_search_unavailable',
 ]));
 
 /**
