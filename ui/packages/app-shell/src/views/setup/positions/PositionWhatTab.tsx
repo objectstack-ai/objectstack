@@ -18,6 +18,7 @@ import * as React from 'react';
 import { Button, Skeleton, cn } from '@object-ui/components';
 import { useAdapter } from '@object-ui/react';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { useCapabilityLabel } from '@object-ui/fields';
 import { Check, Minus } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { usePositionsCopy } from './positionsCopy.js';
@@ -55,6 +56,8 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
   const { items: objectItems } = useMetadataType('object');
   // The capability labels Setup's permission-set page shows (`GET /meta/capability`).
   const { items: capabilityItems } = useMetadataType('capability');
+  // A platform capability is named from the locale pack, any other by its registry label (objectstack#41608).
+  const capabilityLabel = useCapabilityLabel();
 
   const objectLabels = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -161,7 +164,7 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
       {read.state === 'ready' && position.name !== PLATFORM_ADMIN_POSITION ? (
         <CapabilityList
           answer={read.value}
-          capabilityLabel={(name) => capabilityLabels.get(name) ?? name}
+          capabilityLabel={(name) => capabilityLabel(name, capabilityLabels.get(name))}
           setLabel={(name) => setLabelOf(data.setsByName, name)}
         />
       ) : null}
