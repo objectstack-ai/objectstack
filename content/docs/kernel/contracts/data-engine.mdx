@@ -39,7 +39,7 @@ export interface IDataEngine {
 
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
-  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions): Promise<any>;
+  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<any>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
   // AI / Vector Search (optional)
@@ -587,6 +587,53 @@ a remote caller sees them. A listener that throws never breaks the write — the
 engine catches and logs.
 </Callout>
 
+### UpdatePreconditionOptions — compare-and-set on a by-id update
+
+A by-id `update` can be made conditional on the values the caller read, so an
+edit that lands between the caller's read and its write is not overwritten, to
+the grain of the values compared (an instant compares at 1 ms, below).
+The comparison is in the driver's own UPDATE statement, not a second read:
+
+```typescript
+const row = await engine.findOne('account', { where: { id } }, { context });
+// … work that takes a while (a model call, a person's review) …
+await engine.update('account', { id, summary }, {
+  context,
+  expect: { updated_at: row.updated_at },   // the value as read
+});
+```
+
+- **Match:** the write goes ahead as any by-id update does — hooks, field
+  security, read-only strips, `strictReadonlyWrites`, validation, formulas and
+  the event are unchanged.
+- **No match:** nothing is written, no `after*` hook runs, and the call throws
+  `409 CONCURRENT_UPDATE` (`ConcurrentUpdateError`; branch on `code`), whose
+  message says the record changed since it was read. Read it again and decide
+  whether to retry.
+- **Equality only:** each key is a stored field the object declares (or `id`,
+  `created_at`, `updated_at`), each value a string, finite number, boolean or
+  `null` (stored empty). Pass the value an engine read returned. An empty
+  `expect`, an operator, an array, a `Date` (pass its `toISOString()`),
+  `undefined`, an undeclared field, a `formula` field, or `expect` on a
+  `where` / `multi` update is refused before anything runs.
+- **An instant compares at 1 ms:** on a `datetime` field and on `created_at` /
+  `updated_at` the value is the ISO string a read returned (or epoch
+  milliseconds), and it matches any stored value within that millisecond.
+  PostgreSQL stores microseconds while a read presents milliseconds, so this is
+  what lets `expect: { updated_at }` match there. Two writes inside one
+  millisecond can leave `updated_at` reading the same; compare another field as
+  well when that matters.
+- **Judged like a filter:** a non-system caller cannot compare a `secret` or
+  `password` field (`400 INVALID_FIELD`), and with the security plugin mounted a
+  field the caller cannot read is refused `403`, as a `where` on it is.
+
+Like `strictReadonlyWrites`, `expect` is in-process only: it is not part of the
+serializable `EngineUpdateOptionsSchema`, and no REST body can set it. The REST
+data door's optimistic lock is `expectedVersion` / `If-Match`. A driver with no
+conditional `updateMany` writes unconditionally and logs a warning once, so the
+protection is only as strong as the driver under the object. An `IDataEngine`
+implementation that cannot honour `expect` must refuse it, never ignore it.
+
 ### delete
 
 Deletes record(s) matching the `where` condition.
@@ -712,6 +759,7 @@ detection locate drivers.
 | Code | HTTP | Description |
 |:---|:---|:---|
 | `RECORD_NOT_FOUND` | 404 | No record exists with the given ID |
+| `CONCURRENT_UPDATE` | 409 | The record changed since it was read: a by-id update's `expect` (or the data door's `expectedVersion`) no longer matches |
 | `VALIDATION_FAILED` | 400 | Data does not match the object schema |
 | `DELETE_RESTRICTED` | 409 | Cannot delete; dependent child records reference it via a `restrict` delete behavior |
 
