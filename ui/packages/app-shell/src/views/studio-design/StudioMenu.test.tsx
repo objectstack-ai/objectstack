@@ -80,6 +80,7 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
 import { useAppShellBranding } from '@object-ui/layout';
 import { StudioMenu, StudioMenuProvider, StudioMenuTrigger } from './StudioMenu';
 import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
+import { StudioPendingDraftsContext, type StudioPendingDrafts } from './studioItemDraftStatus';
 import { STUDIO_MENU_ADVANCED_COOKIE, STUDIO_MENU_COOKIE } from './studioMenuModel';
 import { STUDIO_ACCENT, STUDIO_ACCENT_HSL } from './studio-tokens';
 
@@ -794,5 +795,38 @@ describe('drawn as the app\'s menu (objectstack#37452)', () => {
       expect(light.get('--primary')).toBe(STUDIO_ACCENT_HSL.light);
       expect(dark.get('--primary')).toBe(STUDIO_ACCENT_HSL.dark);
     });
+  });
+});
+
+describe('a type with a pending never-published draft (objectstack#41589)', () => {
+  const ledger = (entries: StudioPendingDrafts['entries']): StudioPendingDrafts => ({ count: entries.length, entries, behindSave: false });
+  const tree = (pending: StudioPendingDrafts) => (
+    <MemoryRouter initialEntries={[`/studio/${PKG}/data`]}>
+      <StudioPendingDraftsContext.Provider value={pending}>
+        <Routes>
+          <Route path="*" element={<Shell segment={PKG} />} />
+        </Routes>
+      </StudioPendingDraftsContext.Provider>
+    </MemoryRouter>
+  );
+
+  it('a drafted position is neither dimmed nor "None yet"; discarding the draft makes it empty again', () => {
+    const view = render(tree(ledger([{ type: 'position', name: 'sales_rep' }])));
+    expect(entry('type:position')).not.toHaveAttribute('data-empty');
+    expect(entry('type:position')).not.toHaveAttribute('title');
+    expect(entry('type:position').querySelector('span')).not.toHaveClass('text-muted-foreground');
+    // CONTROL: a type with no draft keeps its empty state.
+    expect(entry('type:app')).toHaveAttribute('data-empty', 'true');
+    view.rerender(tree(ledger([])));
+    expect(entry('type:position')).toHaveAttribute('data-empty', 'true');
+    expect(entry('type:position')).toHaveAttribute('title', 'None yet: open the list to make the first');
+  });
+
+  it('a drafted permission set the sweep counts 0 of: not empty, no "0"; a published count is unchanged', () => {
+    reads.sweep = { ...reads.sweep, countsByType: { ...reads.sweep.countsByType, permission: 0 } };
+    render(tree(ledger([{ type: 'permissions', name: 'support_agent' }, { type: 'object', name: 'invoice' }])));
+    expect(entry('type:permission')).not.toHaveAttribute('data-empty');
+    expect(screen.queryByTestId('studio-menu-count-type:permission')).toBeNull();
+    expect(screen.getByTestId('studio-menu-count-type:object')).toHaveTextContent('3');
   });
 });

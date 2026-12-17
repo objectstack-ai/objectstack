@@ -33,6 +33,7 @@ import {
   readStudioMenuAdvancedCookie,
   studioMenuAllTypesEntry,
   studioMenuCurrentKey,
+  studioMenuDraftedTypes,
   studioMenuEntryMatches,
   studioMenuOverviewEntry,
   studioMenuOverviewMatches,
@@ -524,5 +525,47 @@ describe('概览 Overview: the package\'s own page, the menu\'s first row (objec
     expect(current(`/studio/${PKG}/overview?tab=pending`)).toBe(STUDIO_MENU_OVERVIEW_KEY);
     expect(current(`/studio/${PKG}/owd`)).toBe('owd');
     expect(current(`/studio/${PKG}/overviews`)).toBeNull();
+  });
+});
+
+describe('a type with a pending never-published draft is not empty (objectstack#41589)', () => {
+  const types = [
+    { type: 'object', domain: 'data' },
+    { type: 'app', domain: 'ui' },
+    { type: 'permission', domain: 'security' },
+    { type: 'position', domain: 'security' },
+  ];
+  const menu = (draftedTypes: ReadonlySet<string> | undefined, opts: { segment?: string; counts?: Record<string, number> } = {}) =>
+    buildStudioMenu({ scope: studioMenuScope(opts.segment ?? PKG), types, counts: opts.counts ?? { object: 2 }, settled: true, draftedTypes })
+      .flatMap((g) => g.entries)
+      .filter((e) => e.kind === 'type');
+  const empty = (entries: ReturnType<typeof menu>) => entries.filter((e) => e.empty).map((e) => e.key);
+
+  it('a drafted 常用 type the sweep counts none of is not empty; the others still are', () => {
+    expect(empty(menu(undefined))).toEqual(['type:app', 'type:permission', 'type:position']);
+    const drafted = menu(new Set(['permission', 'position']));
+    expect(empty(drafted)).toEqual(['type:app']);
+    expect(drafted.filter((e) => e.drafted).map((e) => e.key)).toEqual(['type:permission', 'type:position']);
+  });
+
+  it('the draft discarded (off the ledger): empty again', () => {
+    expect(empty(menu(new Set()))).toEqual(['type:app', 'type:permission', 'type:position']);
+  });
+
+  it('published counts are the sweep\'s, drafted or not', () => {
+    const counts = { object: 2, permission: 0 };
+    const counted = (d?: ReadonlySet<string>) => Object.fromEntries(menu(d, { counts }).map((e) => [e.key, e.count]));
+    expect(counted(new Set(['object', 'permission']))).toEqual(counted(undefined));
+  });
+
+  it('CONTROL: ~all marks nothing drafted or empty', () => {
+    const all = menu(new Set(['permission']), { segment: '~all' });
+    expect(all.filter((e) => e.empty || e.drafted)).toEqual([]);
+  });
+
+  it('a stored type spelling folds to the served one; a type the ledger does not hold adds nothing', () => {
+    expect([...studioMenuDraftedTypes([{ type: 'permissions' }, { type: 'position' }])].sort()).toEqual(['permission', 'position']);
+    expect(studioMenuDraftedTypes(null).size).toBe(0);
+    expect(empty(menu(studioMenuDraftedTypes([{ type: 'permissions' }])))).toEqual(['type:app', 'type:position']);
   });
 });
