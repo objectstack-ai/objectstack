@@ -28,9 +28,19 @@
  *      any row, and a blank key is a row error, never a create.
  *
  * E1, record 7787619400: matching needs object read — a caller without it
- * fails every row and nothing is written.
+ * is refused and nothing is written. The read check comes before match
+ * planning: one `403 PERMISSION_DENIED` for the request, before any row and
+ * before any planning refusal, and in the planning a key field the caller
+ * cannot read is refused as an undeclared one is.
+ *
+ * R-c, ruling 7792937708 on #39764: a row whose match value is an object or
+ * an array fails `NON_SCALAR_MATCH_KEY` and is never matched or created.
  *
  * Plus the card's own repro: the same row sent twice creates, then updates.
+ *
+ * The protocol is handed the plugin's own registered `security` service, as
+ * the kernel hands it in production, so the object-level read question the
+ * batch asks is answered by the same plugin the middleware enforces with.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -134,9 +144,10 @@ async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEd
       list: async () => [MEMBER_DEFAULT, set],
     },
   };
+  const registered = new Map<string, unknown>();
   const ctx = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-    registerService: vi.fn(),
+    registerService: (name: string, service: unknown) => { registered.set(name, service); },
     hook: () => undefined,
     getService: (name: string) => {
       if (!(name in services)) throw new Error(`service not registered: ${name}`);
@@ -147,7 +158,8 @@ async function boot(grant: Grant = { allowRead: true, allowCreate: true, allowEd
   await plugin.init(ctx as never);
   await plugin.start(ctx as never);
 
-  const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), undefined);
+  expect(registered.get('security')).toBeDefined();
+  const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map([['security', registered.get('security')]]), undefined);
   const caller = { userId: ME, permissions: ['qa_bu_set'], posture: 'MEMBER', tenantId: DEFAULT_ORGANIZATION_ID };
   teardowns.push(async () => { try { await engine.destroy(); } catch { /* noop */ } });
   return {
@@ -204,12 +216,22 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
   });
 
 
-  it('(b) a key field the caller cannot read is refused, and nothing is written', async () => {
+  it('(b) a key field the caller cannot read is refused before any row, as an undeclared field is, and nothing is written', async () => {
     const r = await boot();
     const before = await r.stored({});
-    const res = await r.batch({ operation: 'upsert', matchFields: ['secret_ref'], records: [{ data: { secret_ref: 'S-1', amount: 50 } }] });
-    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
-    expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
+    const unreadable = r.batch({ operation: 'upsert', matchFields: ['secret_ref'], records: [{ data: { secret_ref: 'S-1', amount: 50 } }] });
+    await expect(unreadable).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+      status: 400,
+      message: `matchFields names "secret_ref", which '${INVOICE}' does not declare: a match key is made of the object's own fields.`,
+    });
+    // The same sentence an undeclared name gets.
+    await expect(r.batch({ operation: 'upsert', matchFields: ['secret_reference'], records: [{ data: { amount: 50 } }] }))
+      .rejects.toMatchObject({
+        code: 'INVALID_REQUEST',
+        status: 400,
+        message: `matchFields names "secret_reference", which '${INVOICE}' does not declare: a match key is made of the object's own fields.`,
+      });
     expect(await r.stored({})).toEqual(before);
   });
 
@@ -241,16 +263,15 @@ describe('[#41614] batch upsert by matchFields — permission pins (ruling 77777
   });
 
   // Ruling record 7787619400 (E1): matching needs object read, so a caller
-  // without it fails every row rather than falling to the create arm (the
-  // by-id arm inserts instead, ruling 5985885287).
-  it('a create-only caller (no read on the object) fails the row, and nothing is written', async () => {
+  // without it is refused rather than falling to the create arm (the by-id
+  // arm inserts instead, ruling 5985885287): one 403 for the request.
+  it('a create-only caller (no read on the object) is refused 403 for the request, and nothing is written', async () => {
     // Edit without read is refused at parse (ADR-0049), so a write-only
     // integration account is create-only.
     const r = await boot({ allowRead: false, allowCreate: true, allowEdit: false });
     const before = await r.stored({});
-    const res = await r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-NOREAD', amount: 62 } }] });
-    expect(res).toMatchObject({ succeeded: 0, failed: 1 });
-    expect(row(res).errors[0]).toMatchObject({ code: 'PERMISSION_DENIED', httpStatus: 403 });
+    await expect(r.batch({ operation: 'upsert', matchFields: ['erp_ref'], records: [{ data: { erp_ref: 'ERP-NOREAD', amount: 62 } }] }))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
     expect(await r.stored({})).toEqual(before);
   });
 
@@ -394,6 +415,85 @@ describe('[#41614] batch upsert by matchFields — request and row refusals', ()
     expect(row(res, 0).errors[0]).toMatchObject({ code: 'DUPLICATE_MATCH_KEY', httpStatus: 400 });
     expect(row(res, 0).errors[0].message).toContain('Rows 1, 2');
     expect(row(res, 1).errors[0]).toMatchObject({ code: 'NOT_ATTEMPTED' });
+    expect(await r.stored({})).toEqual(before);
+  });
+});
+
+describe('[#39764 R-a] batch upsert by matchFields — the read check comes before match planning', () => {
+  const NO_READ: Grant = { allowRead: false, allowCreate: true, allowEdit: false };
+
+  it.each([
+    ['a declared unique key', ['erp_ref']],
+    ['a field the object does not declare', ['erp_reference']],
+    ['a key set that is not declared unique', ['batch_code']],
+    ['a field holding several values', ['tags']],
+    ['the primary key', ['id']],
+  ])('a caller with no read on the object gets one 403 for %s, before any row and before any planning refusal', async (_label, matchFields) => {
+    const r = await boot(NO_READ);
+    const before = await r.stored({});
+    const res = r.batch({
+      operation: 'upsert',
+      matchFields,
+      records: [{ data: { erp_ref: 'ERP-R-A-1', amount: 1 } }, { data: { erp_ref: 'ERP-R-A-2', amount: 2 } }],
+      options: { continueOnError: true },
+    });
+    await expect(res).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(await r.stored({})).toEqual(before);
+  });
+
+  it('control: the same caller without matchFields still takes the by-id upsert\'s insert arm (ruling 5985885287)', async () => {
+    const r = await boot(NO_READ);
+    const res = await r.batch({ operation: 'upsert', records: [{ data: { erp_ref: 'ERP-R-A-BYID', amount: 3 } }] });
+    expect(res).toMatchObject({ succeeded: 1, failed: 0 });
+    expect(await r.stored({ erp_ref: 'ERP-R-A-BYID' })).toHaveLength(1);
+  });
+
+  it('control: a caller who may read gets the planning refusal for the same request', async () => {
+    const r = await boot();
+    await expect(r.batch({ operation: 'upsert', matchFields: ['batch_code'], records: [{ data: { batch_code: 'B-X' } }] }))
+      .rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
+  });
+});
+
+describe('[#39764 R-c] batch upsert by matchFields — a match value that is an object or an array (ruling 7792937708)', () => {
+  it.each([
+    ['an object', { $ne: null }],
+    ['an array', ['ERP-MINE']],
+    ['an empty object', {}],
+  ])('a row whose match value is %s fails NON_SCALAR_MATCH_KEY, matches nothing and creates nothing', async (_label, value) => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({
+      operation: 'upsert',
+      matchFields: ['erp_ref'],
+      records: [{ data: { erp_ref: value, amount: 80 } }, { data: { erp_ref: 'ERP-R-C-OK', amount: 81 } }],
+      options: { continueOnError: true },
+    });
+    expect(res).toMatchObject({ succeeded: 1, failed: 1 });
+    expect(row(res).errors[0]).toMatchObject({ code: 'NON_SCALAR_MATCH_KEY', httpStatus: 400 });
+    expect(row(res).errors[0].message).toContain('ERP reference');
+    // The stored record a filter-shaped value would have reached is untouched,
+    // and the only write is the other row's create.
+    const after = await r.stored({});
+    expect(after.filter((x) => x.erp_ref !== 'ERP-R-C-OK')).toEqual(before);
+    expect(await r.stored({ erp_ref: 'ERP-R-C-OK' })).toHaveLength(1);
+  });
+
+  it('the refusal is the row\'s own: a later key set\'s object value refuses the row too, and two rows with one such value are not a duplicate key', async () => {
+    const r = await boot();
+    const before = await r.stored({});
+    const res = await r.batch({
+      operation: 'upsert',
+      matchFields: [['erp_ref'], ['email']],
+      records: [
+        { data: { erp_ref: 'ERP-R-C-2', email: { $ne: null }, amount: 1 } },
+        { data: { erp_ref: ['X'], amount: 2 } },
+        { data: { erp_ref: ['X'], amount: 3 } },
+      ],
+      options: { continueOnError: true },
+    });
+    expect(res).toMatchObject({ succeeded: 0, failed: 3 });
+    for (const i of [0, 1, 2]) expect(row(res, i).errors[0]).toMatchObject({ code: 'NON_SCALAR_MATCH_KEY', httpStatus: 400 });
     expect(await r.stored({})).toEqual(before);
   });
 });
