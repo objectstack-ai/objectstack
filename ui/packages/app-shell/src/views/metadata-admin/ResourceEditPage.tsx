@@ -852,7 +852,7 @@ function MetadataResourceEditPageImpl({
   React.useEffect(() => {
     if (!createMode || draftSeededRef.current || config.createBuildBody || !specCreateSeedForDraft) return;
     draftSeededRef.current = true;
-    const defaults = seedStructuralDefaults(specCreateSeedForDraft);
+    const defaults = seedStructuralDefaults(specCreateSeedForDraft, config.createSeedPlaceholders);
     setDraft((prev) => {
       const missing = Object.keys(defaults).filter((key) => !(key in prev));
       if (missing.length === 0) return prev;
@@ -861,7 +861,7 @@ function MetadataResourceEditPageImpl({
       for (const key of missing) next[key] = structuredClone(defaults[key]);
       return next;
     });
-  }, [createMode, config.createBuildBody, specCreateSeedForDraft]);
+  }, [createMode, config.createBuildBody, config.createSeedPlaceholders, specCreateSeedForDraft]);
   const [destructiveIssues, setDestructiveIssues] = React.useState<
     null | Array<{ kind?: string; path?: string; message?: string }>
   >(null);
@@ -1340,17 +1340,20 @@ function MetadataResourceEditPageImpl({
   // rendered as a completed, empty list and told the operator "object_name (no
   // objects detected)". See {@link usePickerLoad}.
   //
-  // Each entry keeps its authored label from the SAME response, so the picker
-  // can offer the label without a second list read; `objectNames` and
-  // `objectLabels` are both derived from this one state below.
-  const objectsState = usePickerLoad<Array<{ name: string; label?: string }>>(
+  // Each entry keeps its authored label and its served `isSystem` mark from the
+  // SAME response, so the picker can offer the label, and list the platform's
+  // own objects apart (objectstack#41697), without a second list read;
+  // `objectNames`, `objectLabels` and `objectSystemNames` are all derived from
+  // this one state below.
+  const objectsState = usePickerLoad<Array<{ name: string; label?: string; isSystem?: true }>>(
     React.useCallback(async () => {
-      const list = (await client.list('object')) as Array<{ name?: string; label?: unknown }>;
+      const list = (await client.list('object')) as Array<{ name?: string; label?: unknown; isSystem?: unknown }>;
       return list
-        .filter((x): x is { name: string; label?: unknown } => !!x?.name)
+        .filter((x): x is { name: string; label?: unknown; isSystem?: unknown } => !!x?.name)
         .map((x) => ({
           name: x.name,
           ...(typeof x.label === 'string' && x.label.trim() ? { label: x.label } : {}),
+          ...(x.isSystem === true ? { isSystem: true as const } : {}),
         }))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     }, [client]),
@@ -1510,6 +1513,10 @@ function MetadataResourceEditPageImpl({
       objectLabels:
         objectsState.status === 'loaded'
           ? new Map(objectsState.data.flatMap((o) => (o.label ? [[o.name, o.label] as const] : [])))
+          : undefined,
+      objectSystemNames:
+        objectsState.status === 'loaded'
+          ? new Set(objectsState.data.flatMap((o) => (o.isSystem ? [o.name] : [])))
           : undefined,
       objectFields: mapLoaded(objectCatalogState, (catalog) => catalog.fields),
       objectActions: mapLoaded(objectCatalogState, (catalog) => catalog.actions),

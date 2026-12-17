@@ -19,7 +19,10 @@ export const agentForm = defineMetadataForm({
       fields: [
         { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
         { field: 'label', required: true, colSpan: 1, helpText: 'Display name (e.g., "Sales Assistant")' },
-        { field: 'role', colSpan: 2, helpText: 'Agent persona shown in the agent picker (e.g., "Customer Support Specialist"). Optional; defaults to "A helpful assistant."' },
+        // `required: false`: the key carries a default (`AGENT_DEFAULT_ROLE`),
+        // so the served JSON Schema lists it as required, and the row would
+        // draw a required star beside help text that says it is optional.
+        { field: 'role', required: false, colSpan: 2, helpText: 'Agent persona shown in the agent picker (e.g., "Customer Support Specialist"). Optional; defaults to "A helpful assistant."' },
         { field: 'description', widget: 'textarea', colSpan: 2, helpText: 'What this agent does, for the administrators who choose, review or switch it off' },
         { field: 'avatar', colSpan: 1, helpText: 'Avatar image URL' },
         { field: 'active', colSpan: 1, helpText: 'Enable/disable this agent' },
@@ -32,7 +35,16 @@ export const agentForm = defineMetadataForm({
       label: 'AI Configuration',
       description: 'Model selection, instructions, planning, and memory.',
       fields: [
-        { field: 'instructions', required: true, widget: 'textarea', helpText: 'System prompt — tell the agent how to behave and what it can do' },
+        // The placeholder is an example, never a value: a new agent's create
+        // form starts with this row empty (Studio leaves the create seed's
+        // stand-in text out of the draft), so the author writes the prompt.
+        {
+          field: 'instructions',
+          required: true,
+          widget: 'textarea',
+          placeholder: 'For example: You triage new support tickets. Read each ticket, set its priority and write a short summary for the person who picks it up.',
+          helpText: 'System prompt — tell the agent how to behave and what it can do',
+        },
         { field: 'model', type: 'composite', helpText: 'AI model configuration (model name, temperature, etc.)' },
         { field: 'planning', type: 'composite', helpText: 'Autonomous reasoning configuration: a runaway fuse counted in model calls, each one model call plus its tool batch, after which the agent stops (1–1000, default 10).' },
         { field: 'memory', type: 'composite', helpText: 'Long-term memory: distilled notes kept per user, recalled before each conversation and written by a reflection every reflectionInterval delivered interactions. When long-term memory is enabled, maxEntries and reflectionInterval are required. Enforced by the cloud AI runtime.' },

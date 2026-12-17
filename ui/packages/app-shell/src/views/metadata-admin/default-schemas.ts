@@ -406,6 +406,21 @@ export function registerDefaultMetadataSchemas(): void {
     ],
   });
 
+  // objectstack#41697 — an agent is written in one sitting: its name,
+  // instructions, skills and write-back target. `AgentSchema` declares `skills`
+  // and `writeBack` optional, so the required-fields default left the
+  // Capabilities and Write-back sections off the create form until the first
+  // save. The rows the default kept (the header keys plus the keys the served
+  // schema lists as required, defaulted ones included) stay, in the served
+  // form's order. `instructions` is required, so the spec's create seed
+  // fills it with stand-in English to validate; the create form starts it
+  // empty under the row's placeholder instead, and a blank one refuses the save.
+  registerMetadataResource({
+    type: 'agent',
+    createSeedPlaceholders: ['instructions'],
+    createFields: ['label', 'name', 'role', 'description', 'active', 'instructions', 'skills', 'writeBack'],
+  });
+
   // objectstack#26649 — two locales of one template are two members of one
   // name; the list tells them apart by `locale` and opens each by it.
   registerMetadataResource({ type: 'email_template', bundleMemberField: 'locale' });

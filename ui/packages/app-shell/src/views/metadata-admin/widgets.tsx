@@ -23,7 +23,9 @@ import * as React from 'react';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
   Input,
@@ -269,6 +271,17 @@ export interface WidgetContext {
    * and is drawn as itself, once. Display only: the value written is the name.
    */
   objectLabels?: ReadonlyMap<string, string>;
+  /**
+   * The names in `objectNames` whose served entry carries `isSystem: true`
+   * (`ObjectSchema`), read off the SAME list response. `ref:object` lists
+   * them after every other object, under a *System objects* heading, so the
+   * objects an author builds on are not buried among the platform's own
+   * (objectstack#41697). They stay pickable: a reference to a system object
+   * is legal wherever the row takes an object. "System" is the served mark,
+   * never a name prefix (the rule `ObjectPicker` states). Absent: no object
+   * is grouped apart.
+   */
+  objectSystemNames?: ReadonlySet<string>;
   /**
    * Field catalog of the bound object. Drives the `field-ref` / `field-multi`
    * pickers so View config props that reference a field (kanban.groupByField,
@@ -627,6 +640,33 @@ function RefObjectWidget({
       />
     );
   }
+  // The platform's own objects (served `isSystem`) come last, under their own
+  // heading; every other object keeps the name order above them.
+  const systemNames = context?.objectSystemNames;
+  const own = systemNames ? names.filter((n) => !systemNames.has(n)) : names;
+  const system = systemNames ? names.filter((n) => systemNames.has(n)) : [];
+  const objectOption = (n: string) => {
+    const label = context?.objectLabels?.get(n);
+    return (
+      <SelectItem key={n} value={n} data-object-name={n}>
+        {label ? (
+          // Label first, the name after it as secondary monospace text:
+          // the face `ObjectPicker` draws for an option, kept on one line
+          // because the selected item's text also fills the one-line
+          // trigger. The explicit space keeps the accessible name two
+          // words, not one run-on word.
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate">{label}</span>{' '}
+            <span data-object-name-line="" className="truncate font-mono text-[11px] text-muted-foreground">
+              {n}
+            </span>
+          </span>
+        ) : (
+          n
+        )}
+      </SelectItem>
+    );
+  };
   return (
     <Select
       value={v}
@@ -637,28 +677,13 @@ function RefObjectWidget({
         <SelectValue placeholder={t('engine.form.selectObject', locale)} />
       </SelectTrigger>
       <SelectContent>
-        {names.map((n) => {
-          const label = context?.objectLabels?.get(n);
-          return (
-            <SelectItem key={n} value={n} data-object-name={n}>
-              {label ? (
-                // Label first, the name after it as secondary monospace text:
-                // the face `ObjectPicker` draws for an option, kept on one line
-                // because the selected item's text also fills the one-line
-                // trigger. The explicit space keeps the accessible name two
-                // words, not one run-on word.
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="truncate">{label}</span>{' '}
-                  <span data-object-name-line="" className="truncate font-mono text-[11px] text-muted-foreground">
-                    {n}
-                  </span>
-                </span>
-              ) : (
-                n
-              )}
-            </SelectItem>
-          );
-        })}
+        {own.map(objectOption)}
+        {system.length > 0 && (
+          <SelectGroup data-object-group="system">
+            <SelectLabel>{t('engine.inspector.objectPicker.groupSystem', locale)}</SelectLabel>
+            {system.map(objectOption)}
+          </SelectGroup>
+        )}
       </SelectContent>
     </Select>
   );
