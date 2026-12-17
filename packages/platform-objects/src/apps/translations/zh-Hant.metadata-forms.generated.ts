@@ -1487,6 +1487,18 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "columns.prefix": {
         label: "字首"
       },
+      "columns.prefix.field": {
+        label: "欄位",
+        helpText: "其值顯示在儲存格值之前的欄位。"
+      },
+      "columns.prefix.type": {
+        label: "顯示方式",
+        helpText: "將值顯示為徽章或純文字。",
+        options: {
+          badge: "徽章",
+          text: "文字"
+        }
+      },
       "columns.link": {
         label: "主連結"
       },
@@ -2338,6 +2350,160 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "areas.navigation": {
         label: "導覽"
+      },
+      "areas.navigation.type": {
+        label: "類型",
+        helpText: "這是哪一類選單項目。類型決定此項還提供哪些設定。",
+        options: {
+          object: "物件",
+          dashboard: "儀表板",
+          page: "頁面",
+          report: "報表",
+          url: "連結",
+          doc: "文件",
+          component: "元件",
+          action: "動作",
+          group: "分組",
+          separator: "分隔線"
+        }
+      },
+      "areas.navigation.id": {
+        label: "選單項目 ID",
+        helpText: "在應用程式內唯一，使用小寫 snake_case。"
+      },
+      "areas.navigation.label": {
+        label: "顯示名稱",
+        helpText: "使用者看到的文字。留空則顯示此項所開啟內容的名稱。"
+      },
+      "areas.navigation.icon": {
+        label: "圖示",
+        helpText: "Lucide 圖示名（如 users、briefcase）"
+      },
+      "areas.navigation.objectName": {
+        label: "物件",
+        helpText: "此項開啟哪個物件的記錄。"
+      },
+      "areas.navigation.viewName": {
+        label: "檢視",
+        helpText: "要開啟的清單檢視。留空則開啟物件的預設檢視。"
+      },
+      "areas.navigation.recordId": {
+        label: "記錄 ID",
+        helpText: "直接開啟這一筆記錄，而不是清單。"
+      },
+      "areas.navigation.recordMode": {
+        label: "記錄開啟方式",
+        helpText: "以檢視或編輯方式開啟記錄。僅在設定了記錄 ID 時有效。",
+        options: {
+          view: "檢視",
+          edit: "編輯"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "篩選條件",
+        helpText: "依欄位值篩選所開啟的清單，取代已儲存的檢視。不能與檢視或記錄 ID 同時使用。"
+      },
+      "areas.navigation.runAction": {
+        label: "開啟時執行的動作",
+        helpText: "開啟物件清單時彈出此動作的對話方塊。"
+      },
+      "areas.navigation.dashboardName": {
+        label: "儀表板",
+        helpText: "此項開啟的儀表板。"
+      },
+      "areas.navigation.pageName": {
+        label: "頁面",
+        helpText: "此項開啟的頁面。"
+      },
+      "areas.navigation.reportName": {
+        label: "報表",
+        helpText: "此項開啟的報表。留空則開啟應用程式的報表清單。"
+      },
+      "areas.navigation.url": {
+        label: "連結網址",
+        helpText: "網址（http 或 https）、mailto: 郵件地址，或以 / 開頭的應用程式內路徑。"
+      },
+      "areas.navigation.target": {
+        label: "開啟方式",
+        helpText: "在目前分頁還是新分頁中開啟連結。"
+      },
+      "areas.navigation.book": {
+        label: "文件集",
+        helpText: "要開啟的文件集。文件集與文件至少設定一項，也可都設定。"
+      },
+      "areas.navigation.doc": {
+        label: "文件",
+        helpText: "要開啟的文件，依名稱指定。同時設定文件集時，在該文件集中開啟。"
+      },
+      "areas.navigation.componentRef": {
+        label: "元件",
+        helpText: "此項顯示的已註冊元件（如 \"metadata:directory\"）。"
+      },
+      "areas.navigation.actionDef": {
+        label: "動作",
+        helpText: "點擊此項時執行的動作，以及傳給它的值。"
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "動作名稱",
+        helpText: "要執行的動作，依名稱填寫（例如 \"convert_lead\"）。"
+      },
+      "areas.navigation.actionDef.params": {
+        label: "參數",
+        helpText: "動作執行時傳給它的值。讀取哪些由動作決定。"
+      },
+      "areas.navigation.params": {
+        label: "參數",
+        helpText: "傳給此項所開啟頁面或元件的值。"
+      },
+      "areas.navigation.expanded": {
+        label: "預設展開",
+        helpText: "分組在側邊欄中是否預設展開。"
+      },
+      "areas.navigation.children": {
+        label: "子選單項目",
+        helpText: "巢狀在此項下的選單項目。"
+      },
+      "areas.navigation.renamedFrom": {
+        label: "曾用 ID",
+        helpText: "此分組以前的 ID。其他套件新增到舊 ID 下的選單項目仍會落到這裡。"
+      },
+      "areas.navigation.order": {
+        label: "排序",
+        helpText: "在同一層級中的位置。數字越小越靠前。"
+      },
+      "areas.navigation.badge": {
+        label: "徽章",
+        helpText: "顯示在此項上的簡短文字或數字，如「新」或「3」。"
+      },
+      "areas.navigation.badgeVariant": {
+        label: "徽章樣式",
+        helpText: "徽章的樣式。",
+        options: {
+          default: "預設",
+          secondary: "次要",
+          destructive: "警示",
+          outline: "描邊"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "搜尋關鍵字",
+        helpText: "使用者搜尋時可用來找到此項的其他詞，如它的舊名稱。只用於搜尋。"
+      },
+      "areas.navigation.visible": {
+        label: "顯示條件",
+        helpText: "僅當此條件（CEL）為真時顯示此項。"
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "所需權限",
+        helpText: "使用者需要哪些權限才能看到此項。"
+      },
+      "areas.navigation.requiresObject": {
+        label: "依賴物件",
+        helpText: "除非已安裝此物件，否則隱藏此項。"
+      },
+      "areas.navigation.requiresService": {
+        label: "依賴服務",
+        helpText: "除非已安裝此服務，否則隱藏此項。"
       },
       defaultAgent: {
         label: "預設 AI 代理",

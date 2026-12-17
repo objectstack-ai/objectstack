@@ -1487,6 +1487,18 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "columns.prefix": {
         label: "Préfixe"
       },
+      "columns.prefix.field": {
+        label: "Champ",
+        helpText: "Le champ dont la valeur s’affiche avant celle de la cellule."
+      },
+      "columns.prefix.type": {
+        label: "Affichage",
+        helpText: "Affiche la valeur sous forme de pastille ou de texte simple.",
+        options: {
+          badge: "Pastille",
+          text: "Texte"
+        }
+      },
       "columns.link": {
         label: "Lien principal"
       },
@@ -2338,6 +2350,160 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "areas.navigation": {
         label: "Navigation de la zone"
+      },
+      "areas.navigation.type": {
+        label: "Type d’élément",
+        helpText: "Le genre d’élément de menu. Il détermine les autres réglages que l’élément propose.",
+        options: {
+          object: "Objet",
+          dashboard: "Tableau de bord",
+          page: "Page personnalisée",
+          report: "Rapport",
+          url: "Lien",
+          doc: "Document",
+          component: "Composant",
+          action: "Action à lancer",
+          group: "Groupe",
+          separator: "Séparateur"
+        }
+      },
+      "areas.navigation.id": {
+        label: "ID de l’élément",
+        helpText: "Unique dans l’application, en snake_case minuscule."
+      },
+      "areas.navigation.label": {
+        label: "Libellé",
+        helpText: "Le texte affiché. Laissez-le vide pour afficher le nom de ce que l’élément ouvre."
+      },
+      "areas.navigation.icon": {
+        label: "Icône",
+        helpText: "Nom d’icône Lucide (par ex. « users », « briefcase »)"
+      },
+      "areas.navigation.objectName": {
+        label: "Objet",
+        helpText: "L’objet dont cet élément ouvre les enregistrements."
+      },
+      "areas.navigation.viewName": {
+        label: "Vue",
+        helpText: "La vue de liste à ouvrir. Laissez-la vide pour ouvrir la vue par défaut de l’objet."
+      },
+      "areas.navigation.recordId": {
+        label: "ID d’enregistrement",
+        helpText: "Ouvre cet enregistrement précis au lieu d’une liste."
+      },
+      "areas.navigation.recordMode": {
+        label: "Mode d’ouverture",
+        helpText: "Ouvre l’enregistrement en consultation ou en modification. Utilisé seulement avec un ID d’enregistrement.",
+        options: {
+          view: "Consulter",
+          edit: "Modifier"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "Filtres",
+        helpText: "Valeurs de champ qui filtrent la liste ouverte, à la place d’une vue enregistrée. Ne se combine ni avec une vue ni avec un ID d’enregistrement."
+      },
+      "areas.navigation.runAction": {
+        label: "Action à l’ouverture",
+        helpText: "Une action dont la boîte de dialogue s’ouvre à l’ouverture de la liste de l’objet."
+      },
+      "areas.navigation.dashboardName": {
+        label: "Tableau de bord",
+        helpText: "Le tableau de bord que cet élément ouvre."
+      },
+      "areas.navigation.pageName": {
+        label: "Page personnalisée",
+        helpText: "La page que cet élément ouvre."
+      },
+      "areas.navigation.reportName": {
+        label: "Rapport",
+        helpText: "Le rapport que cet élément ouvre. Laissez-le vide pour ouvrir la liste des rapports de l’application."
+      },
+      "areas.navigation.url": {
+        label: "Adresse URL",
+        helpText: "Une adresse web (http ou https), une adresse mailto: ou un chemin de l’application commençant par /."
+      },
+      "areas.navigation.target": {
+        label: "Ouverture",
+        helpText: "Ouvre le lien dans le même onglet ou dans un nouvel onglet."
+      },
+      "areas.navigation.book": {
+        label: "Livre",
+        helpText: "Le livre à ouvrir. Indiquez un livre, un document, ou les deux."
+      },
+      "areas.navigation.doc": {
+        label: "Document",
+        helpText: "Le document à ouvrir, par son nom. Avec un livre, il s’ouvre dans ce livre."
+      },
+      "areas.navigation.componentRef": {
+        label: "Composant",
+        helpText: "Le composant enregistré que cet élément affiche (par ex. « metadata:directory »)."
+      },
+      "areas.navigation.actionDef": {
+        label: "Action à lancer",
+        helpText: "L’action exécutée au clic sur l’élément, et les valeurs qui lui sont transmises."
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "Nom de l’action",
+        helpText: "L’action à exécuter, par son nom (p. ex. \"convert_lead\")."
+      },
+      "areas.navigation.actionDef.params": {
+        label: "Paramètres",
+        helpText: "Valeurs transmises à l’action quand elle s’exécute. C’est l’action qui décide lesquelles elle lit."
+      },
+      "areas.navigation.params": {
+        label: "Paramètres",
+        helpText: "Valeurs transmises à la page ou au composant que cet élément ouvre."
+      },
+      "areas.navigation.expanded": {
+        label: "Déplié",
+        helpText: "Indique si le groupe est ouvert au départ dans la barre latérale."
+      },
+      "areas.navigation.children": {
+        label: "Sous-éléments",
+        helpText: "Les éléments de menu imbriqués sous celui-ci."
+      },
+      "areas.navigation.renamedFrom": {
+        label: "Anciens ID",
+        helpText: "Anciens ID de ce groupe. Les éléments de menu que d’autres packages ajoutent sous un ancien ID arrivent toujours ici."
+      },
+      "areas.navigation.order": {
+        label: "Ordre",
+        helpText: "Position parmi les éléments du même niveau. Les plus petits nombres passent en premier."
+      },
+      "areas.navigation.badge": {
+        label: "Pastille",
+        helpText: "Un texte court ou un nombre affiché sur l’élément, comme « Nouveau » ou « 3 »."
+      },
+      "areas.navigation.badgeVariant": {
+        label: "Style de la pastille",
+        helpText: "Le style de la pastille.",
+        options: {
+          default: "Par défaut",
+          secondary: "Secondaire",
+          destructive: "Alerte",
+          outline: "Contour"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "Mots-clés",
+        helpText: "D’autres mots que l’on peut chercher pour trouver cet élément, comme son ancien nom. Utilisés seulement par la recherche."
+      },
+      "areas.navigation.visible": {
+        label: "Condition d’affichage",
+        helpText: "Affiche l’élément seulement quand cette condition (CEL) est vraie."
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "Autorisations requises",
+        helpText: "Les autorisations nécessaires pour voir cet élément."
+      },
+      "areas.navigation.requiresObject": {
+        label: "Objet requis",
+        helpText: "Masque l’élément tant que cet objet n’est pas installé."
+      },
+      "areas.navigation.requiresService": {
+        label: "Service requis",
+        helpText: "Masque l’élément tant que ce service n’est pas installé."
       },
       defaultAgent: {
         label: "Agent par défaut",
