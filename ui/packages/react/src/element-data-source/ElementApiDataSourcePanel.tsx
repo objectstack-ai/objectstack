@@ -52,6 +52,22 @@ export interface ElementApiDataSourceQuietFaceProps {
 }
 
 /**
+ * What `SchemaRenderer` hands a block whose registration declares
+ * `drawsQuietFace` (`@object-ui/core`), as its `elementApiPending` prop, while
+ * the node's quiet API binding is loading, refused or failed (objectstack#41762).
+ * The block is drawn unevaluated then, and draws `face` where its bound figure
+ * goes. A block that declares the flag types its prop with this.
+ */
+export interface ElementApiPending {
+  /** The binding's non-final state. */
+  state: ElementApiDataSourceQuietFaceProps['state'];
+  /** Why, on `refused` and `error`: the spec's refusal, or the failed read's sentence. */
+  message?: string;
+  /** The renderer's dash for this state, carrying the failure as its title and screen-reader text. */
+  face: React.ReactNode;
+}
+
+/**
  * The quiet face of a page element's API binding (objectstack#41762): an inline
  * muted dash in place of the node, in every non-final state, with no loading
  * block and no alert.

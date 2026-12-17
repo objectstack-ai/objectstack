@@ -79,7 +79,7 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, Plus } from 'lucide-react';
 import { ComponentRegistry, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
-import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator } from '@object-ui/react';
+import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, type ElementApiPending } from '@object-ui/react';
 import {
   Avatar,
   AvatarFallback,
@@ -312,11 +312,12 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
  * `drawsQuietFace` on its registration): while the binding is loading, refused
  * or failed, `SchemaRenderer` hands it the state and the binding's dash, and the
  * stat keeps its label and hint and draws only its value as that dash. Its node
- * is not evaluated yet then, so a label or hint that reads the binding (a
- * `${…}` hole) is left out until it answers rather than drawn as source text.
+ * is not evaluated yet then, so a label or hint that holds a `${…}` hole is
+ * left out rather than drawn as source text: until the binding answers, and for
+ * good on a refused binding or a failed read, which never answers.
  */
 interface StatBlockProps extends BlockRendererProps {
-  elementApiPending?: { state: 'loading' | 'refused' | 'error'; message?: string; face: React.ReactNode };
+  elementApiPending?: ElementApiPending;
 }
 
 export function StatBlock({ schema, className, elementApiPending }: StatBlockProps) {
