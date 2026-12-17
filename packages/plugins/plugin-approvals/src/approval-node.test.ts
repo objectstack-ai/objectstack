@@ -575,13 +575,14 @@ describe('openNodeRequest — organization attribution (cloud#1395, #10101)', ()
 // plus keys only the service writes. Three of them carry who a continuation
 // runs as: the stranded-continuation journal (`__strandedContinuation`, which
 // `continueRestoredRun` replays with its `resumedBy` / `deciderCredential` /
-// `chainEndedBy`), and, as bare names, `resumedBy` and `deciderCredential`.
-// `openNodeRequest` copies the config it is handed into the snapshot and
-// deletes only the agent-chain keys, so what keeps these out is the approval
-// node's own parse: the config is a closed object, and an undeclared key
-// refuses the step before any request opens. The two agent-chain keys are
-// pinned beside them as the control the service also strips.
-describe('approval node config — service-written snapshot keys are refused at the door', () => {
+// `chainEndedBy`), and those members as bare names. `openNodeRequest` copies
+// the config it is handed into the snapshot and deletes only the agent-chain
+// keys, so what keeps the others out is the node's config contract: a closed
+// object, which refuses an undeclared key when the flow is registered and
+// again when the executor parses the config, so no request opens with one.
+// The two agent-chain keys are pinned beside them as the control the service
+// also strips.
+describe('approval node config — service-written snapshot keys cannot be authored', () => {
   const SEEDED: Record<string, unknown> = {
     __strandedContinuation: {
       decision: 'approve', branchLabel: 'approve', output: { decision: 'approve' },
@@ -606,9 +607,9 @@ describe('approval node config — service-written snapshot keys are refused at 
     automation.registerNodeExecutor({ type: 'mark', async execute() { return { success: true }; } });
   });
 
-  function registerSeededFlow(name: string, extra: Record<string, unknown>) {
-    automation.registerFlow(name, {
-      name, label: name, type: 'autolaunched',
+  function registerSeededFlow(extra: Record<string, unknown>) {
+    automation.registerFlow('seeded_gate', {
+      name: 'seeded_gate', label: 'Seeded gate', type: 'autolaunched',
       nodes: [
         { id: 'start', type: 'start', label: 'Start' },
         { id: 'gate', type: 'approval', label: 'Gate', config: { approvers: [{ type: 'user', value: 'u1' }], ...extra } },
@@ -624,23 +625,28 @@ describe('approval node config — service-written snapshot keys are refused at 
   }
 
   it('the same flow without a seeded key opens its request (control)', async () => {
-    registerSeededFlow('seed_control', {});
-    const result = await automation.execute('seed_control', {
+    registerSeededFlow({});
+    const result = await automation.execute('seeded_gate', {
       object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter',
     });
     expect(result.status).toBe('paused');
     expect(await fake.find('sys_approval_request', {})).toHaveLength(1);
   });
 
-  it.each(Object.keys(SEEDED))('a node config naming `%s` refuses the step and opens no request', async (key) => {
-    registerSeededFlow(`seed_${key}`, { [key]: SEEDED[key] });
-    const result = await automation.execute(`seed_${key}`, {
-      object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter',
-    });
-    expect(result.success).toBe(false);
-    expect(result.status).not.toBe('paused');
-    expect(String(result.error ?? '')).toContain(`Approval node 'gate' has invalid config`);
-    expect(String(result.error ?? '')).toContain(key);
+  it.each(Object.keys(SEEDED))('a node config naming `%s` is refused and opens no request', async (key) => {
+    let refusal: unknown;
+    try {
+      registerSeededFlow({ [key]: SEEDED[key] });
+    } catch (err) {
+      refusal = err;
+    }
+    // Refused at registration, on the node's config, naming the key.
+    const issues = (refusal as { issues?: Array<{ path: unknown[]; message: string }> } | undefined)?.issues ?? [];
+    const onKey = issues.filter((i) => i.path.join('.') === `nodes.1.config.${key}`);
+    expect(onKey).toHaveLength(1);
+    expect(onKey[0].message).toContain('Unrecognized key');
+    // And nothing runs: no flow was registered, so no request opened.
+    await automation.execute('seeded_gate', { object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter' }).catch(() => undefined);
     expect(await fake.find('sys_approval_request', {})).toHaveLength(0);
     expect(automation.listSuspendedRuns()).toHaveLength(0);
   });
