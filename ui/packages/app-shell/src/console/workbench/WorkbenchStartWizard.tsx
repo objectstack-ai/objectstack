@@ -33,7 +33,7 @@ import { ChevronDown, ChevronUp, Database, Languages, Loader2, Settings, Sparkle
 import { Button, cn } from '@object-ui/components';
 import { resolveBuiltInLanguage, useObjectTranslation } from '@object-ui/i18n';
 import { useAuth } from '@object-ui/auth';
-import { useAddAppEntries } from '../../hooks/useAddAppEntries.js';
+import { addAppEntryClick, useAddAppEntries } from '../../hooks/useAddAppEntries.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { getRuntimeConfig } from '../../runtime-config.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
@@ -384,7 +384,7 @@ function ExpandedWizard({
                 size="sm"
                 className="max-sm:h-11"
               >
-                <Link to={entry.to} data-testid={`workbench-add-apps-${entry.key}`}>
+                <Link to={entry.to} onClick={addAppEntryClick(entry)} data-testid={`workbench-add-apps-${entry.key}`}>
                   <entry.icon className="mr-2 h-4 w-4" />
                   {entry.label}
                 </Link>

@@ -86,10 +86,10 @@ import { usePublishAllDrafts } from '../../preview/usePublishAllDrafts.js';
 import { fetchPackages } from '../../views/studio-design/packages-io.js';
 import { resolveAiApiBase } from '../../hooks/useAiSurface.js';
 import { isAiStudioEnabled, isMarketplaceEnabled } from '../../runtime-config.js';
-import { useNewPackageDoorPath } from '../../hooks/useNewPackageDoorPath.js';
+import { useNewPackageDoor } from '../../hooks/useNewPackageDoorPath.js';
 import { useAskAiEntry } from '../../layout/AssistantTopBarButton.js';
 import { isProductApp } from '../../utils/homePath.js';
-import { useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
+import { addAppEntryClick, useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { catalogServesBuild } from '../../hooks/surfaceAgent.js';
 
 /**
@@ -272,7 +272,7 @@ function NoAppsAddActions() {
           variant={index === 0 ? 'default' : 'outline'}
           className="max-sm:h-11"
         >
-          <Link to={entry.to} data-testid={`home-no-apps-${entry.key}`}>
+          <Link to={entry.to} onClick={addAppEntryClick(entry)} data-testid={`home-no-apps-${entry.key}`}>
             <entry.icon className="mr-2 h-4 w-4" />
             {entry.label}
           </Link>
@@ -487,7 +487,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
   const canAuthorMetadata = useCanAuthorMetadata();
   // objectstack#36908 — New Package in Setup, or the "All metadata" area for an
   // author who may not open Setup → Packages.
-  const newPackagePath = useNewPackageDoorPath();
+  const newPackageDoor = useNewPackageDoor();
   // objectui#5504 — a runtime deployed with `OS_CLOUD_URL=off` (the EE
   // deploy template's shipped default) mounts no marketplace at all. Home
   // used to recommend it first and error afterwards; that ORDERING was the
@@ -830,7 +830,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
                       icon={Hammer}
                       label={t('home.build.inStudio', { defaultValue: 'New blank app' })}
                       tone="soft"
-                      onClick={() => navigate(newPackagePath)}
+                      onClick={() => (newPackageDoor.open ? newPackageDoor.open() : navigate(newPackageDoor.to))}
                       disabledReason={undefined}
                       reasonId={undefined}
                       testId="home-build-in-studio"

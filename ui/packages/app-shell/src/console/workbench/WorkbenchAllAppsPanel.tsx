@@ -40,7 +40,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { useAddAppEntries, useMayAddApp, type AddAppEntry } from '../../hooks/useAddAppEntries.js';
+import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../../hooks/useAddAppEntries.js';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { appAddressSegment } from '../../utils/appRoute.js';
@@ -256,7 +256,10 @@ export function WorkbenchAllAppsPanelContent({
               <li key={door.key}>
                 <Link
                   to={door.to}
-                  onClick={onNavigate}
+                  onClick={(e) => {
+                    addAppEntryClick(door)?.(e);
+                    onNavigate?.();
+                  }}
                   {...{ [CELL_ATTR]: `${doorRowStart + index}:0` }}
                   data-testid={`workbench-all-apps-add-${door.key}`}
                   className="flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1.5 text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
