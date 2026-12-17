@@ -13,8 +13,8 @@
  * through the `manifest` service of a real kernel running ObjectQL — the door
  * `AppPlugin` registers an app through on boot — and reads the two objects back
  * from the registry the object read exits serve from. A write is judged
- * against the same served field, so the case writes a merged value and an
- * unlisted one through the data engine.
+ * against the same served field, so the last case writes the extension's value
+ * and an unlisted one through the data engine.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -23,6 +23,7 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 
 import stack from '../objectstack.config.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { LeadSourcePicklist, EventsLeadSourceExtension } from '../src/data/picklists/lead-source.picklist.js';
 
 const SYS = { context: { isSystem: true, positions: [], permissions: [] } as any };
@@ -53,8 +54,8 @@ describe('showcase shared picklist — served with the extension merged', () => 
   });
 
   it('the stack declares the list, its extension, and two bound fields with no options of their own', () => {
-    expect((stack as any).picklists).toContain(LeadSourcePicklist);
-    expect((stack as any).picklistExtensions).toContain(EventsLeadSourceExtension);
+    expect(((stack as any).picklists as any[]).map((p) => p.name)).toContain(LeadSourcePicklist.name);
+    expect(((stack as any).picklistExtensions as any[]).map((e) => e.extend)).toContain(EventsLeadSourceExtension.extend);
     // The extension adds a value the list does not already carry — the merge is visible.
     for (const v of ADDED) expect(OWN).not.toContain(v);
     const objects = (stack as any).objects as any[];
@@ -75,19 +76,23 @@ describe('showcase shared picklist — served with the extension merged', () => 
   );
 
   it('a write accepts the merged value and refuses one the list does not carry', async () => {
-    await objectql.syncSchemas();
+    await installDefaultOrganization(objectql);
+    const org = { organization_id: DEFAULT_ORGANIZATION_ID };
     const created = await objectql.insert(
       'showcase_contact',
-      { name: 'Expo Visitor', email: 'expo@example.com', lead_source: 'trade_show' },
+      { name: 'Expo Visitor', email: 'expo@example.com', lead_source: 'trade_show', ...org },
       SYS,
     );
     const row = Array.isArray(created) ? created[0] : created;
     expect(row?.lead_source).toBe('trade_show');
 
     const err = await objectql
-      .insert('showcase_contact', { name: 'Cold Caller', email: 'cold@example.com', lead_source: 'cold_call' }, SYS)
+      .insert('showcase_contact', { name: 'Cold Caller', email: 'cold@example.com', lead_source: 'cold_call', ...org }, SYS)
       .then(() => undefined, (e: unknown) => e);
     expect(err, 'a value outside the resolved list is refused').toBeDefined();
+    // The engine-level envelope: the record validator's code, naming the field
+    // (the REST layer maps this code to its HTTP status).
     expect((err as any).code).toBe('VALIDATION_FAILED');
+    expect(((err as any).fields as any[]).map((f) => f.field)).toContain('lead_source');
   });
 });
