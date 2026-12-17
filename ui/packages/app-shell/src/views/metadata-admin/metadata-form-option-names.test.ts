@@ -105,7 +105,10 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     // inspector own it, and they read the column's JSON schema, not the form),
     // so a copy here would be a dead row. Pinned by name, with the pruning
     // asserted below, so any other new row still goes red and un-pruning
-    // `columns` turns this exemption red too.
+    // `columns` turns this exemption red too. The row also becomes visible the
+    // other way: `ViewColumnInspector` adopting the declared `columns` children
+    // (not through `getViewForm` sections), which this guard does not see. That
+    // follow-up (the #41738 carrier) must remove this exemption.
     const UNRENDERED = ['view:columns.prefix.type'];
     expect(named.sort()).toEqual([...ROWS.map(([type, path]) => `${type}:${path}`), ...UNRENDERED].sort());
   });

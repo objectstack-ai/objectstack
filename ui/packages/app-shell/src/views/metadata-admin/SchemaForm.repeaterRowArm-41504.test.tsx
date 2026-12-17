@@ -512,10 +512,12 @@ describe('every enumerated repeater of every registered form shows no schema des
       );
       const toggles = screen.queryAllByRole('button', { name: /^#\d+\b/ });
       const leaks = new Set<string>();
+      const seen = new Set<string>();
       // A help line is the muted line under a row's label (`FieldRow`).
       const read = () => {
         for (const el of container.querySelectorAll('div.text-xs.text-muted-foreground')) {
           const text = el.textContent?.trim() ?? '';
+          seen.add(text);
           if (prose.has(text)) leaks.add(text);
         }
       };
@@ -525,6 +527,9 @@ describe('every enumerated repeater of every registered form shows no schema des
         read();
         fireEvent.click(toggle);
       }
+      // Control: the selector reads the host row's own declared help, so a class
+      // rename turns this red instead of leaving the leak check reading nothing.
+      expect(seen.has('Host'), `${id}: the help-line selector found no help line`).toBe(true);
       expect([...leaks], `${id}: schema describe shown under a row`).toEqual([]);
     });
   }

@@ -10,9 +10,10 @@
 // every property of every member.
 //
 // A declared child is drawn with the form's own `helpText` / `required`,
-// never the schema's, which is why both are pinned here: a child with no
-// `helpText` shows the schema's `.describe()` developer prose as help, and a
-// `required` the members disagree on draws a wrong marker.
+// never the schema's, which is why both are pinned here: a repeater row never
+// shows a schema `.describe()` (curated `helpText` is the only help a row
+// input has, so a child without one shows none), and a `required` the members
+// disagree on draws a wrong marker.
 //
 // #41739 — an area's `navigation` holds the same item union, so its rows
 // declare the same children (one shared declaration in the form). Every case
@@ -113,10 +114,10 @@ for (const [path, row] of ROWS) {
     const NOT_OFFERED = ['dataSource'];
 
     // An object-valued child is drawn as a nested form under the row. Left to the
-    // schema, that form names its inputs by property name and explains them with
-    // the schema's English `.describe()` prose in every locale: a declared row
-    // turns the derived row's no-schema-help rule off for everything under it.
-    // So each such child declares its nested inputs, as a composite.
+    // schema, that form names its inputs by property name (and, as a repeater row
+    // never shows a schema `.describe()`, explains none of them): curated
+    // `helpText` is the only help there. So each such child declares its nested
+    // inputs, as a composite.
     const NESTED_DECLARED = ['actionDef'];
     // `visible`: its expression envelope is an object, but the key admits a CEL
     // string, and Studio draws a predicate named `visible` with the condition
