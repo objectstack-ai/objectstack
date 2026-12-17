@@ -1904,3 +1904,78 @@ describe('GridField — an untouched line reads as not counted until its first e
     expect(screen.queryByTestId('line-items-untouched-hint')).toBeNull();
   });
 });
+
+/**
+ * objectstack#41749 — a lookup cell's picker honours the child field's
+ * `lookupFilters` and `allowCreate`, which `@object-ui/plugin-form`'s column
+ * derivation carries onto the column in memory (the spec's inline column
+ * declares neither key, so no author writes them on a column).
+ *
+ * The cell is not a record form, so a `{ $record }` entry is left out of its
+ * query: the spec's `lookupFilters` contract resolves one in a record form
+ * only, and every other picker host leaves it out.
+ */
+describe('a lookup cell honours the child field\'s lookupFilters and allowCreate (objectstack#41749)', () => {
+  const PACK_SPECS = [
+    { id: 'ps1', name: 'Carton', active: true },
+    { id: 'ps2', name: 'Crate', active: false },
+  ];
+  const makeDs = () => ({
+    find: vi.fn(async (_object: string, params?: { $filter?: Record<string, unknown> }) => {
+      const filter = params?.$filter ?? {};
+      const rows = PACK_SPECS.filter((r) =>
+        Object.entries(filter).every(([k, v]) => (k === 'id' ? true : (r as Record<string, unknown>)[k] === v)),
+      );
+      return { data: rows.map((r) => ({ ...r })), total: rows.length };
+    }),
+    findOne: vi.fn(async () => null),
+  });
+  const packColumn = (carried: Record<string, unknown>) =>
+    ({ name: 'pack_spec', label: 'Pack Spec', type: 'lookup' as const, reference: 'pack_spec', ...carried });
+
+  async function openCell(carried: Record<string, unknown>) {
+    const ds = makeDs();
+    render(
+      <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
+        <GridField value={[{ pack_spec: null }]} onChange={() => {}} field={{ columns: [packColumn(carried)] } as any} />
+      </SchemaRendererContext.Provider>,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getAllByTestId('lookup-trigger')[0]);
+    });
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    return ds;
+  }
+  const filtersSent = (ds: ReturnType<typeof makeDs>) =>
+    ds.find.mock.calls.map(([, params]) => (params as { $filter?: Record<string, unknown> } | undefined)?.$filter ?? {});
+
+  it('the picker query carries the declared filter, lists only what it admits, and offers no "+ New"', async () => {
+    const ds = await openCell({
+      lookupFilters: [{ field: 'active', operator: 'eq', value: true }],
+      allowCreate: false,
+    });
+    for (const filter of filtersSent(ds)) expect(filter).toMatchObject({ active: true });
+    await waitFor(() => expect(screen.getAllByRole('option').some((o) => (o.textContent ?? '').includes('Carton'))).toBe(true));
+    expect(screen.getAllByRole('option').some((o) => (o.textContent ?? '').includes('Crate'))).toBe(false);
+    expect(screen.queryByTestId('lookup-create-new')).toBeNull();
+  });
+
+  it('a { $record } entry is left out of the query, beside the literal entry it keeps', async () => {
+    const ds = await openCell({
+      lookupFilters: [
+        { field: 'active', operator: 'eq', value: true },
+        { field: 'plant', operator: 'eq', value: { $record: 'plant' } },
+      ],
+    });
+    for (const filter of filtersSent(ds)) {
+      expect(filter).toMatchObject({ active: true });
+      expect(filter).not.toHaveProperty('plant');
+    }
+  });
+
+  it('CONTROL: a column carrying neither key queries unfiltered and offers "+ New", as before', async () => {
+    const ds = await openCell({});
+    for (const filter of filtersSent(ds)) expect(filter).not.toHaveProperty('active');
+    expect(await screen.findByTestId('lookup-create-new')).toBeTruthy();
+  });
+});
