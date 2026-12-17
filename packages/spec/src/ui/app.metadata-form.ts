@@ -62,7 +62,8 @@ export const appForm = defineMetadataForm({
           // every authorable property of every member but one, `label` equal
           // to the member schema's `.meta({ title })`, and Studio draws on each
           // row only the entries its own member declares. No `type` here, so
-          // each input keeps its schema-derived widget.
+          // each input keeps its schema-derived widget, except `actionDef`,
+          // whose nested inputs are declared too (see its entry).
           //
           // Not offered: `dataSource`. No console reads it yet (its describe
           // says `[PLANNED — not yet rendered]`), and its nested binding form
@@ -121,7 +122,23 @@ export const appForm = defineMetadataForm({
             { field: 'book', label: 'Book', helpText: 'The book to open. Set a book, a doc, or both.' },
             { field: 'doc', label: 'Doc', helpText: 'The doc to open, by its name. With a book, it opens inside that book.' },
             { field: 'componentRef', label: 'Component', required: true, helpText: 'The registered component this item shows (e.g. "metadata:directory").' },
-            { field: 'actionDef', label: 'Action', required: true, helpText: 'The action to run when the item is clicked, and the values passed to it.' },
+            // An object with its own properties, so its face is a nested form.
+            // Left to the schema, that form names its inputs by property name
+            // and explains them with the `.describe()` developer prose, English
+            // in every locale. Declared as a composite, its children get
+            // catalog keys (`navigation.actionDef.<key>`) and curated help like
+            // every other row input.
+            {
+              field: 'actionDef',
+              label: 'Action',
+              type: 'composite',
+              required: true,
+              helpText: 'The action to run when the item is clicked, and the values passed to it.',
+              fields: [
+                { field: 'actionName', label: 'Action Name', required: true, helpText: 'The action to run, by its name (e.g. "convert_lead").' },
+                { field: 'params', label: 'Params', helpText: 'Values passed to the action when it runs. The action decides which it reads.' },
+              ],
+            },
             { field: 'params', label: 'Params', helpText: 'Values passed to the page or component this item opens.' },
             { field: 'expanded', label: 'Expanded', helpText: 'Whether the group starts open in the sidebar.' },
             { field: 'children', label: 'Children', helpText: 'The menu items nested under this one.' },
