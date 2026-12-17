@@ -5470,6 +5470,7 @@ const ru = {
       list_metadata_items: "Перечислить элементы метаданных",
       get_metadata_item: "Прочитать элемент метаданных",
       list_drafts: "Перечислить неопубликованные черновики",
+      describe_object_access: "Узнать, кто что может делать с объектом",
       save_metadata_draft: "Сохранить черновик",
       delete_metadata_draft: "Удалить черновик",
     },

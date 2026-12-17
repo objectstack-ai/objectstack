@@ -5250,6 +5250,7 @@ const ko = {
       list_metadata_items: "메타데이터 항목 나열하기",
       get_metadata_item: "메타데이터 항목 읽기",
       list_drafts: "게시 대기 중인 초안 나열하기",
+      describe_object_access: "개체에서 누가 무엇을 할 수 있는지 확인하기",
       save_metadata_draft: "초안으로 저장하기",
       delete_metadata_draft: "초안 삭제하기",
     },

@@ -264,7 +264,7 @@ interface PluginContext {
 ### In-process authoring tools
 
 A host's own AI assistant that runs in the server process (an in-app ask turn)
-calls the MCP draft door's five tools as the signed-in person, with no OAuth
+calls the MCP draft door's six tools as the signed-in person, with no OAuth
 grant, through `createInProcessAuthoringRegistry`. The tools, read gates and
 publish verdicts are the MCP door's own; admission is the person's own
 `manage_metadata`; saves are recorded as `surface: 'copilot'`; no tool

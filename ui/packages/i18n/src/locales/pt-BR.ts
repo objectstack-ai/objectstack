@@ -5351,6 +5351,7 @@ const pt = {
       list_metadata_items: "Listar os itens de metadados",
       get_metadata_item: "Ler um item de metadados",
       list_drafts: "Listar os rascunhos pendentes",
+      describe_object_access: "Ver quem pode fazer o quê em um objeto",
       save_metadata_draft: "Salvar um rascunho",
       delete_metadata_draft: "Descartar um rascunho",
     },

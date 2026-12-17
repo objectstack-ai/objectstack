@@ -5,8 +5,8 @@
  * `handleHttpRequest` as `authoring` (design `docs/design/mcp-local-first-door.md`,
  * Design A; rulings D2 A, D3 A and E3 of the local-first door's epic).
  *
- * Five tools: three reads (`list_metadata_items`, `get_metadata_item`,
- * `list_drafts`) and two draft writes (`save_metadata_draft`,
+ * Six tools: four reads (`list_metadata_items`, `get_metadata_item`,
+ * `list_drafts`, `describe_object_access`) and two draft writes (`save_metadata_draft`,
  * `delete_metadata_draft`). No tool publishes and none takes a `force` (D2 A):
  * a person reviews and publishes the drafts in Studio.
  *
@@ -98,6 +98,21 @@
  *    for this same caller: a draft row carries the item's identity and its own
  *    `label`, no body for a gate to judge (each row's verdict is gated, below).
  *
+ * ## Who may do what on an object (`describe_object_access`)
+ *
+ * The access read an AI assistant answers "can sales reps see contracts?" or
+ * "who can delete accounts?" from (objectstack-ai/cloud#5439, under the
+ * generic-capability-on-the-platform-door rule recorded there): one call, the
+ * configured access, never an item-by-item walk of permission sets. It asks
+ * the security service as the admitted HUMAN — the caller the read gates read,
+ * built from their own grants — so the service's own gates decide:
+ * `describeObjectAccess` admits a holder of `studio.access`, and `explain`
+ * about another person needs `manage_users` (or a delegated scope covering
+ * them). Nothing is computed here ({@link objectAccessReply}); a part that is
+ * refused, not served or fails is named in `notRead`, never answered as no
+ * access. The `object` type's read admission applies first, as on the item
+ * read.
+ *
  * ## What the writes do (E3: the save answers with the publish verdict)
  *
  *  - `save_metadata_draft` saves through `saveMetaItem` with `mode: 'draft'`,
@@ -135,7 +150,7 @@
  *
  * The design table's `list_metadata` is already a hosted platform tool
  * (`PLATFORM_TOOLS_BY_PACKAGE` in `@objectstack/spec/system`), so the two item
- * reads are `list_metadata_items` and `get_metadata_item`. None of the five
+ * reads are `list_metadata_items` and `get_metadata_item`. None of the six
  * names is an MCP native tool: the SDK refuses a duplicate registration by
  * throwing, and the request would fail with it.
  *
@@ -149,7 +164,7 @@
  * ## The in-process entry
  *
  * [#37944] A host's own AI assistant that runs in the server process (an
- * in-app ask turn) calls the same five tools through
+ * in-app ask turn) calls the same six tools through
  * `createInProcessAuthoringRegistry` (`../in-process-authoring.ts`, exported by
  * the package). It is built by this module's {@link buildOpenAuthoringRegistry}
  * over a request the dispatcher placed, so the read gates, the writer and the
@@ -180,14 +195,15 @@ import { MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
 import { SEMVER_2_0_0_VERSION_PATTERN } from '@objectstack/spec/kernel';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import type { ErrorCode, ListDraftsResponse, MetadataAuthoringSurface, MetadataProtocol, RuntimeAuthoringIssue } from '@objectstack/spec/api';
-import type { AIToolDefinition } from '@objectstack/spec/contracts';
+import type { AIToolDefinition, ISecurityService, ObjectAccess } from '@objectstack/spec/contracts';
+import type { ExplainDecision } from '@objectstack/spec/security';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { FLOW_RUNTIME_STATE_KEY, flowRuntimeStateOf, studioChangesReviewLink, studioItemReviewLink } from '@objectstack/types';
 
 /** The read tools' names, in the order the registry lists them. */
-export const OPEN_AUTHORING_READ_TOOL_NAMES = ['list_metadata_items', 'get_metadata_item', 'list_drafts'] as const;
+export const OPEN_AUTHORING_READ_TOOL_NAMES = ['list_metadata_items', 'get_metadata_item', 'list_drafts', 'describe_object_access'] as const;
 
 /** The draft write tools' names, listed after the reads. */
 export const OPEN_AUTHORING_WRITE_TOOL_NAMES = ['save_metadata_draft', 'delete_metadata_draft'] as const;
@@ -292,7 +308,7 @@ const STATE_PARAMETER = {
 } as const;
 
 /**
- * The three read tools, in the `AIToolDefinition` shape every authoring
+ * The four read tools, in the `AIToolDefinition` shape every authoring
  * registry hands the MCP runtime: a JSON Schema `parameters` the runtime
  * converts into the tool's input schema, so an argument outside it is refused
  * before the registry is called.
@@ -367,6 +383,38 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
             properties: {
                 package: { type: 'string', minLength: 1, description: 'The id of the package whose drafts to list.' },
             },
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'describe_object_access',
+        description:
+            'Answer who may do what on one object, from the access configured in this environment: per '
+            + 'permission set and per position, whether it allows read, create, edit, delete, export and transfer, '
+            + 'and the record depth it declares (`readScope` / `writeScope`; `null` = the object\'s own default record '
+            + 'visibility). A set row is what that set grants on its own, with the positions that grant it and how many '
+            + 'people it reaches; a position row is what a holder of that position alone gets. `platform_admin` may always '
+            + 'access everything and is not listed. Use it for any question such as "can sales reps see contracts?" or '
+            + '"who can delete accounts?" before reading permission sets one by one. Pass `userId` to also get that '
+            + 'person\'s own verdict per verb (their positions and sets included), and `recordId` to judge one record. '
+            + 'A part that could not be read is listed under `notRead`, with why: say so in your answer, never treat it '
+            + 'as no access.',
+        parameters: {
+            type: 'object',
+            properties: {
+                object: { type: 'string', minLength: 1, description: 'The object\'s machine name, e.g. `account`.' },
+                userId: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'Optional: a person\'s user id. Adds `person`: their own verdict for read, create, update and delete. Naming someone other than yourself needs the right to manage users.',
+                },
+                recordId: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'Optional: one record\'s id. Adds the per-record verdict to `person` (yourself when `userId` is omitted).',
+                },
+            },
+            required: ['object'],
             additionalProperties: false,
         },
     },
@@ -1126,6 +1174,28 @@ export function createOpenAuthoringRegistry(opts: {
                         await protocol.deleteMetaItem({ type, name, state: 'draft', ...(pkg ? { packageId: pkg } : {}), actor: userId });
                         return answer({ discarded: { type, name, package: pkg ?? null } });
                     }
+                    case 'describe_object_access': {
+                        const object = requiredString(input.object);
+                        if (!object) return refuse(VALIDATION_ERROR, 'Name the object as `object`, its machine name.', 400);
+                        const personId = input.userId === undefined ? undefined : requiredString(input.userId);
+                        if (input.userId !== undefined && !personId) return refuse(VALIDATION_ERROR, '`userId` is a user id.', 400);
+                        const recordId = input.recordId === undefined ? undefined : requiredString(input.recordId);
+                        if (input.recordId !== undefined && !recordId) return refuse(VALIDATION_ERROR, '`recordId` is a record id.', 400);
+                        // An object's access is read off its definition's grants: the
+                        // `object` type's own read admission applies, as on `get_metadata_item`.
+                        const typeRefused = await typeReadRefusal('object');
+                        if (typeRefused) return typeRefused;
+                        const reply = await objectAccessReply(readGate(protocol ?? {}), {
+                            object,
+                            ...(personId ? { userId: personId } : {}),
+                            ...(recordId ? { recordId } : {}),
+                        }, (message, meta) => (opts.logger ?? console).warn?.(`${logPrefix} describe_object_access: ${message}`, meta));
+                        if (reply.whollyRefused) {
+                            const first = reply.body.notRead[0]!;
+                            return refuse(first.code as ErrorCode, first.message, first.status, reply.body.notRead);
+                        }
+                        return answer(reply.body);
+                    }
                     default:
                         return refuse(VALIDATION_ERROR, `'${toolCall.toolName}' is not one of this registry's tools.`, 400);
                 }
@@ -1259,6 +1329,147 @@ export function createOpenAuthoringRegistry(opts: {
                 );
             }
         },
+    };
+}
+
+/** The person verbs `describe_object_access` asks `explain` for, in this order. */
+const PERSON_OPERATIONS = ['read', 'create', 'update', 'delete'] as const;
+
+/** One part `describe_object_access` could not read, and why. */
+export interface ObjectAccessNotRead {
+    /** `access` (the per-set and per-position rows) or `person.<operation>`. */
+    part: string;
+    code: string;
+    message: string;
+    status: number;
+}
+
+/** One verb of a person, as `explain` decided it. */
+export interface ObjectAccessPersonVerdict {
+    allowed: boolean;
+    /** The layers that denied it, each with its own sentence, when `allowed` is false. */
+    deniedBy?: Array<{ layer: string; detail: string }>;
+    /** The layers that narrow it to fewer rows (record depth, sharing, row rules), when allowed. */
+    narrowedBy?: string[];
+    /** With `recordId`: whether it is allowed on that record, and the layer that decided. */
+    record?: { recordId: string; allowed: boolean; decidedBy?: string };
+}
+
+/**
+ * The body of `describe_object_access`, read as the admitted human
+ * (`sources.resolveCaller()`, the caller the read gates read) from the
+ * security service's own reads: `describeObjectAccess` for the per-set and
+ * per-position rows, and `explain` for a named person, one operation at a time.
+ * Nothing here computes access: every verdict is the service's, and its gates
+ * are its own (`studio.access` for the rows, `manage_users` for a person other
+ * than the caller).
+ *
+ * A part that is refused, not served, or fails is named in `notRead`, never
+ * answered as no access (ADR-0049: a read that did not happen is not an empty
+ * answer). `whollyRefused` is true when no part was read at all, so the door
+ * answers a refusal rather than an empty success.
+ */
+export async function objectAccessReply(
+    sources: { resolveCaller(): Promise<MetaReadGateCaller | undefined>; resolveSecurityService(): Promise<unknown> },
+    args: { object: string; userId?: string; recordId?: string },
+    warn: (message: string, meta: Record<string, unknown>) => void,
+): Promise<{ whollyRefused: boolean; body: Record<string, unknown> & { notRead: ObjectAccessNotRead[] } }> {
+    const { object, userId, recordId } = args;
+    const caller = await sources.resolveCaller();
+    const security = (await sources.resolveSecurityService().catch(() => undefined)) as
+        | Partial<Pick<ISecurityService, 'describeObjectAccess' | 'explain'>>
+        | undefined;
+    const notRead: ObjectAccessNotRead[] = [];
+    const failed = (part: string, error: unknown): void => {
+        const code = (error as { code?: unknown } | null)?.code;
+        const status = (error as { status?: unknown } | null)?.status;
+        if (typeof code === 'string' && code !== '' && typeof status === 'number' && status < 500) {
+            notRead.push({ part, code, message: error instanceof Error ? error.message : String(error), status });
+            return;
+        }
+        warn('a read failed', { part, error: error instanceof Error ? error.message : String(error) });
+        notRead.push({ part, code: INTERNAL_ERROR, message: 'This part could not be read because of a server fault.', status: 500 });
+    };
+
+    let access: ObjectAccess | undefined;
+    if (typeof security?.describeObjectAccess !== 'function') {
+        notRead.push({
+            part: 'access',
+            code: SERVICE_UNAVAILABLE,
+            message: 'This environment\'s security service does not describe access per object, so the permission sets and positions were not read.',
+            status: 503,
+        });
+    } else {
+        try {
+            access = await security.describeObjectAccess(object, caller as never);
+        } catch (error) {
+            failed('access', error);
+        }
+    }
+
+    let person: Record<string, unknown> | undefined;
+    if (userId !== undefined || recordId !== undefined) {
+        if (typeof security?.explain !== 'function') {
+            notRead.push({ part: 'person', code: SERVICE_UNAVAILABLE, message: 'This environment\'s security service explains no access, so the person\'s verdict was not read.', status: 503 });
+        } else {
+            const verbs: Record<string, ObjectAccessPersonVerdict> = {};
+            let principal: ExplainDecision['principal'] | undefined;
+            for (const operation of PERSON_OPERATIONS) {
+                try {
+                    const decision = await security.explain({
+                        object,
+                        operation,
+                        ...(userId !== undefined ? { userId } : {}),
+                        ...(recordId !== undefined ? { recordId } : {}),
+                    }, caller as never);
+                    principal ??= decision.principal;
+                    verbs[operation] = personVerdictOf(decision);
+                } catch (error) {
+                    failed(`person.${operation}`, error);
+                }
+            }
+            if (Object.keys(verbs).length > 0) {
+                person = {
+                    userId: principal?.userId ?? userId ?? (typeof caller?.userId === 'string' ? caller.userId : null),
+                    positions: principal?.positions ?? [],
+                    permissionSets: principal?.permissionSets ?? [],
+                    verbs,
+                };
+            }
+        }
+    }
+
+    const body = {
+        object,
+        ...(access
+            ? {
+                registered: access.registered,
+                organizationId: access.organizationId,
+                permissionSets: access.permissionSets,
+                positions: access.positions,
+            }
+            : {}),
+        ...(person ? { person } : {}),
+        notRead,
+    };
+    return { whollyRefused: !access && !person, body };
+}
+
+/** One `explain` decision, as `describe_object_access` reports a person's verb. */
+function personVerdictOf(decision: ExplainDecision): ObjectAccessPersonVerdict {
+    const layers = Array.isArray(decision.layers) ? decision.layers : [];
+    const record = decision.record;
+    return {
+        allowed: decision.allowed === true,
+        ...(decision.allowed === true
+            ? (() => {
+                const narrowedBy = layers.filter((l) => l.verdict === 'narrows').map((l) => l.layer);
+                return narrowedBy.length > 0 ? { narrowedBy } : {};
+            })()
+            : { deniedBy: layers.filter((l) => l.verdict === 'denies').map((l) => ({ layer: l.layer, detail: l.detail })) }),
+        ...(record
+            ? { record: { recordId: record.recordId, allowed: record.visible, ...(record.decidedBy ? { decidedBy: record.decidedBy } : {}) } }
+            : {}),
     };
 }
 
