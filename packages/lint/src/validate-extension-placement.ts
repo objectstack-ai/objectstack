@@ -16,6 +16,13 @@
  *    remedy named is the parent's own `relatedLists`, `['*']` keeping every
  *    other list in the automatic order, never the child FK's keys); the field
  *    keeps its place among the fields, its `after` / `before` not applied.
+ *    [#41664] Also a list placement the extended object's `relatedLists`
+ *    already covers (the bare child for `child.field`, or a relationship of
+ *    the child for the bare child): the covering entry's position and display
+ *    stand, so the entry's `label` / `columns` are not applied, the case the
+ *    boot log names. A list the object names by the same name keeps that
+ *    entry's position too (its label / columns fill the keys the entry leaves
+ *    out), so neither case judges the placement's anchor.
  *  - `extension-placement-anchor-missing`: the `after` / `before` names a tab,
  *    group or group member the extended object has not (nor any extension of
  *    it in this stack places), so the item goes to the end (a list goes
@@ -96,6 +103,18 @@ function objectsByName(stack: AnyRec): Map<string, AnyRec> {
     }
   }
   return byName;
+}
+
+/**
+ * [#41664] Does the object's tab entry `name` cover the placed `list` without
+ * naming it: the bare child for `child.field`, or (for a bare child
+ * placement) a relationship of that child. The registry fold's reading
+ * (`tabsArrange`), minus the same-name case the caller has already taken.
+ */
+function coversPlacedList(name: string, list: string): boolean {
+  const childOf = (value: string): string => (value.includes('.') ? value.slice(0, value.indexOf('.')) : value);
+  const child = childOf(list);
+  return name !== list && (name === child || (list === child && childOf(name) === child));
 }
 
 /** An object's fields as a record by name, whichever shape it writes, with the extensions' fields added. */
@@ -191,6 +210,28 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
             'relatedLists',
             `its tabs keep the automatic order and the list shows there${inert ? ', and this entry\'s label / columns are not applied either' : ''}`,
           );
+          return;
+        }
+        // [#41664] The object's own entry for the list keeps its position, as the
+        // fold keeps it: named by the same name, or covered by another entry,
+        // whose display stands too (`tabsArrange` in the registry fold).
+        if (tabNames.has(list)) return;
+        const covering = [...tabNames].filter((name) => coversPlacedList(name, list));
+        if (covering.length > 0) {
+          if (str(entry.label) !== undefined || (Array.isArray(entry.columns) && entry.columns.length > 0)) {
+            findings.push({
+              severity: 'warning',
+              rule: EXTENSION_PLACEMENT_NOT_APPLIED,
+              where: `${who} › place`,
+              path,
+              message:
+                `${path} places list '${list}', which keeps the position '${ext.target}' gives it: its relatedLists ` +
+                `names it as ${covering.map((name) => `'${name}'`).join(', ')}, so this entry's label / columns are not applied.`,
+              hint:
+                `Leave the label / columns out, or ask the owner of '${ext.target}' to name '${list}' itself in ` +
+                'relatedLists: an entry of the same name takes the label / columns it leaves out from this placement.',
+            });
+          }
           return;
         }
         if (anchor === undefined || tabNames.has(anchor) || placedLists.has(anchor)) return;

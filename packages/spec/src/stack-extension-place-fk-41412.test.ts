@@ -8,7 +8,7 @@
  * row differs from the accepted control by one key, and asserts the ADR-0112
  * envelope and the named subject.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { defineStack } from './stack.zod';
 
 type Refusal = Error & { code?: string; status?: number; issues?: readonly string[] };
@@ -93,5 +93,32 @@ describe('defineStack — a package that adds the lookup places child.field (#41
     expect(refusal?.code).toBe('STACK_CROSS_REFERENCE_INVALID');
     expect(refusal?.issues).toHaveLength(1);
     expect(refusal?.issues?.[0]).toContain("place[0].list names 'fkb_expense', which is not a child object this package defines");
+  });
+});
+
+describe('defineStack — another package adds the same field to the child (#41664)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** E: a third package whose extension of B's child adds `added` too. */
+  const withSecondAdder = (place: unknown[], added: Record<string, unknown>) => {
+    const stack = stackWith(place);
+    stack.packages.push({ manifest: { ...pkg('com.example.fke', 'fke'), objectExtensions: [{ extend: 'fkb_expense', fields: added }] } });
+    return stack;
+  };
+  const warnings = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => String(call[0]));
+
+  it('warns, and still accepts, when another body adds fka_milestone to fkb_expense: only one package\'s placement applies at boot', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => defineStack(withSecondAdder([LIST], LOOKUP))).not.toThrow();
+    const named = warnings(warn).filter((line) => line.includes("names 'fkb_expense.fka_milestone', a lookup this package adds"));
+    expect(named).toHaveLength(1);
+    expect(named[0]).toContain("packages[1].manifest.objectExtensions[1] (extending 'fka_milestone') place[0].list");
+    expect(named[0]).toContain("'packages[2].manifest' also adds 'fka_milestone' to 'fkb_expense'");
+  });
+
+  it('says nothing when the other body adds a different field (control)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => defineStack(withSecondAdder([LIST], { fke_note: { type: 'text', label: 'Note' } }))).not.toThrow();
+    expect(warnings(warn).filter((line) => line.includes('a lookup this package adds'))).toEqual([]);
   });
 });

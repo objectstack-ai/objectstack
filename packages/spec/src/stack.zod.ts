@@ -4967,6 +4967,9 @@ function collectRelatedListNameErrors(
   return errors;
 }
 
+/** [#41664] Shared-lookup placement warnings already printed this process (warn-once, as the notices below). */
+const warnedSharedLookupPlacements = new Set<string>();
+
 /**
  * [#35901] An object extension places only what its own package brings
  * (`ObjectExtensionSchema.place`). The parse judges fields and the entry's
@@ -5016,6 +5019,24 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
       const record = asRecord(obj);
       if (record && typeof record.name === 'string' && !definedAnywhere.has(record.name)) {
         definedAnywhere.set(record.name, record);
+      }
+    }
+  }
+
+  // [#41664] Every body that adds `field` to `child` through an extension: the
+  // registry serves such a field from ONE of them (the first in fold order), and
+  // a list placement of `child.field` applies only for that one.
+  const fieldAdders = new Map<string, string[]>();
+  for (const { body, at } of bodies) {
+    if (!Array.isArray(body.objectExtensions)) continue;
+    for (const ext of body.objectExtensions) {
+      const record = asRecord(ext);
+      if (!record || typeof record.extend !== 'string') continue;
+      for (const field of Object.keys(asRecord(record.fields) ?? {})) {
+        const key = `${record.extend}.${field}`;
+        const list = fieldAdders.get(key) ?? [];
+        if (!list.includes(at)) list.push(at);
+        fieldAdders.set(key, list);
       }
     }
   }
@@ -5091,7 +5112,27 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
               `field whose reference is '${target}', so it is no child list of '${target}'. Point a field of ` +
               `'${child}' at '${target}', or remove the placement.`,
           );
+          return;
         }
+        // [#41664] Accepted through a lookup this body ADDS: when another body
+        // of the stack adds the same field to the child, the registry serves the
+        // field from the first of them in fold order and skips the others'
+        // placement at boot. A warning, never a refusal: which body folds first
+        // is the boot's (priority, then registration order), not the stack's.
+        const others = own.has(child) || added === undefined || field === undefined
+          ? []
+          : (fieldAdders.get(`${child}.${field}`) ?? []).filter((other) => other !== at);
+        if (others.length === 0) return;
+        const warning =
+          `defineStack: ${at}objectExtensions[${j}] (extending '${target}') ${where} names '${name}', a lookup ` +
+          `this package adds to '${child}', but ${others.map((other) => (other === '' ? 'the top level' : `'${other.slice(0, -1)}'`)).join(', ')} ` +
+          `also add${others.length === 1 ? 's' : ''} '${field}' to '${child}'. The registry serves that field from the first of ` +
+          'them in fold order, and only that package\'s placement of the list applies: this one is skipped at boot ' +
+          'when another package folds first (the boot log names it). Add the lookup in one package only, or give ' +
+          'each package a field name of its own.';
+        if (warnedSharedLookupPlacements.has(warning)) return;
+        warnedSharedLookupPlacements.add(warning);
+        console.warn(warning);
       };
       const targetFields = asRecord(definedAnywhere.get(target)?.fields) ?? {};
       const judgeOwnerField = (name: unknown, where: string): void => {
