@@ -27,7 +27,7 @@ import {
     applyInjectedSystemColumns,
     stripInjectedSystemColumns,
 } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR, canonicalMetaUrlType, metaUrlSpellingRefusal } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType, metaUrlSpellingRefusal, pluralToSingular } from '@objectstack/spec/shared';
 import { type FormView, type MetadataListViewParsed } from '@objectstack/spec/ui';
 import { METADATA_FORM_REGISTRY, METADATA_LIST_REGISTRY } from '@objectstack/spec/system';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
@@ -564,7 +564,7 @@ const HAND_CRAFTED_SCHEMAS: Record<string, Record<string, unknown>> = {
  *     yet called `registerMetadataTypeSchema()`) fall through unvalidated.
  */
 function resolveOverlaySchema(type: string, _item: unknown): z.ZodTypeAny | null {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     // [#28574] `object_extension` has no `BUILTIN_METADATA_TYPE_SCHEMAS` entry
     // (the spec ruling on the card), so its schema is bound here, the door's
     // own resolver: `ObjectExtensionSchema` over the body without its envelope.

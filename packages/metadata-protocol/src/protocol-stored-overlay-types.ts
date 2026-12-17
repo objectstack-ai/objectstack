@@ -6,7 +6,7 @@
 // A MOVE, not a redesign: every declaration below is byte-identical to the text that stood
 // above `ObjectStackProtocolImplementation`; only the imports and the export list at the foot
 // are new. `protocol.ts` re-exports what it exported.
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { type ServedOverrideRow } from './served-override.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 
@@ -58,7 +58,7 @@ import { canonicalMetaType } from './protocol-meta-type-schema.js';
  * is covered on the day it is declared.
  */
 function isNonCanonicalStoredType(type: string): boolean {
-    return canonicalMetaType(type) !== type && (PLURAL_TO_SINGULAR[type] ?? type) === type;
+    return canonicalMetaType(type) !== type && pluralToSingular(type) === type;
 }
 
 /**

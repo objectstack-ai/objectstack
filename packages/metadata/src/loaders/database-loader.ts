@@ -22,7 +22,7 @@ import type {
 import { SysMetadataObject, SysMetadataHistoryObject, hashSpec, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import { applyConversionsToStoredItem } from '@objectstack/spec';
 import { lowerFilterCondition, type FilterLoweringOptions } from '@objectstack/spec/data';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { historySnapshotBody } from '../utils/history-snapshot-body.js';
 import type { IDataDriver, IDataEngine, DriverQuery } from '@objectstack/spec/contracts';
 import type { MetadataLoader, MetadataKeyedItem, MetadataLoaderDeleteOptions, MetadataRowBinding, MetadataStampOnlyRow } from './loader-interface.js';
@@ -1059,7 +1059,7 @@ export class DatabaseLoader implements MetadataLoader {
       ? JSON.parse(row.metadata as string)
       : row.metadata;
 
-    const singular = PLURAL_TO_SINGULAR[row.type as string] ?? (row.type as string);
+    const singular = pluralToSingular(row.type as string);
     if (singular === 'flow') return payload as Record<string, unknown>;
     const converted = applyConversionsToStoredItem(singular, payload as Record<string, unknown>, {
       onNotice: (n) => {

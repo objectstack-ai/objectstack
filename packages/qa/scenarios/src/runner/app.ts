@@ -75,7 +75,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/meta-spelling';
+import { pluralToSingular } from '@objectstack/spec/meta-spelling';
 
 export interface HttpAnswer {
   ok: boolean;
@@ -427,8 +427,8 @@ export class HttpApp implements AppHarness {
   async metadataAsArtifact(collections: readonly string[]): Promise<Record<string, unknown[]>> {
     const out: Record<string, unknown[]> = {};
     for (const plural of collections) {
-      const type = PLURAL_TO_SINGULAR[plural];
-      if (!type) continue;
+      const type = pluralToSingular(plural);
+      if (type === plural) continue;
       const include = LIST_BODY_INCLUDE[type];
       const r = await this.call('GET', `/api/v1/meta/${type}${include ? `?include=${include}` : ''}`, undefined, { session: this.admin });
       const items = (r.body as { items?: unknown } | null)?.items;

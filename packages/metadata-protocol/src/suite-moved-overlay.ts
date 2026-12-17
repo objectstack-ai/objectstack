@@ -72,7 +72,7 @@
 import { isOverridableMetadataType } from '@objectstack/spec/kernel';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import { appOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { storedRowDocument } from './item-lock.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 
@@ -114,7 +114,7 @@ function documentOf(row: ServedOverrideRow): Record<string, unknown> | undefined
 }
 
 function overridableType(type: unknown): boolean {
-    return typeof type === 'string' && isOverridableMetadataType(PLURAL_TO_SINGULAR[type] ?? type);
+    return typeof type === 'string' && isOverridableMetadataType(pluralToSingular(type));
 }
 
 /** Whether two INSTALLED packages are of one App, read through {@link appOf}. */

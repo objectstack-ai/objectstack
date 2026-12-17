@@ -25,7 +25,7 @@
  * ceremony or a `form` write at its address moves it.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { anonymousFormIntakeSlug, isAggregatedViewContainer, projectViewForms, publicFormSlug } from '@objectstack/spec/ui';
 import type { ProtocolHost } from './protocol-host.js';
 import { readEffectiveForms, storedViewRowHoldings, type FormReadHost, type StoredHolding } from './protocol-form-reads.js';
@@ -85,7 +85,7 @@ export function packagelessListOverFormRefusal(
     saveName: string,
     packageId: string | null | undefined,
 ): (Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'view') return undefined;
+    if (pluralToSingular(type) !== 'view') return undefined;
     if (!isPackageless(packageId)) return undefined;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
     for (const name of listNamesOf(host, type, item as Record<string, unknown>, saveName)) {
@@ -137,7 +137,7 @@ export async function formAddressClashRefusal(
     name: string,
     packageId: string | null | undefined,
 ): Promise<(Error & { code: typeof FORM_ADDRESS_TAKEN; status: 409; holder: { name: string; packageId: string | null } }) | undefined> {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'form') return undefined;
+    if (pluralToSingular(type) !== 'form') return undefined;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
     const slug = anonymousFormIntakeSlug((item as { sharing?: unknown }).sharing);
     if (slug === null) return undefined;

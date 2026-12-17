@@ -26,7 +26,7 @@
  */
 
 import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 
 type PlainObject = Record<string, unknown>;
 
@@ -38,7 +38,7 @@ const isPlainObject = (value: unknown): value is PlainObject =>
  * `body` (dotted, as the redactor spells them), or none.
  */
 function notCarriedForwardPositionsOf(type: string, body: PlainObject): string[] {
-  const redactor = getMetadataTypeRedactor(PLURAL_TO_SINGULAR[type] ?? type);
+  const redactor = getMetadataTypeRedactor(pluralToSingular(type));
   if (!redactor) return [];
   return redactor(body).notCarriedForwardKeys ?? [];
 }

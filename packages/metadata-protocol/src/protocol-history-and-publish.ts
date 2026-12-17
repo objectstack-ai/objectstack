@@ -31,7 +31,7 @@ import { DraftConflictError, packagelessAddressAmbiguityRefusal } from './sys-me
 import { ConflictError } from '@objectstack/metadata-core';
 import type { MetadataItem } from '@objectstack/metadata-core';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { serveStoredHashTokens, servedContentHash } from './metadata-redaction.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
@@ -825,7 +825,7 @@ export class ProtocolHistoryAndPublishFacet {
              */
             promotedDraft?: { body: unknown; hash: string };
         }> {
-        const singularType = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+        const singularType = pluralToSingular(request.type);
         if (!host.isOverlayAllowed(singularType)
             && !host.isRuntimeCreateAllowed(singularType)) {
             const err: any = new Error(
@@ -2451,7 +2451,7 @@ export class ProtocolHistoryAndPublishFacet {
                 const lockRefs: Array<{ type: string; name: string }> = [];
                 for (const d of ordered) {
                     const type = canonicalMetaType(d.type);
-                    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+                    const singular = pluralToSingular(type);
                     lockRefs.push({ type: singular, name: d.name });
                     if (singular === 'form' && typeof repo.lockNames === 'function') {
                         for (const view of await oldShapeFormRowNames(this, { name: d.name, packageId: d.packageId ?? null })) {

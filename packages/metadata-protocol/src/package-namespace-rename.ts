@@ -33,7 +33,7 @@
  */
 
 import { SysMetadataObject } from '@objectstack/metadata-core';
-import { METADATA_ITEM_NAME_PATTERN, PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { METADATA_ITEM_NAME_PATTERN, pluralToSingular } from '@objectstack/spec/shared';
 import { REFERENCE_SITES } from './reference-sites.js';
 
 /** One item a copy writes, as the rename engine reads it. */
@@ -150,12 +150,12 @@ export const METADATA_ITEM_NAME_STORAGE_LIMIT: number =
 
 /** A `view` row, in either spelling of the type. */
 function isViewType(type: string): boolean {
-    return (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'view';
+    return pluralToSingular(String(type)) === 'view';
 }
 
 /** A `capability` row, in either spelling of the type. */
 function isCapabilityType(type: string): boolean {
-    return (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'capability';
+    return pluralToSingular(String(type)) === 'capability';
 }
 
 /**
@@ -363,7 +363,7 @@ const HAS_CAPABILITY_CALL = /(\bhasCapability\(\s*)(['"])([^'"\\]*)\2/g;
  * whose name is OBJECT.KEY", its prefix its `object`).
  */
 function isQualifiedViewName(type: string, name: unknown): name is string {
-    const singular = PLURAL_TO_SINGULAR[String(type)] ?? String(type);
+    const singular = pluralToSingular(String(type));
     return (singular === 'view' || singular === 'form') && typeof name === 'string' && name.includes('.');
 }
 
@@ -700,7 +700,7 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
             const byType = new Map<string, Map<string, string>>();
             for (const item of items) {
                 if (typeof item?.name !== 'string' || typeof item.type !== 'string') continue;
-                const singular = PLURAL_TO_SINGULAR[item.type] ?? item.type;
+                const singular = pluralToSingular(item.type);
                 if (singular === 'object') continue;
                 const nn = copyName(item.type, item.name);
                 if (nn === item.name) continue;
@@ -878,9 +878,9 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // is not runtime-creatable), so the copy extends the same list under the
     // same name: the row and its `extend` never part.
     const copyName = (type: string, name: string): string =>
-        (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'picklist_extension'
+        pluralToSingular(String(type)) === 'picklist_extension'
             ? name
-            : type === 'object' || (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'object_extension'
+            : type === 'object' || pluralToSingular(String(type)) === 'object_extension'
             ? (renameMap.get(name) ?? name)
             : isCapabilityType(type)
                 ? (capabilityRenames.get(name) ?? name)
@@ -891,7 +891,7 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                     : renameName(name);
 
     const nounOf = (type: string): string => {
-        const singular = PLURAL_TO_SINGULAR[String(type)] ?? String(type);
+        const singular = pluralToSingular(String(type));
         return singular === 'permission'
             ? 'Permission set'
             : `${singular.charAt(0).toUpperCase()}${singular.slice(1)}`;
@@ -926,7 +926,7 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
             return undefined;
         },
         rewrite(type, name, item) {
-            const singular = PLURAL_TO_SINGULAR[String(type)] ?? String(type);
+            const singular = pluralToSingular(String(type));
             const capabilityRefusal = singular === 'capability' ? refusedCapabilities.get(name) : undefined;
             if (capabilityRefusal !== undefined) return { refusal: capabilityRefusal };
             const shared = singular === 'capability' ? sharedCapabilities.get(name) : undefined;

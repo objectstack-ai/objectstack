@@ -31,7 +31,7 @@
  * not move.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { isInstalledOrganizationCustomizationPackage, organizationCustomizationRefusalError } from '@objectstack/metadata-core';
 import { declaredUserMessage } from '@objectstack/types';
 import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
@@ -202,7 +202,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         for (const row of rows) {
             if (row?.state === 'draft' || typeof row?.name !== 'string') continue;
             const canonical = canonicalMetaType(String(row.type));
-            const type = PLURAL_TO_SINGULAR[canonical] ?? canonical;
+            const type = pluralToSingular(canonical);
             if (!this.shouldDropStorage(type, row.name, true, 'active') || asked.has(row.name)) continue;
             asked.add(row.name);
             let at: { candidates: readonly string[]; unbound: boolean };

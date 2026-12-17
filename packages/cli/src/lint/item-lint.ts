@@ -59,7 +59,7 @@
  */
 
 import { normalizeStackInput, type ConversionNotice } from '@objectstack/spec';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { SINGULAR_TO_PLURAL, pluralToSingular, singularToPlural } from '@objectstack/spec/shared';
 import { authoringRulesFor, type AuthoringFinding, type AuthoringRuleContext } from '@objectstack/lint';
 import { lowerCallables } from '../utils/lower-callables.js';
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
@@ -120,9 +120,8 @@ export function resolveItemType(
   raw: string,
 ): { ok: true; type: string; stackKey: string } | { ok: false; message: string } {
   const value = raw.trim();
-  const type = Object.hasOwn(SINGULAR_TO_PLURAL, value)
-    ? value
-    : Object.hasOwn(PLURAL_TO_SINGULAR, value) ? PLURAL_TO_SINGULAR[value] : undefined;
+  const singular = pluralToSingular(value);
+  const type = singularToPlural(value) !== value ? value : singular !== value ? singular : undefined;
   if (type === undefined) {
     return {
       ok: false,
@@ -130,7 +129,7 @@ export function resolveItemType(
         `'${raw}' is not a metadata type --item can judge. --type takes one of: ${itemLintTypes().join(', ')}.`,
     };
   }
-  return { ok: true, type, stackKey: SINGULAR_TO_PLURAL[type] };
+  return { ok: true, type, stackKey: singularToPlural(type) };
 }
 
 /** The stack, behind a proxy that records each top-level key read into `reads`. */
