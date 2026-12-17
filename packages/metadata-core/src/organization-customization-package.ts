@@ -30,15 +30,19 @@
  * — a state of the resource the request cannot change, the code the
  * registry's other "this package cannot do that now" answers already use —
  * before anything is written, with a sentence that names the act and what an
- * administrator does instead. Authoring into it is NOT refused here: the
+ * administrator does instead. Authoring into it is NOT refused as an act: the
  * package is writable, and which types it takes is the type gate's question
- * (merge question 18), asked where a save lands.
+ * (merge question 18), asked where a save, a publish or an install lands; this
+ * module says its sentence ({@link organizationCustomizationTypeRefusalMessage}).
  */
 
 import {
+    ORGANIZATION_CUSTOMIZATION_METADATA_TYPES,
     ORGANIZATION_CUSTOMIZATION_NAMESPACE,
     ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
     ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
+    UNMANAGED_INSTALL_KEY_DISPOSITIONS,
+    isOrganizationCustomizationMetadataType,
 } from '@objectstack/spec/kernel';
 
 /** The ensure door's route, named in every sentence that sends an administrator to it. */
@@ -58,33 +62,104 @@ export function isOrganizationCustomizationManifest(manifest: unknown): boolean 
 /** The manifest keys the ensure door writes, and the only ones an install of the package may carry. */
 const ENSURED_MANIFEST_KEYS: ReadonlySet<string> = new Set(['id', 'name', 'version', 'type', 'scope', 'namespace']);
 
-/** The version the ensure door writes. */
-const ENSURED_MANIFEST_VERSION = '0.1.0';
+/**
+ * The version the ensure door writes, and the only one an install of the
+ * package carries. The ensure door and both manifest shapes below read this
+ * one constant; a change of it widens both together.
+ */
+export const ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION = '0.1.0';
+
+/**
+ * The manifest shape an install door judges:
+ *
+ * - `install` — a manifest posted to `POST /packages` or handed to the install
+ *   primitive: exactly the keys the ensure door writes, no other.
+ * - `export` — the manifest of an export body (`GET /packages/:id/export`,
+ *   `PackageExportManifestSchema`) arriving at the local install door. An
+ *   export writes no `type` and no `scope`, and carries its items beside the
+ *   manifest keys, so only the keys that describe the package
+ *   (`UNMANAGED_INSTALL_KEY_DISPOSITIONS` `identity` and `base`) are judged:
+ *   `type` and `scope` may be absent, `dependencies` absent or empty, and the
+ *   rest of what describes a package absent. The items are the install door's
+ *   own question (the type gate).
+ */
+export type OrganizationCustomizationManifestShape = 'install' | 'export';
+
+/** The keys that describe a package, which an export of this package may carry only as its ensure door wrote them. */
+const DESCRIBING_KEYS: readonly string[] = Object.keys(UNMANAGED_INSTALL_KEY_DISPOSITIONS)
+    .filter((key) => UNMANAGED_INSTALL_KEY_DISPOSITIONS[key] === 'identity' || UNMANAGED_INSTALL_KEY_DISPOSITIONS[key] === 'base');
 
 /**
  * Why an install door that admits the package refuses `manifest`, or
- * `undefined` when it is exactly the manifest the ensure door writes: the id,
- * the namespace, the English name, version `0.1.0`, `type: 'module'`, `scope`
- * `project` or absent, and no other key. The manifest is the platform's
- * (merge question 21), so an install — an export of the package arriving in
- * another environment — carries it unchanged; any other name, version, type,
- * dependency or key would be an edit the manifest door refuses. Asked only
- * for a manifest {@link isOrganizationCustomizationManifest} holds.
+ * `undefined` when it is the manifest the ensure door writes: the id, the
+ * namespace, the English name, version
+ * {@link ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION}, `type: 'module'`,
+ * `scope` `project` or absent. The manifest is the platform's (merge question
+ * 21), so an install — an export of the package arriving in another
+ * environment — carries it unchanged; any other name, version, type,
+ * dependency or key would be an edit the manifest door refuses. `shape`
+ * (default `install`) says which keys are judged
+ * ({@link OrganizationCustomizationManifestShape}). Asked only for a manifest
+ * {@link isOrganizationCustomizationManifest} holds.
  */
-export function organizationCustomizationManifestRefusal(manifest: unknown): string | undefined {
+export function organizationCustomizationManifestRefusal(
+    manifest: unknown,
+    options: { shape?: OrganizationCustomizationManifestShape } = {},
+): string | undefined {
     if (!isOrganizationCustomizationManifest(manifest)) return undefined;
+    const exported = options.shape === 'export';
     const m = manifest as Record<string, unknown>;
     const differs: string[] = [];
-    for (const key of Object.keys(m)) if (!ENSURED_MANIFEST_KEYS.has(key)) differs.push(`\`${key}\` (not written by its ensure door)`);
+    if (exported) {
+        for (const key of DESCRIBING_KEYS) {
+            if (ENSURED_MANIFEST_KEYS.has(key) || key === 'dependencies') continue;
+            if (m[key] !== undefined) differs.push(`\`${key}\` (not written by its ensure door)`);
+        }
+        const deps = m.dependencies;
+        if (deps !== undefined && deps !== null
+            && !(typeof deps === 'object' && !Array.isArray(deps) && Object.keys(deps).length === 0)) {
+            differs.push('`dependencies` (it depends on no package)');
+        }
+    } else {
+        for (const key of Object.keys(m)) if (!ENSURED_MANIFEST_KEYS.has(key)) differs.push(`\`${key}\` (not written by its ensure door)`);
+    }
     if (m.name !== ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME) differs.push(`\`name\` (must be '${ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME}')`);
-    if (m.version !== ENSURED_MANIFEST_VERSION) differs.push(`\`version\` (must be '${ENSURED_MANIFEST_VERSION}')`);
-    if (m.type !== 'module') differs.push("`type` (must be 'module')");
+    if (m.version !== ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION) differs.push(`\`version\` (must be '${ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION}')`);
+    if (exported ? m.type !== undefined && m.type !== 'module' : m.type !== 'module') differs.push("`type` (must be 'module')");
     if (m.scope !== undefined && m.scope !== 'project') differs.push("`scope` (must be 'project')");
     if (differs.length === 0) return undefined;
     return `Package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}' is the deployment's organization customization package `
         + '(ADR-0146 D3), and its manifest is fixed by the platform: it installs only as its ensure door writes it. '
         + `This manifest differs in ${differs.join(', ')}. Install the package's own export unchanged, or create it `
         + `with \`POST ${ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE}\`. Nothing was installed.`;
+}
+
+/** What a type-gate refusal says was attempted. */
+export type OrganizationCustomizationTypeVerb = 'save' | 'publish' | 'install';
+
+/**
+ * The type gate's sentence (merge question 18): `type` is not one the
+ * organization customization package takes, so `name` cannot be saved,
+ * published or installed into it. The admitted types are
+ * `@objectstack/spec/kernel`'s {@link ORGANIZATION_CUSTOMIZATION_METADATA_TYPES},
+ * never re-spelled. `undefined` when the type is admitted.
+ */
+export function organizationCustomizationTypeRefusalMessage(
+    type: string,
+    name: string,
+    verb: OrganizationCustomizationTypeVerb,
+): string | undefined {
+    if (isOrganizationCustomizationMetadataType(type)) return undefined;
+    const admitted = ORGANIZATION_CUSTOMIZATION_METADATA_TYPES.map((t) => `\`${t}\``).join(' and ');
+    const instead = verb === 'publish'
+        ? 'Discard the draft, or save it into another writable package.'
+        : verb === 'install'
+            ? 'Remove it from the body, or install it in another package.'
+            : 'Save it into another writable package, or create one.';
+    const done = verb === 'publish' ? 'published' : verb === 'install' ? 'installed' : 'written';
+    return `Cannot ${verb} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
+        + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions and permission '
+        + `sets only (types ${admitted}). ${instead} Nothing was ${done}.`;
 }
 
 /**

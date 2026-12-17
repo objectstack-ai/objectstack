@@ -178,13 +178,22 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  * or the other way round: a module of an installed app is `disableable` and
  * not `writable` (it may be switched off, never authored into), so a client
  * offers Disable / Enable from `disableable` and authoring from `writable`.
+ * - `admittedTypes` — the metadata types the package takes (#40333, ADR-0146
+ *   D3 merge question 18), present only on a package that restricts them:
+ *   the organization customization package takes `position` and
+ *   `permission`. Absent, the package restricts no type. A create offers a
+ *   package for a type only where this admits it; a save, a publish or an
+ *   install of another type into it is refused by the server's type gate.
+ *
  * ⛔ Nor is `uninstallable` derived from `writable`: the organization
- * customization package is writable and not uninstallable.
+ * customization package is writable and not uninstallable. ⛔ And no client
+ * infers `admittedTypes` from the package id.
  */
 const SERVED_ROW_VERDICTS = {
   writable: z.boolean().describe('Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server\'s own predicate, never stored'),
   disableable: z.boolean().describe('Whether this server lets an org disable this package: the disable door\'s own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
   uninstallable: z.boolean().describe('Whether this server lets an org uninstall (delete) this package: the uninstall door\'s own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
+  admittedTypes: z.array(z.string()).optional().describe('The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored'),
 };
 
 /**

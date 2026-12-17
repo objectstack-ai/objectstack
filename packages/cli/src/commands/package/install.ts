@@ -588,6 +588,27 @@ export default class PackageInstall extends Command {
         console.log('');
         return;
       }
+      // [#40333, ADR-0146 D3] The organization customization package answers
+      // its own shape: the deployment's one such package its items were
+      // written into, never a kernel registration. (A runtime before this
+      // branch refuses the id outright, so it never answers it as code.)
+      const org = data.organizationCustomization;
+      if (org && typeof org === 'object' && typeof org.packageId === 'string') {
+        console.log('');
+        printSuccess(
+          'Organization customization installed — its positions and permission sets are items of this runtime\'s '
+          + 'own organization customization package, editable here; items it already held are kept',
+        );
+        printKV('  Package',   `${org.packageId}${org.created === true ? ' (created by this install)' : ''}`);
+        printKV('  Version',   String(data.version ?? flags.version));
+        printKV('  Runtime',   runtime);
+        if (typeof data.writtenCount === 'number') printKV('  Items written', String(data.writtenCount));
+        if (data.seeded?.mode === 'skipped' && typeof data.seeded.reason === 'string') {
+          printKV('  Sample data', `not loaded — ${data.seeded.reason}`);
+        }
+        console.log('');
+        return;
+      }
       // Sent a pair, answered as a managed install: the runtime predates the
       // pair install and registered the pair as CODE — read-only, serving none
       // of its overrides. Said out loud, never printed as a success: that

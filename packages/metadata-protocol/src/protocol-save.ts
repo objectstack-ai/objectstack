@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
@@ -580,6 +581,12 @@ export class ProtocolSaveFacet {
             // ask answers the same. See {@link uninstalledNamedBaseRefusal}.
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
+            // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
+            // organization customization package takes positions and
+            // permission sets only. Registry reads only, before any store
+            // read. See {@link organizationCustomizationTypeRefusal}.
+            const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
+            if (wrongType) throw wrongType;
         }
         request.item = stripDerivedProvenance(request.item);
         // [#6562] …and OUR OWN injected system columns, for the same reason and
@@ -1042,6 +1049,13 @@ export class ProtocolSaveFacet {
                 { inherited: true },
             );
             if (unboundInherited) throw unboundInherited;
+            // [#40333] …and the type gate on the inherited binding, so a save
+            // naming no package cannot extend another type in the
+            // organization customization package either.
+            const wrongTypeInherited = organizationCustomizationTypeRefusal(
+                host.engine, { type: singularType, name: request.name, packageId: inherited }, 'save',
+            );
+            if (wrongTypeInherited) throw wrongTypeInherited;
         }
 
         // [ADR-0029 D9.9 / #6995] The refusal that is about REPRESENTABILITY
