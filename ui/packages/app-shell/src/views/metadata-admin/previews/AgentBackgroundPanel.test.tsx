@@ -24,6 +24,10 @@ import {
 } from './AgentBackgroundPanel';
 import { listAgentAccountsFrom, type AgentAccountOption } from './AgentBackgroundBindDialog';
 import { fetchAgentBackground, isBackgroundIdle, type AgentBackgroundState } from './agent-run-api';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+// The zh catalogue loads lazily; a sentence asserted in zh-CN needs it in hand before the first render.
+await loadStudioCatalogue('zh');
 
 afterEach(() => {
   cleanup();
