@@ -5,12 +5,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import {
+    buildMysqlDigestUniqueIndexSql,
     classifyIndexFailure,
     countDuplicateKeys,
     describeDuplicateKeys,
     dropIndexQuietly,
     logProblem,
     probeThenReplaceIndex,
+    reportRetiredShadowColumn,
     type IndexExec,
 } from './partial-index-probe.js';
 import type { IndexMigrationLogger } from './partial-index-probe.js';
@@ -515,9 +517,11 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
         for (const opts of [
             { table: 't', client: 'sqlite3' },
             { table: 't', client: 'better-sqlite3' },
-            { table: 't', client: 'mysql2' },
             { table: 't', client: undefined },
             { table: undefined, client: 'pg' },
+            // [#41873] A MySQL caller that names no table cannot take the
+            // catalog-guarded arm, and keeps the order it always had.
+            { table: undefined, client: 'mysql2' },
         ]) {
             const { exec, seen } = pgDouble({ defs: {} });
             const outcome = await probeThenReplaceIndex(exec, { indexName: REAL, probeIndexName: PROBE, buildSql, ...opts });
@@ -550,5 +554,206 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
         expect(await countDuplicateKeys(refusing, 'SELECT 1')).toBeUndefined();
         expect(describeDuplicateKeys(undefined)).toBe('');
         expect(describeDuplicateKeys({ keys: 0, rows: 0 })).toBe('');
+    });
+});
+
+describe('probe-first replacement, MySQL arm (#41873)', () => {
+    const REAL = 'uniq_t_k';
+    const PROBE = 'idx_t_k_probe';
+    const SHADOW = 'uniq_t_k__hash';
+    const buildSql = (indexName: string, client?: string): string =>
+        client === 'mysql2'
+            ? buildMysqlDigestUniqueIndexSql(indexName, 't', ['`a`', "COALESCE(`k`, '')"])
+            : `CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON t (a, COALESCE(k, ''))`;
+    const OPTS = { indexName: REAL, probeIndexName: PROBE, buildSql, table: 't', client: 'mysql2' };
+
+    type IndexRow = { column_name: string | null; expression: string | null; non_unique: number };
+
+    /**
+     * A MySQL catalog double, strict where MySQL is: `DROP INDEX` of a name that
+     * is not there and `CREATE INDEX` of a name that is both THROW, as the server
+     * does (ER_CANT_DROP_FIELD_OR_KEY, ER_DUP_KEYNAME) — and the real driver logs
+     * every refused statement at `error`, so a refusal the arm provokes is a red
+     * line in a healthy boot's log. `information_schema` reads answer in mysql2's
+     * `[rows, fields]` shape. Every statement is recorded.
+     */
+    const mysqlDouble = (opts: {
+        indexes?: Record<string, IndexRow[]>;
+        columns?: Record<string, string>;
+        refuse?: RegExp;
+        refusal?: Error;
+    }) => {
+        const indexes = new Map(Object.entries(opts.indexes ?? {}));
+        const columns = new Map(Object.entries(opts.columns ?? {}));
+        const seen: string[] = [];
+        const refused: string[] = [];
+        const exec: IndexExec = async (sql: string) => {
+            seen.push(sql);
+            const refuse = (err: Error) => {
+                refused.push(sql);
+                throw err;
+            };
+            if (opts.refuse?.test(sql)) refuse(opts.refusal ?? new Error("You have an error in your SQL syntax near '((UNHEX'"));
+            let m = /information_schema\.statistics .*index_name = '(\w+)'/.exec(sql);
+            if (m) return [indexes.get(m[1]!) ?? [], []];
+            m = /information_schema\.columns .*column_name = '(\w+)'/.exec(sql);
+            if (m) return [columns.has(m[1]!) ? [{ extra: columns.get(m[1]!) }] : [], []];
+            m = /information_schema\.statistics .*column_name = '(\w+)'/.exec(sql);
+            if (m) {
+                const keyedBy = [...indexes].filter(([, rows]) => rows.some((r) => r.column_name === m![1]));
+                return [keyedBy.map(([index_name]) => ({ index_name })), []];
+            }
+            m = /^DROP INDEX `(\w+)` ON `t`$/.exec(sql);
+            if (m) {
+                if (!indexes.delete(m[1]!)) refuse(new Error(`Can't DROP '${m[1]}'; check that column/key exists`));
+                return [{ affectedRows: 0 }, undefined];
+            }
+            m = /^CREATE UNIQUE INDEX `(\w+)` ON `t` \(\((.*)\)\)$/.exec(sql);
+            if (m) {
+                if (indexes.has(m[1]!)) refuse(new Error(`Duplicate key name '${m[1]}'`));
+                indexes.set(m[1]!, [{ column_name: null, expression: m[2]!.toLowerCase(), non_unique: 0 }]);
+                return [{ affectedRows: 0 }, undefined];
+            }
+            m = /^ALTER TABLE `t` DROP COLUMN `(\w+)`$/.exec(sql);
+            if (m) {
+                columns.delete(m[1]!);
+                return [{ affectedRows: 0 }, undefined];
+            }
+            return refuse(new Error(`the double does not know: ${sql}`));
+        };
+        return { exec, seen, refused, indexes, columns };
+    };
+
+    /** The driver's hash-shadow-carried UNIQUE, as `driver-sql` builds the declared key on MySQL. */
+    const SHADOW_CARRIED: IndexRow[] = [{ column_name: SHADOW, expression: null, non_unique: 0 }];
+
+    it('replaces a hash-shadow-carried key with the digest form, drops nothing blind, and retires the shadow column', async () => {
+        const db = mysqlDouble({ indexes: { [REAL]: SHADOW_CARRIED }, columns: { [SHADOW]: 'STORED GENERATED' } });
+
+        const outcome = await probeThenReplaceIndex(db.exec, OPTS);
+
+        expect(outcome).toEqual({ status: 'created', retiredShadowColumn: { column: SHADOW, dropped: true } });
+        // Every statement the server would refuse is an `error` line in the
+        // driver's log; a healthy migration provokes none.
+        expect(db.refused).toEqual([]);
+        // Nothing MySQL cannot parse: no IF [NOT] EXISTS anywhere.
+        expect(db.seen.some((sql) => /IF (NOT )?EXISTS/i.test(sql))).toBe(false);
+        // The probe is built before the real name is touched.
+        const probeCreate = db.seen.indexOf(buildSql(PROBE, 'mysql2'));
+        const realDrop = db.seen.indexOf(`DROP INDEX \`${REAL}\` ON \`t\``);
+        expect(probeCreate).toBeGreaterThanOrEqual(0);
+        expect(realDrop).toBeGreaterThan(probeCreate);
+        expect(db.indexes.get(REAL)![0]!.expression).toContain("coalesce(`k`, '')");
+        expect(db.indexes.has(PROBE)).toBe(false);
+        expect(db.columns.has(SHADOW)).toBe(false);
+    });
+
+    it('a real name that already holds the target is left alone: no drop, no rebuild', async () => {
+        const db = mysqlDouble({});
+        await probeThenReplaceIndex(db.exec, OPTS);
+        const before = db.seen.length;
+
+        const outcome = await probeThenReplaceIndex(db.exec, OPTS);
+
+        expect(outcome).toEqual({ status: 'created' });
+        const second = db.seen.slice(before);
+        expect(second.filter((sql) => sql.includes(`\`${REAL}\``))).toEqual([]);
+        expect(db.refused).toEqual([]);
+    });
+
+    it('a server with no functional key parts (MySQL < 8.0.13, MariaDB) is unsupported at probe, with nothing touched and no blind drop', async () => {
+        const db = mysqlDouble({
+            indexes: { [REAL]: SHADOW_CARRIED },
+            columns: { [SHADOW]: 'STORED GENERATED' },
+            refuse: /^CREATE UNIQUE INDEX/,
+        });
+
+        const outcome = await probeThenReplaceIndex(db.exec, OPTS);
+
+        expect(outcome.status).toBe('unsupported');
+        expect(outcome.failedAt).toBe('probe');
+        expect(db.refused).toEqual([buildSql(PROBE, 'mysql2')]);
+        expect(db.seen.some((sql) => sql.startsWith('DROP') || sql.startsWith('ALTER'))).toBe(false);
+        expect(db.indexes.get(REAL)).toEqual(SHADOW_CARRIED);
+        expect(db.columns.has(SHADOW)).toBe(true);
+    });
+
+    it('existing rows that violate the key are a conflict, and the previous index and its shadow stay', async () => {
+        const dup = Object.assign(new Error("Duplicate entry 'x' for key 't.idx_t_k_probe'"), { code: 'ER_DUP_ENTRY', errno: 1062 });
+        const db = mysqlDouble({
+            indexes: { [REAL]: SHADOW_CARRIED },
+            columns: { [SHADOW]: 'STORED GENERATED' },
+            refuse: /^CREATE UNIQUE INDEX/,
+            refusal: dup,
+        });
+
+        const outcome = await probeThenReplaceIndex(db.exec, OPTS);
+
+        expect(outcome.status).toBe('conflict');
+        expect(db.indexes.get(REAL)).toEqual(SHADOW_CARRIED);
+        expect(db.columns.has(SHADOW)).toBe(true);
+    });
+
+    it('clears probe residue only when the catalog shows it', async () => {
+        const residue: IndexRow[] = [{ column_name: null, expression: 'stale', non_unique: 0 }];
+        const db = mysqlDouble({ indexes: { [PROBE]: residue } });
+
+        expect((await probeThenReplaceIndex(db.exec, OPTS)).status).toBe('created');
+        expect(db.seen.filter((sql) => sql === `DROP INDEX \`${PROBE}\` ON \`t\``)).toHaveLength(2);
+        expect(db.refused).toEqual([]);
+    });
+
+    it('a refused drop of the real name is failed at verify, naming the refusal, with the previous index in force', async () => {
+        const db = mysqlDouble({
+            indexes: { [REAL]: SHADOW_CARRIED },
+            refuse: new RegExp(`^DROP INDEX \`${REAL}\``),
+            refusal: new Error('Lock wait timeout exceeded'),
+        });
+
+        const outcome = await probeThenReplaceIndex(db.exec, OPTS);
+
+        expect(outcome.status).toBe('failed');
+        expect(outcome.failedAt).toBe('verify');
+        expect(outcome.detail).toContain('Lock wait timeout exceeded');
+        expect(db.seen).not.toContain(buildSql(REAL, 'mysql2'));
+    });
+
+    it('retires only a GENERATED column named as a shadow and keyed by nothing else', async () => {
+        // A real column the previous index keyed: not ours, never dropped.
+        const plain = mysqlDouble({
+            indexes: { [REAL]: [{ column_name: 'k__hash', expression: null, non_unique: 0 }] },
+            columns: { k__hash: '' },
+        });
+        expect(await probeThenReplaceIndex(plain.exec, OPTS)).toEqual({ status: 'created' });
+        expect(plain.columns.has('k__hash')).toBe(true);
+
+        // A shadow another index still keys: kept.
+        const shared = mysqlDouble({
+            indexes: { [REAL]: SHADOW_CARRIED, other: SHADOW_CARRIED },
+            columns: { [SHADOW]: 'STORED GENERATED' },
+        });
+        expect(await probeThenReplaceIndex(shared.exec, OPTS)).toEqual({ status: 'created' });
+        expect(shared.columns.has(SHADOW)).toBe(true);
+    });
+
+    it('the digest statement: one parenthesized functional key part, every identifier quoted', () => {
+        expect(buildMysqlDigestUniqueIndexSql('uniq_t_k', 't', ['`a`', "COALESCE(`k`, '')"])).toBe(
+            "CREATE UNIQUE INDEX `uniq_t_k` ON `t` ((UNHEX(SHA2(CONCAT(`a`, 0x1f, COALESCE(`k`, '')), 256))))",
+        );
+    });
+
+    it('reportRetiredShadowColumn: info for a drop, warn with the statement for a refusal, silence for nothing', () => {
+        const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+        reportRetiredShadowColumn(logger, 't', undefined);
+        expect(logger.info).not.toHaveBeenCalled();
+        expect(logger.warn).not.toHaveBeenCalled();
+
+        reportRetiredShadowColumn(logger, 't', { column: SHADOW, dropped: true });
+        expect(logger.info).toHaveBeenCalledTimes(1);
+
+        reportRetiredShadowColumn(logger, 't', { column: SHADOW, dropped: false, detail: 'denied' });
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+        expect(logger.warn.mock.calls[0]![0]).toContain(`ALTER TABLE \`t\` DROP COLUMN \`${SHADOW}\``);
+        expect(logger.error).not.toHaveBeenCalled();
     });
 });
