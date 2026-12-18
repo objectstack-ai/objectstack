@@ -53,32 +53,29 @@
  * 6074838935). A row bound to a package names that package (`?package=`), and
  * goes first. Which row went is read back by id rather than assumed.
  *
- * [#42026, #41357] A row bound to no package has no address of its own at
- * that door: a delete naming no package addresses what the door's
- * package-less write address reads (`packagelessAddress`, metadata-protocol),
- * which is the unbound row only while no row of the name is bound to a
- * package. So, once the bound rows above are done, the stored rows of the
- * name are READ AGAIN, as that address reads them: every active row of the
- * canonical type and name, a legacy organization's left out, bound to any
- * package, enabled or disabled. A draft, a row stored under a legacy plural
- * and a legacy organization's row are not counted, since that address does
- * not read them.
+ * [#42026, #41357] A row bound to no package has no package to name at that
+ * door. So, once the bound rows above are done, the stored rows of the name
+ * are READ AGAIN, as the door's package-less write address
+ * (`packagelessAddress`, metadata-protocol) reads them: every active row of
+ * the canonical type and name, a legacy organization's left out, bound to
+ * any package, enabled or disabled. A draft, a row stored under a legacy
+ * plural and a legacy organization's row are not counted, since that address
+ * does not read them.
  *
- *  - No bound row is stored: the delete naming no package addresses this row,
- *    and the row goes through the door, audited, as any other.
+ *  - No bound row is stored: the row goes through the door naming no
+ *    package, audited, as any other.
  *  - A bound row is still stored (another namespace's package's own set,
- *    which the step never lists, or a listed one whose delete failed): that
- *    delete would address the bound row, or be refused, never this one. It
- *    is NEVER sent. The row goes through the repository beneath the door,
- *    addressed by its stored spelling, its name and `package_id` NULL, as the
- *    `os migrate packageless-overlays` ceremony removes the unbound row it
- *    moves (step 4): the same transaction and history tombstone, without the
- *    audit row, and its outcome carries the reason (`reason`, naming the
- *    packages whose rows are stored).
+ *    which the step never lists, or a listed one whose delete failed in this
+ *    run): the row is removed by its own row through the repository beneath
+ *    the door, addressed by its stored spelling, its name and `package_id`
+ *    NULL, as the `os migrate packageless-overlays` ceremony removes the
+ *    unbound row it moves (step 4): the same transaction and history
+ *    tombstone, without the audit row, and its outcome carries the reason
+ *    (`reason`, naming the packages whose rows are stored). Every bound row
+ *    is kept.
  *
- * Any refusal of the door is the row's `failed` outcome (a name only
- * disabled packages hold, a permission refusal, any failure), never a
- * repository delete.
+ * Where the door is asked, any refusal is the row's `failed` outcome (a
+ * permission refusal, any failure), never a repository delete.
  *
  * A row stored under a legacy plural is out of that door's reach too: it folds the
  * type it is given to the canonical one before reading, and the audit trail
@@ -138,8 +135,7 @@ export type SecurityCatalogOverlayOutcome =
       /**
        * [#42026, #41357] Set when a row bound to no package went to the
        * repository because a row of its name bound to a package was still
-       * stored, so the door's delete naming no package would not address it
-       * (module header): why, naming those packages.
+       * stored (module header): why, naming those packages.
        */
       readonly reason?: string;
     }
@@ -346,10 +342,9 @@ export async function deleteSecurityCatalogOverlayRows(
 
   // The protocol's door, one call per row of a spelling it takes: first every
   // row bound to a package, naming that package; then every row bound to
-  // none. [#42026, #41357] Before an unbound row's delete naming no package,
-  // the rows of its name are read again: while one bound to a package is
-  // stored, that delete would not address this row, so it is never sent and
-  // the row goes to the repository (module header).
+  // none. [#42026, #41357] Before an unbound row's delete, the rows of its
+  // name are read again: while one bound to a package is stored, the row is
+  // removed by its own row through the repository (module header).
   const doorRows = rows.filter(doorSpelling);
   let legacy: ReadonlyMap<string, string> | undefined;
   for (const row of [...doorRows.filter((r) => r.packageId !== null), ...doorRows.filter((r) => r.packageId === null)]) {
@@ -372,7 +367,7 @@ export async function deleteSecurityCatalogOverlayRows(
       }
       if (bound.length > 0) {
         await deleteBeneath(row, `a row of ${row.catalogType} '${row.name}' bound to ${bound.join(', ')} is still stored, `
-          + 'so a delete naming no package would address that row, not this copy');
+          + 'so this copy is removed by its own row and that row is kept');
         continue;
       }
     }
