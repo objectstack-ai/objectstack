@@ -74,6 +74,9 @@ export * from './utils/expand-fields.js';
 // re-exported by `@object-ui/data-objectstack` (objectstack#25917).
 export * from './utils/api-access-denied.js';
 export * from './utils/external-write-refusal.js';
+// Whether a served audit / activity row arrived without the details its action
+// records: the "Details not shown for now" notice the audit surfaces draw.
+export * from './utils/audit-details-withheld.js';
 // The RETIREMENT gate (objectui#4914, maintainer ruling B). Homed here rather
 // than in `@object-ui/fields` because `@object-ui/components` is one of its six
 // consumers and `fields` depends on `components` — see the module's docblock

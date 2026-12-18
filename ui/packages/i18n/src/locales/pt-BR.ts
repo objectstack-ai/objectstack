@@ -112,6 +112,8 @@ const pt = {
     selectAll: "Selecionar tudo",
     clearAll: "Limpar tudo",
     noData: "Sem dados",
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: "Detalhes não exibidos no momento",
     noResults: "Nenhum resultado encontrado",
     required: "Obrigatório",
     optional: "Opcional",
@@ -3263,7 +3265,7 @@ const pt = {
         changePayload: 'Conteúdo da alteração',
         before: 'Antes',
         after: 'Depois',
-        valuesNotShown: 'O objeto “{{object}}” não está disponível neste ambiente, por isso os valores registrados nesta linha não são exibidos. Eles continuam armazenados no log de auditoria.',
+        valuesNotShown: 'Os valores registrados nesta linha não são exibidos no momento. Eles continuam armazenados no log de auditoria.',
         metadata: 'Metadados',
         system: 'Sistema',
       },

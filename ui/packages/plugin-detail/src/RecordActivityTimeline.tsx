@@ -236,7 +236,8 @@ const FEED_TYPE_ICONS: Record<FeedItemType, React.ElementType> = {
 /**
  * Whether a stream entry is one person's field change, the kind
  * {@link foldStreamChanges} folds: an audit entry or an `updated` activity
- * row, not a milestone (`activityKind`) and not a reply. The audit entry of
+ * row, not a milestone (`activityKind`), not a reply and not one served
+ * without its details (`detailsWithheld`). The audit entry of
  * the record's creation is not an edit: it stands as its own row, so a fold
  * counts the edits alone, under 全部 and 变更 alike (objectstack#35788).
  */
@@ -246,6 +247,8 @@ function isStreamFieldChange(item: FeedItem): boolean {
     && ((isFieldHistoryEntry(item) && !isRecordCreationEntry(item)) || item.activityType === 'updated')
     && item.activityKind === undefined
     && !item.parentId
+    // An entry served without its details names no field: it stands alone.
+    && !item.detailsWithheld
   );
 }
 
@@ -739,6 +742,10 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     const changes = fieldHistoryOf(item) ? '' : changesText(item);
     return changes
       ? changes
+      // A record write served without its recorded details: say so, never
+      // a guessed "updated" (`detailsWithheld`, set by the mappers).
+      : item.detailsWithheld
+        ? t('common.detailsNotShown')
       : item.body && item.body.trim()
         ? item.body
         : item.changedFields && item.changedFields.length > 0
@@ -842,7 +849,9 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     }
     const what = systemLineText(item);
     const paired = fieldHistoryOf(item);
-    const diff = paired ? changesText(paired) : '';
+    // The paired audit entry's values were not served: the row says so where
+    // its before and after values would sit.
+    const diff = paired ? (paired.detailsWithheld ? t('common.detailsNotShown') : changesText(paired)) : '';
     return streamRow(
       item,
       Icon,

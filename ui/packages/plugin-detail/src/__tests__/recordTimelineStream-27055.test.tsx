@@ -544,3 +544,79 @@ describe("an authored page's feed panels hold the record's field history (object
     expect(await options()).not.toContain('Field Changes');
   });
 });
+
+describe('an entry served without its recorded details says "Details not shown for now"', () => {
+  const NOTICE = 'Details not shown for now';
+  const at = (ms: number) => new Date(Date.UTC(2026, 11, 1, 9, 0, 0) + ms).toISOString();
+  const withheldAudit = (id: number, action: string, ms: number) =>
+    auditEntriesToFeedItems(
+      [{ id, action, created_at: at(ms), user_id: 'u1', user_name: 'Dev Admin', detailsWithheld: true }],
+      { unknownUser: 'Unknown' },
+    );
+  const activityRow = (id: string, activityType: string, ms: number, extra: Partial<FeedItem> = {}) =>
+    ({ id, type: 'field_change', actor: 'Dev Admin', body: '', createdAt: at(ms), activityType, actorId: 'u1', ...extra }) as FeedItem;
+  const systemRows = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('[data-stream-system-row]')).map((row) => row.textContent ?? '');
+
+  it('a withheld audit entry stays in the stream as an entry with no changes, flagged', () => {
+    const [item] = withheldAudit(1, 'update', 0);
+    expect(item).toMatchObject({ id: 'audit:1', type: 'field_change', source: 'sys_audit_log', detailsWithheld: true });
+    expect(item.fieldChanges).toEqual([]);
+  });
+
+  it('CONTROL: an entry with no changes and no flag is still dropped, and one with changes carries no flag', () => {
+    expect(auditEntriesToFeedItems([{ id: 2, action: 'update', created_at: at(0) }], { unknownUser: 'Unknown' })).toEqual([]);
+    const [kept] = auditEntriesToFeedItems(
+      [{ id: 3, action: 'update', created_at: at(0), detailsWithheld: true, changes: [{ field: 'status', from: 'A', to: 'B' }] }],
+      { unknownUser: 'Unknown' },
+    );
+    expect(kept.detailsWithheld).toBeUndefined();
+  });
+
+  it('an unpaired withheld audit entry reads the notice, under 全部 and 变更', () => {
+    const items = mergeTimelineStream([], withheldAudit(4, 'update', 0));
+    const { container } = render(<RecordActivityTimeline items={items} variant="stream" titleLabel="Timeline" />);
+    expect(systemRows(container)).toEqual([expect.stringContaining(NOTICE)]);
+    expect(systemRows(container)[0]).not.toContain('updated');
+    fireEvent.click(container.querySelector('[data-stream-filter="changes"]')!);
+    expect(systemRows(container)).toEqual([expect.stringContaining(NOTICE)]);
+  });
+
+  it('a withheld activity row reads the notice instead of a guessed "updated"', () => {
+    const { container } = render(
+      <RecordActivityTimeline items={[activityRow('a1', 'created', 0, { detailsWithheld: true })]} variant="stream" titleLabel="Timeline" />,
+    );
+    expect(systemRows(container)).toEqual([expect.stringContaining(NOTICE)]);
+  });
+
+  it('an activity row paired with a withheld audit entry keeps its summary and reads the notice where the values sit', () => {
+    const items = mergeTimelineStream([activityRow('a2', 'created', 0, { body: 'Created the lead' })], withheldAudit(5, 'create', 100));
+    expect(fieldHistoryOf(items[0])?.id).toBe('audit:5');
+    const { container } = render(<RecordActivityTimeline items={items} variant="stream" titleLabel="Timeline" />);
+    const row = container.querySelector('[data-stream-system-row]')!;
+    expect(row.querySelector('[data-stream-change]')?.textContent).toBe('Created the lead');
+    expect(row.querySelector('[data-stream-change-diff]')?.textContent).toBe(NOTICE);
+  });
+
+  it('a withheld entry is not folded into a run of edits', () => {
+    const edit = auditEntriesToFeedItems(
+      [{ id: 6, action: 'update', created_at: at(0), user_id: 'u1', user_name: 'Dev Admin', changes: [{ field: 'status', label: 'Status', from: 'A', to: 'B' }] }],
+      { unknownUser: 'Unknown' },
+    );
+    const items = mergeTimelineStream([], [...edit, ...withheldAudit(7, 'update', 1000)]);
+    const { container } = render(<RecordActivityTimeline items={items} variant="stream" titleLabel="Timeline" />);
+    const rows = systemRows(container);
+    expect(rows).toHaveLength(2);
+    expect(rows.some((text) => text.includes(NOTICE))).toBe(true);
+    expect(rows.some((text) => text.includes('Status: A → B'))).toBe(true);
+  });
+
+  it('CONTROL: an entry served with its details draws them, with no notice', () => {
+    const items = mergeTimelineStream([], auditEntriesToFeedItems(
+      [{ id: 8, action: 'update', created_at: at(0), user_name: 'Dev Admin', changes: [{ field: 'status', label: 'Status', from: 'A', to: 'B' }] }],
+      { unknownUser: 'Unknown' },
+    ));
+    const { container } = render(<RecordActivityTimeline items={items} variant="stream" titleLabel="Timeline" />);
+    expect(container.textContent).not.toContain(NOTICE);
+  });
+});

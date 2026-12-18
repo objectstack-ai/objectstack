@@ -261,7 +261,9 @@ describe('the row constructor keeps what `mapActivityRows` used to do inline', (
     expect(activityRowToActivityItem(null)).toBeNull();
     expect(activityRowToActivityItem('nope')).toBeNull();
     expect(activityRowToActivityItem({ id: '1', summary: 'no type' })).toBeNull();
-    expect(activityRowToActivityItem({ id: '1', type: 'created' })).toBeNull();
+    // A summary stored empty says nothing. (One the server did not serve at
+    // all is a record write served without its details: kept, below.)
+    expect(activityRowToActivityItem({ id: '1', type: 'created', summary: null, metadata: null })).toBeNull();
     expect(activityRowToActivityItem({ id: '1', type: 'created', summary: '   ' })).toBeNull();
   });
 });
@@ -326,5 +328,22 @@ describe('a person\'s own preference edits are not organization activity', () =>
 
   it('keeps a row whose actor is unknown (a system write names no actor)', () => {
     expect(activityRowToActivityItem({ ...ownEdit, actor_id: null })?.id).toBe('a1');
+  });
+});
+
+describe('a record write served without its recorded details is kept, and says so', () => {
+  it('a created / updated / deleted row served with neither summary nor metadata is kept, flagged', () => {
+    for (const type of ['created', 'updated', 'deleted']) {
+      expect(activityRowToActivityItem({ id: type, type, object_name: 'crm_lead', actor_name: 'Li Si' }), type).toMatchObject({
+        id: type,
+        description: '',
+        detailsWithheld: true,
+      });
+    }
+  });
+
+  it('CONTROL: a row with its summary is not flagged; a row of another type that says nothing is still dropped', () => {
+    expect(activityRowToActivityItem({ id: '2', type: 'created', summary: 'Created the lead' })?.detailsWithheld).toBeUndefined();
+    expect(activityRowToActivityItem({ id: '3', type: 'commented' })).toBeNull();
   });
 });

@@ -120,6 +120,8 @@ const zhHant = {
     openInApp: '在 {{app}} 中開啟',
     unstar: '取消收藏',
     noData: '暫無資料',
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: '暫無法顯示詳情',
     noResults: '未找到結果',
     required: '必填',
     optional: '選填',
@@ -3347,7 +3349,7 @@ const zhHant = {
         changePayload: '變更內容',
         before: '變更前',
         after: '變更後',
-        valuesNotShown: '物件“{{object}}”在當前環境中不可用，此行記錄的改動前後值不顯示；這些值仍儲存在審計日誌中。',
+        valuesNotShown: '此行記錄的改動前後值暫無法顯示；這些值仍儲存在審計日誌中。',
         metadata: '中繼資料',
         system: '系統',
       },
