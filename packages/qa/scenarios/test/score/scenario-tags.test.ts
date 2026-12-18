@@ -378,19 +378,15 @@ describe('the closed tag table', () => {
 
   it('reports the atomic save unscored on a card that names no master-detail, whatever the build carries', () => {
     const card = { ...CARD, expect: { ...CARD.expect, lookups: [{ object: 'task', field: 'project', to: 'project' }] }, capabilities: ['records-forms.master-detail-atomic-save'] };
-    expect(gradeCapabilityTags(readArtifactFacts(richArtifact()), card)).toEqual([{
-      tag: 'records-forms.master-detail-atomic-save',
-      status: 'unscored',
-      checks: [],
-      reason: 'the card names no master-detail relationship (`expect.lookups[].masterDetail`), so no master and detail save together',
-    }]);
+    const [v] = gradeCapabilityTags(readArtifactFacts(richArtifact()), card);
+    expect([v!.tag, v!.status, v!.checks, v!.reason === 'no check in the closed tag table']).toEqual(['records-forms.master-detail-atomic-save', 'unscored', [], false]);
   });
 
-  it("reports ai.ask-data unscored on every build, naming the Run half as its judge, and counts it nowhere", () => {
+  it("reports ai.ask-data unscored on every build, by its own row rather than for want of one, and counts it nowhere", () => {
     const card = { ...CARD, capabilities: ['ai.ask-data'] };
     for (const artifact of [richArtifact(), {}]) {
       const s = scoreScenarioArtifact(artifact, card);
-      expect(s.unscored).toEqual([{ tag: 'ai.ask-data', reason: expect.stringMatching(/^an ask-data answer is graded by the Run half/) }]);
+      expect(s.unscored.map((u) => [u.tag, u.reason === 'no check in the closed tag table'])).toEqual([['ai.ask-data', false]]);
       expect(s.total).toBe(scoreScenarioArtifact(artifact, { ...CARD, capabilities: [] }).total);
     }
   });

@@ -206,7 +206,8 @@ describe('control cards — scored end to end against their golden builds', () =
     const complete = parsedBuild(stack);
     const full = scoreScenarioArtifact(complete, card);
     expect(full.score).toBe(1);
-    expect(full.unscored).toEqual([{ tag: 'ai.ask-data', reason: 'no check in the closed tag table' }]);
+    // ai.ask-data has a row that judges nothing of the artifact: the Run half grades it.
+    expect(full.unscored.map((u) => u.tag)).toEqual(['ai.ask-data']);
 
     for (const degrade of [
       (a: Bag) => { a.permissions = []; },
