@@ -32,6 +32,7 @@ import { PermissionAdvancedFacets } from './PermissionAdvancedFacets';
 import { FlowEdgeInspector } from './inspectors/FlowEdgeInspector';
 import { DraftVerdictBodyContext, DraftVerdictContext, serverErrorsAt, type ServerDiagnostics } from './draftVerdict';
 import type { MetadataSelection } from './preview-registry';
+import { validateExpressionClient } from './inspectors/expression-validate';
 
 afterEach(cleanup);
 
@@ -174,6 +175,27 @@ describe('the flow edge condition reads the served verdict at its path (objectst
   it('control: with no served verdict the refused edge shows nothing from the server', () => {
     renderEdge('e2', undefined);
     expect(screen.queryByTestId('flow-edge-server-error')).toBeNull();
+  });
+});
+
+describe('the flow edge condition flags a guard that is not CEL before it is saved', () => {
+  const clientSentence = () => validateExpressionClient('predicate', 'record.name ==')!.message;
+
+  it('with no held draft, the condition says the guard is not CEL', () => {
+    renderEdge('e2', undefined);
+    expect(screen.getByRole('alert')).toHaveTextContent(/invalid CEL predicate/);
+  });
+
+  it('a clean guard on the same flow says nothing', () => {
+    renderEdge('e1', undefined);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a held verdict that quotes the same refusal is drawn once, by the server', () => {
+    const quoted = `${clientSentence()} — source: \`record.name ==\``;
+    renderEdge('e2', verdict([{ path: 'edges.1.condition', message: quoted, code: 'expression-invalid' }]));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByTestId('flow-edge-server-error')).toHaveTextContent(/invalid CEL predicate/);
   });
 });
 

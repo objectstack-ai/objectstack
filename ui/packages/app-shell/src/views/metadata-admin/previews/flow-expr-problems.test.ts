@@ -63,6 +63,22 @@ describe('flowExpressionProblems', () => {
     expect(edgeP!.target).toEqual({ kind: 'edge', source: 'a', target: 'b' });
   });
 
+  it('counts an edge guard that is not CEL as an error on the edge (dangling operator)', () => {
+    const draft = {
+      variables: [],
+      nodes: [startUpdate, { id: 'd', type: 'decision', config: {} }, { id: 'a', type: 'end' }, { id: 'b', type: 'end' }],
+      edges: [
+        { source: 'start', target: 'd' },
+        { source: 'd', target: 'a', type: 'conditional', condition: 'record.name ==' },
+        { source: 'd', target: 'b', isDefault: true },
+      ],
+    };
+    const errors = flowExpressionProblems(draft).filter((p) => p.level === 'error');
+    expect(errors).toHaveLength(1);
+    expect(errors[0].target).toEqual({ kind: 'edge', source: 'd', target: 'a' });
+    expect(errors[0].message).toMatch(/invalid CEL predicate/);
+  });
+
   it('ignores default edges and empty conditions', () => {
     const draft = {
       variables: [],
