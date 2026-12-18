@@ -150,6 +150,31 @@ selector handed you has a verdict; planned ids are listed, not chased.
    active organization at the plugin-security layer, two rounds scored the walled legs
    from it while a walled boot was refused, and on a full walled `group` boot the engine
    answers that same write with a 500 (#24784).
+
+   **At a release-candidate rerun, a `unit` pin is cited from CI, not run again.** For an
+   item whose `automated.kind` is `unit`, the pin's evidence is the log of the
+   **full-battery** `ci.yml` run on the run's own subject sha: event `schedule` or
+   `workflow_dispatch`, `head_sha` equal to the subject, conclusion `success`. So the
+   subject is chosen first: the `head_sha` of the newest such run
+   (`gh api 'repos/OWNER/REPO/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=5'`),
+   and the live boot is built on that sha. Save each shard job's log once
+   (`gh api repos/OWNER/REPO/actions/jobs/JOB_ID/logs`), strip the ANSI colour codes, and
+   find the pass line of the pin file itself (its package or project tag, the file's
+   path, `N tests`). Write the run id, the job name and that count in the clause's
+   evidence. ⛔ Three readings do not count:
+   - a `pull_request`, `merge_group` or `push` run: its Test Core tests the packages its
+     diff reached, so its green says nothing about any other package;
+   - a green job or aggregate with no line for the file: a file the job never collected
+     (a nightly-tier file, a spec another workflow owns) leaves it just as green;
+   - a line under `cache hit, replaying logs`, or one that counts `skipped` tests: the
+     first is an older run's output, the second may hold the test the clause rests on.
+
+   Any of the three, or no such run on the subject ⇒ run the pin as above and say so in
+   the record. A cited pin scores exactly what the same pin scores when run: the layer
+   rule is unchanged. The time this frees is owed to the item's live clauses: each
+   acceptance or negative clause the pin does not reach is driven on a live boot of the
+   same sha, or recorded `blocked` with its fixture cited. ⛔ It is never left `not-run`
+   because the pin was green.
 7. **Verify pass for high-stakes claims.** For P0 `fail`s and any finding that would
    ship or block a release: a second, independent agent re-derives the verdict from the
    captured evidence alone (not from the first agent's narrative) before it is acted

@@ -342,8 +342,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  * 346 code-position matches over the tracked JS/TS corpus (recounted on
  * 60d2e0fdf3, objectstack#40122), 22 of them under `ui/` since the objectui
  * import (objectstack#25803). 309 are the bare
- * `selfTest`; the remaining 40 carry compound names over 32 distinct spellings,
- * and they are the rows below. 29 are genuine self-test batteries — the
+ * `selfTest`; the remaining 41 carry compound names over 33 distinct spellings,
+ * and they are the rows below. 30 are genuine self-test batteries — the
  * anchor firing on them is the anchor working. ELEVEN are production code:
  *
  *   scripts/check-self-test-wired.mjs             carriesSelfTest
@@ -399,8 +399,8 @@ export const ROOT_WALK_RESIDUE_LEDGER = [
  *     wider — and it would make the tool's self-scan differ from every other
  *     scan, which is a hazard of its own.
  *
- * ⇒ What ships is neither. The anchor keeps firing on all 40, the mask keeps
- * blanking all 40, and the cost of the eleven accidental ones is MEASURED on
+ * ⇒ What ships is neither. The anchor keeps firing on all 41, the mask keeps
+ * blanking all 41, and the cost of the eleven accidental ones is MEASURED on
  * every run instead of asserted in prose. Silence was the defect; the remedy is
  * noise on the day it starts costing something.
  *
@@ -427,6 +427,9 @@ export const COMPOUND_ANCHOR_LEDGER = [
   // #34764: the skill-evals runner's `--self-test` battery (its row labels are the roster), reached
   // only from the CLI's `--self-test` branch and the package suite. Genuine: its fixture paths are masked.
   ['packages/qa/scenarios/src/skill-evals/self-test.ts', 'runSelfTest', false],
+  // #41854: the perf-100k fixture's self-test helper (a case passes when its input is refused), reached
+  // only from that script's `--self-test` branch. Genuine: its fixture literals are masked.
+  ['scripts/qa/perf-100k.mjs', 'selfTestRefuses', false],
   // #26076: the ADR index generator's battery, reached from its `--self-test` guard and run again
   // (never exited on) by its report-only `--report` mode, so a broken generator warns in CI instead
   // of going quiet. A battery, so its fixture filenames are masked away as hints — genuine.

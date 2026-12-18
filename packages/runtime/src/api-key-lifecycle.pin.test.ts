@@ -30,6 +30,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hashApiKey, isApiKeyLifecycleRefusalError, isAuthzStoreUnavailableError } from '@objectstack/core';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { ApiErrorSchema } from '@objectstack/spec/api';
 import type { ApiKeyLifecyclePolicy } from '@objectstack/spec/contracts';
 
@@ -59,7 +61,13 @@ function signingKernel(auth: unknown) {
     },
     find: async () => [],
   };
-  const services: Record<string, unknown> = { objectql: ql, auth };
+  // Beside the policy, the session read the door asks again once the row is
+  // written: the caller's own session (`caller()` below), still live.
+  const signedIn = { api: { getSession: async () => ({ user: { id: 'u1' }, session: { userId: 'u1' } }) } };
+  const services: Record<string, unknown> = {
+    objectql: ql,
+    auth: auth && typeof auth === 'object' && !(auth instanceof Error) ? { ...signedIn, ...auth } : auth,
+  };
   const kernel: any = {
     getService: (n: string) => services[n],
     getServiceAsync: async (n: string) => {

@@ -31,10 +31,10 @@ const schema = {
   columns: [{ name: 'amount', label: 'Amount', type: 'number' }],
 } as any;
 
-function renderPanel(ds: any) {
+function renderPanel(ds: any, panelSchema: any = schema) {
   return render(
     <SchemaRendererProvider dataSource={ds}>
-      <LineItemsPanel schema={schema} />
+      <LineItemsPanel schema={panelSchema} />
     </SchemaRendererProvider>,
   );
 }
@@ -89,5 +89,43 @@ describe('LineItemsPanel — save via batchTransaction (#2679)', () => {
     await waitFor(() =>
       expect(ds.update).toHaveBeenCalledWith('po_line', 'l1', expect.objectContaining({ po: 'p1', amount: 20 })),
     );
+  });
+});
+
+// objectstack#41466 — the spec refuses `totalField` without `amountField`, and
+// the panel no longer fills the gap with the child column named `amount`: such
+// off-spec input saves the lines, writes no parent total, says so once per
+// save, and draws no footer.
+describe('LineItemsPanel — `totalField` without `amountField` sums no column by name (objectstack#41466)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const { amountField: _omitted, ...withoutAmount } = schema;
+
+  it('saves the lines with no parent rollup, warns, and draws no footer', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const batchTransaction = vi.fn().mockResolvedValue({ results: [] });
+    const ds = makeDataSource({ batchTransaction });
+    const view = renderPanel(ds, withoutAmount);
+
+    await editFirstLine('15');
+    expect(view.container.querySelector('tfoot')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
+    const ops = batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    expect(ops.some((o) => o.object === 'po' && o.data && 'total_amount' in o.data)).toBe(false);
+    expect(ops.find((o) => o.object === 'po_line' && o.action === 'update')).toMatchObject({ id: 'l1', data: { amount: 15 } });
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('no amountField'))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('CONTROL: with `amountField` the same save rolls the sum up and the grid draws its footer', async () => {
+    const batchTransaction = vi.fn().mockResolvedValue({ results: [] });
+    const view = renderPanel(makeDataSource({ batchTransaction }));
+    await editFirstLine('15');
+    expect(view.container.querySelector('tfoot')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
+    expect(batchTransaction.mock.calls[0][0][0]).toMatchObject({ object: 'po', data: { total_amount: 15 } });
   });
 });

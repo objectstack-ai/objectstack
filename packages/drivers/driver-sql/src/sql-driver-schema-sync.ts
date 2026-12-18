@@ -172,6 +172,7 @@
 import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
+import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
@@ -566,54 +567,118 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
     }
   }
   if (this.isMysql) {
-    // MySQL MODIFY restates the FULL column definition — reconstruct the
-    // type (with length for char types, so a nullability change never
-    // silently drops a varchar's declared length) from columnInfo.
-    const info: any = await this.knex(table).columnInfo();
-    const ci: any = info?.[column];
-    const colType: string | undefined = ci?.type
-      ? (/char/i.test(ci.type) && ci.maxLength ? `${ci.type}(${ci.maxLength})` : ci.type)
-      : undefined;
+    // MySQL MODIFY restates the FULL column definition: whatever it does not
+    // repeat is gone. [#37333] So the column is read from the catalog and
+    // restated whole (`mysql-column-restatement.ts`), changing only what the
+    // op asks — a restatement of the data type, a char length and the
+    // nullability alone dropped the DEFAULT, rounded a decimal(p,s) to
+    // decimal(10,0) and cut a datetime(3) to whole seconds.
+    const cat = await readMysqlColumnCatalog(this.knex, table, column);
+    // MariaDB spells the catalog's DEFAULT otherwise (see
+    // `MysqlColumnCatalog.mariadb`), so the restatement is declined there and
+    // the op keeps the form it had before #37333.
+    if (cat?.mariadb) return applyMariaDbDriftOpUnrestated.call(this, op, table, column, cat);
+    const modify = async (change: Parameters<typeof restatedMysqlColumnSql>[2]): Promise<boolean> => {
+      if (!cat) return false;
+      await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${restatedMysqlColumnSql(this.knex, cat, change)}`, [table, column]);
+      return true;
+    };
+    // [#37333] A TEXT column takes a DEFAULT only in the expression form, and
+    // only through MODIFY: `ALTER COLUMN … SET DEFAULT` is refused on it in
+    // every form, `SET DEFAULT NULL` included (ER 1101), and `DROP DEFAULT`
+    // on a nullable one leaves it with no default at all (ER 1364 on an
+    // omitting insert). Measured on 8.0.
+    const textColumn = isTextFamilyColumn(cat?.dataType);
     switch (op.type) {
       case 'relax_not_null':
-        if (!colType) return false;
-        await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${colType} NULL`, [table, column]);
-        return true;
+        return modify({ nullable: true });
       case 'tighten_not_null':
-        if (!colType) return false;
-        await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${colType} NOT NULL`, [table, column]);
-        return true;
+        return modify({ nullable: false });
       case 'widen_varchar':
       case 'narrow_varchar':
         // #35862: a TEXT source is the keyed-TEXT conversion, with its own
         // data check, restated definition and bounded lock wait.
-        if (op.type === 'narrow_varchar' && isTextFamilyColumn(ci?.type)) {
+        if (op.type === 'narrow_varchar' && textColumn) {
           return convertMysqlTextColumnToVarchar(this, table, column, op.to, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS);
         }
-        await this.knex.raw(`ALTER TABLE ?? MODIFY ?? varchar(${op.to})`, [table, column]);
-        return true;
+        return modify({ columnType: `varchar(${op.to})` });
       case 'drop_column':
         await this.knex.raw('ALTER TABLE ?? DROP COLUMN ??', [table, column]);
         return true;
       case 'drop_column_default':
+        if (textColumn) return modify({ defaultSql: null });
         // `ALTER … ALTER COLUMN …` — the one form MySQL accepts without
-        // restating the type, so it cannot lose a varchar length the way
-        // MODIFY can. [#36596] On a NULLABLE column it is `SET DEFAULT NULL`,
-        // never `DROP DEFAULT`: MySQL 8's DROP DEFAULT leaves the column with
-        // no default at all, and a strict-mode insert that omits it is then
-        // refused ("Field … doesn't have a default value", ER 1364) where
-        // Postgres and SQLite store NULL. Measured on 8.0.46. A NOT NULL
-        // column keeps DROP DEFAULT: NULL is not a default it can take.
-        if (ci?.nullable === true) {
+        // restating the type. [#36596] On a NULLABLE column it is `SET
+        // DEFAULT NULL`, never `DROP DEFAULT`: MySQL 8's DROP DEFAULT leaves
+        // the column with no default at all, and a strict-mode insert that
+        // omits it is then refused ("Field … doesn't have a default value",
+        // ER 1364) where Postgres and SQLite store NULL. Measured on 8.0.46.
+        // A NOT NULL column keeps DROP DEFAULT: NULL is not a default it can
+        // take.
+        if (cat?.nullable === true) {
           await this.knex.raw('ALTER TABLE ?? ALTER COLUMN ?? SET DEFAULT NULL', [table, column]);
         } else {
           await this.knex.raw('ALTER TABLE ?? ALTER COLUMN ?? DROP DEFAULT', [table, column]);
         }
         return true;
-      case 'set_column_default':
-        // `ALTER … ALTER COLUMN … SET DEFAULT` — the same MODIFY-free form.
-        return setDeclaredColumnDefault.call(this, table, column);
+      case 'set_column_default': {
+        if (!textColumn) return setDeclaredColumnDefault.call(this, table, column);
+        const literal = declaredDefaultLiteral.call(this, table, column);
+        return literal === undefined ? false : modify({ defaultSql: `(${literal})` });
+      }
     }
+  }
+  this.logger.warn(`[schema-drift] ${op.type} on ${table}.${column} is unsupported on dialect '${this.dialectName}' — skipped`);
+  return false;
+}
+
+/**
+ * [#37333] The MariaDB arm of {@link applyDriftOpInPlace}: the ops as they ran
+ * before the catalog restatement, which reads MySQL 8's `COLUMN_DEFAULT`
+ * spelling and would write a wrong DEFAULT on MariaDB (a quoted literal
+ * restated with its quotes, `DEFAULT 'NULL'` on a nullable column with
+ * none). A `MODIFY` here restates the type, a char length and the
+ * nullability only, so it still drops the column's DEFAULT, and a warning
+ * says so. Not measured on a MariaDB server.
+ */
+async function applyMariaDbDriftOpUnrestated(
+  this: Pick<SchemaSyncHost, 'dialectName' | 'knex' | 'logger' | 'managedObjectFields'>,
+  op: DriftOp,
+  table: string,
+  column: string,
+  cat: MysqlColumnCatalog,
+): Promise<boolean> {
+  const colType = /char/i.test(cat.dataType) ? cat.columnType : cat.dataType;
+  const modify = async (definition: string): Promise<boolean> => {
+    this.logger.warn(
+      `[schema-drift] ${op.type} on ${table}.${column}: MariaDB server — the column is not restated from the catalog `
+        + '(its DEFAULT spelling differs from MySQL 8), so this MODIFY drops the column DEFAULT',
+    );
+    await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${definition}`, [table, column]);
+    return true;
+  };
+  switch (op.type) {
+    case 'relax_not_null':
+      return modify(`${colType} NULL`);
+    case 'tighten_not_null':
+      return modify(`${colType} NOT NULL`);
+    case 'widen_varchar':
+    case 'narrow_varchar':
+      if (op.type === 'narrow_varchar' && isTextFamilyColumn(cat.dataType)) {
+        return convertMysqlTextColumnToVarchar(this, table, column, op.to, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS);
+      }
+      return modify(`varchar(${op.to})`);
+    case 'drop_column':
+      await this.knex.raw('ALTER TABLE ?? DROP COLUMN ??', [table, column]);
+      return true;
+    case 'drop_column_default':
+      await this.knex.raw(
+        cat.nullable ? 'ALTER TABLE ?? ALTER COLUMN ?? SET DEFAULT NULL' : 'ALTER TABLE ?? ALTER COLUMN ?? DROP DEFAULT',
+        [table, column],
+      );
+      return true;
+    case 'set_column_default':
+      return setDeclaredColumnDefault.call(this, table, column);
   }
   this.logger.warn(`[schema-drift] ${op.type} on ${table}.${column} is unsupported on dialect '${this.dialectName}' — skipped`);
   return false;
@@ -633,12 +698,26 @@ async function setDeclaredColumnDefault(
   table: string,
   column: string,
 ): Promise<boolean> {
-  const dv = this.managedObjectFields.get(table)?.[column]?.defaultValue;
-  if (typeof dv !== 'string' && typeof dv !== 'number' && typeof dv !== 'boolean') return false;
-  if (isRuntimeDefaultToken(dv)) return false;
-  const literal = this.knex.raw('?', [dv]).toQuery();
+  const literal = declaredDefaultLiteral.call(this, table, column);
+  if (literal === undefined) return false;
   await this.knex.raw(`ALTER TABLE ?? ALTER COLUMN ?? SET DEFAULT ${literal}`, [table, column]);
   return true;
+}
+
+/**
+ * The field's declared literal `defaultValue` as the client escapes it, or
+ * `undefined` when the declaration carries no literal the column could hold
+ * (see {@link setDeclaredColumnDefault}).
+ */
+function declaredDefaultLiteral(
+  this: Pick<SchemaSyncHost, 'knex' | 'managedObjectFields'>,
+  table: string,
+  column: string,
+): string | undefined {
+  const dv = this.managedObjectFields.get(table)?.[column]?.defaultValue;
+  if (typeof dv !== 'string' && typeof dv !== 'number' && typeof dv !== 'boolean') return undefined;
+  if (isRuntimeDefaultToken(dv)) return undefined;
+  return this.knex.raw('?', [dv]).toQuery();
 }
 
 /**
@@ -2841,6 +2920,16 @@ export async function previewBooleanConvergence(this: Pick<SchemaSyncHost, 'bool
   }
 }
 
+/**
+ * [#37333] The PostgreSQL `NOW()` column DEFAULT of a non-temporal (textual)
+ * column: the canonical UTC instant as text, `YYYY-MM-DDTHH:MM:SS.sssZ`,
+ * byte-for-byte what SQLite's `sqliteNowColumnDefaultSql` and MySQL's
+ * `MYSQL_NOW_TEXT_COLUMN_DEFAULT_SQL` store. `CURRENT_TIMESTAMP` on such a
+ * column is a `timestamptz` cast to text in the SERVER's zone (measured on
+ * PostgreSQL 16, an `Asia/Shanghai` server: `'2026-12-17 06:42:53.747569+08'`).
+ */
+export const PG_NOW_TEXT_COLUMN_DEFAULT_SQL = `(to_char(timezone('utc', now()), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
+
 /** The body of `SqlDriver#nowColumnDefault`; the method's docblock there is its contract. */
 export function nowColumnDefault(this: Pick<SchemaSyncHost, 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex'>, type: string): Knex.Raw {
   if (!this.isSqlite) {
@@ -2877,6 +2966,11 @@ export function nowColumnDefault(this: Pick<SchemaSyncHost, 'isMysql' | 'isPostg
     // one source both read. Postgres keeps the bare form: its `timestamptz`
     // takes `CURRENT_TIMESTAMP` at microsecond precision, measured accepted.
     if (type === 'datetime' && this.isMysql) return this.knex.fn.now(MYSQL_DATETIME_PRECISION);
+    // [#37333] Any other type on Postgres is a non-temporal column, which
+    // would take `CURRENT_TIMESTAMP` as server-zone text: it takes the
+    // canonical instant, as SQLite's non-temporal arm below. (MySQL's
+    // textual columns get theirs in `createColumn`.)
+    if (type !== 'datetime' && this.isPostgres) return this.knex.raw(PG_NOW_TEXT_COLUMN_DEFAULT_SQL);
     return this.knex.fn.now();
   }
   return this.knex.raw(sqliteNowColumnDefaultSql(type));

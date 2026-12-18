@@ -20,7 +20,7 @@ import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import { loadSpecDataValueSchemas, loadedSpecDataValueSchemas, type SpecDataValueSchemas } from './loadSpecDataValueSchemas.js';
 import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
-import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
+import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver, isPlaceholderEmail } from '@object-ui/components';
 import { Check, Copy, Phone as PhoneIcon, MapPin, CircleQuestionMark, Lock, Star } from 'lucide-react';
 import { useObjectTranslation, classifyLoadError } from '@object-ui/react';
 import { SchemaRendererContext as _SchemaRendererContext } from '@object-ui/react';
@@ -87,9 +87,12 @@ export function pickRecordDisplayName(
     .map((p) => (p as string).trim())
     .join(' ');
   if (composite) return composite;
-  // Email is the last-resort identifier (better than the opaque id).
+  // Email is the last-resort identifier (better than the opaque id). A
+  // placeholder address identifies nobody and is never shown
+  // (`placeholder-email.ts` in components), so it is skipped like an absent
+  // one.
   const email = record['email'];
-  if (typeof email === 'string' && email.trim()) return email.trim();
+  if (typeof email === 'string' && email.trim() && !isPlaceholderEmail(email)) return email.trim();
   // Heuristic fallback: pick the first string-valued field whose name looks
   // like a human-facing identifier (legal_name, framework_name, control_number,
   // policy_code, etc.). This covers domain schemas that don't use the
@@ -1782,6 +1785,10 @@ export function EmailCellRenderer({ value }: CellRendererProps): React.ReactElem
   // (objectui#8490). No address, no link.
   if (isBlankCellText(coerced)) return <EmptyValue />;
   const safe = String(coerced);
+  // A placeholder address is no address (`placeholder-email.ts` in
+  // components): the cell draws what it draws for an empty value, with no
+  // link and no copy button.
+  if (isPlaceholderEmail(safe)) return <EmptyValue />;
   // An object is not an address (objectui#8596). `mailto:[Object]` was a live
   // affordance that could not work, and the copy button offered to put
   // `[Object]` on the clipboard. The spec's value class for `email` is a plain

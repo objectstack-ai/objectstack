@@ -45,6 +45,8 @@ import {
     type GetDataRequest,
     type FindDataRequest,
     type RecordLock,
+    type RecordPageExplainOperation,
+    type RecordPageExplainVerdict,
     type RecordPageRequest,
 } from '@objectstack/spec/api';
 import { isMultiValueField, parseFilterAST, referenceTargetOf } from '@objectstack/spec/data';
@@ -189,6 +191,35 @@ function refusalOf(error: unknown, object: string): PartRefusal {
     logUnexpectedRouteError(error, mapped);
     const nested = nestedRefusalEnvelope(mapped);
     return { code: nested.code, status: nested.status, message: nested.message };
+}
+
+/**
+ * [#41787] A decision's verdict (`RecordPageExplainVerdictSchema`): its bottom
+ * line and record verdict as the decision carries them, and on a `transfer`
+ * whether a layer's record attribution reports a queue claim — the one fact of
+ * the trace a record page acts on. An answer that is not a decision (a service
+ * answering nothing) is passed on as it came, as the whole form passes it.
+ */
+function explainVerdictOf(decision: unknown, asked: RecordPageExplainOperation): unknown {
+    if (!decision || typeof decision !== 'object') return decision;
+    const d = decision as {
+        allowed: boolean;
+        object: string;
+        operation: RecordPageExplainVerdict['operation'];
+        record?: RecordPageExplainVerdict['record'];
+        layers?: ReadonlyArray<{ record?: { rules?: ReadonlyArray<{ kind?: unknown; effect?: unknown }> } }>;
+    };
+    const verdict: RecordPageExplainVerdict = { allowed: d.allowed, object: d.object, operation: d.operation };
+    if (d.record !== undefined) {
+        const { recordId, visible, decidedBy } = d.record;
+        verdict.record = { recordId, visible, ...(decidedBy !== undefined ? { decidedBy } : {}) };
+    }
+    // Keyed on the operation the page asked, not the one the decision echoes.
+    if (asked === 'transfer') {
+        verdict.queueClaim = (d.layers ?? []).some((layer) =>
+            (layer?.record?.rules ?? []).some((rule) => rule?.kind === 'queue_claim' && rule.effect === 'admits'));
+    }
+    return verdict;
 }
 
 /** A field definition by name, from either served shape of an object's `fields`. */
@@ -602,33 +633,36 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                 };
 
                 const answerExplain = async () => {
-                    const out: Record<string, unknown> = {};
-                    // Resolved once, inside each operation's own `try`: a
-                    // security service that cannot be resolved is each
-                    // operation's refusal (the `503` `GET /security/explain`
-                    // answers), as the fieldAccess part's is its own, and the
-                    // page still answers. Asked after the caller check, in the
-                    // order that door asks.
+                    // Resolved once and shared by every operation, inside each
+                    // operation's own `try`: a security service that cannot be
+                    // resolved is each operation's refusal (the `503`
+                    // `GET /security/explain` answers), as the fieldAccess
+                    // part's is its own, and the page still answers.
                     let resolvingSecurity: ReturnType<RecordPageRouteHost['resolveSecurityService']> | undefined;
-                    for (const operation of new Set(body.explain ?? [])) {
+                    const verdictOnly = body.explainForm === 'verdict';
+                    const answerOperation = async (operation: RecordPageExplainOperation): Promise<unknown> => {
                         try {
                             // `POST /security/explain` answers only an
                             // identified caller; so does this part.
                             if (!context?.userId) {
-                                out[operation] = { error: { code: 'UNAUTHORIZED', status: 401, message: 'The access-explanation endpoint requires an authenticated caller.' } };
-                                continue;
+                                return { error: { code: 'UNAUTHORIZED', status: 401, message: 'The access-explanation endpoint requires an authenticated caller.' } };
                             }
                             const security = await (resolvingSecurity ??= this.resolveSecurityService(environmentId, req));
                             if (typeof security?.explain !== 'function') {
-                                out[operation] = { error: { code: 'NOT_IMPLEMENTED', status: 501, message: 'Access explanation is not available on this deployment.' } };
-                                continue;
+                                return { error: { code: 'NOT_IMPLEMENTED', status: 501, message: 'Access explanation is not available on this deployment.' } };
                             }
-                            out[operation] = await security.explain({ object, operation, recordId: id } as any, context);
+                            const decision = await security.explain({ object, operation, recordId: id } as any, context);
+                            return verdictOnly ? explainVerdictOf(decision, operation) : decision;
                         } catch (error) {
-                            out[operation] = { error: refusalOf(error, object) };
+                            return { error: refusalOf(error, object) };
                         }
-                    }
-                    return out;
+                    };
+                    // [#41787] The operations are independent questions, asked
+                    // together: the part takes as long as the slowest of them,
+                    // not their sum. Each answer keeps its own key.
+                    const operations = [...new Set(body.explain ?? [])];
+                    const answers = await Promise.all(operations.map(answerOperation));
+                    return Object.fromEntries(operations.map((operation, index) => [operation, answers[index]]));
                 };
 
                 const answerApprovals = async () => {

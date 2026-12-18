@@ -1396,7 +1396,11 @@ export const SysUser = ObjectSchema.create({
       // ObjectStack never writes it, and with the admin plugin on it reads
       // `user` for every user, a platform admin included. Platform-admin
       // standing is ADR-0068 D2's (owner e-mail or `admin_full_access`).
-      columns: ['name', 'email', 'phone_number', 'email_verified', 'banned', 'source', 'created_at'],
+      // `principal_kind` (Person / AI Service Account, ADR-0151 D1) is how the
+      // list tells an AI service account from a person: its `source` stays
+      // `env_native` ("Local Account"), and its email cell draws empty, as
+      // every placeholder address does.
+      columns: ['name', 'email', 'phone_number', 'email_verified', 'banned', 'source', 'principal_kind', 'created_at'],
       sort: [{ field: 'name', order: 'asc' }],
       pagination: { pageSize: 50 },
     },

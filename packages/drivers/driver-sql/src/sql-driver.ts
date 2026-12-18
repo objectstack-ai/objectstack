@@ -8129,10 +8129,10 @@ export class SqlDriver implements IDataDriver {
   /**
    * The driver-native column DEFAULT for a `defaultValue: 'NOW()'` field.
    *
-   * Postgres/MySQL use native `now()` — a real zone-aware TIMESTAMP that never
-   * had the ambiguity below. On MySQL a `datetime` default carries the
-   * column's fractional-seconds precision ({@link MYSQL_DATETIME_PRECISION}),
-   * because MySQL refuses a mismatched one outright (#21241); it is also the
+   * Postgres/MySQL give a `datetime` native `now()`; a textual column stores the
+   * canonical UTC instant as text, like SQLite's datetime below. On MySQL a
+   * `datetime` default carries the column's fractional-seconds precision
+   * ({@link MYSQL_DATETIME_PRECISION}), which MySQL refuses mismatched (#21241); it is also the
    * expression the builtin audit columns default with, routed through here
    * ({@link createAuditTimestampColumn}). SQLite has no timestamp type and `knex.fn.now()`
    * compiles to `CURRENT_TIMESTAMP`, which renders a timezone-NAIVE,
