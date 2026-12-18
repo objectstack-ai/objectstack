@@ -350,6 +350,7 @@ describe('sys_setting row-identity uniqueness (#8629)', () => {
             // the classifier on MySQL's own error, as the live suite measures.
             const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
             const mysqlConflict: IndexExec = async (sql: string) => {
+                if (/information_schema\.tables/.test(sql)) return [[{ 1: 1 }], []];
                 if (/information_schema\.statistics/.test(sql)) return [[], []];
                 if (/^CREATE UNIQUE INDEX/.test(sql)) {
                     throw Object.assign(new Error("Duplicate entry 'x' for key 'sys_setting.idx_sys_setting_identity_probe'"), {
