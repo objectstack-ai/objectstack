@@ -23,6 +23,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { ExpressionProvider } from '../../providers/ExpressionProvider';
 import { useServedViewItems, isServedView } from '../useServedViewItems';
 import { useObjectPresence } from '../useObjectPresence';

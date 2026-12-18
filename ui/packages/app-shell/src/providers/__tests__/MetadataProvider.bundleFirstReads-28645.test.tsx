@@ -31,6 +31,9 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { MetadataProvider, useMetadata } from '../MetadataProvider';
 import { bundledFirst, useBundledItem, useBundledReads, type BundledRead, type BundledReads } from '../bundledReads';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { useServedViewItems } from '../../hooks/useServedViewItems';
 
 type Ctx = ReturnType<typeof useMetadata>;

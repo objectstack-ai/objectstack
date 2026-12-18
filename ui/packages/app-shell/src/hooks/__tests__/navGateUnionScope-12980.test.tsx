@@ -36,6 +36,9 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { NavigationItem } from '@object-ui/types';
 import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { ExpressionProvider } from '../../providers/ExpressionProvider';
 import { useAppObjectScopePrefetch } from '../../console/appObjectScope';
 import { navEntriesShownToMember, useNavMemberGates, type NavMemberGates } from '../useNavMemberGates';

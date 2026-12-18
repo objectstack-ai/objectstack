@@ -56,6 +56,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 });
 
 import { MetadataProvider } from '../../providers/MetadataProvider';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { PageView } from '../PageView';
 import { InterfaceListPage } from '../InterfaceListPage';
 import { NavMenuRenderer } from '../nav-menu-renderer';

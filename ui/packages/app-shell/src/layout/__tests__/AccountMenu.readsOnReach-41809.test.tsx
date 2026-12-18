@@ -60,6 +60,9 @@ vi.mock('../../providers/MetadataProvider', async () => {
   return { useMetadata: () => value };
 });
 
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { AccountMenu } from '../AccountMenu';
 
 function mount() {

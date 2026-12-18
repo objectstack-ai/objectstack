@@ -178,6 +178,11 @@ import '@objectstack/lint';
 // The route element `AppContent` loads lazily (`routeChunk.lazy`), loaded at
 // collection so its factory resolves at once.
 import '../../views/ObjectView.js';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
 
