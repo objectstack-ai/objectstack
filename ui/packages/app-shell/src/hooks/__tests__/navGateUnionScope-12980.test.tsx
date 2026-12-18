@@ -268,16 +268,18 @@ describe('package app: an area entry requiring an object outside the package is 
     expect(objectCalls(calls)).not.toContain('object');
     // objectstack#34244 — asked in the presence read, never by name.
     expect(objectCalls(calls)).not.toContain('object/area_gone');
-    expect(objectCalls(calls)).toContain('object?names=sys_user,area_gone');
+    // objectstack#41809 — every required name, the package's own included: no package list answers it.
+    expect(objectCalls(calls)).toContain('object?names=crm_account,sys_user,area_gone');
+    expect(objectCalls(calls)).not.toContain(`object?package=${CRM}`);
   });
 
-  it('CONTROL (d): a package app whose entries live in `navigation` asks its package list and one presence read, and gates them the same', async () => {
+  it('CONTROL (d): a package app whose entries live in `navigation` asks one presence read, no package list, and gates them the same', async () => {
     const calls: string[] = [];
     const read = mount(CRM_APP, [CRM_APP], calls, { url: '/apps/crm/crm_account' });
     await waitFor(() => expect(read().gates.checkCapability('object', 'legacy_gone')).toBe(false));
 
-    // objectstack#34244 — the name outside the package in the presence read, not by name.
-    expect(objectCalls(calls)).toEqual([`object?package=${CRM}`, 'object?names=legacy_gone']);
+    // objectstack#34244 — in the presence read, not by name; objectstack#41809 — no package list.
+    expect(objectCalls(calls)).toEqual(['object?names=crm_account,legacy_gone']);
     expect(answers(read(), CRM_APP, [CRM_APP]).sidebar).toEqual(['nav_crm_account']);
     // A name nobody asked reads as registered inside a package app, as objectui#12811 left it.
     expect(read().gates.checkCapability('object', 'never_asked')).toBe(true);

@@ -88,15 +88,18 @@ const objectCalls = (calls: string[]) => calls.filter((c) => c === 'object' || c
 afterEach(() => cleanup());
 
 describe('the chrome readers of the object registry read the app scope (objectui#12811)', () => {
-  it("inside an app with a package: the served documents are the scope's, and presence is asked by name", async () => {
+  // objectstack#41809 — the scope is the app's navigation objects, by name:
+  // the package list (the package's every object) is not read.
+  it("inside an app with a package: the served documents are its navigation objects', by name, and presence is asked by name", async () => {
     const calls: string[] = [];
-    const read = mount({ name: 'crm', _packageId: CRM }, calls);
+    const navigation = [{ id: 'nav_account', type: 'object', objectName: 'crm_account' }];
+    const read = mount({ name: 'crm', _packageId: CRM, navigation }, calls);
     await waitFor(() => expect(read().presence.settled).toBe(true));
     await waitFor(() => expect(isServedView(read().served, 'crm_account', 'crm_account.mine')).toBe(true));
 
     expect(read().presence.presence).toBe('present');
     expect(objectCalls(calls)).not.toContain('object');
-    expect([...objectCalls(calls)].sort()).toEqual([`object?package=${CRM}`, 'object/sys_activity'].sort());
+    expect([...objectCalls(calls)].sort()).toEqual(['object/crm_account', 'object/sys_activity'].sort());
   });
 
   it('CONTROL: outside an app (no package), both read the whole registry, as before', async () => {

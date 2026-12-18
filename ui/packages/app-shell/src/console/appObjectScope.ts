@@ -772,8 +772,15 @@ export function readAppObjectScope(
     if (!app) return { candidate, scope: null, ready: false, ...NOT_READ };
     const pagesRead = readPages?.();
     if (!pagesRead?.settled) {
-      // objectstack#41809 — nothing starts beside the page list: no arm below
-      // reads the package list.
+      // objectstack#35455 — the route's object starts beside the page list
+      // instead of one round trip after it: both arms that read it (a declared
+      // page, and a synthesized page the bundle can say the related objects
+      // of) ask it first, so it is the same read, earlier. The whole-registry
+      // arm, taken exactly when the bundle answers no related objects, starts
+      // nothing here. objectstack#41809 — by name, never the package list.
+      if (readObjectsReferencing && readObjectsReferencing(route.objectName).state !== 'miss') {
+        readObjectScope({ names: [route.objectName] });
+      }
       return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ };
     }
     const page = declaredRecordPage(pagesRead.pages, route.objectName, route.pageName, typeof app.name === 'string' ? app.name : undefined, phone);

@@ -137,14 +137,17 @@ describe('package-less app: the chrome readers read the names-only scope (object
     expect(objectCalls(calls)).toEqual([]);
   });
 
-  it('CONTROL: inside a package app, both read the package scope, as objectui#12811 left them', async () => {
+  // objectstack#41809 — a package app reads the same names-only scope: its
+  // package list (the package's every object) is not read.
+  it('inside a package app, both read the names-only scope too, never the package list', async () => {
     const calls: string[] = [];
     const read = mount({ name: 'crm', _packageId: CRM, navigation: NOTES_APP.navigation }, calls);
     await waitFor(() => expect(read().presence.settled).toBe(true));
-    await waitFor(() => expect(isServedView(read().served, 'crm_account', 'crm_account.mine')).toBe(true));
+    await waitFor(() => expect(isServedView(read().served, 'note', 'note.recent')).toBe(true));
 
     expect(read().presence.presence).toBe('present');
-    expect([...objectCalls(calls)].sort()).toEqual([`object?package=${CRM}`, 'object/sys_activity'].sort());
+    expect(isServedView(read().served, 'crm_account', 'crm_account.mine')).toBe(false);
+    expect([...objectCalls(calls)].sort()).toEqual(['object/sys_activity', 'object?names=note'].sort());
   });
 
   it('CONTROL: outside an app (no app name), both read the whole registry, as before', async () => {
