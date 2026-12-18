@@ -51,7 +51,7 @@ vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
   ReportRenderer: () => null,
   ReportBuilder: ({ report, onChange }: any) => (
     <div data-testid="report-builder" data-chart={String(report?.chart?.type)}>
-      <button type="button" data-testid="stub-builder-edit" onClick={() => onChange({ ...report, chart: { type: 'pie' } })}>
+      <button type="button" data-testid="stub-builder-edit" onClick={() => onChange({ ...report, chart: { ...report?.chart, type: 'pie' } })}>
         edit
       </button>
     </div>
@@ -123,7 +123,11 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The stored report: a dataset-bound chart report, the shape the builder edits. */
+/**
+ * The stored report: a dataset-bound chart report, the shape the builder
+ * edits. Its chart names its axes, as the spec requires: a chart without them
+ * is unfinished, and the bar's Save holds it unsent (objectstack#41934).
+ */
 const STORED = {
   name: 'hours_by_status_chart',
   label: 'Hours by status (chart)',
@@ -131,7 +135,7 @@ const STORED = {
   dataset: 'timesheet_metrics',
   rows: ['status'],
   values: ['hours'],
-  chart: { type: 'bar' },
+  chart: { type: 'bar', xAxis: 'status', yAxis: 'hours' },
 };
 
 function listed(entries: Record<string, { writable: boolean; version?: string }>) {
@@ -283,7 +287,7 @@ describe('the report builder saves a package-shipped report into <base>.custom (
     listed({ showcase: { writable: false, version: '3.2.0' }, 'showcase.custom': { writable: true, version: '0.0.0' } });
     mount({ ...STORED, _packageId: 'showcase' });
     client.value.getDraft.mockImplementation(async (_t: string, _n: string, o?: { packageId?: string }) =>
-      o?.packageId === 'showcase.custom' ? { item: { ...STORED, chart: { type: 'line' } } } : null,
+      o?.packageId === 'showcase.custom' ? { item: { ...STORED, chart: { ...STORED.chart, type: 'line' } } } : null,
     );
     fireEvent.click(await screen.findByTestId('report-edit-button'));
     const refused = await screen.findByTestId('report-design-refused');

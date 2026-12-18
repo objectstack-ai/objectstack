@@ -179,11 +179,16 @@ const served = {
   widgets: [{ id: 'widget_total', type: 'kpi', title: 'Total (served)', options: { value: 42 } }],
 };
 
-/** The same dashboard as stored: what the edit state opens (the layered read carries no `_packageId`). */
+/**
+ * The same dashboard as stored: what the edit state opens (the layered read
+ * carries no `_packageId`). Its card is bound, as the spec requires: an
+ * unbound card is unfinished, and the bar's Save holds it unsent
+ * (objectstack#41934).
+ */
 const stored = {
   name: 'ops_board',
   label: 'Operations (stored)',
-  widgets: [{ id: 'widget_total', type: 'kpi', title: 'Total (stored)', options: { value: 42 } }],
+  widgets: [{ id: 'widget_total', type: 'kpi', title: 'Total (stored)', dataset: 'ops_metrics', values: ['count'], options: { value: 42 } }],
 };
 
 function makeClient(over: Partial<Record<'getDraft' | 'layered' | 'save' | 'publish', any>> = {}) {
@@ -749,7 +754,7 @@ describe('dashboards designed in place under the design mode (objectstack#39371)
   const salesStored = {
     name: 'sales_board',
     label: 'Sales (stored)',
-    widgets: [{ id: 'widget_won', type: 'kpi', title: 'Won (stored)', options: { value: 7 } }],
+    widgets: [{ id: 'widget_won', type: 'kpi', title: 'Won (stored)', dataset: 'sales_metrics', values: ['count'], options: { value: 7 } }],
   };
   const storedOf: Record<string, unknown> = { ops_board: stored, sales_board: salesStored };
 
@@ -1232,6 +1237,16 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
     // Picked for the card: the dialog is gone, the edit is staged.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(barSave()).not.toBeDisabled());
+    // objectstack#41934 — the pick keeps no measure the card's old dataset named, so the card
+    // is unfinished, and the bar's Save would hold it, until its measure is picked from the new one.
+    const adds = screen.getAllByRole('button', { name: t('engine.form.addFieldPlain', 'en-US') });
+    fireEvent.click(adds[adds.length - 1]);
+    const popover = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-radix-popper-content-wrapper]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    fireEvent.click(await within(popover).findByRole('button', { name: /count/i }));
 
     await act(async () => {
       fireEvent.click(barSave());
