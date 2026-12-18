@@ -25,8 +25,9 @@
  * a changed `sharingModel` is refused there.
  */
 
-import type { ObjectStackProtocolImplementation } from './protocol.js';
+import type { ProtocolHost } from './protocol-host.js';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
+import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
 
 const OBJECT_EXTENSION_TYPE = 'object_extension';
 
@@ -53,13 +54,13 @@ type AnyRecord = Record<string, unknown>;
 const isRecord = (value: unknown): value is AnyRecord =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The members of the protocol this body reads. */
-export interface ObjectDefaultVisibilityWriteHost {
-    findEnvironmentRows: ObjectStackProtocolImplementation['findEnvironmentRows'];
-    getMetaItem: ObjectStackProtocolImplementation['getMetaItem'];
-    saveMetaItem: ObjectStackProtocolImplementation['saveMetaItem'];
-    deleteMetaItem: ObjectStackProtocolImplementation['deleteMetaItem'];
-}
+/**
+ * The members of the protocol host this body reads. The delete goes through
+ * the audited delete door's own body (`ProtocolDiffDeleteLoadFacet.deleteMetaItem`,
+ * the body of `deleteMetaItem`), so it records its refusal audit as that door does.
+ */
+export type ObjectDefaultVisibilityWriteHost = Pick<ProtocolHost,
+    'findEnvironmentRows' | 'getMetaItem' | 'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
 
 /** A stored row of one lifecycle: its body as stored and the version token the save pins. */
 interface StoredRow {
@@ -119,7 +120,7 @@ export async function writeObjectDefaultVisibility(
         const next = withSharingModel(stored.active.body, value);
         outcome.published = 'unchanged';
         if (isEmptyExtension(next)) {
-            await this.deleteMetaItem(asObjectDefaultVisibilityWrite({ ...address, state: 'active' as const, actor }));
+            await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, asObjectDefaultVisibilityWrite({ ...address, state: 'active' as const, actor }));
             outcome.published = 'deleted';
         } else if ((stored.active.body.sharingModel ?? null) !== value) {
             const publishedWrite = asObjectDefaultVisibilityWrite({

@@ -11507,15 +11507,8 @@ export class ObjectStackProtocolImplementation implements
 
     /** [ADR-0168 D3.1] The Setup door's audited write of an object's default visibility: `protocol-object-default-visibility-write.ts`. */
     writeObjectDefaultVisibility(request: ObjectDefaultVisibilityWriteRequest): Promise<ObjectDefaultVisibilityWriteOutcome> {
-        const host: ThisParameterType<typeof writeObjectDefaultVisibility> = {
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-            getMetaItem: (...a) => this.getMetaItem(...a),
-            saveMetaItem: (...a) => this.saveMetaItem(...a),
-            deleteMetaItem: (...a) => this.deleteMetaItem(...a),
-        };
-        return writeObjectDefaultVisibility.call(host, request);
+        return writeObjectDefaultVisibility.call(protocolHost(this), request);
     }
-
     /**
      * [#40333] ADR-0146 D3 (as amended 2026-12-09) — ensure the deployment's
      * one organization customization package
