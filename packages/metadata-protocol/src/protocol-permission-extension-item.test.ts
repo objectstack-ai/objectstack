@@ -27,7 +27,7 @@ const PLATFORM = 'com.objectstack.security';
 function standIn() {
     const items = new Map<string, Array<Record<string, unknown>>>();
     items.set('permission', [
-        { name: 'crm_sales_user', _packageId: CRM },
+        { name: 'crm_sales_user', _packageId: CRM, objects: { crm_account: { allowRead: true, allowEdit: true } } },
         { name: 'env_set' },
         { name: 'member_default', _packageId: PLATFORM },
         { name: 'showcase_contributor', _packageId: 'com.example.showcase' },
@@ -100,6 +100,19 @@ describe('permissionExtensionItemRefusal — the item doors\' judge', () => {
             .toMatchObject({ code: 'VALIDATION_ERROR', status: 400, issues: [expect.objectContaining({ path: 'extend' })] });
         expect(judge({ ...S15, extend: 'crm_nope' }, { name: 'crm_nope' })!.issues!.map((i) => i.path)).toEqual(['extend']);
         expect(judge({ ...S15, extend: 'env_set' }, { name: 'env_set' })!.issues!.map((i) => i.path)).toEqual(['extend']);
+    });
+
+    it('refuses a body whose composition with the app\'s set fails the set\'s own shape check (rule 6)', () => {
+        const err = judge({ extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowRead: false } } });
+        expect(err).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+        expect(err!.issues!.map((i) => i.path)).toEqual([expect.stringMatching(/^objects\.crm_account/)]);
+    });
+
+    it('admits the same cell once the composed entry holds, and leaves a malformed body to the shape gate (rule 6)', () => {
+        expect(judge({ extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowRead: false, allowEdit: false } } }))
+            .toBeUndefined();
+        expect(judge({ extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowRead: false, allowExprot: true } } }))
+            .toBeUndefined();
     });
 });
 

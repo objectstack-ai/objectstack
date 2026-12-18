@@ -17,8 +17,9 @@
  * This module holds what the doors ask that is particular to the type:
  *
  *  - {@link permissionExtensionItemRefusal} — the save / publish / restore
- *    gate: who writes, the address, the target (ADR-0168 D3, D5 row 2), and
- *    an adjustment of nothing. The floor of what a composed set may hold, the
+ *    gate: who writes, the address, the target (ADR-0168 D3, D5 row 2), an
+ *    adjustment of nothing, and a body that composed with the app's set fails
+ *    the set's own shape check. The floor of what a composed set may hold, the
  *    confirmation and the audit belong to the save door that stores the
  *    difference (ADR-0168 D3.3, "At save");
  *  - {@link registerStoredPermissionExtension} — what every sync registers:
@@ -35,7 +36,7 @@
 import { z } from 'zod';
 import { PermissionExtensionSchema } from '@objectstack/spec/security';
 import { customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
-import { adjustablePermissionSetOwner } from '@objectstack/core';
+import { adjustablePermissionSetOwner, composePermissionSetDefinition } from '@objectstack/core';
 import { withoutProtectionEnvelope } from './protocol-object-extension-item.js';
 import type { MetadataIssueEntry } from './protocol.js';
 
@@ -140,6 +141,13 @@ function changesSomeCell(item: Record<string, unknown>): boolean {
  *     row restores, so an empty save is refused with that prescription.
  *  5. The target is a set the pair's base ships, and not a platform set
  *     (ADR-0168 D5 row 2, `permissionSetHolderIsPlatform`'s namespace rule).
+ *  6. The body composed with that set (`composePermissionSetDefinition`, the
+ *     catalog's own composition) holds the set's own shape: a cell that leaves
+ *     an entry contradicting itself (edit without read, a record scope beside
+ *     a super-user bit) is refused with the shape check's sentence, since the
+ *     catalog would read the stored row as unreadable and the set would grant
+ *     nothing (ADR-0168 D4.7). Judged against the set as it stands at each
+ *     door, so a publish or a restore after an app upgrade is judged again.
  *
  * Whether the package is writable is the door's own refusal
  * (`WRITABLE_PACKAGE_REQUIRED`), asked before any of this.
@@ -201,10 +209,24 @@ export function permissionExtensionItemRefusal(
             + 'the platform ships (ADR-0168 D5 row 2). Grant the access through a set an app ships, or one you create.';
         return refusal(message, [{ path: 'extend', message }]);
     }
-    if (!shippedSet(registry, target, base)) {
+    const shipped = shippedSet(registry, target, base);
+    if (!shipped) {
         const message = `Permission extension '${name}' in package '${binding}': '${base}' ships no permission set named `
             + `'${target}'. Name a set the app ships in \`extend\`; a set the customer created needs no extension — edit it directly.`;
         return refusal(message, [{ path: 'extend', message }]);
+    }
+
+    // 6. A body the schema refuses is the schema gate's, with its own sentence.
+    const parsed = PERMISSION_EXTENSION_ITEM_SCHEMA.safeParse(item);
+    if (!parsed.success) return undefined;
+    const composed = composePermissionSetDefinition(shipped, parsed.data);
+    if (!composed.ok) {
+        const at = composed.reason.indexOf(': ');
+        const path = at > 0 ? composed.reason.slice(0, at) : '';
+        const message = `Permission extension '${name}': composed with the set as '${base}' ships it, ${composed.reason}. `
+            + 'The set\'s own shape check refuses the result, so the set would grant nothing; change the cells so the '
+            + 'composed entry holds.';
+        return refusal(message, [{ path, message }]);
     }
     return undefined;
 }

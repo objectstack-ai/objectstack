@@ -34,6 +34,10 @@
  * and a read by name never disagree, and both authorization chains — the
  * resolve stage (`catalogSetBody`) and the enforcement stage (the security
  * plugin's `catalogSetLoader`) — see the composed set with no further change.
+ * The `permission_extension` item doors call
+ * {@link composePermissionSetDefinition} too, only to refuse a body whose
+ * composition fails the set's own shape check before it is stored; they serve
+ * nothing.
  *
  * ## The catalog definition identity rule (ADR-0168 R6)
  *
@@ -60,8 +64,9 @@
  *    set than its address, or whose composed cells fail the set's own shape
  *    check (edit without read, a record scope beside a super-user bit) is
  *    UNREADABLE (D4.7): the set grants NOTHING — never the app's value, which
- *    could widen. The closed set keeps the app's name, labels and address and
- *    nothing that grants ({@link closedPermissionSet}).
+ *    could widen. The closed set keeps the app's name, labels and address,
+ *    and the app's row policies, which no difference touches; nothing that
+ *    grants ({@link closedPermissionSet}).
  */
 
 import {
@@ -335,13 +340,15 @@ function definedOnly(cells: Readonly<Record<string, unknown>>): Definition {
 /**
  * [D4.7] The set an unreadable difference leaves: the app's name, labels and
  * address (so it still lists, and grant rows and the ledger still match it),
- * and nothing that grants — no object, field, feature, tab, row rule or
+ * the app's row policies (`rowLevelSecurity`, which no difference touches),
+ * and nothing that grants — no object, field, feature, tab or
  * delegated-administration scope.
  */
 export function closedPermissionSet(app: Readonly<Definition>): Definition {
   const closed: Definition = { objects: {} };
   for (const [key, value] of Object.entries(app)) {
-    if (key === 'name' || key === 'label' || key === 'description' || key === 'packageId' || key.startsWith('_')) {
+    if (key === 'name' || key === 'label' || key === 'description' || key === 'packageId' || key === 'rowLevelSecurity'
+      || key.startsWith('_')) {
       closed[key] = value;
     }
   }

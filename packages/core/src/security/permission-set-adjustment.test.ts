@@ -219,10 +219,11 @@ describe('[ADR-0168 D4.7] an unreadable row — the set grants NOTHING, never th
     const app = salesUser();
     const { catalog, entry } = await read({ sets: [app], extensions: [ext] });
     const d = entry!.definition as any;
-    expect(d).toEqual({ name: 'crm_sales_user', label: 'Sales User', _packageId: CRM, objects: {} });
+    expect(d).toEqual({ name: 'crm_sales_user', label: 'Sales User', _packageId: CRM, objects: {}, rowLevelSecurity: app.rowLevelSecurity });
     expect(d.systemPermissions).toBeUndefined();
     expect(d.tabPermissions).toBeUndefined();
-    expect(d.rowLevelSecurity).toBeUndefined();
+    // The closed set keeps the app's row policies.
+    expect(d.rowLevelSecurity).toBe(app.rowLevelSecurity);
     expect(entry!.adjustment).toMatchObject({ status: 'unreadable', packageId: PAIR, original: app });
     expect(entry!.adjustment!.reason).toEqual(expect.any(String));
     const listed = (await catalog.list('permission')).find((e) => e.name === 'crm_sales_user');

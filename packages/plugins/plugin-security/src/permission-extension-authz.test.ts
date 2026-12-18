@@ -291,6 +291,34 @@ describe('[ADR-0168 D4.7] acceptance 2 — the S15 row made unreadable (an unkno
   });
 });
 
+describe('[ADR-0168 D4.7] the closed set keeps the app\'s row policies', () => {
+  const OWN_ACCOUNTS = { name: 'own_accounts', object: 'crm_account', operation: 'select', using: 'owner_id == current_user.id' };
+  const salesUser = { ...CRM_SALES_USER, rowLevelSecurity: [OWN_ACCOUNTS] };
+  const reader = { name: 'crm_account_reader', label: 'Account reader', objects: { crm_account: { allowRead: true } } };
+  const UNREADABLE = { ...S15, objects: { crm_account: { allowExport: false, allowTeleport: true } } };
+
+  const collected = async (node: Node) => {
+    const ctx = await contextOf(node, 'u_agent');
+    const held: Row[] = await node.security.resolvePermissionSetsForContext(ctx);
+    const policies = node.plugin.collectRLSPolicies([...held, reader], 'crm_account', 'find', ctx.positions, ctx);
+    return { closed: held.find((s) => s.name === 'crm_sales_user'), policies: (policies as Row[]).map((p) => p.name) };
+  };
+
+  it('CONTROL: with no row, the app\'s row policies are collected', async () => {
+    const node = await boot({ salesUser });
+    expect((await collected(node)).policies).toEqual(['own_accounts']);
+  });
+
+  it('with the row unreadable, the app\'s row policies are collected as before', async () => {
+    const node = await boot({ salesUser });
+    registerStoredPermissionExtension(node.engine.registry as never, UNREADABLE, CRM_PAIR, 'crm_sales_user');
+    const { closed, policies } = await collected(node);
+    expect(closed?.objects).toEqual({});
+    expect(closed?.rowLevelSecurity).toEqual([OWN_ACCOUNTS]);
+    expect(policies).toEqual(['own_accounts']);
+  });
+});
+
 describe('[ADR-0168 R5] acceptance 3 — two nodes: a row saved on one is enforced by the other on its next request', () => {
   it('node B, warm with the app value, serves the row once the change reaches it', async () => {
     const nodeA = await boot();

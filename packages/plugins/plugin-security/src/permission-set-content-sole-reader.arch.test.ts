@@ -44,7 +44,8 @@ const NOT_A_CONTENT_READING: Record<string, string> = {
   'packages/core/src/security/security-catalog.ts':
     'the catalog itself: the one module that composes the app\'s set with its pair\'s permission_extension',
   'packages/metadata-protocol/src/protocol-permission-extension-item.ts':
-    'the permission_extension item door asking whether the base package ships the target set (existence, not content)',
+    'the permission_extension item door asking whether the base package ships the target set, and whether the body '
+    + 'composed with it holds the set\'s own shape (a write refused before it is stored; nothing is served or enforced)',
   'packages/plugins/plugin-security/src/stored-permission-set-package-backfill.ts':
     'which package HOLDS a name, to stamp a stored grant\'s package column (ADR-0150 D8); no content is read',
   'packages/plugins/plugin-security/src/packaged-permission-set-lock.ts':
