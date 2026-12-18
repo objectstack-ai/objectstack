@@ -7,10 +7,21 @@ import { SEED_RECORD_KEY_REPEATED, validateSeedRepeatedKeys } from './validate-s
  * [#41986] Two `upsert` / `update` datasets of one object, in one stack, that
  * name one key and set a column both name to different values: the later
  * record is refused, naming both datasets, both records, the key and the
- * column. Every shape that settles stays unrefused. The load's own refusal,
- * across every package of one load, is pinned in
+ * column. Every shape that settles, or that the load does not judge, stays
+ * unrefused: the rule is no stricter than the load, so it compares only
+ * fields the stack declares with a type the load compares by value. The load's
+ * own refusal (one package at a time) is pinned in
  * `packages/metadata-protocol/src/seed-loader-repeated-key-41938.test.ts`.
  */
+
+const PR_TASK = {
+  name: 'pr_task',
+  fields: {
+    name: { type: 'text' }, sku: { type: 'text' }, n: { type: 'number' }, m: { type: 'number' }, note: { type: 'text' },
+    at: { type: 'time' }, day: { type: 'date' }, when: { type: 'datetime' }, total: { type: 'summary' },
+    api_key: { type: 'secret' }, pass: { type: 'password' }, account: { type: 'lookup', reference: 'pr_account' },
+  },
+};
 
 const seed = (mode: string | undefined, records: Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
   object: 'pr_task',
@@ -20,11 +31,12 @@ const seed = (mode: string | undefined, records: Record<string, unknown>[], extr
 });
 
 const judge = (...datasets: unknown[]) =>
-  validateSeedRepeatedKeys({ data: datasets }).map((f) => [f.rule, f.path, f.where]);
+  validateSeedRepeatedKeys({ objects: [PR_TASK], data: datasets }).map((f) => [f.rule, f.path, f.where]);
 
 describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () => {
   it('A: upsert n=10 / upsert n=20 refuses the later record, naming both datasets, the key and the column', () => {
     const findings = validateSeedRepeatedKeys({
+      objects: [PR_TASK],
       data: [seed('upsert', [{ name: 'e', n: 10 }]), seed('upsert', [{ name: 'e', n: 20 }])],
     });
     expect(findings.map((f) => [f.rule, f.severity, f.path, f.where])).toEqual([
@@ -73,8 +85,41 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
       seed('upsert', [{ name: 'e', n: 10, note: 'x' }]),
       seed('upsert', [{ name: 'e', n: '20', note: { dialect: 'cel', source: "'y'" } }])]],
     ['null and an empty string (one blank)', [seed('upsert', [{ name: 'e', note: null }]), seed('upsert', [{ name: 'e', note: '' }])]],
+    ["M1: a time spelled '09:15' and '09:15:00'", [
+      seed('upsert', [{ name: 'e', at: '09:15' }]), seed('upsert', [{ name: 'e', at: '09:15:00' }])]],
+    ["M1: a datetime spelled '2026-03-01' and '2026-03-01T00:00:00Z'", [
+      seed('upsert', [{ name: 'e', when: '2026-03-01' }]), seed('upsert', [{ name: 'e', when: '2026-03-01T00:00:00Z' }])]],
+    ['M1: a roll-up (summary) column', [seed('upsert', [{ name: 'e', total: 1 }]), seed('upsert', [{ name: 'e', total: 2 }])]],
+    ['M1: a masked column (secret)', [seed('upsert', [{ name: 'e', api_key: 'sk-one' }]), seed('upsert', [{ name: 'e', api_key: 'sk-two' }])]],
+    ['M1: a masked column (password)', [seed('upsert', [{ name: 'e', pass: 'one' }]), seed('upsert', [{ name: 'e', pass: 'two' }])]],
+    ['M1: `id` on a dataset keyed on another field', [
+      seed('upsert', [{ name: 'e', id: 'row-a' }]), seed('update', [{ name: 'e', id: 'row-b' }])]],
+    ['M1: a reference by natural key and by id', [
+      seed('upsert', [{ name: 'e', account: 'acme' }]), seed('upsert', [{ name: 'e', account: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' }])]],
+    ['a field the stack does not declare', [seed('upsert', [{ name: 'e', extra: 'a' }]), seed('upsert', [{ name: 'e', extra: 'b' }])]],
   ])('control: %s is not refused', (_label, datasets) => {
     expect(judge(...datasets)).toEqual([]);
+  });
+
+  it('judges nothing on an object the stack does not declare (the load is the judge there)', () => {
+    expect(validateSeedRepeatedKeys({
+      data: [seed('upsert', [{ name: 'e', n: 10 }]), seed('upsert', [{ name: 'e', n: 20 }])],
+    })).toEqual([]);
+  });
+
+  it('S5: a masked column is neither compared nor printed', () => {
+    const findings = validateSeedRepeatedKeys({
+      objects: [PR_TASK],
+      data: [
+        seed('upsert', [{ name: 'e', api_key: 'sk-first-credential', n: 10 }]),
+        seed('upsert', [{ name: 'e', api_key: 'sk-later-credential', n: 20 }]),
+      ],
+    });
+    expect(findings.map((f) => f.path)).toEqual(['data[1].records[0].n']);
+    const text = `${findings[0].message} ${findings[0].hint}`;
+    expect(text).not.toContain('api_key');
+    expect(text).not.toContain('sk-first-credential');
+    expect(text).not.toContain('sk-later-credential');
   });
 
   it('refuses env lists that overlap, and a blank against a value', () => {

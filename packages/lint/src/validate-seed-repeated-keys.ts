@@ -40,23 +40,34 @@
  *
  * The load reads an object's rows once per DATASET, so two `upsert` /
  * `update` datasets of one object that name one key each write the row the
- * key finds. When the two records set a column both name to different values,
- * the row was written twice on every load, once with each value, and never
- * settled. The rule judges the datasets of one stack (one package) against
- * each other and refuses the later record of that shape only; the load
- * (`crossDatasetSeedKeyRefusal`) refuses the same shape across every dataset
- * and package of one load. Left alone, because they settle: the same key with
- * columns the two records do not share, equal values, and any pair with an
- * `ignore` dataset. Two datasets that cannot load together are not compared:
- * `env` lists that share no environment, or `locale` lists that share no tag.
- * A column is compared only where both values are literals of one type (`null`
- * and `''` are one blank) and neither dataset writes it on create only
- * (`columns.<name>.applyOn: 'create'`); an expression, a file reference, a
- * list or an object on either side is not compared. The runtime door judges
- * one `seed` item, so it sees no second dataset: there the load is the judge.
+ * key finds. When the two records set a column both name to values the row
+ * cannot hold at once, the row was written twice on every load, once with each
+ * value, and never settled. The rule judges the datasets of one stack (one
+ * package) against each other and refuses the later record of that shape only,
+ * as the load (`crossDatasetSeedKeyRefusal`) does for the datasets of one
+ * package in one load; neither judges two packages against each other. Left
+ * alone, because they settle: the same key with columns the two records do not
+ * share, equal values, and any pair with an `ignore` dataset. Two datasets
+ * whose `env` lists share no environment, or whose `locale` lists share no
+ * tag, are not compared (the load leaves them alone too).
+ *
+ * No stricter than the load: a column is compared only where the stack
+ * declares the object and the field, the field is one the load compares by
+ * value, and both values are literals of one type (`null` and `''` are one
+ * blank), compared as the load compares them. So nothing is compared on an
+ * object this stack does not declare, nor on `id`, a reference field, a
+ * roll-up (`summary`), a field the read path masks (`secret`, `password`), a
+ * `date` / `datetime` / `time` field (the load compares those in stored form,
+ * where two spellings are one value), or a column either dataset writes on
+ * create only (`columns.<name>.applyOn: 'create'`). A masked field's value is
+ * therefore never printed. An expression, a file reference, a list or an object
+ * on either side is not compared. The key is the sorted key fields' values, so
+ * a composite key in any field order is one key. The runtime door judges one
+ * `seed` item, so it sees no second dataset: there the load is the judge.
  */
 
-import { recordsOf } from './object-graph.js';
+import { isMaskedOnReadFieldType } from '@objectstack/spec/data';
+import { RELATIONSHIP_FIELD_TYPES, recordsOf } from './object-graph.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -119,6 +130,27 @@ function literalsDiffer(first: unknown, later: unknown): boolean {
   return first !== later;
 }
 
+/** Field types the load does not compare by authored value (stored form, roll-up). */
+const UNCOMPARED_FIELD_TYPES: ReadonlySet<string> = new Set(['date', 'datetime', 'time', 'summary']);
+
+/**
+ * [#41986] The fields of `object` a cross-dataset clash may be judged on: the
+ * fields the stack declares on it that the load compares by value. Empty for
+ * an object the stack does not declare.
+ */
+function comparableFieldsOf(stack: AnyRec, object: string): ReadonlySet<string> {
+  const fields = new Set<string>();
+  const declared = recordsOf(stack.objects).find((o) => o.name === object);
+  if (!declared || !isRec(declared.fields)) return fields;
+  for (const [name, field] of Object.entries(declared.fields)) {
+    if (name === 'id' || !isRec(field) || typeof field.type !== 'string') continue;
+    if (UNCOMPARED_FIELD_TYPES.has(field.type) || RELATIONSHIP_FIELD_TYPES.has(field.type)) continue;
+    if (isMaskedOnReadFieldType(field.type, declared.managedBy)) continue;
+    fields.add(name);
+  }
+  return fields;
+}
+
 /** Whether two declared scopes share no entry (absent = every entry; case-insensitive). */
 function scopesApart(a: unknown, b: unknown): boolean {
   if (!Array.isArray(a) || !Array.isArray(b)) return false;
@@ -142,6 +174,7 @@ interface WrittenRecord {
   mode: string;
   record: AnyRec;
   createOnly: Set<string>;
+  comparable: ReadonlySet<string>;
   env: unknown;
   locale: unknown;
 }
@@ -168,6 +201,7 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
     const firstIndexByKey = new Map<string, number>();
 
     const createOnly = createOnlyColumnsOf(dataset);
+    const comparable = comparableFieldsOf(stack, object);
     const env = dataset.env ?? ALL_ENVS;
 
     recordsOf(dataset.records).forEach((record, ri) => {
@@ -177,7 +211,7 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
       if (first === undefined) {
         firstIndexByKey.set(key, ri);
         const clash = crossDatasetClash(writtenByKey, object, fields, {
-          di, ri, mode: dataset.mode as string, record, createOnly, env, locale: dataset.locale,
+          di, ri, mode: dataset.mode as string, record, createOnly, comparable, env, locale: dataset.locale,
         });
         if (clash) findings.push(clash);
         return;
@@ -224,6 +258,7 @@ function crossDatasetClash(
     if (scopesApart(first.env, later.env) || scopesApart(first.locale, later.locale)) continue;
     const columns = Object.keys(later.record).filter((column) =>
       !fields.includes(column)
+      && later.comparable.has(column)
       && !first.createOnly.has(column) && !later.createOnly.has(column)
       && Object.prototype.hasOwnProperty.call(first.record, column)
       && literalsDiffer(first.record[column], later.record[column]));
@@ -243,7 +278,7 @@ function crossDatasetClash(
         `seed record ${later.ri} of data[${later.di}] (a '${later.mode}' dataset of "${object}") has the ` +
         `externalId '${fields.join('+')}' key (${values}) of ${there}, and the two set ${clashes}. Both datasets ` +
         'write the row their key finds, so every load would write that row twice, once with each value, and no ' +
-        `replay would leave it alone. The seed load keeps ${there} and refuses this record.`,
+        `replay would leave it alone. The seed load keeps ${there} and refuses this record when both load together.`,
       hint:
         'Keep one value: set the column in one of the two records only, give both the same value, or make one ' +
         "of the two datasets 'ignore'. When the records are meant to be different rows, give them different key values.",

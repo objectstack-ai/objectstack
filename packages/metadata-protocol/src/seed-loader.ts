@@ -58,7 +58,10 @@ import { createHash } from 'node:crypto';
 import { SeedDatasetFiles, type SeedFileClaims } from './seed-files.js';
 import type { SeedLandingResult } from './seed-applied-landed.js';
 // [#41938] A record that repeats the key of an earlier record of its dataset.
-import { SeedDatasetKeys, SeedLoadKeys, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal } from './seed-repeated-key.js';
+import {
+  SeedDatasetKeys, SeedLoadKeys, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedLoadKeySlot,
+  type SeedWriteClaim,
+} from './seed-repeated-key.js';
 
 interface Logger {
   info(message: string, meta?: Record<string, any>): void;
@@ -1111,7 +1114,7 @@ export class SeedLoaderService implements ISeedLoaderService {
    * several parameters away from where the load opens it. Reset per `load`.
    */
   private landedKeyLedger?: LandedKeyLedger;
-  /** [#41986] The keys this load's writing datasets wrote, across datasets of one object (`seed-repeated-key.ts`). */
+  /** [#41986] The keys this load's writing datasets wrote or matched, per object and package (`seed-repeated-key.ts`). */
   private seedLoadKeys = new SeedLoadKeys();
   /**
    * [#34458] The person references the last {@link load} left NULL because no
@@ -1396,8 +1399,9 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.uncomparedCredentials.clear();
     // [#31021] One load's record belongs to one organization (opened below).
     this.landedKeyLedger = undefined;
-    // [#41986] One load's datasets are judged against each other, never another load's.
-    this.seedLoadKeys = new SeedLoadKeys();
+    // [#41986] One load's datasets are judged against each other (one package
+    // at a time), never another load's; each is named by its position here.
+    this.seedLoadKeys = new SeedLoadKeys(request.seeds);
 
     // When the caller pinned no target org (an in-process publish has no active
     // user session — the AI build agent's publish path; the `single`-posture
@@ -1800,8 +1804,8 @@ export class SeedLoaderService implements ISeedLoaderService {
   ): Promise<SeedLoadResultParsed> {
     const objectName = dataset.object;
     const mode = dataset.mode || config.defaultMode;
-    /** [#41986] This dataset's ordinal among the datasets of its object this load reads, from 1. */
-    const loadDatasetOrdinal = this.seedLoadKeys.openDataset(objectName);
+    /** [#41986] This dataset's position in the load's list of datasets, from 0 (`data[n]` in the refusal). */
+    const loadDatasetPosition = this.seedLoadKeys.datasetPosition(dataset);
     // [#34613] A mode outside the live `SeedMode` set refuses the dataset HERE,
     // whatever the caller parsed: `load()` and `validate()` take requests they
     // do not parse, and the retired `insert` / `replace` would otherwise fall to
@@ -2154,6 +2158,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         const { recordIndex, externalIdValue, record } = batch[res.index];
         if (res.ok) {
           written.inserted++;
+          noteCrossDatasetKey(recordIndex); // [#41986]
           const internalId = this.extractId(res.record);
           if (internalId) noteLanded(recordIndex, internalId); // [commit 9a884c6e4]
           if (internalId) insertedRecordIndexes.add(recordIndex); // [#30348]
@@ -2295,6 +2300,39 @@ export class SeedLoaderService implements ISeedLoaderService {
     let repeatedKeyRefusalLogged = false;
     /** [#41986] The cross-dataset refusal is logged once per dataset. */
     let crossDatasetRefusalLogged = false;
+    /**
+     * [#41986] The columns this dataset's records are never compared by
+     * against another dataset's: `id`, the roll-ups and the masked columns
+     * the replay compare skips, the reference columns (a natural key and an
+     * id find one row), and the create-only columns no replay writes.
+     */
+    const crossDatasetUncompared = new Set<string>(['id', ...summaryFields, ...comparands.masked, ...createOnlyColumns]);
+    const definitionFields = (objectDefinition as { fields?: unknown } | null | undefined)?.fields;
+    if (definitionFields && typeof definitionFields === 'object' && !Array.isArray(definitionFields)) {
+      const graphFields = seedReferenceGraphFields({ fields: definitionFields as Record<string, unknown> });
+      for (const [fieldName, fieldDef] of Object.entries(graphFields)) {
+        const type = (fieldDef as { type?: unknown } | null | undefined)?.type;
+        if (type === 'lookup' || type === 'master_detail' || type === 'user') crossDatasetUncompared.add(fieldName);
+      }
+    }
+    /** [#41986] Whether two values of a column leave the row changed on a replay: the replay's own compare. */
+    const crossDatasetDiffers = (column: string, first: unknown, later: unknown): boolean =>
+      !this.seedValueEquals(
+        blankStorageForm(first, comparands.blankAsNull.get(column)),
+        blankStorageForm(later, comparands.blankAsNull.get(column)),
+        comparands.temporal.get(column),
+      );
+    /**
+     * [#41986] Each record's key slot and claim, kept by `noteCrossDatasetKey`
+     * only once the record wrote or matched its row.
+     */
+    const crossDatasetClaims = new Map<number, { slot: string; claim: SeedWriteClaim }>();
+    const noteCrossDatasetKey = (recordIndex: number): void => {
+      const held = crossDatasetClaims.get(recordIndex);
+      if (held === undefined) return;
+      crossDatasetClaims.delete(recordIndex);
+      this.seedLoadKeys.record(held.slot, held.claim);
+    };
 
     // Pin a single `now()` snapshot for the entire dataset so multi-pass
     // loads see one logical clock — the M9 determinism guarantee for seeds.
@@ -2528,26 +2566,37 @@ export class SeedLoaderService implements ISeedLoaderService {
           continue;
         }
         // [#41986] A record whose key an earlier `upsert` / `update` dataset of
-        // this object already writes in this load, with a different value for a
-        // column both name: each dataset reads the rows once and writes the row
-        // its key finds, so that row was written twice on every load and never
+        // this object and this package already wrote or matched in this load,
+        // with a value for a column both name that the replay compare reads as
+        // a change: each dataset reads the rows once and writes the row its
+        // key finds, so that row was written twice on every load and never
         // settled. The later record is REFUSED, before anything of it is
-        // written; the same key with columns not both named, equal values, or
-        // an `ignore` side settles and is left alone. See `seed-repeated-key.ts`.
-        const conflict = mode === 'upsert' || mode === 'update'
-          ? this.seedLoadKeys.claim(objectName, externalId, seedLandedKey(record, externalId), {
-            dataset: loadDatasetOrdinal,
-            mode,
-            recordIndex: i,
-            authored: dataset.records[i] as Record<string, unknown>,
-            createOnly: createOnlyColumns,
-            locale: dataset.locale as string[] | undefined,
-          })
+        // written; the same key with columns not both named, values that
+        // settle, an `ignore` side, or another package is left alone. The
+        // record's own claim is kept only once it writes or matches its row
+        // (`noteCrossDatasetKey`). See `seed-repeated-key.ts`.
+        const crossDatasetSlot = mode === 'upsert' || mode === 'update'
+          ? seedLoadKeySlot(objectName, externalId, record)
+          : undefined;
+        const crossDatasetClaim: SeedWriteClaim | undefined = crossDatasetSlot === undefined ? undefined : {
+          dataset: loadDatasetPosition,
+          source: typeof (dataset as { _packageId?: unknown })._packageId === 'string'
+            ? (dataset as { _packageId?: string })._packageId
+            : undefined,
+          mode,
+          recordIndex: i,
+          authored: dataset.records[i] as Record<string, unknown>,
+          uncompared: crossDatasetUncompared,
+          env: dataset.env as string[] | undefined,
+          locale: dataset.locale as string[] | undefined,
+        };
+        const conflict = crossDatasetSlot !== undefined && crossDatasetClaim !== undefined
+          ? this.seedLoadKeys.check(crossDatasetSlot, crossDatasetClaim, crossDatasetDiffers)
           : undefined;
         if (conflict !== undefined) {
           errored++;
           const error = crossDatasetSeedKeyRefusal(
-            objectName, loadDatasetOrdinal, mode as string, i, externalId, record, conflict,
+            objectName, loadDatasetPosition, mode as string, i, externalId, record, conflict,
           );
           errors.push(error);
           allErrors.push(error);
@@ -2560,6 +2609,9 @@ export class SeedLoaderService implements ISeedLoaderService {
             });
           }
           continue;
+        }
+        if (crossDatasetSlot !== undefined && crossDatasetClaim !== undefined) {
+          crossDatasetClaims.set(i, { slot: crossDatasetSlot, claim: crossDatasetClaim });
         }
       }
 
@@ -3232,6 +3284,8 @@ export class SeedLoaderService implements ISeedLoaderService {
               skipped++;
               if (result.uncompared) this.noteUncomparedCredentials(objectName, result.uncompared); // [#24624]
             }
+            // [#41986] Written, or matched (a skip with the row's id): the key is this record's now.
+            if (result.action !== 'skipped' || result.id) noteCrossDatasetKey(i);
 
             const externalIdValue = this.externalIdKey(record, externalId);
             const internalId = result.id;
@@ -3281,6 +3335,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           if (decision.action === 'skip') {
             skipped++;
             if (decision.uncompared) this.noteUncomparedCredentials(objectName, decision.uncompared); // [#24624]
+            if (decision.id) noteCrossDatasetKey(i); // [#41986] matched: the key is this record's now
             if (decision.id) noteLanded(i, decision.id); // [commit 9a884c6e4]
             if (decision.id && externalIdValue) {
               insertedRecords.get(objectName)!.set(externalIdValue, decision.id);
@@ -3302,6 +3357,7 @@ export class SeedLoaderService implements ISeedLoaderService {
               const rowOpts = this.writeOptionsFor(record[organizationColumn]) as any; // [#33206]
               await this.writeRecoveringSummary(objectName, () => withTransientRetry(() => this.engine.update(objectName, { ...record, id: decision.id }, rowOpts)));
               written.updated++;
+              noteCrossDatasetKey(i); // [#41986]
               await settleSeedFiles(i, decision.id); // [#25779]
             } catch (err: any) {
               errored++;
@@ -3334,6 +3390,9 @@ export class SeedLoaderService implements ISeedLoaderService {
       } else {
         // Dry-run: simulate insert tracking
         const externalIdValue = this.externalIdKey(record, externalId);
+        // [#41986] The record would write or match its row unless it is an `update` that finds none.
+        const wouldDecide = this.decideWriteAction(record, mode, externalId, existingRowsFor(), comparands);
+        if (wouldDecide.action !== 'skip' || wouldDecide.id) noteCrossDatasetKey(i);
         if (externalIdValue) {
           insertedRecords.get(objectName)!.set(externalIdValue, `dry-run-id-${i}`);
         }

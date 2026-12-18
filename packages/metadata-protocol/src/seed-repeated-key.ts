@@ -91,130 +91,184 @@ export function repeatedSeedKeyRefusal(
 }
 
 /*
- * [#41986] A seed record whose key another WRITING dataset of the same object
- * already writes in this load, with a different value for a column both name.
+ * [#41986] A seed record whose key an earlier WRITING dataset of the same
+ * object and the same package already wrote in this load, with a value for a
+ * column both name that would not settle.
  *
  * The load reads an object's rows once per DATASET. Two `upsert` / `update`
  * datasets of one object that name one key therefore each find the row and
- * write it: when they set a column both name to different values, the row was
- * written twice on every load, once with each value, and no replay was ever a
- * no-op. The later record is refused, before anything of it is written.
+ * write it: when they set a column both name to values the row cannot hold at
+ * once, the row was written twice on every load, once with each value, and no
+ * replay was ever a no-op. The later record is refused, before anything of it
+ * is written.
  *
- * Only that shape is refused, because only that shape never settles (measured):
- * the same key with columns the two records do not share, or with equal values,
- * settles after the first load, and so does any pair with an `ignore` side (it
- * never writes a matched row). Two datasets scoped to locales that share no tag
- * are not judged: under a load that names a locale only one of them loads.
+ * Only that shape is refused, because only that shape never settles
+ * (measured): the same key with columns the two records do not share, or with
+ * values the replay reads as one, settles after the first load, and so does any
+ * pair with an `ignore` side (it never writes a matched row).
  *
- * What is compared, conservatively: the key as the per-dataset refusal reads it
- * (after expressions, before references), and each other column BOTH records
- * name, by the value as authored, only where both values are literals of one
- * type (a string, number or boolean; `null` and `''` count as one blank). A
- * column whose value is an expression, a list, an object or a file reference on
- * either side, or literals of two types, is not compared. A reference column is
- * compared by the name it is authored with, which is what the load resolves.
- * A column either dataset writes on create only (`columns.<name>.applyOn:
- * 'create'`) is not compared: no replay writes it.
+ * One package at a time. Two datasets are judged against each other only when
+ * they come from one source: the same `_packageId` (the ADR-0010 envelope the
+ * metadata registration stamps on a seed item), or neither stamped. Datasets
+ * of two packages are never judged against each other, whatever load holds
+ * them: no spec text says which package's value wins a row both write.
+ *
+ * Not judged either: two datasets whose `env` lists share no environment, or
+ * whose `locale` lists share no tag. Under a load that names one, only one of
+ * the two loads; under a load that cannot (no `NODE_ENV`, no locale) both do,
+ * and they are left alone there too, as the author-time rule leaves them.
+ *
+ * "Differs" is the load's own replay compare (`isNoOpReplay`), which the
+ * loader hands in as `differs`: a temporal column in its stored form, a blank
+ * in the form the write door stores it. So two spellings of one time, one day
+ * or one instant are one value. A column is compared only where both authored
+ * values are literals (a string, number or boolean, or `null`) of one type; an
+ * expression, a list, an object or a file reference on either side is not
+ * compared. Never compared, because the load never writes or compares them by
+ * value: `id`, a roll-up (`summary`) column, a column the read path masks
+ * (`secret`, `password`), a reference column (the load resolves a natural key
+ * and an id to one row), and a column either dataset writes on create only
+ * (`columns.<name>.applyOn: 'create'`). The refusal names only compared
+ * columns, so a masked column's value is never printed.
+ *
+ * A record holds its key only once the load knows it wrote or matched its row:
+ * a record dropped further down (an unresolvable reference, a refused write) or
+ * an `update` record that found no row holds nothing, and a later record of
+ * the key is judged as if it were not there.
  */
 
 /** One later record's clash with an earlier writing record of the same key. */
 export interface SeedCrossDatasetConflict {
-  /** The earlier record: its dataset's ordinal among the object's datasets, its mode and index. */
+  /** The earlier record: its dataset's position in this load, its mode and index. */
   readonly firstDataset: number;
   readonly firstMode: string;
   readonly firstIndex: number;
-  /** Every column both name with two different literal values, in the later record's order. */
+  /** Every compared column the two records set to values that do not settle, in the later record's order. */
   readonly columns: ReadonlyArray<{ column: string; firstValue: unknown; laterValue: unknown }>;
 }
 
-/** One record a writing dataset of the load wrote, as `SeedLoadKeys` keeps it. */
+/** One record of a writing dataset, as `SeedLoadKeys` judges and keeps it. */
 export interface SeedWriteClaim {
+  /** The dataset's position in this load's list of datasets, from 0. */
   readonly dataset: number;
+  /** The package the dataset came from (`_packageId`), or `undefined` when unstamped. */
+  readonly source: string | undefined;
   readonly mode: string;
   readonly recordIndex: number;
   readonly authored: Record<string, unknown>;
-  readonly createOnly: ReadonlySet<string>;
+  /** Columns this dataset's records are never compared by (see the header). */
+  readonly uncompared: ReadonlySet<string>;
+  readonly env: readonly string[] | undefined;
   readonly locale: readonly string[] | undefined;
 }
 
-const isBlankLiteral = (value: unknown): boolean => value === null || value === '';
+/**
+ * The load's own answer to "would these two values of `column` leave the row
+ * changed on a replay": `true` when they differ in the form the column stores.
+ */
+export type SeedColumnValuesDiffer = (column: string, first: unknown, later: unknown) => boolean;
+
+const isSeedLiteral = (value: unknown): boolean =>
+  value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 
 /**
- * Whether two authored values of one column are different literals: `true`
- * only when both are comparable and differ, `false` when equal or when either
- * cannot be compared reliably.
+ * Whether two authored values of one column may be compared at all: both
+ * literals, and of one type unless one is `null` (a blank).
  */
-export function seedLiteralsDiffer(first: unknown, later: unknown): boolean {
-  const comparable = (value: unknown): boolean =>
-    value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
-  if (!comparable(first) || !comparable(later)) return false;
-  const firstBlank = isBlankLiteral(first);
-  const laterBlank = isBlankLiteral(later);
-  if (firstBlank || laterBlank) return firstBlank !== laterBlank;
-  if (typeof first !== typeof later) return false;
-  return first !== later;
+export function seedLiteralsComparable(first: unknown, later: unknown): boolean {
+  if (!isSeedLiteral(first) || !isSeedLiteral(later)) return false;
+  if (first === null || later === null) return true;
+  return typeof first === typeof later;
 }
 
-/** Whether two declared locale scopes share no tag (absent = every locale). */
-export function seedLocalesApart(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+/** Whether two declared scopes share no entry (absent = every entry; case-insensitive). */
+export function seedScopesApart(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
   if (!Array.isArray(a) || !Array.isArray(b)) return false;
   const tags = new Set(a.map((tag) => String(tag).toLowerCase()));
   return !b.some((tag) => tags.has(String(tag).toLowerCase()));
 }
 
 /**
- * The records the `upsert` / `update` datasets of one load write, by object,
- * key fields and key value: each dataset is counted per object as it opens,
- * and `claim` either records a record or answers the earlier record it clashes
- * with. A refused record is not recorded.
+ * The slot a record's key takes among the writing datasets of one load: the
+ * object, the key fields SORTED and each one's value as text, so a composite
+ * key listed in another field order is one key (as the author-time rule reads
+ * it). `undefined` when a key field is blank (refused before this is asked).
+ */
+export function seedLoadKeySlot(
+  objectName: string,
+  externalId: string | string[],
+  record: Record<string, unknown>,
+): string | undefined {
+  const fields = [...(Array.isArray(externalId) ? externalId : [externalId])].sort();
+  const pairs: Array<[string, string]> = [];
+  for (const field of fields) {
+    const value = record[field];
+    if (value === undefined || value === null || value === '') return undefined;
+    pairs.push([field, String(value)]);
+  }
+  return JSON.stringify([objectName, pairs]);
+}
+
+/**
+ * The records the `upsert` / `update` datasets of one load wrote or matched,
+ * by key slot. `check` answers the earlier record a record clashes with;
+ * `record` keeps a record once the load knows it wrote or matched its row.
  */
 export class SeedLoadKeys {
-  private readonly datasetsByObject = new Map<string, number>();
-  private readonly claimsByKey = new Map<string, SeedWriteClaim[]>();
+  private readonly positionOf = new Map<unknown, number>();
+  private readonly claimsBySlot = new Map<string, SeedWriteClaim[]>();
 
-  /** Counts a dataset of `objectName` and answers its ordinal among the object's datasets, from 1. */
-  openDataset(objectName: string): number {
-    const ordinal = (this.datasetsByObject.get(objectName) ?? 0) + 1;
-    this.datasetsByObject.set(objectName, ordinal);
-    return ordinal;
+  /** `datasets` is the load's list, so each dataset is named by its position in it. */
+  constructor(datasets: readonly unknown[] = []) {
+    datasets.forEach((dataset, position) => {
+      if (!this.positionOf.has(dataset)) this.positionOf.set(dataset, position);
+    });
   }
 
-  claim(
-    objectName: string,
-    externalId: string | string[],
-    key: string,
-    claim: SeedWriteClaim,
-  ): SeedCrossDatasetConflict | undefined {
-    const fields = Array.isArray(externalId) ? externalId : [externalId];
-    const slot = JSON.stringify([objectName, [...fields].sort(), key]);
-    const earlier = this.claimsByKey.get(slot) ?? [];
-    for (const first of earlier) {
+  /** The dataset's position in the load's list, from 0 (a dataset not on it is numbered after the list). */
+  datasetPosition(dataset: unknown): number {
+    const known = this.positionOf.get(dataset);
+    if (known !== undefined) return known;
+    const position = this.positionOf.size;
+    this.positionOf.set(dataset, position);
+    return position;
+  }
+
+  check(slot: string, claim: SeedWriteClaim, differs: SeedColumnValuesDiffer): SeedCrossDatasetConflict | undefined {
+    for (const first of this.claimsBySlot.get(slot) ?? []) {
       if (first.dataset === claim.dataset) continue;
-      if (seedLocalesApart(first.locale, claim.locale)) continue;
+      if (first.source !== claim.source) continue;
+      if (seedScopesApart(first.env, claim.env) || seedScopesApart(first.locale, claim.locale)) continue;
       const columns: Array<{ column: string; firstValue: unknown; laterValue: unknown }> = [];
       for (const column of Object.keys(claim.authored)) {
-        if (fields.includes(column)) continue;
-        if (first.createOnly.has(column) || claim.createOnly.has(column)) continue;
+        if (first.uncompared.has(column) || claim.uncompared.has(column)) continue;
         if (!Object.prototype.hasOwnProperty.call(first.authored, column)) continue;
         const firstValue = first.authored[column];
         const laterValue = claim.authored[column];
-        if (seedLiteralsDiffer(firstValue, laterValue)) columns.push({ column, firstValue, laterValue });
+        if (!seedLiteralsComparable(firstValue, laterValue)) continue;
+        if (differs(column, firstValue, laterValue)) columns.push({ column, firstValue, laterValue });
       }
       if (columns.length > 0) {
         return { firstDataset: first.dataset, firstMode: first.mode, firstIndex: first.recordIndex, columns };
       }
     }
-    earlier.push(claim);
-    this.claimsByKey.set(slot, earlier);
     return undefined;
+  }
+
+  record(slot: string, claim: SeedWriteClaim): void {
+    const claims = this.claimsBySlot.get(slot) ?? [];
+    claims.push(claim);
+    this.claimsBySlot.set(slot, claims);
   }
 }
 
 /**
- * The refusal of seed record `recordIndex` of dataset `dataset` (an `upsert` or
- * `update` dataset of `objectName`), whose key an earlier writing dataset of
- * the same object already writes in this load with a different value for a
- * column both name. Reported in the load result; the record is not written.
+ * The refusal of seed record `recordIndex` of the dataset at position
+ * `dataset` (an `upsert` or `update` dataset of `objectName`), whose key an
+ * earlier writing dataset of the same object and package already wrote in this
+ * load with a value for a column both name that would not settle. Reported in
+ * the load result; the record is not written. Only compared columns are named,
+ * so a masked column's value never reaches the text or `attemptedValue`.
  */
 export function crossDatasetSeedKeyRefusal(
   objectName: string,
@@ -231,7 +285,7 @@ export function crossDatasetSeedKeyRefusal(
     .map(({ column, firstValue, laterValue }) =>
       `'${column}' (${JSON.stringify(laterValue)} here, ${JSON.stringify(firstValue)} there)`)
     .join(', ');
-  const first = `record #${conflict.firstIndex} of '${objectName}' dataset #${conflict.firstDataset} ('${conflict.firstMode}')`;
+  const first = `record #${conflict.firstIndex} of '${objectName}' data[${conflict.firstDataset}] ('${conflict.firstMode}')`;
   return {
     sourceObject: objectName,
     field: conflict.columns[0].column,
@@ -240,11 +294,12 @@ export function crossDatasetSeedKeyRefusal(
     attemptedValue: conflict.columns[0].laterValue,
     recordIndex,
     message:
-      `Seed record #${recordIndex} of '${objectName}' dataset #${dataset} ('${mode}') was NOT loaded: its key ` +
+      `Seed record #${recordIndex} of '${objectName}' data[${dataset}] ('${mode}') was NOT loaded: its key ` +
       `externalId '${fields.join('+')}' (${values}) is also the key of ${first} in this load, and the two set ` +
       `${clashes}. Both datasets write the row their key finds, so every load would write that row twice, once ` +
       `with each value, and no replay would leave it alone. The earlier ${first} loads. Keep one value: set the ` +
-      `column in one of the two records only, give both the same value, or make one dataset 'ignore'. Datasets are ` +
-      `counted from 1 among the datasets of '${objectName}' this load reads, in the order it reads them.`,
+      `column in one of the two records only, give both the same value, or make one dataset 'ignore'. data[n] is ` +
+      `the dataset's position in this load's list of datasets, counted from 0: for one package's own load, its ` +
+      `index in the package's \`data\`.`,
   };
 }

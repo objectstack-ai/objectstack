@@ -82,8 +82,14 @@ function createMetadata(): IMetadataService {
   const objects: Record<string, any> = {
     probe_obj: {
       name: 'probe_obj',
-      fields: { name: { type: 'text' }, sku: { type: 'text' }, n: { type: 'number' }, m: { type: 'number' }, note: { type: 'text' } },
+      fields: {
+        name: { type: 'text' }, sku: { type: 'text' }, n: { type: 'number' }, m: { type: 'number' }, note: { type: 'text' },
+        // [#41986] The columns a cross-dataset clash is judged by the load's own compare, or not at all.
+        at: { type: 'time' }, when: { type: 'datetime' }, total: { type: 'summary' }, api_key: { type: 'secret' },
+        account: { type: 'lookup', reference: 'probe_ref' },
+      },
     },
+    probe_ref: { name: 'probe_ref', fields: { name: { type: 'text' } } },
   };
   return {
     getObject: vi.fn(async (name: string) => objects[name]),
@@ -243,8 +249,9 @@ describe('[#41938] a seed record that repeats a key of its dataset', () => {
 });
 
 /**
- * [#41986] Two `upsert` / `update` datasets of one object in one load that
- * name one key and set a column both name to different values.
+ * [#41986] Two `upsert` / `update` datasets of one object, from one package,
+ * in one load, that name one key and set a column both name to values the row
+ * cannot hold at once.
  *
  * Measured on `origin/main` before this file (card step 1, and the matrix
  * below): the load reads an object's rows once per dataset, so each of the two
@@ -252,13 +259,13 @@ describe('[#41938] a seed record that repeats a key of its dataset', () => {
  * writes over three loads), the later dataset's value winning, with no error.
  *
  * Pinned: the later record is refused with one error naming both datasets
- * (their ordinal among the object's datasets in the load, and mode), both
- * record indexes, the key and its value, and the clashing column; the earlier
- * record loads; an unchanged replay writes nothing. Shapes that settle stay
- * unrefused and settle: disjoint columns, equal values, any `ignore` side,
- * locale scopes that share no tag, an expression value, a create-only column,
- * and hotcrm's shape (an `ignore` dataset and an `update` dataset of one
- * column only, from two packages).
+ * (`data[n]`, their position in the load's list, and mode), both record
+ * indexes, the key and its value, and the clashing column; the earlier record
+ * loads; an unchanged replay writes nothing. "Differs" is the replay's own
+ * compare, so every control below gives the two records DIFFERENT authored
+ * values that settle (or that the load does not judge), and each goes red when
+ * its exemption is deleted. A record holds its key only once it wrote or
+ * matched its row. Datasets of two packages are never judged together.
  *
  * Harness: this file's, above.
  */
@@ -273,16 +280,18 @@ const crossDataset = (mode: string, records: Array<Record<string, unknown>>, ext
 });
 
 /** Three loads of `seeds` over one store: the writes and errors of each, and the rows after. */
-async function loadThrice(seeds: any[]) {
-  const { engine, store, writes } = createEngine();
+async function loadThrice(seeds: any[], initial: Record<string, any[]> = {}, config: Record<string, unknown> = {}) {
+  const { engine, store, writes } = createEngine(initial);
   const perLoad: Array<{ writes: number; errors: any[] }> = [];
   for (let i = 0; i < 3; i++) {
     const before = writes.length;
-    const result = await load(engine, seeds);
+    const result = await load(engine, seeds, config);
     perLoad.push({ writes: writes.length - before, errors: result.errors });
   }
   return { perLoad, rows: store.probe_obj ?? [] };
 }
+
+const REF_ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
 
 describe('[#41986] two writing datasets of one object that set one key differently', () => {
   it('A: upsert n=10 / upsert n=20 refuses the later record, naming both datasets, and the row settles', async () => {
@@ -302,9 +311,9 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(error.field).toBe('n');
     expect(error.targetField).toBe('(externalId)');
     expect(error.attemptedValue).toBe(20);
-    expect(error.message.split(':')[0]).toBe("Seed record #0 of 'probe_obj' dataset #2 ('upsert') was NOT loaded");
+    expect(error.message.split(':')[0]).toBe("Seed record #0 of 'probe_obj' data[1] ('upsert') was NOT loaded");
     expect(error.message).toContain('(name = "e")');
-    expect(error.message).toContain("record #0 of 'probe_obj' dataset #1 ('upsert')");
+    expect(error.message).toContain("record #0 of 'probe_obj' data[0] ('upsert')");
     expect(error.message).toContain("'n' (20 here, 10 there)");
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(store.probe_obj).toHaveLength(1);
@@ -328,8 +337,8 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(perLoad.map((l) => l.writes)).toEqual([1, 0, 0]);
     for (const { errors } of perLoad) {
       expect(errors).toHaveLength(1);
-      expect(errors[0].message.split(':')[0]).toBe("Seed record #0 of 'probe_obj' dataset #2 ('update') was NOT loaded");
-      expect(errors[0].message).toContain("record #0 of 'probe_obj' dataset #1 ('upsert')");
+      expect(errors[0].message.split(':')[0]).toBe("Seed record #0 of 'probe_obj' data[1] ('update') was NOT loaded");
+      expect(errors[0].message).toContain("record #0 of 'probe_obj' data[0] ('upsert')");
       expect(errors[0].field).toBe('n');
     }
     expect(rows).toHaveLength(1);
@@ -353,8 +362,65 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(store.probe_obj.map((r) => [r.name, r.n]).sort()).toEqual([['e', 10], ['f', 1]]);
   });
 
-  // Controls: every shape that settles stays unrefused and settles after load 0.
-  const settling: Array<[string, any[], number[]]> = [
+  it('S1: a composite key listed in another field order is one key', async () => {
+    const { perLoad, rows } = await loadThrice([
+      crossDataset('upsert', [{ name: 'y', sku: 'c1', n: 1 }], { externalId: ['name', 'sku'] }),
+      crossDataset('upsert', [{ name: 'y', sku: 'c1', n: 2 }], { externalId: ['sku', 'name'] }),
+    ]);
+    expect(perLoad.map((l) => l.errors.map((e) => [e.message.split(':')[0], e.field]))).toEqual(Array(3).fill([
+      ["Seed record #0 of 'probe_obj' data[1] ('upsert') was NOT loaded", 'n'],
+    ]));
+    expect(perLoad.map((l) => l.writes)).toEqual([1, 0, 0]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].n).toBe(1);
+  });
+
+  it('S3: an earlier `update` that finds no row holds no key, so the later `upsert` lands', async () => {
+    const { perLoad, rows } = await loadThrice([
+      crossDataset('update', [{ name: 'e', n: 10 }]),
+      crossDataset('upsert', [{ name: 'e', n: 20 }]),
+    ]);
+    // Load 1: the update finds no row and the upsert inserts n=20. From load 2
+    // the update matches that row and writes n=10, and the upsert is refused.
+    expect(perLoad[0].errors).toEqual([]);
+    expect(perLoad.map((l) => l.writes)).toEqual([1, 1, 0]);
+    expect(perLoad.slice(1).map((l) => l.errors.map((e) => e.message.split(':')[0]))).toEqual(Array(2).fill([
+      "Seed record #0 of 'probe_obj' data[1] ('upsert') was NOT loaded",
+    ]));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].n).toBe(10);
+  });
+
+  it('S3: an earlier record dropped for an unresolvable reference holds no key', async () => {
+    // Single pass: a reference that resolves to nothing drops its record (no pass 2 to defer it to).
+    const { perLoad, rows } = await loadThrice([
+      crossDataset('upsert', [{ name: 'e', n: 10, account: 'nobody' }]),
+      crossDataset('upsert', [{ name: 'e', n: 20 }]),
+    ], {}, { multiPass: false });
+    for (const { errors } of perLoad) {
+      expect(errors.some((e) => e.message.includes('was NOT loaded: its key'))).toBe(false);
+    }
+    expect(rows).toHaveLength(1);
+    expect(rows[0].n).toBe(20);
+  });
+
+  it('S5: a masked column is neither compared nor printed, in the text or as the attempted value', async () => {
+    const { perLoad } = await loadThrice([
+      crossDataset('upsert', [{ name: 'e', api_key: 'sk-first-credential', n: 10 }]),
+      crossDataset('upsert', [{ name: 'e', api_key: 'sk-later-credential', n: 20 }]),
+    ]);
+    const [error] = perLoad[0].errors;
+    expect(perLoad[0].errors).toHaveLength(1);
+    expect(error.field).toBe('n');
+    expect(error.attemptedValue).toBe(20);
+    expect(error.message).not.toContain('api_key');
+    expect(error.message).not.toContain('sk-first-credential');
+    expect(error.message).not.toContain('sk-later-credential');
+  });
+
+  // Controls: shapes that settle, or that the load does not judge, stay unrefused.
+  // Every pair below gives the two records DIFFERENT authored values for the column.
+  const settling: Array<[string, any[], number[] | undefined]> = [
     ['B: upsert n / upsert m (columns not both named)',
       [crossDataset('upsert', [{ name: 'e', n: 10 }]), crossDataset('upsert', [{ name: 'e', m: 5 }])], [2, 0, 0]],
     ['C: upsert n=10 / upsert n=10 (equal values)',
@@ -367,20 +433,49 @@ describe('[#41986] two writing datasets of one object that set one key different
       [crossDataset('ignore', [{ name: 'e', n: 10 }]), crossDataset('upsert', [{ name: 'e', n: 20 }])], [2, 0, 0]],
     ['H: upsert n=10 / ignore n=20',
       [crossDataset('upsert', [{ name: 'e', n: 10 }]), crossDataset('ignore', [{ name: 'e', n: 20 }])], [1, 0, 0]],
-    ["control: locale scopes that share no tag (only one loads under a load that names a locale)",
+    ["M1: a time column spelled '09:15' and '09:15:00' (one stored value)",
+      [crossDataset('upsert', [{ name: 'e', at: '09:15' }]), crossDataset('upsert', [{ name: 'e', at: '09:15:00' }])], [1, 0, 0]],
+    ["M1: a datetime column spelled '2026-03-01' and '2026-03-01T00:00:00Z' (one stored value)",
+      [crossDataset('upsert', [{ name: 'e', when: '2026-03-01' }]),
+        crossDataset('upsert', [{ name: 'e', when: '2026-03-01T00:00:00Z' }])], [1, 0, 0]],
+    ['M1: a roll-up (summary) column, which a seed never writes',
+      [crossDataset('upsert', [{ name: 'e', total: 1 }]), crossDataset('upsert', [{ name: 'e', total: 2 }])], [1, 0, 0]],
+    ['M1: a column the read path masks (secret)',
+      [crossDataset('upsert', [{ name: 'e', api_key: 'sk-one' }]), crossDataset('upsert', [{ name: 'e', api_key: 'sk-two' }])],
+      undefined],
+    ['M1: `id` on a dataset keyed on another field',
+      [crossDataset('upsert', [{ name: 'e', id: 'row-a', n: 10 }]), crossDataset('update', [{ name: 'e', id: 'row-b', n: 10 }])],
+      undefined],
+    ['M1: a reference authored by natural key and by id (one row)',
+      [crossDataset('upsert', [{ name: 'e', account: 'acme' }]), crossDataset('upsert', [{ name: 'e', account: REF_ID }])],
+      undefined],
+    ['S2: locale scopes that share no tag (under a load that names no locale, both load)',
       [crossDataset('upsert', [{ name: 'e', n: 10 }], { locale: ['en'] }),
-        crossDataset('upsert', [{ name: 'e', n: 10 }], { locale: ['zh-CN'] })], [1, 0, 0]],
-    ['control: a column written on create only is not compared',
+        crossDataset('upsert', [{ name: 'e', n: 20 }], { locale: ['zh-CN'] })], undefined],
+    ['a column written on create only is not compared',
       [crossDataset('upsert', [{ name: 'e', n: 10 }], { columns: { n: { applyOn: 'create' } } }),
-        crossDataset('upsert', [{ name: 'e', n: 10 }])], [1, 0, 0]],
+        crossDataset('upsert', [{ name: 'e', n: 20 }])], [2, 0, 0]],
   ];
   for (const [label, seeds, expected] of settling) {
-    it(`${label} is not refused and settles`, async () => {
-      const { perLoad } = await loadThrice(seeds);
+    it(`${label} is not refused`, async () => {
+      const { perLoad } = await loadThrice(seeds, { probe_ref: [{ id: REF_ID, name: 'acme' }] });
       expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
-      expect(perLoad.map((l) => l.writes)).toEqual(expected);
+      if (expected) expect(perLoad.map((l) => l.writes)).toEqual(expected);
     });
   }
+
+  it('S2: env lists that share no environment are not judged, also where the load cannot resolve one', async () => {
+    vi.stubEnv('NODE_ENV', '');
+    try {
+      const { perLoad } = await loadThrice([
+        crossDataset('upsert', [{ name: 'e', n: 10 }], { env: ['dev'] }),
+        crossDataset('upsert', [{ name: 'e', n: 20 }], { env: ['prod'] }),
+      ]);
+      expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('control: values of two types, or an expression, are not compared (a refusal needs two literals of one type)', async () => {
     const { perLoad } = await loadThrice([
@@ -391,10 +486,26 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
   });
 
-  it("control (hotcrm's shape): an `ignore` dataset of one package and an `update` of one column from another", async () => {
+  it('S4: datasets of two packages are never judged together, also where they clash', async () => {
+    const { perLoad } = await loadThrice([
+      crossDataset('upsert', [{ name: 'e', n: 10 }], { _packageId: 'com.example.base' }),
+      crossDataset('upsert', [{ name: 'e', n: 20 }], { _packageId: 'com.example.addon' }),
+    ]);
+    expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
+  });
+
+  it('S4: datasets of one package (one `_packageId`) are judged', async () => {
+    const { perLoad } = await loadThrice([
+      crossDataset('upsert', [{ name: 'e', n: 10 }], { _packageId: 'com.example.base' }),
+      crossDataset('upsert', [{ name: 'e', n: 20 }], { _packageId: 'com.example.base' }),
+    ]);
+    expect(perLoad.map((l) => l.errors.map((e) => e.field))).toEqual([['n'], ['n'], ['n']]);
+  });
+
+  it("S4 control (hotcrm's shape): an `ignore` dataset of one package and an `update` of one column from another", async () => {
     // Package A ships the row create-only; package B fills one column of it.
-    const packageA = [crossDataset('ignore', [{ name: 'Acme Annual Renewal', n: 10, note: 'from A' }])];
-    const packageB = [crossDataset('update', [{ name: 'Acme Annual Renewal', m: 7 }])];
+    const packageA = [crossDataset('ignore', [{ name: 'Acme Annual Renewal', n: 10, note: 'from A' }], { _packageId: 'crm.sales' })];
+    const packageB = [crossDataset('update', [{ name: 'Acme Annual Renewal', m: 7 }], { _packageId: 'crm.revenue' })];
     const { perLoad, rows } = await loadThrice([...packageA, ...packageB]);
     expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
     expect(perLoad.map((l) => l.writes)).toEqual([2, 0, 0]);
@@ -410,8 +521,8 @@ describe('[#41986] two writing datasets of one object that set one key different
     ]);
     expect(perLoad.map((l) => l.writes)).toEqual([2, 0, 0]);
     expect(perLoad[0].errors).toHaveLength(1);
-    expect(perLoad[0].errors[0].message.split(':')[0]).toBe("Seed record #0 of 'probe_obj' dataset #3 ('update') was NOT loaded");
-    expect(perLoad[0].errors[0].message).toContain("record #0 of 'probe_obj' dataset #2 ('upsert')");
+    expect(perLoad[0].errors[0].message.split(':')[0]).toBe("Seed record #0 of 'probe_obj' data[2] ('update') was NOT loaded");
+    expect(perLoad[0].errors[0].message).toContain("record #0 of 'probe_obj' data[1] ('upsert')");
     expect(rows[0]).toMatchObject({ n: 10, m: 5 });
   });
 });

@@ -2380,7 +2380,8 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // one object in one package that name one key and set a column both name to
   // different values (they rewrote the row on every load). That half needs the
   // package's other datasets, so the runtime door, which sees the one `seed`
-  // item being written, cannot judge it: there the load refuses it instead.
+  // item being written, cannot judge it: there the load refuses it instead,
+  // for the datasets of one package. Neither judges two packages together.
   {
     name: 'validateSeedRepeatedKeys',
     tier: 'gating',
