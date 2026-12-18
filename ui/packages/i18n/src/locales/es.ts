@@ -4464,7 +4464,7 @@ const es = {
       parentPurged: "No se puede restaurar: el registro principal ({{parent}}) se eliminó de forma permanente.",
       packageUninstalled: "No se puede restaurar: se desinstaló el paquete que proporcionaba {{object}}.",
       parentInRecycleBin: "Aún no se puede restaurar: el registro principal ({{parent}}) también está en la papelera. Restáuralo primero.",
-      approvalCancelled: 'No se puede restaurar: este registro de {{object}} se eliminó mientras su aprobación estaba en curso, y esa aprobación se canceló. Vuelve a crear el registro y envíalo a aprobación.',
+      approvalCancelled: 'No se puede restaurar: el registro de {{object}} que se recuperaría se eliminó mientras su aprobación estaba en curso, y esa aprobación se canceló. Vuelve a crear ese registro de {{object}} y envíalo a aprobación.',
       notFound: "Este registro ya no está en la papelera. Es posible que se haya eliminado de forma permanente.",
       permissionDenied: "No tienes permiso para restaurar este registro.",
       notAvailable: "La papelera no está disponible en esta implementación.",

@@ -4459,7 +4459,7 @@ const pt = {
       parentPurged: "Não é possível restaurar: o registro pai ({{parent}}) foi excluído permanentemente.",
       packageUninstalled: "Não é possível restaurar: o pacote que fornecia {{object}} foi desinstalado.",
       parentInRecycleBin: "Ainda não é possível restaurar: o registro pai ({{parent}}) também está na lixeira. Restaure-o primeiro.",
-      approvalCancelled: 'Não é possível restaurar: este registro de {{object}} foi excluído enquanto sua aprovação estava em andamento, e essa aprovação foi cancelada. Crie o registro novamente e envie-o para aprovação.',
+      approvalCancelled: 'Não é possível restaurar: o registro de {{object}} que seria recuperado foi excluído enquanto sua aprovação estava em andamento, e essa aprovação foi cancelada. Crie esse registro de {{object}} novamente e envie-o para aprovação.',
       notFound: "Este registro não está mais na lixeira. Ele pode ter sido excluído permanentemente.",
       permissionDenied: "Você não tem permissão para restaurar este registro.",
       notAvailable: "A lixeira não está disponível nesta implantação.",

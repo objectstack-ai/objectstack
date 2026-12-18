@@ -693,7 +693,7 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'recycleBin.refusal.parentPurged': "Can't restore: the {{parent}} record it belonged to has been permanently deleted.",
   'recycleBin.refusal.packageUninstalled': "Can't restore: the package that provided {{object}} has been uninstalled.",
   'recycleBin.refusal.parentInRecycleBin': "Can't restore yet: the {{parent}} record it belongs to is also in the recycle bin. Restore that record first.",
-  'recycleBin.refusal.approvalCancelled': "Can't restore: this {{object}} record was deleted while its approval was in progress, and that approval was cancelled. Create the record again and submit it for approval.",
+  'recycleBin.refusal.approvalCancelled': "Can't restore: the {{object}} record it would bring back was deleted while its approval was in progress, and that approval was cancelled. Create that {{object}} record again and submit it for approval.",
   'recycleBin.refusal.notFound': 'This record is no longer in the recycle bin. It may have been purged.',
   'recycleBin.refusal.permissionDenied': "You don't have permission to restore this record.",
   'recycleBin.refusal.notAvailable': 'The recycle bin is not available on this deployment.',
