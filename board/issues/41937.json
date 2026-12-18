@@ -1,0 +1,31 @@
+{
+  "number": 41937,
+  "kind": "issue",
+  "title": "/api/v1/openapi.json documents data operations that the server refuses by enable.apiMethods or apiEnabled (1230 of 4543 operations answer 405)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T06:59:52Z",
+  "updated_at": "2026-12-18T07:29:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41937",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41915 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:workflow · Bug · Impeded (a machine-readable surface documents operations the server refuses) · builders, SDK/codegen and AI clients, often · measured, full sweep on 2 boots → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `openapi 405 apiMethods` (open and closed issues) → 11 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nSDKs, codegen and AI clients read openapi.json; 1230 of its 4543 operations answer 405, so anything generated from it calls doors that do not exist.\n\n## Finding\nQA-source: api-backend.openapi-paths-answer-live · clause 1 (\"no documented operation answers the routing 404 or a 405\")\n\nReproduction (stock showcase, os dev, signed in as admin@objectos.ai; reproduced on localhost:42091 and localhost:42090):\n1. GET /api/v1/openapi.json returns 200 with 3662 path keys.\n2. The document lists /api/v1/data/sys_device_code with get and post, and /api/v1/data/sys_device_code/{id} with get, patch and delete.\n3. GET /api/v1/data/sys_device_code answers 405 `{\"code\":\"OBJECT_API_METHOD_NOT_ALLOWED\",\"error\":\"API operation 'list' is not allowed on object 'sys_device_code'\",\"allowed\":[\"get\"]}`. POST and PATCH answer the same 405 with allowed get.\n4. The document lists PATCH /api/v1/data/sys_session/{id}. PATCH /api/v1/data/sys_session/ID answers 405 with allowed get, list, aggregate, export.\n5. The document lists /api/v1/data/sys_oauth_consent and /api/v1/data/sys_oauth_consent/{id}. GET /api/v1/data/sys_oauth_consent answers 404 OBJECT_API_DISABLED (\"not exposed via the API\").\n6. Full sweep of every documented operation, with path params filled from seeded rows: 1230 answer 405 OBJECT_API_METHOD_NOT_ALLOWED. 1132 of them are on objects of the stock boot. They include list, create and update on sys_device_code and update on sys_session. The others are recycle-bin, updateMany, deleteMany, clone, change-owner, import and batch on about 70 system objects. No documented operation answered the routing 404.\n\nMechanism:\n- packages/rest/src/discovery-routes.ts:650-678 is step 3 of the openapi.json enrichment. It expands every `{object}` template for every registered object (`for (const obj of objects) expanded[p.replace('{object}', obj)] = def;`, line 671-672). It never consults the object's enable.apiEnabled or enable.apiMethods.\n- The data routes gate the same objects at request time. packages/rest/src/rest-server.ts:575-610 has apiExposureDenialReason / resolveEffectiveApiMethods: apiEnabled false gives 404 OBJECT_API_DISABLED, and an operation outside apiMethods gives 405 OBJECT_API_METHOD_NOT_ALLOWED.\n- The document and the gate therefore read different sources. A client generated from the document gets one 405 or 404 per call on these paths.\n\nExpected: the `{object}` expansion leaves out objects with apiEnabled false, and per object leaves out the operations outside the effective apiMethods set. The data paths would then carry only operations the server serves.\n\nActual: every object gets every templated operation. The server refuses 1230 documented operations with 405, and the sys_oauth_consent paths with 404 OBJECT_API_DISABLED.\n\nDedupe words: openapi, object expansion, apiMethods, 405, documented"
+}

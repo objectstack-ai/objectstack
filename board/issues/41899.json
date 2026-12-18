@@ -1,0 +1,32 @@
+{
+  "number": 41899,
+  "kind": "issue",
+  "title": "Studio AI agent page: run tabs at the top of the item page, no design canvas",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-18T05:25:47Z",
+  "updated_at": "2026-12-18T06:20:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41899",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Why\n\nThe maintainer, on the agent page screenshots of objectstack#41779 (2026-12-18, project thread):\n- 「截图同意，但是我的问题是这个预览本身有价值吗」\n- 「试运行等也应该拆到顶部tab吧，这里的设计预览很奇怪」\n\nToday an agent's 预览 tab is a two-pane canvas (`ui/packages/app-shell/src/views/metadata-admin/previews/AgentPreview.tsx`). The left pane has a 设计/预览 toggle and four inner tabs: 概要, 试运行, 运行记录, 后台运行. The right pane holds the properties form. Problems:\n- 概要 is the default inner tab and only repeats the form (label, role, active, model, write-back, instructions, skills, planning, guardrails).\n- 概要 is worse than the form in two places. Its skill chips show bare machine names with no flag, so a switched-off skill looks healthy there while the form flags it. Its memory rail reads `memory.shortTerm.maxMessages` / `memory.longTerm.store`, which `AgentSchema` no longer has.\n- The parts with real value are the run surfaces (试运行, 运行记录, 后台运行). None of them is in the form, and they sit two levels deep inside a canvas.\n\n## What to build\n\nFor an agent item page (`ResourceEditPage` → `ItemToolTabs`):\n\n1. A customer agent, for a caller the run routes admit (`manage_metadata`, as today), gets this top tab strip:\n   详情 · 试运行 · 运行记录 · 后台运行 · 被引用 · 历史 · 源码.\n   - 详情 is the full-width form.\n   - 试运行, 运行记录 and 后台运行 are today's panels (`AgentTestRun…`, `useAgentRuns`, `AgentBackgroundPanel`), each with its own `?tab=` address.\n   - 试运行 keeps today's rules: a draft runs only as saved and only as a preview, and nothing calls a model until the button is pressed.\n2. The agent has no 预览 tab and no design canvas. 概要 is removed.\n   - The note 「工具来自所关联的技能；知识依据在指令中描述。」 moves under the skills picker as part of its help.\n   - The background tab's 「未运行」 mark moves to the top tab label.\n3. A platform agent (`ask` / `build`), a create draft, or a caller without `manage_metadata` gets 详情 · 被引用 · 历史 · 源码 with the full-width form. For a platform agent, 「在对话中试用」 moves to the page header.\n4. Old links keep working. `?tab=preview` on an agent opens 试运行 for a customer agent and 详情 otherwise.\n\n## Constraints\n\n- ItemToolTabs' six-tab list comes from epic objectstack#36890 decision 8 and ADR-0146 D1 as amended on 2026-11-24 (\"the canvas IS the preview\"). Tabs that a type contributes are a change to that record, so an ADR-0146 D1 amendment (governed, maintainer hand-merge) goes with or before the code PR.\n- UI rule for this project: post a mockup first, then attach desktop (1280) and phone (390) screenshots in zh-CN to the PR. The maintainer approves the pictures before landing.\n- Tests that pin today's shape:\n  - `AgentPreview.test.tsx` (overview chips, pills, tools note, the four inner tab names);\n  - `AgentPreview.emptyCollection-8520.test.tsx`;\n  - the `ResourceEditPage` agent tests.\n\n## Acceptance\n\n- The customer agent page shows the seven top tabs above. There is no canvas, and 详情 is the full-width form.\n- Each run tab is addressable and survives a refresh. A run is still a deliberate button press.\n- Platform agent, create draft and read-only caller pages show the four tabs and no empty pane.\n- `?tab=preview` lands as stated.\n- zh-CN desktop and phone screenshots are approved by the maintainer."
+}

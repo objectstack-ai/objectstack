@@ -1,0 +1,37 @@
+{
+  "number": 41882,
+  "kind": "pull_request",
+  "title": "docs(skills): the option-label rule's scope names the parent's field group, not the retired relatedList 'primary'",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T03:08:21Z",
+  "updated_at": "2026-12-18T06:45:25Z",
+  "closed_at": "2026-12-18T06:45:23Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-18T06:45:23Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41882",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgLyrD13bnDYhuQgfi5RqsAv)_\nPart of #41416\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:对外发布的数据技能里,讲「选项要写值不写标签」这条检查管到哪里的三行说明,从已退役的子表字段写法改成现在的事实,即由父对象的字段分组来放置明细表。\n- 属于「布局只认父对象的主动声明」专题,替照着技能写应用的人和智能体解决「技能还在教已经退役的写法」。\n- 出错只会让这三行说明读起来不准,不影响任何已运行的应用,可直接撤回。\n- 请合并本 PR(对外发布的技能文字属受管面,只能由你合)。\n\n## What changes\n\n`skills/objectstack-data/rules/validation.md`, section Option Values, the three lines the part 1 review noted (seat note on the card, lines 51, 63 and 65):\n\n- The list of places where `display-rule-option-label` refuses a label said \"`master_detail` or `relatedList: 'primary'` lookup `inlineColumns`\". It now says \"the `inlineColumns` of a relationship a parent field group places (`fieldGroups[].relatedList`)\".\n- The list of what is accepted and silently unmatched said \"other lookups' `inlineColumns`\". It now says \"an unplaced relationship's `inlineColumns`\", which also covers a `master_detail` no group places.\n- The same list said a field's `parent.F` has no single header with \"two, or a `master_detail` whose `relatedList` is not `'primary'`\". It now says \"two, or none placed\".\n\nThe rest of the second hunk is the same sentence re-wrapped, so the paragraph keeps its width; no other word changes. One patch changeset for `@objectstack/skills`.\n\nThis PR leaves the card open. The remainder of its part 2 waits on two retirements that have not landed: `relatedListColumns` is still a live key that `relationships.md` teaches, and `inlineTitle` and `relatedListTitle` are still live keys that the i18n skill teaches.\n\n## Why\n\nThe child field's `relatedList: 'primary'` no longer says where a list sits: a field group of the parent places the child for both relationship types. The rule reads that placement (`lineGridHeaderOf` and `lineGridHeaders` in `packages/lint/src/validate-validation-rule-option-labels.ts`, read at `origin/main` 9b155a88):\n\n- a column predicate is judged only where a field group of the referenced object places the child, for a `master_detail` as for a lookup;\n- `parent.F` in a field's `uiReadonlyWhen` is judged only when the placed relationships of the line reference exactly one object.\n\nThe rule's own explanation text (`packages/lint/src/rule-explanations/publish-time-inert-refusals.ts`) already says this; the skill was the copy left behind.\n\n## Skill size\n\n| Reading | Before (9b155a88) | After (763b9574) |\n|:--|--:|--:|\n| `rules/validation.md` lines | 466 | 466 |\n| `rules/validation.md` bytes | 18983 | 18981 |\n| `rules/validation.md` tokens (ceiling 4746) | 4746 | 4746 |\n| Every `SKILL.md` together, lines | 2139 | 2139 |\n| Every file under `skills/`, lines | 23182 | 23182 |\n| Ratcheted authored tokens | 186435 | 186435 |\n\nNo ratchet row moves. The file had one byte of headroom, so the added pointer to `fieldGroups[].relatedList` is paid by the shorter third line.\n\n## Tests\n\nNo code changes, so no new test and no ablation. The behaviour the three lines now describe is pinned on `main` in `packages/lint/src/validate-validation-rule-option-labels.test.ts`, cited at 9b155a88 and not re-run here:\n\n- \"item 1: an unplaced master_detail draws no line grid, so neither root of its grid is judged\" (the `#41714` describe);\n- \"item 2: a group an extension places on the header draws the grid\";\n- \"a field's `uiReadonlyWhen` `parent.F` is not judged where the grid has no single header\".\n\n## Live check\n\nNOT MEASURED, missing credential: `claude auth status` in this container answers `loggedIn: false`, `authMethod: none`, and no API key is set or would be used. The eval seat, which holds the subscription login, owes the pair on this head and on the merge base: `pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-data --case KEY` for the `objectstack-data` cases that ask about a choice label in a line-grid column. No eval case names any of the three lines (grep of `skills/objectstack-data/evals/` for `display-rule-option-label` and for `'primary'`: 0 hits), so no case changes verdict by construction.\n\n## Acceptance notes\n\n- \"Placed\" is the word `rules/relationships.md` of the same skill already uses for a field group that carries `relatedList`, so the three lines introduce no new term.\n- The paragraph does not say which layers a placing group may come from (the parent's own groups, an extension's, a `.custom` arrangement). The rule's explanation text does, and the skill line is a scope summary; adding it would need bytes the file does not have.\n- Commits carry the model-free trailer pair AGENTS.md prescribes.\n\n## Verification\n\nRead first: the two hunks of `skills/objectstack-data/rules/validation.md` (the risk is the phrase \"a relationship a parent field group places\": check it against `lineGridHeaderOf`).\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs` exits 0 and prints `ratcheted (authored) 186435 / 186435 (+0)`.\n\n<details><summary>Local gates (head 763b9574)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 52 commands. 50 exit 0 at this head, exit codes captured before any pipe, among them `node scripts/check-skills-token-ratchet.mjs`, `node ui/scripts/check-skill-eval-tokens.mjs`, `pnpm check:skill-links`, `pnpm check:skill-identifier-liveness`, `pnpm check:skill-compatibility`, `pnpm check:skill-frame-sync`, `pnpm --filter @objectstack/spec run check:skill-served-sections`, `pnpm --filter @objectstack/lint run check:doc-formula-expressions`, `pnpm check:doc-authoring`, `pnpm check:nul-bytes`, `node scripts/check-empty-changeset.mjs` and `node scripts/check-adr-0087-registration.mjs`. NOT MEASURED, exit 3, prerequisite not met (each needs a whole-workspace build, and the diff touches no package): `pnpm check:dual-build-cjs-loads`, `pnpm check:lean-entry-closure`. `--ran` reconciliation: `52 derived, 50 run, 2 NOT-MEASURED, 0 UNRUN`. `pnpm check:dts-closure` and `pnpm check:sourcemap-no-sources-content` exit 0 over the five packages built in this worktree only; CI sweeps a full build.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CY3m3PNk8iCAKoCxMT)_\n"
+}

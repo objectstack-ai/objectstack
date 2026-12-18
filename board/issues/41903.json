@@ -1,0 +1,35 @@
+{
+  "number": 41903,
+  "kind": "issue",
+  "title": "objectql: pin that a beforeInsert hook at priority 9 reads no stamp and at 10 and the default reads it (follow-up of #34196)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T05:53:22Z",
+  "updated_at": "2026-12-18T07:23:58Z",
+  "closed_at": "2026-12-18T07:22:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41903",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (review follow-up of landed work with a named reach) · Source: fleet\nType: Task · area:build · Grade: p3 — test-only pin; no user-visible behaviour changes today.\nFollow-up of #34196 row #34194 (PR #41855, merged 2026-12-18): contract L2 7830877270, finding N1 (with N2 for the header).\nReader: zone ob-build of repo:objectstack@os-bill (or the weekly area:build sweep).\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open stamp priority beforeInsert pin` — 0 open hits.\nIf-never-done: shipped-text — #41855 accepts an unguarded `created_at`/`updated_at` ordering in a `beforeInsert` hook condition at priority ≥ 10 because the stamp hook runs first; if the stamp's priority or registration order moves, the lint and the docs keep promising it while the engine reads null, and nothing goes red.\n\n## What\nPR #41855 measured the engine boundary in a deleted scratch test (priorities 1, 5, 9 read null; 10, 11, 50, 100 and none read the stamp). The committed tests are lint and publish-door tests; the lint spells 10 and 100 as its own constants, and the tie at 10 rests on `sys_stamp_audit_insert` (priority 10, `packages/objectql/src/plugin.ts`) being registered before any package hook.\n\n## Work\nOne objectql test that binds a `beforeInsert` hook at priority 9, 10 and the default, and asserts what each condition reads for `created_at` (null at 9; the stamp at 10 and default). Its header carries the N2 sentence: the tie at 10 keeps registration order for package hooks bound after `ObjectQLPlugin.start`; a hook registered directly on the engine before the plugin starts is outside this measurement.\n\n## Acceptance\nThe test lands and goes red if the stamp hook's priority or registration order changes."
+}

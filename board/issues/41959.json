@@ -1,0 +1,33 @@
+{
+  "number": 41959,
+  "kind": "pull_request",
+  "title": "fix(spec): nav-keywords-empty-list-refused stays listed for a stack that contributes navigation through its manifest",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T07:36:30Z",
+  "updated_at": "2026-12-18T08:04:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41959",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\nFixes #40442\nClause-②: no\nMetadata-protocol: none\n\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5QKtGofS9Qyf1x4Czx2m9T)_\n\n## 维护者速读\n- 开发者跑升级检查时,「导航关键词不能是空列表」这条升级提示从此对所有项目都列出,不再对只靠清单贡献导航的项目误判为不相关。\n- 来自上一张同类修复（应用导航地址只认安全协议）复审时发现的同一漏洞,本卡补齐这一条。\n- 出错的后果只是多列或少列一条提示,不改任何拒收规则;直接撤回即可。\n- 无。\n\n## What changes\n\n- `packages/spec/src/migrations/entries/semantic/19.nav-keywords-empty-list-refused.ts`: the entry drops `relevantWhen: { kind: 'stack-declares', keys: ['apps', 'translations'] }`, with a comment in the shape of `19.ui-app-nav-url-scheme-set-closed`. A navigation item can also be authored in `manifest.navigationContributions[].items` (`NavigationContributionSchema.items` is `NavigationItemSchema`, so `keywords: []` is refused there too), and `SemanticRelevanceKey` excludes `manifest`, so the question proved a contributing stack absent. The entry is now listed for every stack (ADR-0087 D3, never silence).\n- `semantic-relevance.test.ts`: the `EXPECTED_RELEVANCE` row for the entry is removed.\n- `semantic-relevance-coverage-38929.test.ts`: the id leaves the `apps[]` and `translations[]` site rows.\n- One patch changeset for `@objectstack/spec`.\n\nRoute: A (drop the question), as the card and the claim (7833453411) measured. Route B (teach the evaluator the `manifest.navigationContributions` carrier) would widen the exported `SemanticRelevanceKey` type, a contract change, so it is larger and was not taken.\n\n## Tests\n\nHead f5fc0786.\n\n<details><summary>spec migrations suite</summary>\n\n`pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/migrations` under `os-verify-lock`: Test Files 7 passed (7), Tests 272 passed | 15 todo (287), VERDICT command-exit 0. The `EXPECTED_RELEVANCE` equality test pins the removed row. The coverage report now prints `19:nav-keywords-empty-list-refused` among the entries with no question.\n</details>\n\n## Acceptance notes\n\n- The entry now appears on the coverage test's unjudged list (printed, plus an `it.todo`), like `19.ui-app-nav-url-scheme-set-closed`. No STAYS_LISTED class fits \"a carrier the vocabulary cannot name\" (`code` / `deployment` / `every-stack`), and adding a class is outside this card. Both entries can move together if a later card teaches the evaluator that carrier.\n- What is refused, and how, is unchanged; only the default list of `os migrate meta` changes.\n\n## Verification\n\nRead first: the entry file (the only behaviour change), then the two table rows.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run src/migrations/semantic-relevance.test.ts` passes, and `grep -c nav-keywords packages/spec/src/migrations/semantic-relevance*.test.ts` prints 0 for both files.\n\n<details><summary>local gates (head f5fc0786)</summary>\n\nFrom `dispatch-gates.mjs --commands`: every listed `node` gate exits 0, including `check-adr-0087-registration --base origin/main`, `check-changeset-no-major`, `check-empty-changeset` and `check-issue-citations`. One exception: `check-plugin-teardown-shape --self-test` exits 3 with \"Deepen the clone\" (shallow checkout, fixture pinned to a commit). NOT MEASURED locally; CI owns it. `pnpm --filter @objectstack/cli exec vitest run test/migrate-meta-engine-guidance.test.ts` was NOT MEASURED locally (it needs the built spec dist); CI's Test Core runs it. `overlap-check.mjs`: origin/main merges cleanly; #41779 shares the two tables and merges cleanly.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXQCL8gQ7yjTqWTybT\n"
+}

@@ -2,9 +2,9 @@
   "number": 41844,
   "kind": "pull_request",
   "title": "fix(lint)!: refuse a hook condition that reads through a reference field",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -13,21 +13,26 @@
   "labels": [
     "documentation",
     "needs:dogfood-battery",
+    "pm:awaiting-merge",
     "size/m",
     "tests",
     "tooling"
   ],
   "assignees": [
-    "os-yushun"
+    "os-bill"
   ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-17T23:40:52Z",
-  "updated_at": "2026-12-18T01:47:19Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 3,
+  "updated_at": "2026-12-18T07:10:23Z",
+  "closed_at": "2026-12-18T07:10:21Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-18T07:10:21Z",
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41844",
   "body": "Fixes #41832\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — no skills/** text teaches a hook condition that reads through a reference field (the hook `condition` section of objectstack-data's data-hooks.md and objectstack-formula's traps teach `record` / `previous` column reads only), and the build finding names its own repair\n\n## 维护者速读\n\n- 用户能看到什么变化:应用作者写的钩子触发条件如果去读关联记录上的字段(比如负责人的姓名),现在在构建和两个发布入口就被拦下并指明是哪一跳;以前能发布成功,但之后只要关联字段有值,该对象上的每次新建和修改都会被拒。\n- 为什么做:属于\"构建通过、运行时拒绝\"这一类校验补齐工作,替所有在钩子条件里读关联记录的应用作者解决保存全部失败的问题。\n- 出错会怎样:已存储的钩子不会被改写,也不影响启动;只是下次发布这类钩子会被拒并给出修法,撤回本次合并即可恢复原样。\n- 要你做什么:无。\n\n## What changes\n\nRoute: a **build / door refusal** (narrowing), not run-time hydration. Grounding:\n\n- ADR-0137 D1 (\"a predicate slot accepts only what the engine can actually run\") — the hook condition gate binds the record and `previous` only and loads no related record, so a read through a reference cannot run.\n- The same shape is already refused at authoring on the field-rule slots (`fieldTraversalMessage`, the #20078 traversal refusal in `validate-expressions.ts`), and PR #41826 (same family, #41004 / #41005 / #34195) refuses author-time what the runtime refuses at write, through declared and injected lookups alike, under `Metadata-protocol: narrowed`.\n- Hydrating hook conditions would be a new engine capability (only `validations[]` conditions and formula fields read one hop today); nothing in the card or a ruling asks for it.\n\nThe change:\n\n1. New sibling module `packages/lint/src/validate-hook-condition-traversals.ts` (`validate-expressions.ts` is over 1,000 lines, so the new pass lives beside it; the host file gains one import, one index build and two call lines). A hook with a write event whose `condition` reads THROUGH a reference field of a named target (declared `lookup` / `master_detail` / `user` / `tree`, or the injected `owner_id`, `created_by`, `updated_by`, `organization_id`, `owning_business_unit_id`), on the `record` or `previous` root, in any spelling (`.`, `.?`, `[]`, inside `has()`), is an error finding naming the hop and the field type. `os validate` / `os build` and the runtime publish gate (single-item `hook` publish and a `publish-drafts` batch) give the same finding; the door answers 422 `INVALID_METADATA`.\n2. Still accepted: reading the reference as a value (`record.parent == 'acc_1'`, `record.parent != null`), a hook on `object: '*'`, and a hook on read events only (the read-event pass judges it).\n3. ADR-0087 semantic entry `hook-condition-reference-traversal-refused` (no D2 conversion: where the decision should move depends on author intent), listed in the two reviewed relevance tables.\n\nRead first (by risk):\n1. `packages/lint/src/validate-hook-condition-traversals.ts` — `buildHookConditionReferenceIndex`: the declared + injected reference set; an over-wide set would refuse a legitimate condition.\n2. `packages/lint/src/validate-expressions.ts` hunks at the two hook `check(...)` calls — gated on `guardNulls` (write events) so read-event-only hooks are untouched.\n3. `packages/spec/src/migrations/entries/semantic/19.hook-condition-reference-traversal-refused.ts` — the upgrade notice text.\n\nTwo-minute verification: `pnpm --filter @objectstack/lint exec vitest run src/validate-hook-condition-traversals.test.ts` — expect 13 passed, including the three CONTROL cases (value compare, validation rule, read-event hook) staying clean.\n\n## Tests\n\nAll readings on head `9fe66badd3` (branch tip `6e230afcb6` merged with origin/main `f1b75cc303`).\n\n<details><summary>Package tests and typecheck</summary>\n\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2` — Test Files 278 passed (278), Tests 10995 passed.\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/shared/ src/migrations/` — Test Files 48 passed (48), Tests 1371 passed, 14 todo (covers retired-key-migrate-sentence.test.ts and every semantic-registry reader under those two dirs).\n- `pnpm --filter @objectstack/metadata-protocol exec vitest run src/runtime-authoring-gate.hook-condition-reference-traversal.test.ts` — 6 passed (declared lookup and injected `owner_id`, single publish and `publish-drafts` batch, asserting 422 `INVALID_METADATA`; plus controls).\n- `pnpm --filter @objectstack/objectql exec vitest run src/hook-condition-merged-record.test.ts` — 17 passed (engine: a declared lookup and injected `owner_id` refuse the write that sets the reference with `HookConditionError`, accept the one that leaves it empty; control evaluates).\n- `pnpm --filter @objectstack/cli exec vitest run test/migrate-meta-engine-guidance.test.ts` — 3 passed.\n- `run typecheck` for lint, spec, metadata-protocol, objectql — exit 0.\n\n</details>\n\n<details><summary>Ablation</summary>\n\nBoth `hookConditionTraversalIssues` call sites in `validate-expressions.ts` disabled on disk, lint rebuilt (dist grep confirmed the mutation): lint traversal test 10 failed / 3 passed (the 3 CONTROL cases), door test 4 failed / 2 passed (the 2 CONTROL cases). Restored, rebuilt, both green again (13/13, 6/6).\n\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --ran FILE` — \"97 derived, 95 run, 2 NOT-MEASURED, 0 UNRUN\"; every run family exit 0.\n\n- NOT MEASURED: `node scripts/check-plugin-teardown-shape.mjs --self-test`, reason: shallow clone, the self-test cannot read its pinned positive control (checker health only, not a verdict on this diff).\n- NOT MEASURED: `pnpm check:dual-build-cjs-loads`, reason: needs every workspace package built; CI owns it.\n- `node scripts/pm/overlap-check.mjs` — origin/main and #41826, #41779 merge cleanly; #41631 conflicts in `validate-expressions.ts` (see Acceptance notes).\n\n</details>\n\n## Acceptance notes\n\n- Textual conflict with open PR #41631 (read-event hook condition members) in `packages/lint/src/validate-expressions.ts`; whichever lands second resolves it. #41826 merges cleanly with this branch.\n- Stored metadata is not rewritten and not refused at boot; the next publish of such a hook is refused with the repair named.\n- File surface: beyond `validate-expressions.ts`, the pass lives in a new sibling module (the host file exceeds 1,000 lines); the engine test in `packages/objectql/src/` pins the run-time behaviour the card's Done-when asks for, with no engine source change; `authored-site-expression.test.ts` classifies the new pass in its walk-push table.\n- Out of scope, not filed: none found in this round.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7iVRXaYxswSsjo67k\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7iVRXaYxswSsjo67k -->\n"

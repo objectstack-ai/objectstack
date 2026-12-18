@@ -15,18 +15,20 @@
     "bug",
     "domain:server",
     "finding",
-    "pm:queue",
-    "priority:p3"
+    "pm:dispatched",
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T21:19:38Z",
-  "updated_at": "2026-12-17T22:14:24Z",
+  "updated_at": "2026-12-18T07:21:21Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41837",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · PR #41836 (card #39177), dev report 7821170094 out-of-scope finding (class b)\nIf-never-done: customer-visible — a stored permission set whose field row omits `readable` hides that field from readers, although the spec defaults `readable` to true.\n\n## What\n\nA stored permission set reaches the field merge unparsed, so `FieldPermissionSchema`'s default `readable: true` is never applied. `protocol-save.ts` stores the authored body; `DatabaseLoader.convertRow` (`packages/metadata/src/loaders/database-loader.ts`) applies only stored-item conversions; `PermissionEvaluator` hands listed bodies to `getFieldPermissions`; and `fieldPermissionVote` (`packages/core/src/security/effective-object-permissions.ts`) reads `readable === true`. A stored row such as `{ editable: false }` therefore votes no read on an entry without `viewAllFields`, where the schema default would vote one.\n\nReach: NOT MEASURED at a public door, code trace only. No named producer writes such a row today (Studio's permission matrix writes both flags; no skill or example omits `readable`). Fails closed (hides), not open.\n\n## Done when\n\n- Field permissions read from a stored permission set get the schema's defaults (parse at load, or the vote reads the default), so an omitted `readable` means readable.\n- A test pins a stored field row without `readable` voting a read.\n\nDedupe words: fieldPermissionVote unparsed, readable default, stored permission set, convertRow permission parse, omitted readable field row."

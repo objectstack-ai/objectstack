@@ -1,0 +1,31 @@
+{
+  "number": 41931,
+  "kind": "issue",
+  "title": "A parked approval of a flow saved through the metadata door can never be decided after a server restart (409 RESUME_TARGET_LOST, mislabelled \"deleted or edited\")",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T06:55:37Z",
+  "updated_at": "2026-12-18T07:29:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41931",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41916 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:workflow · Bug · Broken (a parked approval can never be decided, no workaround) · approvers of any flow authored through Studio or the metadata door, after every server restart · measured, 2 restarts → priority:p1\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `RESUME_TARGET_LOST restart` (open and closed issues) → 10 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nEvery pending approval of a Studio-authored flow strands at the next restart: approvers cannot decide it and the SLA auto-decisions fail, with a message that blames an edit that never happened.\n\n## Finding\nQA-source: QA run unpinned:approvals (this record) · approvals.sla-escalation · observed beside the clauses (also hit on the round-1 auto_approve / auto_reject escalations)\n\nReproduction (stock showcase dev boot, own port and file DB, dev admin):\n1. POST /api/v1/packages/com.example.showcase/ensure-customization (201).\n2. PUT /api/v1/meta/flow/qa_sla_control?package=com.example.showcase.custom with an active autolaunched flow: start on showcase_field_zoo record-after-create, one approval node with approvers [{type: 'user', value: 'usr_showcase_phone_demo'}], behavior first_response, approve/reject edges to end nodes. Answer 200 'Saved flow … state=active'.\n3. POST /api/v1/data/showcase_field_zoo {name, f_master_detail: a project id}. A request opens for Mei Phone; its run is paused at the approval node.\n4. Before any restart, a decision on such a request resumes normally (observed many times in this run).\n5. Stop the server (SIGTERM to its process group) and boot it again on the same DB.\n6. GET /api/v1/automation/qa_sla_control answers 200 (the flow is registered and active).\n7. Sign in as Mei Phone; POST /api/v1/approvals/requests/REQUEST_ID/approve {comment}.\n\nExpected: 200, the decision is recorded and the run resumes down its approve edge.\nActual: 409 {code RESUME_TARGET_LOST, \"the flow run 'run_…' behind request … can never be resumed: Flow 'com.example.showcase.custom/qa_sla_control' not found for run 'run_…' (the flow was deleted or edited while the run was paused). Nothing was recorded. An administrator can recall the request to release the record.\"}. The flow was neither deleted nor edited. The same happens to the SLA sweep: an auto_approve / auto_reject escalation after the restart writes its escalate row and then the comment \"SLA escalation auto_approve — not applied: … RESUME_TARGET_LOST …\", leaving the request pending.\n\nReproduced twice on fresh restarts (requests areq_d6257b11 / areq_bdce96db after restart 1, areq_74614775 after restart 2). Control: a run started AFTER the restart resumes fine (areq_c61869e5, 200 resumed true).\n\nMechanism (read, not proven):\n- The suspended run stored flowName 'com.example.showcase.custom/qa_sla_control', the qualified slot key (packages/services/service-automation/src/flow-slots.ts qualifiedFlowKey — used \"while two or more [slots] hold the name\"), presumably because the save-time registration briefly co-held the name.\n- After the reboot only one slot holds the name, so the engine files it under the bare name; resolveResumeTarget (packages/services/service-automation/src/run-resume.ts:1130) does this.flows.get(run.flowName) with the stored qualified key and finds nothing. Persisted suspended runs are not re-keyed when the key folds back.\n- The error text blames a deletion or edit that did not happen.\n\nImpact: every approval pending on a flow authored at runtime (Studio / metadata door) is stranded by any restart or deploy; only an administrator recall releases the record.\n\nDedupe words: resume target lost, restart, qualified flow key, metadata flow, stranded approval"
+}

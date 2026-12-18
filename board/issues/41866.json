@@ -1,0 +1,37 @@
+{
+  "number": 41866,
+  "kind": "pull_request",
+  "title": "fix(studio): free-plan Background tab offers no trigger edit and no missing Bind button",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "pm:accepted",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T02:24:15Z",
+  "updated_at": "2026-12-18T03:42:11Z",
+  "closed_at": "2026-12-18T03:42:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T03:42:09Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41866",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSVvmKTwju6Av22HC7NHG8bR)_\n\nPart of #41839 — the seat closes the card after the merge.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：免费版管理员打开 AI 员工的「后台运行」页签，「什么时候运行」卡右上角不再有「在表单里修改」（云端免费版保存 AI 员工会被拒）；「还没绑定账号」下面不再说「用上方『绑定账号』选一个」（免费版上方没有这个按钮），改成「升级到付费套餐后再绑定账号。」\n- 顺带：AI 员工被停用、未启用、没设后台触发且没绑账号时，上方同样没有「绑定账号」按钮，这几种情况下提示也只留身份那一句，不再指向不存在的按钮。\n- 其他状态（没绑账号、已暂停、账号停用、席位不足、运行中）不变，「在表单里修改」照旧。\n- 属于 AI 员工专题（cloud#5023）；纯界面，可直接撤回。要 Jack 看截图同意后才合并。\n\n## What changes\n\n`ui/packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.tsx`:\n\n1. **\"When it runs\" card.** `TriggerCard`'s `onEdit` is now optional; the panel passes it for every reason except `free_plan`, so under `free_plan` the card draws no \"Change in the form\". A host that answers `free_plan` may refuse saving the agent (the cloud free plan answers 403), so the link would lead to a save that fails. The card stays read-only content; the strip's \"See plans\" remains the one next step.\n2. **Unbound empty state.** It names the strip's \"Bind account\" button only when the strip draws it: `no_account` for someone who may change the agent. Otherwise:\n   - `free_plan` and may change: new `engine.agentBackground.account.noneHintFreePlan` — \"Background runs use an AI service account's identity, never a person's. Bind one after upgrading to a paid plan.\" / 「后台运行只用 AI 服务账号的身份，不会用任何人的身份。升级到付费套餐后再绑定账号。」 It states an order (upgrade, then bind), not that upgrading alone draws the button.\n   - every other case (read-only; or `agent_disabled` / `agent_inactive` / `no_trigger` with no account, where the strip's step is a different one): the existing identity-only sentence (`noneHintReadOnly`), nothing actionable.\n\nThe framework names no plan beyond the `free_plan` word and \"paid plan\", which the switch hint already uses. en + zh studio catalogues (the only two shipped). Changeset: `@object-ui/app-shell` + `@object-ui/i18n` patch.\n\nWidening beyond the order: the order scoped point 2 to `free_plan`; the same dangling reference held under `agent_disabled` / `agent_inactive` / `no_trigger` when unbound (those reasons come before `no_account` in the contract's order, so the strip never draws Bind there). The order allowed \"keep the hint only when the Bind button is present\", which fixes all of them with one rule, so this PR takes that rule.\n\n## Tests\n\n`AgentBackgroundPanel.test.tsx`: new `describe('#41839 …')`, 12 cases; file 48/48.\n\n- `free_plan` (en, zh-CN): no edit link, no Bind, the hint is the new sentence, no text \"Bind account\"/「绑定账号」 or \"Change in the form\"/「在表单里修改」 anywhere in the panel; \"See plans\" still there.\n- `free_plan` with no published trigger: \"none\" line, no edit link. `free_plan` read-only: identity sentence only.\n- Unchanged: `no_account` keeps Bind, the edit link and the hint that points at Bind; `paused` / `no_seat` / `account_suspended` / running keep the edit link.\n- `agent_disabled` / `agent_inactive` / `no_trigger` unbound: hint does not mention Bind; edit link stays.\n\nAblations (each restored after): edit link always drawn → 4 red (the free-plan cases only); old hint rule (`canChange` alone) → 5 red (both free-plan locale cases + the three unbound non-`no_account` reasons).\n\nLocal gates: `check:i18n-keys`, `check:i18n-drift`, `check:i18n-dead-keys` exit 0. Derived gates (`dispatch-gates.mjs --commands`, 38): 36 run, 35 green; `pnpm --dir ui exec vitest run scripts/` green on a 2-worker re-run (174 files / 5,243 tests) after the first run was OOM-killed on the shared box. NOT MEASURED locally, left to CI: `check-adr-0087-registration.mjs --self-test` (420 s local timeout, no verdict) and `check:changeset-gate-self-tests` (known to exceed the local budget, not started).\n\n## Screenshots\n\nLight theme, rendered from the real `AgentBackgroundPanel` with a fixture `free_plan` answer (unbound, switch off, published trigger) through a temporary console entry, not committed. Desktop 1280 px and phone 390 px, en and zh-CN, before and after; handed to the maintainer for review in the project thread.\n\nQuality line: ① content stays in the existing cards; ② the one next step (\"See plans\") sits in the strip that names it; ③ n/a; ④ no new state; ⑤ the trigger card header loses a dangling link, no new whitespace; ⑥ no style change.\n\n## Verification\n\nOne minute: `cd ui && pnpm exec vitest run packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx` — 48 pass, including the 12 tagged #41839 (needs `turbo run build --filter='@object-ui/app-shell^...'` first in a fresh tree).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjQuCyZhUscDKiw7KLK\n\n<!-- signed: repo:cloud@hotlong · hotlong · session_01Q4EjjQuCyZhUscDKiw7KLK -->\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

@@ -1,0 +1,30 @@
+{
+  "number": 41968,
+  "kind": "issue",
+  "title": "MySQL column restatement follow-ups of #41753: MariaDB catalog spelling, TEXT MODIFY cost on large tables, BIT / binary-literal DEFAULTs",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T08:13:59Z",
+  "updated_at": "2026-12-18T08:13:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41968",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ② review follow-up with named locations (PR #41753 for #39764: contract L2 7832240040, delta 7833055703, items N4 N1 N2; os-bill intake #40880 comment 7833113524) · Source: fleet\nType: Bug · area:data · Grade: p3 — Impeded × operators on MySQL-family databases: the restatement #41753 added may mis-spell MariaDB defaults, may copy large tables at boot without saying so, and restates BIT/binary DEFAULTs as a quoted string.\nIf-never-done: wrong-data — on MariaDB, or for a BIT / binary-literal DEFAULT, the in-place MODIFY restates the column default in a form the server reads differently, so a reconcile can change a column's default silently.\nBlocked-by: #41753\nDedupe: `mysql-column-restatement MariaDB`, `restatement BIT default`, `MODIFY TEXT table copy` — no open card; #39764 is the parent sweep.\n\n## Items (one card: same module `packages/drivers/driver-sql/src/mysql-column-restatement.ts`, plus `mysql-text-to-varchar.ts`)\n1. N4 — MariaDB: restate from MariaDB's catalog spelling too (its `COLUMN_DEFAULT` quoting differs), and give `mysql-text-to-varchar.ts`'s inline restatement the same treatment; a live MariaDB cell.\n2. N1 — measure once whether the boot-reconcile MODIFY on TEXT columns of a large pre-#37320 table is metadata-only or a table copy (MySQL 8.0, ALGORITHM reported); record the reading and add a changeset line saying what an operator should expect.\n3. N2 — BIT / binary-literal DEFAULTs (`b'1'`, `0x…`) are restated as a quoted string: add a unit cell that pins the right spelling, or a decline arm that leaves such a column untouched and says so.\n\nReader: ot-data zone (os-tesla seat), after #41753 merges."
+}

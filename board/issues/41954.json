@@ -1,0 +1,31 @@
+{
+  "number": 41954,
+  "kind": "issue",
+  "title": "lint: retyping a published field into a reference does not re-judge hook conditions already published against it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T07:18:08Z",
+  "updated_at": "2026-12-18T08:18:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41954",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (contract-review follow-up) · Source: fleet\nType: Task · area:build · Grade: p3 — nit N2 of contract review 7830151370 on PR #41844 (#41832, merged). Sweep row: same shape as the sibling passes; batch into the area:build sweep.\nIf-never-done: wrong-data — an object publish that retypes a field into a lookup skips the hook passes, so a hook condition reading through it is not refused and faults at run time.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open object publish retype reference re-judge hooks` — none besides the source.\n\n## Work\n- On an object publish that changes a field's type to a reference, re-run the hook-condition traversal pass (`packages/lint/src/validate-hook-condition-traversals.ts`) for hooks already published against that object, as the sibling passes do or as they are planned to.\n\n## Acceptance\nA pin: publish a hook reading `record.x.name` with `x` scalar, then retype `x` to a lookup → the publish is refused with the #41832 finding."
+}

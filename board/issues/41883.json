@@ -1,0 +1,37 @@
+{
+  "number": 41883,
+  "kind": "pull_request",
+  "title": "feat(rest): export forwardCredentialInFlight, a non-spending forward credential check",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T03:29:10Z",
+  "updated_at": "2026-12-18T05:25:27Z",
+  "closed_at": "2026-12-18T05:25:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T05:25:25Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41883",
+  "body": "Fixes #41830\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：这是给云端中间件用的内部检查函数，界面和接口行为都不变。\n- 为什么做：智能体动作转发的凭据检查，云端现在自己抄了一份判断条件，改成直接调用平台提供的检查，免得两边悄悄不一致。\n- 出错会怎样：最坏是云端的对话额度检查把智能体请求当成匿名请求；这个新函数不消耗凭据、不建立身份，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `packages/rest/src/forward-credential.ts`: the redeem's conditions are split into two private predicates, `presentedSlot` (the forward's own handle in this async chain, not spent) and `bindingHolds` (not expired, same method, same route). `redeemForwardCredential` calls the first, spends, then calls the second, so its behaviour is unchanged, including spending on a refused-but-own presentation.\n- New export `forwardCredentialInFlight(presented, method, url): boolean` runs the same two predicates and spends nothing. It answers a yes/no only and never the agent: only the redeem establishes a principal.\n- `packages/rest/src/index.ts`: re-exports it beside `redeemForwardCredential`.\n- Changeset: `@objectstack/rest` patch (kind `none`).\n\nRead first: `forward-credential.ts` `redeemForwardCredential` (the risk hunk: the spend must stay between the two predicates, so an own handle presented with the wrong method is still spent).\n\n## Tests\n\n`packages/rest/src/forward-credential.test.ts` gains four cases for the card's acceptance: true inside the forward's chain and a redeem afterwards still succeeds; false outside the chain and after the forward answered; false over the network (another async chain) even with the live handle, spending nothing; and false for wrong handle, method, route, spent, or expired, none of which spends.\n\n<details><summary>Local runs at d30fa147</summary>\n\n- `vitest run src/forward-credential.test.ts src/rest-forward-credential-agent.test.ts`: `Test Files 2 passed (2)`, `Tests 18 passed (18)`.\n- `pnpm --filter @objectstack/rest typecheck`: exit 0, `check:test-typecheck: OK`.\n- Ablation: `forwardCredentialInFlight` reduced to `slot !== undefined` (binding skipped): `Tests 1 failed | 12 passed (13)`, the conditions case red; restored.\n- Derived gate families (`dispatch-gates.mjs --commands`): 68 derived, 66 exit 0, 2 NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test` (exit 3, its positive control is pinned to a commit the shallow clone lacks) and `check:dual-build-cjs-loads` (exit 3, PREREQUISITE NOT MET: needs every package's dist, CI builds it). `--ran` reconciliation: 0 UNRUN.\n\n</details>\n\n## Acceptance notes\n\n- None.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/rest exec vitest run src/forward-credential.test.ts`, expect 13 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbGoh6tpGfshK9bGfH\n"
+}

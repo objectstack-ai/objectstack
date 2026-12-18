@@ -1,0 +1,30 @@
+{
+  "number": 41955,
+  "kind": "issue",
+  "title": "objectql: pin that a hook condition reading through a reference is refused on update, not only insert",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T07:19:04Z",
+  "updated_at": "2026-12-18T08:18:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41955",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (contract-review follow-up) · Source: fleet\nType: Task · area:build · Grade: p3 — nit N3 of contract review 7830151370 on PR #41844 (#41832, merged).\nIf-never-done: shipped-text — `.changeset/41832-hook-condition-reference-traversal.md` says the shape \"refused every create and update that set the reference\"; only insert is measured.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open hook condition merged record update pin` — none besides the source.\n\n## Work\n- `packages/objectql/src/hook-condition-merged-record.test.ts`: add an update case on the merged-record path that sets the reference, asserting the same refusal the insert case asserts. Test-only.\n\n## Acceptance\nThe update pin passes and goes red when the merged-record path stops reading the reference."
+}

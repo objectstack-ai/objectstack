@@ -1,0 +1,31 @@
+{
+  "number": 41902,
+  "kind": "pull_request",
+  "title": "fix(pm): os-verify-lock self-test releases its legacy holder itself, not on a 3s timer",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T05:47:34Z",
+  "updated_at": "2026-12-18T06:13:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41902",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao71gtT93fAKKkLLubBgwQXZ)_\n\nFixes #41130\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改车队内部验证锁脚本的自测,主干上那条偶发变红的工具检查不再随机器忙闲而红。\n- 为什么做:这条自测偶尔在主干上变红,每次都要有人打开日志才能分清是真坏还是机器慢。\n- 出错会怎样:只影响这条自测本身,最坏是它照旧偶发变红;可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`scripts/pm/os-verify-lock.sh`, self-test only, the legacy free-hand holder above the two cases\n\"a legacy free-hand holder blocks the entry point too\" and \"--status names an unregistered legacy holder as such\".\n\n- Before: the holder was `flock LOCK -c 'sleep 3'`, and the suite slept a fixed 0.7s before the first case.\n- After: the holder loops until a release file exists (bounded at 60s, so a killed suite cannot keep the lock long).\n  The suite waits until the lock is actually held (`lock_is_held`, up to 10s) before the first case, and creates\n  the release file only after the second case, then waits for the holder as before.\n- Every assertion is kept as it was: same two cases, same expected values, nothing skipped or loosened.\n\nRoot cause, measured (not the dispatch's first assumption): the holder was already holding when the cases ran (the\nneighbouring \"blocks the entry point\" case stayed green in the red run on main and in every local red). What ran\nout was the holder's fixed 3s. The blocked 1s attempt plus one `--status` run are two full starts of a ~5,000-line\nscript; on a loaded runner the sequence passed 3s, the holder let go, and `--status` read `lock is free`.\n\n## Tests\n\n<details><summary>Reproduction of the red on the old arrangement (4-core box, 8 busy loops pinned to the suite's core)</summary>\n\nA standalone copy of the old sequence (`sleep 3` holder, `sleep 0.7`, blocked attempt, `--status`), run 4 times:\n\n```\nblock_rc=99 status=yes elapsed=3.364375534\nblock_rc=99 status=yes elapsed=2.121249441\nblock_rc=99 status=yes elapsed=2.208487912\nblock_rc=99 status=no elapsed=3.276046201\n```\n\nThe red run is the same shape as main's: first case green (99), second case `no`, after more than 3s.\n</details>\n\n<details><summary>New arrangement under the same load, 6 runs</summary>\n\n```\nblock_rc=99 status=yes elapsed=1.375921011 polls=0\nblock_rc=99 status=yes elapsed=2.346124188 polls=0\nblock_rc=99 status=yes elapsed=1.288157318 polls=0\nblock_rc=99 status=yes elapsed=2.457272358 polls=0\nblock_rc=99 status=yes elapsed=2.491988367 polls=0\nblock_rc=99 status=yes elapsed=1.208387371 polls=0\n```\n</details>\n\n<details><summary>Full self-test at the head of this PR</summary>\n\n- Idle box: `bash scripts/pm/os-verify-lock.sh --self-test` exit 0, 266 cases passed, 0 failed.\n- Under load (12 busy loops on 4 cores): exit 0, 266 passed, 0 failed, 2m25s.\n</details>\n\n## Acceptance notes\n\n- The other contention cases in the same suite still use fixed sleeps (the entry-point holder `sleep 7`, the FIFO\n  holder `sleep 3`). They have far more slack than the 3s this case had, and no red of theirs is on record; they are\n  outside this card's one case and are left as they are.\n\n## Verification\n\n- Read first: the legacy-holder block in `mode_self_test` (search for `#41130`).\n- Two-minute check: `bash scripts/pm/os-verify-lock.sh --self-test`, expect `all cases pass`; the CI lane is\n  `Lint · scoped · tooling self-tests`, step `Verify-lock entry-point self-test`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyVCZF6hAjMhzQ6pqo\n"
+}

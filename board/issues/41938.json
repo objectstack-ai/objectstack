@@ -1,0 +1,33 @@
+{
+  "number": 41938,
+  "kind": "issue",
+  "title": "Upsert seed with a repeated externalId value inserts duplicate rows silently, then rewrites one row on every replay",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:data",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T07:00:45Z",
+  "updated_at": "2026-12-18T08:16:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41938",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41925 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:data · Bug · Severe (duplicate rows stored, reported as success) · rare configuration (a seed that repeats an externalId) · measured, 2 fresh seeds and 3 replays → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `seed upsert duplicate externalId` (open and closed issues) → 34 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nAn upsert seed that repeats an externalId is accepted, inserts duplicates while reporting success, and rewrites a row on every replay, so a seed never settles.\n\n## Finding\nQA-source: #41925 · platform-core.seed-mode-matrix · observed beside the clauses (off-clause probe on the seed draft + publish-drafts door)\n\n**Build:** framework ce0c0e20, showcase boot on a scratch writable package, admin persona.\n\n**Reproduction (API, admin session, Origin set to the boot's localhost origin):**\n\n1. `POST /api/v1/packages` body `{\"manifest\":{\"id\":\"com.example.seedprobe\",\"name\":\"QA seed probe\",\"version\":\"0.1.0\",\"type\":\"app\"}}` (201; namespace seedprobe).\n2. `PUT /api/v1/meta/object/seedprobe_obj?package=com.example.seedprobe&mode=draft` body `{\"name\":\"seedprobe_obj\",\"label\":\"SP\",\"pluralLabel\":\"SPs\",\"sharingModel\":\"public_read_write\",\"fields\":{\"name\":{\"type\":\"text\",\"label\":\"Name\"},\"n\":{\"type\":\"number\",\"label\":\"N\"}}}`, then `POST /api/v1/packages/com.example.seedprobe/publish-drafts` `{}`.\n3. `PUT /api/v1/meta/seed/seedprobe_dup2?package=com.example.seedprobe&mode=draft` body `{\"object\":\"seedprobe_obj\",\"mode\":\"upsert\",\"records\":[{\"name\":\"e\",\"n\":10},{\"name\":\"e\",\"n\":20}]}` (externalId defaults to `name`).\n4. `POST /api/v1/packages/com.example.seedprobe/publish-drafts` `{}`.\n5. `GET /api/v1/data/seedprobe_obj?filter={\"name\":\"e\"}`.\n6. Re-save the same draft unchanged and publish again; repeat once more; read the rows after each.\n\n**Expected:** the draft save refuses a dataset whose externalId values repeat (or the load refuses or reports the repeated record); at most one row per key exists; a replay of an unchanged upsert seed writes nothing (the isNoOpReplay skip the seed-mode-matrix item relies on).\n\n**Actual:**\n\n- Step 3 answers 200 (draft saved, no issue raised).\n- Step 4 answers outcome `published`, `seedApplied` `{success: true, inserted: 2, updated: 0}`, zero errors.\n- Step 5 returns 2 rows with name `e` (n 10 and n 20, two ids).\n- Each replay (step 6) reports `inserted 0, updated 1`, matching only one of the two rows, and that row's `n` alternates between the two declared values (observed 2, 1, 2, 1 across replays on the first probe seed `seedprobe_dup`, `updated_at` bumped each time). The load never converges and every replay writes.\n\nReproduced on two fresh seeds (`seedprobe_dup` with key `d`, `seedprobe_dup2` with key `e`) and three replays.\n\n**Mechanism (as far as read):** the draft schema (`packages/spec/src/data/seed.zod.ts`, SeedSchema) carries no uniqueness check on externalId values inside one dataset; in the loader (`packages/metadata-protocol/src/seed-loader.ts`, SeedLoaderService) pass 1 matches each record against existing rows, so two new records with the same key both miss and both insert; on replay both match the first matching row and each overwrites it in turn. The exact matching site was not located in this run.\n\n**Impact:** a seed author's typo (a repeated key) duplicates rows on first load with a clean success report, and every later boot/publish/install replay churns a row (phantom edits in history, hooks and state-machine validation re-run) — the churn class isNoOpReplay exists to prevent.\n\n**Dedupe words:** seed upsert duplicate externalId churn"
+}

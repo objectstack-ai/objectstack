@@ -1,0 +1,33 @@
+{
+  "number": 41956,
+  "kind": "pull_request",
+  "title": "fix(core): a stored field row that omits readable reads the field, as the spec default says",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T07:21:19Z",
+  "updated_at": "2026-12-18T08:17:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41956",
+  "body": "Fixes #41837\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在环境里保存的权限集，若某字段规则只写了“不可编辑”而没写“可读”，持有人现在能看到该字段（之前被整列隐藏），与规范默认值一致。\n- 为什么做：数据权限这块的缺陷修复，替管理员解决“明明只想锁编辑，结果字段整个看不见”的问题。\n- 出错会怎样：受影响的只是这类只写了编辑位的已存权限集的持有人，他们会多看到本应可读的字段；明确写了不可读的字段仍然隐藏，本改动可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`FieldPermissionSchema` defaults `readable` to `true`, but a permission set saved through the metadata door is stored as authored and reaches the field-level-security merges unparsed. `fieldPermissionVote` (`packages/core/src/security/effective-object-permissions.ts`), the one vote both merges read (`PermissionEvaluator.getFieldPermissions` and `buildEffectiveFieldPermissions` for `/auth/me/permissions`, plus `fieldVoteSources`), read each bit as `=== true`, so a stored row `{ editable: false }` voted no read.\n\nThe vote now reads an omitted bit as the schema's own default, taken from `FieldPermissionSchema.parse({})` once (never restated in core), and a spelled bit only when it is `true`, so a non-boolean value still grants nothing. `editable`'s default is `false`, so the edit vote is unchanged for every input; only an omitted `readable` moves.\n\nRoute chosen: the vote reads the default (one of the two routes the card names), not parse-at-load. Measured: the stored body reaches the vote through at least two unparsed loaders, the engine-registry hydration in `metadata-protocol` (`loadMetaFromDb` → `hydrateOverlayIntoRegistry`, which the security catalog reads FIRST) and `DatabaseLoader` behind the metadata service, plus the save door's write-through. A parse in `DatabaseLoader.convertRow` alone would not have reached the catalog's answer, and the metadata door serves the stored body verbatim on purpose. `fieldPermissionVote` is the single runtime reader of the `readable` bit (repo grep), so the fix sits where every source meets.\n\nFiles to read first:\n1. `packages/core/src/security/effective-object-permissions.ts`, `fieldPermissionVote` and the new `fieldRowBit` (the only behaviour change).\n2. `packages/core/src/security/effective-object-permissions.test.ts`, the replaced `{}` pin (it pinned the defect: `{}` voted `readable: false`) and the two new pins.\n\n## Tests\n\n<details><summary>Public door, before and after (showcase, --fresh, same probe script)</summary>\n\nStored `probe_fls_41837` through `PUT /api/v1/meta/permission/probe_fls_41837?package=...` with `objects.showcase_account.allowRead: true` and `fields['showcase_account.website']: { editable: false }`, granted it to an admin-created plain user through `POST /api/v1/data/sys_user_permission_set`, then read as that user. `GET /api/v1/meta/permission/probe_fls_41837` serves the field row as `{\"editable\":false}` in both runs.\n\nBefore (core built at base d9faf2e4):\n- `GET /api/v1/auth/me/permissions`: `fields['showcase_account.website']` = `{\"readable\":false,\"editable\":false}`\n- `GET /api/v1/data/showcase_account/ID`: `website` absent from the record\n\nAfter (core built at this branch):\n- `GET /api/v1/auth/me/permissions`: `{\"readable\":true,\"editable\":false}`\n- `GET /api/v1/data/showcase_account/ID`: `website` = `\"https://probe.example.com\"`\n\nOnly `packages/core/dist` carries the changed code (grep of every package dist), so the two runs differ by the core build alone.\n</details>\n\n<details><summary>Unit and package runs</summary>\n\n- `pnpm --filter @objectstack/core test`: 173 files / 4001 tests passed.\n- `pnpm --filter @objectstack/core typecheck` (incl. `check:test-typecheck` over the test layer): exit 0.\n- `@objectstack/plugin-security`, the 103 test files that name `readable`, `getFieldPermissions`, `fieldVoteSources` or `buildEffectiveFieldPermissions`: 3429 passed, 7 skipped.\n- Ablation (`scripts/ablation-replace.mjs`, `return fieldRowDefaults[bit] === true;` to `return false;`): the two new pins fail, 74 others pass; restored, `git diff HEAD` empty.\n</details>\n\n## Acceptance notes\n\n- Behaviour change, by design: a holder of a stored set whose field row omits `readable` now reads that field. A row that spells `readable: false` still hides it; `editable` is unchanged for every input. A code-declared set that went through the schema parse already carried `readable: true` and is unaffected.\n- `Metadata-protocol: none`: no spec key, value or default changes; the runtime now honours the default the spec already declares.\n- Defaults that move with this route: only `readable` (the one `FieldPermissionSchema` default that is not `false`). Other permission-set defaults are `false` and were read equivalently already; `AdminScope.includeSubtree` (default `true`) is already read as `!== false` by the delegated-admin gate.\n- Noted, not fixed here (other gate family): Studio's permission matrix cell (`ui/packages/app-shell/src/views/metadata-admin/permission-slice.ts`, `fieldRuleCell`) also reads `entry.readable === true`, so a stored `{ editable: false }` row would draw Read unchecked although the runtime now grants it. Code trace only, not measured in a browser.\n\n## Verification\n\nTwo minutes: boot `pnpm --filter @objectstack/example-showcase dev -- --fresh -p PORT`, save a permission set whose only field row is `{ editable: false }`, grant it to a non-admin user, and read `/api/v1/auth/me/permissions` as that user: the field reads `readable: true`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibvXh3NayDq6TDxX263)_\n"
+}

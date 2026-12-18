@@ -2,8 +2,8 @@
   "number": 41839,
   "kind": "issue",
   "title": "Studio Background tab: free-plan state still links to trigger edit and a missing Bind button",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ai",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T21:32:32Z",
-  "updated_at": "2026-12-18T01:57:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T03:43:44Z",
+  "closed_at": "2026-12-18T03:43:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41839",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Problem\n\nFollow-up to #41824 (found in the L2 of #41835). On the Studio Background tab, when the host answers `free_plan`, two cards still point the admin at actions they cannot complete:\n\n1. **\"When it runs\" card** shows 「在表单里修改」 / \"Change in the form\". The form opens, but on the cloud free plan every agent save and publish is refused with 403, so the admin edits and then hits an error.\n2. **Account card with no account bound** says to use the \"Bind account\" button above, but under `free_plan` the strip shows only \"See plans\", so there is no Bind button anywhere on the tab.\n\n## Direction\n\nPer blocker reason, hide or relabel the trigger card's edit link while the reason is `free_plan` (point at plans instead), and make the unbound-account hint not reference a button that is not drawn. Behaviour change in the panel, not copy only. Same root as #41824 (free plan refuses agent saves).\n\nIf-never-done: a free-plan admin is sent into a form whose save is refused, or told to press a button that does not exist."

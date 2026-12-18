@@ -2,8 +2,8 @@
   "number": 41850,
   "kind": "issue",
   "title": "Checklist: name the unpinned active items (no automated.ref) as a selector and run them live on the GA candidate",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:build",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T01:21:36Z",
-  "updated_at": "2026-12-18T02:17:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T07:16:46Z",
+  "closed_at": "2026-12-18T07:16:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41850",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ③ (maintainer direct task) · Source: maintainer — 「按两类分别开卡，用信箱交给 objectstack bill 座位立刻派发」 (2026-12-17, quoted on parent #41775, which says \"rows may be split into child cards\").\nType: Task · area:build · Grade: p1 — row 1 of p1 #41775, maintainer asked for immediate dispatch.\nCarries row 1 of #41775; #41775 keeps rows 2–5.\nReader: zone ob-build of repo:objectstack@os-bill claims and dispatches it (card thread, live run).\nDedupe: parent #41775 (its two queries: `checklist coverage automated.ref` 110 hits, `Postgres MySQL P0 checklist` 42 hits, none open on this mechanism) plus `is:issue is:open in:title checklist` read 2026-12-18 by zone ob-build: no open card covers this row.\n\n## Business reason\nAbout 195 active checklist items carry no `automated.ref`; only a running app proves them, and the 19.0 GA rerun skipped them. A release can regress one and nothing sees it (#41775).\n\n## Work\n1. Derive the population (active items with no `automated.ref`, by area) with `scripts/checklist-select.mjs` and add a selector that names it, so a run can be asked for by one word. Surface: `scripts/checklist-select.mjs` and its test. A `checklist-test` skill mode, if wanted, rides #41775 row 2's card (skill text, Tier H), not this one.\n2. Run that selection live on the current GA candidate (main head at run time, no GA cut is open) and file it as a `qa-run` record. A population this size may be run in area waves, one record per wave.\n\n## Acceptance\nThe selector exists with a test, and the record(s) enumerate the whole population with a verdict or a named BLOCKED / NOT-RUN reason per item."

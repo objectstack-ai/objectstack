@@ -1,0 +1,36 @@
+{
+  "number": 41887,
+  "kind": "pull_request",
+  "title": "ui: ux sweep r12 — a page header action with no record asks for its params on every click (PR #41767 follow-up)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T04:16:28Z",
+  "updated_at": "2026-12-18T05:52:09Z",
+  "closed_at": "2026-12-18T05:52:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T05:52:07Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41887",
+  "body": "Refs #39768\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在没有记录的页面上，标题栏里一个需要先填参数的操作，每次点击都会重新弹出填写对话框；以前只有第一次弹出，第二次直接沿用上次填的值执行。\n- 为什么做：界面扫尾卡上一轮审核留下的跟进行，另附一处测试辅助文件里过时的注释改正。\n- 出错会怎样：只影响没有记录的页面上标题栏的操作，最坏是多弹一次对话框，改动可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nSweep run 12 of the ux sweep card, zone em-ux, claim 7829111768. Three rows were claimed; two land here and one is dropped because it is already done on `main`.\n\n1. **`page:header` with no record: the param dialog opens on every click** (run-11 L1 carrier, record 7808851889). Outside a record context, `dispatchHeaderAction` handed the action runner the localized action object that the header keeps across renders. The runner writes the collected values into `action.params` in place, so after the first run `params` was a values map instead of the param-def array: the second click opened no dialog and ran again with the first click's values, with the runner's static-payload warning in the console. The no-record branch now dispatches a fresh copy (`{ ...action }`), as the record branch already did. `ActionRunner.ts` is untouched.\n2. **Setup nav live-e2e helper comment** (PR #41667 L1 follow-up, record 7781657448). The comment over the Apps & AI entries in `ui/e2e/live/helpers/setup-nav-39060.ts` said every entry in the group carries the gate. The group carries no gate; the three listed entries carry `manage_platform_settings` on the entry, and Browse Marketplace gates on `manage_metadata`. The comment now says that. Comment only.\n3. **Dropped: Account notification settings source note wraps one character per line** (folded row, #40172). Measured on `main` (base `5d4917b5`): the per-cell source note already carries `whitespace-nowrap`; it landed with PR #40222 (`0defe10668`, 2026-12-07T23:16Z), after the row was filed. No code change. Measurement below.\n\n## Tests\n\n<details><summary>Row 1: red on main, green at head, ablation</summary>\n\nNew case in the existing shared harness `page-header-actions.test.tsx`, describe `PageHeaderRenderer — record dispatch shape`: \"opens the param dialog again on a second click outside a record context\". It clicks twice with no record and asserts the collector was asked twice with the param defs, each dispatch carried its own click's values, and the authored node's `params` is still the def array.\n\n- On `main` source (test committed first): `Tests 1 failed | 4 passed | 55 skipped` — `expected \"vi.fn()\" to be called 2 times, but got 1 times`.\n- At head: `page-header-actions.test.tsx` `Tests 60 passed (60)`.\n- Ablation at head (`scripts/ablation-replace.mjs`, anchor `{ ...action }` back to `action`): `Tests 1 failed | 59 passed (60)`, the new case red; restored, blob equals HEAD, `git diff HEAD` empty.\n- `@object-ui/components` `page-header*` tests plus `src/renderers/action/`: `Test Files 72 passed (72)`, `Tests 1044 passed (1044)`.\n- `pnpm --filter @object-ui/components type-check` (both `tsc --noEmit` and `tsconfig.test.json`, which lists the edited test file): exit 0.\n- The full `@object-ui/components` suite did not finish inside the container's foreground limit: NOT MEASURED locally, reason: timeout; CI `Test UI` carries it.\n\n</details>\n\n<details><summary>Row 3: rendered measurement on main, zh-CN, 390 px and 1440 px</summary>\n\nThe real `NotificationSettingsPage` was rendered under vitest with the zh-Hans catalogue and five channels (站内, 邮件, 短信, 推送, Slack) across four topics, every source kind present (默认, 组织默认, 你的设置, 必收). Its markup was loaded in Chromium with the Console's compiled stylesheet (`ui/apps/console/src/index.css`) and measured. No Console chrome (sidebar, top bar) around it, so the 1440 px reading is a wider column than the real desktop page.\n\n- 390 px: 20 of 20 source notes on one line (height 16 px, line height 16 px); document `scrollWidth` 390, no page overflow; the matrix scrolls inside its own table wrapper (table 719 px wide in a 308 px card body).\n- 1440 px: 20 of 20 source notes on one line; document `scrollWidth` 1440; no overflow.\n\n</details>\n\nLocal gates: the `dispatch-gates.mjs --commands` list for this change set, results in the report on the card.\n\n## Acceptance notes\n\n- The dispatch named `ui/packages/app-shell/src/layout/NotificationPreferencesMenu.tsx` as row 3's candidate. That file is the header bell's preferences menu, and no phone-width test sits beside it. The settings page is `ui/packages/app-shell/src/console/notification-settings/NotificationSettingsPage.tsx`, outside the `views/` fence of claim 7794454572.\n- At 390 px the five-channel matrix is wider than the card and scrolls sideways inside it, with no visible scroll cue beyond the clipped last column. That is the table's designed behaviour, noted here only.\n\n## Verification\n\nRead first: `ui/packages/components/src/renderers/layout/containers.tsx`, the no-record return in `dispatchHeaderAction` (the one behavioural line); then the new test case.\n\nTwo-minute check: `cd ui/packages/components && pnpm exec vitest run --root ../.. packages/components/src/__tests__/page-header-actions.test.tsx -t \"second click outside a record\"` — expect 1 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxjywR278DDQfXSGZB\n"
+}

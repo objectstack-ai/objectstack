@@ -1,0 +1,33 @@
+{
+  "number": 41888,
+  "kind": "issue",
+  "title": "Skill objectstack-data: teach the conditional guard for a validation rule that reads through an optional reference (follow-up of #41833)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T04:18:31Z",
+  "updated_at": "2026-12-18T08:14:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41888",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (shipped-text defect after a narrowing) · Source: fleet\nType: Task · area:build · domain:skills · Grade: p2 — same grade as #41833, whose PR #41845 refuses the shape this skill leaves untaught.\nCarries the Skills-docs item of #41833 (dev report 7824830664 on #41833, \"noted, not filed\"); #41833 keeps the lint/door fix.\nReader: zone ob-build of repo:objectstack@os-bill; `skills/**` is built on the contract-review tier and lands Tier H.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open validation.md optional lookup guard skill` — 1 hit (#41833 itself, the source); no open skills card covers it.\n\n## Business reason\nOnce PR #41845 lands, a validation rule whose condition reads through an optional lookup with no guard (for example `record.invoice.amount` with `invoice` not required) is refused at build and publish. App authors and AI agents learn rule writing from `skills/objectstack-data`; today it teaches no read through a reference in a rule condition, so no `conditional` / `when` guard for a nullable one, and an agent following it writes the now-refused shape. If never done: agents keep producing rules that fail `os build`.\n\n## Work\n- `skills/objectstack-data/rules/validation.md`: teach that a rule condition reading through an optional reference must guard it (the `conditional` repair the lint names), or the reference must be required.\n- `skills/objectstack-data/evals/hooks-security-seeds-datasources.json` (eval around line 358): the prompt reads `record.invoice.amount` with the reference's required-ness unstated; make the expectation explicit.\n\n## Acceptance\nThe skill text and eval land after #41845 (Blocked-by below), on the contract-review tier.\n\nBlocked-by: #41845"
+}

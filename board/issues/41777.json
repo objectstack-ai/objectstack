@@ -13,20 +13,18 @@
   "labels": [
     "area:ai",
     "bug",
-    "pm:dispatched",
+    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T14:34:43Z",
-  "updated_at": "2026-12-18T00:53:30Z",
+  "updated_at": "2026-12-18T08:11:04Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41777",
   "body": "验收时注册了一个 AI 服务账号，出现了这些问题：\n- 用户列表里显示占位邮箱 `u-…@placeholder.invalid`，标签写着「本地账号」。\n- 详情页有「设置经理」按钮。在非托管环境里还会出现「设置密码」。\n- 注册入口藏在用户列表的「…」菜单里。后台运行面板上的「注册新的 AI 服务账号」只链到通用用户列表。\n\n**原因：** `set_user_manager` 和 `set_user_password` 的 `visible` 条件没有排除 `AGENT_ROW`（`platform-objects/src/identity/sys-user.object.ts:94`、`:788`、`:887`）。\n\n**要做**\n- 这两个动作的显示条件都加上 `!AGENT_ROW`。\n- 列表里，agent 行不显示占位邮箱，标签改成「AI 服务账号」。\n- 后台面板的链接直接打开 `register_service_account` 动作。\n\n**完成标准：** 服务账号在列表和详情页都能一眼认出来，也不再提供登录相关的操作。\n\n来自 objectstack-ai/cloud#5023 的界面验收。\n"

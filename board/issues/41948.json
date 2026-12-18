@@ -1,0 +1,33 @@
+{
+  "number": 41948,
+  "kind": "issue",
+  "title": "Master-detail total follow-ups after #41869: stored rows, empty amountField, JSX subforms, extension columns, ADR-0035 line",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T07:08:37Z",
+  "updated_at": "2026-12-18T07:42:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41948",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK\n\nFiling gate: ① product defects with named sites · Source: topic #41407 · Part of #41466 (contract L2 7829198799 + delta 7829307912 on PR #41869, and the seat's 速读 7829871400, which leave these to follow-up cards)\nSuggested-grade: priority:p2 · item 1 decides whether deployed totals silently stop after the upgrade; items 2–4 are narrower gaps around the same rule.\n\nIf-never-done: a deployed page whose stored `details[]` entry summed `amount` by name stops writing its parent total after the upgrade (console warning + TODO only), and three edge paths still let a total-without-a-column through or mis-prove the column.\n\n## Items\n\n1. **Stored-rows list.** Runtime-stored `object-master-detail-form` `details[]` entries are converted alone, so the conversion `master-detail-amount-field-defaulted` cannot prove their column and leaves them as TODO; those that summed `amount` by name stop writing the parent total. Measure which environments hold such rows and list them for the owners (deployed rows were not measured on #41869).\n2. **N1: `amountField: ''` parses.** `dependentRequired` reads presence; the renderers read a non-empty value, so an empty string passes the parse and then writes no total. Refuse the empty string on both entries; one pin each.\n3. **N2: JSX `ObjectForm.subforms` bypasses the parse.** `react-blocks.ts` `ObjectForm.subforms` reaches `MasterDetailForm` with no parse; `validate-react-page-props` checks field refs, not the `totalField`/`amountField` pair. Type the prop (or lint) with the pair rule.\n4. **N3: `summedColumn` reads `stack.objects` as authored.** An `inlineAmountField` added by an object extension or overlay is not seen, so the conversion may \"prove\" `amount` where the renderer summed the extension's column (unmeasured). Read the folded object, or report a TODO there.\n5. **ADR-0035 status line (Tier H, via the seat).** `docs/adr/0035-config-driven-master-detail.md` L126–128 and its 2026-12-15 note still say the `amount` default remains and is open with the maintainer; it now needs a status line citing #41466 / PR #41869.\n\n## Done when\n\n1 has a list posted on this card; 2–4 each have a pin; 5 lands as its own Tier H PR.\n\n## For the dev\n\nReader: zone ob-layout (repo:objectstack@os-bill). Sites on main after #41869: `packages/spec/src/conversions/entries/19/master-detail-amount-field-defaulted.ts` (`summedColumn`), `packages/spec/src/ui/component.zod.ts` (`totalFieldWithoutAmountFieldRefusal`), `packages/spec/src/ui/react-blocks.ts` (ObjectForm.subforms), `packages/lint/src/validate-react-page-props.ts`. Duplicate search: `repo:objectstack-ai/objectstack is:issue amountField totalField` (none open naming these)."
+}

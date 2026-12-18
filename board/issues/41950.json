@@ -1,0 +1,30 @@
+{
+  "number": 41950,
+  "kind": "issue",
+  "title": "lint: the nullable-reference rule finding and its migration entry should say which repair keeps today's behaviour",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T07:10:25Z",
+  "updated_at": "2026-12-18T07:31:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41950",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (contract-review follow-up nit) · Source: fleet\nType: Task · area:build · Grade: p3 — wording nit N2 of contract review 7832403013 on PR #41845 (#41833) (merged).\nSweep row: small, low-risk, one finding text + one migration entry; fits the area:build sweep.\nIf-never-done: shipped-text — `os build` / publish finding and the migration entry name two repairs without saying which keeps today's refusal; an author picks the one that starts accepting empty-reference writes.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open nullable reference hop repair required conditional` — none besides the source.\n\n## Business reason\nPR #41845 refuses a validation rule that reads through an optional reference with no guard, and names two repairs. They differ against today's behaviour: `required: true` keeps refusing a write that leaves the reference empty (now at the field, for every write), while the `conditional` form starts accepting those writes with the rule skipped. Neither the finding nor the migration entry says which keeps today's behaviour, so an author can pick the one that silently changes what their app accepts.\n\n## Work\n- `packages/lint/src/validate-null-guards.ts`: in the nullable-reference rule finding, one sentence that `required: true` keeps today's refusal of an empty reference, while the `conditional` guard skips the rule when the reference is empty.\n- `packages/spec/src/migrations/entries/semantic/19.validation-rule-nullable-reference-hop-refused.ts`: the same sentence in the migration entry.\n- Update any pin that asserts the finding text verbatim.\n\n## Acceptance\nBoth texts say which repair keeps today's behaviour; existing pins updated; no change to what is refused."
+}

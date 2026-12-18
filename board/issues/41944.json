@@ -1,0 +1,31 @@
+{
+  "number": 41944,
+  "kind": "issue",
+  "title": "os test failure output doubles the \"Error:\" prefix and dumps a raw Node stack trace",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T07:05:56Z",
+  "updated_at": "2026-12-18T07:30:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41944",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41920 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:build · Bug · Cosmetic (doubled prefix and raw stack on every failing scenario) · UX rule: ordinary `os test` use · measured → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `\"os test\" \"Error: Error\"` (open and closed issues) → 644 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nEvery failing `os test` scenario prints a doubled Error prefix and a raw Node stack, which buries the scenario failure a developer needs to read.\n\n## Finding\nQA-source: unpinned:cli run 2026-12-18, item cli.qa-suite-execution (revision 11), off-clause observation. Logs are WORK/logs/q/notoken.log and WORK/logs/q/sweep.log.\n\nSeverity: low (cosmetic UX). Exit codes and pass/fail accounting are correct.\n\n**Repro**\n1. Boot the showcase: os dev --fresh --no-compile --no-watch -p PORT.\n2. From examples/app-showcase, run os test --url http://localhost:PORT with no --token. The roundtrip scenario fails with 401.\n3. Alternatively, run a suite with a run_script step.\n\n**Actual**\n- Every failing scenario prints `Error: Error: HTTP Error 401: ...` twice.\n- The second occurrence is followed by a full Node stack trace through packages/core/dist and @oclif/core:\n  - `at HttpTestAdapter.handleResponse ...`\n  - `at TestRunner.runStep ...`\n  - `at Test._run ...`\n- The run_script case prints `Error: Error: Unsupported action type in HttpAdapter: run_script`.\n\n**Expected**\n- One plain error line per failure, without the doubled prefix and without an internal stack trace. Other CLI error paths in this area print just the message.\n- The stack could be shown under a verbose or debug flag.\n\n**Mechanism**\n- packages/core/src/qa/runner.ts:231 and :235 store the caught Error object itself as scenarioError and step.error. Contrast the setup and teardown paths at :207 and :251, which store `e.message`.\n- packages/cli/src/commands/test.ts:484 interpolates the object, `Error: ${result.error}`. The object stringifies as \"Error: msg\", which gives \"Error: Error: msg\".\n- test.ts:489 calls `console.error('     Error:', step.error)` with the object. Node prints the label, then \"Error: msg\" and the whole stack.\n\nDedupe words: os test, Error: Error, stack trace, runner step error, cosmetic"
+}

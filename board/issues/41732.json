@@ -2,8 +2,8 @@
   "number": 41732,
   "kind": "issue",
   "title": "objectql: a by-id update's `expect` refuses a wrong-typed comparand before the hooks, reads an instant with the canonical datetime parser, and is pinned through the engine on live PostgreSQL / MySQL",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T04:25:44Z",
-  "updated_at": "2026-12-17T06:14:35Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T02:33:08Z",
+  "closed_at": "2026-12-18T02:27:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41732",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzfCfeQWvmwKK3xqXQy\n\nSource: fleet — follow-up of PR #41713 (card #41708, the by-id update `expect` compare-and-set, AI 员工 topic objectstack-ai/cloud#5023): nits N4, N5 and N6 of contract review delta 7795011687, filed as one card on seat ACCEPT 7795027296.\n\nBlocked-by: #41713\n\n## What is wrong\n\n1. **N4 — a boolean, or any comparand of the wrong type for its column, reaches the driver.** `judgeCallerUpdatePrecondition` (`packages/objectql/src/update-precondition.ts`) lowers a string or number on a `datetime` field (or `created_at` / `updated_at`) to its millisecond range and refuses a string that names no instant, but passes a boolean through as equality. On SQLite that answers `409`; on PostgreSQL it is the driver's raw `22007` after the `before*` hooks ran (probe 12 of 7795011687). The changeset and docs say a value naming no instant is refused before anything runs; for a boolean that is not so. Refuse it in the same branch as `'yesterday'`. The same holds for text on a number column (raw `22P02` on PostgreSQL after the hooks): judge each comparand against its column's declared type before anything runs.\n2. **N5 — the instant is read with `Date.parse`.** A zone-less string is read in the process zone, where the platform's datetime canon reads it as UTC, and legacy spellings (`'5'`, `'March 7, 2026'`) are accepted as instants (probes 5 and 6). A read never presents either form, so a caller passing the value as read is unaffected, but this is a second, laxer reader beside the canon. Read the comparand with the platform's canonical datetime parser.\n3. **N6 — no engine-level live-dialect pin.** `packages/drivers/driver-sql/src/sql-driver-41708-instant-ms-range-compare.test.ts` restates the lowering and calls `updateMany` directly; no committed test drives `engine.update(..., { expect })` on PostgreSQL or MySQL. Add one in a package the `Temporal Conformance (live PG + MySQL)` job runs.\n\n## Done when\n\nA boolean on an instant column, and a comparand of the wrong type for its column, are refused before any hook runs (pinned); the instant comparand is read by the canonical datetime parser, with a zone-less string and a legacy spelling pinned; an `engine.update` + `expect` test runs on the live PostgreSQL and MySQL cells (match, stale `409`).\n\nIf-never-done: customer-visible — cloud's agent write-back (objectstack-ai/cloud#5701, the first caller of `expect`) that hands a comparand of the wrong type, or a zone-less instant, sees the raw driver error (a failed run) or a spurious stale refusal instead of a clear one; and an `engine.update` regression on PostgreSQL / MySQL is caught by no test.\nRe-check: `git grep -n \"instantMillis\\|Date.parse\" -- packages/objectql/src/update-precondition.ts`"

@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T11:46:09Z",
-  "updated_at": "2026-12-18T00:45:29Z",
+  "updated_at": "2026-12-18T02:23:35Z",
   "closed_at": "2026-12-18T00:45:29Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -29,7 +28,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41480",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5749 (T3 of topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5777 merged as f19c2e60, which ships the fallback named below.\n\n\n**What.** A row action can mark itself destructive (`variant: 'destructive'`), and its confirmation draws the confirm button in the destructive style, as the record page's delete does.\n\n**Why.** 移出组织 ends someone's sign-in, sessions and keys at once; its confirm button is the primary blue today."

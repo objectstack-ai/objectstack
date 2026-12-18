@@ -1,0 +1,32 @@
+{
+  "number": 41881,
+  "kind": "issue",
+  "title": "QA run · milestone:#35896 (1/14) · e4a88c2d · 2026-12-18 · 1 PASS / 0 PARTIAL / 0 FAIL / 0 BLOCKED / 0 NOT-RUN",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "qa-run"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T03:08:03Z",
+  "updated_at": "2026-12-18T03:10:56Z",
+  "closed_at": "2026-12-18T03:10:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41881",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXuZAaLK4xtjTubHdm\n\nRe-run of one promise of epic #35896, Q9 (\"扩展包的 place\"), on the route #37036 was left owing: the extension authored as one composed artifact, `composeStacks([ext, parent], { manifest: 'preserve' })` (ADR-0130 D4), the route PR #40865 teaches. It re-judges only Q9 of #37024 (PARTIAL there, because that run hand-patched a standalone artifact); the other 13 promises keep #37024's verdicts and are not re-judged here. Card-thread run for #37036 (claim 7828381849), zone ob-build of seat repo:objectstack@os-bill.\n\n## Environment\n- **Subject:** `origin/main` at `e4a88c2d`, CLI and Console built from that tree (`turbo run build --filter=@objectstack/cli...`, `pnpm console:build`).\n- **Fixture:** a scratch app outside the tree, two packages composed with `manifest: 'preserve'`:\n  - `com.qa.parent` (namespace `qa`, type app) owns `qa_quote` with `fieldGroups` `basic: [valid_until, name]`, `amount: [discount]`, `enable.files: true`, and declares `relatedLists: [{list:'qa_quote_line',label:'Quote lines',columns:['name','amount']}, 'qa_task', 'sys_attachment', 'sys_approval_request', 'sys_activity']`; children `qa_quote_line`, `qa_task`.\n  - `com.qa.ext` (namespace `qaext`, type module, `dependencies: {'com.qa.parent':'^1.0.0'}`) owns `qaext_contract` (lookup `quote → qa_quote`) and `objectExtensions: [{ extend:'qa_quote', fields:{tax_id}, place:[{field:'tax_id',group:'basic',after:'valid_until'}, {list:'qaext_contract',after:'qa_task',label:'Contracts',columns:['name','value']}] }]`. No hand patch.\n- **Boot:** `os start` on `dist/objectstack.json`, own `OS_HOME`, SQLite file DB, one signed-up user, one quote with one line, one task and one contract. Rendered leg in headless Chromium 1440×900.\n\n## Promise\n- **Q9:** \"扩展包的 place\": fields and child lists land after the named anchor and appear even when the parent declares `relatedLists`; uninstall removes them.\n\n## Verdicts\n\n| id | verdict | text evidence |\n|---|---|---|\n| Q9 | PASS | **Authoring:** the composed artifact passes `os validate` (exit 0) and `os build` (exit 0, `Data: 4 Objects 11 Fields 1 Extensions`), with no `object-reference-unknown` and no `extension-placement-*` finding. Control: the same `com.qa.ext` built on its own fails both (exit 1) with `object-reference-unknown` on `objects[0].fields.quote.reference`, and its fix line now names the route: \"…or build the packages as one artifact: composeStacks(stacks, { manifest: 'preserve' }); `dependencies` does not resolve it\". **Served:** `GET /api/v1/meta/object/qa_quote` gives `relatedLists` `[qa_quote_line(Quote lines), qa_task, qaext_contract(Contracts; name, value), sys_attachment, sys_approval_request, sys_activity]` and `basic.fields` `[\"valid_until\",\"tax_id\",\"name\"]`. **Rendered:** the record page tabs read \"Quote lines 1 · Tasks 1 · Contracts 1 · Attachments · Activity 1\"; the Contracts tab shows headers \"Contract Name · Value\" and the row MSA-1 / 5,000.00; the Basic group shows Valid Until, then Tax ID. **Removal:** both packages are `source: code`, and `com.qa.ext` reads `disableable: true`, `uninstallable: false`, so a code-composed module is removed by disabling it or by redeploying the artifact without it. `PATCH /api/v1/packages/com.qa.ext/disable` → 200; afterwards `qa_quote`'s `relatedLists`, `fieldGroups` and `fields` deep-equal a parent-only build's read (fresh DB), the tabs read \"Quote lines 1 · Tasks 1 · Attachments · Activity 1\", Tax ID is gone, and `GET /api/v1/data/qaext_contract` answers 404 `OBJECT_PACKAGE_DISABLED`. Re-enable → 200 and all three keys deep-equal the first read. Redeploying the artifact composed from the parent only, on the same DB: the three keys deep-equal the parent-only read, `/api/v1/packages` lists only `com.qa.parent`, and the tabs read as after the disable. |\n\n## Reproduction rules\nNone. There are no FAIL rows.\n\n## Off-clause probes\n- `object-unreachable-from-navigation` warns on `qaext_contract` (\"…no object lists it in `relatedLists`…\") although the extension's `place` puts it on `qa_quote`'s record page, where it renders. A warning only (exit 0). Checklist-accuracy note, not a filing-gate defect; carried to #40964's live run rather than filed.\n- The `uninstall` half of Q9 as #37024 ran it (`DELETE /api/v1/marketplace/install-local/…`) has no equivalent for a module inside a code-composed artifact: the module is `uninstallable: false` by source. Disable and redeploy are the removal doors judged above.\n\n## Acceptance reading\nQ9 now holds on the authored route: the cross-package child list and field are written in source, built and served without a patch, and come off cleanly. #37036's remaining item is met. The eval case, a live AI run and the `os explain` sentence stay with #40964.\n\n\n### Setup versus test time\n- **Setup:** about 13 minutes of build (CLI 5m48s, Console 6m22s) and a few minutes of fixture.\n- **Test:** about 15 minutes."
+}

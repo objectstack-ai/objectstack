@@ -1,0 +1,31 @@
+{
+  "number": 41943,
+  "kind": "issue",
+  "title": "The metadata item read ignores an unrecognised `?state=` value and serves the active item, though the same door refuses an unknown parameter",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T07:04:58Z",
+  "updated_at": "2026-12-18T07:30:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41943",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41914 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:build · Bug · Impeded (an unrecognised query value is silently ignored while the door refuses unknown parameters) · developers and AI callers · measured, 2 repros → priority:p3\nIf-never-done: customer-visible — GET /api/v1/meta/TYPE/NAME?state= with a mistyped value answers the active item (or a 404), and a developer or AI caller reads it as the draft.\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `\"state\" meta read unrecognised value ignored` (open and closed issues) → 24 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nAn AI or SDK caller asking for an unknown item state silently gets the active item, so a typo reads as an answer.\n\n## Finding\nQA-source: (this run's qa-run record) · ai.agent-tool-skill-metadata-roundtrip · observed beside the clauses (off-clause probe on clause 3's read door)\n\n**Reproduction** (fresh boot, admin bearer; any app whose package ships a skill — here the scratch app com.example.qaai shipping `qa_probe_skill`, plus a writable scratch package com.example.qaairt):\n\n1. `PUT /api/v1/meta/skill/qa_runtime_skill?mode=draft&package=com.example.qaairt` with body `{\"name\":\"qa_runtime_skill\",\"label\":\"QA Runtime Skill\",\"tools\":[\"qa_probe_tool\"]}` answers 200, state draft.\n2. `GET /api/v1/meta/skill/qa_runtime_skill?state=draft` answers 200 with the draft (the documented draft read).\n3. `GET /api/v1/meta/skill/qa_runtime_skill?mode=draft` answers 400 VALIDATION_ERROR: \"The \"mode\" query parameter is not supported by this endpoint. This endpoint will not silently ignore a parameter it does not understand — an ignored filter is indistinguishable from one that matched everything.\"\n4. `GET /api/v1/meta/skill/qa_runtime_skill?state=drafts` (typo), `?state=published`, `?state=active`, `?state=` each answer 404 RESOURCE_NOT_FOUND, as if no state were sent.\n5. `GET /api/v1/meta/skill/qa_probe_skill?state=bogus` answers 200 with the package-shipped ACTIVE item, with nothing saying the state value was not understood.\n\nReproduced twice on the 42082 boot (steps 4 and 5 run on two separate requests each).\n\n**Mechanism** (read in source, not changed):\n\n- `packages/rest/src/meta-item-read-routes.ts:657-659` — `isDraftRead = typeof req.query?.state === 'string' && req.query.state.toLowerCase() === 'draft' && mayReadPendingDrafts(readCtx)`; any other value falls through to the plain read.\n- The same parse in `packages/rest/src/meta-item-write-routes.ts:523`, `packages/rest/src/meta-qualified-item-route.ts:225-227` and `packages/runtime/src/domains/meta.ts:2295`.\n- The parameter whitelist that refuses `mode` lists `state` as supported, so the value is never validated.\n\n**Expected**: an unrecognised `state` value is refused (400 naming the accepted values, as the door does for an unknown parameter), so a caller who mistypes the draft read does not receive the active item believing it is the draft.\n\n**Actual**: the value is silently dropped; the caller gets the active item (200) or a 404 that reads as \"no such item\".\n\nNote: the silent fallback for a caller who may NOT read drafts (`mayReadPendingDrafts` false) is deliberate (#20338) and is not this defect; this card is about a value the door does not understand.\n\nDedupe words: meta read state query value silently ignored draft"
+}

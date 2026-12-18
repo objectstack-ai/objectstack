@@ -2,8 +2,8 @@
   "number": 41854,
   "kind": "issue",
   "title": "Checklist: one performance item with time budgets for list, aggregate and 问数 at 100k rows",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:build",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T01:24:37Z",
-  "updated_at": "2026-12-18T02:17:56Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T06:27:58Z",
+  "closed_at": "2026-12-18T04:26:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41854",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ③ (maintainer direct task) · Source: maintainer — 「按两类分别开卡，用信箱交给 objectstack bill 座位立刻派发」 (2026-12-17, quoted on parent #41775, which says \"rows may be split into child cards\").\nType: Task · area:build · Grade: p2 — row 5 of p1 #41775; the parent is done when rows 1–4 land and lets this row close as a child card.\nCarries row 5 of #41775; #41775 keeps rows 1–4.\nReader: zone ob-build of repo:objectstack@os-bill, after the p1 rows.\nDedupe: parent #41775 (its two queries: `checklist coverage automated.ref` 110 hits, `Postgres MySQL P0 checklist` 42 hits, none open on this mechanism) plus `is:issue is:open in:title checklist` read 2026-12-18 by zone ob-build: no open card covers this row.\n\n## Business reason\nToday the checklist has one LCP item and 3 benches; nothing times list, aggregate or 问数 at customer data sizes, so a slowdown ships unseen (#41775).\n\n## Work\nAuthor one checklist item via `checklist-author` with time budgets for list / aggregate / 问数 at 100k rows and a runnable fixture.\n\n## Acceptance\nThe item lands with its fixture and runs."

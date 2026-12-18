@@ -1,0 +1,30 @@
+{
+  "number": 41967,
+  "kind": "issue",
+  "title": "authz middleware: a legacy namespace__name object read by its own name is refused PERMISSION_DENIED, because find() resolves to the storage name before the middleware runs",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T08:13:29Z",
+  "updated_at": "2026-12-18T08:13:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41967",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (product defect, measured) · Source: fleet (PR #41896 for #41071: os-dev-report 7831097533 out-of-scope finding 1; L1-a ACCEPT 7831969790 asked the zone to file it)\nType: Bug · area:data · Grade: p3 — Broken × members of apps with legacy `namespace__name` objects: a member whose permission set opens the object by name, and who owns a row, is refused.\nIf-never-done: customer-visible — reading a legacy-named object (e.g. `qa_cbl__cbl_master`) answers PERMISSION_DENIED to a member whose permission set grants it by name.\nreach: named producer, in-process `ObjectQL#find` (the engine door REST shares; HTTP not measured) — in `packages/plugins/plugin-security/src/controlled-by-parent-legacy-master.test.ts`'s fixture, `find(qa_cbl__cbl_master)` is refused before and after #41896.\nMechanism (read from code): `ObjectQL#find` resolves the object to its storage name (`resolveObjectName`) before `executeWithMiddleware`, so the authz middleware (`security-plugin-authz-middleware.ts` ~:1442) looks up permissions for `cbl_master`, which no set names.\nDedupe: `legacy namespace__name permission denied`, `resolveObjectName middleware object name`, `double underscore object permission` — no open card.\n\n## Done when\n- The middleware judges the object's machine name (what permission sets name), not its storage name; a real-stack pin reads a legacy-named object as a member granted by name, plus a CONTROL over a non-legacy name.\n\nReader: ot-data zone (os-tesla seat)."
+}

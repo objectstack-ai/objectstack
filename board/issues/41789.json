@@ -13,20 +13,18 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
+    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [
-    "os-bill"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T15:35:38Z",
-  "updated_at": "2026-12-18T01:54:53Z",
+  "updated_at": "2026-12-18T03:44:37Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41789",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-17: after the slow-network measurement and a Fable code analysis of it, 「立这 4 张」)\nReader: the objectstack lane that holds `ui/packages/app-shell`, `ui/packages/plugin-detail` and `ui/packages/data-objectstack` (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack record detail duplicate read` → 3219 hits (sweep and inventory cards on top), `… sys_user_preference write navigation` → 45 hits, `… prefetch record page dropped` → 19 hits. Nearest: #36497 / #36585 (closed; a preference save clearing an open's own API reads — this is the record-page prefetch map, which that fix left) and #32627 (closed, list navigation). None open.\nGrading: area:ux · Bug · priority:p2\n\n## 维护者速读\n点开一条记录时，除了详情页的聚合请求，同一条记录又被带关联字段读了一遍（1.2 秒）；随后的个人偏好写入（「最近访问」）在慢网下占 2 秒带宽，还会把已经预取好的相邻记录页清掉。\n\n## Facts\n- Measured 2026-12-17 on staging `os-4s63kc.objectos.app` (HotCRM 7.1.0, cloud pin `6231c902`) from the maintainer's own network: Chrome reports `3g`, rtt ~600 ms, downlink ~0.15 Mbps, Cloudflare colo PDX. Code read at objectstack `origin/main` `bb3f4c3f`.\n- Click on a crm_lead row: `POST /data/crm_lead/{id}/page` (1.76 s) **and** `GET /api/v1/data/crm_lead?populate=organization_id,created_by,updated_by,owning_business_unit_id,owner_id…` (1.2 s), then `sys_user_preference/{id}` 2.0 s starting at 2.4 s; last request at 4.4 s.\n- The prev/next stepper and 「第 N 条，共 M 条」 come from history state and send nothing (`ui/packages/app-shell/src/views/recordDrawerStack.tsx:875-912`). The second read has the shape of the adapter's `findOne` (an id filter, top=1, through the list route: `ui/packages/data-objectstack/src/index.ts:4374-4383`, `5776-5780`). Its caller is **not yet located**; candidates: `ui/packages/plugin-detail/src/DetailView.tsx:809-820`, `renderers/recordBinding.tsx:556-562`. First step: capture the full URL.\n- The preference write is debounced 500 ms (`ui/packages/app-shell/src/context/UserStateAdapters.tsx:274-305`) and, without a cached row id, reads before it writes (`ui/packages/data-objectstack/src/userState.ts:285-322`). Any write drops every prefetched record page (`dropInflightReads`, `ui/packages/data-objectstack/src/index.ts:4441-4444`).\n\n## Ask\n1. A record open reads the record once (the `/page` answer), unless the second read asks for something `/page` does not carry — then `/page` carries it.\n2. The recent-items write waits until the page has settled, and a write to `sys_user_preference` does not drop prefetched record pages of other objects.\n\n## Acceptance\n- One record open = one `/page` request and zero `GET /data/{object}?…` reads for that same record.\n- On the maintainer's network, the last request of a list → detail open ends by 3 s (today 4.4 s); the stepper's next record opens from prefetch (no `/page` request) after the preference write."

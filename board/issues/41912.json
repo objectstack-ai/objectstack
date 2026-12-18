@@ -1,0 +1,36 @@
+{
+  "number": 41912,
+  "kind": "pull_request",
+  "title": "test(objectql): pin what a beforeInsert hook reads of the audit stamp at priority 9, 10 and the default",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T06:24:46Z",
+  "updated_at": "2026-12-18T07:22:25Z",
+  "closed_at": "2026-12-18T07:22:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T07:22:23Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41912",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgFTM225rgSr6TTBFdK5b7SJ)_\n\nFixes #41903\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：只新增一条引擎测试，平台行为不变。\n- 为审计时间戳打下桩：守住上一轮静态检查所依赖的\"优先级十起即可读到创建时间\"这一前提。\n- 若有人改了审计盖章的优先级或注册顺序，这条测试会转红；纯测试改动，可直接撤回。\n- 无\n\n## What changes\nOne new test, `packages/objectql/src/stamp-hook-priority-boundary.test.ts`. It boots `ObjectKernel` with `ObjectQLPlugin` (so `sys_stamp_audit_insert`, `beforeInsert` priority 10, is registered the normal way in `start`), then binds three package hooks through `bindHooksToEngine` at priority 9, 10 and no priority (the binder's default, 100), and inserts one row:\n- handler pin: the hook at 9 reads no `created_at` / `updated_at` on `input.data`; at 10 and the default it reads the stamped value (one value, equal across both);\n- condition pin: a `condition` of `record.created_at != null && record.updated_at != null` is false at 9 and true at 10 and the default.\n\nSource: contract review 7830877270 on PR #41855, finding N1 (the pin) and N2 (the header sentence). The file header carries N2: the tie at 10 keeps registration order for package hooks bound after `ObjectQLPlugin.start`; a hook registered directly on the engine before the plugin starts is outside this measurement.\n\nTest-only: no published file changes (test files are not in any `dist`), so `skip-changeset`.\n\n## Tests\n<details><summary>new file, and its ablation</summary>\n\n- `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/stamp-hook-priority-boundary.test.ts` — `Test Files 1 passed (1) · Tests 2 passed (2)`.\n- Ablation (on-disk, then restored with `git restore`): `sys_stamp_audit_insert` priority 10 changed to 11 in `plugin.ts` — `Tests 2 failed (2)`: `p10: expected undefined not to be undefined` and `expected [ 'cond_at_default' ] to deeply equal [ 'cond_at_10', 'cond_at_default' ]`.\n- `pnpm --filter @objectstack/objectql typecheck` — exit 0 (`check:test-typecheck: OK`).\n</details>\n\n## Acceptance notes\n- The measurement covers package hooks bound after `ObjectQLPlugin.start` only (N2); an engine-direct registration before start is not pinned here.\n\n## Verification\nRead first: the header comment of the new test (the scope sentence). Two-minute check: run the vitest command above — expect 2 passed; flip the stamp priority to 11 in `packages/objectql/src/plugin.ts` and expect 2 failed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYqk19xApH2Mp8SSzu\n"
+}
