@@ -382,6 +382,7 @@
     "data/Field:sortable",
     "data/Field:step",
     "data/Field:storage",
+    "data/Field:suggestFrom",
     "data/Field:summaryOperations",
     "data/Field:system",
     "data/Field:trackHistory",
