@@ -22,6 +22,8 @@
  * No React here.
  */
 
+import { isPlaceholderEmail } from '@object-ui/components';
+
 export interface RecipientMapping {
   object: string;
   /** Which record field to persist into recipient_id. */
@@ -131,9 +133,15 @@ export const FIELD_RECIPIENT_TYPE = 'field';
  * kind's `labelFields`, then the record id. The picker labels its options with
  * it and the read cell names a stored recipient with it, so a recipient reads
  * the same in the list and in the open picker.
+ *
+ * A placeholder address counts as empty (ruling 7828495574: placeholder emails
+ * are never shown, for any account), so a user with no name and no real
+ * address falls through to the id rather than `u-…@placeholder.invalid`. The
+ * test is the shared domain rule, not a check on the `email` member: it holds
+ * whichever label field carries the value.
  */
 export function recipientCandidateLabel(labelFields: readonly string[] | undefined, row: unknown): string {
   const r = row as Record<string, unknown> | null | undefined;
-  for (const f of labelFields ?? ['name']) if (r?.[f]) return String(r[f]);
+  for (const f of labelFields ?? ['name']) if (r?.[f] && !isPlaceholderEmail(r[f])) return String(r[f]);
   return String(r?.id ?? '');
 }
