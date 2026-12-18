@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { driftFindingWithoutRemedy } from '@objectstack/driver-sql';
+import type { driftFindingWithoutRemedy as DriftFindingWithoutRemedy } from '@objectstack/driver-sql';
 import type { ColumnDrop, ColumnDropOutcome } from './organization-ownership-apply.js';
 import type { PlanDialect } from './organization-ownership-plan.js';
 import type { SqlDriverLike } from './schema-migrate.js';
@@ -39,10 +39,10 @@ const key = (table: string, column: string): string => `${table}.${column}`;
  * dead end. The database's own refusal is the `[schema-drift]` line the apply
  * logged.
  */
-const messageOf = (d: DriftEntry): string =>
+const messageOf = (d: DriftEntry, withoutRemedy: typeof DriftFindingWithoutRemedy): string =>
   (d as { message?: unknown }).message === undefined
     ? 'skipped by the schema-drift ceremony'
-    : `${driftFindingWithoutRemedy(d as Parameters<typeof driftFindingWithoutRemedy>[0]).replace(/[.\s]+$/, '')}; the ` +
+    : `${withoutRemedy(d as Parameters<typeof DriftFindingWithoutRemedy>[0]).replace(/[.\s]+$/, '')}; the ` +
       'database\'s reason is the "[schema-drift] failed to reconcile" line logged above';
 /** Why an index entry the earlier call skipped was not applied: its declared limit, else that the apply refused it. */
 const indexSkipOf = (d: DriftEntry): string => {
@@ -208,8 +208,10 @@ export async function dropColumnsThroughDrift(target: ColumnDropTarget, columns:
   if (columnEntries.length === 0) return outcomes;
   const { applied, skipped } = await target.drift.applyMigrationEntries(columnEntries, { allowDestructive: true });
   for (const d of applied) outcomes.push({ table: String(d.table), column: String(opOf(d).column), outcome: 'dropped' });
+  if (skipped.length === 0) return outcomes;
+  const { driftFindingWithoutRemedy } = await import('@objectstack/driver-sql');
   for (const d of skipped) {
-    outcomes.push({ table: String(d.table), column: String(opOf(d).column), outcome: 'failed', detail: messageOf(d) });
+    outcomes.push({ table: String(d.table), column: String(opOf(d).column), outcome: 'failed', detail: messageOf(d, driftFindingWithoutRemedy) });
   }
   return outcomes;
 }
