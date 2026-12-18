@@ -42,8 +42,12 @@ metadata:
 
 - **control 卡每轮必跑**:`grep -l '"tier": "control"' docs/qa/scenarios/*.json` 读出名单,⛔ 不凭记忆列。
   三张小卡可同一条命令(`--only A,B,C`);首轮实测一次重复 haiku 约 45 分钟、opus low 约 25 分钟。
-- **starter 卡只跑 scratch**(`--modes scratch`),一卡一条命令(`--only ID`):一条后台命令限 2 小时,
+- **starter 卡跑 scratch**(`--modes scratch`;门模式见下条),一卡一条命令(`--only ID`):一条后台命令限 2 小时,
   starter 的搭建就要 20–30 分钟;同一容器至多两条并行,各自起各自的端口(README 原文)。
+- **例行轮必带门模式,全部卡**(control 与 starter;名单 `ls docs/qa/scenarios/*.json`,⛔ 不凭记忆列):
+  `--modes door --door-skills DIR`,`DIR` 是本检出的 `skills/`;只跑带技能这一臂,每卡 1 次。它量的是托管产品的主搭建路径:
+  客户自己的 MCP 客户端经草稿门搭建,没有项目、没有文件(README〈Door mode〉)。门模式只搭一次、不 iterate;命令照上两条拆
+  (control 可同一条,starter 一卡一条)。`bare`、`rules`、`both` 三臂不进例行,本轮的问题点名才跑,各臂各自成表。
 - `template` 模式要一份已验证的构建(`--template F`),不进例行;本轮的问题点名它才跑。
 - **包来源**:评测量的是客户拿到的东西 —— `--packages published`(默认),并用
   `--create-version V` 把整轮所有配置与重复钉在同一个发布版本上;`workspace` 是 QA 席测未发布波的用法。
@@ -52,7 +56,10 @@ metadata:
   `order_to_cash`、`travel_expense`),⛔ 不凭记忆列。只跑 `--modes ask --template F`:不搭建、不评 Build、不 iterate。
   `F` 是该卡入库的已验证构建 `docs/qa/scenarios/builds/ID.json`(卡库 README〈Verified builds〉),命名空间与卡不符的
   会被跳过,所以一卡一条命令(`--only ID`);同一份构建跨轮复用,换了构建(只经 PR),Reading 点名这一变量。
-- **问数日轮的节奏**:每周一轮 `--ask-repeats 5`;操作回合不重复,只跑一次(README〈Repeats〉)。
+- **问数日轮的节奏**:每周一轮 `--ask-repeats 5`,只跑带技能臂(§2);操作回合不重复,只跑一次(README〈Repeats〉)。
+  不带技能臂每月一次,`objectstack-ask` 技能改了之后的那一轮也加跑;上次哪一轮跑的、下次何时到期,住座位贴。
+- **发版周并轮**:发版验收清单里的 MCP 问数那一项,就是当周的问数轮。在该候选版的发布包上跑一次(`--create-version` 钉它),
+  立一张记录,标题两个名字都带;⛔ 同卡、同臂、同次数不隔天另跑一遍。
 - **问数日轮的开跑条件**:日轮在 #34911(ask 模式遇 `422 UNMANAGED_INSTALL_UNCOPYABLE` 改走托管安装)与 #34882
   (`asked-back` 不把候选个数、单写的年份算作数字)都合并之后开跑;开跑前查一次两者已合并,未合并就不开跑。
   缘由:非托管安装拒收带 `capability` 项的包(`capability` 是 `allowRuntimeCreate: false`),#34687 线程实测
@@ -65,8 +72,15 @@ metadata:
 - 每条命令**显式**写 `--model` 与 `--effort`。⛔ 不用 CLI 默认模型不点名(登录不同、默认不同,还会悄悄变);
   ⛔ 不靠 `CLAUDE_CODE_EFFORT_LEVEL` 环境变量:它只是 `--effort` 缺省时的回退,命令行上看不见。
 - `--author-model` / `--ask-model`(及两个 effort 对应项)只在本轮要拆开搭建与问答时用,记录里写明。
-- **问数日轮**:ask 模式不搭建,每条命令显式写 `--ask-model` 与 `--ask-effort`(值照跟踪配置;换值 Reading 点名);
-  开不开 `--ask-skills DIR` 是两个配置,各自成表(`summary` 拒把技能不同的运行并表)。每回合记录
+- **例行回归轮只跑带技能臂**(出处:#41778 卡头所录的维护者原话)。不带技能臂量的是「技能值多少」,不是回归,到下列时点才跑:
+  - 门模式:例行只跑 `--door-skills` 一臂(§1)。
+  - 问数周轮:不带技能臂每月一次,`objectstack-ask` 技能改了之后加跑(§1)。
+  - 技能评测(`lanes/eval.md` ⑥):不带技能臂只在该包的用例改了、或本轮点名的模型与该包上一张记录不同时跑,至多每季一次。
+    `skill-evals` 有哪些开关以 README〈skill-evals〉为准:它给不出只跑带技能臂的命令时,例行轮照跑两臂,Scope 写明不带技能臂是跑分器
+    带出来的、不是本轮要的,Reading 只拿带技能臂与上一张比;⛔ 不为省这一臂手拼命令。
+- **问数日轮**:ask 模式不搭建,每条命令显式写 `--ask-model` 与 `--ask-effort`(值照跟踪配置;换值 Reading 点名)。
+  周轮带 `--ask-skills DIR`(`DIR` 是本检出的 `skills/objectstack-ask`);不带它的那一臂是另一个配置,到期才跑(§1),跑时另成一表
+  (`summary` 拒把技能不同的运行并表)。每回合记录
   `requestedModel`、服务的 `model` 与 `requestedEffort`,计分卡 `Run · model` 行给出服务模型与 effort,照下条核对。
 - 读计分卡的 `Run · model` 与 author 行核对**实际服务的模型**:出现 `⚠ asked for` / `not <model>` 的
   那次运行不属于该配置,单列说明,⛔ 不并入均值。effort 只有请求值,没有服务值可核(README)。
@@ -91,7 +105,7 @@ metadata:
 - **卡写「连续 N 轮达标」**照同一条读:在同一棵树上跑过的**每一轮**都达标才算达成,轮数不少于 N、合计 ≥15 次,不足就补轮。
   这棵树有一轮不达标 ⇒ 凭分数未达成,⛔ 不靠重跑把它数过去;加轮还是换树交派这张卡的席位。换了树,之前的轮不接着数。
 - **问数日轮**:每周一轮 5 次重复,排名次、比上一周
-  (`summary` 也拒把 `--ask-repeats` 不同的运行并表)。
+  (`summary` 也拒把 `--ask-repeats` 不同的运行并表);不带技能臂比上一次跑它的那张记录。
 - 每次重复都进记录:没跑完的照实写 `not measured` 与原因(README 的超时、`error_max_turns` 等),
   ⛔ 不静默重跑顶替,⛔ 不剔除离群值;重跑了就写重跑了。
 
@@ -115,11 +129,21 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
   --model haiku --effort medium --create-version VERSION \
   --out "$OUT" --record "$OUT/run.rec.json" > "$OUT/run.log" 2>&1 &
 
+# 门模式(§1):同一组卡再跑一条,只换 --modes 与 --door-skills(本检出 skills/ 的绝对路径);starter 一卡一条
+OUT=/abs/path/eval-runs/DATE-ROUND/door-skills/haiku-medium/control && mkdir -p "$OUT"
+nohup pnpm --filter @objectstack/scenarios run-scenarios \
+  --only crm_account_with_contacts,invoice_with_line_items,project_with_tasks --modes door \
+  --door-skills "$(git rev-parse --show-toplevel)/skills" \
+  --model haiku --effort medium --create-version VERSION \
+  --out "$OUT" --record "$OUT/run.rec.json" > "$OUT/run.log" 2>&1 &
+
 # 问数日轮:一卡一条;卡名照 §1 从卡文件重读,--template 是该卡入库构建的绝对路径(先查 §1 的开跑条件;
-# 每张卡跑前 ls docs/qa/scenarios/builds/ 确认它有入库构建,⛔ 不凭记忆认定)
-OUT=/abs/path/eval-runs/DATE-ask/haiku-medium/travel_expense && mkdir -p "$OUT"
+# 每张卡跑前 ls docs/qa/scenarios/builds/ 确认它有入库构建,⛔ 不凭记忆认定)。这是周轮的带技能臂;
+# 不带技能臂到期时(§1)去掉 --ask-skills 那一行另跑一条,另一个 OUT
+OUT=/abs/path/eval-runs/DATE-ask/haiku-medium-skills/travel_expense && mkdir -p "$OUT"
 nohup pnpm --filter @objectstack/scenarios run-scenarios \
   --only travel_expense --modes ask --template "$(git rev-parse --show-toplevel)/docs/qa/scenarios/builds/travel_expense.json" \
+  --ask-skills "$(git rev-parse --show-toplevel)/skills/objectstack-ask" \
   --ask-model haiku --ask-effort medium --ask-repeats 5 --create-version VERSION \
   --out "$OUT" --record "$OUT/run.rec.json" > "$OUT/run.log" 2>&1 &
 ```
@@ -147,6 +171,9 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
   - `## Findings filed from this run` —— 每条发现一行,写去向(§6);无则写 `none`。安全线索那一行只写
     `security-findings.md` §4 的固定一句,别无其它。
   - `## Records` —— 产物放在哪(路径),说明留在仓库树外、可回放。
+- **门模式的记录**:与 scratch 同一张记录、各成一表(`summary --mode door`),⛔ 不并表。`## Environment` 带门臂
+  (记录的 `env.driver.door`:每个技能的名字、版本与 sha256,规则写 `none`);`## Scope` 逐卡抄计分卡的 `- door:` 一行
+  (建包、连上客户端、草稿数、发布结果)。发布没答 `published`、建包或令牌被拒,是发现或点名那一步的 skip,⛔ 不是分数(README)。
 - **问数日轮的记录**:标题 SCOPE 写 `weekly ask round`。`## Environment` 必带 runner sha(记录的
   `env.framework`)、包来源(`env.packagesLine`)、构建的文件名与 sha256(记录的 `template`)、问答回合的技能
   (`driver.askSkills` 的名字与 sha256,关则写 `none`)与每配置实际服务的模型(`Run · model`);`## Results` 加
