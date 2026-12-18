@@ -152,6 +152,17 @@ export async function dropColumnsThroughDrift(target: ColumnDropTarget, columns:
     if (!proposed.has(key(c.table, c.column))) continue;
     for (const dependent of await target.generatedDependents(c.table, c.column)) {
       const entries = drift.filter((d) => String(d.table) === c.table && indexNamesOf(d).some((n) => dependent.carriedBy.includes(n)));
+      if (entries.length === 0 && dependent.carriedBy.length === 0) {
+        // No index keys it: a hash shadow an earlier rebuild left behind, which
+        // no drift entry ever proposes. It holds only derived values.
+        block(
+          c,
+          `the generated column ${dependent.column} reads it and no index keys it (a hash shadow an earlier index ` +
+            'rebuild left behind; it holds only values derived from other columns), so the database refuses the drop. ' +
+            `Drop that column (ALTER TABLE ${c.table} DROP COLUMN ${dependent.column})`,
+        );
+        continue;
+      }
       if (entries.length === 0) {
         block(
           c,
