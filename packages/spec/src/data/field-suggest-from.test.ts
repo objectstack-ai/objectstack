@@ -79,10 +79,10 @@ describe('`suggestFrom` — field half (FieldSchema)', () => {
 
   it('refuses an unknown key and names the declared one an alias means', () => {
     const issue = refusedOnce(
-      FieldSchema.safeParse({ type: 'text', suggestFrom: { from: 'label', transform: 'slugify' } }) as never,
+      FieldSchema.safeParse({ type: 'text', suggestFrom: { ...SLUG, from: 'label' } }) as never,
     );
     expect([issue.code, issue.path]).toEqual(['unrecognized_keys', ['suggestFrom']]);
-    expect(issue.message).toContain('`field`');
+    expect(issue.message).toContain('`from` → `field`');
   });
 
   it.each([
@@ -143,8 +143,15 @@ describe('`suggestFrom` — defineStack', () => {
     expect(() => build({ manifest, objects: [queue()] })).not.toThrow();
   });
 
-  it('refuses a stack whose object names an undeclared source', () => {
-    expect(() => build({ manifest, objects: [queue({ suggestFrom: { field: 'title', transform: 'slugify' } })] }))
-      .toThrow(/suggestFrom/);
+  it('refuses a stack whose object names an undeclared source, with the schema envelope', () => {
+    let refusal: { code?: string; status?: number; message?: string } | undefined;
+    try {
+      build({ manifest, objects: [queue({ suggestFrom: { field: 'title', transform: 'slugify' } })] });
+    } catch (error) {
+      refusal = error as typeof refusal;
+    }
+    expect(refusal, 'expected defineStack to REFUSE this stack, and it accepted it').toBeDefined();
+    expect([refusal!.code, refusal!.status]).toEqual(['STACK_SCHEMA_INVALID', 422]);
+    expect(refusal!.message).toContain("`suggestFrom.field: 'title'`");
   });
 });
