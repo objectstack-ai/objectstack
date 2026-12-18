@@ -318,7 +318,7 @@ export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
 
 export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-key-repeated',
-  covers: 'why each record of an upsert or update seed dataset needs a key of its own',
+  covers: 'why an upsert or update seed record needs a key of its own',
   paragraphs: [
     'An `upsert` or `update` seed load matches each record to the row an earlier load wrote by the dataset\'s ' +
       '`externalId` (`name` when it names none) and writes that row. It reads the object\'s rows once, before the ' +
