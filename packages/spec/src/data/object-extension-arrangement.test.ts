@@ -13,8 +13,9 @@ import {
   ObjectExtensionSchema,
   ObjectSchema,
   RelatedListEntrySchema,
+  objectDefaultVisibilityUnavailability,
 } from './object.zod';
-import { BASE_FIELD_DISPLAY_WHITELIST, CUSTOM_ARRANGEMENT_KEYS, extensionArrangementKeys } from './field-customization';
+import { BASE_FIELD_DISPLAY_WHITELIST, CUSTOM_ACCESS_KEYS, CUSTOM_ARRANGEMENT_KEYS, extensionAccessKeys, extensionArrangementKeys, isCustomSharingModel } from './field-customization';
 import {
   RELATED_LISTS_ARRANGEMENT_DECORATION,
   readRelatedListsArrangement,
@@ -246,5 +247,46 @@ describe('the served decoration', () => {
     ['task', 'event.task', false],
   ])('relatedListNameCovers(%j, %j) → %s', (entry, name, verdict) => {
     expect(relatedListNameCovers(entry, name)).toBe(verdict);
+  });
+});
+
+/**
+ * [ADR-0168 D3.1] `sharingModel` — the object's default visibility as the
+ * customer sets it, one of three values; `controlled_by_parent` is not one.
+ */
+describe('[ADR-0168 D3.1] ObjectExtensionSchema.sharingModel', () => {
+  it.each(['private', 'public_read', 'public_read_write'])('accepts %s, with no unrecognized key', (value) => {
+    const parsed = ObjectExtensionSchema.safeParse({ extend: 'crm_opportunity', sharingModel: value });
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    expect((parsed.data as { sharingModel?: unknown }).sharingModel).toBe(value);
+  });
+
+  it('refuses controlled_by_parent, located at the key, the sentence naming why', () => {
+    const parsed = ObjectExtensionSchema.safeParse({ extend: 'crm_opportunity_line_item', sharingModel: 'controlled_by_parent' });
+    expect(parsed.success).toBe(false);
+    const issue = parsed.error!.issues[0]!;
+    expect(issue.path).toEqual(['sharingModel']);
+    expect(issue.code).toBe('invalid_value');
+    expect(issue.message).toContain('`controlled_by_parent` is not a default visibility');
+  });
+
+  it('CUSTOM_ACCESS_KEYS is the one list, read by extensionAccessKeys over an unparsed body', () => {
+    expect(CUSTOM_ACCESS_KEYS).toEqual(['sharingModel']);
+    expect(extensionAccessKeys({ extend: 'x', sharingModel: 'bogus' })).toEqual(['sharingModel']);
+    expect(extensionAccessKeys({ extend: 'x', sharingModel: null })).toEqual([]);
+    expect(extensionAccessKeys('not a body')).toEqual([]);
+    expect(isCustomSharingModel('public_read')).toBe(true);
+    expect(isCustomSharingModel('controlled_by_parent')).toBe(false);
+  });
+
+  it('objectDefaultVisibilityUnavailability reads ADR-0168 D5 rows 2–4 off a declaration', () => {
+    expect(objectDefaultVisibilityUnavailability({ name: 'crm_opportunity', sharingModel: 'public_read_write' })).toBeUndefined();
+    expect(objectDefaultVisibilityUnavailability({ name: 'sys_user' })).toBe('platform_object');
+    expect(objectDefaultVisibilityUnavailability({ name: 'crm_x', isSystem: true })).toBe('platform_object');
+    expect(objectDefaultVisibilityUnavailability({ name: 'crm_line', sharingModel: 'controlled_by_parent' })).toBe('controlled_by_parent');
+    expect(objectDefaultVisibilityUnavailability({ name: 'crm_region', ownership: 'org' })).toBe('no_owner_field');
+    expect(objectDefaultVisibilityUnavailability({ name: 'crm_region', ownership: 'none' })).toBe('no_owner_field');
+    // A declared owner column on an `ownership: 'org'` object is one the sharing service filters on.
+    expect(objectDefaultVisibilityUnavailability({ name: 'crm_region', ownership: 'org', fields: { owner_id: { type: 'lookup' } } })).toBeUndefined();
   });
 });
