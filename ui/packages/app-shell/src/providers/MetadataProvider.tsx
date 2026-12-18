@@ -732,6 +732,16 @@ function placingGroupOf(fieldGroups: unknown, child: string, field: string): Rec
   return undefined;
 }
 
+/**
+ * objectstack#41374 — the placing group's `initialRows`, the starting line
+ * count handed to the form (read on create only); `undefined` when the group
+ * declares none.
+ */
+function placingGroupInitialRows(group: Record<string, unknown> | undefined): number | undefined {
+  const count = group?.initialRows;
+  return typeof count === 'number' ? count : undefined;
+}
+
 /** A declared `'grid'` / `'form'`, else `undefined`. */
 const declaredInlineMode = (value: unknown): 'grid' | 'form' | undefined =>
   value === 'grid' || value === 'form' ? value : undefined;
@@ -811,7 +821,7 @@ export function attachInlineSubforms(objects: any[]): any[] {
       const group = placingGroupOf(groupsByParent.get(parent), child.name, fname);
       // objectstack#41374 — the placing group's starting line count, handed to
       // the form as the collection's `initialRows` (read on create only).
-      const initialRows = typeof group?.initialRows === 'number' ? group.initialRows : undefined;
+      const initialRows = placingGroupInitialRows(group);
       // Resolve the inline-edit form factor (grid vs per-row form) from the
       // declared value: the placing group's `inlineEdit`, else the FK's
       // (objectstack#41414); absent = 'grid' (ruling Q2 of 7732150933 on
