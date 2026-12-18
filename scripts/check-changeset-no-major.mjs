@@ -1804,6 +1804,19 @@ export function protocolNearMissReadings(reason, line) {
  * and `arm` stay beside it, read and printed, for the two contradictions
  * `judgeLevel` refuses and for the review face the arm routes elsewhere.
  *
+ * ## EVERY declaring line, not the first (#42042)
+ *
+ * A body that folds several cards MAY carry one `Clause-②:` line per card, and
+ * `readClause2Line` returns on the first. So the body is read ONE LINE AT A
+ * TIME through that same reader — the queue guard's `narrowingDeclarationsIn`
+ * shape, ⛔ never a second parser — and every declaring line is quoted. The
+ * lines are taken together at their strictest: `yes` when ANY line declares
+ * `yes`, the `narrowing` arm when ANY line names it (else `widening` when any
+ * does), and a malformed line anywhere leaves the value unread, as one alone
+ * does. `no (narrowing)` beside `yes (widening)` therefore reads as the one line
+ * `yes (narrowing)` would — a diff that widens one surface and narrows another.
+ * A body with one declaring line, or none, reads byte-identically to before.
+ *
  * @param {{ body?: string }|null} pr
  * @returns {{ value: 'yes'|'no'|null, arm: 'widening'|'narrowing'|null, protocol: 'added'|'narrowed'|'semantic'|'none'|null, payload: boolean, readings: string[] }}
  */
@@ -1817,8 +1830,21 @@ export function declarationFromPullRequest(pr) {
     return { value: null, arm: null, protocol: null, payload: false, readings: ['no `pull_request` payload was available to read a declaration from'] };
   }
 
-  const line = readClause2Line(pr.body ?? '');
-  if (line?.kind === 'declared') readings.push(`declaration line: \`${line.line}\``);
+  // #42042: every declaring line, each read alone by the one reader; one line or none reads as the whole body did.
+  const declaring = String(pr.body ?? '').split(/\r?\n/).map((text) => readClause2Line(text)).filter((r) => r?.kind === 'declared' || r?.kind === 'malformed');
+  let line = readClause2Line(pr.body ?? '');
+  if (declaring.length > 1) {
+    const declared = declaring.filter((r) => r.kind === 'declared');
+    readings.push(`declaration lines: ${declaring.length} \`Clause-②:\` lines, every one read and taken together at the strictest (any \`yes\` is \`yes\`, any \`(narrowing)\` arm is the arm)`);
+    for (const r of declaring) readings.push(r.kind === 'declared' ? `declaration line: \`${r.line}\`` : `declaration line: MALFORMED, not a declaration — ${r.line}`);
+    line = declared.length < declaring.length
+      ? declaring.find((r) => r.kind === 'malformed')
+      : {
+        kind: 'declared',
+        value: declared.some((r) => r.value === 'yes') ? 'yes' : 'no',
+        arm: declared.some((r) => r.arm === 'narrowing') ? 'narrowing' : declared.some((r) => r.arm === 'widening') ? 'widening' : null,
+      };
+  } else if (line?.kind === 'declared') readings.push(`declaration line: \`${line.line}\``);
   else if (line?.kind === 'malformed') readings.push(`declaration line: MALFORMED, not a declaration — ${line.line}`);
   else if (line?.kind === 'near-miss') {
     // #18263. The reason travels with the line, and it is RENDERED rather than
@@ -2916,7 +2942,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#6129 proper: main drift must not move the verdict': 5,
   'Missing input is a failure, never a pass (#4690)': 4,
   'The wiring: these fixtures must actually run on every PR': 22,
-  "The LEVEL axis: #16044's two heads, one word apart (#16055)": 56,
+  // 56 → 60 (#42042): a mixed body read line by line, both orders; the one-line control; a malformed line beside one.
+  "The LEVEL axis: #16044's two heads, one word apart (#16055)": 60,
   'The GRAIN: a PR-scoped declaration judged at PR scope (#16361)': 25,
   'THE DEPTH: a nested package is a candidate the axis can refuse (#16713)': 21,
   'THE ROOT: a packed `bin` target is a published surface the axis can refuse (#16692)': 37,
@@ -3754,6 +3781,15 @@ function selfTest() {
       assert(armVerdict('Clause-②: no\nMetadata-protocol: added\n') === 'contradiction', `\`added\` under \`Clause-②: no\` is a CONTRADICTION — a new authorable key widens a published accept set by definition — got ${armVerdict('Clause-②: no\nMetadata-protocol: added\n')}`);
       assert(armVerdict('Clause-②: no\nMetadata-protocol: narrowed\n') === 'contradiction' && armVerdict('Clause-②: yes\nMetadata-protocol: narrowed\n') === 'contradiction', '`narrowed` beside a `Clause-②:` line with no `(narrowing)` arm is a CONTRADICTION under `no` and under `yes` alike — the arm is the breaking signal the ADR-0087 gate reads');
       assert(armVerdict('Clause-②: yes (narrowing)\nMetadata-protocol: narrowed\n') === 'enforce', 'control: `narrowed` beside `yes (narrowing)` is coherent — a diff that widens and narrows — and is judged on its level');
+      // #42042: a body folding two cards carries one `Clause-②:` line per card, and EVERY line is read — the second
+      // (widening) arm of PR #42011 went unread when the reader stopped on the first.
+      const MIXED = 'Clause-②: no (narrowing) — card A\nClause-②: yes (widening) — card B\n';
+      const mixed = armDecl(`${MIXED}Metadata-protocol: added\n`);
+      assert(mixed.value === 'yes' && mixed.arm === 'narrowing' && armVerdict(`${MIXED}Metadata-protocol: added\n`) === 'enforce' && mixed.readings.filter((r) => r.startsWith('declaration line: `Clause-②:')).length === 2, `⭐ #42042: \`no (narrowing)\` FIRST and \`yes (widening)\` second read as \`yes (narrowing)\`, both lines quoted — not \`added\` under a \`no\` — got ${mixed.value}/${mixed.arm}/${armVerdict(`${MIXED}Metadata-protocol: added\n`)}`);
+      const reversed = armDecl('Clause-②: yes (widening) — card B\nClause-②: no (narrowing) — card A\nMetadata-protocol: narrowed\n');
+      assert(reversed.value === 'yes' && reversed.arm === 'narrowing' && armVerdict('Clause-②: yes (widening) — card B\nClause-②: no (narrowing) — card A\nMetadata-protocol: narrowed\n') === 'enforce', `#42042, reverse order: the narrowing arm on the SECOND line is read too — never \`narrowed\` without an arm — got ${reversed.value}/${reversed.arm}`);
+      assert(JSON.stringify(armDecl('Clause-②: yes (widening)\nMetadata-protocol: added\n').readings) === JSON.stringify(['declaration line: `Clause-②: yes (widening)`', 'direction arm: `widening`', 'metadata-protocol line: `Metadata-protocol: added`']), '⛔ CONTROL (#42042): a body with ONE declaring line reads byte-identically to the first-line reading — no `declaration lines:` row');
+      assert(armDecl('Clause-②: yes (widening)\nClause-②: maybe\nMetadata-protocol: added\n').value === null, '#42042: a malformed line beside a readable one leaves the value unread, as it alone does — fail closed, never the readable line\'s value');
       assert(
         judgeLevel({ levels: levelsFor(PATCH_HEAD), touched: touchedCli, declaration: armDecl('Clause-②: no\nMetadata-protocol: added\n') }).reason === 'added-under-no' &&
           judgeLevel({ levels: levelsFor(PATCH_HEAD), touched: touchedCli, declaration: armDecl('Clause-②: no\nMetadata-protocol: narrowed\n') }).reason === 'narrowed-without-arm',
