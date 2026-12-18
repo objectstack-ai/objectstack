@@ -102,7 +102,9 @@ import '@objectstack/lint';
 import { ReportView } from './ReportView';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
-import { reportChangeKey } from './reportInPageEdit';
+import { commitStagedReport, reportChangeKey, type StagedReport } from './reportInPageEdit';
+import { reportHeldEdit } from './studio-design/metadataError';
+import { tFormat } from './metadata-admin/i18n';
 
 /** A dataset report opens in the builder; a pre-dataset one in the panel. */
 const REVENUE = { name: 'revenue_by_month', label: 'Revenue by Month', type: 'summary', dataset: 'ds_revenue', values: ['amount'] };
@@ -380,5 +382,61 @@ describe('a report published by someone else since it was opened is refused at S
     expect(screen.getByTestId('design-mode-bar')).toBeTruthy();
     expect(screen.getByTestId('report-builder')).toHaveAttribute('data-label', 'Revenue by Month EDITED');
     expect(screen.getByTestId('design-mode-save')).not.toBeDisabled();
+  });
+});
+
+/**
+ * objectstack#41934 — the bar's Save holds an unfinished report as it holds
+ * an unfinished dashboard: an Order item added and left empty, or a chart
+ * given its type before its axes, is not sent (no draft, no publish, no
+ * customization pair), and the commit answers Studio's explicit-save held
+ * line (`reportHeldEdit` in the designer's language). A finished one is
+ * written as before.
+ */
+describe('the bar\'s Save holds an unfinished report, writing nothing (objectstack#41934)', () => {
+  const texts = { pendingDraft: 'pending draft', noVersion: (base: string) => `no version of ${base}`, changedElsewhere: 'changed elsewhere' };
+  const staged = (draft: Record<string, unknown>, target: StagedReport['target']): StagedReport => ({
+    target,
+    draft,
+    authored: REVENUE,
+    published: REVENUE,
+  });
+  const heldLine = (draft: Record<string, unknown>) =>
+    tFormat('engine.studio.held.lineExplicit', 'en-US', { clause: reportHeldEdit(draft, 'en-US')!.clause });
+
+  const SHAPES: Array<[string, Record<string, unknown>]> = [
+    ['an Order item added and left empty', { order: [{}] }],
+    ['a chart given its type, not its axes', { chart: { type: 'bar' } }],
+  ];
+
+  for (const [shape, extra] of SHAPES) {
+    it(`${shape}: no write, no pair, and the held line`, async () => {
+      const draft = { ...REVENUE, label: 'Revenue EDITED', ...extra };
+      expect(reportHeldEdit(draft, 'en-US')).not.toBeNull();
+      const recording = makeClient({ revenue_by_month: REVENUE });
+      const ensureCustomization = vi.fn(async () => ({ packageId: 'crm.custom', writable: true }));
+      const answer = await commitStagedReport(
+        'revenue_by_month',
+        staged(draft, { kind: 'customization', base: 'crm', basedOn: '1.0.0', pair: null }),
+        { client: recording as never, texts, locale: 'en-US', doors: { ensureCustomization } as never },
+      );
+      expect(answer).toEqual({ held: heldLine(draft) });
+      expect(recording.save).not.toHaveBeenCalled();
+      expect(recording.publish).not.toHaveBeenCalled();
+      expect(ensureCustomization).not.toHaveBeenCalled();
+    });
+  }
+
+  it('CONTROL — a finished Order item is written, and the commit answers nothing', async () => {
+    const draft = { ...REVENUE, order: [{ by: 'amount' }] };
+    expect(reportHeldEdit(draft, 'en-US')).toBeNull();
+    const recording = makeClient({ revenue_by_month: REVENUE });
+    const answer = await commitStagedReport('revenue_by_month', staged(draft, { kind: 'package', packageId: 'crm' }), {
+      client: recording as never,
+      texts,
+      locale: 'en-US',
+    });
+    expect(answer).toBeUndefined();
+    expect(recording.save).toHaveBeenCalledWith('report', 'revenue_by_month', expect.objectContaining({ order: [{ by: 'amount' }] }), expect.anything());
   });
 });

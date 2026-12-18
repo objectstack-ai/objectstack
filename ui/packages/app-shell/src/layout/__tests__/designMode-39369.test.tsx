@@ -50,6 +50,7 @@ import {
   useDesignModeChange,
   useDesignModeController,
   type DesignModeChangeOptions,
+  type DesignModeCommit,
 } from '../designMode';
 import { DesignModeBar } from '../DesignModeBar';
 import { menuReferences } from '../designModeMenuSave';
@@ -85,7 +86,7 @@ function Stager({
   options,
 }: {
   name: string;
-  commit: (value: string) => Promise<void>;
+  commit: DesignModeCommit<string>;
   options?: DesignModeChangeOptions;
 }) {
   const change = useDesignModeChange<string>(name);
@@ -317,5 +318,78 @@ describe('the menu references the items its entries open (objectstack#39369)', (
         designModeItemKey('page', 'welcome'),
       ]),
     );
+  });
+});
+
+/**
+ * objectstack#41934 — a commit that holds its item (unfinished, so nothing of
+ * it is sent) is no failure: no error toast, the held item stays staged with
+ * its edits, the items that do not point at it are still saved, an item that
+ * points at it is not sent, the mode stays on, and the result list shows the
+ * commit's own line, muted.
+ */
+describe('a held item is listed, not failed (objectstack#41934)', () => {
+  const DASHBOARD = designModeItemKey('dashboard', 'qb_board');
+  const HELD = 'Not ready to save: Field on item #1 of “Global Filters” needs a value.';
+
+  it('no toast, it stays staged, the rest of the save goes on, and what points at it waits', async () => {
+    const sent: string[] = [];
+    const commit = vi.fn(async (value: string) => {
+      sent.push(value);
+    });
+    const held = vi.fn(async () => ({ held: HELD }));
+    render(
+      <Shell>
+        <Stager name="app-menu" commit={commit} options={{ label: 'App menu', references: [DASHBOARD] }} />
+        <Stager name={DASHBOARD} commit={held} options={{ label: 'Dashboard: QB Board' }} />
+        <Stager name={objectChangeKey('crm_lead')} commit={commit} options={{ label: 'Tabs: crm_lead' }} />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText('enter'));
+    fireEvent.click(screen.getByText('stage app-menu'));
+    fireEvent.click(screen.getByText(`stage ${DASHBOARD}`));
+    fireEvent.click(screen.getByText('stage object/crm_lead'));
+
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await flush();
+
+    expect(held).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual(['object/crm_lead-value']);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(staged(DASHBOARD)).toBe(`${DASHBOARD}-value`);
+    expect(staged('app-menu')).toBe('app-menu-value');
+    expect(staged('object/crm_lead')).toBe('');
+    expect(bar()).not.toBeNull();
+    expect(results()).toEqual([
+      { key: DASHBOARD, label: 'Dashboard: QB Board', outcome: 'held', reason: HELD },
+      // In commit order: the menu right after the item it points at.
+      { key: 'app-menu', label: 'App menu', outcome: 'not-sent', reason: 'Dashboard: QB Board' },
+      { key: 'object/crm_lead', label: 'Tabs: crm_lead', outcome: 'saved' },
+    ]);
+
+    const list = await screen.findByTestId('design-mode-results');
+    const row = within(list).getByTestId(`design-mode-result-${DASHBOARD}`);
+    expect(row).toHaveAttribute('data-outcome', 'held');
+    expect(row).toHaveTextContent(HELD);
+    // Muted, as a not-sent line is: only a refusal is drawn as an error.
+    expect(row.querySelector('.text-destructive')).toBeNull();
+    expect(row.querySelector('.text-muted-foreground')).toHaveTextContent(HELD);
+  });
+
+  it('a lone held item keeps the mode on and Save offered, for the edit once it is finished', async () => {
+    render(
+      <Shell>
+        <Stager name={DASHBOARD} commit={async () => ({ held: HELD })} />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText('enter'));
+    fireEvent.click(screen.getByText(`stage ${DASHBOARD}`));
+    fireEvent.click(screen.getByTestId('design-mode-save'));
+    await flush();
+    expect(bar()).not.toBeNull();
+    expect(staged(DASHBOARD)).toBe(`${DASHBOARD}-value`);
+    expect(screen.getByTestId('design-mode-save')).toBeEnabled();
+    expect(results()?.map((r) => r.outcome)).toEqual(['held']);
+    expect(toastError).not.toHaveBeenCalled();
   });
 });
