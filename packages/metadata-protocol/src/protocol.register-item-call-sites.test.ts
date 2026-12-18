@@ -191,6 +191,25 @@ const SITES: ReadonlyArray<Site & {
         viewOnlyBy: 'const bound = canonicalMetaType(type) === \'view\'',
     },
     {
+        // [#41797, ADR-0168 D3.3] A customer's adjustment of an app's permission set.
+        file: 'protocol-permission-extension-item.ts', member: 'registerStoredPermissionExtension',
+        args: 'PERMISSION_EXTENSION_TYPE, item, \'name\', packageId', disposition: 'no',
+        path: 'the write-through and the boot hydration of a `permission_extension` row (hydrateOverlayIntoRegistry, '
+            + 'applyRegistryWriteThrough) and the delete\'s resync (resyncStoredPermissionExtensions), on every kernel that '
+            + 'hydrates its store',
+        why: 'a `permission_extension` row is registered under its own type, in the slot of the `.custom` pair it is bound to '
+            + '(the fourth argument), never under a bare name: a row bound to no package is not registered at all, and '
+            + 'the doors refuse to write one bound to anything but the app\'s pair',
+    },
+    {
+        // [#41797] …and the put-back of the other packages' registrations of the same set.
+        file: 'protocol-permission-extension-item.ts', member: 'withdrawRegistered',
+        args: 'PERMISSION_EXTENSION_TYPE, { ...it }, \'name\', ownerOf(it)', disposition: 'no',
+        path: 'registerStoredPermissionExtension (replacing the pair\'s prior registration) and resyncStoredPermissionExtensions',
+        why: 'an entry the registry already held under its type, put back as it was, in the slot of the package it is '
+            + 'stamped with (`_packageId`): it never moves to a bare name or to another package\'s slot',
+    },
+    {
         // [#41796, ADR-0168 D3.2] A customer's adjustment of an app's position.
         file: 'protocol-position-extension-item.ts', member: 'registerStoredPositionExtension',
         args: 'POSITION_EXTENSION_TYPE, item, \'name\', packageId', disposition: 'no',
@@ -243,8 +262,12 @@ describe('[#22057] every registerItem( in protocol.ts has a recorded disposition
         // Every other spelling of the method on a code line is the hydrator's capability probe.
         const spelled = SCANNED.flatMap((scanned) => scanned.lines).filter((text) => !COMMENT_LINE.test(text) && /(?<![A-Za-z_$])registerItem\b/.test(text))
             .filter((text) => !text.includes(CALLEE));
-        // [#41796] …and the `position_extension` module's: its registry type's member, and the probes of its two registrations.
+        // [#41796] …and the `position_extension` module's: its registry type's member, and the probes of its two registrations;
+        // [#41797] the `permission_extension` module's three, first in file order.
         expect(spelled.map((text) => text.trim())).toEqual([
+            'registerItem?(type: string, item: unknown, keyField?: string, packageId?: string): void;',
+            'if (typeof registry?.registerItem !== \'function\') return false;',
+            '|| typeof registry.registerItem !== \'function\') return;',
             'registerItem?(type: string, item: unknown, keyField?: string, packageId?: string): void;',
             'if (typeof registry?.registerItem !== \'function\') return false;',
             '|| typeof registry.registerItem !== \'function\') return;',
