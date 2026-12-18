@@ -40,13 +40,19 @@
  *
  * ## What is redacted, and how
  *
- *  - Only a row of a RECORD-WRITE action ({@link LEDGER_RECORD_WRITE_ACTIONS},
- *    the vocabulary the mirror's `actionFor` returns) carries a parent's field
- *    map in its snapshots. Each snapshot key the reader is not served is
- *    DROPPED, key by key — the approval snapshot's shape. Dropped, not masked:
- *    the contract publishes WHICH fields are masked, not the masked value.
- *  - A record-write row's snapshot that is not a JSON object cannot be judged
- *    key by key, so it is dropped whole (fail closed).
+ *  - A row that names a parent object (`object_name`) and carries a snapshot
+ *    is judged by that object's field answer, WHATEVER its action: the CRUD
+ *    mirror's record writes ({@link LEDGER_RECORD_WRITE_ACTIONS}, the
+ *    vocabulary its `actionFor` returns), and equally a row of an action this
+ *    package does not know — another writer's, or one stored by an earlier
+ *    release. A snapshot is read as the parent's field map unless its row is
+ *    one of the rows served as written ({@link LEDGER_ROWS_SERVED_AS_WRITTEN},
+ *    below): an action is never a reason to skip the judgement by itself. Each
+ *    snapshot key the reader is not served is DROPPED, key by key — the
+ *    approval snapshot's shape. Dropped, not masked: the contract publishes
+ *    WHICH fields are masked, not the masked value.
+ *  - A judged snapshot that is not a JSON object cannot be judged key by key,
+ *    so it is dropped whole (fail closed).
  *  - [#30923] A `config_change` row about a settings store
  *    ({@link AUDIT_LOG_SETTINGS_STORE_OBJECTS}) carries, on each side, ONE
  *    field of that store: the setting's `value` — readable for a key that is
@@ -56,25 +62,29 @@
  *    unkeyed digest of a short value answers "is it X?"), as the CRUD
  *    mirror's row about the same write drops `value`; `namespace`, `key` and
  *    `scope` stay. A snapshot that is not a JSON object is dropped whole.
- *  - A row of any other action is served as written. Measured per writer on
- *    the tree this landed on: `read`, `login`, `logout`, `login_failed`,
- *    `account_locked`, `identity_linked`, `identity_unlinked`, `import` and
- *    `action_invocation` rows write no
- *    snapshot; a `config_change` row naming no settings store (the deployment
- *    notice's hide) describes no field of one; a
- *    `platform_admin_standing_change` row's is the deployment's
- *    administrator roster (`plugin-security`). None is a parent record's field
- *    map, and narrowing them by a parent's field set would only delete their
- *    own vocabulary.
+ *  - Served as written: exactly the rows {@link LEDGER_ROWS_SERVED_AS_WRITTEN}
+ *    lists, each by its action AND the `object_name` its writer stamps. Read
+ *    per writer on the tree this landed on, every in-repo writer of a snapshot
+ *    is the mirror, the settings sink above, or one of these two: the
+ *    deployment notice's hide (`service-settings`' `deploymentNoticeHideRow`,
+ *    a `config_change` naming no object, whose snapshot is the acknowledged
+ *    findings) and the platform-admin standing row (`plugin-security`'s
+ *    `buildPlatformAdminStandingRow`, a `platform_admin_standing_change`
+ *    naming `sys_user`, whose snapshots are the deployment's administrator
+ *    roster). Neither is a parent record's field map, and narrowing them by a
+ *    parent's field set would only delete their own vocabulary. Every other
+ *    writer (`read`, `login`, `import`, `restore`, `export`,
+ *    `action_invocation`, …) writes no snapshot, so the judgement changes
+ *    nothing it serves.
  *  - `metadata` is not narrowed: the mirror records only attribution there —
  *    the delegated-write pair and the impersonating administrator.
  *
  * ## Fail closed
  *
  * An unexpected failure strips both snapshot columns from every row of the
- * read rather than serving them unredacted. A row that names no parent object,
- * or whose action cannot be read, has nothing to judge its snapshots by and
- * loses them. The snapshots follow the parent record's own door, by the
+ * read rather than serving them unredacted. A row not served as written that
+ * names no parent object, or whose action cannot be read, has nothing to judge
+ * its snapshots by and loses them. The snapshots follow the parent record's own door, by the
  * reader's field answer (`resolveServedFields` in `served-fields.ts`, a closed
  * three-way result): with no security service installed nothing narrows a
  * direct read of the record, so the rows are served as written; where a
@@ -128,6 +138,28 @@ const SEAM = 'audit log field redaction';
 export const LEDGER_RECORD_WRITE_ACTIONS = ['create', 'update', 'delete'] as const;
 export type LedgerRecordWriteAction = (typeof LEDGER_RECORD_WRITE_ACTIONS)[number];
 
+/**
+ * The ledger rows served as written, each named by its writer's action and the
+ * `object_name` that writer stamps (`null`: the row names no object). A row
+ * matches on both; one that matches neither pair is judged (see the header).
+ *
+ * ⛔ Add a row here only for a writer whose snapshot is not a parent record's
+ * field map, read from that writer; an action is never exempt by name alone.
+ */
+export const LEDGER_ROWS_SERVED_AS_WRITTEN: ReadonlyArray<Readonly<{ action: string; objectName: string | null }>> =
+  Object.freeze([
+    // plugin-security's platform-admin standing row: the administrator roster.
+    Object.freeze({ action: 'platform_admin_standing_change', objectName: 'sys_user' }),
+    // service-settings' deployment notice hide: the acknowledged findings.
+    Object.freeze({ action: CONFIG_CHANGE_ACTION, objectName: null }),
+  ]);
+
+/** Whether `row` is one of {@link LEDGER_ROWS_SERVED_AS_WRITTEN}. */
+function servedAsWritten(action: string, objectName: unknown): boolean {
+  const named = objectName === undefined ? null : objectName;
+  return LEDGER_ROWS_SERVED_AS_WRITTEN.some((entry) => entry.action === action && entry.objectName === named);
+}
+
 /** The ledger's snapshot columns. */
 const SNAPSHOT_COLUMNS = ['old_value', 'new_value'] as const;
 
@@ -136,8 +168,6 @@ const JUDGED_BY = ['object_name', 'action'] as const;
 
 /** Object machine-name shape (`ObjectSchema.name` in packages/spec). */
 const OBJECT_NAME_RE = /^[a-z_][a-z0-9_]*$/;
-
-const RECORD_WRITE = new Set<string>(LEDGER_RECORD_WRITE_ACTIONS);
 
 /**
  * [#30923] A `config_change` snapshot for a reader not served the settings
@@ -186,10 +216,11 @@ export async function redactAuditLogRows(
       stripSnapshots(row);
       continue;
     }
+    if (servedAsWritten(action, row.object_name)) continue;
     // [#30923] A settings write's row describes one field of its store.
     const settingsChange =
       action === CONFIG_CHANGE_ACTION && typeof row.object_name === 'string' && SETTINGS_STORES.has(row.object_name);
-    if (!RECORD_WRITE.has(action) && !settingsChange) continue;
+    // Any other row is judged as its parent's field map, whatever its action.
 
     const object = row.object_name;
     if (typeof object !== 'string' || !OBJECT_NAME_RE.test(object)) {

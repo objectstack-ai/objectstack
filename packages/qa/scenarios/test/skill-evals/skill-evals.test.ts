@@ -19,7 +19,7 @@ import { API_BILLING_ENV, ApiBillingRefusedError, CLAUDE_EFFORT_ENV, CLAUDE_MEMO
 import type { TurnProcessRun } from '../../src/runner/drivers/process.js';
 import { ARM_TOOLS, armArgs, prepareArmWorkdir } from '../../src/skill-evals/arms.js';
 import { hashCase, loadSkillEvalCatalog, notUserInvocable, parseEvalFile, selectBundles, type SkillEvalCase } from '../../src/skill-evals/cases.js';
-import { main, parseSkillEvalArgs, regradeRound, ROUND_RECORD_SCHEMA, triggerFieldLine, turnsLine } from '../../src/skill-evals/cli.js';
+import { main, parseSkillEvalArgs, regradeRound, ROUND_RECORD_SCHEMA, roundScope, triggerFieldLine, turnsLine } from '../../src/skill-evals/cli.js';
 import { gradeAnswer } from '../../src/skill-evals/grade.js';
 import { executeRound, judgeTurn, planRound, preflight, rateLimitStop, regradeRecord, regradeRecords, type SkillEvalRunRecord, turnEnv } from '../../src/skill-evals/run.js';
 import { runSelfTest, SELF_TEST_BATTERIES, SELF_TEST_BATTERY_FLOOR, selfTestReached } from '../../src/skill-evals/self-test.js';
@@ -683,4 +683,93 @@ describe('`files`: what a case needs on disk, placed in the turn\'s project on b
       ['export const task = 1;\n', '# guide\n', 'false', 'false'],
     ]);
   });
+});
+
+describe('--arms with-skill: behaviour cases on the with-skill arm alone, and a record that says so', () => {
+  /** alpha's two behaviour cases, and beta's two trigger cases. */
+  const catalogWithTriggers = () => {
+    const root = writeCatalog();
+    writeFileSync(join(root, 'beta-skill', 'evals', 'triggers.json'), JSON.stringify({ evals: [{ id: 1, prompt: 'load me', should_trigger: true }, { id: 2, prompt: 'leave me', should_trigger: false }] }));
+    const cat = loadSkillEvalCatalog(root);
+    return { root, cat, cases: cat.cases.filter((c) => c.key !== 'beta-skill/cases#1') };
+  };
+
+  it('the flag: `with-skill` or `both`, absent ⇒ both arms; refused beside --triggers-only, --regrade and --self-test', () => {
+    expect(parseSkillEvalArgs([]).arms).toBeUndefined();
+    expect(parseSkillEvalArgs(['--arms', 'with-skill']).arms).toBe('with-skill');
+    expect(parseSkillEvalArgs(['--arms', 'both', '--case', 'alpha-skill/cases#1']).arms).toBe('both');
+    expect(() => parseSkillEvalArgs(['--arms', 'no-skill'])).toThrow(/--arms takes both or with-skill/);
+    expect(() => parseSkillEvalArgs(['--arms'])).toThrow(/needs a value/);
+    expect(() => parseSkillEvalArgs(['--arms', 'with-skill', '--triggers-only'])).toThrow(/--arms cannot narrow --triggers-only/);
+    expect(() => parseSkillEvalArgs(['--arms', 'with-skill', '--regrade', 'DIR'])).toThrow(/--arms cannot apply to --regrade/);
+    expect(() => parseSkillEvalArgs(['--self-test', '--arms', 'both'])).toThrow(/--arms cannot apply to --self-test/);
+  });
+
+  it('a with-skill-only round asks no no-skill turn: every turn holds its bundle, every record is with-skill; trigger cases are planned as before', async () => {
+    const { root, cat, cases } = catalogWithTriggers();
+    expect(cases.map((c) => c.key)).toEqual(['alpha-skill/cases#1', 'alpha-skill/cases#2', 'beta-skill/triggers#1', 'beta-skill/triggers#2']);
+    const jobs = planRound(cases, 2, 'with-skill');
+    expect(jobs.map((j) => j.arm)).toEqual(Array(8).fill('with-skill'));
+    // The default still pairs every behaviour case with its no-skill turn; the trigger turns are the same under either.
+    expect(planRound(cases, 2).filter((j) => j.arm === 'no-skill').length).toBe(4);
+    expect(planRound(cases, 2).filter((j) => j.case.shouldTrigger !== undefined)).toEqual(jobs.filter((j) => j.case.shouldTrigger !== undefined));
+    const out = mkdtempSync(join(scratch, 'out-'));
+    const held: string[] = [];
+    const exec = await executeRound(jobs, {
+      bin: 'claude', skillsRoot: root, catalog: { bundles: cat.bundles, unlisted: cat.unlistedBundles }, outDir: out, maxTurns: 5, caseTimeoutMs: 1000, concurrency: 1, maxUtilization: 0.9,
+      runTurn: async (_bin, _args, o) => {
+        const skillsDir = join(o.cwd, '.claude', 'skills');
+        // A no-skill turn's directory holds no skill: none may be asked.
+        const skills = existsSync(skillsDir) ? readdirSync(skillsDir) : [];
+        held.push(skills.join());
+        return exited(stream({ skills, answer: 'uses $icontains and orderBy' }));
+      },
+    });
+    expect(held).toEqual(['alpha-skill', 'alpha-skill', 'beta-skill', 'beta-skill', 'alpha-skill', 'alpha-skill', 'beta-skill', 'beta-skill']);
+    expect(exec.records.map((r) => r.arm)).toEqual(Array(8).fill('with-skill'));
+    expect(readdirSync(join(out, 'runs')).filter((f) => f.includes('__no-skill__'))).toEqual([]);
+    // The round record names its arm set; a round on both arms names `both`, so no record leaves it to be inferred.
+    const args = { repeats: 2, triggersOnly: false };
+    expect(roundScope({ ...args, arms: 'with-skill' }, cases, jobs, exec)).toEqual({ cases: 4, arms: ['with-skill'], armSet: 'with-skill', repeats: 2, plannedTurns: 8, ranTurns: 8, notRunTurns: 0 });
+    expect(roundScope(args, cases, planRound(cases, 2), { records: [], notRun: [] })).toMatchObject({ arms: ['with-skill', 'no-skill'], armSet: 'both', plannedTurns: 12 });
+    expect(turnsLine(2, 2, 2, 'with-skill')).toBe('2 behaviour case(s) × the with-skill arm + 2 trigger case(s) × the with-skill arm, × 2');
+    expect(turnsLine(2, 2, 2)).toBe('2 behaviour case(s) × 2 arms + 2 trigger case(s) × the with-skill arm, × 2');
+  });
+
+  it('its summary draws no comparison between the arms; --regrade keeps the set and never counts the absent arm as not run', async () => {
+    const { root, cat, cases } = catalogWithTriggers();
+    const behaviour = cases.filter((c) => c.shouldTrigger === undefined);
+    const jobs = planRound(behaviour, 1, 'with-skill');
+    const dir = mkdtempSync(join(scratch, 'round-'));
+    const exec = await executeRound(jobs, {
+      bin: 'claude', skillsRoot: root, catalog: { bundles: cat.bundles, unlisted: cat.unlistedBundles }, outDir: dir, maxTurns: 5, caseTimeoutMs: 1000, concurrency: 1, maxUtilization: 0.9,
+      runTurn: async () => exited(stream({ skills: ['alpha-skill'], answer: 'uses $icontains' })),
+    });
+    const summary = summariseRound(behaviour, exec.records, exec.notRun, 'with-skill');
+    expect(summary.withSkillOnly).toBe(true);
+    expect(summary.bundles[0]).toMatchObject({ withSkill: { pass: 1, fail: 1 }, noSkill: { notRun: 0, rate: null }, noSkillAtLeastWithSkill: [] });
+    const md = renderSummaryMarkdown(summary, { title: 'T', lines: [] });
+    expect(md).toContain('With-skill arm only (`--arms with-skill`): no no-skill turn ran');
+    expect(md).toContain('| bundle | cases | with-skill pass | with-skill failing cases | out of the denominator |');
+    expect(md).toContain('| alpha-skill | 2 | 1/2 (50%) | 1 | 0 |');
+    expect(md).not.toMatch(/no-skill pass|no-skill ≥ with-skill|\| no-skill \|/);
+    // A round on both arms renders as it always has.
+    expect(renderSummaryMarkdown(summariseRound(behaviour, exec.records, []), { title: 'T', lines: [] })).toContain('| alpha-skill | 2 | 1/2 (50%) | not measured | 1 | 0 | 0 / 0 |');
+    const record = (scope: object) => JSON.stringify({ schema: ROUND_RECORD_SCHEMA, round: 'r', runner: { repo: 'x', sha: 'y' }, startedAt: 't', finishedAt: 't', wallMs: 1, skills: { source: 'workspace skills/', bundles: ['alpha-skill'], allBundles: false }, driver: { driver: 'claude-code-cli', version: 'v', authMethod: 'oauth_token', apiBilled: false, servedModels: [], maxTurns: 5, caseTimeoutMs: 1, concurrency: 1, maxUtilization: 0.9 }, scope, summary });
+    writeFileSync(join(dir, 'round.json'), record(roundScope({ repeats: 1, triggersOnly: false, arms: 'with-skill' }, behaviour, jobs, exec)));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(regradeRound(dir, cat, 'workspace skills/')).toBe(0);
+      const round = JSON.parse(readFileSync(join(dir, 'round.json'), 'utf8')) as { scope: { armSet: string }; summary: { withSkillOnly?: true; totals: { noSkill: { notRun: number } } } };
+      expect([round.scope.armSet, round.summary.withSkillOnly, round.summary.totals.noSkill.notRun]).toEqual(['with-skill', true, 0]);
+      expect(readFileSync(join(dir, 'summary.md'), 'utf8')).toMatch(/^# Skill evals · alpha-skill × the with-skill arm × 1 rep\n[\s\S]*- arms: behaviour cases on the with-skill arm alone \(--arms with-skill\)[\s\S]*With-skill arm only/);
+      // The same records under a round recorded before the flag read as both arms, the no-skill turns not run: the set is read off the record.
+      writeFileSync(join(dir, 'round.json'), record({ cases: 2, arms: ['with-skill', 'no-skill'], repeats: 1, plannedTurns: 4, ranTurns: 2, notRunTurns: 2 }));
+      expect(regradeRound(dir, cat, 'workspace skills/')).toBe(0);
+      const legacy = JSON.parse(readFileSync(join(dir, 'round.json'), 'utf8')) as { summary: { withSkillOnly?: true; totals: { noSkill: { notRun: number } } } };
+      expect([legacy.summary.withSkillOnly, legacy.summary.totals.noSkill.notRun]).toEqual([undefined, 2]);
+    } finally {
+      log.mockRestore();
+    }
+  }, REGRADE_COMMAND_TEST_TIMEOUT_MS);
 });
