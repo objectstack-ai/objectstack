@@ -109,7 +109,7 @@ describe('#41738 — the column prefix declaration the inspector reads', () => {
 
   it('prefix Display options are exactly ColumnPrefixSchema’s enum', () => {
     const declared = declaredColumnsRow().fields?.find((f) => f.field === 'prefix')?.fields?.find((f) => f.field === 'type');
-    const schema = z.toJSONSchema(ColumnPrefixSchema, { io: 'input', unrepresentable: 'any' }) as {
+    const schema = z.toJSONSchema(ColumnPrefixSchema, { io: 'input', unrepresentable: 'any' }) as unknown as {
       properties: { type: { enum: string[] } };
     };
     expect(schema.properties.type.enum.length).toBeGreaterThan(0);
