@@ -45,7 +45,6 @@
  * it and owns the slot.
  */
 
-import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { boundPackageOf, BORROWED_ENVELOPE_DECLINED_TYPES, stateTenantAuthorship, withRowBinding } from './protocol-package-bindings.js';
 import type { HydrationOptions } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -68,13 +67,11 @@ export interface LentEnvelopeRegistry {
 export interface LentEnvelopeRow {
     /**
      * The hydrator's host. [#41033] It expands a view container as the
-     * hydrator's reconcile does: the protocol's own host always carries
-     * `expandRuntimeViewContainer`, while the hydrator's signature names only
-     * the members it reads itself, so the member is optional here. A host
-     * without it is loud at the heal ({@link layHandedBackExpansions}), never
-     * a silent skip.
+     * hydrator's reconcile does ({@link layHandedBackExpansions}). [#42032,
+     * contract review 7845757790 N1] The hydrator's own signature names
+     * `expandRuntimeViewContainer`, so every host it hands here carries it.
      */
-    readonly host: Pick<ProtocolHost, 'anotherPackageShips' | 'hydrateOverlayIntoRegistry'> & Partial<Pick<ProtocolHost, 'expandRuntimeViewContainer'>>;
+    readonly host: Pick<ProtocolHost, 'anotherPackageShips' | 'expandRuntimeViewContainer' | 'hydrateOverlayIntoRegistry'>;
     readonly type: string;
     /** `type`, canonical (`canonicalMetaType`): the name the guards below judge. */
     readonly canonicalType: string;
@@ -91,7 +88,12 @@ export interface LentEnvelopeRow {
      * Set when the heal left the name to another package's artifact (R1 of
      * L1-a 7635151645): `registered` is then that artifact as the bare read
      * answers it, and `lender` its package, so that package's uninstall hands
-     * the row back again (L1-a 7636542743, R2).
+     * the row back again (L1-a 7636542743, R2). [#42032] Set too by the
+     * hydrator, for a view row bound to a package under a name another
+     * package ships, which it does not register ({@link recordDeclinedViewRow}).
+     * A view's declined record is handed back at the uninstall of its row's
+     * own package as well: the views the row expands to wear that package's
+     * envelope under the names it ships.
      */
     readonly declined?: true;
 }
@@ -162,6 +164,32 @@ export function recordLentEnvelope(
 }
 
 /**
+ * [#42032, contract review 7845757790 M1] The hydrator's #22057 arm: a view
+ * row bound to a package by its own column, under a name another package
+ * ships, is not registered there, and only its expansions are laid (each
+ * under its own name, by the reconcile). It is recorded as the heal records a
+ * row it left to another package's artifact (`declined`): `registered` is
+ * what the bare read answers now and `lender` that entry's package, so that
+ * package's uninstall hands the row back. The uninstall of the row's own
+ * package hands it back too ({@link healLentEnvelopes}): a container's
+ * expansions under the names that package ships wear its envelope, which the
+ * registry's bare-key artifact fallback read as that package's artifact after
+ * it left, so the reconcile laid them again as its own until the next
+ * restart. A view stored under one of those names bound to a package that
+ * does not ship it now (contract review 7850829343, N9) is the same arm: the
+ * uninstall of the package whose artifact answers the name hands it back, and
+ * it is laid as a restart lays it. No record is made where the bare read
+ * answers no package's entry ({@link recordLentEnvelope}'s S1 rule): the arm
+ * then stays as `main` left it, laid at the next list read of views.
+ */
+export function recordDeclinedViewRow(registry: LentEnvelopeRegistry, row: Omit<LentEnvelopeRow, 'lender' | 'registered' | 'declined'>): void {
+    const registered = typeof registry.getItem === 'function' ? registry.getItem(row.type, row.name, undefined, row.member) : undefined;
+    const entry = registered as { _packageId?: unknown; _provenance?: unknown } | undefined;
+    const lender = entry?._provenance === 'package' && typeof entry._packageId === 'string' ? entry._packageId : undefined;
+    recordLentEnvelope(registry, row.type, row.name, row.member, { ...row, lender, registered, declined: true });
+}
+
+/**
  * [#41033] Whether any package holds `name` of `canonicalType`, a disabled one
  * included: the holder set the hydrator itself judges a package-less row by
  * (`packageScopedHoldersOf` over every package). One registry scan of the
@@ -217,15 +245,35 @@ export function forgetLentEnvelope(registry: unknown, canonicalType: string, nam
  * `served` installed lends it `served`'s own.
  */
 function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, left: string | undefined, served?: string): void {
+    // At an uninstall, too, each kept entry wearing no envelope: with a
+    // holder gone, a restart may lay it under the one holder left (two
+    // holders served, #38754's install heal took the envelope off).
+    // [#42032] …and a view row's declined record at the uninstall of the
+    // row's own package ({@link recordDeclinedViewRow}).
+    const handedBack = (row: LentEnvelopeRow) => (left !== undefined
+        ? row.lender === left || row.lender === undefined
+            || (row.declined === true && row.canonicalType === 'view' && boundPackageOf(row.options.packageId) === left)
+        : row.lender === undefined || (served !== undefined && row.lender !== served && boundPackageOf(row.options.packageId) === served));
+    // [#42032, contract review 7848699482 N7] Whether each record still holds
+    // its slot is read once, before any row is handed back. A container's
+    // hand-back registers its expansions, and at an install (no pre-lay, the
+    // reconcile lays each name the served package ships under its envelope)
+    // one of them can be the slot of a view item stored under that name,
+    // whose record comes later in this walk. Read after it, the item's record
+    // no longer held the slot and was dropped, so the member stood where a
+    // restart, hydrating the rows in the same order, answers the item, until
+    // the next list read of views. Read before, each row is handed back in
+    // the order the store first read them, and the last one laid holds the
+    // name, as at a restart.
+    const holding = new Set<string>();
+    if (typeof registry.getItem === 'function') {
+        for (const [key, row] of records.rows) {
+            if (handedBack(row) && stillHolds(registry.getItem(row.type, row.name, undefined, row.member), row)) holding.add(key);
+        }
+    }
     for (const [key, row] of [...records.rows]) {
-        // At an uninstall, too, each kept entry wearing no envelope: with a
-        // holder gone, a restart may lay it under the one holder left (two
-        // holders served, #38754's install heal took the envelope off).
-        const handedBack = left !== undefined
-            ? row.lender === left || row.lender === undefined
-            : row.lender === undefined || (served !== undefined && row.lender !== served && boundPackageOf(row.options.packageId) === served);
-        if (!handedBack) continue;
-        if (typeof registry.getItem !== 'function' || !stillHolds(registry.getItem(row.type, row.name, undefined, row.member), row)) {
+        if (!handedBack(row)) continue;
+        if (!holding.has(key)) {
             records.rows.delete(key);
             continue;
         }
@@ -261,10 +309,15 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         if (declined) registry.removeRuntimeShadow?.(row.type, row.name, row.member);
         else if (left !== undefined) {
             registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
-            // [#41033] …and so is each expansion of a view container that the
-            // package lent its envelope, for the same reason.
-            layHandedBackExpansions(registry, records, row, left);
         }
+        // [#41033] …and so is each expansion of a view container that the
+        // package lent its envelope, for the same reason. [#42032] On the
+        // declined arm too: the row is left to the other package's artifact,
+        // but each expansion under a name only `left` shipped still wore
+        // `left`'s envelope, and the reconcile, expanding the row as before,
+        // read it as `left`'s artifact. A name the other package ships stays
+        // that package's ({@link layHandedBackExpansions}).
+        if (left !== undefined) layHandedBackExpansions(registry, records, row, left);
         let hydration: Promise<boolean>;
         try {
             hydration = row.host.hydrateOverlayIntoRegistry(row.type, row.data, row.options);
@@ -338,31 +391,16 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
  * answers that item there. Stated here it was overwritten by the container's
  * member, and its record, no longer holding the slot, was dropped.
  *
- * Not reached (contract review 7845757790 M1, follow-up #42032): a container
- * row bound to `left` by its own column under a container name another
- * installed package ships. The hydrator keeps no record of it (#22057, that
- * package installed before the first list read), or the heal takes the
- * `declined` arm (installed after it), so its expansions under names only
- * `left` shipped keep `left`'s envelope until the next restart; both orders
- * are pinned as the gap.
- *
- * ⛔ A host that carries no `expandRuntimeViewContainer` does not skip a
- * container silently: the heal says which container kept the gone package's
- * envelope on its views, and hands the row back as it would otherwise.
+ * [#42032, contract review 7845757790 M1] A container row bound to `left` by
+ * its own column under a container name another installed package ships is
+ * reached too, on the `declined` arm: the hydrator records it
+ * ({@link recordDeclinedViewRow}) when that package was installed before the
+ * first list read, and the heal keeps the record of the row it laid when it
+ * was installed after it.
  */
 function layHandedBackExpansions(registry: LentEnvelopeRegistry, records: Records, row: LentEnvelopeRow, left: string): void {
     if (row.canonicalType !== 'view') return;
     const container = withRowBinding(row.data, row.options.packageId);
-    if (typeof row.host.expandRuntimeViewContainer !== 'function') {
-        if (isAggregatedViewContainer(container)) {
-            console.warn(
-                `[Metadata] the stored ${row.type} container '${row.name}' was handed back after package '${left}' was `
-                    + 'uninstalled, but the hydrator\'s host carries no expandRuntimeViewContainer: the views it expands to '
-                    + `keep the envelope of package '${left}' until the next restart.`,
-            );
-        }
-        return;
-    }
     for (const item of row.host.expandRuntimeViewContainer(row.type, container, { ...row.options, tenantAuthored: true })) {
         const name = String(item.name);
         const sitting = registry.getItem?.(row.type, name) as { _packageId?: unknown; _provenance?: unknown } | undefined;

@@ -427,10 +427,14 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       await fresh.hydrate('view');
       return fresh;
     };
-    for (const order of ['B installed before the first list read', 'B installed after it'] as const) {
+    // With B installed ahead of A, the bare read of the container name answers
+    // B's artifact, so it is the uninstall of the row's own package, not the
+    // record's lender, that hands the row back.
+    for (const order of ['B installed before the first list read', 'B installed after it', 'B installed ahead of A'] as const) {
       it(`a container row bound to A under a container name B also ships, ${order}: after A's uninstall each name equals a restart with B; a reinstall equals a restart with B and A`, async () => {
         const rows = rowsOf(A);
         const p = bootC(rows);
+        if (order === 'B installed ahead of A') installB(p.ql);
         p.installA();
         if (order === 'B installed before the first list read') installB(p.ql);
         await p.hydrate('view');
@@ -545,12 +549,12 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
 
     // [#41033, zone ruling on 7840130497 (A)] The heal reads
     // `expandRuntimeViewContainer` off the host the hydrator handed
-    // `recordLentEnvelope`, where the member is optional. The heal asks it
-    // before it hands the row back, and the protocol's host member calls the
-    // protocol's own method, so a tenant-authored expansion of the container
-    // ahead of that hand-back is the heal's, through that host. The loud path
-    // (a host without it) is pinned in metadata-protocol's
-    // `protocol.register-item-call-sites.test.ts`.
+    // `recordLentEnvelope`. The heal asks it before it hands the row back,
+    // and the protocol's host member calls the protocol's own method, so a
+    // tenant-authored expansion of the container ahead of that hand-back is
+    // the heal's, through that host. [#42032, N1] The member is required by
+    // type; that a host without it is refused is pinned in
+    // metadata-protocol's `protocol.register-item-call-sites.test.ts`.
     it('the host the hydrator hands the heal carries expandRuntimeViewContainer: the heal expands through it before it hands the row back', async () => {
       const p = bootC(rowsOf(null));
       p.installA();

@@ -68,7 +68,7 @@ import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
 import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
-import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
+import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -894,7 +894,7 @@ export class ProtocolRegistryHydrationFacet {
      * anything the static map does not carry, so a runtime kind the platform
      * has never heard of can never trip this gate.
      */
-    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'hydrateExpandedViewItems' | 'hydrateOverlayIntoRegistry' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
+    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'expandRuntimeViewContainer' | 'hydrateExpandedViewItems' | 'hydrateOverlayIntoRegistry' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
             data: unknown,
             options: HydrationOptions,): Promise<boolean> {
         // [#9111] See the header: the mint door asserts, the caller folds.
@@ -952,6 +952,13 @@ export class ProtocolRegistryHydrationFacet {
         // judged by their own names. ⛔ View only.
         const bound = canonicalType === 'view' ? boundPackageOf(options.packageId) : undefined;
         if (bound !== undefined && host.anotherPackageShips(type, String((data as any).name), bound)) {
+            // [#42032, contract review 7845757790 M1] …and is recorded, so the
+            // uninstall of the package whose artifact answers the name, or of
+            // the row's own package, hands it back ({@link recordDeclinedViewRow}).
+            recordDeclinedViewRow(registry, {
+                host, type, canonicalType, name: String((data as any).name), member: bundleMemberOf(type, data), data,
+                options: { packageId: options.packageId, organizationId: options.organizationId },
+            });
             await host.hydrateExpandedViewItems(type, data, options);
             return true;
         }
