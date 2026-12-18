@@ -983,6 +983,11 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // `analytics.query(` twice on the real AnalyticsService (receiver
       // `service`).
       'packages/services/service-analytics/src/__tests__/objectql-echo-non-date-bucket.test.ts',
+      // [#41875] Declared by name for the same reason: the census LEDGER
+      // carries a NOT_SDK row for service-analytics' native-SQL MySQL
+      // identifier-quote pin, which calls `analytics.query(` twice on the real
+      // AnalyticsService (receiver `service`).
+      'packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts',
     ],
     heldBy: {
       // `scripts/**` is rostered TODAY through the census's own
