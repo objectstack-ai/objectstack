@@ -149,9 +149,12 @@ payload semantics expecting "the write that changed it", add the `previous` half
 spelling (`current_user`, `user`, `ctx.user`), nor is any other root, so `os build` and the
 publish gate refuse a condition that reads one. Read the user in the hook body (`ctx.user`,
 `undefined` on a system write), or gate on a column the record carries (`record.owner_id`).
-On `beforeInsert` / `afterInsert` `previous` is `null`, and they refuse a hook listing either
-whose condition reads `previous.<field>` outside a guard: `previous != null && …`,
-`previous == null || …`, `has(previous.<field>)` or `previous.?<field>`, never `previous.<field> != null`.
+On `beforeInsert` / `afterInsert` `previous` is `null`, and `os build` and the publish gate
+refuse a hook listing either whose condition reads `previous.<field>` outside a guard
+(`previous != null && …`, `previous == null || …`, `has(previous.<field>)`; never
+`previous.<field> != null`). An optional read with a default is accepted too:
+`previous.?<field>.orValue(<default>)`. Keep the `.orValue(…)`: without it the read is an
+optional, not a value to compare.
 
 **A field that can be `null` needs a `!= null` guard before `<`, `>`, `+` and the
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and

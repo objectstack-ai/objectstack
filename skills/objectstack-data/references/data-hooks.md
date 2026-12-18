@@ -146,10 +146,10 @@ total over the object's **declared** fields (`null` for one in neither). So:
   pre-write row, total over the same declared fields.
 - **`previous` is `null` on insert** (`beforeInsert` / `afterInsert`), so
   `previous == null || …` judges an insert and `previous != null && …` skips
-  one; a column read off it there (`previous.done`) faults, and build and
+  one; a column read off it there faults, and build and
   publish refuse it unguarded on a hook with an insert event
-  (`has(previous.done)` and `previous.?done` are safe; `previous.done != null`
-  is no guard).
+  (`has(previous.done)` and `previous.?done.orValue(false)` are safe;
+  `previous.done != null` is not a guard).
   On a write `previous` is UNBOUND only for one to an existing row whose prior
   state is not in hand, which fails closed rather than reading an update as an
   insert. A predicate (`multi: true`) write is **not** such a case: a transition
