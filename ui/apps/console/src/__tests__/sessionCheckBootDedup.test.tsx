@@ -1040,3 +1040,113 @@ describe('a bearer-only session: the stored Bearer rides me/localization on all 
     }
   });
 });
+
+describe("a warm boot's me/localization leaves at parse time and the provider's boot read takes it (objectstack#41808)", () => {
+  const DISCOVERY_SLOT = Symbol.for('objectui.earlyDiscovery');
+  const SEED_SLOT = Symbol.for('objectui.earlyLanguageSeed');
+  const ME = '/api/v1/auth/me/localization';
+  const BEARER = 'tok_warm';
+  const SIGNED_IN = { authenticated: true, locale: 'zh-CN', currency: 'CNY', timezone: 'Asia/Shanghai' };
+  const localizationCalls = () => fetchStub.mock.calls.filter(([input]) => urlOf(input).includes('/me/localization'));
+  const statedOf = (call: unknown[] | undefined) =>
+    new Headers((call?.[1] as RequestInit | undefined)?.headers).get('Accept-Language');
+  const parse = () => {
+    runScript('startEarlyDiscovery');
+    runScript('startEarlyLanguageSeed');
+  };
+  const forget = () => {
+    const holder = globalThis as unknown as Record<symbol, unknown>;
+    delete holder[DISCOVERY_SLOT];
+    delete holder[SEED_SLOT];
+    clearSharedDiscoveryCache();
+    resetInflightGetsForTesting();
+    __resetPreferredLocaleForTests();
+  };
+
+  function Value() {
+    const { locale, currency } = useLocalization();
+    return <span data-testid="localization">{`${locale ?? '-'}/${currency ?? '-'}`}</span>;
+  }
+  const mount = () =>
+    render(
+      <LocalizationFetchProvider endpoint={ME}>
+        <Value />
+      </LocalizationFetchProvider>,
+    );
+
+  beforeEach(() => {
+    forget();
+    discoveryAnswer = () => json({ locale: { default: 'en', supported: ['en', 'zh-CN'] } });
+    vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('zh-CN');
+    localizationAnswer = () => json(SIGNED_IN);
+    localStorage.setItem('auth-session-token', BEARER);
+  });
+  afterEach(forget);
+
+  it('a cached seed: asked once discovery answers, before any bundle code; the seed does not look, the provider takes it', async () => {
+    localStorage.setItem('objectui-locale-seed', 'zh-CN');
+    parse();
+    await settle();
+    expect(localizationCalls()).toHaveLength(1);
+    expect(statedOf(localizationCalls()[0])).toBe('zh-CN');
+
+    await seedTenantLanguage('', 1_000);
+    mount();
+    expect(await screen.findByText('zh-CN/CNY')).toBeTruthy();
+    expect(localizationCalls()).toHaveLength(1);
+  });
+
+  it('a stored choice: asked in the parse pass itself, stating the booted language, and taken by the provider', async () => {
+    // The provider states the active UI language under a choice; outside an
+    // `I18nProvider` that is the default instance's, which the boot kept.
+    localStorage.setItem('objectui-locale', 'en');
+    localStorage.setItem('os:boot:lang', 'en');
+    parse();
+    // No discovery wait: on the wire before any answer.
+    expect(localizationCalls()).toHaveLength(1);
+    expect(statedOf(localizationCalls()[0])).toBe('en');
+
+    await seedTenantLanguage('', 1_000);
+    mount();
+    expect(await screen.findByText('zh-CN/CNY')).toBeTruthy();
+    expect(localizationCalls()).toHaveLength(1);
+  });
+
+  it('a parse-time request that failed outright: the provider asks again at once, and the value still lands', async () => {
+    localStorage.setItem('objectui-locale-seed', 'zh-CN');
+    let first = true;
+    localizationAnswer = () => {
+      if (first) {
+        first = false;
+        throw new TypeError('Failed to fetch');
+      }
+      return json(SIGNED_IN);
+    };
+    parse();
+    await settle();
+    mount();
+    expect(await screen.findByText('zh-CN/CNY')).toBeTruthy();
+    expect(localizationCalls()).toHaveLength(2);
+  });
+
+  it('CONTROL: a choice with no booted language kept asks nothing early; the provider asks once itself', async () => {
+    localStorage.setItem('objectui-locale', 'en');
+    parse();
+    await settle();
+    expect(localizationCalls()).toHaveLength(0);
+    mount();
+    expect(await screen.findByText('zh-CN/CNY')).toBeTruthy();
+    expect(localizationCalls()).toHaveLength(1);
+  });
+
+  it('CONTROL: a language the provider no longer states is not taken; it asks itself', async () => {
+    localStorage.setItem('objectui-locale', 'en');
+    localStorage.setItem('os:boot:lang', 'ja-JP');
+    parse();
+    await settle();
+    mount();
+    expect(await screen.findByText('zh-CN/CNY')).toBeTruthy();
+    expect(localizationCalls()).toHaveLength(2);
+    expect(statedOf(localizationCalls()[1])).toBe('en');
+  });
+});
