@@ -15,7 +15,9 @@ Metadata-protocol: none
 
 A record can be deleted while its approval is pending; the approvals plugin then cancels the request with reason `record_deleted`. Restoring that record from the recycle bin brought it back still reading the in-approval status (for example `approval_status: 'pending'`), with no request left for anyone to decide, so the record could never leave that status through approval.
 
-The restore (`POST /api/v1/data/OBJECT/recycle-bin/ENTRY/restore`, `ObjectQL.restore`) now refuses such an entry with `409 RESTORE_APPROVAL_CANCELLED` and writes nothing; the entry stays in the bin. The refusal's `details` name the row (`object`, `recordId`), the approval's status field (`field`) and the entry (`entryId`). Every row of the entry is judged, so a detail row with its own approval refuses its master's entry too. The Console shows the reason in the user's language.
+The restore (`POST /api/v1/data/OBJECT/recycle-bin/ENTRY/restore`, `ObjectQL.restore`) now refuses such an entry with `409 RESTORE_APPROVAL_CANCELLED` and writes nothing; the entry stays in the bin. The refusal's `details` name the row (`object`, `recordId`), the approval's status field (`field`) and the entry (`entryId`). Every row of the entry is judged, so a detail row with its own approval refuses its master's entry too, and the Console's sentence names the record the restore would bring back. A delete that lands between two steps of an approval whose object closes on its outcome, where the decision is held back and the status still reads pending, is refused the same way. The Console shows the reason in the user's language.
+
+A recycle-bin entry's `deleted_at` is now the instant the delete started, before its cascade walk, rather than the instant the entry was written after the walk; `purge_after` follows it. The two differ by the walk's duration.
 
 Only a row that would come back reading the pending status is refused. A record the app wrote back to a non-approval value before the delete restores as before, and so does a record whose request was cancelled by an earlier delete of the same id. With no approvals plugin in the composition there is no such refusal.
 
