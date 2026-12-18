@@ -31,7 +31,8 @@ const held = vi.hoisted(() => {
   const describe = vi.fn();
   const adapter = { getClient: () => ({ security: { describeAccessOverview: describe } }) };
   // The default visibility door (#41795), answered by a fake in each test.
-  const door = vi.fn(async (_url: string, _init?: RequestInit) => ({
+  type DoorReply = { ok: boolean; status: number; json: () => Promise<unknown> };
+  const door = vi.fn(async (_url: string, _init?: RequestInit): Promise<DoorReply> => ({
     ok: true,
     status: 200,
     json: async () => ({ success: true, data: { objects: [] } }),

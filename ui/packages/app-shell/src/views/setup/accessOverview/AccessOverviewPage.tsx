@@ -188,7 +188,8 @@ function AccessOverview(): React.ReactElement {
   // objectstack#41583 — the shell's sidebar-expand button, drawn at the title's
   // left edge while the sidebar is collapsed, so it never covers the title.
   const renderSidebarExpand = useShellSidebarExpandSlot();
-  const [visibility, setVisibility] = React.useState<VisibilityRead>({ state: canWrite ? 'loading' : 'off' });
+  const [visibilityRead, setVisibility] = React.useState<VisibilityRead>({ state: 'loading' });
+  const visibility: VisibilityRead = canWrite ? visibilityRead : { state: 'off' };
   const [editing, setEditing] = React.useState<string | null>(null);
   const [restoring, setRestoring] = React.useState<string | null>(null);
   const [focus, setFocus] = React.useState<string | null>(null);
@@ -196,12 +197,8 @@ function AccessOverview(): React.ReactElement {
   // The door asks the metadata door's own verdicts: a caller without metadata
   // management is never offered a change, so the read is not asked.
   React.useEffect(() => {
-    if (!canWrite) {
-      setVisibility({ state: 'off' });
-      return;
-    }
+    if (!canWrite) return;
     let live = true;
-    setVisibility({ state: 'loading' });
     callDefaultVisibilityDoor().then(
       (answer) => {
         if (!live) return;
@@ -271,9 +268,9 @@ function AccessOverview(): React.ReactElement {
   );
   const rows = React.useMemo(
     () => (read.state === 'ready'
-      ? overviewRows(read.value, servedObjects, visibility.state === 'ready' ? visibility.entries : undefined)
+      ? overviewRows(read.value, servedObjects, canWrite && visibilityRead.state === 'ready' ? visibilityRead.entries : undefined)
       : []),
-    [read, servedObjects, visibility],
+    [read, servedObjects, visibilityRead, canWrite],
   );
   const counts = React.useMemo(() => {
     const all = visibleRows(rows, '', 'all', appLabel);
@@ -288,13 +285,13 @@ function AccessOverview(): React.ReactElement {
 
   // 跟随「主表」 moves to the master's row: drawn (past the page limit if need
   // be), scrolled to, and marked until the next move.
+  const focusAt = focus ? shown.findIndex((r) => r.object === focus) : -1;
+  const drawn = Math.max(limit, focusAt + 1);
   React.useEffect(() => {
     if (!focus) return;
-    const at = shown.findIndex((r) => r.object === focus);
-    if (at >= limit) setLimit(at + 1);
     const el = document.querySelector<HTMLElement>(`[data-testid="access-overview-row"][data-object="${CSS.escape(focus)}"]`);
     el?.scrollIntoView?.({ block: 'center' });
-  }, [focus, shown, limit]);
+  }, [focus, focusAt]);
   const labelOf = React.useCallback(
     (object: string) => rows.find((r) => r.object === object)?.label,
     [rows],
@@ -351,7 +348,7 @@ function AccessOverview(): React.ReactElement {
       </div>
     );
   } else {
-    const page = shown.slice(0, limit);
+    const page = shown.slice(0, drawn);
     body = (
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full min-w-[640px] text-sm" data-testid="access-overview-table">
@@ -400,11 +397,11 @@ function AccessOverview(): React.ReactElement {
                 </td>
               </tr>
             ) : null}
-            {shown.length > limit ? (
+            {shown.length > drawn ? (
               <tr className="border-t">
                 <td colSpan={3} className="px-3 py-2">
-                  <Button size="sm" variant="ghost" onClick={() => setLimit((n) => n + ACCESS_OVERVIEW_PAGE_SIZE)} data-testid="access-overview-more">
-                    {c('more', { n: Math.min(ACCESS_OVERVIEW_PAGE_SIZE, shown.length - limit) })}
+                  <Button size="sm" variant="ghost" onClick={() => setLimit(drawn + ACCESS_OVERVIEW_PAGE_SIZE)} data-testid="access-overview-more">
+                    {c('more', { n: Math.min(ACCESS_OVERVIEW_PAGE_SIZE, shown.length - drawn) })}
                   </Button>
                 </td>
               </tr>
