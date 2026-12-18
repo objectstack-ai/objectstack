@@ -76,7 +76,8 @@ export function generatedColumnsSql(dialect: PlanDialect): string | null {
 
 /** Does a MySQL generation expression (identifiers back-quoted) read `column`? */
 export function readsColumn(expression: string, column: string): boolean {
-  return expression.includes(`\`${column.replace(/`/g, '``')}\``);
+  const quoted = '`' + column.split('`').join('``') + '`';
+  return expression.includes(quoted);
 }
 
 /** {@link generatedColumnsSql}'s rows, as the dependents of `column`. */
@@ -165,9 +166,10 @@ export async function dropColumnsThroughDrift(target: ColumnDropTarget, columns:
   }
   const indexEntries = drift.filter((d) => {
     const op = opOf(d);
-    if (blocked.has(key(String(d.table), String(op.column ?? ''))) return false;
-    return (op.type === 'drop_index' && indexOwner.has(key(String(d.table), String(op.indexName)))) ||
-      dependentOwner.has(key(String(d.table), indexNamesOf(d).join(',')));
+    const owner = (op.type === 'drop_index' ? indexOwner.get(key(String(d.table), String(op.indexName))) : undefined) ??
+      dependentOwner.get(key(String(d.table), indexNamesOf(d).join(',')));
+    // A column already blocked keeps every index it keys: nothing is changed for a drop that will not happen.
+    return owner !== undefined && !blocked.has(key(owner.table, owner.column));
   });
   if (indexEntries.length) {
     const { skipped } = await target.drift.applyMigrationEntries(indexEntries, { allowDestructive: true });
