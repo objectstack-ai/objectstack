@@ -50,6 +50,7 @@ import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal } from './protocol.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
@@ -152,6 +153,12 @@ export function restoredBodyWriter(
             registry: (this.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
         });
         if (picklistRefusal) throw picklistRefusal;
+        // [ADR-0168 D3.2] …and a `position_extension` version, against the app's position as it stands now.
+        const positionRefusal = positionExtensionItemRefusal(pluralToSingular(type), {
+            item: historyBody, name, binding,
+            registry: (this.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
+        });
+        if (positionRefusal) throw positionRefusal;
         // [ADR-0159 card ② items 5 and 7] …and the save door's two `form`-type
         // refusals: a package-less view whose restored body would store a list
         // at the name a read-only package authors as a `form`

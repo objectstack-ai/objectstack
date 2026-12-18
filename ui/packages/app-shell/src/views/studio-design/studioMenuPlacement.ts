@@ -124,6 +124,10 @@ export const STUDIO_MENU_PLACEMENT: readonly StudioMenuPlacementRow[] = Object.f
   { type: 'sharing_rule', tier: 'advanced' },
   { type: 'queue', tier: 'advanced' },
   { type: 'capability', tier: 'advanced' },
+  // Registered after the ruling (ADR-0168 D3.2, objectstack#41796): no ruling
+  // names it, so it is placed as ADR-0084 item 6 places such a type — 高级,
+  // last in its group.
+  { type: 'position_extension', tier: 'advanced' },
   // 高级 — ai
   { type: 'ai_context', tier: 'advanced' },
   { type: 'knowledge_source', tier: 'advanced' },

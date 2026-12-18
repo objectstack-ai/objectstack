@@ -62,6 +62,11 @@ const NAME = 'probe_item';
 /** The pin's population, read off the registry: every non-overridable `security` type. */
 const SECURITY_NON_OVERRIDABLE = DEFAULT_METADATA_TYPE_REGISTRY
     .filter((entry) => entry.domain === 'security' && entry.allowEnvironmentOverlay === false)
+    // [#41796, ADR-0168 D3] Not `position_extension`: only an app's paired `.custom` package declares one
+    // (the registration door refuses it on any other package, so no fixture package here can ship one), and
+    // the item doors' own judge refuses a write bound to no pair before this seal is asked
+    // (`protocol-position-extension-item.ts`, `positionExtensionItemRefusal` rule 1).
+    .filter((entry) => entry.type !== 'position_extension')
     .map((entry) => entry.type);
 
 /**
