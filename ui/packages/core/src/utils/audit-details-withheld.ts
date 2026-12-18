@@ -16,10 +16,11 @@
  *
  *  - a `sys_audit_log` row of a record write (`create` / `update` / `delete`,
  *    the keys of the spec's `RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES`) is
- *    withheld when every value column its action records is absent: `new_value`
- *    for a create, `old_value` for a delete, both for an update. A column that
- *    is present, `null` or an emptied object included, is the row as served
- *    and says nothing here;
+ *    withheld when NEITHER value column is present: the redaction deletes both
+ *    together. A column that is present, `null` (a create's `old_value`) or an
+ *    emptied object (a reader narrowed to no field) included, is the row as
+ *    served and says nothing here. The ledger's own record page asks the same
+ *    question with `has()` (plugin-audit `sys-audit-log.page.ts`);
  *  - a `sys_activity` row of the type such a write records (`created` /
  *    `updated` / `deleted`, the same constant's values) is withheld when both
  *    its `summary` and its `metadata` are absent.
@@ -30,14 +31,8 @@
 
 import { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES } from '@objectstack/spec/browser-safe';
 
-type LedgerWriteAction = keyof typeof RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES;
-
-/** The value columns each record-write action records on its ledger row. */
-const LEDGER_VALUE_COLUMNS: Readonly<Record<LedgerWriteAction, readonly ('old_value' | 'new_value')[]>> = {
-  create: ['new_value'],
-  update: ['old_value', 'new_value'],
-  delete: ['old_value'],
-};
+/** The ledger's record-write actions. */
+const RECORD_WRITE_ACTIONS: ReadonlySet<string> = new Set(Object.keys(RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES));
 
 /** The activity types a record write records. */
 const RECORD_WRITE_ACTIVITY_TYPES: ReadonlySet<string> = new Set(Object.values(RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES));
@@ -54,9 +49,8 @@ const has = (row: Record<string, unknown>, key: string): boolean => row[key] !==
  */
 export function auditRowDetailsWithheld(row: unknown): boolean {
   if (!isObjectRow(row) || typeof row.action !== 'string') return false;
-  if (!Object.prototype.hasOwnProperty.call(LEDGER_VALUE_COLUMNS, row.action)) return false;
-  const columns = LEDGER_VALUE_COLUMNS[row.action as LedgerWriteAction];
-  return columns.every((column) => !has(row, column));
+  if (!RECORD_WRITE_ACTIONS.has(row.action)) return false;
+  return !has(row, 'old_value') && !has(row, 'new_value');
 }
 
 /**

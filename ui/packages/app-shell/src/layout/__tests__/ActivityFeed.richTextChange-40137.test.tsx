@@ -113,3 +113,23 @@ describe('the changes of one row are joined with the reading language\'s own sep
     expect(whats()).toEqual(['Title: Old → New; Notes: Empty → hello']);
   });
 });
+
+describe('The ActivityFeed panel says "Details not shown for now" for a row served without its details', () => {
+  const withheld: ActivityItem = {
+    id: 'w1', type: 'create', objectName: 'sys_task', user: 'Li Si', description: '',
+    timestamp: new Date().toISOString(), detailsWithheld: true,
+  };
+
+  it('en and zh-CN: the notice in the pack\'s words', () => {
+    renderPanel('en', [withheld]);
+    expect(whats()).toEqual(['Details not shown for now']);
+    cleanup();
+    renderPanel('zh-CN', [withheld]);
+    expect(whats()).toEqual(['暂无法显示详情']);
+  });
+
+  it('CONTROL: a row with its sentence keeps it', () => {
+    renderPanel('en', [item(CREATED)]);
+    expect(whats()).toEqual(['Created Task "Call back"']);
+  });
+});
