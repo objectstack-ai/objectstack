@@ -40,6 +40,9 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { en, zh } from '@object-ui/i18n/locales';
 import { RecordFormPage } from './RecordFormPage';
+// The form's expression provider reaches this dynamic import: pay its load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 
 const { toastSuccess, served } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),

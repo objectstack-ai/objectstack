@@ -106,6 +106,11 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 // `ConsoleLayout` → `DraftPreviewBar`, statically): pay its load at collection,
 // never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// objectstack#41809 — the form and data-list routes reach these dynamic imports
+// too: pay their loads at collection as well.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { useActionModal } from '../../hooks/useActionModal';
