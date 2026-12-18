@@ -1186,8 +1186,17 @@ export function compileScopedFilterToSql(
   });
   if (unresolvable) throw unresolvable;
   // [#41875] Compiled with ANSI `"name"` identifiers ({@link quoteIdent} and
-  // every fragment it feeds), returned in the executing dialect's quote.
-  return { sql: lowerIdentifierQuotes(sql, normalizeSqlDialect(options.dialect)), params };
+  // every fragment it feeds), returned in the executing dialect's quote. A
+  // scope that cannot be lowered (an unterminated token, e.g. from a host's
+  // `coerceTemporalFilterColumn`) refuses in THIS module's envelope, like
+  // every other refusal here: `READ_SCOPE_COMPILE_FAILED` / 500.
+  let scopeSql: string;
+  try {
+    scopeSql = lowerIdentifierQuotes(sql, normalizeSqlDialect(options.dialect));
+  } catch (e) {
+    throw readScopeCompileError(`[read-scope-sql] ${(e as Error).message} (fail-closed).`);
+  }
+  return { sql: scopeSql, params };
 }
 
 /**

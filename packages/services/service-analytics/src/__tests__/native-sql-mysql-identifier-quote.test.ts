@@ -115,6 +115,26 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return q
 const tuples = (rows: unknown, columns: readonly string[]) =>
   (rows as Row[]).map((row) => columns.map((c) => (typeof row[c] === 'number' || /^-?\d+(\.\d+)?$/.test(String(row[c])) ? Number(row[c]) : row[c])));
 
+type Refusal = Error & { code?: string; status?: number };
+
+/** The error `run` throws; fails the test when it returns. */
+const refusalOf = (run: () => unknown): Refusal => {
+  try {
+    run();
+  } catch (e) {
+    return e as Refusal;
+  }
+  throw new Error('expected a refusal, got a result');
+};
+
+/** The refusal's message and fields name the token, not the statement. */
+const expectBoundedMessage = (err: Refusal, names: readonly string[]) => {
+  const carried = `${err.message}\n${JSON.stringify(err)}`;
+  for (const name of names) expect(carried, name).not.toContain(name);
+  expect(carried).not.toMatch(/SELECT|WHERE|DATE\(/);
+  expect(err.message, 'no quoted identifier in the message').not.toMatch(/["`]/);
+};
+
 describe('[#41875] quoteSqlIdentifier / lowerIdentifierQuotes — the identifier quote per dialect', () => {
   it('MySQL takes a backtick identifier; every other dialect the ANSI one', () => {
     expect(quoteSqlIdentifier('status', 'mysql')).toBe('`status`');
@@ -143,6 +163,27 @@ describe('[#41875] quoteSqlIdentifier / lowerIdentifierQuotes — the identifier
     expect(lowerIdentifierQuotes('SELECT "a""b", "c`d"', 'mysql')).toBe('SELECT `a"b`, `c``d`');
     expect(() => lowerIdentifierQuotes('SELECT "a FROM t', 'mysql')).toThrow(/unterminated quoted identifier/);
     expect(() => lowerIdentifierQuotes("SELECT \"a\" FROM t WHERE x = 'y", 'mysql')).toThrow(/unterminated string literal/);
+  });
+
+  it('a lowering failure on a statement answers INTERNAL_ERROR / 500', () => {
+    const statement = 'SELECT "os41875_secret_col" FROM "os41875_secret_table" WHERE "os41875_secret_col = 1';
+    const err = refusalOf(() => lowerIdentifierQuotes(statement, 'mysql'));
+    expect(err.code).toBe('INTERNAL_ERROR');
+    expect(err.status).toBe(500);
+    expectBoundedMessage(err, ['os41875_secret_col', 'os41875_secret_table']);
+  });
+
+  it('a lowering failure on a read scope answers READ_SCOPE_COMPILE_FAILED / 500', () => {
+    const scope = { os41875_policy_due: { $gt: '2026-01-01' }, os41875_policy_region: 'east' } as never;
+    // A host column repair that leaves a quote open: the scope is unlowerable on MySQL.
+    const broken = (field: string, col: string) => (field === 'os41875_policy_due' ? `DATE(${col}, "` : col);
+    const err = refusalOf(() => compileScopedFilterToSql(scope, TASK, { dialect: 'mysql', coerceTemporalFilterColumn: broken }));
+    expect(err.code).toBe('READ_SCOPE_COMPILE_FAILED');
+    expect(err.status).toBe(500);
+    expectBoundedMessage(err, ['os41875_policy_due', 'os41875_policy_region', TASK]);
+    // CONTROL: the same scope lowers once the repair is well formed, and on a dialect that is not lowered.
+    expect(compileScopedFilterToSql(scope, TASK, { dialect: 'mysql' }).sql).toContain('`os41875_policy_due`');
+    expect(compileScopedFilterToSql(scope, TASK, { dialect: 'postgres', coerceTemporalFilterColumn: broken }).sql).toContain('DATE(');
   });
 
   it('the read-scope compiler returns its scope in the dialect it is told will run it', () => {

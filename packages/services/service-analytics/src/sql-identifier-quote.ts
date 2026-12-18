@@ -44,10 +44,21 @@
  * doubled and its doubled `""` undone. An unterminated token is a compiler
  * defect, and it is refused rather than guessed at.
  *
+ * ## What a refusal is
+ *
+ * A declared server fault, `INTERNAL_ERROR` / **500**, in the ADR-0112
+ * envelope; its message names the token kind and its offset. The read-scope
+ * compiler re-declares it in its own envelope (`READ_SCOPE_COMPILE_FAILED` /
+ * 500).
+ *
  * Every dialect but MySQL gets its input back unchanged, byte for byte.
  */
 
+import type { StandardErrorCode } from '@objectstack/spec/api';
 import type { AnalyticsSqlDialect } from './text-match-sql.js';
+
+/** The declared code of a statement this module cannot lower (see the module header). */
+const INTERNAL_ERROR: StandardErrorCode = 'INTERNAL_ERROR';
 
 /** Whether `dialect` reads a double-quoted token as something other than an identifier. */
 export function needsIdentifierLowering(dialect: AnalyticsSqlDialect | string | undefined | null): boolean {
@@ -92,7 +103,7 @@ export function lowerIdentifierQuotes(sql: string, dialect: AnalyticsSqlDialect 
     }
     if (ch === '/' && sql[i + 1] === '*') {
       const end = sql.indexOf('*/', i + 2);
-      if (end === -1) throw unterminated('comment', i, sql);
+      if (end === -1) throw unterminated('comment', i);
       out += sql.slice(i, end + 2);
       i = end + 2;
       continue;
@@ -132,12 +143,16 @@ function closingQuote(sql: string, start: number, quote: string, backslash: bool
     }
     j += 1;
   }
-  throw unterminated(quote === "'" ? 'string literal' : 'quoted identifier', start, sql);
+  throw unterminated(quote === "'" ? 'string literal' : 'quoted identifier', start);
 }
 
-function unterminated(what: string, at: number, sql: string): Error {
-  return new Error(
+/** The refusal of a statement that cannot be lowered: `INTERNAL_ERROR` / 500 (module header). */
+function unterminated(what: string, at: number): Error {
+  const err = new Error(
     `[analytics] the compiled statement has an unterminated ${what} at offset ${at}, so its identifiers cannot ` +
-      `be quoted for MySQL; the statement was NOT run: ${sql}`,
-  );
+      `be quoted for MySQL; the statement was NOT run`,
+  ) as Error & { code?: string; status?: number };
+  err.code = INTERNAL_ERROR;
+  err.status = 500;
+  return err;
 }
