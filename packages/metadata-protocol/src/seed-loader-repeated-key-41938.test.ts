@@ -207,7 +207,7 @@ describe('[#41938] a seed record that repeats a key of its dataset', () => {
     expect(typed.errors.map((e) => e.recordIndex)).toEqual([1]);
   });
 
-  it('control: rows an earlier load already duplicated settle after one replay and gain no third row', async () => {
+  it('rows an earlier load already duplicated settle after one replay and gain no third row', async () => {
     const { engine, store, writes } = createEngine({
       probe_obj: [{ id: 'dup-1', name: 'e', n: 10 }, { id: 'dup-2', name: 'e', n: 20 }],
     });
