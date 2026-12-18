@@ -448,7 +448,12 @@ export const ToolSchema = lazySchema(() => strictObject({
   history: TOOL_STRICT_HISTORY,
   guidance: TOOL_RETIRED_KEY_GUIDANCE,
 }, {
-  /** Machine name (snake_case, globally unique) */
+  /**
+   * Machine name (snake_case). Held per package namespace (ADR-0150):
+   * packages of two namespaces may each hold the same name, and a by-name
+   * read that names no package refuses a name two packages hold,
+   * `409 RESOURCE_CONFLICT` naming both.
+   */
   name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Tool unique identifier (snake_case)'),
 
   /** Human-readable display name */
