@@ -19,6 +19,8 @@ Now the platform records, per organization, the home currency in force the first
 - The check runs before the boot's own writers: a pin that differs from the record stops the boot when the settings service starts, and a write of an exchange rate or a home amount made earlier in the boot is refused.
 - A fresh database, where nothing uses the currency, starts under any value, as before.
 - A boot never drops a record, including a boot that composes fewer packages: their tables still hold the converted amounts. A record is dropped when the change is made on purpose with nothing using the currency: the organization's last exchange rate deleted, or a new home currency saved in Settings, which the lock allows only then. The server log names each record dropped.
+- A database whose last package declaring a home amount was removed keeps its record, so changing the `OS_LOCALIZATION_CURRENCY` pin there needs a fresh database (follow-up #42068).
+- With no `OS_LOCALIZATION_CURRENCY` pin, a boot reads the setting once per recorded organization, so boot time grows with the organization count (follow-up #42069).
 - A host that replaced the built-in settings manifests, and so has no `localization.currency`, is not checked.
 - A data engine that offers no `find`, `count` or `aggregate` now stops the boot, where before the server started: the check cannot read the record through it.
 - No setting or option lets a mismatched boot go ahead.
