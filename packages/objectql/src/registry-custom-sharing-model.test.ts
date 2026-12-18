@@ -46,7 +46,7 @@ function boot(...apps: unknown[]) {
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
-const warned = () => warn.mock.calls.map((c) => String(c[0]));
+const warned = (): string[] => (warn.mock.calls as unknown[][]).map((c) => String(c[0]));
 afterEach(() => warn?.mockRestore());
 const spyWarn = () => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); };
 
