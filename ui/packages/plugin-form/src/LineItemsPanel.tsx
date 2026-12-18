@@ -699,9 +699,18 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // update rides in the SAME batch as the child writes, so the rollup is now
       // atomic with them (on an adapter that supports it) instead of a separate
       // trailing update.
-      const canRollup = !!(parentObject && schema.totalField);
+      // The sum is taken from `amountField` alone, never from a column
+      // chosen by its name (objectstack#41466): the spec refuses a
+      // `totalField` with no `amountField`, so off-spec input saves the lines
+      // and leaves the parent field unwritten, loudly.
+      if (parentObject && schema.totalField && !schema.amountField) {
+        console.warn(
+          `[LineItemsPanel] totalField "${schema.totalField}" is set with no amountField — the parent total is not written. Set amountField to the child column to sum.`,
+        );
+      }
+      const canRollup = !!(parentObject && schema.totalField && schema.amountField);
       const parentPatch = canRollup
-        ? { [schema.totalField!]: sumRows(rows, schema.amountField || 'amount') }
+        ? { [schema.totalField!]: sumRows(rows, schema.amountField!) }
         : {};
       let ops = buildMasterDetailEditBatch(parentObject ?? '', parentId, parentPatch, [
         {
@@ -839,7 +848,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // `MasterDetailForm` maps it. This block's own `totalField` is only
         // the PARENT field the sum is written to on save, so the two
         // same-named keys carry different values (objectui#11070 round 8).
-        totalField: schema.amountField || (schema.totalField ? 'amount' : undefined),
+        // No column is summed for its name (objectstack#41466).
+        totalField: schema.amountField || undefined,
         minRows: schema.minRows,
         maxRows: schema.maxRows,
         // The parent's hand lock withholds add (and Duplicate), remove and
