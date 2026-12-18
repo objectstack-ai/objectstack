@@ -504,7 +504,7 @@ describe('a packaged app’s record route with no declared record page reads its
     server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
   });
 
-  it('reads no unscoped object list: the package list, and by name only the lookup target outside the bundle', async () => {
+  it('reads no object list: by name only the lookup target outside the bundle, and no package list (objectstack#41809)', async () => {
     boot('/apps/crm/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('ops_visit'));
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('sys_user'));
@@ -515,7 +515,7 @@ describe('a packaged app’s record route with no declared record page reads its
     // objectstack#34244 — the lookup target outside the package in one presence read, which
     // answers it (objectstack#35306).
     // objectstack#41809 — the discussion's reaction object rides the same presence read.
-    expect(objectCalls()).toEqual(['object?package=app.crm', 'object?names=sys_user,sys_comment_reaction']);
+    expect(objectCalls()).toEqual(['object?names=sys_user,sys_comment_reaction']);
   });
 
   it('draws the registry’s related lists in the registry’s order, the object of another package in its place', async () => {
@@ -551,7 +551,8 @@ describe('a packaged app’s record route with no declared record page reads its
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_contact'));
     await settle();
 
-    expect(objectCalls()).toEqual(['object?package=app.crm', 'object?names=sys_user']);
+    // objectstack#41809 — the bundle answers the page's objects; no package list.
+    expect(objectCalls()).toEqual(['object?names=sys_user']);
     expect(screen.getByTestId('record-view').textContent).not.toContain('ops_visit');
   });
 
@@ -604,7 +605,7 @@ describe('a tracked object’s record route asks sys_audit_log (objectstack#2987
     server.peek = { status: 'ready', items: serverBundle(OPS_APP) };
   });
 
-  it('a packaged app: the view’s first render holds sys_audit_log, read through the package scope', async () => {
+  it('a packaged app: the view’s first render holds sys_audit_log, read in the presence read, no package list (objectstack#41809)', async () => {
     server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
     boot('/apps/crm/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('sys_user'));
@@ -612,7 +613,7 @@ describe('a tracked object’s record route asks sys_audit_log (objectstack#2987
 
     expect(firstRender()).toContain('sys_audit_log');
     expect(objectCalls()).not.toContain('object');
-    expect(sorted(objectCalls())).toEqual(sorted(['object?package=app.crm', 'object?names=sys_user,sys_audit_log,sys_comment_reaction']));
+    expect(sorted(objectCalls())).toEqual(['object?names=sys_user,sys_audit_log,sys_comment_reaction']);
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
   });
 
@@ -766,7 +767,7 @@ describe('a synthesized record page’s stream objects ride the route’s one pr
     pageDiscussion.on = true;
   });
 
-  it('a packaged app: one presence read holds the lookup target, the audit log and the reaction object; nothing by name', async () => {
+  it('a packaged app: one presence read holds the lookup target, the audit log and the reaction object; nothing by name, no package list', async () => {
     server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
     boot('/apps/crm/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('sys_user'));
@@ -776,7 +777,9 @@ describe('a synthesized record page’s stream objects ride the route’s one pr
     expect(firstRender()).toContain('sys_audit_log');
     expect(byName()).toEqual([]);
     expect(namesReads()).toEqual(['sys_audit_log,sys_comment_reaction,sys_user']);
-    expect(sorted(objectCalls())).toEqual(sorted(['object?package=app.crm', objectCalls().find((c) => c.startsWith('object?names='))!]));
+    // objectstack#41809 — the reaction object's presence is asked by name too:
+    // the package list is not read for it.
+    expect(objectCalls()).toHaveLength(1);
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
   });
 
