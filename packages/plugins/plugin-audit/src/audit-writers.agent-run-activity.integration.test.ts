@@ -72,8 +72,6 @@ const ticketObject = {
   },
 };
 
-const SYS = { isSystem: true } as const;
-
 /** knex wraps some results as `[rows]`; normalize both shapes. */
 function rows(result: unknown): Record<string, unknown>[] {
   const list = Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result;
@@ -121,7 +119,8 @@ describe('[ADR-0164 D6, ADR-0165 D5] an agent run\'s write-back names the agent 
     expect(backgroundCtx).toMatchObject({ userId: ACCOUNT, performedBy: { agentId: AGENT, runId: BACKGROUND_RUN } });
 
     for (const id of [TRY_RUN_RECORD, BACKGROUND_RUN_RECORD, PERSON_RECORD]) {
-      await engine.insert(AUDITED_OBJECT, { id, title: `Ticket ${id}` }, { context: SYS as any });
+      // Created by the person, so each write-back below is an update of their record.
+      await engine.insert(AUDITED_OBJECT, { id, title: `Ticket ${id}` }, { context: personCtx as any });
     }
     await engine.update(AUDITED_OBJECT, { ai_summary: 'Summary from the try-run' },
       { where: { id: TRY_RUN_RECORD }, context: tryRunCtx as any });
