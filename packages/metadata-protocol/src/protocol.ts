@@ -6657,11 +6657,8 @@ export class ObjectStackProtocolImplementation implements
      * there is none. Every other removal verdict ignores it. The diagnostics
      * tile passes none (it counts `lock !== 'none'`, which both answers are).
      *
-     * [#41347] `addressRow` is the stored row the read found, judged only
-     * when it stands at `readPackageId`: the row a delete there removes. When
-     * that row is not its package's own item (its body declares `overrides`),
-     * the delete door keeps the sealed removal, so `deletable` reports the
-     * name's verdict, not the address's.
+     * [#41347] A stored `addressRow` the read found at `readPackageId` that is
+     * not its package's own item keeps `deletable` the name's verdict.
      */
     private servedLockState(
         type: string,

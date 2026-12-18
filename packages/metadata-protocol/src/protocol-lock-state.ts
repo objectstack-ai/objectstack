@@ -41,8 +41,8 @@
  * keeps calling the class method, the REST and runtime published doors among
  * them.
  *
- * One body reads a field, `engine` (the registry the customization pair
- * lookup reads, `installedManifestsOfEngine`), handed over as a getter.
+ * Two bodies read a field, `engine` (the registry the customization pair
+ * lookup and the own-item predicate read), each handed over as a getter.
  *
  * The one module-level declaration of `protocol.ts` the bodies read,
  * `canonicalMetaType`, stays there, where code that did not move reads it too,
