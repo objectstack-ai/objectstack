@@ -316,6 +316,25 @@ export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
+  rule: 'seed-record-key-repeated',
+  covers: 'why each record of a seed dataset needs a key of its own',
+  paragraphs: [
+    'A seed load matches each record to the row an earlier load wrote by the dataset\'s `externalId` (`name` ' +
+      'when it names none), and it reads the object\'s rows once, before the dataset\'s first record. Two ' +
+      'records of one dataset with the same key therefore both found nothing on the first load and both were ' +
+      'inserted: two rows for one key, reported as a success. Every later load found the one row the key reads ' +
+      'and wrote both records over it in turn, so its values flipped and no replay was ever a no-op.',
+    'The load now keeps the first record of a key and refuses each later one, naming both. This rule refuses ' +
+      'the dataset before it loads: at `os validate`, `os build` and `os lint`, and when a seed is saved at the ' +
+      'runtime save door. It compares each key field\'s literal value as text, so `1` and `\'1\'` are one key. ' +
+      'A record that leaves a key field blank, or whose key holds an expression or a file reference, is left to ' +
+      'the load, which judges it once the value is known.',
+    'To fix it, remove one of the two records, or give the later one a key value of its own. When the records ' +
+      'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ.',
+  ],
+};
+
 export const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION: RuleExplanation = {
   rule: 'list-view-kanban-group-field-uncategorical',
   covers: 'which fields a kanban board can draw its lanes from',
