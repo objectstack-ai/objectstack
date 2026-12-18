@@ -37,7 +37,10 @@ const object = (name: string, fields: Record<string, unknown>, validations: unkn
 
 const orderFields = () => ({
   label: Field.text({ label: 'Label' }),
-  account: Field.lookup('rrh_account', { label: 'Account' }),
+  // [#41833] Required: the rules read one hop through `account`, and a hop
+  // through an optional reference is refused unguarded — this fixture is about
+  // the undeclared related field, not the empty reference.
+  account: Field.lookup('rrh_account', { label: 'Account', required: true }),
 });
 const validRule = { name: 'open_account', type: 'script', severity: 'error', message: VALID_MESSAGE, condition: VALID };
 const badRule = { name: 'north_only', type: 'script', severity: 'error', message: 'RRHBAD82', condition: UNDECLARED };
@@ -65,7 +68,7 @@ const saveBody = (name: string, validations: unknown[]) => ({
   sharingModel: 'public_read_write',
   fields: {
     label: { type: 'text', label: 'Label' },
-    account: { type: 'lookup', label: 'Account', reference: 'rrh_account' },
+    account: { type: 'lookup', label: 'Account', reference: 'rrh_account', required: true },
   },
   validations,
 });
