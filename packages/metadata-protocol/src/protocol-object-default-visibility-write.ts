@@ -108,9 +108,10 @@ export async function writeObjectDefaultVisibility(
     if (stored.draft) {
         outcome.draft = 'unchanged';
         if ((stored.draft.body.sharingModel ?? null) !== value) {
-            await this.saveMetaItem(asObjectDefaultVisibilityWrite({
+            const draftWrite = asObjectDefaultVisibilityWrite({
                 ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value), ...pinned(stored.draft),
-            }));
+            });
+            await this.saveMetaItem(draftWrite);
             outcome.draft = 'written';
         }
     }
@@ -121,15 +122,17 @@ export async function writeObjectDefaultVisibility(
             await this.deleteMetaItem(asObjectDefaultVisibilityWrite({ ...address, state: 'active' as const, actor }));
             outcome.published = 'deleted';
         } else if ((stored.active.body.sharingModel ?? null) !== value) {
-            await this.saveMetaItem(asObjectDefaultVisibilityWrite({
+            const publishedWrite = asObjectDefaultVisibilityWrite({
                 ...address, mode: 'publish' as const, actor, item: next, ...pinned(stored.active),
-            }));
+            });
+            await this.saveMetaItem(publishedWrite);
             outcome.published = 'written';
         }
     } else if (value !== null) {
-        await this.saveMetaItem(asObjectDefaultVisibilityWrite({
+        const createWrite = asObjectDefaultVisibilityWrite({
             ...address, mode: 'publish' as const, actor, item: { extend: object, sharingModel: value }, parentVersion: null,
-        }));
+        });
+        await this.saveMetaItem(createWrite);
         outcome.published = 'written';
     }
     return outcome;
