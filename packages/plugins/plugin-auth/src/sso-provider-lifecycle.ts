@@ -40,8 +40,18 @@
  *     were signed in nor a provider are ended too
  *     ({@link revokeUnmarkedSessions}, `sso-sign-in-renewal.ts`): any of them
  *     may have been opened through this provider by an earlier version, a
- *     rolling upgrade's old nodes included; then it adds the counts to the
- *     answer ({@link settleSsoProviderDelete}).
+ *     rolling upgrade's old nodes included; then it suspends the access of
+ *     every user the delete left with no other sign-in method, counted and
+ *     named by id before the vendor wrote ({@link suspendStrandedUsers}):
+ *     every session of the user ends, its API keys are revoked with reason
+ *     {@link SSO_PROVIDER_DELETED_REVOKE_REASON} (its owner restores one after
+ *     signing in again, or a platform administrator does), and the apps it
+ *     authorized lose their grants, so the next connect asks again; its SCIM
+ *     credentials and the OAuth applications it registered are left as they
+ *     are, and so is everything of a user who keeps another sign-in method;
+ *     then it adds the counts to the answer ({@link settleSsoProviderDelete}).
+ *     The confirmation states that before anyone confirms
+ *     ({@link ssoProviderDeleteSummary}).
  *   - **at every boot**, what a provider that no longer exists left behind is
  *     removed the same way ({@link sweepDeletedSsoProviderAccess}): a projected
  *     grant or a live session naming a provider with no row. That covers a
@@ -118,6 +128,7 @@ import {
 } from './scim-group-projection.js';
 import { SSO_PROVIDER_OBJECT } from './sso-client-secret.js';
 import { SESSION_PROVIDER_RECORDED_FIELD, SESSION_SSO_PROVIDER_FIELD } from './sso-session-provider.js';
+import { revokeSessionsAndApiKeys, SSO_PROVIDER_DELETED_REVOKE_REASON } from './forced-reset-revocation.js';
 
 /** The better-auth endpoints whose bodies carry a provider's `domain`. */
 export const SSO_PROVIDER_REGISTER_PATH = '/sso/register';
@@ -127,8 +138,14 @@ const ACCOUNT_OBJECT = 'sys_account';
 const GRANT_OBJECT = 'sys_user_permission_set';
 const SESSION_OBJECT = 'sys_session';
 
-/** The `sys_session.revoke_reason` of a session ended because the provider it was signed in through was deleted. */
-export const SSO_PROVIDER_DELETED_REVOKE_REASON = 'sso_provider_deleted';
+/**
+ * The `sys_session.revoke_reason` of a session ended because the provider it
+ * was signed in through was deleted, and the reason a delete records on the
+ * sessions and API keys of a user it left with no other sign-in method
+ * ({@link suspendStrandedUsers}). Declared beside the revocation that writes
+ * it on keys (`forced-reset-revocation.ts`).
+ */
+export { SSO_PROVIDER_DELETED_REVOKE_REASON };
 
 /**
  * The `sys_session.revoke_reason` of a session ended on a deployment that uses
@@ -393,14 +410,62 @@ export interface SsoProviderDeleteImpact {
   linkedUsers: number;
   /** Of those, the users with no other sign-in method linked: no password and no other provider account. */
   usersWithoutOtherSignIn: number;
+  /**
+   * The API keys of those users that are not revoked: the delete suspends
+   * each ({@link suspendStrandedUsers}); its owner restores it after signing
+   * in again, or a platform administrator does.
+   */
+  apiKeysSuspended: number;
+  /** The apps those users authorized (stored OAuth consents): the delete ends each, and the next connect asks again. */
+  authorizedAppsSuspended: number;
   /** The provider's `sys_idp_group_mapping` rows. */
   groupMappings: number;
   /** The grants the provider's sign-ins projected (`reason` = its projection marker). */
   projectedGrants: number;
 }
 
-/** Count what deleting `providerId` removes. Throws when a read fails: the caller decides what an unreadable count means. */
-export async function readSsoProviderDeleteImpact(engine: IDataEngine, providerId: string): Promise<SsoProviderDeleteImpact> {
+/** {@link SsoProviderDeleteImpact} and the users it counts in `usersWithoutOtherSignIn`, by id: what the delete stages. */
+export interface SsoProviderDeleteCount {
+  impact: SsoProviderDeleteImpact;
+  /** The users the delete leaves with no sign-in method; never part of an answer. */
+  strandedUserIds: string[];
+}
+
+const API_KEY_OBJECT = 'sys_api_key';
+const OAUTH_CONSENT_OBJECT = 'sys_oauth_consent';
+
+/** How many ids one `$in` read names: below SQLite's legacy 999-parameter bind limit. */
+const ID_READ_CHUNK = 500;
+
+/** How many rows of `object` match `where` for one of `ids` (column `column`), read in chunks of ids. */
+async function countFor(
+  reader: IDataEngine,
+  engine: IDataEngine,
+  object: string,
+  column: string,
+  ids: string[],
+  where: Record<string, unknown> = {},
+): Promise<number> {
+  if (ids.length === 0 || !registered(engine, object)) return 0;
+  let total = 0;
+  for (let start = 0; start < ids.length; start += ID_READ_CHUNK) {
+    const chunk = ids.slice(start, start + ID_READ_CHUNK);
+    const query = { where: { ...where, [column]: { $in: chunk } } };
+    const counter = (reader as unknown as { count?: (o: string, q: unknown) => Promise<unknown> }).count;
+    const counted = typeof counter === 'function' ? await counter.call(reader, object, query) : undefined;
+    total += typeof counted === 'number'
+      ? counted
+      : rowsOf(await reader.find(object, { ...query, fields: ['id'] } as never)).length;
+  }
+  return total;
+}
+
+/**
+ * Count what deleting `providerId` removes, and name the users it leaves with
+ * no sign-in method. Throws when a read fails: the caller decides what an
+ * unreadable count means.
+ */
+export async function countSsoProviderDelete(engine: IDataEngine, providerId: string): Promise<SsoProviderDeleteCount> {
   const reader: IDataEngine = withSystemContext(engine);
   const linked = new Set<string>();
   if (registered(engine, ACCOUNT_OBJECT)) {
@@ -418,6 +483,7 @@ export async function readSsoProviderDeleteImpact(engine: IDataEngine, providerI
       if (text(row.provider_id) !== providerId) withOther.add(text(row.user_id));
     }
   }
+  const strandedUserIds = [...linked].filter((id) => !withOther.has(id));
   const groupMappings = registered(engine, IDP_GROUP_MAPPING_OBJECT)
     ? rowsOf(
       await reader.find(IDP_GROUP_MAPPING_OBJECT, { where: { source_kind: SSO_MAPPING_SOURCE_KIND, source_id: providerId }, fields: ['id'] } as never),
@@ -426,13 +492,27 @@ export async function readSsoProviderDeleteImpact(engine: IDataEngine, providerI
   const projectedGrants = registered(engine, GRANT_OBJECT)
     ? rowsOf(await reader.find(GRANT_OBJECT, { where: { reason: ssoGroupProjectionReason(providerId) }, fields: ['id'] } as never)).length
     : 0;
+  const apiKeysSuspended = await countFor(reader, engine, API_KEY_OBJECT, 'user_id', strandedUserIds, {
+    $or: [{ revoked: false }, { revoked: null }],
+  });
+  const authorizedAppsSuspended = await countFor(reader, engine, OAUTH_CONSENT_OBJECT, 'user_id', strandedUserIds);
   return {
-    providerId,
-    linkedUsers: linked.size,
-    usersWithoutOtherSignIn: [...linked].filter((id) => !withOther.has(id)).length,
-    groupMappings,
-    projectedGrants,
+    impact: {
+      providerId,
+      linkedUsers: linked.size,
+      usersWithoutOtherSignIn: strandedUserIds.length,
+      apiKeysSuspended,
+      authorizedAppsSuspended,
+      groupMappings,
+      projectedGrants,
+    },
+    strandedUserIds,
   };
+}
+
+/** Count what deleting `providerId` removes ({@link countSsoProviderDelete}, without the users' ids). Throws when a read fails. */
+export async function readSsoProviderDeleteImpact(engine: IDataEngine, providerId: string): Promise<SsoProviderDeleteImpact> {
+  return (await countSsoProviderDelete(engine, providerId)).impact;
 }
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -445,10 +525,29 @@ function unlinkSentence(impact: SsoProviderDeleteImpact, done: boolean): string 
   return `${head}; ${n} of them ${done ? 'had' : n === 1 ? 'has' : 'have'} no other sign-in method linked (no password, no other provider).`;
 }
 
+/**
+ * What the confirmation says before a delete about the access it ends: the
+ * sessions signed in through the provider, the deleting administrator's own
+ * included, and the sessions that record no sign-in; then, for the users left
+ * with no sign-in method, every session, the keys suspended and the apps
+ * whose access ends; and what is left.
+ */
+function accessSentence(impact: SsoProviderDeleteImpact): string {
+  const sessions = 'Every live session signed in through it ends, your own included if you signed in through it, '
+    + 'as does every live session that records no sign-in provider.';
+  if (impact.usersWithoutOtherSignIn === 0) return sessions;
+  const they = impact.usersWithoutOtherSignIn === 1 ? 'that user' : 'those users';
+  return `${sessions} For ${they}, every session ends, ${plural(impact.apiKeysSuspended, 'API key')} `
+    + `${impact.apiKeysSuspended === 1 ? 'is' : 'are'} suspended (its owner restores it after signing in again, or a `
+    + `platform administrator does), and the access of ${plural(impact.authorizedAppsSuspended, 'authorized app')} ends `
+    + '(the next connect asks again). SCIM credentials and OAuth applications they registered are left as they are.';
+}
+
 /** One English sentence naming what a delete removes (or removed); the counts themselves ride beside it. */
 export function ssoProviderDeleteSummary(impact: SsoProviderDeleteImpact, done: boolean): string {
-  return `${unlinkSentence(impact, done)} ${done ? 'It removed' : 'It also removes'} ${plural(impact.groupMappings, 'IdP group mapping')} `
+  const removes = `${unlinkSentence(impact, done)} ${done ? 'It removed' : 'It also removes'} ${plural(impact.groupMappings, 'IdP group mapping')} `
     + `and the ${plural(impact.projectedGrants, 'permission-set grant')} they gave.`;
+  return done ? removes : `${removes} ${accessSentence(impact)}`;
 }
 
 /**
@@ -463,6 +562,14 @@ function sessionsSentence(revoked: number, unmarked: number): string {
     : `${head}.`;
 }
 
+/** The suspension half of a delete's answer ({@link suspendStrandedUsers}). */
+function suspensionSentence(suspended: StrandedUsersSuspended): string {
+  if (suspended.users === 0) return '';
+  return ` For the ${plural(suspended.users, 'user')} left with no sign-in method, it ended ${plural(suspended.sessions, 'session')}, `
+    + `suspended ${plural(suspended.apiKeys, 'API key')} (restored by the owner after signing in again, or by a platform `
+    + `administrator) and ended the access of ${plural(suspended.authorizedApps, 'authorized app')}.`;
+}
+
 /** Where the before-hook leaves the count for the after-hook, on the request's better-auth context. */
 export const SSO_PROVIDER_DELETE_IMPACT_STASH = '__osSsoProviderDeleteImpact';
 
@@ -474,8 +581,9 @@ export interface SsoProviderDeleteImpactUnreadable {
 }
 
 /**
- * The before-hook half: count what deleting `providerId` removes and leave it
- * on `ctx.context` for {@link settleSsoProviderDelete}. With no data engine
+ * The before-hook half: count what deleting `providerId` removes, and the
+ * users it leaves with no sign-in method, and leave both on `ctx.context` for
+ * {@link settleSsoProviderDelete}. With no data engine
  * there is nothing to count and nothing to clean, and nothing is staged. A
  * failed read is answered with the refusal to throw: the delete is not run.
  */
@@ -486,7 +594,7 @@ export async function stageSsoProviderDeleteImpact(
 ): Promise<SsoProviderDeleteImpactUnreadable | undefined> {
   if (!engine || !ctx?.context) return undefined;
   try {
-    ctx.context[SSO_PROVIDER_DELETE_IMPACT_STASH] = await readSsoProviderDeleteImpact(engine, providerId);
+    ctx.context[SSO_PROVIDER_DELETE_IMPACT_STASH] = await countSsoProviderDelete(engine, providerId);
     return undefined;
   } catch {
     return {
@@ -693,6 +801,68 @@ export async function removeSsoProviderDependents(
   return { revokedSessions, revokedUnmarkedSessions, removedGroupMappings, removedGrants };
 }
 
+/** What {@link suspendStrandedUsers} ended. */
+export interface StrandedUsersSuspended {
+  /** Users whose access was suspended: left with no sign-in method when the delete ran. */
+  users: number;
+  /** Their sessions ended: their own, and those they opened acting as another account. */
+  sessions: number;
+  /** Their API keys revoked, with reason {@link SSO_PROVIDER_DELETED_REVOKE_REASON}. */
+  apiKeys: number;
+  /** The apps they authorized whose consent was deleted (their refresh tokens and stored access tokens with them). */
+  authorizedApps: number;
+  /** The users whose suspension did not complete: what was not ended still works. */
+  incomplete: string[];
+}
+
+/**
+ * Suspend the access of each user a provider delete left with no sign-in
+ * method (`userIds`, staged by {@link countSsoProviderDelete} before the
+ * vendor unlinked them): its API keys are revoked with reason
+ * {@link SSO_PROVIDER_DELETED_REVOKE_REASON} (restored by the owner once
+ * signed in again, or by a platform administrator: `api-key-restore-guard.ts`),
+ * its OAuth grants are ended (consents, refresh tokens and stored access
+ * tokens, so the next connect authorizes again), and every session of it is
+ * ended, through the forced reset's own revocation
+ * (`forced-reset-revocation.ts`, `accessOnly`). Its linked sign-in accounts,
+ * the OAuth applications it registered and the SCIM credentials it minted are
+ * left as they are.
+ *
+ * A user who holds a sign-in account again by now (a password set, a
+ * provider linked since the count) is left untouched: the suspension is for a
+ * user with no way to sign in. Never throws: a user whose suspension did not
+ * complete is named in `incomplete`, and the read of its accounts failing
+ * counts as incomplete too.
+ */
+export async function suspendStrandedUsers(
+  engine: IDataEngine,
+  userIds: readonly string[],
+): Promise<StrandedUsersSuspended> {
+  const suspended: StrandedUsersSuspended = { users: 0, sessions: 0, apiKeys: 0, authorizedApps: 0, incomplete: [] };
+  const reader: IDataEngine = withSystemContext(engine);
+  for (const userId of new Set(userIds)) {
+    try {
+      const accounts = registered(engine, ACCOUNT_OBJECT)
+        ? rowsOf(await reader.find(ACCOUNT_OBJECT, { where: { user_id: userId }, fields: ['id'], limit: 1 } as never))
+        : [];
+      if (accounts.length > 0) continue;
+    } catch {
+      suspended.incomplete.push(userId);
+      continue;
+    }
+    const outcome = await revokeSessionsAndApiKeys(engine as never, userId, {
+      reason: SSO_PROVIDER_DELETED_REVOKE_REASON,
+      accessOnly: true,
+    });
+    suspended.users += 1;
+    suspended.sessions += outcome.sessions;
+    suspended.apiKeys += outcome.apiKeys;
+    suspended.authorizedApps += outcome.authorizedApps;
+    if (!outcome.complete) suspended.incomplete.push(userId);
+  }
+  return suspended;
+}
+
 /** The answer a successful delete carries under `data`. */
 export interface SsoProviderDeleteAnswer {
   providerId: string;
@@ -702,7 +872,17 @@ export interface SsoProviderDeleteAnswer {
   revokedSessions: number;
   removedGroupMappings: number;
   removedGrants: number;
-  /** False when ending the sessions or removing the mappings and grants failed: what was not done is still there. */
+  /** Users left with no sign-in method whose access the delete suspended ({@link suspendStrandedUsers}). */
+  suspendedUsers: number;
+  /** Their API keys, revoked with reason {@link SSO_PROVIDER_DELETED_REVOKE_REASON}. */
+  suspendedApiKeys: number;
+  /** The apps they authorized whose access ended. */
+  endedAuthorizedApps: number;
+  /**
+   * False when ending the sessions, removing the mappings and grants, or
+   * suspending the access of a user left with no sign-in method failed: what
+   * was not done is still there.
+   */
   dependentsRemoved: boolean;
   message: string;
 }
@@ -718,17 +898,22 @@ function isVendorError(returned: unknown): boolean {
  * answer, in place. A refused delete, or one nothing was staged for, is left
  * as the vendor answered it.
  *
+ * Then the access of each user the delete left with no sign-in method is
+ * suspended ({@link suspendStrandedUsers}), and the answer counts it.
+ *
  * A failed removal is delivered in the answer (`dependentsRemoved: false`,
  * the sentence says what is left) and said once at `error`: the provider is
- * gone, its grants are not, and nothing else would show it.
+ * gone, its grants are not, and nothing else would show it. A suspension
+ * that did not complete is delivered and said the same way.
  */
 export async function settleSsoProviderDelete(
   ctx: any,
   engine: IDataEngine | undefined,
   logError: (message: string) => void,
 ): Promise<void> {
-  const impact = ctx?.context?.[SSO_PROVIDER_DELETE_IMPACT_STASH] as SsoProviderDeleteImpact | undefined;
+  const staged = ctx?.context?.[SSO_PROVIDER_DELETE_IMPACT_STASH] as SsoProviderDeleteCount | undefined;
   if (ctx?.context) delete ctx.context[SSO_PROVIDER_DELETE_IMPACT_STASH];
+  const impact = staged?.impact;
   if (!impact || !engine) return;
   const returned = ctx?.context?.returned;
   if (!returned || typeof returned !== 'object' || Array.isArray(returned) || isVendorError(returned)) return;
@@ -753,16 +938,35 @@ export async function settleSsoProviderDelete(
         + `Cause: ${failure}`,
     );
   }
+  // The users the delete left with no sign-in method: every session of theirs
+  // ends, their keys are suspended and their apps' access ends. Run whether or
+  // not the removal above landed: it is a separate way in.
+  const suspended = await suspendStrandedUsers(engine, staged.strandedUserIds);
+  if (suspended.incomplete.length > 0) {
+    logError(
+      `[auth] SSO provider '${impact.providerId}' was DELETED, but suspending the access of ${plural(suspended.incomplete.length, 'user')} `
+        + 'it left with no sign-in method did NOT complete; what was not ended still works: their sessions, API keys or '
+        + `authorized apps. Users: ${suspended.incomplete.join(', ')}. Remedy: for each, revoke the live sys_session rows of `
+        + 'the user, revoke its unrevoked sys_api_key rows, and withdraw the apps it authorized (sys_oauth_consent, '
+        + 'sys_oauth_refresh_token, sys_oauth_access_token); or force a password reset with revocation on '
+        + '(POST /api/v1/auth/admin/set-user-password).',
+    );
+  }
+  const suspendedAll = suspended.incomplete.length === 0;
   const done: SsoProviderDeleteImpact = {
     ...impact,
     groupMappings: removed.removedGroupMappings,
     projectedGrants: removed.removedGrants,
   };
-  const message = dependentsRemoved
+  const head = dependentsRemoved
     ? `${ssoProviderDeleteSummary(done, true)} ${sessionsSentence(removed.revokedSessions, removed.revokedUnmarkedSessions)}`
     : `${unlinkSentence(impact, true)} The sessions signed in through it could NOT all be ended, or its `
       + `${plural(impact.groupMappings, 'IdP group mapping')} and ${plural(impact.projectedGrants, 'projected grant')} `
       + `could NOT be removed; what was not done is still in place: ${failure}`;
+  const message = suspendedAll
+    ? `${head}${suspensionSentence(suspended)}`
+    : `${head}${suspensionSentence(suspended)} Suspending the access of ${plural(suspended.incomplete.length, 'user')} `
+      + 'left with no sign-in method did NOT complete; what was not ended still works.';
   const data: SsoProviderDeleteAnswer = {
     providerId: impact.providerId,
     unlinkedUsers: impact.linkedUsers,
@@ -770,7 +974,10 @@ export async function settleSsoProviderDelete(
     revokedSessions: removed.revokedSessions,
     removedGroupMappings: removed.removedGroupMappings,
     removedGrants: removed.removedGrants,
-    dependentsRemoved,
+    suspendedUsers: suspended.users,
+    suspendedApiKeys: suspended.apiKeys,
+    endedAuthorizedApps: suspended.authorizedApps,
+    dependentsRemoved: dependentsRemoved && suspendedAll,
     message,
   };
   (returned as Record<string, unknown>).data = data;
