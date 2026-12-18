@@ -598,7 +598,11 @@ function mapDriver() {
     name: 'memory', version: '0.0.0', supports: {} as any,
     async connect() {}, async disconnect() {}, async checkHealth() { return true; },
     async execute() { return null; },
-    async find(o: string, ast: any) { return [...rowsOf(o).values()].filter((r) => matches(r, ast?.where)).map((r) => ({ ...r })); },
+    async find(o: string, ast: any) {
+      const rows = [...rowsOf(o).values()].filter((r) => matches(r, ast?.where));
+      const page = typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      return page.map((r) => ({ ...r }));
+    },
     async findOne(o: string, ast: any) {
       for (const r of rowsOf(o).values()) if (matches(r, ast?.where)) return { ...r };
       return null;
@@ -766,8 +770,8 @@ describe('SettingsServicePlugin — when the home currency is judged', () => {
 
   it('an engine that cannot be judged (no count, no aggregate) stops the boot', async () => {
     const partial = {
-      async find() { return []; }, async findOne() { return null; }, async insert(_o: string, d: unknown) { return d; },
-      async update() { return null; }, async delete() { return false; }, registry: { getAllObjects: () => [], getObject: () => undefined },
+      async find() { return []; }, async insert(_o: string, d: unknown) { return d; },
+      registry: { getAllObjects: () => [], getObject: () => undefined },
     };
     const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
     kernel.use({
