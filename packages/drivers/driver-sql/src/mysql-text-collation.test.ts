@@ -116,33 +116,41 @@ describe('resolveExactTextCollation', () => {
 
 /** Issue-prefixed: the live cells give each FILE a database, not each suite. */
 const EXACT = 'os41874_text_exact';
+const UNIQ = 'os41874_text_unique';
 const LATIN1 = 'os41874_text_latin1';
 
 /** Diagnostics-only; it never changes which rows a read touches. */
 const BYPASS: DriverOptions = { bypassTenantAudit: true };
 
 /**
- * Six names, five of them a variant of `Northwind` by case, accent or a
+ * Six names, four of them a variant of `Northwind` by case, accent or a
  * trailing space, so an equality that folds any of those is caught by name.
- * `code` carries a unique index and the same variants.
  */
 const ROWS = [
-  { id: 'r1', name: 'Northwind', status: 'active', code: 'ACME' },
-  { id: 'r2', name: 'northwind', status: 'ACTIVE', code: 'acme' },
-  { id: 'r3', name: 'NORTHWIND', status: 'Active', code: 'Acme' },
-  { id: 'r4', name: 'N\u00f6rthwind', status: 'active', code: 'Acm\u00e9' },
-  { id: 'r5', name: 'Northwind ', status: 'active', code: 'ACME ' },
-  { id: 'r6', name: 'Contoso', status: 'inactive', code: 'CONTOSO' },
+  { id: 'r1', name: 'Northwind', status: 'active' },
+  { id: 'r2', name: 'northwind', status: 'ACTIVE' },
+  { id: 'r3', name: 'NORTHWIND', status: 'Active' },
+  { id: 'r4', name: 'N\u00f6rthwind', status: 'active' },
+  { id: 'r5', name: 'Northwind ', status: 'active' },
+  { id: 'r6', name: 'Contoso', status: 'inactive' },
 ] as const;
+
+/** The same variants for the unique field, written by the test that pins it. */
+const CODES = ['ACME', 'acme', 'Acme', 'Acm\u00e9', 'ACME '] as const;
 
 const exactObject = (name: string) => ({
   name,
   fields: {
     name: { type: 'text', maxLength: 100 },
     status: { type: 'text', maxLength: 40 },
-    code: { type: 'text', maxLength: 64, unique: true },
     notes: { type: 'textarea' },
   },
+});
+
+/** A separate table, so a folding unique index reds its own pin and no fixture. */
+const uniqueObject = (name: string) => ({
+  name,
+  fields: { code: { type: 'text', maxLength: 64, unique: true } },
 });
 
 /** Each dialect's own code for a duplicate key, which `create` passes through. */
@@ -186,12 +194,14 @@ function declareExactTextSweep(cell: DialectCell): void {
       driver = new SqlDriver(cell.config());
       knex = driver.getKnex();
       await knex.schema.dropTableIfExists(EXACT);
-      await driver.initObjects([exactObject(EXACT)]);
+      await knex.schema.dropTableIfExists(UNIQ);
+      await driver.initObjects([exactObject(EXACT), uniqueObject(UNIQ)]);
       for (const row of ROWS) await driver.create(EXACT, { ...row }, BYPASS);
     });
 
     afterAll(async () => {
       await knex?.schema.dropTableIfExists(EXACT).catch(() => {});
+      await knex?.schema.dropTableIfExists(UNIQ).catch(() => {});
       await driver?.disconnect?.();
     });
 
@@ -223,14 +233,19 @@ function declareExactTextSweep(cell: DialectCell): void {
     });
 
     it('a unique field accepts values that differ only by case, accent or a trailing space', async () => {
-      // All six `code` values above were accepted by the insert in beforeAll.
-      const rows = await driver.find(EXACT, {}, BYPASS);
-      expect(rows.map((r) => String(r.code)).sort()).toEqual(ROWS.map((r) => r.code).sort());
+      const refused: string[] = [];
+      for (const [i, code] of CODES.entries()) {
+        await driver.create(UNIQ, { id: `u${i}`, code }, BYPASS).catch(() => refused.push(code));
+      }
+      expect(refused, 'no variant may be refused as a duplicate').toEqual([]);
+      const rows = await driver.find(UNIQ, {}, BYPASS);
+      expect(rows.map((r) => String(r.code)).sort()).toEqual([...CODES].sort());
     });
 
     it('the unique field still refuses an identical value (the index exists)', async () => {
+      await driver.create(UNIQ, { id: 'dup1', code: 'CONTOSO' }, BYPASS);
       const err = await driver
-        .create(EXACT, { id: 'r7', name: 'x', status: 'x', code: 'ACME' }, BYPASS)
+        .create(UNIQ, { id: 'dup2', code: 'CONTOSO' }, BYPASS)
         .then(() => null, (e: unknown) => e as Error & { code?: string; status?: number });
       expect(err, 'an identical value must be refused by the unique index').toBeInstanceOf(Error);
       // `create` hands the backend's refusal up unchanged (the engine seam
@@ -271,8 +286,10 @@ function declareMysqlCatalogPins(getDriver: () => SqlDriver, getKnex: () => Knex
   });
 
   it('the created table and every text column carry the exact collation of the server family', async () => {
-    expect(await tableCollation(getKnex(), EXACT)).toBe(expected);
-    const columns = await textColumns(getKnex(), EXACT);
+    for (const table of [EXACT, UNIQ]) {
+      expect(await tableCollation(getKnex(), table), table).toBe(expected);
+    }
+    const columns = [...await textColumns(getKnex(), EXACT), ...await textColumns(getKnex(), UNIQ)];
     expect(columns.map((c) => c.column)).toEqual(expect.arrayContaining(['code', 'id', 'name', 'notes', 'status']));
     for (const c of columns) expect(c, c.column).toEqual({ column: c.column, collation: expected, charset: 'utf8mb4' });
   });
