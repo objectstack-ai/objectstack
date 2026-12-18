@@ -20,6 +20,7 @@ import { ConditionalFormattingRuleSchema } from '../shared/conditional-formattin
 import { FilterConditionSchema } from './filter.zod';
 import { fieldKeyGuidanceAsStrictOptions, fieldSchemaAliases, SELECT_OPTION_ALIASES } from './field-key-aliases';
 import { DEFAULT_AUTONUMBER_FORMAT } from './autonumber-format';
+import { refuseSuggestFromOnUnwritableField, SuggestFromSchema } from './field-suggest-from';
 import { findRepeatedOptionValue, repeatedOptionValueMessage } from './option-values-distinct';
 // #7127 — the `defaultValue` authoring gate: shape discrimination (literal /
 // runtime token / CEL envelope), the per-token × per-type table, and the
@@ -1890,6 +1891,18 @@ export const FieldSchema = lazySchema(() => {
   unique: UniqueScopeSchema.optional().describe("Unique constraint and its scope (ADR-0120). 'organization' = one holder per organization (NULL-safe composite with the organization key part on organization-scoped objects) — prefer this explicit spelling in new code; true = same per-organization scope (positional synonym, stays valid); 'global' = one holder across the whole installation. 'tenant'/'org' are rejected — the word is 'organization'. Omitted ⇒ false, EXCEPT on an `autonumber` field, where omitted ⇒ 'organization' (an auto-number is a business identifier, so the platform makes it unique per organization by default — the same tenant-composite shape an explicit `unique: true` produces). To opt an autonumber field out, write `unique: false` explicitly — legitimate only for a display-only sequence that is not used to identify the record; the platform's duplicate scan (`os migrate duplicates`) still treats every autonumber field as an identifier."),
   defaultValue: z.unknown().optional().describe('Default applied on INSERT when the field is omitted or null (`\'\'` is a real value, not absence). Three legal shapes, discriminated in the engine\'s own order: a CEL Expression envelope `{ dialect: \'cel\', source: \'today()\' }` (accepted structurally; result type is a runtime concern); a runtime TOKEN — `NOW()` on `datetime`/`date`/`time` only, `current_user` on `user` or `lookup` with `reference: \'sys_user\'` only, neither on a multi-value field; or a LITERAL, which must satisfy this field\'s own stored value contract (ADR-0104 D1 `valueSchemaFor`). Anything else is refused at parse time with a prescriptive message.'),
   
+  /**
+   * Create-time suggestion: the value a record create form suggests for THIS
+   * field, computed from another field of the same object through a closed
+   * transform, until the person edits it (ruling A on objectstack#39156).
+   * Shape, refusals and the ruled terms live in `./field-suggest-from.ts`.
+   */
+  suggestFrom: SuggestFromSchema.optional().describe(
+    "Suggests this field's value on a record create form from another field of the same object, through a closed transform — e.g. `suggestFrom: { field: 'label', transform: 'slugify' }` on a `name` field, so typing the label fills the machine name. "
+    + 'A suggestion, not a rule: the form stops suggesting once the person edits this field, it never runs when a record is edited, and no server door reads it — an import, an API write or a flow that omits the field gets nothing, and the object\'s own validations still judge the value saved. '
+    + 'Valid only on a `text` field a person writes: not `readonly`, not `uiReadonly`, not computed (`formula`, `summary`, `autonumber`, or an `expression`). `field` must name another declared field of the same object. '
+    + 'Not yet honoured by any create surface: declaring it today changes nothing a person sees until the record create form reads it.',
+  ),
   /** Text/String Constraints */
   // #11566 — a character length is a positive integer, so `0`, `-5` and `12.5`
   // are refused at the producer (house pattern: the #8321 `precision`/`scale`
@@ -3368,6 +3381,9 @@ export const FieldSchema = lazySchema(() => {
   // key at the tail and break the byte-identity contract above.
   const shapeOrder = Object.keys(base.shape);
   return base.superRefine((field, ctx) => {
+  // [ruling A on #39156] `suggestFrom` sits on a field a person writes; the
+  // sibling half (the source field) is judged in `ObjectSchema`'s superRefine.
+  refuseSuggestFromOnUnwritableField(field, ctx);
   // [ADR-0158 U4, L3; Open item 8] `unitConfig` is read on two types only: a
   // quantity is a `number` (`fixed` / `record`), and a unit code field is a
   // `text` field (`code`). Every other type would parse a declaration nothing

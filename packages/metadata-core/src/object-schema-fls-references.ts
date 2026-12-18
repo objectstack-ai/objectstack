@@ -714,6 +714,12 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // a field). Deleted when the sibling is denied: the caller is not served
     // the column the predicate reads, so it can never hold for them.
     referenceDeletedWhen: deletedWhen,
+    // A create-time suggestion (ruling A on #39156): its `field` names the
+    // sibling of this object the suggestion is computed from (its `transform`
+    // is a closed word, never a field). Deleted whole when the source is
+    // denied, as the predicate above is: the caller's form is not served the
+    // value it would be computed from.
+    suggestFrom: deletedWhen,
     inlineAmountField: pointer,
     inlineColumns: arrayOf(inlineColumn),
     // A lookup's pick autofill pairs (#27945): each `target` is a field of this

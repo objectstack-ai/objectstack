@@ -439,8 +439,10 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // the background.
     // [cloud#5791] `agent` 27 → 28: `webSearch`, the switch for the model
     // provider's own web search on a customer agent's run.
+    // [#40791] `field` 89 → 90: `suggestFrom`, the sibling field a field's
+    // suggested value is drawn from.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
-        agent: 28, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
+        agent: 28, app: 24, dashboard: 21, dataset: 17, field: 90, flow: 24,
         hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 19, tool: 17,
     };
 
