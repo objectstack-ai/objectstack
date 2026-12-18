@@ -1,0 +1,20 @@
+{
+  "id": "mini",
+  "version": 1,
+  "articles": [
+    { "id": "a1", "lang": "en", "title": "Resetting a password", "body": "Use the reset link sent to your email." },
+    { "id": "a2", "lang": "en", "title": "Exporting to CSV", "body": "Choose Export to CSV from the toolbar." },
+    { "id": "a3", "lang": "en", "title": "Refunds", "body": "Annual plans are refundable within 14 days." },
+    { "id": "a4", "lang": "en", "title": "Rate limits", "body": "600 requests per minute per key." },
+    { "id": "b1", "lang": "zh", "title": "年假申请", "body": "提前三个工作日在系统提交。" },
+    { "id": "b2", "lang": "zh", "title": "差旅报销", "body": "出差结束后十个工作日内提交报销单。" }
+  ],
+  "questions": [
+    { "id": "q1", "lang": "en", "kind": "lexical", "question": "How do I reset my password?", "expected": ["a1"] },
+    { "id": "q2", "lang": "en", "kind": "paraphrase", "question": "Can I download my list as a spreadsheet?", "expected": ["a2"] },
+    { "id": "q3", "lang": "en", "kind": "paraphrase", "question": "Can I get my money back?", "expected": ["a3"] },
+    { "id": "q4", "lang": "en", "kind": "lexical", "question": "What is the rate limit?", "expected": ["a4", "a2"] },
+    { "id": "q5", "lang": "zh", "kind": "lexical", "question": "年假怎么申请？", "expected": ["b1"] },
+    { "id": "q6", "lang": "zh", "kind": "paraphrase", "question": "出差的钱怎么拿回来？", "expected": ["b2"] }
+  ]
+}
