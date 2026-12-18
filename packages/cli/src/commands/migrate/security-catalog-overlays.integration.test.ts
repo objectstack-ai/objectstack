@@ -427,16 +427,21 @@ describe('os migrate security-catalog-overlays --apply — deletes exactly the l
  * or without one), must list exactly the boot's refusal and leave hr's own
  * set stored.
  *
- * How each listed row is deleted (contract review S1, ruling record
- * 6074838935: the engine's audited write path): through the protocol's door,
- * with its `sys_metadata_audit` row — crm's stored set naming crm, the fork
- * naming no package. The door is asked for every row; ONE refusal sends a
- * row on: the fork beside hr's own set, whose delete naming no package the
- * door answers `409 RESOURCE_CONFLICT` naming both packages. That fork then
- * takes the repository beneath, with its history tombstone and no audit row,
- * and its outcome carries the door's refusal. Each cell measures the door's
- * own answer for its fork against the step's outcome; any other refusal (a
- * name only disabled packages hold) is the row's `failed` outcome.
+ * How each listed row is deleted (contract review S1 and S2, ruling record
+ * 6074838935: the engine's audited write path): crm's stored set through the
+ * protocol's door naming crm, with its `sys_metadata_audit` row. The fork,
+ * bound to no package, has no address of its own at that door: once crm's
+ * set is done, the rows of X are read again, and while a row bound to any
+ * package (hr's own set, enabled or disabled) is still stored, the delete
+ * naming no package would address that row, so it is never sent. The fork
+ * then takes the repository beneath, with its history tombstone and no audit
+ * row, and its outcome says why (`reason`). With no bound row stored, the
+ * fork goes through the door naming no package, audited. The cells where hr
+ * or crm is disabled in the deployment's durable record (seeded into the
+ * registry before any package is installed, as the app plugin seeds it at
+ * boot) are the ones where that door would not refuse, and would remove hr's
+ * set (contract review S2). Any refusal of the door (a name only disabled
+ * packages hold) is the row's `failed` outcome.
  */
 describe('os migrate security-catalog-overlays — another namespace\'s own permission set is never listed nor deleted (#42026)', () => {
   const CRM = 'com.qa.crm';
@@ -453,13 +458,20 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
    * set X and position Y registered in code. `hydrate` is the cold boot's
    * `sys_metadata` load.
    */
-  async function boot(dbDir: string, environmentId: string | undefined, opts: { hydrate?: boolean; installed?: boolean } = {}) {
+  async function boot(
+    dbDir: string,
+    environmentId: string | undefined,
+    opts: { hydrate?: boolean; installed?: boolean; disabled?: readonly string[] } = {},
+  ) {
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dbDir, 'data.sqlite') }, useNullAsDefault: true });
     const objects = [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject] as any[];
     await driver.initObjects(objects);
     const engine = new ObjectQL();
     engine.registerDriver(driver as any, true);
     await engine.init();
+    // The deployment's durable disable-state, seeded before any package is
+    // installed, as the app plugin seeds it at boot (`setInitialDisabledPackageIds`).
+    if (opts.disabled?.length) (engine.registry as any).setInitialDisabledPackageIds(opts.disabled);
     for (const o of objects) engine.registry.registerObject(o, 'com.objectstack.platform');
     const services = new Map<string, unknown>([['objectql', engine]]);
     const ctx: any = {
@@ -518,8 +530,8 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
   }
 
   /** THE COLD BOOT over `dbDir`: hydration on, the engine's catalog check, the conflicts over X and Y as `type/name holder`. */
-  async function coldBootConflicts(dbDir: string): Promise<string[]> {
-    const p = await boot(dbDir, undefined, { hydrate: true, installed: true });
+  async function coldBootConflicts(dbDir: string, disabled?: readonly string[]): Promise<string[]> {
+    const p = await boot(dbDir, undefined, { hydrate: true, installed: true, ...(disabled ? { disabled } : {}) });
     try {
       return (p.engine.registry as any)['environmentHeldSecurityCatalogConflicts']()
         .filter((c: any) => c.name === X || c.name === Y)
@@ -536,6 +548,8 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
     readonly fork: boolean;
     /** crm's own stored set X, bound to crm (the declarer's own slot). */
     readonly crm?: boolean;
+    /** The package the deployment's durable record holds disabled (contract review S2). */
+    readonly disabled?: 'hr' | 'crm';
   }
   const CELLS: Array<[string, Cell]> = [
     ['S1 environment kernel, hr\'s own set saved through the door', { environmentId: 'env_qa', hr: 'door', fork: false }],
@@ -550,14 +564,21 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
     ['S9 environment kernel, crm\'s own stored set + a package-unbound fork', { environmentId: 'env_qa', hr: 'none', fork: true, crm: true }],
     ['S9n kernel with no environment, crm\'s own stored set + a package-unbound fork', { environmentId: undefined, hr: 'none', fork: true, crm: true }],
     ['S10 environment kernel, crm\'s own stored set + hr\'s own set (store) + a package-unbound fork', { environmentId: 'env_qa', hr: 'store', fork: true, crm: true }],
+    // [contract review S2] The door would not refuse the fork's delete naming
+    // no package here: it would address hr's set and remove it.
+    ['S11 environment kernel, hr\'s own set (store) + a package-unbound fork, hr disabled', { environmentId: 'env_qa', hr: 'store', fork: true, disabled: 'hr' }],
+    ['S11n kernel with no environment, hr\'s own set (store) + a package-unbound fork, hr disabled', { environmentId: undefined, hr: 'store', fork: true, disabled: 'hr' }],
+    ['S12 environment kernel, hr\'s own set (store) + a package-unbound fork, crm disabled', { environmentId: 'env_qa', hr: 'store', fork: true, disabled: 'crm' }],
+    ['S12n kernel with no environment, hr\'s own set (store) + a package-unbound fork, crm disabled', { environmentId: undefined, hr: 'store', fork: true, disabled: 'crm' }],
   ];
 
-  it.each(CELLS)('%s: the step lists the cold boot\'s refusal, deletes each row through the door the door takes, keeps hr\'s set', async (_label, cell) => {
+  it.each(CELLS)('%s: the step lists the cold boot\'s refusal, deletes each row at an address naming it, keeps hr\'s set', async (_label, cell) => {
     const { environmentId, hr, fork, crm = false } = cell;
+    const disabled = cell.disabled === undefined ? undefined : [cell.disabled === 'hr' ? HR : CRM];
     const dbDir = mkdtempSync(join(dir, 'db-42026-'));
     // The database: crm and hr installed, hr's own set, crm's stored set and the fork stored.
     {
-      const p = await boot(dbDir, environmentId);
+      const p = await boot(dbDir, environmentId, disabled ? { disabled } : {});
       try {
         if (hr === 'door') {
           await (p.protocol as any).saveMetaItem({ type: 'permission', name: X, item: permissionBody('hr own'), packageId: HR });
@@ -576,15 +597,17 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
       ...(crm ? [`permission/${X}@${CRM}:active`] : []),
       ...(hr !== 'none' ? [hrRow] : []),
     ].sort();
-    const refused = await coldBootConflicts(dbDir);
+    const refused = await coldBootConflicts(dbDir, disabled);
     // The boot's own verdict: the fork and crm's stored set are refused against crm, hr's own set never.
     expect(refused).toEqual(fork || crm ? [`permission/${X} ${CRM}`] : []);
 
-    // The one cell the door refuses: the fork beside hr's own set.
-    const doorRefusesFork = fork && hr !== 'none';
+    // The fork beside a row of X bound to a package that is still stored once
+    // crm's set is gone (hr's own set, enabled or disabled): the delete naming
+    // no package would not address it, so it takes the repository.
+    const forkBeneath = fork && hr !== 'none';
 
     // The step, booted as it boots: no hydration.
-    const p = await boot(dbDir, environmentId, { installed: true });
+    const p = await boot(dbDir, environmentId, { installed: true, ...(disabled ? { disabled } : {}) });
     try {
       expect(await rowsOf(p.engine)).toEqual(expectedRows);
       const listed = await listSecurityCatalogOverlayRows(p.kernel);
@@ -594,11 +617,12 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
       // The list is the cold boot's refusal, and nothing more.
       expect([...new Set(listed.flatMap((r) => r.heldBy.map((h) => `${r.catalogType}/${r.name} ${h}`)))].sort()).toEqual(refused);
 
-      if (doorRefusesFork && !crm) {
-        // The door's own answer for the fork, measured: a delete naming no
-        // package is refused `409` naming both packages, and removes no row.
-        // (Where crm's stored set is there too, the door is asked once that
-        // set is gone, as the step asks it; S10 measures the outcome.)
+      if (forkBeneath && !crm && disabled === undefined) {
+        // The door's own answer for a delete naming no package, measured
+        // here (the step never sends it): refused `409` naming both
+        // packages, removing no row. Where hr or crm is disabled it is not
+        // refused, and would remove hr's set (contract review S2), so it is
+        // not asked there.
         const refusal = await p.protocol.deleteMetaItem({ type: 'permission', name: X, state: 'active', actor: ACTOR } as any)
           .then(() => undefined, (e: any) => e);
         expect([refusal?.status, refusal?.code], String(refusal)).toEqual([409, 'RESOURCE_CONFLICT']);
@@ -608,42 +632,41 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
       }
 
       const outcomes = await deleteSecurityCatalogOverlayRows(p.kernel, listed);
+      // hr's own set stays stored, and nothing else does.
+      expect(await rowsOf(p.engine)).toEqual(hr !== 'none' ? [hrRow] : []);
       // crm's stored set goes through the door naming crm; the fork through
-      // the door naming no package, but for the cell the door refuses, which
-      // takes the repository after that refusal, and says so.
+      // the door naming no package, but beside hr's stored set, where it
+      // takes the repository and says why.
       expect(outcomes.map((o) => (o.outcome === 'deleted'
-        ? `${o.row.packageId ?? '-'} deleted ${o.door}${o.doorRefusal !== undefined ? ' after the door refused' : ''}`
+        ? `${o.row.packageId ?? '-'} deleted ${o.door}${o.reason !== undefined ? ' with a reason' : ''}`
         : `${o.row.packageId ?? '-'} failed ${o.error}`)).sort())
         .toEqual([
-          ...(fork ? [`- deleted ${doorRefusesFork ? 'sys-metadata-repository after the door refused' : 'protocol.deleteMetaItem'}`] : []),
+          ...(fork ? [`- deleted ${forkBeneath ? 'sys-metadata-repository with a reason' : 'protocol.deleteMetaItem'}`] : []),
           ...(crm ? [`${CRM} deleted protocol.deleteMetaItem`] : []),
         ].sort());
       for (const o of outcomes) {
-        if (o.outcome !== 'deleted' || o.doorRefusal === undefined) continue;
-        // The refusal the step records is the door's own, naming both holders.
-        expect(o.doorRefusal).toContain(`permission '${X}' belongs to 2 packages`);
-        expect(o.doorRefusal).toContain(CRM);
-        expect(o.doorRefusal).toContain(HR);
+        if (o.outcome !== 'deleted' || o.reason === undefined) continue;
+        // The reason names the package whose row is still stored, and only it.
+        expect(o.reason).toContain(`bound to ${HR} is still stored`);
+        expect(o.reason).not.toContain(CRM);
       }
-      // hr's own set stays stored.
-      expect(await rowsOf(p.engine)).toEqual(hr !== 'none' ? [hrRow] : []);
     } finally {
       await p.destroy();
     }
     // The trail: a history tombstone for every deleted row, an audit row for
-    // each the door took, none for the refused cell's fork.
+    // each the door took, none for a fork that took the repository.
     const deleted = (fork ? 1 : 0) + (crm ? 1 : 0);
     const { history, audit } = await deleteTrail(dbDir);
     expect(history).toEqual(Array.from({ length: deleted }, () => `permission/${X} by ${ACTOR}`));
-    expect(audit).toEqual(Array.from({ length: deleted - (doorRefusesFork ? 1 : 0) }, () => `permission/${X} allowed by ${ACTOR}`));
+    expect(audit).toEqual(Array.from({ length: deleted - (forkBeneath ? 1 : 0) }, () => `permission/${X} allowed by ${ACTOR}`));
     // …and the cold boot that refused comes up.
-    expect(await coldBootConflicts(dbDir)).toEqual([]);
+    expect(await coldBootConflicts(dbDir, disabled)).toEqual([]);
   }, CASE_TIMEOUT_MS);
 
   it.each([
     ['environment kernel', 'env_qa'],
     ['kernel with no environment', undefined],
-  ])('the door\'s OTHER 409 (%s): a fork of a name only a disabled package holds is refused, never sent beneath the door', async (_label, environmentId) => {
+  ])('the fork alone, crm disabled after listing (%s): no bound row is stored, so the door is asked; it refuses, and the row is kept as failed', async (_label, environmentId) => {
     const dbDir = mkdtempSync(join(dir, 'db-42026-off-'));
     {
       const p = await boot(dbDir, environmentId);
@@ -658,8 +681,9 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
       const listed = await listSecurityCatalogOverlayRows(p.kernel);
       expect(listed.map((r) => `${r.storedType}/${r.name}@${r.packageId ?? '-'} ${r.heldBy.join(',')}`)).toEqual([`permission/${X}@- ${CRM}`]);
       (p.engine.registry as any).disablePackage(CRM);
-      // The door's own answer, measured: the SAME code and status as the
-      // refusal over two holders, another refusal, removing no row.
+      // The door's own answer, measured: a name only a disabled package
+      // holds is refused `409`, removing no row. No row of X is bound to a
+      // package, so the step asks that door for the fork, and keeps its answer.
       const refusal = await p.protocol.deleteMetaItem({ type: 'permission', name: X, state: 'active', actor: ACTOR } as any)
         .then(() => undefined, (e: any) => e);
       expect([refusal?.status, refusal?.code], String(refusal)).toEqual([409, 'RESOURCE_CONFLICT']);

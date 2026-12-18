@@ -57,8 +57,8 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
     heldBy: row.heldBy,
     outcome: outcome?.outcome ?? 'listed',
     ...(outcome?.outcome === 'deleted' ? { door: outcome.door } : {}),
-    // [#42026] The door's refusal, where the row went to the repository after it.
-    ...(outcome?.outcome === 'deleted' && outcome.doorRefusal !== undefined ? { doorRefusal: outcome.doorRefusal } : {}),
+    // [#42026] Why an unbound row went to the repository: a row of its name bound to a package is still stored.
+    ...(outcome?.outcome === 'deleted' && outcome.reason !== undefined ? { reason: outcome.reason } : {}),
     ...(outcome?.outcome === 'failed' ? { error: outcome.error } : {}),
   };
 }
@@ -304,7 +304,7 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     // table that does not exist stores no row (the `meta --stored` reading).
     const reads = absentTableReads(stack);
     const rows = reads.absent('sys_metadata') ? [] : await listSecurityCatalogOverlayRows(stack.kernel, stack.driver);
-    const outcomes = apply && rows.length > 0 ? await deleteSecurityCatalogOverlayRows(stack.kernel, rows) : [];
+    const outcomes = apply && rows.length > 0 ? await deleteSecurityCatalogOverlayRows(stack.kernel, rows, stack.driver) : [];
     const deleted = outcomes.filter((o) => o.outcome === 'deleted').length;
     const failed = outcomes.filter((o) => o.outcome === 'failed').length;
     const exitCode = (apply ? failed > 0 : rows.length > 0) ? 1 : 0;
@@ -356,9 +356,9 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     for (const outcome of outcomes) {
       if (outcome.outcome === 'deleted') {
         console.log(`  ${chalk.green('✓')} deleted ${describeRow(outcome.row)} ${chalk.dim(`(via ${outcome.door}, actor 'os migrate security-catalog-overlays')`)}`);
-        // [#42026] …and why it left the metadata door: that door refused it over two holders, so no audit row was written.
-        if (outcome.doorRefusal !== undefined) {
-          console.log(`    ${chalk.dim(`the metadata door refused it (${outcome.doorRefusal}); deleted beneath that door, with a history entry and no audit row`)}`);
+        // [#42026] …and why it did not take the metadata door, so no audit row was written.
+        if (outcome.reason !== undefined) {
+          console.log(`    ${chalk.dim(`not through the metadata door: ${outcome.reason}; deleted beneath it, with a history entry and no audit row`)}`);
         }
       } else {
         console.log(`  ${chalk.red('✗')} not deleted: ${describeRow(outcome.row)} — ${outcome.error}`);
