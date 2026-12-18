@@ -60,6 +60,13 @@
  * Until the bundle has answered it waits; an object outside the navigation, no
  * bundle, or draft preview reads the registry as before.
  *
+ * An object's create and edit forms and its bare data list
+ * (`:objectName/new`, `:objectName/record/:recordId/edit`,
+ * `:objectName/data`, objectstack#41809) read the names its list reads: the
+ * route's object, its lookup targets and the app's `requiresObject` entries.
+ * The edit form names a record but draws none of its related lists, so it is
+ * not a record route here.
+ *
  * Everywhere else the route reads the whole registry, as before. For the
  * related lists' reason a record overlay (`?recordId=`, `?form=`) reads the
  * whole registry. (So did a list whose views opened records in an in-page
@@ -163,10 +170,19 @@ function answeredBeforeList(scope: AppObjectScope): boolean {
 }
 
 /**
+ * objectstack#41809 — the routes that draw one object's form or its bare data
+ * list (`RecordFormPage`, `ObjectDataPage`): the object's definition and its
+ * lookup targets, which its list route reads too. Measured on a dev CRM, the
+ * create form read the whole object registry (741 KB) for that one object.
+ */
+const OBJECT_FORM_ROUTES: readonly string[] = [':objectName/new', ':objectName/data', ':objectName/record/:recordId/edit'];
+
+/**
  * The routes under `/apps/:appName` whose element, and the chrome around it,
  * read the app's object scope: the app's root (its landing reads only the
- * navigation's gates), an object's list, a page, and a record (objectui#13046:
- * the objects its declared record page binds). Paths as
+ * navigation's gates), an object's list, its create and edit forms and its
+ * bare data list ({@link OBJECT_FORM_ROUTES}), a page, and a record
+ * (objectui#13046: the objects its declared record page binds). Paths as
  * `APP_ROUTE_METADATA_READS` spells them, and matched against that table, so a
  * more specific route (`search`, `create-app`, a host route) is never taken
  * for `:objectName`.
@@ -175,6 +191,9 @@ export const APP_OBJECT_SCOPE_ROUTES: readonly string[] = [
   '/',
   ':objectName',
   ':objectName/view/:viewId',
+  ':objectName/new',
+  ':objectName/data',
+  ':objectName/record/:recordId/edit',
   'page/:pageName',
   ':objectName/record/:recordId',
   ':objectName/record/:recordId/page/:pageName',
@@ -192,7 +211,9 @@ function matchObjectScopeRoute(
   return {
     objectName: match.params.objectName,
     pageName: match.params.pageName,
-    recordId: match.params.recordId,
+    // objectstack#41809 — the edit form names a record, but draws no record
+    // page: it reads its object's names as the object's list does.
+    recordId: OBJECT_FORM_ROUTES.includes(match.route.path) ? undefined : match.params.recordId,
     dashboardName: match.params.dashboardName,
   };
 }
