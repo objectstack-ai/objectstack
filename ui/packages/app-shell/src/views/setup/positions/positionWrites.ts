@@ -93,14 +93,24 @@ export async function readPositionForWrite(
   name: string,
   packageId: string | null | undefined,
 ): Promise<PositionForWrite> {
-  const draft = await readDraftForSave<unknown>(client, TYPE, name, packageId);
+  return readItemForWrite(client, TYPE, name, packageId);
+}
+
+/** {@link readPositionForWrite} for any item of a translated or untranslated type: the same reads, the same pins. */
+async function readItemForWrite(
+  client: Pick<MetadataClient, 'layered' | 'getDraft'>,
+  type: string,
+  name: string,
+  packageId: string | null | undefined,
+): Promise<PositionForWrite> {
+  const draft = await readDraftForSave<unknown>(client, type, name, packageId);
   if (draft.refused) return { kind: 'draft-unreadable', error: draft.refused };
-  const layered = await client.layered(TYPE, name, scope(packageId));
+  const layered = await client.layered(type, name, scope(packageId));
   // A failed draft read says nothing about the row: only layers that serve
   // `draft` can say none is pending (`null`) or one is (a document).
   if (isDraftReadUnresolved(draft, layered)) return { kind: 'draft-unreadable', error: draft.failed };
   const pin = publishedPinOfLayers(await loadDraftPinSchemas(), layered);
-  const authored = authoredBuffer(TYPE, layered as AuthoredLayers, extractDraftBody(draft.answer));
+  const authored = authoredBuffer(type, layered as AuthoredLayers, extractDraftBody(draft.answer));
   if (authored.kind === 'unserved') return { kind: 'draft-unreadable', error: null };
   if (authored.fromDraft) return { kind: 'pending-draft' };
   const body = definitionOf(authored.body);
@@ -111,24 +121,28 @@ export async function readPositionForWrite(
 }
 
 /** Write a position's definition and make it live at once (module doc). */
-export async function writePositionLive(
-  client: WriteClient,
-  target: {
-    name: string;
-    packageId?: string | null;
-    body: Record<string, unknown>;
-    /** The published pin an edit read; `null` sends the publish unpinned. */
-    pin?: DraftPin | null;
-    /** The draft pin an edit read; `null` sends the draft save unpinned. */
-    draftPin?: DraftPin | null;
-    create?: boolean;
-  },
-): Promise<PositionWriteOutcome> {
+export async function writePositionLive(client: WriteClient, target: LiveWriteTarget): Promise<PositionWriteOutcome> {
+  return writeItemLive(client, TYPE, target);
+}
+
+interface LiveWriteTarget {
+  name: string;
+  packageId?: string | null;
+  body: Record<string, unknown>;
+  /** The published pin an edit read; `null` sends the publish unpinned. */
+  pin?: DraftPin | null;
+  /** The draft pin an edit read; `null` sends the draft save unpinned. */
+  draftPin?: DraftPin | null;
+  create?: boolean;
+}
+
+/** {@link writePositionLive} for an item of any type: the draft, then its own pinned publish. */
+async function writeItemLive(client: WriteClient, type: string, target: LiveWriteTarget): Promise<PositionWriteOutcome> {
   const { name, body, create = false } = target;
   const packageId = target.packageId ?? undefined;
   let draftVersion: string | undefined;
   try {
-    const receipt = await client.save<unknown>(TYPE, name, body, {
+    const receipt = await client.save<unknown>(type, name, body, {
       mode: 'draft',
       ...scope(packageId),
       ...(create ? { ifNoneMatch: '*' as const, createOnly: true } : (target.draftPin ?? {})),
@@ -140,12 +154,12 @@ export async function writePositionLive(
   const pin = target.pin ?? null;
   const outcome = await publishDetailSave(
     client,
-    { type: TYPE, name, ...scope(packageId), ...(draftVersion ? { draftVersion } : {}) },
+    { type, name, ...scope(packageId), ...(draftVersion ? { draftVersion } : {}) },
     false,
     create
       ? publishCreated
-      : async (c, type, itemName, options = {}) => {
-          await c.publish(type, itemName, { ...options, ...(pin ?? {}) });
+      : async (c, itemType, itemName, options = {}) => {
+          await c.publish(itemType, itemName, { ...options, ...(pin ?? {}) });
           return 'published';
         },
   );
