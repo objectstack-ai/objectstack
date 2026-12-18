@@ -406,9 +406,9 @@ describe('deleting an SSO provider names what it removes, and removes what the p
           "Deleting SSO provider 'acme-okta' unlinks 2 users from it; 1 of them has no other sign-in method linked (no password, no other provider). "
           + 'It also removes 2 IdP group mappings and the 2 permission-set grants they gave. '
           + 'Every live session signed in through it ends, your own included if you signed in through it, as does every live '
-          + 'session that records no sign-in provider. For that user, every session ends, 0 API keys are suspended (its owner '
-          + 'restores it after signing in again, or a platform administrator does), and the access of 0 authorized apps ends '
-          + '(the next connect asks again). SCIM credentials and OAuth applications they registered are left as they are.',
+          + 'session that records no sign-in provider. For that user, every session ends, 0 API keys are suspended (their owners '
+          + 'restore them after signing in again, or a platform administrator does), and the access of 0 authorized apps ends '
+          + '(the next connect asks again). The SCIM credentials and OAuth applications that user registered are left as they are.',
       },
     });
     // A read: nothing moved.
@@ -599,9 +599,9 @@ describe('deleting an SSO provider suspends the access of every user it leaves w
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body.data).toMatchObject({ linkedUsers: 2, usersWithoutOtherSignIn: 1, apiKeysSuspended: 1, authorizedAppsSuspended: 1 });
     expect(body.data.summary).toContain('your own included if you signed in through it');
-    expect(body.data.summary).toContain('For that user, every session ends, 1 API key is suspended');
+    expect(body.data.summary).toContain('For that user, every session ends, 1 API key is suspended (its owner restores it');
     expect(body.data.summary).toContain('the access of 1 authorized app ends');
-    expect(body.data.summary).toContain('SCIM credentials and OAuth applications they registered are left as they are');
+    expect(body.data.summary).toContain('The SCIM credentials and OAuth applications that user registered are left as they are');
   }, 30_000);
 
   it("the delete ends every session of the stranded user, suspends its keys and ends its apps' grants; what it registered stays", async () => {
@@ -658,6 +658,26 @@ describe('deleting an SSO provider suspends the access of every user it leaves w
     vi.restoreAllMocks();
     expect(Boolean((await byId(s, 'sys_api_key', 'key_mia')).revoked)).toBe(false);
     expect((await byId(s, 'sys_session', 'ses_mia_other')).revoked_at ?? null).toBeNull();
+  }, 30_000);
+
+  it("an account row of the deleted provider still there when the delete settles is no way in: the user is suspended", async () => {
+    const { s, mia } = await arrange();
+    // The unlink of Mia's row does not hold: her account of the deleted provider is back by the settle.
+    const del = s.engine.delete.bind(s.engine);
+    let relinked = false;
+    vi.spyOn(s.engine, 'delete').mockImplementation(async (object: string, ...rest: unknown[]) => {
+      const out = await (del as any)(object, ...rest);
+      if (object === 'sys_account' && !relinked) {
+        relinked = true;
+        await residue(s.engine, 'sys_account', { id: 'acc_mia_stale', user_id: mia, provider_id: PROVIDER, account_id: 'idp-sub-mia-stale' });
+      }
+      return out;
+    });
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    expect(res.status).toBe(200);
+    vi.restoreAllMocks();
+    expect((await byId(s, 'sys_api_key', 'key_mia')).revoked_reason).toBe('sso_provider_deleted');
+    expect((await byId(s, 'sys_session', 'ses_mia_other')).revoke_reason).toBe('sso_provider_deleted');
   }, 30_000);
 });
 

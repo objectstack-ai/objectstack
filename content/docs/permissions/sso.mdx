@@ -1157,7 +1157,7 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
 - **suspends the access of every user it leaves with no other sign-in method**
   (no password and no other linked provider when the delete settles). For each
   such user, every live session ends, whatever it was signed in through; every
-  live API key is revoked with `revoke_reason` `sso_provider_deleted`; and every
+  live API key is revoked with `revoked_reason` `sso_provider_deleted`; and every
   authorized app's access ends (its refresh tokens and the user's consent, so
   the next connect asks again). A key suspended this way is restorable: its
   owner restores it after signing in again, or a platform administrator does
@@ -1187,6 +1187,10 @@ neither a provider nor the marker, so the next delete or boot ends it, and the
 failure is logged at `error`. A sign-in that completes while its provider is
 being deleted checks the provider again once its session records it, and ends
 that session (`revoke_reason` `sso_provider_deleted`) when the provider is gone.
+A session minted from another session is checked the same way once it exists,
+so a device code approved through a provider before its delete and collected
+after it, or an impersonation started while the delete runs, opens no live
+session naming the deleted provider.
 
 **At every boot**, the projected grants and live sessions of a provider that no
 longer exists are removed too: a projected grant whose `reason` names a

@@ -193,8 +193,9 @@ describe("a device's session records how the session that approved its code was 
       .join('; ');
 
   /** Sign up, mark the sign-in session as `recording` says, and sign a device in through it. */
-  const deviceSessionAfter = async (recording: Record<string, unknown>) => {
+  const deviceSessionAfter = async (recording: Record<string, unknown>, providerRow = true) => {
     const engine: any = createMemoryEngine();
+    if (providerRow) await engine.insert('sys_sso_provider', { id: 'sso_1', provider_id: 'acme-okta' });
     const manager = new AuthManager({
       secret: SECRET,
       baseUrl: ORIGIN,
@@ -241,6 +242,14 @@ describe("a device's session records how the session that approved its code was 
     const device = await deviceSessionAfter({ [SESSION_SSO_PROVIDER_FIELD]: 'acme-okta', [SESSION_PROVIDER_RECORDED_FIELD]: true });
     expect(device[SESSION_SSO_PROVIDER_FIELD]).toBe('acme-okta');
     expect(marker(device)).toBe(true);
+    expect(device.revoked_at ?? null).toBeNull();
+  }, 60_000);
+
+  it('approved through a provider deleted before the code is collected: the device session is ended as the delete ends one', async () => {
+    const device = await deviceSessionAfter({ [SESSION_SSO_PROVIDER_FIELD]: 'acme-okta', [SESSION_PROVIDER_RECORDED_FIELD]: true }, false);
+    expect(device[SESSION_SSO_PROVIDER_FIELD]).toBe('acme-okta');
+    expect(device.revoke_reason).toBe('sso_provider_deleted');
+    expect(device.revoked_at).toBeTruthy();
   }, 60_000);
 
   it('CONTROL: approved by a password session: the device session names no provider and stays marked', async () => {

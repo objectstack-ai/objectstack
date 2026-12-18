@@ -536,11 +536,14 @@ function accessSentence(impact: SsoProviderDeleteImpact): string {
   const sessions = 'Every live session signed in through it ends, your own included if you signed in through it, '
     + 'as does every live session that records no sign-in provider.';
   if (impact.usersWithoutOtherSignIn === 0) return sessions;
-  const they = impact.usersWithoutOtherSignIn === 1 ? 'that user' : 'those users';
-  return `${sessions} For ${they}, every session ends, ${plural(impact.apiKeysSuspended, 'API key')} `
-    + `${impact.apiKeysSuspended === 1 ? 'is' : 'are'} suspended (its owner restores it after signing in again, or a `
-    + `platform administrator does), and the access of ${plural(impact.authorizedAppsSuspended, 'authorized app')} ends `
-    + '(the next connect asks again). SCIM credentials and OAuth applications they registered are left as they are.';
+  const one = impact.usersWithoutOtherSignIn === 1;
+  const keys = impact.apiKeysSuspended === 1
+    ? '1 API key is suspended (its owner restores it after signing in again, or a platform administrator does)'
+    : `${plural(impact.apiKeysSuspended, 'API key')} are suspended (their owners restore them after signing in again, or a `
+      + 'platform administrator does)';
+  return `${sessions} For ${one ? 'that user' : 'those users'}, every session ends, ${keys}, and the access of `
+    + `${plural(impact.authorizedAppsSuspended, 'authorized app')} ends (the next connect asks again). The SCIM credentials `
+    + `and OAuth applications ${one ? 'that user' : 'they'} registered are left as they are.`;
 }
 
 /** One English sentence naming what a delete removes (or removed); the counts themselves ride beside it. */
@@ -830,22 +833,26 @@ export interface StrandedUsersSuspended {
  *
  * A user who holds a sign-in account again by now (a password set, a
  * provider linked since the count) is left untouched: the suspension is for a
- * user with no way to sign in. Never throws: a user whose suspension did not
+ * user with no way to sign in. An account of the deleted provider
+ * (`providerId`) is not such a way, whether or not its unlink landed. Never throws: a user whose suspension did not
  * complete is named in `incomplete`, and the read of its accounts failing
  * counts as incomplete too.
  */
 export async function suspendStrandedUsers(
   engine: IDataEngine,
+  providerId: string,
   userIds: readonly string[],
 ): Promise<StrandedUsersSuspended> {
   const suspended: StrandedUsersSuspended = { users: 0, sessions: 0, apiKeys: 0, authorizedApps: 0, incomplete: [] };
   const reader: IDataEngine = withSystemContext(engine);
   for (const userId of new Set(userIds)) {
     try {
+      // An account row of the deleted provider itself is no way in (its unlink
+      // may not have landed): only another provider's, or a password, counts.
       const accounts = registered(engine, ACCOUNT_OBJECT)
-        ? rowsOf(await reader.find(ACCOUNT_OBJECT, { where: { user_id: userId }, fields: ['id'], limit: 1 } as never))
+        ? rowsOf(await reader.find(ACCOUNT_OBJECT, { where: { user_id: userId }, fields: ['id', 'provider_id'] } as never))
         : [];
-      if (accounts.length > 0) continue;
+      if (accounts.some((row) => text(row.provider_id) !== providerId)) continue;
     } catch {
       suspended.incomplete.push(userId);
       continue;
@@ -941,7 +948,7 @@ export async function settleSsoProviderDelete(
   // The users the delete left with no sign-in method: every session of theirs
   // ends, their keys are suspended and their apps' access ends. Run whether or
   // not the removal above landed: it is a separate way in.
-  const suspended = await suspendStrandedUsers(engine, staged.strandedUserIds);
+  const suspended = await suspendStrandedUsers(engine, impact.providerId, staged.strandedUserIds);
   if (suspended.incomplete.length > 0) {
     logError(
       `[auth] SSO provider '${impact.providerId}' was DELETED, but suspending the access of ${plural(suspended.incomplete.length, 'user')} `

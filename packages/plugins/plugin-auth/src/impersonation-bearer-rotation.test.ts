@@ -665,6 +665,7 @@ if (isEntry) {
 
     it('the impersonation session and the rotated admin session both name the provider the admin signed in through', async () => {
       const { engine, manager, adminId, targetId, adminBearer } = await arrangeAdminAndTarget();
+      await engine.insert('sys_sso_provider', { id: 'sso_1', provider_id: 'acme-okta' });
       signedInThrough(engine, adminBearer, 'acme-okta');
 
       const response = await impersonate(manager, adminBearer, targetId);
@@ -678,6 +679,21 @@ if (isEntry) {
       expect(rotated?.token).not.toBe(adminBearer.split('.')[0]);
       expect(rotated?.sso_provider_id).toBe('acme-okta');
       expect(marker(rotated)).toBe(true);
+    });
+
+    it('a provider deleted while the admin session still names it: both derived sessions are ended as the delete ends one', async () => {
+      const { engine, manager, adminId, targetId, adminBearer } = await arrangeAdminAndTarget();
+      signedInThrough(engine, adminBearer, 'acme-okta');
+
+      expect((await impersonate(manager, adminBearer, targetId)).status).toBe(200);
+
+      const opened = sessionRows(engine).find((r) => r.user_id === targetId && r.impersonated_by === adminId);
+      expect(opened?.sso_provider_id).toBe('acme-okta');
+      expect(opened?.revoke_reason).toBe('sso_provider_deleted');
+      const derived = sessionRows(engine).filter((r) => r.user_id === adminId && r.sso_provider_id === 'acme-okta'
+        && r.token !== adminBearer.split('.')[0]);
+      expect(derived.length).toBeGreaterThan(0);
+      for (const row of derived) expect(row.revoke_reason).toBe('sso_provider_deleted');
     });
 
     it('CONTROL: an admin signed in with a password hands down no provider, and the derived sessions stay marked', async () => {

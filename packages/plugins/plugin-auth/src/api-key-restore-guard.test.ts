@@ -291,6 +291,18 @@ describe('a key a deleted SSO provider suspended is restored by its owner, signe
     expect((await door(engine, raw)).outcome).toBe('admitted');
   });
 
+  it('a caller who is neither its owner nor a platform administrator is refused, even holding admin_full_access in the request', async () => {
+    const engine = await rig();
+    await mint(engine, 'key_sso');
+    await suspend(engine);
+    // The row scope is open to this caller (the grant rides the request), but no standing backs it.
+    const asOther = { context: { userId: 'usr_other', positions: [], permissions: ['admin_full_access'] } } as any;
+    expect(await hasPlatformAdminStanding(engine as any, 'usr_other')).toBe(false);
+    const err = await refusalOf(engine.update('sys_api_key', { id: 'key_sso', revoked: false }, asOther));
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(await row(engine, 'key_sso')).toEqual({ revoked: true, revoked_reason: SSO_PROVIDER_DELETED_REVOKE_REASON });
+  });
+
   it('CONTROL: a key revoked for another reason is not restored by the owner on this road', async () => {
     const engine = await rig();
     await mint(engine, 'key_reset');

@@ -63,7 +63,10 @@
  * sign-in through the provider that is stamped after that read would keep its
  * session, so the settle step reads the provider again after the stamp and
  * ends the session when the provider is gone
- * ({@link settleSsoSignInProvider}).
+ * ({@link settleSsoSignInProvider}). A derived session that inherited a
+ * provider is checked the same way once it exists: a device code approved
+ * before the delete and collected after it, or an impersonation minted while
+ * the delete runs, gets no live session naming a deleted provider.
  *
  * ## When the record cannot be written
  *
@@ -321,7 +324,10 @@ export async function settleSsoSignInProvider(
 ): Promise<void> {
   if (!ctx || typeof ctx !== 'object') return;
   const providerId = staged.get(ctx);
-  if (!providerId) return;
+  if (!providerId) {
+    await recheckDerivedSession(session, ctx, engine, logError);
+    return;
+  }
   staged.delete(ctx);
   const sessionId = (session as { id?: unknown } | null | undefined)?.id;
   if (typeof sessionId !== 'string' || !sessionId) return;
@@ -349,6 +355,31 @@ export async function settleSsoSignInProvider(
     );
     return;
   }
+  await endSessionOfDeletedProvider(engine, sessionId, providerId, ctx, logError);
+}
+
+/**
+ * The re-check for a session derived from another one
+ * ({@link derivedSessionSignInRecording}): it inherited its parent's provider
+ * at mint, and that provider may have been deleted since the parent was
+ * stamped (a device code approved before the delete and collected after it,
+ * an impersonation minted while the delete runs). So once the derived
+ * session exists, the provider it records is checked as a settled SSO
+ * sign-in's is ({@link endSessionOfDeletedProvider}). A session that records
+ * no provider, or is not derived, is left. Never throws.
+ */
+async function recheckDerivedSession(
+  session: unknown,
+  ctx: unknown,
+  engine: IDataEngine | null | undefined,
+  logError: (message: string) => void,
+): Promise<void> {
+  const path = (ctx as { path?: unknown } | null | undefined)?.path;
+  if (path !== DERIVED_SESSION_IMPERSONATE_PATH && path !== DEVICE_TOKEN_PATH) return;
+  const sessionId = (session as { id?: unknown } | null | undefined)?.id;
+  if (typeof sessionId !== 'string' || !sessionId) return;
+  const providerId = (await sessionSignInRecording(engine, sessionId))[SESSION_SSO_PROVIDER_KEY];
+  if (typeof providerId !== 'string' || !providerId) return;
   await endSessionOfDeletedProvider(engine, sessionId, providerId, ctx, logError);
 }
 
@@ -404,7 +435,7 @@ async function endSessionOfDeletedProvider(
     );
   } catch (error) {
     logError(
-      `[auth] SSO sign-in through provider '${providerId}' opened session ${sessionId}, but checking that the provider still `
+      `[auth] Session ${sessionId} records SSO provider '${providerId}', but checking that the provider still `
         + 'exists, or ending the session after it was found deleted, FAILED: if the provider was deleted, the session stays '
         + 'live until the next boot ends it. Remedy: fix the cause; an administrator can revoke the session now '
         + `(POST /api/v1/auth/sys-session/revoke). Cause: ${(error as Error)?.message ?? String(error)}`,
