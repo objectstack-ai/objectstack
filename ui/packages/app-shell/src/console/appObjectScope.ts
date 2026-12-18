@@ -897,7 +897,6 @@ function readObjectRouteNames(
   const served = routeDef ? servedByName(readObjectScope, undefined, names, [...lookupCandidates, ...streamCandidates, ...beside]) : [];
   const lookups = served.filter((name) => lookupCandidates.includes(name));
   const streamNames = served.filter((name) => streamCandidates.includes(name));
-  if (lookups.length === 0 && streamCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
   // The lookup targets are asked without views, through the same scope as the
   // route's names: a lookup cell links and names its target and reads none of
   // its views, and a target outside the app bundle (`sys_user`) composed with
@@ -908,8 +907,20 @@ function readObjectRouteNames(
   // `readObjectScope`).
   const readWithoutViews = readObjectScope as ReadNamesWithoutViews;
   const readNames = (names: readonly string[]) => readWithoutViews({ names, views: false });
+  // objectstack#41809 — the children the route object's field groups place
+  // (`fieldGroups[].relatedList`): its create and edit forms draw them as
+  // line grids, derived from each child's definition beside the parent's
+  // (`attachInlineSubforms`). Asked the same way, and waited for, so a form
+  // is never drawn without its grid. A failed or absent child settles the wait.
+  const children = routeDef ? groupPlacedChildNames(routeDef).filter((name) => !names.includes(name)) : [];
+  const childRead = children.length > 0 ? readNames(children) : null;
+  const childrenDone =
+    !childRead ||
+    failedNamesOf(childRead).length > 0 ||
+    (childRead.settled && children.every((name) => childRead.missing.includes(name) || first.objects.some((o: any) => o?.name === name)));
+  if (lookups.length === 0 && streamCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
   if (lookups.length > 0) readNames(lookups);
-  if (streamCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
+  if (streamCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
   // objectstack#29878 — the stream objects are asked the same way, once the
   // route's object says it needs them, and the route waits for them: the
   // record view reads them on its first render, where the page payload's ask
@@ -926,7 +937,18 @@ function readObjectRouteNames(
     !streamRead ||
     failedNamesOf(streamRead).length > 0 ||
     (streamRead.settled && streamNames.every((name) => first.objects.some((o: any) => o?.name === name)));
-  return { scope: first, ready: ready && decided && streamDone, ...routeOutcome };
+  return { scope: first, ready: ready && childrenDone && decided && streamDone, ...routeOutcome };
+}
+
+/** The child objects `def`'s field groups place (`fieldGroups[].relatedList`: a child name, or `object.field`). */
+function groupPlacedChildNames(def: { fieldGroups?: unknown }): string[] {
+  const groups = Array.isArray(def.fieldGroups) ? def.fieldGroups : [];
+  const out = new Set<string>();
+  for (const group of groups) {
+    const entry = (group as { relatedList?: unknown } | null)?.relatedList;
+    if (typeof entry === 'string' && entry) out.add(entry.split('.')[0]);
+  }
+  return [...out];
 }
 
 /**
