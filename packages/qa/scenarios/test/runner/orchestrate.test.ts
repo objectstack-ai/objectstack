@@ -1386,13 +1386,13 @@ describe('seedApp — an object the build declares with no record owner is seede
     expect(ownerlessObjects({ objects: [{ fields: {} }, 'not an object'] }).size).toBe(0); // unreadable: every object keeps its owner
   });
 
-  it('control: sending the persona owner on dep_sales is refused, and the five employees of that department go with it', async () => {
+  it('control: sending the persona owner on dep_sales is refused, and the employees of that department go with it', async () => {
     const seed = await seedApp(rtr, new OwnerlessApp(lookups, ownerless), accountsOf(rtr));
-    const refused = seed.refused.map((r) => `${r.object}/${r.id}`).sort();
-    expect(refused[0]).toBe('demopurchase_department/dep_sales');
-    expect(seed.refused[0]!.message).toContain("Unknown field 'owner_id' on object 'demopurchase_department'");
-    expect(refused.filter((k) => k.startsWith('demopurchase_employee/'))).toEqual(
-      rtr.card.run.seed.demopurchase_employee!.filter((e) => e.department === 'dep_sales').map((e) => `demopurchase_employee/${e.id}`).sort(),
+    const departments = seed.refused.filter((r) => r.object === 'demopurchase_department');
+    expect(departments.map((r) => r.id)).toEqual(['dep_sales']); // the only department a persona's row names (manager e13)
+    expect(departments[0]!.message).toContain("Unknown field 'owner_id' on object 'demopurchase_department'");
+    expect(seed.refused.filter((r) => r.object === 'demopurchase_employee').map((r) => r.id).sort()).toEqual(
+      rtr.card.run.seed.demopurchase_employee!.filter((e) => e.department === 'dep_sales').map((e) => String(e.id)).sort(),
     );
   });
 
