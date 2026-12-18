@@ -136,6 +136,42 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "초기 행 수",
         helpText: "상위 레코드의 새로 만들기 양식이 열릴 때 이 표가 미리 갖는 빈 행의 수입니다. 예를 들어 주문에 항상 한 줄이 필요하면 1로 둡니다. 각 행은 하위 개체의 기본값으로 시작하며 누군가 입력하기 전에는 저장되지 않습니다. 편집 양식은 저장된 행만 보여 주고 행을 추가하지 않습니다. '관련 목록'과 함께만 쓸 수 있습니다."
       },
+      "fieldGroups.tableColumns": {
+        label: "테이블 열",
+        helpText: "레코드 상세 페이지에서 이 표에 표시할 열로, 하위 객체의 필드 이름을 순서대로 지정합니다(예: product, quantity, amount). 레이블과 형식은 하위 객체의 필드에서 가져옵니다. 목록의 탭은 관련 목록에서 설정한 열을 유지합니다. 미설정: 해당 열, 없으면 하위 객체 자체의 열. 관련 목록과 함께만 사용할 수 있습니다."
+      },
+      "fieldGroups.formColumns": {
+        label: "양식 열",
+        helpText: "상위 레코드의 생성·편집 양식이 하위 객체에 그리는 그리드의 열(표시 순서). 필드 이름만 지정한 열은 해당 필드에서 유형, 옵션, 규칙을 가져옵니다. 다른 열 키는 소스에서 작성합니다. 미설정: 하위 객체의 관계 필드가 설정한 열, 없으면 하위 객체의 필드에서 도출한 열. 관련 목록과 함께만 사용할 수 있습니다."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "이름",
+        helpText: "이 열이 표시하고 편집하는 하위 객체의 필드(예: quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "레이블",
+        helpText: "열 머리글. 미설정: 필드 자체의 레이블."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "너비",
+        helpText: "고정 열 너비(픽셀). 미설정: 셀 유형에 따른 너비."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "기본 숨김",
+        helpText: "화면에 표시하지 않고 그리드의 열 선택기에 둔 상태로 시작합니다. 사용자가 표시할 수 있습니다. 필수 필드의 열은 항상 표시됩니다."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "인라인 편집",
+        helpText: "상위 레코드의 양식이 하위 객체를 편집하는 방식: 편집 가능한 그리드, 또는 각 행이 하위 객체의 전체 양식을 여는 목록. 미설정: 하위 객체 관계 필드의 설정, 없으면 그리드. 관련 목록과 함께만 사용할 수 있습니다.",
+        options: {
+          grid: "그리드 — 표에서 행을 편집",
+          form: "양식 — 각 행을 하위 객체의 양식에서 열기"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "금액 필드",
+        helpText: "이 표가 행 아래에 합계하는 하위 객체의 필드(숫자 또는 통화 필드)로, 상위 레코드의 양식과 레코드 페이지의 편집 상태에서 사용됩니다. 미설정: 하위 객체 관계 필드의 설정, 없으면 합계 없음. 관련 목록과 함께만 사용할 수 있습니다."
+      },
       "fieldGroups.collapse": {
         label: "접기",
         helpText: "섹션을 접을 수 있는지 여부입니다. 입력 양식은 설정을 그대로 따릅니다. 기본 레코드 페이지에서는 읽는 사람이 제목이 있는 모든 그룹을 접을 수 있으므로, 거기서는 초기 상태만 정합니다. Collapsed는 접힌 상태로, 나머지는 펼친 상태로 시작합니다. 설정하지 않으면 없음입니다.",

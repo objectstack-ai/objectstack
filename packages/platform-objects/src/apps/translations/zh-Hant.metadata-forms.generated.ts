@@ -136,6 +136,42 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "初始列數",
         helpText: "父記錄的新建表單開啟時，這張表預先帶幾列空白列，例如訂單總要至少一列明細時填 1。每列都以子物件的預設值開始，沒人填寫就不會儲存。編輯表單只顯示已儲存的列，不會再新增。只能與「相關清單」一起使用。"
       },
+      "fieldGroups.tableColumns": {
+        label: "表格欄",
+        helpText: "記錄詳情頁上這張表顯示的欄，填寫子物件的欄位名稱，依序排列（例如 product、quantity、amount）。標籤和格式取自子物件的欄位。清單的分頁仍使用「相關清單」裡設定的欄。未設定：用那些欄，否則用子物件自己的欄。只能與「相關清單」一起使用。"
+      },
+      "fieldGroups.formColumns": {
+        label: "表單欄",
+        helpText: "父記錄的新建和編輯表單為子物件繪製的表格欄，依顯示順序排列。只寫欄位名稱的欄，其類型、選項和規則取自該欄位；其他欄屬性在原始碼中填寫。未設定：用子物件關聯欄位設定的欄，否則從子物件的欄位推導。只能與「相關清單」一起使用。"
+      },
+      "fieldGroups.formColumns.name": {
+        label: "名稱",
+        helpText: "該欄顯示和編輯的子物件欄位（例如 quantity）。"
+      },
+      "fieldGroups.formColumns.label": {
+        label: "標籤",
+        helpText: "欄標題。未設定：用欄位自己的標籤。"
+      },
+      "fieldGroups.formColumns.width": {
+        label: "寬度",
+        helpText: "固定欄寬（像素）。未設定：依儲存格類型決定寬度。"
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "預設隱藏",
+        helpText: "這一欄先放在表格的欄選擇器裡，不直接顯示；使用者可以把它顯示出來。欄位為必填的欄始終顯示。"
+      },
+      "fieldGroups.inlineEdit": {
+        label: "行內編輯",
+        helpText: "父記錄的表單如何編輯子物件：可編輯的表格，或每列開啟子物件完整表單的清單。未設定：用子物件關聯欄位的設定，否則用表格。只能與「相關清單」一起使用。",
+        options: {
+          grid: "表格 — 在表格裡直接編輯各列",
+          form: "表單 — 每列在子物件的表單中開啟"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "金額欄位",
+        helpText: "這張表在各列下方合計的子物件欄位（數字或貨幣欄位），用於父記錄的表單和記錄頁的編輯狀態。未設定：用子物件關聯欄位的設定，否則不顯示合計。只能與「相關清單」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "摺疊",
         helpText: "該分割區能否摺疊。輸入表單依設定執行；預設記錄頁面上讀者可以摺疊每個有標題的分組，因此那裡只決定初始狀態：collapsed 先收合，其餘先展開。未設定：none。",

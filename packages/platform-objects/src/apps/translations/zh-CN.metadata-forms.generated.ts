@@ -136,6 +136,42 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "初始行数",
         helpText: "父记录的新建表单打开时，这张表预先带几行空白行，例如订单总要至少一行明细时填 1。每行都以子对象的默认值开始，没人填写就不会保存。编辑表单只显示已保存的行，不会再添加。只能与「相关列表」一起使用。"
       },
+      "fieldGroups.tableColumns": {
+        label: "表格列",
+        helpText: "记录详情页上这张表显示的列，填写子对象的字段名，按顺序排列（例如 product、quantity、amount）。标签和格式取自子对象的字段。列表的标签页仍使用「相关列表」里设置的列。未设置：用那些列，否则用子对象自己的列。只能与「相关列表」一起使用。"
+      },
+      "fieldGroups.formColumns": {
+        label: "表单列",
+        helpText: "父记录的新建和编辑表单为子对象绘制的表格列，按显示顺序排列。只写字段名的列，其类型、选项和规则取自该字段；其他列属性在源码中填写。未设置：用子对象关联字段设置的列，否则从子对象的字段推导。只能与「相关列表」一起使用。"
+      },
+      "fieldGroups.formColumns.name": {
+        label: "名称",
+        helpText: "该列显示和编辑的子对象字段（例如 quantity）。"
+      },
+      "fieldGroups.formColumns.label": {
+        label: "标签",
+        helpText: "列标题。未设置：用字段自己的标签。"
+      },
+      "fieldGroups.formColumns.width": {
+        label: "宽度",
+        helpText: "固定列宽（像素）。未设置：按单元格类型决定宽度。"
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "默认隐藏",
+        helpText: "这一列先放在表格的列选择器里，不直接显示；用户可以把它显示出来。字段为必填的列始终显示。"
+      },
+      "fieldGroups.inlineEdit": {
+        label: "行内编辑",
+        helpText: "父记录的表单如何编辑子对象：可编辑的表格，或每行打开子对象完整表单的列表。未设置：用子对象关联字段的设置，否则用表格。只能与「相关列表」一起使用。",
+        options: {
+          grid: "表格 — 在表格里直接编辑各行",
+          form: "表单 — 每行在子对象的表单中打开"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "金额字段",
+        helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：用子对象关联字段的设置，否则不显示合计。只能与「相关列表」一起使用。"
+      },
       "fieldGroups.collapse": {
         label: "折叠",
         helpText: "该分区能否折叠。录入表单按设置执行；默认记录页上读者可以折叠每个有标题的分组，因此那里只决定初始状态：collapsed 先收起，其余先展开。未设置：none。",
