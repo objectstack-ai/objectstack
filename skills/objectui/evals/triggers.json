@@ -1,0 +1,47 @@
+{
+  "skill_name": "objectui",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Render this JSON page schema with ObjectUI's `SchemaRenderer` in our React app, and bind its table to a REST data source.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Write an ObjectUI plugin that registers a custom `rating-stars` field widget for use in JSON form schemas.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "In an ObjectUI page schema, show the `discount` input only when `customer.tier` is `gold`. How is that expression binding written?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Set up a new React project with the `@object-ui/*` packages and Tailwind, so we can build server-driven screens.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "用 ObjectUI 的 JSON schema 搭一个适配手机屏幕的订单详情页，并且按权限隐藏「删除」按钮。",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Add a `renewal_date` field and a validation rule to our ObjectStack `contract` object.",
+      "should_trigger": false,
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "In our ObjectStack app, write a flow that creates a follow-up task three days after a case is closed.",
+      "should_trigger": false,
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "skill_name": "objectstack-upgrade",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Upgrade this ObjectStack project to v19. Its manifest says `engines: { protocol: '^18' }`.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "After bumping `@objectstack/spec` to the next major, `tsc` fails on a field with `[REMOVED] use requiredWhen`. How do I fix the project properly?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "We moved the `@objectstack/*` packages from 17 to 19 and the app's metadata no longer parses. What is the procedure to get it loading again?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "During our ObjectStack protocol upgrade the conversion chain dropped a key from one of our connectors and says the rest is ours to decide. How do I handle it?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "一键升级元数据项目：把我们的 ObjectStack 项目从 18 升级到 19，最后给出升级报告。",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Our ObjectStack database is missing a column that the object declares. Plan and apply the schema change with `os migrate plan`.",
+      "should_trigger": false,
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Add a new `subscription` object with a renewal date and a status picklist to our ObjectStack app.",
+      "should_trigger": false,
+      "files": []
+    }
+  ]
+}
