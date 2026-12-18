@@ -626,7 +626,7 @@ function AllowanceRefusedNotice({ error, locale }: { error: AiAgentRunAllowanceE
       tone="amber"
       title={tFormat('engine.agentRun.refused.title', locale, { reason: sentence })}
     >
-      <p className="text-[13px] text-muted-foreground" data-testid="agent-run-allowance-resets">
+      <p className="text-sm text-muted-foreground" data-testid="agent-run-allowance-resets">
         {tFormat('engine.agentRun.allowance.resetsAt', locale, { date: formatAllowanceResetsAt(error.details.resetsAt, locale) })}
       </p>
       <p className="text-xs text-muted-foreground">{tr('engine.agentRun.refused.noCost', locale)}</p>
