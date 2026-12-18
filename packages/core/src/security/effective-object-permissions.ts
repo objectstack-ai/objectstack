@@ -54,7 +54,7 @@ import {
   type ApiOperation,
   type EnableLike,
 } from '@objectstack/spec/data';
-import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
+import { FieldPermissionSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
 
 /**
@@ -980,17 +980,43 @@ export type FieldConditionVerdict = 'matched' | 'unmatched' | 'unjudged';
  * The read bit is row-blind by contract — the spec refuses `readable: false`
  * beside a `when` — so it is taken as declared under every verdict; only the
  * edit bit is withheld when the row is `unmatched` (absent) or `unjudged`
- * (locked). Each bit is read as the merges always read it (`=== true`: a
- * parsed entry carries the schema defaults, an unparsed one votes only what
- * it spells), so an entry without a `when` votes byte-identically to before.
+ * (locked).
+ *
+ * Each bit is read as `FieldPermissionSchema` parses it ({@link fieldRowBit}):
+ * a key the entry omits votes the schema's default (`readable: true`,
+ * `editable: false`), and a key it spells votes only when it is `true`. A
+ * parsed entry already carries the defaults; a stored permission set reaches
+ * the merges as its author saved it (the metadata door stores the body
+ * verbatim, and the registry hydration and the metadata service serve it
+ * unparsed), so `{ editable: false }` must read as the read grant it parses to.
  */
 export function fieldPermissionVote(
   entry: FieldPermissionEntryLike,
   verdict: FieldConditionVerdict,
 ): { readable: boolean; editable: boolean } | null {
-  if (entry.when === undefined) return { readable: entry.readable === true, editable: entry.editable === true };
+  const readable = fieldRowBit(entry, 'readable');
+  if (entry.when === undefined) return { readable, editable: fieldRowBit(entry, 'editable') };
   if (verdict === 'unmatched') return null;
-  return { readable: entry.readable === true, editable: verdict === 'matched' && entry.editable === true };
+  return { readable, editable: verdict === 'matched' && fieldRowBit(entry, 'editable') };
+}
+
+/** The schema's own defaults for a field-permission entry, read once from `FieldPermissionSchema`. */
+let fieldRowDefaults: { readable: boolean; editable: boolean } | undefined;
+
+/**
+ * One bit of a field-permission entry, read as `FieldPermissionSchema` parses
+ * it: an omitted key is the schema's default — read off the schema itself
+ * (`FieldPermissionSchema.parse({})`), never restated here — and a spelled key
+ * votes only when it is `true`, so a value that is not a boolean grants
+ * nothing.
+ */
+function fieldRowBit(entry: FieldPermissionEntryLike, bit: 'readable' | 'editable'): boolean {
+  const value = entry[bit];
+  if (value === undefined) {
+    fieldRowDefaults ??= FieldPermissionSchema.parse({});
+    return fieldRowDefaults[bit] === true;
+  }
+  return value === true;
 }
 
 /**
