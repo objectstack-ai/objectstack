@@ -106,8 +106,8 @@ function remedy(door: ObjectDefaultVisibilityDoor, from: string): string {
         case 'restore':
             return `Restore a version whose \`sharingModel\` is ${from}, or first set that version's value in Setup.`;
         case 'delete':
-            return 'To return the object to the app\'s default, use Setup (it deletes the row once nothing else is '
-                + 'in it); to remove the rest of the row, save it with only `extend` and `sharingModel`.';
+            return 'To return the object to the app\'s default, use Setup; to remove the rest of the row, save it '
+                + 'with only `extend` and `sharingModel`.';
         default:
             return `Keep \`sharingModel\` as the published row holds it (${from}); if it was just changed in Setup, `
                 + 'reload and edit again.';
@@ -127,9 +127,9 @@ export function objectDefaultVisibilityChangeRefusal(
 ): Error & { code: 'VALIDATION_ERROR'; status: 400; issues: Array<{ path: string; message: string; code: 'custom' }> } {
     const from = objectDefaultVisibilityWords(change.from);
     const message = `Object extension '${name}' in package '${packageId}': ${ACT[door]} would change the object's default `
-        + `visibility (\`sharingModel\`) from ${from} to ${objectDefaultVisibilityWords(change.to)}. It changes only in `
-        + 'Setup → Access overview, which confirms a wider value, records the change and reconciles the sharing rules. '
-        + `${remedy(door, from)} Nothing was written.`;
+        + `visibility (\`sharingModel\`) from ${from} to ${objectDefaultVisibilityWords(change.to)}. Nothing was written. `
+        + 'Only Setup → Access overview changes it: it confirms a wider value, records the change and reconciles the '
+        + `sharing rules. ${remedy(door, from)}`;
     const err = new Error(message) as Error & { code: 'VALIDATION_ERROR'; status: 400; issues: Array<{ path: string; message: string; code: 'custom' }> };
     err.code = 'VALIDATION_ERROR';
     err.status = 400;

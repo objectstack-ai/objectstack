@@ -60,6 +60,8 @@ function makeRawApp() {
  */
 /** object → its installed owner's package id, as the registry's `getObjectOwner` answers it (empty: no owner answered). */
 let OWNERS: Record<string, string> = {};
+/** object → each package's contribution, as the registry's `getObjectContributors` answers it (ADR-0168 D3.1). */
+let CONTRIBUTORS: Record<string, Array<{ packageId: string; ownership: string; definition?: unknown }>> = {};
 
 function makeCtx(rawApp: any, installed: Array<{ id: string; type?: string; namespace?: string; dependencies?: Record<string, string> }>, holdings: Holdings) {
     const hooks = new Map<string, any>();
@@ -80,6 +82,7 @@ function makeCtx(rawApp: any, installed: Array<{ id: string; type?: string; name
                 getAllPackages: () => [...records, ...registered],
                 getPackage: (id: string) => records.find((r) => r.manifest.id === id),
                 getObjectOwner: (name: string) => (name in OWNERS ? { packageId: OWNERS[name], definition: { name } } : undefined),
+                getObjectContributors: (name: string) => CONTRIBUTORS[name] ?? [],
             },
         }),
         protocol: {
@@ -297,5 +300,62 @@ describe('install-local 1c-arrangement — a `.custom` package that is not the o
         const refusals = out.res.payload.error.details.refusals;
         expect(refusals.map((r: any) => [r.packageId, r.path])).toEqual([[PARTNER_PAIR, 'objectExtensions[0].fieldGroups']]);
         expect(refusals[0].message).toContain("is 'com.acme.desk.custom'");
+    });
+});
+
+/**
+ * [ADR-0168 D3.1] The pair install pre-judges each object's default
+ * visibility before any write: it moves only through the Setup door, so an
+ * extension of the object's pair whose `sharingModel` differs from the value
+ * the installed pair holds (a missing key is the app's default, either side)
+ * refuses the whole install, naming every such object and Setup → Access
+ * overview. The save door refuses the same body item by item; this step
+ * makes the refusal whole.
+ */
+describe('install-local 1c-arrangement — a pair install does not move an object\'s default visibility (ADR-0168 D3.1)', () => {
+    const APP_ESTATE = [{ id: BASE, type: 'app' }];
+    const holding = (body: Record<string, unknown>) => [{ packageId: PAIR, ownership: 'extend', definition: { extend: 'crm_account', ...body } }];
+    const pair = (...objectExtensions: Array<Record<string, unknown>>) => ({
+        id: PAIR, version: '1.0.0', namespace: 'crm_custom', dependencies: deps(BASE), objectExtensions,
+    });
+    beforeEach(() => { OWNERS = { crm_account: BASE, crm_contact: BASE }; });
+    afterEach(() => { OWNERS = {}; CONTRIBUTORS = {}; });
+
+    function expectVisibilityRefused(out: Awaited<ReturnType<typeof install>>, objects: string[]) {
+        expect(out.res.status, JSON.stringify(out.res.payload)).toBe(422);
+        expect(out.res.payload?.error?.code).toBe('VALIDATION_ERROR');
+        const refusals = out.res.payload.error.details.refusals;
+        expect(refusals.map((r: any) => [r.object, r.key, r.packageId])).toEqual(objects.map((o) => [o, 'sharingModel', PAIR]));
+        expect(out.res.payload.error.message).toContain('Setup → Access overview');
+        expect(out.res.payload.error.message).toContain('Nothing was installed or written.');
+        for (const object of objects) expect(out.res.payload.error.message).toContain(`'${object}'`);
+        // Before any write: the save door was never reached.
+        expect(out.saved).toEqual([]);
+        expect(out.registered).toEqual([]);
+    }
+
+    it('a value other than the one the installed pair holds is refused whole, naming the object', async () => {
+        CONTRIBUTORS = { crm_account: holding({ sharingModel: 'private' }) };
+        expectVisibilityRefused(await install(pair(extension({ sharingModel: 'public_read_write' })), APP_ESTATE), ['crm_account']);
+    });
+
+    it('an entry that leaves the key out while the installed pair holds one is refused too (the save replaces the row whole)', async () => {
+        CONTRIBUTORS = { crm_account: holding({ sharingModel: 'private' }) };
+        expectVisibilityRefused(await install(pair(extension({ fields: { region__c: { type: 'text', label: 'Region' } } })), APP_ESTATE), ['crm_account']);
+    });
+
+    it('a value where the installed pair holds none is refused; with two objects, both are named', async () => {
+        const out = await install(pair(
+            extension({ sharingModel: 'private' }),
+            { extend: 'crm_contact', sharingModel: 'public_read' },
+        ), APP_ESTATE);
+        expectVisibilityRefused(out, ['crm_account', 'crm_contact']);
+    });
+
+    it('CONTROL: the value the installed pair already holds installs, through the save door', async () => {
+        CONTRIBUTORS = { crm_account: holding({ sharingModel: 'private' }) };
+        const out = await install(pair(extension({ sharingModel: 'private', fields: { region__c: { type: 'text', label: 'Region' } } })), APP_ESTATE);
+        expect(out.res.status, JSON.stringify(out.res.payload)).toBe(200);
+        expect(out.saved).toEqual([['object_extension', 'crm_account']]);
     });
 });
