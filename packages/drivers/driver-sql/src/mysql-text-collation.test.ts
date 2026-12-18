@@ -145,6 +145,13 @@ const exactObject = (name: string) => ({
   },
 });
 
+/** Each dialect's own code for a duplicate key, which `create` passes through. */
+const DUPLICATE_KEY_CODE: Record<DialectCell['id'], string> = {
+  sqlite: 'SQLITE_CONSTRAINT_UNIQUE',
+  pg: '23505',
+  mysql: 'ER_DUP_ENTRY',
+};
+
 type Raw = { raw: (sql: string, bindings?: unknown[]) => Promise<unknown> };
 const rowsOf = (res: any): any[] => (Array.isArray(res?.[0]) ? res[0] : (res?.rows ?? res ?? []));
 
@@ -226,8 +233,9 @@ function declareExactTextSweep(cell: DialectCell): void {
         .create(EXACT, { id: 'r7', name: 'x', status: 'x', code: 'ACME' }, BYPASS)
         .then(() => null, (e: unknown) => e as Error & { code?: string; status?: number });
       expect(err, 'an identical value must be refused by the unique index').toBeInstanceOf(Error);
-      expect(err!.code).toBe('UNIQUE_VIOLATION');
-      expect(err!.status).toBe(409);
+      // `create` hands the backend's refusal up unchanged (the engine seam
+      // envelopes it), so the code is the dialect's own duplicate-key code.
+      expect(err!.code).toBe(DUPLICATE_KEY_CODE[cell.id]);
     });
 
     it('a grouped count separates values that differ only by case, accent or a trailing space', async () => {
