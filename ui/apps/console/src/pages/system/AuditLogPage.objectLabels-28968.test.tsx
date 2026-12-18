@@ -76,9 +76,9 @@ import { AuditLogPage } from './AuditLogPage';
 
 /** The stored ledger, newest first: a served object, an unserved one, a blank-labelled one, and none. */
 const LEDGER = [
-  { id: 'log_1', created_at: '2026-11-02T03:00:00.000Z', action: 'update', object_name: 'crm_account', record_id: 'acc_1', user_id: null },
-  { id: 'log_2', created_at: '2026-11-02T02:00:00.000Z', action: 'create', object_name: 'nightly_widget', record_id: 'wid_1', user_id: null },
-  { id: 'log_3', created_at: '2026-11-02T01:00:00.000Z', action: 'update', object_name: 'crm_blank', record_id: 'blk_1', user_id: null },
+  { id: 'log_1', created_at: '2026-11-02T03:00:00.000Z', action: 'update', object_name: 'crm_account', record_id: 'acc_1', user_id: null, old_value: null, new_value: null },
+  { id: 'log_2', created_at: '2026-11-02T02:00:00.000Z', action: 'create', object_name: 'nightly_widget', record_id: 'wid_1', user_id: null, old_value: null, new_value: null },
+  { id: 'log_3', created_at: '2026-11-02T01:00:00.000Z', action: 'update', object_name: 'crm_blank', record_id: 'blk_1', user_id: null, old_value: null, new_value: null },
   { id: 'log_4', created_at: '2026-11-02T00:00:00.000Z', action: 'login', object_name: null, record_id: null, user_id: null },
 ];
 

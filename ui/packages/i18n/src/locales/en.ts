@@ -129,6 +129,8 @@ const en = {
     openInApp: 'Open in {{app}}',
     unstar: 'Remove from favorites',
     noData: 'No data',
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: 'Details not shown for now',
     noResults: 'No results found',
     required: 'Required',
     optional: 'Optional',
@@ -3860,7 +3862,7 @@ const en = {
         changePayload: 'Change payload',
         before: 'Before',
         after: 'After',
-        valuesNotShown: 'The object “{{object}}” is not available in this environment, so the values recorded on this row are not shown. They remain stored in the audit log.',
+        valuesNotShown: 'The values recorded on this row are not shown for now. They remain stored in the audit log.',
         metadata: 'Metadata',
         system: 'System',
       },

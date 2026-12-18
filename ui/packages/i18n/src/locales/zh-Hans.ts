@@ -120,6 +120,8 @@ const zh = {
     openInApp: '在 {{app}} 中打开',
     unstar: '取消收藏',
     noData: '暂无数据',
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: '暂无法显示详情',
     noResults: '未找到结果',
     required: '必填',
     optional: '选填',
@@ -3347,7 +3349,7 @@ const zh = {
         changePayload: '变更内容',
         before: '变更前',
         after: '变更后',
-        valuesNotShown: '对象“{{object}}”在当前环境中不可用，此行记录的改动前后值不显示；这些值仍保存在审计日志中。',
+        valuesNotShown: '此行记录的改动前后值暂无法显示；这些值仍保存在审计日志中。',
         metadata: '元数据',
         system: '系统',
       },

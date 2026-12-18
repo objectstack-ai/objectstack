@@ -2,14 +2,14 @@
 
 - 配额按账户计,不跨席共享:各席位跑在不同 GitHub 账户下;换身份即清零燃烧。
 - 所有 agent 共用一个身份只在席位内部成立,故认领必须在评论里写 session ID。
-- ⛔ 不据限流报文里的 user ID 推池子跨席共用;本席额度完全由本席做法决定。
+- ⛔ 不据限流报文里的 user ID 推池子跨席共用。
 - 计费按查询复杂度、按节点数,不按调用次数 ⇒ 优化方向是每次少拿,不是少调用。
 - 读数:上限 5000/时;一次 `list_issues`(34 张卡、perPage=100)= 107 点。
 - 单个 dev 子代理 ~15 分钟烧 ~5658 点 ⇒ 最大消耗方是 dev 子代理,PM 巡检是噪声。
 - perPage 按预期 population 取,⛔ 不按习惯取 100:点数 ≈ 请求节点数除以 100。
 - 只要 `totalCount` 的健康指标取 perPage=1;只要最近 N 张就取 N。
 - 小时池之外还有分钟级二级限流:GraphQL 端点 2,000 点/分、并发 ≤100。
-- 中继读数:dispatch 后 5 s 建 run、17 s 起 job、22 s 评论落地、墙钟 31 s;上限 90 s / 5 min 不动。
+- 中继读数:dispatch 后 5 s 建 run、17 s 起 job、22 s 评论落地、墙钟 31 s;上限 150 s / 5 min 不动,其时未起印 NEVER STARTED。
 - REST 可达性是会话属性(GitHub App 会话门),⛔ 不是端点或席位类型的属性。
 - 开轮探一次、按班存档;探针必须是一条真 repo-scoped 读。
 - 门关着时 repo-scoped 路径整类回 403 `GitHub access is not enabled for this session`。

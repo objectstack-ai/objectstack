@@ -1028,3 +1028,21 @@ describe('activityFieldChangesOf — the served field-change code as one entry p
     expect(activityRowToFeedItem({ id: 'r', type: 'updated', summary: 's' }, 'System')).not.toHaveProperty('fieldChanges');
   });
 });
+
+describe('activityRowToFeedItem flags a record write served without its recorded details', () => {
+  it('a created / updated / deleted row with neither summary nor metadata is flagged', () => {
+    for (const type of ['created', 'updated', 'deleted']) {
+      expect(activityRowToFeedItem({ id: type, type, actor_name: 'Dev' }, 'System')?.detailsWithheld, type).toBe(true);
+    }
+  });
+
+  it('CONTROL: a row served with its summary, its metadata, or a stored null summary is not flagged', () => {
+    expect(activityRowToFeedItem({ id: 's', type: 'updated', summary: 'Updated the lead' }, 'System')?.detailsWithheld).toBeUndefined();
+    expect(activityRowToFeedItem({ id: 'm', type: 'updated', metadata: '{}' }, 'System')?.detailsWithheld).toBeUndefined();
+    expect(activityRowToFeedItem({ id: 'n', type: 'created', summary: null, metadata: null }, 'System')?.detailsWithheld).toBeUndefined();
+  });
+
+  it('CONTROL: a row of a type that records no values is not flagged', () => {
+    expect(activityRowToFeedItem({ id: 'c', type: 'comment' }, 'System')?.detailsWithheld).toBeUndefined();
+  });
+});

@@ -10,17 +10,17 @@ import type { Page } from '@objectstack/spec/ui';
  *
  * The ledger's read gate deletes both columns of a record-write row whose
  * object the security service has no answer for — an object no longer
- * registered (`stripSnapshots` in `audit-log-field-redaction.ts`). Every row
+ * registered, or a field answer that failed for this reader
+ * (`stripSnapshots` in `audit-log-field-redaction.ts`). Every row
  * it serves keeps its columns: a narrowed snapshot stays a JSON object, and a
  * column the writer stored empty arrives as `null` (a create row's
  * `old_value`, a delete row's `new_value`). On CEL `has()` asks whether the
  * key is PRESENT, null value included, so only the stripped row passes.
  *
- * The console's drawer (`AuditLogPage`) also checks that its own object list
- * lacks the row's object; a page predicate cannot ask that, so a server fault
- * that strips both columns of a row about a live object draws this banner too.
- * The sentence stays true there: the values are not shown, and they remain
- * stored.
+ * The row cannot say which of those it was, so the banner names no cause:
+ * the values are not shown for now, and they remain stored. The console's
+ * drawer (`AuditLogPage`) and its table row say the same, by the same reading
+ * of the served row (`auditRowDetailsWithheld` in `@object-ui/core`).
  *
  * Authored as the `P` CEL envelope on the component NODE, the way the
  * `sys_user` page's unverified-email banner is: this raw `Page` literal
@@ -72,8 +72,8 @@ const VALUES_WITHHELD = P`has(record.id) && has(record.action) && record.action 
  *    action set, read live. The ledger places no actions of its own.
  *  - `record:alert`, an info banner shown only on a record-write row served
  *    with neither snapshot column ({@link VALUES_WITHHELD}): the values are
- *    held back for an object not available here, and the banner says so in
- *    the Setup drawer's sentence, naming no value. With it the Changes
+ *    not shown for now, and the banner says so in the Setup drawer's
+ *    sentence, naming no value and no cause. With it the Changes
  *    section the details grid then hides, and the blank Old / New cells of
  *    the same-record list below, do not read as "nothing recorded".
  *  - `record:highlights` over the object's `highlightFields` minus the title
@@ -111,25 +111,25 @@ export const SysAuditLogDetailPage: Page = {
       components: [
         { type: 'page:header', properties: { placedActions: true } },
 
-        // The row's values are held back ({@link VALUES_WITHHELD}): say so,
-        // in the drawer's sentence, without naming or serving any value.
+        // The row's values are not shown ({@link VALUES_WITHHELD}): say so,
+        // in the drawer's sentence, without naming any value or any cause.
         {
           type: 'record:alert',
           visibleWhen: VALUES_WITHHELD,
           properties: {
             severity: 'info',
             body: {
-              en: 'The object this row is about is not available in this environment, so the values recorded on this row are not shown. They remain stored in the audit log.',
-              'zh-CN': '此行所指的对象在当前环境中不可用，此行记录的改动前后值不显示；这些值仍保存在审计日志中。',
-              'zh-Hant': '此行所指的物件在當前環境中不可用，此行記錄的改動前後值不顯示；這些值仍儲存在審計日誌中。',
-              'ja-JP': 'この行が対象とするオブジェクトはこの環境では利用できないため、この行に記録された値は表示されません。値は監査ログに保存されたままです。',
-              ko: '이 행이 가리키는 개체를 이 환경에서 사용할 수 없으므로 이 행에 기록된 값은 표시되지 않습니다. 해당 값은 감사 로그에 계속 저장되어 있습니다.',
-              de: 'Das Objekt, auf das sich dieser Eintrag bezieht, ist in dieser Umgebung nicht verfügbar, daher werden die in diesem Eintrag aufgezeichneten Werte nicht angezeigt. Sie bleiben im Audit-Protokoll gespeichert.',
-              fr: 'L’objet concerné par cette ligne n’est pas disponible dans cet environnement : les valeurs enregistrées sur cette ligne ne sont donc pas affichées. Elles restent conservées dans le journal d’audit.',
-              'es-ES': 'El objeto al que se refiere esta entrada no está disponible en este entorno, por lo que no se muestran los valores registrados en esta entrada. Siguen almacenados en el registro de auditoría.',
-              'pt-BR': 'O objeto a que esta linha se refere não está disponível neste ambiente, por isso os valores registrados nesta linha não são exibidos. Eles continuam armazenados no log de auditoria.',
-              ru: 'Объект, к которому относится эта строка, недоступен в этой среде, поэтому значения, записанные в этой строке, не показываются. Они по-прежнему хранятся в журнале аудита.',
-              ar: 'الكائن الذي يخص هذا الصف غير متاح في هذه البيئة، لذا لا تُعرض القيم المسجّلة في هذا الصف. تظل هذه القيم محفوظة في سجل التدقيق.',
+              en: 'The values recorded on this row are not shown for now. They remain stored in the audit log.',
+              'zh-CN': '此行记录的改动前后值暂无法显示；这些值仍保存在审计日志中。',
+              'zh-Hant': '此行記錄的改動前後值暫無法顯示；這些值仍儲存在審計日誌中。',
+              'ja-JP': 'この行に記録された値は現在表示できません。値は監査ログに保存されたままです。',
+              ko: '이 행에 기록된 값은 현재 표시할 수 없습니다. 해당 값은 감사 로그에 계속 저장되어 있습니다.',
+              de: 'Die in diesem Eintrag aufgezeichneten Werte werden derzeit nicht angezeigt. Sie bleiben im Audit-Protokoll gespeichert.',
+              fr: 'Les valeurs enregistrées sur cette ligne ne sont pas affichées pour le moment. Elles restent conservées dans le journal d’audit.',
+              'es-ES': 'Los valores registrados en esta entrada no se muestran por ahora. Siguen almacenados en el registro de auditoría.',
+              'pt-BR': 'Os valores registrados nesta linha não são exibidos no momento. Eles continuam armazenados no log de auditoria.',
+              ru: 'Значения, записанные в этой строке, пока не показываются. Они по-прежнему хранятся в журнале аудита.',
+              ar: 'القيم المسجّلة في هذا الصف غير معروضة حاليًا. تظل هذه القيم محفوظة في سجل التدقيق.',
             },
             dismissible: false,
           },

@@ -72,6 +72,7 @@ export function useActivityLineText(item: ActivityItem): string {
   const fields = (def as { fields?: unknown } | undefined)?.fields;
   const { changeLineText } = useFieldChangeWording(item.objectName, def);
   const { t } = useObjectTranslation();
+  if (item.detailsWithheld) return t('common.detailsNotShown', { defaultValue: 'Details not shown for now' });
   return item.fieldChanges && fields && typeof fields === 'object'
     ? item.fieldChanges.map((change) => changeLineText(change, glanceSide)).join(t('layout.activityFeed.changeJoiner'))
     : item.description;

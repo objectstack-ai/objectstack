@@ -14,7 +14,7 @@ import type {
   IOwnershipQueueService,
   EngineFixedReadLeafClass,
 } from '@objectstack/spec/contracts';
-import { SharedRecordIds, resolveInjectedColumnProvenance } from '@objectstack/spec/data';
+import { SharedRecordIds, isPlatformObjectSchema, resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import {
   normalizeTenancyPosture,
   postureEnforcesWall,
@@ -307,13 +307,13 @@ export function effectiveSharingModel(schema: any): 'private' | 'read' | 'public
 
 /**
  * A platform (system) object: one the registry marks `isSystem`, or one named
- * with the platform's `sys_` prefix. The one spelling of that test, read by
- * {@link effectiveSharingModel}'s default and by the sharing-rule object
- * picker's ordering (`shareable-objects.ts`).
+ * with the platform's `sys_` prefix. The one spelling of that test lives in the
+ * spec (`isPlatformObjectSchema`, `@objectstack/spec/data`), where the
+ * default-visibility adjustment's unavailability asks it too; it is re-exported
+ * here for {@link effectiveSharingModel}'s readers, the sharing-rule object
+ * picker's ordering (`shareable-objects.ts`) among them.
  */
-export function isPlatformObjectSchema(schema: any): boolean {
-  return schema?.isSystem === true || String(schema?.name ?? '').startsWith('sys_');
-}
+export { isPlatformObjectSchema };
 
 /**
  * [Ruling of record 6355206139, letter B] The org-wide default THIS principal

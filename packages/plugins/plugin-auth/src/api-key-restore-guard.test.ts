@@ -37,7 +37,12 @@ import { authIdentityObjects } from './manifest.js';
 import { registerIdentityWriteGuard, registerManagedUpdateWhitelist } from './identity-write-guard.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
-import { DEV_SEED_RETIRED_REVOKE_REASON, FORCED_RESET_REVOKE_REASON, revokeSessionsAndApiKeys } from './forced-reset-revocation.js';
+import {
+  DEV_SEED_RETIRED_REVOKE_REASON,
+  FORCED_RESET_REVOKE_REASON,
+  revokeSessionsAndApiKeys,
+  SSO_PROVIDER_DELETED_REVOKE_REASON,
+} from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import {
   ADMINISTRATOR_SUSPENDED_REVOKE_REASON,
@@ -256,6 +261,70 @@ describe('the forced reset stamps the reason, and only a platform administrator 
     expect(reset.message).toMatch(/Only a platform administrator can restore it/);
     expect(reset.message).not.toMatch(/owner/i);
     expect(plain.message).toMatch(/Its owner or a platform administrator can restore it/);
+  });
+});
+
+describe('a key a deleted SSO provider suspended is restored by its owner, signed in again, or a platform administrator', () => {
+  /** The suspension a provider delete runs for a user it left with no sign-in method (`suspendStrandedUsers`). */
+  const suspend = (engine: ObjectQL) =>
+    revokeSessionsAndApiKeys(engine as any, OWNER, { reason: SSO_PROVIDER_DELETED_REVOKE_REASON, accessOnly: true });
+
+  it('the suspension revokes the key and stamps sso_provider_deleted; the owner, signed in again, restores it and it works', async () => {
+    const engine = await rig();
+    const raw = await mint(engine, 'key_sso');
+    expect(await suspend(engine)).toMatchObject({ apiKeys: 1, failed: 0 });
+    expect(await row(engine, 'key_sso')).toEqual({ revoked: true, revoked_reason: SSO_PROVIDER_DELETED_REVOKE_REASON });
+    expect((await door(engine, raw)).code).toBe('API_KEY_REVOKED');
+
+    // A user-context write as the owner is one only a signed-in owner makes.
+    await engine.update('sys_api_key', { id: 'key_sso', revoked: false }, asOwner);
+    expect(await row(engine, 'key_sso')).toEqual({ revoked: false, revoked_reason: null });
+    expect((await door(engine, raw)).outcome).toBe('admitted');
+  });
+
+  it('a platform administrator restores it too: the reason clears and the key works again', async () => {
+    const engine = await rig();
+    const raw = await mint(engine, 'key_sso');
+    await suspend(engine);
+    await engine.update('sys_api_key', { id: 'key_sso', revoked: false }, asAdmin);
+    expect(await row(engine, 'key_sso')).toEqual({ revoked: false, revoked_reason: null });
+    expect((await door(engine, raw)).outcome).toBe('admitted');
+  });
+
+  it('a caller who is neither its owner nor a platform administrator is refused, even holding admin_full_access in the request', async () => {
+    const engine = await rig();
+    await mint(engine, 'key_sso');
+    await suspend(engine);
+    // The row scope is open to this caller (the grant rides the request), but no standing backs it.
+    const asOther = { context: { userId: 'usr_other', positions: [], permissions: ['admin_full_access'] } } as any;
+    expect(await hasPlatformAdminStanding(engine as any, 'usr_other')).toBe(false);
+    const err = await refusalOf(engine.update('sys_api_key', { id: 'key_sso', revoked: false }, asOther));
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(await row(engine, 'key_sso')).toEqual({ revoked: true, revoked_reason: SSO_PROVIDER_DELETED_REVOKE_REASON });
+  });
+
+  it('CONTROL: a key revoked for another reason is not restored by the owner on this road', async () => {
+    const engine = await rig();
+    await mint(engine, 'key_reset');
+    await revokeSessionsAndApiKeys(engine as any, OWNER);
+    // The suspension does not overwrite a reason a key already carries.
+    await suspend(engine);
+    expect(await row(engine, 'key_reset')).toEqual({ revoked: true, revoked_reason: FORCED_RESET_REVOKE_REASON });
+    const err = await refusalOf(engine.update('sys_api_key', { id: 'key_reset', revoked: false }, asOwner));
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(await row(engine, 'key_reset')).toEqual({ revoked: true, revoked_reason: FORCED_RESET_REVOKE_REASON });
+  });
+
+  it('the owner re-revoking a suspended key keeps the reason; the key door names both restorers', async () => {
+    const engine = await rig();
+    const raw = await mint(engine, 'key_sso');
+    await suspend(engine);
+    await engine.update('sys_api_key', { id: 'key_sso', revoked: true }, asOwner);
+    expect(await row(engine, 'key_sso')).toEqual({ revoked: true, revoked_reason: SSO_PROVIDER_DELETED_REVOKE_REASON });
+    const verdict = await door(engine, raw);
+    expect(verdict.code).toBe('API_KEY_REVOKED');
+    expect(verdict.message).toMatch(/SSO provider its owner signed in through was deleted/);
+    expect(verdict.message).toMatch(/Its owner can restore it after signing in again, or a platform administrator can/);
   });
 });
 

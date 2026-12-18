@@ -55,7 +55,7 @@ import { SEARCH_COMPANION_FIELD, provisionSearchCompanion } from './search-compa
 import { provisionSyncProvenanceIndex, stripProvisionedSyncProvenanceIndexFrom } from './sync-provenance-index.js';
 import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
-import { applyCustomArrangement, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
+import { applyCustomArrangement, applyCustomSharingModel, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
@@ -1025,6 +1025,15 @@ export class ObjectRegistrationFacet {
     });
     merged = arranged.object;
     this.reportExtensionPlacements(arranged.notes);
+    // [ADR-0168 D3.1] …and the object's default visibility as the customer
+    // sets it, by the same role: only the pair's `sharingModel`, never a
+    // scalar of the priority merge above (ADR-0168 R9).
+    const access = applyCustomSharingModel(merged, contributors, {
+      objectName: String(merged.name ?? baseDefinition.name ?? ''),
+      customizationPairs: () => pairsOf(contributors.find((c) => c.ownership === 'own')?.packageId, installedManifestsOf(this)),
+    });
+    merged = access.object;
+    this.reportExtensionPlacements(access.notes);
     if (tenantRules) this.reportChangedRuleCopies(contributors, baseDefinition);
     // A picklist-bound field is served with its list's options resolved onto
     // it — here, in the fold every object read and the write door share, so

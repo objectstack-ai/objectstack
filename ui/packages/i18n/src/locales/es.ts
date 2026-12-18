@@ -112,6 +112,8 @@ const es = {
     selectAll: "Seleccionar todo",
     clearAll: "Borrar todo",
     noData: "Sin datos",
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: "Detalles no mostrados por ahora",
     noResults: "No se encontraron resultados",
     required: "Obligatorio",
     optional: "Opcional",
@@ -3268,7 +3270,7 @@ const es = {
         changePayload: 'Contenido del cambio',
         before: 'Antes',
         after: 'Después',
-        valuesNotShown: 'El objeto «{{object}}» no está disponible en este entorno, por lo que no se muestran los valores registrados en esta entrada. Siguen almacenados en el registro de auditoría.',
+        valuesNotShown: 'Los valores registrados en esta entrada no se muestran por ahora. Siguen almacenados en el registro de auditoría.',
         metadata: 'Metadatos',
         system: 'Sistema',
       },

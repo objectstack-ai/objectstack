@@ -25,6 +25,8 @@ import { MetadataCtx } from '@object-ui/react';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 
 import { ActivityFeed } from '../ActivityFeed';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import type { ActivityItem } from '../activityItemType';
 import { CREATED, HOSTILE, MARKDOWN, RICHTEXT, item, metadata, served, type Lang } from './activityRichTextChange.fixtures-40137';
 
@@ -111,5 +113,25 @@ describe('the changes of one row are joined with the reading language\'s own sep
   it('en keeps the semicolon and a space', () => {
     renderPanel('en', [item(twoChanges)]);
     expect(whats()).toEqual(['Title: Old → New; Notes: Empty → hello']);
+  });
+});
+
+describe('The ActivityFeed panel says "Details not shown for now" for a row served without its details', () => {
+  const withheld: ActivityItem = {
+    id: 'w1', type: 'create', objectName: 'sys_task', user: 'Li Si', description: '',
+    timestamp: new Date().toISOString(), detailsWithheld: true,
+  };
+
+  it('en and zh-CN: the notice in the pack\'s words', () => {
+    renderPanel('en', [withheld]);
+    expect(whats()).toEqual(['Details not shown for now']);
+    cleanup();
+    renderPanel('zh-CN', [withheld]);
+    expect(whats()).toEqual(['暂无法显示详情']);
+  });
+
+  it('CONTROL: a row with its sentence keeps it', () => {
+    renderPanel('en', [item(CREATED)]);
+    expect(whats()).toEqual(['Created Task "Call back"']);
   });
 });

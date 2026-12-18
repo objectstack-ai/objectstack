@@ -7,14 +7,17 @@
  */
 
 /**
- * The detail drawer of a record-write row about an object the console is not
- * served, whose before and after values the ledger did not serve either, says
- * that the values are not shown and why, in place of the Change payload.
+ * A record-write row the ledger served without its values says so: its table
+ * row reads "Details not shown for now", and its drawer reads a sentence that
+ * names no cause in place of the Change payload.
  *
- * The ledger's field redaction deletes both value columns of a row about an
- * object the security service has no field answer for, and keeps both columns,
- * emptied, for a reader narrowed to no field of a live object. The drawer used
- * to draw nothing for the first, the same as for a row that recorded nothing.
+ * The ledger's field redaction deletes both value columns of a row whose
+ * object the security service has no field answer for: an object no longer
+ * registered, or a field answer that failed for this reader. The row cannot
+ * tell those apart, so neither the row nor the drawer says which; the drawer
+ * used to say the object "is not available in this environment", which is
+ * false for the second. A row whose columns are present but emptied (a reader
+ * narrowed to no field) is the row as served and draws its payload.
  *
  * The transport is stubbed at the seams the page reads through:
  *  - the console's metadata cache (`useMetadata()`) serves `crm_account` and
@@ -23,13 +26,16 @@
  *    columns present or absent exactly as each row lists them.
  *
  * Pinned:
- *  - the notice, naming the stored object, for a create / update / delete row
- *    with neither value column about an unserved object, and no Before/After;
+ *  - the row notice and the drawer sentence for a create / update / delete row
+ *    with neither value column, about an unserved object AND about a served
+ *    one, and no Before/After;
+ *  - the drawer sentence names no object and no cause;
  *  - CONTROL: a row with values renders them as before, with no notice;
  *  - a row whose columns are present but emptied draws no notice;
- *  - no notice for a served object, an action that is not a record write, or
- *    while the served objects are still being read;
- *  - the key is a non-blank string in every built-in pack.
+ *  - no notice for an action that is not a record write;
+ *  - at a phone width the row notice is still drawn, carrying no class that
+ *    hides it;
+ *  - both texts are non-blank strings in every built-in pack.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -65,12 +71,13 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
 import { AuditLogPage } from './AuditLogPage';
 
 const KEY = 'console.system.auditLog.valuesNotShown';
-const packValue = (language: string): unknown =>
-  KEY.split('.').reduce<unknown>(
+const ROW_KEY = 'common.detailsNotShown';
+const packValueOf = (key: string, language: string): unknown =>
+  key.split('.').reduce<unknown>(
     (node, part) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined),
     (builtInLocales as Record<string, unknown>)[language],
   );
-const noticeFor = (object: string): string => String(packValue('en')).replace('{{object}}', object);
+const packValue = (language: string): unknown => packValueOf(KEY, language);
 
 const at = (minute: number) => `2026-12-14T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -90,7 +97,7 @@ const LEDGER = [
     id: 'log_narrow', created_at: at(5), action: 'update', object_name: 'retired_widget', record_id: 'w4', user_id: null,
     old_value: '{}', new_value: '{}',
   },
-  // A served object, neither column.
+  // A served object, neither column: its field answer failed for this reader.
   { id: 'log_served', created_at: at(4), action: 'update', object_name: 'crm_account', record_id: 'a2', user_id: null },
   // Not a record write.
   { id: 'log_login', created_at: at(3), action: 'login', object_name: 'retired_widget', record_id: 'w5', user_id: null },
@@ -125,14 +132,42 @@ async function openDrawer(id: string): Promise<HTMLElement> {
   return screen.findByRole('dialog');
 }
 
-describe('AuditLogPage — a row about an unavailable object says its values are not shown (objectstack#41284)', () => {
-  it.each(['log_upd', 'log_crt', 'log_del'])('%s: the notice names the object in place of the values', async (id) => {
+const SENTENCE = 'The values recorded on this row are not shown for now. They remain stored in the audit log.';
+const ROW_NOTICE = 'Details not shown for now';
+
+async function renderPage(): Promise<void> {
+  render(<MemoryRouter><AuditLogPage /></MemoryRouter>);
+  await waitFor(() => expect(bodyRows()).toHaveLength(LEDGER.length));
+}
+
+const rowNoticeOf = (id: string): HTMLElement | null =>
+  within(bodyRows()[indexOf(id)]!).queryByTestId('audit-row-details-not-shown');
+
+describe('AuditLogPage — a record write served without its values says "Details not shown for now"', () => {
+  it.each(['log_upd', 'log_crt', 'log_del', 'log_served'])('%s: the row reads the notice', async (id) => {
+    await renderPage();
+    expect(rowNoticeOf(id)?.textContent).toBe(ROW_NOTICE);
+  });
+
+  it('CONTROL: no row notice on a row with its values, an emptied row, or a row that is not a record write', async () => {
+    await renderPage();
+    for (const id of ['log_vals', 'log_narrow', 'log_login']) expect(rowNoticeOf(id), id).toBeNull();
+  });
+
+  it.each(['log_upd', 'log_crt', 'log_del', 'log_served'])('%s: the drawer reads the cause-neutral sentence in place of the values', async (id) => {
     const dialog = await openDrawer(id);
     const notice = within(dialog).getByTestId('audit-values-not-shown');
-    expect(notice.textContent).toBe(noticeFor('retired_widget'));
+    expect(notice.textContent).toBe(SENTENCE);
     expect(within(dialog).getByText('Change payload')).toBeInTheDocument();
     expect(within(dialog).queryByText('Before')).toBeNull();
     expect(within(dialog).queryByText('After')).toBeNull();
+  });
+
+  it('the sentence names no object and no cause: a removed object and a failed answer read alike', async () => {
+    const dialog = await openDrawer('log_upd');
+    const text = within(dialog).getByTestId('audit-values-not-shown').textContent ?? '';
+    expect(text).not.toContain('retired_widget');
+    expect(text).not.toMatch(/environment|available/i);
   });
 
   it('CONTROL: a row whose values were served renders them as before, with no notice', async () => {
@@ -150,29 +185,52 @@ describe('AuditLogPage — a row about an unavailable object says its values are
     expect(within(dialog).getByText('After')).toBeInTheDocument();
   });
 
-  it('no notice for a row about a served object, nor for an action that is not a record write', async () => {
-    let dialog = await openDrawer('log_served');
-    expect(within(dialog).queryByTestId('audit-values-not-shown')).toBeNull();
-    expect(within(dialog).queryByText('Change payload')).toBeNull();
-    cleanup();
-    dialog = await openDrawer('log_login');
+  it('no notice for an action that is not a record write', async () => {
+    const dialog = await openDrawer('log_login');
     expect(within(dialog).queryByTestId('audit-values-not-shown')).toBeNull();
     expect(within(dialog).queryByText('Change payload')).toBeNull();
   });
 
-  it('no notice while the served objects are still being read', async () => {
+  it('the notice does not wait for the served objects: the row says the same while they load', async () => {
     METADATA.objects = [];
     METADATA.status = 'loading';
     const dialog = await openDrawer('log_upd');
-    expect(within(dialog).queryByTestId('audit-values-not-shown')).toBeNull();
+    expect(within(dialog).getByTestId('audit-values-not-shown').textContent).toBe(SENTENCE);
   });
 
-  it('the notice text is a key in every built-in language pack, naming the object', () => {
+  describe('at a phone width', () => {
+    let width: number;
+    beforeEach(() => {
+      width = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+      window.dispatchEvent(new Event('resize'));
+    });
+    afterEach(() => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+    });
+
+    it('the row notice is drawn, and neither it nor its cell carries a class that hides it', async () => {
+      await renderPage();
+      const notice = rowNoticeOf('log_upd')!;
+      expect(notice.textContent).toBe(ROW_NOTICE);
+      for (const el of [notice, notice.closest('td')!]) {
+        expect(el.className.split(/\s+/).some((c) => /(^|:)hidden$/.test(c)), el.className).toBe(false);
+      }
+    });
+  });
+
+  it('both texts are keys in every built-in language pack, naming nothing of the row', () => {
     for (const language of Object.keys(builtInLocales)) {
-      const value = packValue(language);
-      expect(typeof value, `${language} defines ${KEY}`).toBe('string');
-      expect(value as string, `${language} names the object`).toContain('{{object}}');
+      for (const key of [KEY, ROW_KEY]) {
+        const value = packValueOf(key, language);
+        expect(typeof value, `${language} defines ${key}`).toBe('string');
+        expect((value as string).trim(), `${language} ${key}`).not.toBe('');
+        expect(value as string, `${language} ${key}`).not.toMatch(/\{\{/);
+      }
     }
+    expect(packValue('en')).toBe(SENTENCE);
+    expect(packValueOf(ROW_KEY, 'en')).toBe(ROW_NOTICE);
     expect(packValue('zh-Hans')).not.toBe(packValue('en'));
+    expect(packValueOf(ROW_KEY, 'zh-Hans')).toBe('暂无法显示详情');
   });
 });
