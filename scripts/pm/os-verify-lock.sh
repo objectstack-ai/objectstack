@@ -4663,14 +4663,28 @@ FAKEDATE
     "$(bash "$SELF" --status 2>&1 | grep -c 'lock is free')" 1
 
   # the reverse direction: a legacy holder blocks the entry point.
-  flock "$L" -c 'sleep 3' > /dev/null 2>&1 &
+  # ⚠ The holder is let go by THIS SUITE, not by a timer (#41130). It used to
+  # be `sleep 3`, and the two cases below raced it: a blocked 1s attempt plus a
+  # `--status` run are two full starts of this script, and on a loaded runner
+  # they outlasted the 3s, so `--status` read 'lock is free' and the second
+  # case went red beside a green first. Measured on a 4-core box with 8 busy
+  # loops pinned to the suite's core: 1 run in 4 read 'free' after 3.3s.
+  # The suite also waits until the holder really holds before the first case,
+  # rather than sampling after a fixed 0.7s. The holder's own loop is bounded
+  # (60s) so a killed suite cannot leave it holding the lock for long.
+  local legacy_release="${tmp}/legacy.release" legacy_i=0
+  flock "$L" -c "i=0; while [ ! -e '${legacy_release}' ] && [ \$i -lt 600 ]; do sleep 0.1; i=\$((i + 1)); done" > /dev/null 2>&1 &
   local legacy_pid=$!
-  sleep 0.7
+  until lock_is_held || ((legacy_i >= 100)); do
+    sleep 0.1
+    legacy_i=$((legacy_i + 1))
+  done
   OS_VERIFY_LOCK_WAIT=1 bash "$SELF" -c true > /dev/null 2>&1
   st_case 'a legacy free-hand holder blocks the entry point too' "$?" 99
   out="$(bash "$SELF" --status 2>&1)"
   st_case '--status names an unregistered legacy holder as such' \
     "$([[ "$out" == *'did NOT come through this entry point'* ]] && echo yes || echo no)" yes
+  : > "$legacy_release"
   wait "$legacy_pid" 2> /dev/null
 
   # FIFO: three waiters entering in a known order behind one holder.
