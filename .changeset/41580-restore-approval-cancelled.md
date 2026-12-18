@@ -5,6 +5,7 @@
 '@object-ui/core': patch
 '@object-ui/i18n': patch
 '@object-ui/plugin-view': patch
+'@objectstack/client': patch
 ---
 
 fix(recycle-bin): a record deleted while its approval was pending is refused on restore with `409 RESTORE_APPROVAL_CANCELLED`
@@ -18,4 +19,4 @@ The restore (`POST /api/v1/data/OBJECT/recycle-bin/ENTRY/restore`, `ObjectQL.res
 
 Only a row that would come back reading the pending status is refused. A record the app wrote back to a non-approval value before the delete restores as before, and so does a record whose request was cancelled by an earlier delete of the same id. With no approvals plugin in the composition there is no such refusal.
 
-`RESTORE_APPROVAL_CANCELLED` is a new member of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` and of the error-code ledger under `@objectstack/objectql`. A client that branches on the restore refusal codes adds one case; a client that does not know it treats it as one more 409 refusal. Nothing to migrate.
+`RESTORE_APPROVAL_CANCELLED` is a new member of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` and of the error-code ledger under `@objectstack/objectql`. A client that branches on the restore refusal codes adds one case; a client that does not know it treats it as one more 409 refusal. Nothing to migrate. The `@objectstack/client` `restore` JSDoc now names `RESTORE_APPROVAL_CANCELLED` among the refusal codes.
