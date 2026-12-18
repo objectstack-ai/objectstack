@@ -435,4 +435,180 @@ export function createOpenAIEmbedder(opts: PresetEmbedderOptions): OpenAIEmbedde
   return new OpenAIEmbedder({ ...opts, baseUrl, id: opts.id ?? opts.preset ?? 'openai' });
 }
 
+/**
+ * The providers whose endpoint is the saved `ai.embedder_base_url` (the
+ * settings form shows that field for these two only); every other provider
+ * uses its preset endpoint, whatever base URL is saved.
+ */
+export const EMBEDDER_BASE_URL_PROVIDERS: ReadonlySet<string> = new Set(['custom', 'azure']);
+
+/**
+ * The Ollama stand-in key. Ollama ignores the key and this embedder requires
+ * a non-empty one, so an Ollama provider saved with no key is handed this
+ * word. It is no secret: a caller that cuts the key out of text skips it.
+ */
+export const OLLAMA_STAND_IN_API_KEY = 'ollama';
+
+/**
+ * What the `ai.embedder_*` settings resolve to: everything the embedder is
+ * built from. `apiKey` is the one secret in it — log the other
+ * fields, and of the endpoint only its host ({@link embedderSettingsHost}).
+ */
+export interface ResolvedEmbedderSettings {
+  /** The saved provider id; also the embedder's `id`. */
+  provider: string;
+  /** The preset of that id, when it names one. */
+  preset?: OpenAICompatiblePreset;
+  /** The endpoint requests go to: the saved base URL for `custom` / `azure`, else the preset's. */
+  endpoint: string;
+  apiKey: string;
+  model?: string;
+  dimensions?: number;
+  /** The batch cap the embedder is given: the saved size, held to the model's documented cap. */
+  batchSize?: number;
+  /** The saved size, present only when the documented cap lowered it. */
+  savedBatchSize?: number;
+}
+
+/**
+ * The outcome of {@link resolveEmbedderSettings}.
+ *
+ * - `disabled`: no provider is saved, or `none` is.
+ * - `invalid`: a saved value does not hold. `key` is the `ai` setting at
+ *   fault, without the namespace: a missing key or base URL (`missing`), a
+ *   number key that is not a positive integer (`not_positive_integer`, with
+ *   the saved `value`), or a provider that names no preset endpoint and takes
+ *   no base URL (`no_endpoint`, on `embedder_provider`).
+ * - `resolved`: the settings to build from ({@link createEmbedderFromSettings}).
+ */
+export type EmbedderSettingsResolution =
+  | { kind: 'disabled' }
+  | {
+      kind: 'invalid';
+      key: 'embedder_provider' | 'embedder_api_key' | 'embedder_base_url' | 'embedder_dimensions' | 'embedder_batch_size';
+      problem: 'missing' | 'not_positive_integer' | 'no_endpoint';
+      provider: string;
+      value?: unknown;
+    }
+  | { kind: 'resolved'; settings: ResolvedEmbedderSettings };
+
+/**
+ * A number setting read as a positive integer: the value (a number, or its
+ * decimal text, as an `OS_*` override hands it over), `undefined` when nothing
+ * is saved, `null` when what is saved is not one.
+ */
+function positiveIntegerSetting(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  const n =
+    typeof value === 'number' ? value : typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * Resolve the `ai.embedder_*` settings — keyed as the `ai` namespace keys them
+ * (`embedder_provider`, `embedder_api_key`, `embedder_base_url`,
+ * `embedder_model`, `embedder_dimensions`, `embedder_batch_size`), holding
+ * only what is SAVED (an unsaved key is absent or `undefined`) — to the
+ * embedder they describe. The one resolver the knowledge service's boot and
+ * the retrieval benchmark share, so both build the same embedder from the same
+ * settings. Pure: it reads the record and builds nothing.
+ *
+ * The rules, in the order they are judged:
+ * 1. no provider, or `none`: disabled;
+ * 2. the settings page's completeness rule: a key unless the provider is
+ *    `ollama`, a base URL for `custom` and `azure`;
+ * 3. dimensions and batch size, when saved, are positive integers (as numbers
+ *    or as decimal text);
+ * 4. the endpoint is the saved base URL for `custom` / `azure`, else the
+ *    provider's preset; a provider with neither is refused.
+ *
+ * Only a saved batch size is a batch cap, held to the model's documented cap
+ * when the table knows the model. An Ollama provider with no key gets
+ * {@link OLLAMA_STAND_IN_API_KEY}.
+ */
+export function resolveEmbedderSettings(values: Readonly<Record<string, unknown>>): EmbedderSettingsResolution {
+  const saved = values.embedder_provider;
+  if (saved === undefined || saved === null || saved === '' || saved === 'none') return { kind: 'disabled' };
+  const provider = String(saved);
+
+  if (provider !== 'ollama' && !values.embedder_api_key) {
+    return { kind: 'invalid', key: 'embedder_api_key', problem: 'missing', provider };
+  }
+  if (EMBEDDER_BASE_URL_PROVIDERS.has(provider) && !values.embedder_base_url) {
+    return { kind: 'invalid', key: 'embedder_base_url', problem: 'missing', provider };
+  }
+
+  const dimensions = positiveIntegerSetting(values.embedder_dimensions);
+  const savedBatch = positiveIntegerSetting(values.embedder_batch_size);
+  if (dimensions === null || savedBatch === null) {
+    const key = dimensions === null ? 'embedder_dimensions' : 'embedder_batch_size';
+    return { kind: 'invalid', key, problem: 'not_positive_integer', provider, value: values[key] };
+  }
+
+  const preset = Object.prototype.hasOwnProperty.call(OPENAI_COMPATIBLE_PRESETS, provider)
+    ? (provider as OpenAICompatiblePreset)
+    : undefined;
+  const baseUrl =
+    EMBEDDER_BASE_URL_PROVIDERS.has(provider) && typeof values.embedder_base_url === 'string'
+      ? values.embedder_base_url.trim()
+      : undefined;
+  const endpoint = baseUrl || (preset ? OPENAI_COMPATIBLE_PRESETS[preset] : '');
+  if (!endpoint) return { kind: 'invalid', key: 'embedder_provider', problem: 'no_endpoint', provider };
+
+  const model = typeof values.embedder_model === 'string' ? values.embedder_model.trim() : undefined;
+  const documentedCap = model ? documentedMaxBatchSize(model) : undefined;
+  const batchSize =
+    savedBatch !== undefined && documentedCap !== undefined ? Math.min(savedBatch, documentedCap) : savedBatch;
+  const apiKey =
+    typeof values.embedder_api_key === 'string' && values.embedder_api_key !== ''
+      ? values.embedder_api_key
+      : provider === 'ollama'
+        ? OLLAMA_STAND_IN_API_KEY
+        : '';
+
+  return {
+    kind: 'resolved',
+    settings: {
+      provider,
+      ...(preset === undefined ? {} : { preset }),
+      endpoint,
+      apiKey,
+      ...(model === undefined ? {} : { model }),
+      ...(dimensions === undefined ? {} : { dimensions }),
+      ...(batchSize === undefined ? {} : { batchSize }),
+      ...(batchSize !== savedBatch ? { savedBatchSize: savedBatch } : {}),
+    },
+  };
+}
+
+/**
+ * Build the embedder {@link resolveEmbedderSettings} resolved. Throws what the
+ * embedder's constructor throws (an empty key, for one); its refusals name
+ * the option, never the key's value.
+ */
+export function createEmbedderFromSettings(
+  settings: ResolvedEmbedderSettings,
+  extra: Pick<OpenAIEmbedderOptions, 'fetch' | 'headers'> = {},
+): OpenAIEmbedder {
+  return createOpenAIEmbedder({
+    ...extra,
+    preset: settings.preset,
+    baseUrl: settings.endpoint,
+    apiKey: settings.apiKey,
+    model: settings.model,
+    dimensions: settings.dimensions,
+    maxBatchSize: settings.batchSize,
+    id: settings.provider,
+  });
+}
+
+/** The host of the resolved endpoint — what a log line or a reading names; the key never is. */
+export function embedderSettingsHost(settings: Pick<ResolvedEmbedderSettings, 'endpoint'>): string {
+  try {
+    return new URL(settings.endpoint).host;
+  } catch {
+    return settings.endpoint;
+  }
+}
+
 export default OpenAIEmbedder;

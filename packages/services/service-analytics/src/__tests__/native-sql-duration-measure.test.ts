@@ -84,7 +84,9 @@ describe('[#25778] NativeSQLStrategy — the duration measure as a statement', (
     // [#25907] The `sum` answers its empty-group identity `0` in the statement,
     // where the order and the window read it; the `avg` has none and keeps NULL.
     const { sql, params } = await native.generateSql(q(), nativeCtx({ dialect }));
-    expect(sql).toBe(`SELECT "category" AS "category", ${avg}, ${filteredSum} FROM "${OBJECT}" GROUP BY "category"`);
+    // [#41875] MySQL's statement leaves in its own identifier quote, the backtick.
+    const expected = `SELECT "category" AS "category", ${avg}, ${filteredSum} FROM "${OBJECT}" GROUP BY "category"`;
+    expect(sql).toBe(dialect === 'mysql' ? expected.replace(/"/g, '`') : expected);
     expect(params).toEqual(['high']);
   });
 

@@ -192,10 +192,19 @@ class CatalogProbeDriver extends SqlDriver {
     debug: () => {},
   };
 
+  /**
+   * Set when the rebuilt key is too long for a plain index, so the sync keys
+   * the index by its hash shadow (the `reusable` branch) rather than by the
+   * declared column.
+   */
+  rebuildKeysShadow = false;
+
   /** The index sync is not under test here; record the intent and stop. */
   protected override async syncDeclaredIndexes(table: string, indexes: any[]): Promise<void> {
     for (const i of indexes) this.statements.push(`SYNC ${table} ${i.name}`);
-    for (const i of indexes) this.indexParts.push({ indexName: i.name, column: i.fields[0] });
+    for (const i of indexes) {
+      this.indexParts.push({ indexName: i.name, column: this.rebuildKeysShadow ? hashShadowColumnFor(i.name) : i.fields[0] });
+    }
   }
 
   protected override async getExistingIndexNames(): Promise<Set<string>> {
@@ -420,7 +429,8 @@ describe('the drop_index op collects the shadow it retires (#13056)', () => {
    * can never be reached again. This is the assertion a cleanup moved into
    * `dropIndexIfExists` would fail.
    */
-  it('leaves the shadow in place across a recreate_index', async () => {
+  it('leaves the shadow in place across a recreate_index that keys it again', async () => {
+    driver.rebuildKeysShadow = true;
     await driver.apply({
       type: 'recreate_index',
       table: TABLE,
@@ -432,6 +442,25 @@ describe('the drop_index op collects the shadow it retires (#13056)', () => {
     expect(names()).toContain(SHADOW);
     expect(driver.statements.filter((s) => /DROP COLUMN/i.test(s))).toEqual([]);
     expect(driver.statements.some((s) => /DROP INDEX/i.test(s))).toBe(true);
+  });
+
+  /**
+   * The other side of that pin: a recreate whose new key fits a plain index
+   * keys nothing by the old shadow, so the shadow is collected after the
+   * rebuild (on MySQL it would otherwise block dropping the column it reads).
+   */
+  it('collects the shadow after a recreate_index that rebuilds a plain key', async () => {
+    await driver.apply({
+      type: 'recreate_index',
+      table: TABLE,
+      indexName: RETIRED,
+      columns: ['token'],
+      unique: true,
+    });
+
+    expect(names()).not.toContain(SHADOW);
+    const ddl = driver.statements.filter((s) => /DROP (INDEX|COLUMN)|^SYNC /i.test(s));
+    expect(ddl.findIndex((s) => /^SYNC /.test(s))).toBeLessThan(ddl.findIndex((s) => /DROP COLUMN/i.test(s)));
   });
 
   /**

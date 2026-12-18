@@ -214,6 +214,29 @@ only disables) logs one warning naming every rule and the remedies.
 
 Disable a package without uninstalling.
 
+A disabled package holds no name: its items disappear until it is enabled
+again. A request that names no package answers as if the package were not
+installed:
+
+- **Reads and lists.** The by-name read, `/published`, `/layers`, `_env` and
+  the type's list leave out the disabled package's items, so a name only
+  disabled packages hold answers `404` (the by-name draft read, `404
+  NO_DRAFT`). A row stored under no package at such a name is that package's
+  customization and is hidden with it, as is a draft stored under no package.
+- **Saves and other writes.** No write lands on a hidden item. While every
+  package holding the name is disabled, a save, draft save, delete, draft
+  discard, per-item publish or rollback that names no package is refused
+  `409 RESOURCE_CONFLICT` and writes nothing. Where a row is stored under no
+  package for the name, the message tells you to enable the package first
+  (`PATCH /packages/:id/enable`), then send the same request; with no such
+  row, it tells you to name the package (`?package=`). Where a package-less
+  write to a customizable base answers `403 NOT_OVERRIDABLE` anyway (the base
+  has a paired `.custom` package), that answer comes first, whether the
+  package is enabled or not.
+- **Enable restores it unchanged.** Because a refused write stores, edits and
+  removes nothing, enabling the package serves the hidden customization
+  exactly as it was stored before the disable.
+
 A package that adds fields to another object through `objectExtensions` is
 refused `409 PACKAGE_DISABLE_RESTRICTED_BY_VALIDATION_RULE` while a validation
 rule of any enabled package reads one of those fields (declared dependent or

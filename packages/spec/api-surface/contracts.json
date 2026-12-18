@@ -343,6 +343,7 @@
     "PlatformBaselineSetContribution (interface)",
     "Plugin (interface)",
     "PluginStartupResult (type)",
+    "PositionAdjustmentSummary (interface)",
     "PositionCapabilityAccess (interface)",
     "PositionGrantSummary (interface)",
     "PositionGrantVia (type)",

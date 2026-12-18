@@ -151,4 +151,26 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         if (plan.ok) return;
         expect(plan.problems).toEqual(['`picklistExtensions[0]` has no name']);
     });
+
+    // [#41796] …and its `position_extension` items travel as its
+    // `positionExtensions` (ADR-0168 D3.2), each written back as that item,
+    // named by the position it adjusts. The save door judges each one.
+    it('reads a position extension as a `position_extension` item named by its position', () => {
+        const entry = { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }], removeSets: ['crm_quote_user'] };
+        const plan = planCustomizationPairInstall(exportedPair({ positionExtensions: [entry] }));
+        expect(plan.ok, JSON.stringify(plan)).toBe(true);
+        if (!plan.ok) return;
+        const items = plan.items.filter((i) => i.type === 'position_extension');
+        expect(items.map((i) => [i.type, i.name, i.path])).toEqual([
+            ['position_extension', 'crm_sales_rep', 'positionExtensions[0]'],
+        ]);
+        expect(items[0]!.item).toEqual(entry);
+    });
+
+    it('refuses a position extension that names no position', () => {
+        const plan = planCustomizationPairInstall(exportedPair({ positionExtensions: [{ removeSets: ['crm_quote_user'] }] }));
+        expect(plan.ok).toBe(false);
+        if (plan.ok) return;
+        expect(plan.problems).toEqual(['`positionExtensions[0]` has no name']);
+    });
 });

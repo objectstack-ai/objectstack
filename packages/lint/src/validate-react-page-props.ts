@@ -882,6 +882,44 @@ function subformFieldRefs(
 }
 
 /**
+ * [#41948] `<ObjectForm subforms>` entries reach objectui's `MasterDetailForm`,
+ * the renderer of an `object-master-detail-form` detail entry, with no parse,
+ * so the entry's pair rule is judged here: an entry that saves a parent total
+ * (`totalField`) names the child column summed (`amountField`), a non-empty
+ * string. The renderer reads `amountField` alone and sums nothing for a
+ * missing or empty one, so the total it saves is 0. The same rule
+ * (`dependentRequired` and a non-empty `amountField`) refuses the detail entry
+ * and `record:line_items` at parse in `@objectstack/spec`. Only a static entry
+ * is judged: a value built at run time is unknowable here, not wrong.
+ */
+function subformTotalWithoutAmountFindings(
+  value: unknown,
+  basePath: string,
+  where: string,
+): ReactPropFinding[] {
+  if (!Array.isArray(value)) return [];
+  const out: ReactPropFinding[] = [];
+  value.forEach((sub, i) => {
+    // The renderer writes no parent total for a falsy `totalField` (`if (!d.totalField) return`), `''` included.
+    if (!isRec(sub) || !sub.totalField) return;
+    if (typeof sub.amountField === 'string' && sub.amountField.length > 0) return;
+    out.push({
+      severity: 'error',
+      rule: 'react-prop-missing-required',
+      where,
+      path: `${basePath}[${i}].totalField`,
+      message:
+        `<ObjectForm> subforms[${i}] sets "totalField" with no ${sub.amountField === '' ? 'non-empty ' : ''}` +
+        '"amountField": no child column is summed for its name, so the parent total it saves is 0.',
+      hint:
+        'Add amountField naming the numeric child column to sum, or delete totalField to save the lines ' +
+        'without a parent total.',
+    });
+  });
+  return out;
+}
+
+/**
  * Field references in an ObjectQL FilterArray, resolved PER POSITION.
  *
  * `staticValue` is all-or-nothing by design: an array containing one unknowable
@@ -1025,9 +1063,13 @@ function checkBlockFieldProps(
     );
   }
 
+  let pairFindings: ReactPropFinding[] = [];
   if (tag === 'ObjectForm') {
     const raw = values.get('subforms');
     const subs = subformFieldRefs(raw === NOT_STATIC ? undefined : raw, `${path}${PATH_SEP}subforms`);
+    pairFindings = subformTotalWithoutAmountFindings(
+      raw === NOT_STATIC ? undefined : raw, `${path}${PATH_SEP}subforms`, where,
+    );
     for (const sub of subs.child) {
       out.push(
         ...checkFieldRefs(sub.refs, sub.objectName, objectFields, where, 'skipped', unprovisionedAnchors),
@@ -1058,7 +1100,7 @@ function checkBlockFieldProps(
 
   // The two finding shapes are structurally identical; `where`/`path` are
   // already this surface's, so only the declared type differs.
-  return out as ReactPropFinding[];
+  return [...(out as ReactPropFinding[]), ...pairFindings];
 }
 
 // ─── The `record:*` family is not of this surface (#4413) ─────────────────

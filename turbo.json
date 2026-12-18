@@ -362,7 +362,8 @@
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-date-bucket.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-bucket-enumeration.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-column-twice.test.ts",
-        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-non-date-bucket.test.ts"
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-non-date-bucket.test.ts",
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts"
       ]
     },
     "@objectstack/lint#test": {
@@ -596,7 +597,12 @@
         "!.turbo/**",
         "!**/node_modules/**",
         "$TURBO_ROOT$/packages/spec/src/security/**",
-        "$TURBO_ROOT$/packages/spec/src/identity/**"
+        "$TURBO_ROOT$/packages/spec/src/identity/**",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/rest/src/**",
+        "$TURBO_ROOT$/packages/runtime/src/**",
+        "$TURBO_ROOT$/packages/metadata-protocol/src/**",
+        "$TURBO_ROOT$/packages/plugins/*/src/**"
       ]
     },
     "@objectstack/vitest-filter-preflight#test": {
