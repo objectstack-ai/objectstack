@@ -104,6 +104,11 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 // `ConsoleLayout` → `DraftPreviewBar`, statically): pay its load at collection,
 // never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { useActionModal } from '../../hooks/useActionModal';
@@ -299,8 +304,9 @@ describe('a page route reads the objects its page binds, never the whole registr
     // objectstack#34244 — the `requiresObject` entry and the lookup target in
     // presence reads; the unregistered `cloud_only` is never asked by name, and
     // the served `sys_user` is answered by its read (objectstack#35306).
+    // objectstack#41809 — the route object by name, no package list.
     expect([...objectCalls()].sort()).toEqual(
-      [`object?package=${CRM}`, 'object?names=cloud_only', 'object?names=sys_user'].sort(),
+      ['object/crm_account', 'object?names=cloud_only', 'object?names=sys_user'].sort(),
     );
   });
 

@@ -31,6 +31,16 @@ describe('flow-node-type-no-executor', () => {
     expect(findings[0].hint).toContain('get_record');
   });
 
+  it('says the publish is refused, never that the flow publishes, and names both repairs', () => {
+    const [finding] = validateFlowNodeExecutors({ flows: [TOOL_NAMED] }, new Set(SEALED));
+    // The rule is an `error`: the gate refuses the save, so the first sentence
+    // must say so (a warning-era "the flow publishes" contradicted the 422).
+    expect(finding.message.split(':')[0]).toBe('Publishing this flow is refused');
+    expect(finding.message).not.toMatch(/the flow publishes/);
+    expect(finding.hint).toMatch(/Change the node's type/);
+    expect(finding.hint).toMatch(/register an executor or descriptor for 'query_records'/);
+  });
+
   it('judges a node in a region body as one beside it', () => {
     const looped = flow([
       { id: 'each', type: 'loop', label: 'Each', config: { collection: 'rows', body: { nodes: [{ id: 'inner', type: 'query_records', label: 'Inner' }] } } },
