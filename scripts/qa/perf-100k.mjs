@@ -90,18 +90,41 @@ function memberOwns(i) {
   return Math.floor(i / OWNER_BLOCK) % 2 === 1;
 }
 
-/** The counts the probes check, for the admin (`all`) or the member (`member`). */
+/**
+ * The answers the probes check, for the admin (`all`) or the member (`member`):
+ * counts and amount sums per region, the won rows per region, and the ten
+ * largest won amounts the 问数 query must return.
+ */
 function expectedCounts(rows, who) {
-  const out = { total: 0, openApac: 0, wonByRegion: {}, byRegion: {} };
+  const out = { total: 0, openApac: 0, byRegion: {}, amountByRegion: {}, wonByRegion: {}, wonAmountByRegion: {}, topWonAmounts: [] };
+  const won = [];
+  const add = (map, key, v) => { map[key] = (map[key] ?? 0) + v; };
   for (let i = 0; i < rows; i++) {
     if (who === 'member' && !memberOwns(i)) continue;
     const r = rowAt(i);
     out.total++;
-    out.byRegion[r.region] = (out.byRegion[r.region] ?? 0) + 1;
+    add(out.byRegion, r.region, 1);
+    add(out.amountByRegion, r.region, r.amount);
     if (r.status === 'open' && r.region === 'apac') out.openApac++;
-    if (r.status === 'won') out.wonByRegion[r.region] = (out.wonByRegion[r.region] ?? 0) + 1;
+    if (r.status === 'won') {
+      add(out.wonByRegion, r.region, 1);
+      add(out.wonAmountByRegion, r.region, r.amount);
+      won.push(r.amount);
+    }
   }
+  out.topWonAmounts = won.sort((a, b) => b - a).slice(0, 10);
   return out;
+}
+
+/** A database sum against the generator's: equal to the cent (within half a cent of float noise). */
+function sameAmount(got, want) {
+  return typeof got === 'number' && Math.abs(got - want) < 0.005;
+}
+
+/** Every key of `want` present in `got` with an equal amount, and nothing else. */
+function sameGroups(got, want, equal = (a, b) => a === b) {
+  const keys = Object.keys(want);
+  return Object.keys(got).length === keys.length && keys.every((k) => equal(got[k], want[k]));
 }
 
 function median(values) {
@@ -319,7 +342,9 @@ function probesFor(who, expected) {
       send: (base, token) => call(base, 'GET', listPath(`top=50&count=true&sort=-close_date&filter=${encodeURIComponent(JSON.stringify({ status: 'open', region: 'apac' }))}`), { token }),
       check: (a) => {
         const recs = a.json?.records ?? [];
-        const ok = a.status === 200 && a.json?.total === expected.openApac && recs.every((r) => r.status === 'open' && r.region === 'apac')
+        const page = Math.min(50, expected.openApac);
+        const ok = a.status === 200 && a.json?.total === expected.openApac && recs.length === page
+          && recs.every((r) => r.status === 'open' && r.region === 'apac')
           && descending(recs.map((r) => Date.parse(r.close_date)));
         return { ok, total: a.json?.total, expected: expected.openApac, rows: recs.length };
       },
@@ -331,10 +356,12 @@ function probesFor(who, expected) {
       }),
       check: (a) => {
         const rows = a.json?.data?.rows ?? [];
-        const got = Object.fromEntries(rows.map((r) => [r[`${OBJECT}.region`], Number(r[`${OBJECT}.count`])]));
-        const ok = a.status === 200 && Object.keys(expected.byRegion).length === rows.length
-          && Object.entries(expected.byRegion).every(([k, v]) => got[k] === v);
-        return { ok, groups: rows.length, counted: Object.values(got).reduce((s, v) => s + v, 0), expected: expected.total, inDatabase: typeof a.json?.data?.sql === 'string' };
+        const count = Object.fromEntries(rows.map((r) => [r[`${OBJECT}.region`], Number(r[`${OBJECT}.count`])]));
+        const sum = Object.fromEntries(rows.map((r) => [r[`${OBJECT}.region`], Number(r[`${OBJECT}.amount_sum`])]));
+        const inDatabase = typeof a.json?.data?.sql === 'string' && a.json.data.sql.length > 0;
+        const ok = a.status === 200 && inDatabase && rows.length === Object.keys(expected.byRegion).length
+          && sameGroups(count, expected.byRegion) && sameGroups(sum, expected.amountByRegion, sameAmount);
+        return { ok, groups: rows.length, counted: Object.values(count).reduce((s, v) => s + v, 0), expected: expected.total, inDatabase };
       },
     },
     {
@@ -345,10 +372,11 @@ function probesFor(who, expected) {
       }),
       check: (a) => {
         const rows = a.payload?.rows ?? [];
-        const got = Object.fromEntries(rows.map((r) => [r.region, Number(r.n)]));
-        const ok = a.status === 200 && !a.isError && Object.keys(expected.wonByRegion).length === rows.length
-          && Object.entries(expected.wonByRegion).every(([k, v]) => got[k] === v);
-        return { ok, groups: rows.length, counted: Object.values(got).reduce((s, v) => s + v, 0) };
+        const count = Object.fromEntries(rows.map((r) => [r.region, Number(r.n)]));
+        const sum = Object.fromEntries(rows.map((r) => [r.region, Number(r.total)]));
+        const ok = a.status === 200 && !a.isError && rows.length === Object.keys(expected.wonByRegion).length
+          && sameGroups(count, expected.wonByRegion) && sameGroups(sum, expected.wonAmountByRegion, sameAmount);
+        return { ok, groups: rows.length, counted: Object.values(count).reduce((s, v) => s + v, 0) };
       },
     },
     {
@@ -358,7 +386,9 @@ function probesFor(who, expected) {
       }),
       check: (a) => {
         const recs = a.payload?.records ?? [];
-        const ok = a.status === 200 && !a.isError && recs.length === 10 && recs.every((r) => r.status === 'won') && descending(recs.map((r) => r.amount));
+        const amounts = recs.map((r) => r.amount);
+        const ok = a.status === 200 && !a.isError && recs.length === 10 && recs.every((r) => r.status === 'won')
+          && amounts.length === expected.topWonAmounts.length && amounts.every((v, i) => sameAmount(v, expected.topWonAmounts[i]));
         return { ok, rows: recs.length };
       },
     },
@@ -408,8 +438,42 @@ const SELF_TEST_BATTERIES = Object.freeze({
   counts: 4, // the expected answers every probe checks
   judge: 4, // median and the budget verdict
   inputs: 2, // refused flags
+  probes: 14, // each probe's whole-answer check, fed whole and short fake answers
 });
-const SELF_TEST_BATTERY_FLOOR = 4;
+const SELF_TEST_BATTERY_FLOOR = 5;
+
+/**
+ * Whole fake answers for every probe of one persona, shaped as the doors
+ * answer: what the five `check` functions are fed in the self-test.
+ */
+function fakeAnswers(expected) {
+  const page = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  return {
+    'list.first-page': { status: 200, json: { total: expected.total, records: page(50, (i) => ({ amount: 1000 - i })) } },
+    'list.filtered': {
+      status: 200,
+      json: { total: expected.openApac, records: page(Math.min(50, expected.openApac), (i) => ({ status: 'open', region: 'apac', close_date: new Date(EPOCH - i * DAY).toISOString().slice(0, 10) })) },
+    },
+    'aggregate.by-region': {
+      status: 200,
+      json: { data: { sql: 'SELECT region, COUNT(*), SUM(amount) FROM qp_order GROUP BY region', rows: Object.keys(expected.byRegion).map((k) => ({
+        [`${OBJECT}.region`]: k, [`${OBJECT}.count`]: expected.byRegion[k], [`${OBJECT}.amount_sum`]: expected.amountByRegion[k],
+      })) } },
+    },
+    'ask.aggregate_records': {
+      status: 200, isError: false,
+      payload: { rows: Object.keys(expected.wonByRegion).map((k) => ({ region: k, n: expected.wonByRegion[k], total: expected.wonAmountByRegion[k] })) },
+    },
+    'ask.query_records': { status: 200, isError: false, payload: { records: expected.topWonAmounts.map((amount) => ({ status: 'won', amount })) } },
+  };
+}
+
+/** Feed one probe's check a (possibly edited) fake answer; true when it reads the answer whole. */
+function probeReadsWhole(who, expected, kind, edit = (a) => a) {
+  const probe = probesFor(who, expected).find((p) => p.id === `${kind}.${who}`);
+  const answer = edit(structuredClone(fakeAnswers(expected)[kind]));
+  return probe.check(answer).ok === true;
+}
 
 function selfTestRefuses(fn) {
   try { fn(); } catch (e) { return e instanceof Refusal; }
@@ -435,6 +499,22 @@ function selfTest() {
     ['judge', 'the sort-order check reads descending order', () => descending([3, 2, 2, 1]) && !descending([1, 2])],
     ['inputs', 'a member email without a password is refused', () => selfTestRefuses(() => memberOf({ 'member-email': 'a@b' }))],
     ['inputs', '--rows 0 is refused', () => selfTestRefuses(() => positiveInt({ rows: '0' }, 'rows', 1))],
+    // Whole answers read whole, for both personas, on every probe.
+    ['probes', 'whole admin answers pass all five checks', () => Object.keys(fakeAnswers(all)).every((k) => probeReadsWhole('admin', all, k))],
+    ['probes', 'whole member answers pass all five checks', () => Object.keys(fakeAnswers(mine)).every((k) => probeReadsWhole('member', mine, k))],
+    // Each short answer fails, however fast.
+    ['probes', 'a first page whose total is one short fails', () => !probeReadsWhole('admin', all, 'list.first-page', (a) => { a.json.total--; return a; })],
+    ['probes', 'a first page out of amount order fails', () => !probeReadsWhole('admin', all, 'list.first-page', (a) => { a.json.records.reverse(); return a; })],
+    ['probes', 'a filtered page with the right total but 3 rows fails', () => !probeReadsWhole('admin', all, 'list.filtered', (a) => { a.json.records = a.json.records.slice(0, 3); return a; })],
+    ['probes', 'a filtered page with a row outside the filter fails', () => !probeReadsWhole('admin', all, 'list.filtered', (a) => { a.json.records[0].region = 'emea'; return a; })],
+    ['probes', 'an aggregate with the right counts and no SQL fails', () => !probeReadsWhole('admin', all, 'aggregate.by-region', (a) => { delete a.json.data.sql; return a; })],
+    ['probes', 'an aggregate missing one region fails', () => !probeReadsWhole('admin', all, 'aggregate.by-region', (a) => { a.json.data.rows.pop(); return a; })],
+    ['probes', 'an aggregate whose amount sum is a cent off fails', () => !probeReadsWhole('admin', all, 'aggregate.by-region', (a) => { a.json.data.rows[0][`${OBJECT}.amount_sum`] += 0.01; return a; })],
+    ['probes', 'the member reading the admin\'s counts fails', () => !probeReadsWhole('member', mine, 'aggregate.by-region', () => structuredClone(fakeAnswers(all)['aggregate.by-region']))],
+    ['probes', 'a 问数 aggregate with one won count off fails', () => !probeReadsWhole('admin', all, 'ask.aggregate_records', (a) => { a.payload.rows[0].n++; return a; })],
+    ['probes', 'a 问数 aggregate whose sum is off fails', () => !probeReadsWhole('admin', all, 'ask.aggregate_records', (a) => { a.payload.rows[0].total += 1; return a; })],
+    ['probes', 'a 问数 query that is not the ten largest won amounts fails', () => !probeReadsWhole('member', mine, 'ask.query_records', () => structuredClone(fakeAnswers(all)['ask.query_records']))],
+    ['probes', 'a 问数 tool error fails even with whole rows', () => !probeReadsWhole('admin', all, 'ask.query_records', (a) => { a.isError = true; return a; })],
   ];
   const seen = new Map();
   let failed = 0;

@@ -8160,19 +8160,19 @@
         {
           "clause": "a list page answers within 500 ms with the whole answer, for both personas",
           "oracle": "api",
-          "verify": "list.first-page and list.filtered, for admin and member: medianMs is at most 500; wholeAnswer.ok is true (the total equals the expected count, 50 rows, the sort holds, every filtered row matches the filter)",
+          "verify": "list.first-page and list.filtered, for admin and member: medianMs is at most 500; wholeAnswer.ok is true (the total equals the expected count, a full page of 50 rows, the sort holds, every filtered row matches the filter)",
           "evidence": "the four probes' timingsMs, medianMs and wholeAnswer"
         },
         {
           "clause": "a grouped aggregate answers within 1,000 ms, computed in the database over every row the persona reads",
           "oracle": "api",
-          "verify": "aggregate.by-region, for admin and member: medianMs is at most 1000; 8 groups whose counts add to 100000 (admin) and 49984 (member); wholeAnswer.inDatabase is true (the answer carries the SQL it ran)",
+          "verify": "aggregate.by-region, for admin and member: medianMs is at most 1000; 8 groups whose counts add to 100000 (admin) and 49984 (member), each group's count and amount_sum equal to the generator's (sums to the cent); wholeAnswer.inDatabase is true (the answer carries the SQL it ran), and an answer without it fails",
           "evidence": "the two probes' timingsMs, medianMs and wholeAnswer"
         },
         {
           "clause": "each 问数 tool call answers within 2,000 ms with the whole answer, for both personas",
           "oracle": "api",
-          "verify": "ask.aggregate_records and ask.query_records, for admin and member: medianMs is at most 2000; the aggregate's 8 groups add to 25000 won rows (admin) and 12496 (member); the query returns 10 won rows in descending amount; no tool error",
+          "verify": "ask.aggregate_records and ask.query_records, for admin and member: medianMs is at most 2000; the aggregate's 8 groups add to 25000 won rows (admin) and 12496 (member), each group's count and sum equal to the generator's; the query returns the 10 largest won amounts the persona reads, in order; no tool error",
           "evidence": "the four probes' timingsMs, medianMs and wholeAnswer"
         }
       ],
