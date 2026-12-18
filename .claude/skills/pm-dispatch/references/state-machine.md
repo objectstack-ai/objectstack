@@ -1,13 +1,13 @@
 # 状态机细则
 
-见 SKILL.md 〈状态模型〉;本文只放各态行契约、双通道与巡查判据。
+见 SKILL.md 〈状态模型〉。
 
 ## 跨状态通则
 
 - 六态 ONE-OF 的成因恒是半写的转换;判定以 `check-half-states.mjs` 的 H29/H30 为权威。
 - 生成物不分叉:`skills/**` 生成器产物跑 `check-governed-merges.mjs --test`,⛔ 不按路径手判。
 - 交接即标签:只写交接评论而不同笔挂标 = 空交接,收件箱只认标签。
-- 开着的卡离手恒落一态:摘 `pm:*` 态同笔补下一态、`needs-user-decision` 或关卡;写门拒半写。
+- 开着的卡离手恒落一态:摘 `pm:*` 态同笔补下一态、`needs-user-decision` 或关卡;父单(`pm:epic`/`tracking`)出 `pm:on-hold` 可无态;写门拒半写。
 
 ## `pm:on-hold`
 
