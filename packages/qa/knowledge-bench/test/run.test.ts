@@ -58,15 +58,16 @@ describe('recording hits through the knowledge service and the libSQL store', ()
         for (const id of ids) expect(articleIds.has(id)).toBe(true);
       }
     }
-    // A question that is an article's own title finds it, in each mode.
-    const title = corpus.articles.find((a) => a.id === 'en-04')!.title;
-    const probe = await recordHits({
-      corpus: { ...corpus, questions: [{ id: 'probe', lang: 'en', kind: 'lexical', question: title, expected: ['en-04'] }] },
-      embedder,
-    });
-    for (const mode of BENCH_MODES) expect(probe.hits[mode]!.probe[0]).toBe('en-04');
     // Each distinct text is embedded once, whatever the number of modes.
     expect(new Set(embedder.texts).size).toBe(embedder.texts.length);
+    expect(run.embedded).toBe(embedder.texts.length);
+    // A question that is an article's own text finds that article first, in each mode.
+    const text = corpus.articles.find((a) => a.id === 'en-04')!.body;
+    const probe = await recordHits({
+      corpus: { ...corpus, questions: [{ id: 'probe', lang: 'en', kind: 'lexical', question: text, expected: ['en-04'] }] },
+      embedder,
+    });
+    expect(BENCH_MODES.map((mode) => [mode, probe.hits[mode]!.probe[0]])).toEqual(BENCH_MODES.map((mode) => [mode, 'en-04']));
     expect(run.embedding).toEqual({ model: 'bag-of-words', dimensions: 64 });
   }, 60_000);
 

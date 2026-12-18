@@ -164,7 +164,7 @@ export async function recordHits(opts: RecordHitsOptions): Promise<RecordedRun> 
     const segmenter = opts.segmenter;
     const service = new KnowledgeService({
       dataEngine: rowsEngine(ARTICLE_OBJECT, rows),
-      logger: opts.logger ?? {},
+      logger: opts.logger ?? { warn: () => undefined },
       ...(segmenter === undefined ? {} : { resolveSegmenter: () => segmenter }),
     });
     service.registerAdapter(ADAPTER_ID, adapter);
