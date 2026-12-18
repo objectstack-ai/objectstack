@@ -34,6 +34,15 @@
  *    last rate row is deleted) has its record dropped, so its next first use
  *    records afresh. A fresh database, unused, is never refused.
  *
+ *  - **A table not there yet.** A boot that defers its DDL (the CLI's
+ *    read-only commands) meets a database whose `sys_platform_setting`,
+ *    `sys_organization` or `sys_exchange_rate` table does not exist. Such a
+ *    database holds no record and no rate, so nothing in it can disagree with
+ *    the value in force: that table's own missing-table refusal
+ *    (`isMissingTableError`, naming the table read) reads as empty, the way
+ *    `MigrationRecoveryPlugin` reads an absent journal. Any other refusal
+ *    still propagates and stops the boot.
+ *
  * Not here, by the same ruling: no override lets a mismatched boot proceed,
  * and the recorded code never wins over the value in force. Changing the home
  * currency of a database in use is a conversion of every stored amount, which
@@ -41,6 +50,7 @@
  */
 
 import { SystemObjectName } from '@objectstack/spec/system';
+import { isMissingTableError } from '@objectstack/types';
 import {
   EXCHANGE_RATE_OBJECT,
   declaresHomeAmount,
@@ -136,13 +146,39 @@ async function organizationsOf(engine: HomeCurrencyRecordEngine): Promise<Array<
   const registered = typeof engine.registry?.getObject === 'function'
     && Boolean(engine.registry.getObject(SystemObjectName.ORGANIZATION));
   if (!registered) return [null];
-  const rows = await engine.find(SystemObjectName.ORGANIZATION, { fields: ['id'], context: SYSTEM_CONTEXT });
+  const rows = await absentReadsAs(SystemObjectName.ORGANIZATION, [] as unknown[], () =>
+    engine.find(SystemObjectName.ORGANIZATION, { fields: ['id'], context: SYSTEM_CONTEXT }));
   const ids: string[] = [];
   for (const row of rows) {
     const id = isRecord(row) ? row.id : undefined;
     if (id !== undefined && id !== null && String(id) !== '') ids.push(String(id));
   }
   return ids;
+}
+
+/**
+ * Run one read of `object`; when the table itself does not exist yet (a boot
+ * that deferred its DDL), answer `empty`. Only that table's own missing-table
+ * refusal is read so; every other failure propagates.
+ */
+async function absentReadsAs<T>(object: string, empty: T, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isMissingTableError(error, object)) return empty;
+    throw error;
+  }
+}
+
+/** {@link readCurrencyUsage}, with an exchange-rate table not created yet read as holding no rate. */
+function usageOf(engine: HomeCurrencyRecordEngine, organizationId: string | null) {
+  return readCurrencyUsage({
+    registry: engine.registry,
+    count: (object, query) =>
+      object === EXCHANGE_RATE_OBJECT
+        ? absentReadsAs(object, 0, () => engine.count(object, query))
+        : engine.count(object, query),
+  }, organizationId);
 }
 
 /** The home currency in force for one organization, the way the write-time projection reads it. */
@@ -157,11 +193,11 @@ async function inForceOf(
 
 /** The recorded row of one organization, if any. */
 async function recordRowOf(engine: HomeCurrencyRecordEngine, key: string): Promise<AnyRecord | undefined> {
-  const rows = await engine.find(PLATFORM_SETTING_OBJECT, {
+  const rows = await absentReadsAs(PLATFORM_SETTING_OBJECT, [] as unknown[], () => engine.find(PLATFORM_SETTING_OBJECT, {
     where: { namespace: HOME_CURRENCY_RECORD_NAMESPACE, key },
     limit: 1,
     context: SYSTEM_CONTEXT,
-  });
+  }));
   const row = rows[0];
   return isRecord(row) ? row : undefined;
 }
@@ -190,18 +226,23 @@ export async function judgeHomeCurrencyAtBoot(
   const mismatches: HomeCurrencyMismatch[] = [];
   for (const organizationId of await organizationsOf(engine)) {
     const key = homeCurrencyRecordKey(organizationId);
-    const usage = await readCurrencyUsage(engine, organizationId);
+    const usage = await usageOf(engine, organizationId);
     if (!isCurrencyUsed(usage)) {
       await forgetRecord(engine, key);
       continue;
     }
-    const inForce = await inForceOf(host, organizationId);
+    // The settings cascade reads the table the record lives in: absent, nothing
+    // is stored there, and nothing is recorded either.
+    const inForce = await absentReadsAs(PLATFORM_SETTING_OBJECT, { value: null } as Awaited<ReturnType<typeof inForceOf>>, () =>
+      inForceOf(host, organizationId));
     let recorded: unknown;
     if (inForce.value === null) {
       recorded = (await recordRowOf(engine, key))?.value;
       if (recorded === undefined || recorded === null) continue;
     } else {
-      recorded = await host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, key, inForce.value);
+      // No record table yet: nothing is recorded, so nothing disagrees.
+      recorded = await absentReadsAs<unknown>(PLATFORM_SETTING_OBJECT, inForce.value, () =>
+        host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, key, inForce.value));
       if (recorded === inForce.value) continue;
     }
     mismatches.push({

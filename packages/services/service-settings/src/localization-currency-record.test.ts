@@ -260,6 +260,58 @@ describe('home currency record — the boot check', () => {
   });
 });
 
+/**
+ * Make every read and write of `absent` fail the way SQLite refuses a table a
+ * DDL-deferring boot never created; `refusal` swaps in another failure.
+ */
+function withoutTable(db: ReturnType<typeof database>, absent: string, refusal?: Error) {
+  const refuse = (object: string) => {
+    if (object === absent) throw refusal ?? new Error(`SQLITE_ERROR: no such table: ${absent}`);
+  };
+  for (const verb of ['find', 'insert', 'count'] as const) {
+    const real = (db.engine as any)[verb].bind(db.engine);
+    (db.engine as any)[verb] = async (object: string, ...rest: unknown[]) => {
+      refuse(object);
+      return real(object, ...rest);
+    };
+  }
+}
+
+describe('home currency record — a boot over tables not created yet', () => {
+  it('no sys_platform_setting table: nothing is recorded, so the boot goes ahead', async () => {
+    const db = database({ objects: [INVOICE] });
+    withoutTable(db, 'sys_platform_setting');
+    await expect(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine)).resolves.toBeUndefined();
+    await expect(enforceHomeCurrencyAtBoot(boot(db), db.engine)).resolves.toBeUndefined();
+  });
+
+  it('no sys_organization table: no organization is judged', async () => {
+    const db = database({ objects: [INVOICE] });
+    withoutTable(db, 'sys_organization');
+    await expect(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine)).resolves.toBeUndefined();
+    expect(db.recordOf(ORG)).toBeUndefined();
+  });
+
+  it('no sys_exchange_rate table: no rate is counted, and a recorded currency is still held', async () => {
+    const db = database({ objects: [INVOICE] });
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    withoutTable(db, EXCHANGE_RATE_OBJECT);
+    const err = await refusalOf(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine));
+    expect(err.mismatches).toMatchObject([{ organizationId: ORG, recorded: 'USD', inForce: 'EUR' }]);
+  });
+
+  it('another table\'s absence, or any other refusal, still stops the boot', async () => {
+    const other = database({ objects: [INVOICE] });
+    withoutTable(other, 'sys_platform_setting', new Error('SQLITE_ERROR: no such table: sys_somewhere_else'));
+    await expect(enforceHomeCurrencyAtBoot(boot(other, { OS_LOCALIZATION_CURRENCY: 'USD' }), other.engine))
+      .rejects.toThrow(/sys_somewhere_else/);
+    const broken = database({ objects: [INVOICE] });
+    withoutTable(broken, 'sys_platform_setting', new Error('SQLITE_BUSY: database is locked'));
+    await expect(enforceHomeCurrencyAtBoot(boot(broken, { OS_LOCALIZATION_CURRENCY: 'USD' }), broken.engine))
+      .rejects.toThrow(/SQLITE_BUSY/);
+  });
+});
+
 describe('home currency record — first use at runtime', () => {
   const fire = async (db: ReturnType<typeof database>, event: string, ctx: Row) => {
     for (const h of db.hooks) {
