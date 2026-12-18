@@ -173,7 +173,6 @@ async function boot(dir: string, opts: { audit?: unknown; protocolEnvironmentId?
   };
 }
 
-type Process = Awaited<ReturnType<typeof boot>>;
 
 function newDir() {
   const dir = mkdtempSync(join(tmpdir(), 'os-41357-db-'));
@@ -239,13 +238,15 @@ async function composition(type: string, order: Order | 'shipped by nobody', set
   return p;
 }
 
-const settle = (run: Promise<unknown>) => run.then(
+/** The delete's answer: a receipt's `success` and `reset`, or a refusal's `code`, `status` and `message`. */
+type Answer = { success?: unknown; reset?: unknown; code?: unknown; status?: unknown; message?: string };
+const settle = (run: Promise<unknown>): Promise<Answer> => run.then(
   (ok: any) => ({ success: ok?.success, reset: ok?.reset }),
   (err: any) => ({ code: err?.code, status: err?.status, message: String(err?.message) }),
 );
 
 /** The refusal naming both holders: the envelope, and each package named in its message. */
-function expectRefusedNamingBoth(answer: Record<string, unknown>) {
+function expectRefusedNamingBoth(answer: Answer) {
   expect({ code: answer.code, status: answer.status }, JSON.stringify(answer)).toEqual({ code: 'RESOURCE_CONFLICT', status: 409 });
   expect(answer.message).toContain(CRM);
   expect(answer.message).toContain(HR);
