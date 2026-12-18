@@ -33,6 +33,10 @@ import { FlowEdgeInspector } from './inspectors/FlowEdgeInspector';
 import { DraftVerdictBodyContext, DraftVerdictContext, serverErrorsAt, type ServerDiagnostics } from './draftVerdict';
 import type { MetadataSelection } from './preview-registry';
 import { validateExpressionClient } from './inspectors/expression-validate';
+// Pay the lazy loads the source under test reaches during collection, not inside a clocked case.
+import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 afterEach(cleanup);
 

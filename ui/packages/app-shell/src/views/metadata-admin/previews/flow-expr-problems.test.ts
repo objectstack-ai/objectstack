@@ -2,6 +2,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { flowExpressionProblems } from './flow-expr-problems';
+// Pay the lazy permission adapter's first load during collection, not inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 
 const startUpdate = { id: 'start', type: 'start', config: { triggerType: 'record-after-update', objectName: 'crm_lead' } };
 
