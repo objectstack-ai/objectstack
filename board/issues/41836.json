@@ -1,0 +1,37 @@
+{
+  "number": 41836,
+  "kind": "pull_request",
+  "title": "fix(spec): the own-field-row convergence test follows each printed choice; step-19 note reads right on a dry run",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T21:12:49Z",
+  "updated_at": "2026-12-18T02:18:32Z",
+  "closed_at": "2026-12-18T02:18:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T02:18:29Z",
+  "comments": 13,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41836",
+  "body": "Fixes #39177\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：从 18 升级到 19 的开发者在 `os migrate meta` 里读到的那段权限提示，空跑时措辞变准，其余用户无感。\n- 为什么做：权限字段改动（第 19 版查看全部、修改全部不再投字段票）那次评审留下的尾项，让升级提示和测试说真话。\n- 出错会怎样：只影响一段提示文字和一个测试，不改任何权限答案，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **D1** (`packages/spec/src/conversions/own-field-rows-beside-modify-all.test.ts`): the convergence case no longer maps every outcome to a hand-written `{ readable: true, editable: true }` and accepts any of three phrases for any outcome. It now builds the followed row from each printed choice: \"change the row to `readable: true, editable: true`\" gives the whole row, \"add `editable: true` to the row\" spreads it onto the row as it was, \"remove the row's `when`\" drops the `when`. A choice it cannot follow throws. A choice that loops now turns the test red (ablation below).\n- **D2** (step-19 semantic entry): \"a Modify All bit it writes `viewAllFields: true` beside\" now reads \"it adds, or would add, `viewAllFields: true` beside\", because without `--write` nothing is written.\n- **D3** (same entry): \"The conversion replays only there\" now reads \"The conversion replays only in `os migrate meta --from 18`\".\n- **Noted read 2**: the doc comments on `viewAllFieldsReadVote` (`packages/core/src/security/effective-object-permissions.ts`) and on `viewAllFields` (`packages/spec/src/security/permission.zod.ts`, now near line 578, not 763) no longer say a migrated set keeps every read. They now say what the code does: the set keeps those reads, but a field its own `readable: false` row hides beside its Modify All stays hidden, because the row binds there (`declaresOwnReadMask`). The core comment also dates the vote: it ran from 18.3.0 until protocol 19.\n- One patch changeset (`@objectstack/spec`, `@objectstack/core`), because the entry's sentences are printed by `os migrate meta`.\n\n**Read first:** (1) the `follow` helper in the test, which is where a looping choice would get through; (2) the two string hunks in `19.permission-view-all-modify-all-cast-no-field-vote.ts`.\n\n## Tests\n\nAll runs below are at head `a4b094b50`.\n\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/conversions/own-field-rows-beside-modify-all.test.ts`: 9 passed.\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/migrations src/conversions src/security`: 56 files, 1661 passed, 14 todo.\n- `pnpm --filter @objectstack/spec build`, then `check:generated`: exit 0, all 14 generated artifacts up to date.\n- `pnpm --filter @objectstack/spec typecheck`: exit 0. `pnpm --filter @objectstack/core typecheck` (after the `@objectstack/core^...` build): exit 0.\n\n<details><summary>Ablation: a looping choice turns D1 red</summary>\n\nThis ran through `scripts/ablation-replace.mjs`. It changed the `edit-only-where-when-matches` choice to \"add `editable: true` to the row\". That choice keeps the `when`, so it loops. Result: 1 failed and 8 passed, on `each choice leads to a row the list no longer names`. The failure printed the received row `contact.d` / `edit-only-where-when-matches`. The script then restored the file and checked the blob against HEAD (`141752690937`) with `git diff HEAD` empty. The old test would pass this same mutation, because its regex accepts \"add `editable: true`\" for any outcome and the hand-written row never reads the choice.\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 101 families)</summary>\n\n`--ran` reconciliation: 101 derived, 96 run (each exit 0), 5 NOT-MEASURED, 0 UNRUN.\nNOT-MEASURED (each one stopped at a missing prerequisite before running any check; CI runs them):\n- `check-plugin-teardown-shape --self-test`: its positive control is pinned to a commit this shallow clone cannot reach.\n- `@objectstack/lint check:doc-formula-expressions`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`: PREREQUISITE NOT MET, because the packages they read are not built.\n- `@objectstack/cli` `migrate-meta-engine-guidance.test.ts`: not run, because it needs the cli build closure. A `git grep` for both changed phrases finds them nowhere outside the entry.\n</details>\n\n## Acceptance notes\n\n- **Noted read 1, traced:** inside the predicate's own frame, the predicate and the merge agree. The predicate assumes `viewAllFields: true` is written beside Modify All. The merge ORs that bit's read vote over the entry's vote (`getFieldPermissions` sets `perm.readable = true` after the declared votes). The vote is masked only by an explicit `readable: false` (`declaresOwnReadMask`). So for an unparsed row that omits `readable`, `fieldPermissionVote` answers `readable: false`, the `viewAllFields` vote restores the read, and the outcome is the one the predicate names in each of its four shapes. The broader question does reach the merge: a stored set can get there unparsed. The `/meta` save stores the body the author wrote, and it is not projected through the parse for this type. `DatabaseLoader.convertRow` serves it after the conversion chain with no Zod parse. `PermissionEvaluator.resolveByName` and `inListedOrder` pass the listed bodies straight to the merge. For a stored entry with no `viewAllFields`, a row like `{ editable: false }` would then vote no read, where the parsed body (default `readable: true`) votes one. This was measured by code trace only, not at a public door. Studio's matrix always writes both bits explicitly. The finding is in the dev report for the seat. Carrier: filed #41837 (the stored, unparsed field row whose omitted `readable` votes no read; p3, area:data).\n- D4 and D5 are not carried (see the card).\n\n## Verification\n\nRun `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/conversions/own-field-rows-beside-modify-all.test.ts`. Expect 9 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzH7iVRXaYxswSsjo67k)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7iVRXaYxswSsjo67k -->\n"
+}

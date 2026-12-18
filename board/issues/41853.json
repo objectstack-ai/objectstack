@@ -1,0 +1,32 @@
+{
+  "number": 41853,
+  "kind": "issue",
+  "title": "standing-regression: P0 set on Postgres + MySQL each release; next.N prereleases run smoke cells A + C + U only",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T01:23:39Z",
+  "updated_at": "2026-12-18T02:17:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41853",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ③ (maintainer direct task) · Source: maintainer — 「按两类分别开卡，用信箱交给 objectstack bill 座位立刻派发」 (2026-12-17, quoted on parent #41775, which says \"rows may be split into child cards\").\nType: Task · area:build · Grade: p1 — rows 3 (routine half) and 4 of p1 #41775, maintainer asked for immediate dispatch.\nCarries row 3's release-routine line and row 4 of #41775 (both edit one file, `.claude/skills/checklist-test/references/standing-regression.md`); #41775 keeps rows 1, 2, 5 and row 3's runs.\nReader: zone ob-build of repo:objectstack@os-bill; routine text, so built on the contract-review tier and landed Tier H via the seat.\nDedupe: parent #41775 (its two queries: `checklist coverage automated.ref` 110 hits, `Postgres MySQL P0 checklist` 42 hits, none open on this mechanism) plus `is:issue is:open in:title checklist` read 2026-12-18 by zone ob-build: no open card covers this row.\n\n## Business reason\nnext.3 → GA ran 5 × 24 smoke cells and carried the same FAIL (#39848) through all of them, while P0 never ran on the production drivers (#41775).\n\n## Work\nIn `standing-regression.md`: (a) add the P0 selection on Postgres and on MySQL to the release routine; (b) next.N prereleases run smoke cells A + C + U only (the upgrade cell stays: next.4 caught an upgrade bug); GA keeps all 24 cells.\n\n## Acceptance\n`standing-regression.md` updated with both."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 41861,
+  "kind": "pull_request",
+  "title": "docs(qa): a release-candidate rerun cites CI for a unit pin and drives the live clauses",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T02:05:26Z",
+  "updated_at": "2026-12-18T02:18:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41861",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgDkbzSu1MgFjKEDSatxMAux)_\nFixes #41851\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\n\n## 维护者速读\n\n- 用户无感:发版前那轮清单重跑的做法改了,已有自动化测试钉住的单元部分不再本地重跑,改为引用同一版本上持续集成全量运行的结果,人手时间用来在活的应用上逐条验收。\n- 属于平台质量覆盖专题的第二行(发版前重跑只证明了单元测试、活的验收条款大量没跑),替发版把关的人解决「重跑全绿但其实没测到活的行为」。\n- 出错只会让重跑时某条单元证据引用不到,那一条照旧本地跑;不影响产品,可直接撤回。\n- 请合并本 PR(受管的车队流程文字,只能由你合)。\n\n## What changes\n\n- `docs/qa/platform-checklist/RUNNER.md`, rule 6: one new paragraph, 25 lines. At a release-candidate rerun, an item whose `automated.kind` is `unit` takes its pin evidence from the full-battery `ci.yml` run on the run's own subject sha, read as the pin file's own pass line in a shard log. The paragraph says how the subject is chosen, which three readings do not count, when the pin is still run locally, and that the time saved is owed to the clauses the pin does not reach.\n- `.claude/skills/checklist-test/SKILL.md`, section 1: a two-line pointer to that paragraph, in place of a two-line volatile count (see Acceptance notes). The file goes from 14209 to 14205 bytes against its 14209 ceiling, so no ratchet row moves.\n\nNet added lines: 25 (27 insertions, 2 deletions), under the card's budget of 40. Nothing here is published: `.claude/**` and `docs/qa/**` ship in no package, hence `skip-changeset`.\n\n`Rule-change: yes`: the text changes what a QA runner does at a release-candidate rerun, so this is a fleet rule and lands Tier H.\n\n## Why\n\nRow 2 of the platform QA coverage card. The 19.0 release-candidate rerun scored the 253 pinned items mostly `partial`, because a green unit pin rarely reaches the layer a clause's oracle sits at, and the live clauses were largely not run. 151 of those 253 items carry `automated.kind: unit` (counted on `main` at ce0c0e20).\n\nOne premise on the card is narrower than written. It says CI runs the unit pins on every merge. `ci.yml` runs Test Core affected-only on `pull_request`, `merge_group` and `push`, so a per-merge run tests the packages its diff reached. The run that carries every unit pin on one sha is the full battery: the 4-hourly `schedule` run, or a `workflow_dispatch`. The text names that run kind, and the three readings that would otherwise be mistaken for it.\n\n## Tests\n\nNo code changes, so no unit test. The recipe is exercised by one dry-run `qa-run` record, #41864.\n\n- Subject `b005b65f`, the head of the newest green scheduled full run of `ci.yml` (run 50189342416). Selector: the 7 active `api-backend` items whose `automated.kind` is `unit`.\n- Unit pins: all 7 items cited from that run's shard logs, 22 pass lines with their test counts, none rerun. No `cache hit` line and no skipped test in any of them.\n- Live clauses: 3 items driven on a boot of the same sha, all PASS (19 acceptance clauses and their negatives, 30 of 30 variants of the P0 query matrix). 4 items are NOT-RUN because their fixture was not built in this run (a scratch package pair for 3, a boot with the hook secret for 1), with a hand-over list in the record.\n- What the dry run taught the text: one file name can sit in two packages (`request-schema-gate.conformance.test.ts` in `rest` and in `runtime`), so the package tag in the pass line is what identifies the pin. The text already asks for the tag, and it is unchanged.\n\n## Acceptance notes\n\n- The two lines removed from the skill said that about four tenths of the items carry a pin and that hand-driven work is about a third of the ledger. Both figures are counts that ordinary development moves (today 253 of 454 active items carry a pin), which AGENTS.md says to delete rather than update. The ordering advice they ended on is already the heading of that list.\n- `references/closure.md` is on the claim's file surface and is not changed: its release-candidate trigger already points at section 1, where the pointer now sits.\n- The checklist README's sentence on the `automated` lane (a run may satisfy an item by executing the pin and citing its output) still holds: a CI log line is that test's output. The README is outside this card's surface and is not edited.\n- The skill's byte ratchet row now has 4 bytes of headroom. Lowering the pin is an edit to the ratchet script, outside this card's surface.\n- Source of the row: the parent card's row 2 and the maintainer's order to split it into child cards, quoted on both cards.\n\n## Verification\n\nRead first: the new paragraph in `docs/qa/platform-checklist/RUNNER.md` (the three readings that do not count are the risk); then the two-line pointer in `.claude/skills/checklist-test/SKILL.md`.\n\nTwo-minute check: `pnpm check:pm-skill-ratchet` prints `.claude/skills/checklist-test/SKILL.md is 14205 bytes (ceiling 14209; headroom 4)` and exits 0.\n\n<details><summary>Local gates (head 53e98a15)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 24 commands; all 24 exit 0 at this head, exit codes captured before any pipe, among them `pnpm check:pm-skill-ratchet`, `pnpm check:doc-authoring`, `pnpm check:platform-checklist`, `pnpm check:nul-bytes` and `pnpm check:pm-governed-merges`. `--ran` reconciliation: `24 derived, 24 run, 0 NOT-MEASURED, 0 UNRUN`. Outside the derivation, `pnpm check:pm-skill-id-lint` also exits 0. Every other family is CI's.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CaAPT3xA1VbbcrQoQV)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu -->\n"
+}

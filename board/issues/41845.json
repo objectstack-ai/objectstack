@@ -1,0 +1,33 @@
+{
+  "number": 41845,
+  "kind": "pull_request",
+  "title": "fix(lint)!: refuse a validation rule that reads through a nullable reference with no guard",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T23:40:54Z",
+  "updated_at": "2026-12-18T02:07:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41845",
+  "body": "Fixes #41833\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — the dev reports a skill that teaches the affected shape and the seat files it\n\n## 维护者速读\n\n- 应用作者在构建与发布对象时：校验规则若读穿一个可为空的关联字段而未设前置条件，过去能通过、上线后在该字段为空的每次保存都被拒；现在构建与发布即报错并给出修法。\n- 属于\"规则与钩子条件的空值守卫\"一族，替通过关联字段写校验规则的应用作者解决运行时无故拒存的问题。\n- 已带这种规则的应用下次发布该对象会被拒（存量数据不改写、启动不拒）；作者按提示把规则包进条件规则或把关联设为必填即可，本改动可直接撤回。\n- 无\n\n## What changes\n\n- `packages/lint/src/validate-null-guards.ts`: new `findUnguardedNullableHops` / `enclosingGuardKeys` / `nullableReferenceReader` / `nullableHopMessage`. A validation rule's `condition` or `when` (nested `conditional` branches and `objectExtensions` rules included) that reads one hop through a single-valued reference the object does not declare required (own optional lookups and injected references such as `owner_id`, `organization_id`) is refused as `expression-invalid`, unless an enclosing `conditional` rule's `when` proves the reference set on that branch (`then` under `record.parent != null`, `otherwise` under `record.parent == null`). A reference also read as a value, or read multi-hop, is left to the existing traversal-conflict checks.\n- `packages/lint/src/validate-expressions.ts` (small): `rulePredicates` carries the chain of enclosing `when` sources; the rule pass calls the new finder at the same locus as the existing null-guard check. Advisory (`fail-open`) rules get a message saying the rule is skipped rather than the write refused.\n- `packages/spec/src/migrations/entries/semantic/19.validation-rule-nullable-reference-hop-refused.ts`: the ADR-0087 upgrade-guide entry (notice only, no D2 conversion), registered in the two relevance tests.\n- Changeset: `@objectstack/lint` and `@objectstack/spec` minor.\n\nRead first (by risk):\n1. `packages/lint/src/validate-null-guards.ts` — the `findUnguardedNullableHops` skip rules (bare / multi-hop / presumed) decide what is refused.\n2. `packages/lint/src/validate-expressions.ts` — the hunk in the rule pass that builds the finding's `where` and slot.\n3. `packages/metadata-protocol/src/runtime-authoring-gate.nullable-hop-guard.test.ts` — the two publish doors.\n\n## Tests\n\nAll runs on head `3cac721688` (merge of `origin/main` `f1b75cc303`).\n\n<details><summary>Package tests and typecheck</summary>\n\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2`: Test Files 277 passed (277), Tests 11001 passed (11001)\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/shared src/migrations`: Test Files 48 passed (48), Tests 1371 passed, 14 todo (includes `retired-key-migrate-sentence.test.ts`, `semantic-relevance*.test.ts`, `migrations.test.ts`)\n- `pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/runtime-authoring-gate...`: Test Files 14 passed (14), Tests 99 passed\n- `pnpm --filter @objectstack/lint --filter @objectstack/metadata-protocol --filter @objectstack/spec run typecheck`: exit 0 (lint test layer included via `check:test-typecheck`)\n\n</details>\n\n<details><summary>Derived gate families</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --commands`: 96 commands, all run; every one exit 0. `--ran` reconciliation: \"96 derived famil(ies) accounted for — 96 run, 0 NOT-MEASURED\".\n- `pnpm check:type-check-debt`: \"0 raw tsc error(s) total, none above its recorded number\".\n- `node scripts/pm/overlap-check.mjs`: clean against origin/main, #41826, #41779, #41631.\n- Not local: `test:repo`, repo-wide lint, the type-check lanes and the dogfood battery are CI's.\n\n</details>\n\n## Acceptance notes\n\n- The finding fires at build (`os validate`), at the runtime publish gate on an `object` write and on an `object_extension` write; the guarded control (rule as `then` of a `conditional` whose `when` is `record.parent != null`) and a `required: true` reference stay clean. Pinned in `validate-expressions.rule-one-hop.test.ts`, `validate-null-guards.test.ts` and the metadata-protocol door test.\n- Existing fixtures that hopped through an optional reference were made `required` where the hop was not the subject of the test (`authored-site-expression.test.ts`, `runtime-gate.object-validation-writes.test.ts`, `validate-expressions.hop-list-equality-36237.test.ts`, `validate-expressions.test.ts`).\n- Field rules (`requiredWhen` and siblings) are unchanged: a read through a reference there was already refused.\n- Declaration lines: the claim carries `Clause-②: no`; this body and the changeset carry `no (narrowing)` because the changeset level gate refuses `Metadata-protocol: narrowed` beside a line without the `(narrowing)` arm.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-expressions.rule-one-hop.test.ts` — expect every case green, including the unguarded hop refused and the `conditional`-guarded control accepted.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7iVRXaYxswSsjo67k\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7iVRXaYxswSsjo67k -->\n"
+}

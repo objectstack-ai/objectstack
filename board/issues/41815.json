@@ -2,8 +2,8 @@
   "number": 41815,
   "kind": "issue",
   "title": "Addressed action doors answer 404 for a package-stamped authored action that bare dispatch finds",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -24,11 +24,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T16:56:36Z",
-  "updated_at": "2026-12-17T19:04:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T02:18:31Z",
+  "closed_at": "2026-12-18T02:18:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41815",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nA stored, package-stamped authored script action answers 200 through a bare `dispatchAction`, but 404 \"Action … not found\" through every addressed door: `dispatchAction` with a namespace (ADR-0150 D5), the REST addressed route, and MCP `run_action` with a namespace. The tool-record door's two-holder case (another holder declares the same name) fails closed the same way.\n\nRoot, by read (not yet confirmed by a fix): `packages/objectql` `plugin.ts` `resyncAuthoredActionsNow` binds every authored body, package-stamped ones included, under `'metadata-service'` (coordinate `''`), while `engine-actions.ts` `packageScopedReach` reads the named package's slot and the shared slots, never the environment slot.\n\nFound by the dev of PR #41813 (cards #41638 / #41640), out-of-scope finding class a, dev report 7813516229 on #41638; measured in the tool-record-door harness with the real ObjectQL handler registry. Relayed by zone oy-ai.\n\n## Done when\n\n- An authored action stamped with a package is reachable by its package-qualified address on all three addressed doors, with the same result as the bare dispatch.\n- The tool-record door's two-holder case resolves to the right holder.\n- A test pins the qualified dispatch of a package-stamped authored action on each door.\n\nDedupe words: authored action package coordinate, metadata-service slot, qualified dispatch, addressed action door 404, namespace run_action not found."

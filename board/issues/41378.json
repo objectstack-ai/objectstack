@@ -2,8 +2,8 @@
   "number": 41378,
   "kind": "issue",
   "title": "Setup › Company info: the legal name is not prefilled from the organization name on a fresh instance",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T04:17:58Z",
-  "updated_at": "2026-12-15T05:17:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T00:45:08Z",
+  "closed_at": "2026-12-18T00:43:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41378",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSYVgjcF9mGTvma5yu\n\nFiling gate: ① product defect with a named location, split from #39802 (bullet \"公司信息 does not prefill the legal name from the org name\"; PR1 report 7693129488 and PR3 report on #39802 both measured it as server behaviour, not copy). reach: every admin on a fresh instance opening Setup › Company info.\n\n## 维护者速读\n- 是什么：新装实例的「公司信息」里法定名称是空的，管理员要再手填一遍已经填过的组织名。\n- 为什么：首次设置走查（#39802）发现；属于服务端默认值，不是文案，所以单独立卡。\n- 要你做什么：无。\n\n## Defect\n`packages/services/service-settings/src/manifests/company.manifest.ts` defaults are static, so the Company legal-name field opens empty although the organization already has a name.\n\n## Expected\n- [ ] On an instance whose company settings were never saved, the legal-name field reads the organization's name as its default (shown, not written until the admin saves).\n- [ ] Once saved, the stored value wins; a pin test for both.\n\nRe-check: `grep -n \"legal\" packages/services/service-settings/src/manifests/company.manifest.ts`"

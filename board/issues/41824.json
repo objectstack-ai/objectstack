@@ -2,8 +2,8 @@
   "number": 41824,
   "kind": "issue",
   "title": "Studio Background tab, free plan: copy promises a trigger edit and a manual Test run that the plan gate refuses",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ai",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "hotlong"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T18:36:22Z",
-  "updated_at": "2026-12-17T19:15:19Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T01:55:45Z",
+  "closed_at": "2026-12-18T01:54:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41824",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjMetBCkVUUhybxM5ne\n\n## What happens\n\nOn a host whose plan gate answers `free_plan` (the cloud host), the agent's Background tab in Studio says, under 「没在后台运行：免费版不能后台运行」:\n\n> 可以照常设置触发条件、绑定账号，也能在「试运行」里手动运行。升级到付费套餐后，打开开关即可在后台运行。\n\n(en: \"You can still set the trigger and bind an account, and run the agent by hand in Test run. …\")\n\nOn that host the free plan refuses both: saving the agent (and so its trigger) answers 403 PERMISSION_DENIED, and the test-panel run (`POST /api/v1/ai/agents/<agent>/run`) answers 403 with \"Building and running your own AI agents is part of the paid plans…\" (cloud ADR-0112 D3 amendment of 2026-12-11: 免费版看得到入口，但建不了、运行不了，并提示升级). The panel promises two things the administrator cannot do.\n\n## Where\n\n`ui/packages/i18n/src/namespaces/studio/zh.ts` and `en.ts` (and the other locales), key `engine.agentBackground.reason.freePlan.body`.\n\n## Reproduction\n\nCloud local stack (`pnpm dev:stack --with-ui --prod-like --seed`), seed environment on Free, an agent authored before the move: open `/_console/studio/<package>/metadata/agent/<agent>`, select 后台运行. Then try 试运行 and saving the agent: both refused.\n\n## Suggested direction\n\nThe free-plan body says what is true on every host that answers `free_plan`: the agent and its settings can be seen; building, running and background runs need a paid plan; the button leads to the plans. The reason word is the host's, so the body should not promise a manual run.\n\nQA-source: #41823 · ai.agent-background-run-free-plan-refused · observed beside the clauses"

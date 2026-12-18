@@ -1,0 +1,37 @@
+{
+  "number": 41835,
+  "kind": "pull_request",
+  "title": "fix(studio): free-plan Background tab no longer promises a trigger edit or a Test run",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:accepted",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T21:10:48Z",
+  "updated_at": "2026-12-18T01:53:42Z",
+  "closed_at": "2026-12-18T01:53:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T01:53:39Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41835",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSALF7braMKdQQ56a6MRwBvL)_\n\nPart of #41824 — the seat closes the card after the merge.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：免费版管理员打开 AI 员工的「后台运行」页签，顶部说明不再说「可以照常设置触发条件、绑定账号，也能在『试运行』里手动运行」（云端免费版保存设置和试运行都会被拒），改成「后台运行只在付费套餐提供。升级后可在这里开启。」（和开关提示一致）\n- 属于 AI 员工专题（cloud#5023）；只改一句文案（中英文），标题、「查看套餐」按钮、开关提示都没动。\n- 没有行为变化，可直接撤回。\n- 要 Jack 看截图同意后才合并。\n\n## What changes\n\n`engine.agentBackground.reason.freePlan.body` in `ui/packages/i18n/src/namespaces/studio/{en,zh}.ts` (the only two Studio catalogues shipped):\n\n| | Before | After |\n|---|---|---|\n| en | You can still set the trigger and bind an account, and run the agent by hand in Test run. On a paid plan, turn the switch on to run in the background. | Background runs come with the paid plans. After upgrading, they can be turned on here. |\n| zh | 可以照常设置触发条件、绑定账号，也能在「试运行」里手动运行。升级到付费套餐后，打开开关即可在后台运行。 | 后台运行只在付费套餐提供。升级后可在这里开启。 |\n\nThe new sentence holds on every host that answers `free_plan`: it promises no trigger edit, no account binding and no manual run, only that background runs can be turned on here after an upgrade — not that the switch alone suffices, since an agent with no account or no published trigger still has it disabled (review S1). It now matches the switch hint. The title (「没在后台运行：免费版不能后台运行」), the \"See plans\" button and the switch hint (「免费版不能开启。升级到付费套餐后可开启。」) already promised nothing the free plan refuses, so they are unchanged. `@object-ui/i18n` patch changeset.\n\n**Outside this card.** In the free-plan state the \"When it runs\" card still draws \"Change in the form\" (a save the cloud free plan refuses), and the no-account strip's \"Bind account\" button does not exist on the free plan. Both are behaviour, not copy: tracked in #41839.\n\n## Tests\n\n- `ui/.../AgentBackgroundPanel.test.tsx`: 36/36 at the review-delta head. New `it.each` (en, zh-CN) under the free-plan case asserts the strip carries the new sentence and no text mentioning Test run/trigger (试运行/触发). Ablation: with the old catalogue entries restored, exactly those 2 tests red (34/36), restored.\n- `ui` `check:i18n-keys`, `check:i18n-drift`, `check:i18n-dead-keys`: exit 0.\n- Derived gates (`dispatch-gates.mjs --commands`): 34 of the 38 listed ran green locally. NOT MEASURED locally, left to CI: `check:changeset-gate-self-tests` (known to exceed the local budget, not started), and three that hit a 7-minute local timeout on a shared box without a verdict: `check-adr-0087-registration.mjs --self-test`, `pnpm --dir ui exec vitest run scripts/`, `pnpm check:query-options-erasure`. Type-check UI not run locally (copy and test only).\n\n## Screenshots\n\nLight theme, rendered from the real `AgentBackgroundPanel` with a fixture `free_plan` answer (a temporary console entry, not committed). Desktop 1280 px and phone 390 px, en and zh-CN, free plan, account bound, switch off, plus a before shot with the old sentence. Screenshots have been handed to the maintainer for review.\n\nQuality line: ① content in the existing strip; ② the upgrade button sits beside the sentence that names it; ③ n/a; ④ unchanged; ⑤ the strip is one line shorter on desktop; ⑥ no style change.\n\n## Verification\n\nOne minute: `cd ui && pnpm exec vitest run packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx` — 36 pass, including the two tagged #41824.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjNNGaUHWUf3gxwP36N\n\n<!-- signed: repo:cloud@hotlong · hotlong · session_01Q4EjjNNGaUHWUf3gxwP36N -->\n"
+}

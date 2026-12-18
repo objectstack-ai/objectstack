@@ -2,9 +2,9 @@
   "number": 41825,
   "kind": "pull_request",
   "title": "docs(spec): approval-service contract tells a send-back door to mark the context; pin service-written snapshot keys",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-17T18:45:24Z",
-  "updated_at": "2026-12-17T19:18:45Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 5,
+  "updated_at": "2026-12-17T21:50:12Z",
+  "closed_at": "2026-12-17T21:50:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-17T21:50:11Z",
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41825",
   "body": "Part of #41630\n\nClause-②: no\nMetadata-protocol: none\n\nSigned: repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb\n\n## 维护者速读\n\n- 用户无感:只改了审批服务接口的说明文字,并加了几条测试;运行行为不变。\n- 为什么做:合约审核的跟进,让自己写\"退回修改\"入口的宿主知道要标记登录凭据,否则智能体链不会结束。\n- 出错会怎样:最坏只是说明文字不准确,没有代码变化,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nN2 and N4 of #41630. N3 (the add-only ADR-0165 note) is not here: it stays on the card for its own PR, which is why this PR says Part of rather than closing it.\n\n- **N2, `packages/spec/src/contracts/approval-service.ts` (doc comments only).** `APPROVAL_DECIDER_CREDENTIAL` now says the REST revise route marks the context it hands `sendBack`, as approve and reject do for `decide`; that a link reaches `decide` only; that a session or a link on a send-back is passed on as `ResumeSignal.chainEndedBy` and a key as neither; and that a host writing its own decision or send-back door must mark the context, or its send-backs keep the agent chain. `IApprovalService.sendBack` now says it reads the mark, what a session or link send-back ends and passes on (no `resumedBy`, so the revise segment keeps the run's identity), that a key, an unmarked context or an AI service account keeps the chain, and that past `maxRevisions` a session or link sender is the auto-reject's decider (with `deciderCredential` and `impersonatedBy`), so the reject segment runs as the sender whether or not the run carries a chain; any other sender names no decider. I checked each sentence against the code merged in PR #41597 (`sendBack`, `sendBackChainEnd`, `deciderCredentialOf`, `decisionEndsAgentChain`, the REST revise route).\n- **N4, `packages/plugins/plugin-approvals/src/approval-node.test.ts` (tests only).** The tests pin that none of `__strandedContinuation`, `resumedBy`, `deciderCredential`, `chainEndedBy`, `__agentChain` or `__agentChainEnded` can be seeded from an authored approval node config. Two independent gates refuse each key: flow registration (the spec's node-config contract refusal, with the issue on `nodes.1.config.KEY`) and the approval executor's own strict parse, which runs before `openNodeRequest`, its only caller. No request opens in either case. There is no seeding path, so nothing is filed.\n- `.changeset/41630-send-back-door-contract.md`: `@objectstack/spec` patch. The doc comments ship in `dist/contracts/index.d.ts`. No plugin-approvals changeset: only a test changed there.\n\nFiles to read first, by risk:\n1. `packages/spec/src/contracts/approval-service.ts`, the `sendBack` doc comment: the revision-limit paragraph describes an identity move wider than the agent chain.\n2. `packages/plugins/plugin-approvals/src/approval-node.test.ts`, the last `it.each`: the executor-gate test that holds even when registration is bypassed.\n\n## Tests\n\n<details><summary>Suites, type-check, ablation (head 3f2ca821)</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals test`: 174 files, 3187 tests passed.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0.\n- `pnpm --filter @objectstack/spec typecheck`: exit 0. spec `vitest run --project local`: 967 files, 30508 passed, 15 todo.\n- `approval-node.test.ts`: 32 passed.\n- Ablation 1 (executor gate, plugin source, no build needed): `node scripts/ablation-replace.mjs` made the executor parse drop the six keys before `safeParse`. Mutation landed (anchor 1 to 0, blob 42146989 to deb62152). Result: the 6 executor-gate tests went red (`expected true to be false`: the node opened), 26 passed. Restored: blob back to 42146989, `git diff HEAD` empty.\n- Ablation 2 (registration gate, spec source, so it needs a build): the `[APPROVAL_NODE_TYPE, ...]` row was removed from `getDeclaredPluginNodeConfigContracts` and spec rebuilt. `ablation-dist-preflight` found the marker in 2 dist files. Result: the 6 registration tests went red and the executor-gate tests stayed green, which shows the two gates are independent. Restore leg: source restored to blob 757cbca8 and spec rebuilt. Preflight `--absent` found the marker in 0 of 776 files, the whole tree is clean, and the suite is back to 32 passed.\n\n</details>\n\n## Acceptance notes\n\n- The first dev's N4 tests asserted the refusal wording (\"Unrecognized key\"). They now assert the subject instead: the key, in backticks, plus the issue path. The wording belongs to the contract and is not pinned here.\n- The executor-gate test is new in this round. Without it, the pins rested on registration alone, and a stored flow armed at rest or a direct caller does not go through registration.\n\n## Verification\n\n<details><summary>Gate families (dispatch-gates, head 3f2ca821)</summary>\n\n`dispatch-gates --ran`: 96 derived, 93 run with exit 0, 3 NOT MEASURED, 0 unrun.\n- `check:dual-build-cjs-loads`: NOT MEASURED, PREREQUISITE NOT MET (it needs a full workspace build). CI Build Core covers it.\n- `check:i18n`: NOT MEASURED, PREREQUISITE NOT MET (the workspace CLI is not built).\n- `check:query-options-erasure`: NOT MEASURED. My local 300s cap killed it (exit 124), so it has no verdict of its own. CI runs it as `Lint · scoped · query-options erasure`.\n- `check-plugin-teardown-shape --self-test`: the first run exited 3 on a shallow-clone prerequisite. I fetched the pinned fixture commit and the rerun exited 0.\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/approval-node.test.ts` should report 32 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb)_\n"

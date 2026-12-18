@@ -1,0 +1,36 @@
+{
+  "number": 41843,
+  "kind": "pull_request",
+  "title": "feat(ui): row-table row action takes variant: 'danger' — destructive menu entry and confirm",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-17T23:37:41Z",
+  "updated_at": "2026-12-18T00:45:30Z",
+  "closed_at": "2026-12-18T00:45:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T00:45:28Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41843",
+  "body": "Fixes #41480\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — the objectstack-ui skill's `row-table` row (`skills/objectstack-ui/rules/pages.md`) teaches no `rowActions` key today, so no sentence there names the vocabulary this widens\n\n## 维护者速读\n\n- 管理员在页面行表格的“⋮”菜单里点“移出组织”这类危险操作时，菜单项显示为红色，确认弹窗的确认按钮也变成红色危险样式，与记录详情页“删除”一致；未标记的行操作外观不变。\n- 替云端成员与席位页面解决：移出成员会立刻收回对方的登录、会话和密钥，但确认按钮此前是普通蓝色，容易误点。\n- 只影响写了危险标记的行操作；写错取值时页面显示错误面板、不会发出请求；可随本 PR 直接撤回。\n- 无。\n\n## What changes\n\nA `row-table` row action takes an optional `variant`, reusing the object action's own key and value (`@objectstack/spec` `ActionSchema.variant`, where `danger` is the destructive mark). No second spelling such as `destructive` is introduced; the card's prose used that word, the dispatch order ruled the object action's spelling.\n\n- **Value subset: `danger` only.** Every row action is an entry in the row's \"⋮\" menu (the block draws no inline button), so the button styles `primary`, `secondary`, `ghost` and `link` would be accepted and drawn no differently. Enforce-or-remove: the zod arm takes `z.enum(['danger'])`, and the block's reader (`readRowTableActions`) refuses any other value with the error panel naming `rowActions[i].variant`.\n- **Confirm button.** The block hands `variant` to the page's action runner, whose `confirmOptions` already turns `variant: 'danger'` into `destructive: true`; the console's `ActionConfirmDialog` then paints the confirm button with the destructive button style, the same path the record page's Delete takes. No runner or dialog code changes.\n- **Menu entry.** A danger entry gets `text-destructive focus:text-destructive`, the class the list view row menu (`RowActionMenu`, `data-table`) gives a danger object action.\n- **A non-danger action is unchanged**: no `variant` is sent, no class is added.\n- Declaration and docs: the TS authoring face (`RowTableRowAction.variant` in `product-blocks.ts`, held equal to the zod arm by `zod-mirror-parity`), the registry input description in `productBlocks.tsx`, the `@object-ui/app-shell` README key list, `content/docs/ui/pages.mdx` and `content/docs/frontend/data-source.mdx`. Changeset: `@object-ui/types` minor, `@object-ui/app-shell` minor (the #41731 precedent for this block).\n\nRead first, by risk:\n1. `ui/packages/app-shell/src/console/blocks/rowTableActions.tsx` — the `variant` read in `readRowTableActions` and the `variant` spread into `execute`.\n2. `ui/packages/types/src/zod/product-blocks.zod.ts` — the new `variant` row on `RowTableRowActionSchema`.\n3. `ui/packages/app-shell/src/console/blocks/__tests__/rowTableActions.consoleRuntime-40180.test.tsx` — the real-dialog pin.\n\n## Tests\n\nTest first: the new pins were committed and run red before the fix (11 failed, the two \"unchanged\" pins passing), then green.\n\n<details><summary>Red, then green (ui root vitest, both row-table action files)</summary>\n\nRed, on the test-only commit:\n\n```\nTests  11 failed | 81 passed (92)\n```\n\nGreen, after the fix (the two row-table files plus `zod-mirror-parity`, `imported-defaults-8317`, `product-block-arms-12197` and the rest of `console/blocks/__tests__`):\n\n```\nTest Files  9 passed (9)\n     Tests  557 passed (557)\n```\n\n</details>\n\n- `rowTableActions-40180.test.tsx`, new top-level `describe('row-table row action variant (objectstack#41480)')`: a danger action's confirm handler is asked with `destructive: true` and its menu entry carries `text-destructive`; a plain action's options carry no `destructive` and its entry no class; the reader refuses `primary`, `destructive` and `42`; the zod arm accepts `danger` and refuses `primary`, `secondary`, `ghost`, `link`, `destructive` at path `variant`.\n- `rowTableActions.consoleRuntime-40180.test.tsx`: through the real console action runtime, a danger action's `ActionConfirmDialog` confirm button carries `bg-destructive`; a plain one does not.\n\n<details><summary>Package test and type-check</summary>\n\n```\npnpm --filter @object-ui/types test        Test Files 395 passed (395) · Tests 10579 passed (10579)\npnpm --filter @object-ui/types type-check  exit 0\npnpm --filter @object-ui/app-shell type-check  exit 0\neslint --no-inline-config (the 6 changed ui files)  0 errors; warning count on rowTableActions.tsx equal to main\n```\n\n</details>\n\n<details><summary>Local gate subset at 2d7eab3f4 (dispatch-gates --commands, 73 families)</summary>\n\nEvery command of `node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` at `2d7eab3f4` was run, exit captured before any pipe: 73 of 73 exit 0, plus `pnpm check:changeset-fixed` exit 0. Two needed a second run: `check:skill-examples` first refused with exit 3 (PREREQUISITE: `@objectstack/client-react` dist stale), then exit 0 after building that package (`351 prose examples type-check`); `check:query-options-erasure` hit a 300 s local cap (exit 124) on a shared box, then exit 0 under a longer cap (`ratchet holds ... none new`). `pnpm --dir ui exec vitest run scripts/`: 174 files passed, 2 skipped. `--ran` reconciliation: `73 derived, 73 run, 0 NOT-MEASURED, 0 UNRUN`. Families CI runs and this list does not carry are read from this PR's check-runs, not re-run here.\n\n</details>\n\n## Acceptance notes\n\n- **Param dialog half is #41603, not here.** A danger action that also declares `params` opens the runner's param dialog instead of the yes/no confirm; that dialog's submit button does not read `variant` yet, which is exactly #41603 (its file is held by another claim). Here such an action still gets the destructive menu entry.\n- **A danger action with no `confirmText` runs without asking**, as before: `variant` styles a confirmation, it does not add one.\n- No liveness-ledger row and no generated reference were owed: the liveness ledger (`packages/spec/liveness/`) and the authorable-surface baselines cover `packages/spec` keys, and `row-table` is not in the public-tier `sdui.manifest.json`; the prior row-table widening (#41731) touched neither.\n\n## Verification\n\nTwo minutes: `cd ui && pnpm exec vitest run packages/app-shell/src/console/blocks/__tests__/rowTableActions.consoleRuntime-40180.test.tsx` — expect every case green, including \"draws a danger action's confirm button destructive, as the record delete does\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHB7tfziZ6QPUdqCuSb)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHB7tfziZ6QPUdqCuSb -->"
+}

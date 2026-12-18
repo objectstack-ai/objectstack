@@ -2,8 +2,8 @@
   "number": 41820,
   "kind": "issue",
   "title": "ADR-0011: record the pending-confirmation seams as merged and drop confirmText from the destructive triggers",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "documentation",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T17:22:00Z",
-  "updated_at": "2026-12-17T18:13:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T00:23:00Z",
+  "closed_at": "2026-12-18T00:06:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41820",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · card #38324 (PR #41819), dev finding relayed by zone oy-ai\nIf-never-done: shipped-text — ADR-0011 tells readers the pending-confirmation seams are still unmerged and lists `confirmText` as a destructive trigger, contradicting the shipped spec.\n\n## What\n\n`docs/adr/0011-actions-as-ai-tools.md` is out of date in two places, read by the #41819 dev:\n- its revision note (around lines 268–275) still describes the two pending-confirmation seams as unmerged future work;\n- around line 232 it still lists `confirmText` as a destructive trigger.\n\n`packages/spec` `ai-service.ts` records ruling 7237978621 option A (the seams merged). The ADR is the remaining half of #38324's ADR box; #41819 covers the docs page. Governed surface (`docs/adr/**`), Tier H.\n\n## Done when\n\n- The revision note records the seams as merged under ruling 7237978621 option A, dated.\n- The destructive-trigger list matches the spec.\n- Nothing else in the ADR changes.\n\nDedupe words: ADR-0011, pending confirmation seams, confirmText destructive trigger, ruling 7237978621."

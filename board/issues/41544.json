@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T22:28:34Z",
-  "updated_at": "2026-12-17T19:44:26Z",
+  "updated_at": "2026-12-17T20:25:39Z",
   "closed_at": "2026-12-17T19:44:26Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -29,7 +28,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41544",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzj7Jo7fyFWKKvjqeZG\n\nIf-never-done: customer-visible — the Studio fallback's Try again cannot recover a failed chunk load; the user is stuck on the error until they choose Go home or reload by hand.\n\nSource: fleet (L1 N1 on PR #41542, review 7751890380; filed at the seat's word). Grading asked by the seat: `area:fleet` · Bug · p3.\n\n## What happens\n\nPR #41542 (#41189) wraps `/studio` in `StudioChunkRecovery` (`ui/apps/console/src/components/studioChunkRecovery.tsx`): a rejected builder chunk reloads the page once, then falls to the app-shell `ErrorBoundary` fallback (Try again / Go home). `React.lazy` keeps its rejected payload for the page's life, so Try again remounts a subtree that throws the same error at once, and with the reload counter at 1 the fallback draws again. Only Go home or a manual reload get out. The module docblock says Try again \"remounts the subtree\", which is literally true but recovers nothing for this error.\n\n## Done when\n\n- For a chunk-load failure, the fallback offers a Reload action (a `location.reload()`, resetting the guard) instead of, or beside, Try again; any other error keeps today's fallback.\n- Uses existing translated strings if one fits; a new string is a `Clause-②: yes` widening and says so.\n- Pinned beside `StudioRoute.chunkRecovery-41189.test.tsx`; the docblock line is corrected."

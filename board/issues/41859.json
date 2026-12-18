@@ -1,0 +1,34 @@
+{
+  "number": 41859,
+  "kind": "pull_request",
+  "title": "fix(cloud-connection)!: the marketplace install door admits manage_metadata holders only",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T01:58:51Z",
+  "updated_at": "2026-12-18T02:14:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41859",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67x4fwi7k7ZDAP84CX9bXxQ55)_\n\nNo card: a seat order.\n\n## What changes\n\n`POST /api/v1/cloud-connection/install` now admits the callers the install-local doors admit for a package install:\n\n- a signed-in session that holds `manage_metadata`, read through `resolveAuthzContext` as the install-local doors read it (`INSTALL_LOCAL_CAPABILITY`);\n- under a walled tenancy posture, the platform operator only, judged by `walledCatalogWriteVerdict`, the predicate the install-local doors ask.\n\nBoth checks run after the session check and before the cloud-unconfigured answer, before the body is read and before any control-plane call. Any other caller gets `403 PERMISSION_DENIED` naming the capability, and nothing is sent to the control plane. A permission store that cannot be read is re-raised (`503`), as on the connection-changing doors. The unmanaged branch keeps its existing downstream check at the install-local door.\n\n- `cloud-connection-plugin.ts`: the surface's one grant reading (`holdsPlatformSettings`) becomes `resolveCallerGrants`, which returns the capabilities, the posture rung and the tenancy posture; `holdsPlatformSettings` and the new `refuseMarketplaceInstall` both ask it. Stale comments corrected (who obtains a session, the service-mode call, the `/install-namespace` gate note).\n- `cloud-connection-route-ledger.ts`: the two route notes say what each door now asks.\n- Tests: the existing install harnesses grant `manage_metadata` to their installer, so the cases about something else still reach it; one envelope pin added for the new `403`.\n\n## Why\n\nAn install through the control plane registers the package's metadata in this environment exactly as an install-local one does, so the two doors should admit the same callers. Before, this door admitted any signed-in session of the environment.\n\n## Verification\n\n- New pins (top-level `describe` in `cloud-connection-setup-access.pin.test.ts`, real resolver over grant rows): 54 cases, single-environment and multi-tenant, with the service key and the stored device token. Refused: a member, an organization administrator and a `manage_platform_settings` holder without `manage_metadata`, each with zero outbound calls, and before the body is read; under a walled posture, an organization's `manage_metadata` holder. Controls: a platform admin and an organization-scoped `manage_metadata` holder install; the platform operator installs under the wall.\n- All 54 pass on this head.\n- `@objectstack/cloud-connection`: 1600 of 1600 tests pass; `typecheck` and eslint clean on the touched files.\n- Gates run locally, all green: `doc-authoring`, `role-word`, `authz-resolver`, `slot-lookup`, `route-envelope`, `error-code-casing`, `error-status-conformance`, `durability-log-level`, `optional-error-sink`, `startup-registry-verdict`, `empty-changeset`, `changeset-fixed`, `adr-0087-registration`, `route-ledger-census`, `cross-package-test-inputs`, `test-source-alias`.\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\n\nChangeset: `@objectstack/cloud-connection` patch, BREAKING (accept-set narrowing), ADR-0087 `not-required (no-migration-prescription)`.\n\nFollow-ups, not in this PR:\n\n- The Console's package page and list (`ui/packages/app-shell/src/console/marketplace/`, `installPackage` in `marketplaceApi.ts`) still offer Install to a caller without `manage_metadata`; the door's `403` message is what they show. Hiding or explaining the button (`useCanAuthorMetadata`) touches both pages and their tenant-versus-cloud routing, so it is its own change.\n- The session-only read doors (`/installation`, `/install-namespace`, `/installed`, `/org-packages`) keep their rule.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAnW5vHTgN2Fo3SxbBo\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01J8VVAnW5vHTgN2Fo3SxbBo)_\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 41846,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): person-only sys_user actions are not offered on an AI service account row",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T00:35:23Z",
+  "updated_at": "2026-12-18T01:27:21Z",
+  "closed_at": "2026-12-18T01:27:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T01:27:19Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41846",
+  "body": "Part of #41777\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置 → 用户里打开 AI 服务账号时，不再看到「设置密码」「设置经理」「模拟用户」三个按钮；普通人员那一行不变。\n- 属于 AI 服务账号（后台运行的 AI 身份）验收问题的前两项之一：服务账号不再提供只对人有意义的操作。\n- 出错的后果是这三个按钮在人员行上也消失或在服务账号行上仍出现；只改按钮显示条件，可直接撤回。\n- 请裁定：列表里服务账号的占位邮箱和「本地账号」标签该怎么显示（三个方案见验收说明），裁定前这一项没有动。\n\n## What changes\n\n`sys_user` (`packages/platform-objects/src/identity/sys-user.object.ts`): three person-only admin actions gain the existing `AGENT_ROW` exclusion (`has(record.principal_kind) && record.principal_kind == \"agent\"`) in their `visible` predicate. ADR-0151 says surfaces that mean people, not principals, filter by `principal_kind`.\n\n- `set_user_password` (card ask 1): the account never signs in and holds no password.\n- `set_user_manager` (card ask 1): the account reports to no manager. Its accountable owner is `accountable_user_id`, set at registration.\n- `impersonate_user` (the \"same one-term change\" the dispatch allows): the account never holds a session, and plugin-auth's `session.create.before` already refuses the impersonation session for it (`service-account-identity.ts`, `refuseAgentAccountSession`). So the button could only end in a refusal.\n\n`remove_user_manager` is deliberately left as it is. It is offered only where `manager_id` is set, so a link already on an account's row can still be cleared. No door changes. No translated string changes: only predicates and code comments moved, so the generated translation bundles are byte-identical.\n\nCard ask 2 (the list row's placeholder email and the \"Local Account\" label) is **not** in this PR. See Acceptance notes. Card ask 3 (the Background panel link) waits behind #40333, per the claim's Split line.\n\n**Read first** (riskiest first):\n1. `sys-user.object.ts`, the `set_user_manager` `visible` hunk. The old pin said this predicate reads no record column, so that a server refusal is never copied into the client. The new term reads the row's KIND, not a refusal. `sys-user-set-manager-action.test.ts` now pins exactly `['principal_kind']`.\n2. `managed-user-lifecycle-visibility.test.ts`, the new top-level `describe` (truth table).\n3. `platform-objects.test.ts`, the three exact-predicate rows of the lowering table.\n\n## Tests\n\nThe new top-level `describe` in `managed-user-lifecycle-visibility.test.ts` evaluates each predicate through `@objectstack/formula`'s `celEngine`, the same way the file's other tests do:\n- an agent row is offered none of the three: self-hosted, with no flag served, and managed;\n- CONTROL: a person's local row, a person's IdP-provisioned row, a row with no stored `principal_kind`, and the sparse face (id only) are each offered all three, self-hosted;\n- CONTROL: a person's row on a managed environment keeps Set Manager (Set Password and Impersonate stay hidden there by their own rules);\n- CONTROL: an organization owner without platform-admin standing is offered none.\n\nTwo existing exact pins were updated: `platform-objects.test.ts` (lowering table) and `sys-user-set-manager-action.test.ts` (the column set, and the standing term `remove_user_manager` leads with).\n\n<details><summary>Package test and typecheck (run on 08550fb00's code; that commit added only the changeset)</summary>\n\n```\npnpm --filter @objectstack/platform-objects build && pnpm --filter @objectstack/platform-objects test && pnpm --filter @objectstack/platform-objects typecheck\n Test Files  153 passed (153)\n      Tests  2721 passed (2721)\ncheck:test-typecheck: OK — @objectstack/platform-objects's test layer compiles under packages/platform-objects/tsconfig.test.json\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Ablations (scripts/ablation-replace.mjs; anchor hit, blob moved, restored blob == HEAD, git diff HEAD empty)</summary>\n\n- `set_user_password`: `&& !(${AGENT_ROW})` replaced with `&& true`. Result: `expected [ 'set_user_password' ] to deeply equal []`, 1 failed / 15 passed.\n- `set_user_manager`: the `&& !(${AGENT_ROW})` term removed. Result: `expected [ 'set_user_manager' ] to deeply equal []`, 1 failed / 15 passed.\n- Two earlier attempts on `set_user_password` were not counted. In the first, the tool refused its own evidence because the replacement text was a substring of the anchor, and the file was restored. In the second, a CEL comment made every predicate fault (7 red), which says nothing about this term.\n</details>\n\n## Acceptance notes\n\n**Card ask 2 needs a decision, and no code here touches it.** The list row is drawn like this on origin/main:\n- the `all_users` view's columns, `email` and `source` (`sys-user.object.ts`, `listViews.all_users.columns`);\n- `source`'s option label for the stored value. An account's row stores `env_native` (\"Local Account\" / 本地账号), as ADR-0151 records: \"Its `sys_user.source` is `env_native` (ADR-0135 D2/D4)\";\n- the Console's generic cells, which draw stored values as they are: `ui/packages/fields/src/index.tsx` `SelectCellRenderer` and `EmailCellRenderer`.\n\nA list column has no per-row condition (`ListColumnSchema`, `packages/spec/src/ui/view.zod.ts`). A formula field's `returnType` has no `select`, so a computed label would not be translated. Neither half can be done inside this claim's file surface without either changing a decided contract or a renderer outside it. The options, with costs, are in the os-dev report on the card:\n- (A) a renderer rule for an agent row in `ui/packages/fields`, or in the grid;\n- (B) a per-row display capability in the spec;\n- (C) add a `principal_kind` column to `all_users`. In-surface and translated, but it shows \"Person\" on every human row and leaves the placeholder email visible.\n\nObservation, not filed: `admin/set-user-manager` still accepts an agent row if it is called directly. The predicate is display only, as every `visible` is.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/platform-objects exec vitest run --maxWorkers=2 src/identity/managed-user-lifecycle-visibility.test.ts`. Expected: 16 passed, including the `[ADR-0151]` describe's 7 cases.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb -->\n"
+}

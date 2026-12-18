@@ -1,0 +1,37 @@
+{
+  "number": 41848,
+  "kind": "pull_request",
+  "title": "fix(objectql): a package-stamped authored action binds at its package's coordinate",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T00:58:41Z",
+  "updated_at": "2026-12-18T02:18:31Z",
+  "closed_at": "2026-12-18T02:18:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T02:18:29Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41848",
+  "body": "Fixes #41815\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 环境里自建的应用包,其脚本动作以前只有不带包名调用能跑;按包名调用(REST 带命名空间路径、MCP 带命名空间运行、带命名空间的直接调用、AI 工具记录的同名双持有者情形)一律报「找不到动作」,现在都能跑到该包自己的动作。\n- 替云端问答和 AI 工具补齐按包寻址:自建包的脚本动作此前只能靠不带包名的调用碰运气。\n- 出错只影响按包名调用自建包动作这一条路径,表现为仍报找不到或调到错误的包,不会写错数据;回退本次改动即可撤回。\n- 无\n\n## What changes\n\n- `packages/objectql/src/plugin.ts` (`resyncAuthoredActionsNow`): a package-stamped authored body (a real `_packageId`, never the `sys_metadata` sentinel) is bound at its package's coordinate, still under the `metadata-service` label; a package-less row passes nothing and stays in the environment slot `''`. The union key is now `PACKAGE|OWNER:NAME`, so two packages' authored rows of one name on one object each bind their own body.\n- `packages/objectql/src/engine.ts` / `engine-actions.ts`: `ObjectQL#registerAction` takes an optional trailing `coordinate` (seat ruling, option A). The facet places the entry in that slot and, at an explicit coordinate, the unqualified slot holds the same entry object, so `coordinateOfUnqualified` names the real coordinate. `engine.ts` is a facade at its line ceiling (`check:facade-delegation-only`), so the contract text lives on the facet.\n- `packageScopedReach`: a plain authored body (label `metadata-service`, not an override) is never a shared fallback, so another package's call does not reach P's body (it did not while the body sat in `''`). Every pre-existing entry keeps the label judgement; a broader code-owner judgement was tried first and reverted because it changed 26 pinned cases in runtime `action-package-addressing.test.ts` (an override bound at a package's coordinate is reached by a handler-less package's call there, by pin).\n- Unchanged and pinned: teardown `removeActionsByPackage('metadata-service')` prunes every slot; the bare-dispatch owner count (`codeOwnerOf`); the runtime 503 plane gate reads the `metadata-service` label, which both listings still report.\n- `packages/runtime/src/tool-record-door.ts`: comment only. The sole-declaration bare dispatch from #41813 stays: the door runs the declaration exactly as the action door does (one attribution path), and the qualified two-holder branch now reaches the target's own body. Its rationale comment, which said a qualified dispatch reaches nothing, is corrected.\n\n## Tests\n\nSee the os-dev-report on #41815 for real output. Summary: objectql full local project 664 files / 15168 passed; runtime action suites 10 files / 2733 passed plus 39 registration-touching files / 1175 passed; both typechecks (test layers included) clean; 81 derived gate families reconciled (80 run, 1 NOT-MEASURED: `check:dual-build-cjs-loads`, prerequisite). Ablations A1 to A7 each red, restored to the HEAD blob.\n\n## Acceptance notes\n\n- Two packages' authored rows of one name on one object now both bind. A call that names no package then runs the last-registered body (authored entries are never owners in the engine's count, unchanged by ruling); the declaration doors refuse such a bare call upstream. Not changed here.\n\n## Verification\n\nRead first: `engine-actions.ts` `registerAction` + `isSharedEntry`; `plugin.ts` resync hunk; the new describe in `plugin-authored-actions.test.ts`.\nTwo-minute check: `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/plugin-authored-actions.test.ts` prints `Tests 37 passed (37)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHA8qx4y6MqPfha3rWb\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHA8qx4y6MqPfha3rWb -->\n"
+}

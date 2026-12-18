@@ -15,18 +15,20 @@
     "bug",
     "domain:spec",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T20:07:26Z",
-  "updated_at": "2026-12-17T20:15:28Z",
+  "updated_at": "2026-12-17T23:42:07Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41833",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nA validation rule that reads through a nullable reference without a null guard (for example `record.parent.name > 'a'` or `record.owner_id.name > 'a'`) gets no null-guard finding at build or at either door, but at run time every write where the reference is empty is refused with \"no single related record\".\n\nEvidence: scratch engine and lint runs on `origin/main` `046b43c3`, recorded in dev report 7817029359 on #41004 (out-of-scope finding 2, class a), found while building PR #41826. Related family: the null-guard rules of #41004 / #41005 / #34196. Not reproduced by the seat.\n\n## Done when\n\n- A validation rule that hops through a nullable reference unguarded gets the null-guard finding at build and at both doors, as the flow and hook sites already do for bare nullable columns.\n- A test pins the finding and its guarded control.\n\nDedupe words: null guard, hop, nullable lookup, validation rule, related record."

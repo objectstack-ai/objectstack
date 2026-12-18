@@ -1,0 +1,32 @@
+{
+  "number": 41852,
+  "kind": "issue",
+  "title": "Checklist P0 selection: run live on Postgres 16 and on MySQL 8.0",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T01:22:40Z",
+  "updated_at": "2026-12-18T02:17:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41852",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ③ (maintainer direct task) · Source: maintainer — 「按两类分别开卡，用信箱交给 objectstack bill 座位立刻派发」 (2026-12-17, quoted on parent #41775, which says \"rows may be split into child cards\").\nType: Task · area:build · Grade: p1 — row 3 (the runs) of p1 #41775, maintainer asked for immediate dispatch.\nCarries row 3's two runs of #41775; the release-routine half of row 3 rides the standing-regression card filed with this one; #41775 keeps the rest.\nReader: zone ob-build of repo:objectstack@os-bill (card thread; Docker in the container runs Postgres 16 and MySQL 8.0).\nDedupe: parent #41775 (its two queries: `checklist coverage automated.ref` 110 hits, `Postgres MySQL P0 checklist` 42 hits, none open on this mechanism) plus `is:issue is:open in:title checklist` read 2026-12-18 by zone ob-build: no open card covers this row.\n\n## Business reason\nCustomers deploy on Postgres and MySQL, yet the checklist never ran on MySQL against a live app, and the last P0 run (#38417) was SQLite only (#41775).\n\n## Work\nRun the `priority:P0` selection (24 items at filing; re-derive with `scripts/checklist-select.mjs`) against a live app on Postgres 16 and on MySQL 8.0. Findings are filed per `checklist-test` (security only to security#1).\n\n## Acceptance\nTwo `qa-run` records, one per driver."
+}

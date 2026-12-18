@@ -2,8 +2,8 @@
   "number": 41265,
   "kind": "issue",
   "title": "Sign-in page greets \"Welcome back\" on a fresh install with sign-up turned off",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T10:15:20Z",
-  "updated_at": "2026-12-14T13:30:39Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T00:44:14Z",
+  "closed_at": "2026-12-18T00:43:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41265",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvbT1LeaHGaqNuQuT1\n\nFiling gate: ① product defect with a named location · Source: fleet (zone ot-ux, out-of-scope finding from the review of PR #41240 for #40859; reach: any fresh deployment started with `OS_DISABLE_SIGNUP` set).\n\n## What happens\n\nOn a deployment nobody has an account on yet, started with `OS_DISABLE_SIGNUP`, the sign-in card reads \"Welcome back\" although nobody has ever signed in. PR #41240 makes the card neutral (\"Sign in to your account\") on an empty deployment only under a walled tenancy posture.\n\nCause (reading at PR #41240 head 359a2254): `needsOwnerProbe` returns false when `disableSignUp` is set, so the owner probe never runs and `unownedSignIn` in `ui/apps/console/src/pages/auth/LoginPage.tsx` (comment near the `unownedSignIn` declaration) cannot become true there.\n\n## Expected\n\nWith sign-up off and no account yet, the card asks to sign in without welcoming anyone back (the pack's existing `auth.login.title` / `auth.login.description`), as it already does under a walled posture.\n\nDone when: a fresh `OS_DISABLE_SIGNUP` deployment's sign-in card reads the neutral title, pinned by a test beside `LoginPage.firstOwnerSetup`; a deployment with accounts keeps \"Welcome back\"."
