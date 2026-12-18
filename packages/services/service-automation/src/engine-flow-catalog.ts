@@ -202,6 +202,12 @@ export class FlowCatalogModule {
         private readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'],
         private readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'],
         private readonly describeUnboundReason: EnablementModule['describeUnboundReason'],
+        /**
+         * [#41942] What `placeFlowSlot` would throw for `(name, arm)`, read
+         * without placing anything — `AutomationEngine`'s mirror of that
+         * method's refusal half, asked by {@link judgeFlowWrite}.
+         */
+        private readonly flowSlotPlacementRefusal: (name: string, arm: FlowContender) => Error | undefined,
     ) {}
 
     // The fields the bodies read that this module does not own, each read
@@ -355,8 +361,16 @@ export class FlowCatalogModule {
         return dryRunBody.call(host, definition, options ?? ({} as FlowDryRunOptions));
     }
 
-    /** The body of `AutomationEngine#registerFlow`; the method's docblock there is its contract. */
-    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options: FlowRegistrationOptions = {}): FlowParsed {
+    /**
+     * The arm and the parse posture {@link registerFlow} reads `definition`
+     * under — one reading, shared with {@link judgeFlowWrite}, so the judge
+     * and the registration cannot disagree about either.
+     */
+    private registrationReading(
+        definition: unknown,
+        armedFrom: FlowContender | undefined,
+        options: FlowRegistrationOptions,
+    ): { arm: FlowContender; posture: ParsePosture } {
         const arm: FlowContender = armedFrom
             ?? (definition !== null && typeof definition === 'object' ? this.flowArms.get(definition) : undefined)
             ?? { source: 'runtime' };
@@ -365,9 +379,24 @@ export class FlowCatalogModule {
         // back the definition it held, as the arm above is kept): that body is
         // put back as it was armed, never refused for what it was armed past.
         const heldAtRest = definition !== null && typeof definition === 'object' && this.flowAtRestFindings.has(definition);
-        const { parsed, findings } = this.judgeFlowRegistration(
-            name, definition, options.posture ?? (heldAtRest ? 'at-rest' : 'strict'),
-        );
+        return { arm, posture: options.posture ?? (heldAtRest ? 'at-rest' : 'strict') };
+    }
+
+    /** The body of `AutomationEngine#judgeFlowWrite`; the method's docblock there is its contract. */
+    judgeFlowWrite(name: string, definition: unknown): FlowParsed {
+        const { arm, posture } = this.registrationReading(definition, undefined, {});
+        // The two refusals {@link registerFlow} raises before it changes
+        // anything, in its order: the definition's own, then the slot's.
+        const { parsed } = this.judgeFlowRegistration(name, definition, posture);
+        const slotRefusal = this.flowSlotPlacementRefusal(name, arm);
+        if (slotRefusal) throw slotRefusal;
+        return parsed;
+    }
+
+    /** The body of `AutomationEngine#registerFlow`; the method's docblock there is its contract. */
+    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options: FlowRegistrationOptions = {}): FlowParsed {
+        const { arm, posture } = this.registrationReading(definition, armedFrom, options);
+        const { parsed, findings } = this.judgeFlowRegistration(name, definition, posture);
 
         // ADR-0018 §M1 — node types are validated against the live action
         // registry, but NOT here: the check moved to the moment the vocabulary
