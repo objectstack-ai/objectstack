@@ -3548,6 +3548,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "岗位扩展",
+    description: "客户对已安装应用的岗位添加或移除的权限集"
+  },
   capability: {
     label: "能力",
     description: "软件包定义的一项权限；通过权限集授予"

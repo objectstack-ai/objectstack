@@ -3548,6 +3548,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "ポジション拡張",
+    description: "顧客がインストール済みアプリのポジションに追加または削除する権限セット"
+  },
   capability: {
     label: "ケイパビリティ",
     description: "パッケージが定義する権限。権限セットを通じて付与します"

@@ -111,6 +111,7 @@
 import { createHash } from 'node:crypto';
 import {
   METADATA_ACTIVATION_TABLE,
+  positionGrantedSets,
   type SecurityCatalogEntry,
   type SecurityCatalogReader,
 } from '@objectstack/core';
@@ -422,9 +423,19 @@ export async function collectAccessUpgradeFindings(
         type, name, packageId: nameOf(row.package_id) ?? null, switchedOff: row.active === false || row.active === 0,
       });
     }
+    // [#41796, ADR-0168 D3.2] The sets each position grants — its definition's
+    // as its app pair's `position_extension` adjusts them — read once.
+    const grantedByPosition = new Map<string, string[]>();
+    for (const p of positions) {
+      try {
+        grantedByPosition.set(p.name, (await positionGrantedSets(deps.catalog, p)).sets.map((set) => set.name));
+      } catch (e) {
+        throw new ReportStop('catalog-unreadable', 'the security catalog', e);
+      }
+    }
     const bindingPositions = (set: string): string[] =>
       positions
-        .filter((p) => Array.isArray(p.definition?.permissionSets) && (p.definition.permissionSets as unknown[]).includes(set))
+        .filter((p) => grantedByPosition.get(p.name)?.includes(set) === true)
         .map((p) => p.name)
         .sort();
     for (const row of ledger) {

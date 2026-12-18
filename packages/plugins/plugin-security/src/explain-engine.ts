@@ -86,7 +86,7 @@ import {
 import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { isExternalAudienceContext, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { isExternalAudienceContext, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import {
   batchedFixedReadLeafResolver,
   resolveFixedReadLeavesAtRecord,
@@ -1703,9 +1703,12 @@ async function positionBindingsOf(deps: ExplainEngineDeps, positions: readonly s
     const boundBy = new Map<string, string>();
     for (const position of positions) {
       const entry = await catalog.resolve('position', position);
-      const listed = (entry?.definition as { permissionSets?: unknown } | undefined)?.permissionSets;
-      for (const name of Array.isArray(listed) ? listed : []) {
-        if (typeof name === 'string' && name !== '' && !boundBy.has(name)) boundBy.set(name, position);
+      if (!entry) continue;
+      // [ADR-0168 D3.2] The EFFECTIVE sets — the customer's adjustment
+      // composed beside the app's declaration by the one function every reader
+      // calls; an unreadable adjustment distributes none (D4.7).
+      for (const { name } of (await positionGrantedSets(catalog, entry)).sets) {
+        if (!boundBy.has(name)) boundBy.set(name, position);
       }
     }
     return boundBy;

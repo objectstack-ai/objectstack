@@ -74,6 +74,19 @@ export { judgePairValidationRuleNames, packageRuleHolders, pairValidationRuleNam
 // The name a list read slots an item under (an `object_extension` body's is its target), for the
 // list doors outside this package that name each listed item the way `get_metadata_item` reads it.
 export { OBJECT_EXTENSION_TYPE, listSlotNameOf } from './protocol-object-extension-item.js';
+// [ADR-0168 D3.2] The `position_extension` item: its type, its manifest collection, the doors' judge
+// and the registration every sync makes (the CLI, the pair install and the tests read them).
+export {
+    POSITION_EXTENSION_TYPE,
+    POSITION_EXTENSIONS_KEY,
+    POSITION_EXTENSION_ITEM_SCHEMA,
+    positionExtensionItemRefusal,
+    registerStoredPositionExtension,
+    resyncStoredPositionExtensions,
+    type PositionExtensionRegistry,
+    type PositionExtensionItemSubject,
+    type StoredPositionExtensionReads,
+} from './protocol-position-extension-item.js';
 export { PAIR_VALIDATION_RULE_RENAME_ID, renameStoredPairValidationRules, withStoredPairRuleRenames, type StoredPairRuleRenameRegistry, type StoredPairRuleRenameResult, type StoredPairRuleRenameSubject } from './protocol-stored-pair-validation-rule-rename.js';
 // [#39738] Each served validation rule's package, and the `.custom` copies the fold holds: the
 // registry fold writes it on the object it serves, the served object read reads it.

@@ -23,7 +23,7 @@ import { mapRelationConditions, narrowNumberComparands } from './number-comparan
 import { lowerRelationSite, relationReadDriverRefusal } from './relation-filter-lowering.js';
 import type { RelationFilterSite } from './relation-filter-lowering.js';
 import { SystemFieldName } from '@objectstack/spec/system';
-import { judgeCollectionItemOwnerStamp } from '@objectstack/spec/kernel';
+import { judgeCollectionItemOwnerStamp, isCustomizationPackage } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { FlowFunctionEffect } from '@objectstack/spec/automation';
 import { filterTokenContextFrom, resolveFilterTokens } from '@objectstack/core';
@@ -4636,6 +4636,11 @@ const METADATA_ARRAY_KEYS = [
   // `security`-domain type (`engine-security-catalog-package-door.test.ts`).
   // `roles` stays in the list as the inert retired spelling it already was.
   'roles', 'positions', 'permissions', 'capabilities', 'profiles', 'sharingRules', 'policies',
+  // [ADR-0168 D3.2] A pair's adjustments of its base's positions: registered
+  // as items of `position_extension`, each under the position it adjusts
+  // (`resolveMetadataItemName` reads `extend`) and stamped with the pair, so
+  // the security catalog finds the pair's row by the position's name.
+  'positionExtensions',
   // [ADR-0142 D1/D5] Ownership queues and the assignment rules that route
   // inserted rows into them — both read from the registry on every use (the
   // queue service, the assignment seam), so a declaration must reach it with
@@ -4725,6 +4730,11 @@ function resolveMetadataItemName(key: string, item: any): string | undefined {
   // refused at the authoring and metadata doors before this seam sees it.
   if (key === 'views' && isAggregatedViewContainer(item)) {
     return deriveViewContainerObject(item);
+  }
+  // [ADR-0168 D3.2] A position extension carries no `name`: it is filed under
+  // the position it adjusts (`extend`), one per package, as its stored row is.
+  if (key === 'positionExtensions') {
+    return typeof item.extend === 'string' && item.extend !== '' ? item.extend : undefined;
   }
   if (item.name) return item.name;
   if (item.id) return item.id;
@@ -5277,6 +5287,23 @@ export function packageBodyObjectAndAppOwnerStampRefusal(
 }
 
 /**
+ * [ADR-0168 D3] The install's refusal of `positionExtensions` carried by a
+ * package that is not an app's paired `.custom` package — the words the build
+ * gives (`applyPositionExtensionPairGate`), in the registration envelope.
+ */
+function positionExtensionNotPairRefusal(ownerId: string, sourceLabel: string): Error {
+  const err = new Error(
+    `${sourceLabel} '${ownerId}': \`positionExtensions\` are written only by an app's paired \`.custom\` package `
+    + `(ADR-0168 D3), and '${ownerId}' is not one. Move these entries into the pair of the app that declares each `
+    + 'position (`<app id>.custom`), or delete them.',
+  ) as Error & { code: string; status: number; httpStatus: number };
+  err.code = 'VALIDATION_ERROR';
+  err.status = 400;
+  err.httpStatus = 400;
+  return err;
+}
+
+/**
  * [#28697] Every refusal the collection seam (`registerMetadataCollections`)
  * raises that the body alone decides, asked over a package body or a nested
  * plugin BEFORE anything of the package registers. The first refusal found,
@@ -5305,6 +5332,20 @@ export function packageBodyCollectionRefusal(
     if (key === 'picklistExtensions') continue;
     const items = (source as any)?.[key];
     if (!Array.isArray(items) || items.length === 0) continue;
+    // [ADR-0168 D3] Only an app's paired `.custom` package writes a position
+    // extension: refused at the install as at the build
+    // (`applyPositionExtensionPairGate`, `@objectstack/spec`) and the item doors.
+    if (key === 'positionExtensions') {
+      if (!isCustomizationPackage(ownerId)) return positionExtensionNotPairRefusal(ownerId, sourceLabel);
+      // The pair is read off the row's `_packageId`, so a body stamped for
+      // another package would speak for that package: refused, with the
+      // registration door's own words.
+      for (const item of items) {
+        const refusal = collectionItemOwnerStampRefusal(item, 'position_extension', resolveMetadataItemName(key, item) ?? '(unnamed)', ownerId);
+        if (refusal) return refusal;
+      }
+      continue;
+    }
     for (const item of items) {
       const itemName = resolveMetadataItemName(key, item);
       // The seam skips (and warns about) an item with no derivable name.

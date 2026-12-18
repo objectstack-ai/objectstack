@@ -56,8 +56,11 @@
  */
 
 import {
+  AuthzStoreUnavailableError,
   catalogEntryAddress,
   isGrantActive,
+  positionGrantedSets,
+  type PositionGrantedSet,
   permissionSetAddressKey,
   permissionSetHolderIsPlatform,
   resolveCatalogReference,
@@ -1427,9 +1430,9 @@ export class DelegatedAdminGate {
     if (carried === null) {
       return { reason: `position '${positionName}' is not in the security catalog, so it cannot be shown to be inside the organization boundary` };
     }
-    for (const setName of carried.names) {
-      const reason = await this.organizationBoundaryFailure(setName, { position: carried.position });
-      if (reason) return { reason: `position '${positionName}' carries ${reason}`, permissionSet: setName };
+    for (const set of carried.sets) {
+      const reason = await this.organizationBoundaryFailure(set.name, set.scope);
+      if (reason) return { reason: `position '${positionName}' carries ${reason}`, permissionSet: set.name };
     }
     return null;
   }
@@ -1450,15 +1453,16 @@ export class DelegatedAdminGate {
    */
   private async setsCarriedByPosition(
     positionName: string,
-  ): Promise<{ position: SecurityCatalogEntry; names: string[] } | null> {
+  ): Promise<{ position: SecurityCatalogEntry; sets: PositionGrantedSet[]; unreadable: boolean } | null> {
     const catalog = this.catalog();
     if (!catalog) return null;
     const position = await catalog.resolve('position', positionName);
     if (!position) return null;
-    const listed = Array.isArray(position.definition.permissionSets)
-      ? (position.definition.permissionSets as unknown[]).filter((n): n is string => typeof n === 'string' && n !== '')
-      : [];
-    return { position, names: [...new Set(listed)] };
+    // [ADR-0168 D3.2, M3] The EFFECTIVE sets — the app's less the customer's
+    // `removeSets`, then `addSets`, each with its own scope — through the one
+    // function every reader calls, never the declared list alone.
+    const granted = await positionGrantedSets(catalog, position);
+    return { position, sets: [...granted.sets], unreadable: granted.adjustment === 'unreadable' };
   }
 
   /** [ADR-0090 D12] {@link organizationBoundaryFailure}, against this gate's catalog. */
@@ -2286,13 +2290,24 @@ export class DelegatedAdminGate {
     if (!catalog || !positionName) return [];
     const carried = await this.setsCarriedByPosition(positionName);
     if (!carried) return [];
+    // [ADR-0168 D4.7] An unreadable adjustment distributes no set, and "no
+    // set" is NOT "nothing outside the allowlist": the delegate's writes on
+    // the position are refused exactly as an unreadable catalog's are (the
+    // listing leaves the position out).
+    if (carried.unreadable) {
+      throw new AuthzStoreUnavailableError(
+        `position_extension '${positionName}' (the adjustment of the position cannot be read, so which sets it distributes is unknown)`,
+      );
+    }
     const out: BoundSet[] = [];
-    for (const name of carried.names) {
-      // [ADR-0150 D7] Resolved from the position's package: a name it cannot
-      // resolve grants nothing, so it is returned with no `adminScope`, like a
-      // name the catalog does not hold (refuses more, never less).
-      const set = await catalog.resolve('permission', name, { position: carried.position });
-      out.push(set ? await this.boundSetOf(set) : { name });
+    for (const granted of carried.sets) {
+      // [ADR-0150 D7, ADR-0168 D3.2] Resolved in the scope the one function
+      // answered: an app's set from the position's package, an added set from
+      // the package written on it. A name that resolves to nothing grants
+      // nothing, so it is returned with no `adminScope`, like a name the
+      // catalog does not hold (refuses more, never less).
+      const set = await catalog.resolve('permission', granted.name, granted.scope);
+      out.push(set ? await this.boundSetOf(set) : { name: granted.name });
     }
     return out;
   }
