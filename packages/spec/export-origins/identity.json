@@ -57,6 +57,7 @@
     "Position": "src/identity/position.zod.ts#Position (type)",
     "PositionExtension": "src/identity/position-extension.zod.ts#PositionExtension (type)",
     "PositionExtensionAddedSet": "src/identity/position-extension.zod.ts#PositionExtensionAddedSet (type)",
+    "PositionExtensionAddedSetParsed": "src/identity/position-extension.zod.ts#PositionExtensionAddedSetParsed (type)",
     "PositionExtensionAddedSetSchema": "src/identity/position-extension.zod.ts#PositionExtensionAddedSetSchema (const)",
     "PositionExtensionParsed": "src/identity/position-extension.zod.ts#PositionExtensionParsed (type)",
     "PositionExtensionSchema": "src/identity/position-extension.zod.ts#PositionExtensionSchema (const)",

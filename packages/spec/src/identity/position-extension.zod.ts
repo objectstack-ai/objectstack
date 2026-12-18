@@ -93,3 +93,5 @@ export type PositionExtension = z.input<typeof PositionExtensionSchema>;
 /** Post-parse shape of {@link PositionExtension} — defaults applied, transforms run (ADR-0122). */
 export type PositionExtensionParsed = z.infer<typeof PositionExtensionSchema>;
 export type PositionExtensionAddedSet = z.input<typeof PositionExtensionAddedSetSchema>;
+/** Post-parse shape of {@link PositionExtensionAddedSet} — defaults applied, transforms run (ADR-0122). */
+export type PositionExtensionAddedSetParsed = z.infer<typeof PositionExtensionAddedSetSchema>;

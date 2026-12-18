@@ -58,6 +58,7 @@
     "Position (type)",
     "PositionExtension (type)",
     "PositionExtensionAddedSet (type)",
+    "PositionExtensionAddedSetParsed (type)",
     "PositionExtensionAddedSetSchema (const)",
     "PositionExtensionParsed (type)",
     "PositionExtensionSchema (const)",
