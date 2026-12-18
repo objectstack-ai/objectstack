@@ -777,9 +777,14 @@ export function readAppObjectScope(
       // page, and a synthesized page the bundle can say the related objects
       // of) ask it first, so it is the same read, earlier. The whole-registry
       // arm, taken exactly when the bundle answers no related objects, starts
-      // nothing here. objectstack#41809 — by name, never the package list.
+      // nothing here. objectstack#41809 — by name, never the package list;
+      // and once its definition is in hand (the bundle answers it in this
+      // read), the names its page asks beside it (lookup targets, stream
+      // objects) are asked in the presence read now, with the chrome's names,
+      // rather than in a request of their own once the page list lands.
       if (readObjectsReferencing && readObjectsReferencing(route.objectName).state !== 'miss') {
-        readObjectScope({ names: [route.objectName] });
+        const def = readObjectScope({ names: [route.objectName] }).objects.find((o: any) => o?.name === route.objectName);
+        if (def) readObjectPresence(readObjectScope, undefined, [...lookupTargetNames(def), ...recordStreamObjectNames(def), RECORD_REACTION_OBJECT]);
       }
       return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ };
     }
