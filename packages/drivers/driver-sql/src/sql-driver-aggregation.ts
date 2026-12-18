@@ -41,6 +41,7 @@ import {
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link AggregationFacet} read — every one of
@@ -124,9 +125,10 @@ export class AggregationFacet {
     // compiles against its own table.
     for (const join of relationJoins ?? []) {
       if (join.parent === null) continue;
-      if (this.isMssql) await this.primeMssqlGuidColumns(join.parent.object, join.parent.scope);
-      if (this.isOracle) await this.primeOracleRawUuidColumns(join.parent.object, join.parent.scope);
-      await primeFixedReadLeafKeyTypes(this, join.parent.object, join.parent.scope, options);
+      const related = readableIdsLeafObject(join.parent);
+      if (this.isMssql) await this.primeMssqlGuidColumns(related, join.parent.scope);
+      if (this.isOracle) await this.primeOracleRawUuidColumns(related, join.parent.scope);
+      await primeFixedReadLeafKeyTypes(this, related, join.parent.scope, options);
     }
     const builder = this.getBuilder(object, options);
     // The column a FIELD names in this statement: its `external.columnMap`
@@ -330,7 +332,8 @@ export class AggregationFacet {
         presentedOutput.set(join.resolvedAlias, 'number');
         return;
       }
-      const related = join.parent.object;
+      // The related object's storage name, as `readableIdsSubquery` addresses its parent.
+      const related = readableIdsLeafObject(join.parent);
       const sub = this.getBuilder(related).select(
         this.knex.raw(`?? as ${this.aliasIdentifierSql(idColumn)}`, [this.remoteColumn(related, 'id', 'id')]),
       );
