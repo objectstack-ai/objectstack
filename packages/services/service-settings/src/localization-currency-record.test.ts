@@ -61,8 +61,13 @@ function database(opts: { objects?: unknown[]; organizations?: string[] | null }
     if (!rows) tables.set(name, (rows = []));
     return rows;
   };
-  const matches = (row: Row, where: Record<string, unknown> = {}) =>
-    Object.entries(where).every(([k, v]) => (row[k] ?? null) === (v ?? null));
+  // Field equality, and the `$or` the settings cascade reads with; any other combinator is refused.
+  const matches = (row: Row, where: Record<string, unknown> = {}): boolean =>
+    Object.entries(where).every(([k, v]) => {
+      if (k === '$or') return (v as Array<Record<string, unknown>>).some((branch) => matches(row, branch));
+      if (k.startsWith('$')) throw new Error(`test store: where combinator '${k}' is not implemented`);
+      return (row[k] ?? null) === (v ?? null);
+    });
   const objects: unknown[] = opts.objects ?? [];
   const organizations = opts.organizations === undefined ? [ORG] : opts.organizations;
   if (organizations) for (const id of organizations) table('sys_organization').push({ id });
