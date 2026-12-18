@@ -14,7 +14,7 @@ Zod sources and JSON Schema, at the version your project uses.
 | Module | Pages | Description |
 | :--- | ---: | :--- |
 | [API Protocol](api/README.md) | 43 | REST contracts, endpoints, routing, realtime, batch, discovery. |
-| [Identity Protocol](identity/README.md) | 5 | Users and accounts, organizations, positions, SCIM provisioning. |
+| [Identity Protocol](identity/README.md) | 6 | Users and accounts, organizations, positions, SCIM provisioning. |
 | [Integration Protocol](integration/README.md) | 1 | The single connector protocol (ADR-0097) — catalog descriptors and provider-bound instances. |
 | [Kernel Protocol](kernel/README.md) | 30 | Plugin lifecycle and manifests, capabilities and security, metadata loading, service registry. |
 | [Marketplace Protocol](marketplace/README.md) | 5 | The package & marketplace format — package identity and versions, listing, publish, review, search, install, template manifests. |

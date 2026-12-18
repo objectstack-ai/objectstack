@@ -343,6 +343,7 @@
     "PlatformBaselineSetContribution": "src/contracts/security-service.ts#PlatformBaselineSetContribution (interface)",
     "Plugin": "src/contracts/plugin-validator.ts#Plugin (interface)",
     "PluginStartupResult": "src/kernel/startup-orchestrator.zod.ts#PluginStartupResult (type)",
+    "PositionAdjustmentSummary": "src/contracts/security-service.ts#PositionAdjustmentSummary (interface)",
     "PositionCapabilityAccess": "src/contracts/security-service.ts#PositionCapabilityAccess (interface)",
     "PositionGrantSummary": "src/contracts/security-service.ts#PositionGrantSummary (interface)",
     "PositionGrantVia": "src/contracts/security-service.ts#PositionGrantVia (type)",

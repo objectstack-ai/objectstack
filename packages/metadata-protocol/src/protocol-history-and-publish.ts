@@ -72,6 +72,7 @@ import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredE
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-refusal.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -1249,6 +1250,19 @@ export class ProtocolHistoryAndPublishFacet {
                 registry: (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
             });
             if (picklistRefusal) throw picklistRefusal;
+        }
+        // [#41796] …and a `position_extension` draft, judged against the
+        // position and the sets as they stand at publish (ADR-0168 D3.2): the
+        // app may have dropped a set the draft removes, or a set it adds may
+        // have left. See {@link positionExtensionItemRefusal}.
+        if (draftForGate) {
+            const positionRefusal = positionExtensionItemRefusal(singularType, {
+                item: draftForGate.body,
+                name: request.name,
+                binding: promoteInto,
+                registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
+            });
+            if (positionRefusal) throw positionRefusal;
         }
         // [ADR-0144 D2 and D6, amended; #33593 ruling R1] …and the follow
         // door the published save of the same body asks (`saveMetaItem`, the

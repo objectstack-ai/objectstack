@@ -97,6 +97,7 @@ import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
@@ -1534,6 +1535,22 @@ export class ProtocolSaveFacet {
                     registry: (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
                 });
                 if (picklistRefusal) throw picklistRefusal;
+            }
+            // [ADR-0168 D3.2] …and a `position_extension` body against its
+            // address and the app's position: the pair writes it, its row name
+            // is the position, the position is an app's (no built-in or
+            // platform position), every added set resolves to exactly one set
+            // the app does not declare, every removed set is one it declares,
+            // and an empty body is a delete. Draft and publish alike. See
+            // {@link positionExtensionItemRefusal}.
+            if (singularType === POSITION_EXTENSION_TYPE) {
+                const positionRefusal = positionExtensionItemRefusal(singularType, {
+                    item: request.item,
+                    name: request.name,
+                    binding: await host.saveWriteBinding(singularType, request, mode),
+                    registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
+                });
+                if (positionRefusal) throw positionRefusal;
             }
             // [harden] …and a permission set whose NAME another owner already
             // holds, with `NAMESPACE_CONFLICT` / 422: a set's name is its

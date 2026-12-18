@@ -98,6 +98,7 @@ export const UNMANAGED_INSTALL_KEY_DISPOSITIONS: Readonly<Record<string, Unmanag
   // ── Content the environment ledger has no row for ──
   objectExtensions: 'uncopyable',
   picklistExtensions: 'uncopyable',
+  positionExtensions: 'uncopyable',
   navigationContributions: 'uncopyable',
   contributes: 'uncopyable',
 

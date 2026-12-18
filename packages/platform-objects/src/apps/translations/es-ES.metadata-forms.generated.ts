@@ -3548,6 +3548,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "Extensión de posición",
+    description: "Conjuntos de permisos que un cliente añade a la posición de una aplicación instalada o quita de ella"
+  },
   capability: {
     label: "Capacidad",
     description: "Permiso que define un paquete; se concede mediante conjuntos de permisos"
@@ -3691,7 +3695,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "Habilidades",
-        helpText: "Nombres de skill (arquitectura Agent→Skill→Tool)"
+        helpText: "Skills que usa este agente. Solo se ofrecen las que su app puede usar; una skill marcada con un motivo haría fallar sus ejecuciones."
       },
       webSearch: {
         label: "Búsqueda web",

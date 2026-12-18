@@ -144,10 +144,13 @@
  */
 
 import {
+    buildMysqlDigestUniqueIndexSql,
     countDuplicateKeys,
     describeDuplicateKeys,
     logProblem,
     probeThenReplaceIndex,
+    quoteMysqlIdentifier,
+    reportRetiredShadowColumn,
     resolveIndexExecForTable,
     resolveIndexSeamForTable,
     type IndexExec,
@@ -224,18 +227,20 @@ export const SYS_SETTING_NULL_SENTINELS: Readonly<Record<string, string>> = {
 /**
  * How ONE identifier is spelled.
  *
- * Every statement this module *executes* uses {@link BARE} — the platform's own
- * spelling, which SQLite and PostgreSQL take verbatim. {@link MYSQL_IDENT} is
- * the single dialect-specific alternative, and it is used only where the reader
- * is known to be MySQL: the `unsupported` arm's operator query (#9434).
+ * {@link BARE} is the platform's own spelling, which SQLite and PostgreSQL take
+ * verbatim. {@link MYSQL_IDENT} is the single dialect-specific alternative, used
+ * wherever the reader is known to be MySQL: the index this module builds there
+ * (#41873) and the operator queries the MySQL reports print (#9434).
  */
 type IdentifierQuote = (name: string) => string;
 
-/** Identifiers exactly as declared. What every executed statement here emits. */
+/** Identifiers exactly as declared. What every statement executed on SQLite and PostgreSQL emits. */
 const BARE: IdentifierQuote = (name) => name;
 
 /**
- * MySQL's identifier quote — backticks, with an embedded backtick doubled.
+ * MySQL's identifier quote — backticks, with an embedded backtick doubled
+ * (`partial-index-probe.ts`'s `quoteMysqlIdentifier`, shared with the index
+ * statement that module builds there).
  *
  * Deliberately NOT the ANSI `"name"`: MySQL does not run with `ANSI_QUOTES`, so
  * `"name"` there is a STRING LITERAL and not an identifier at all. Measured on
@@ -251,7 +256,7 @@ const BARE: IdentifierQuote = (name) => name;
  * entry reinstates the whole defect. Quoting everything cannot be wrong about a
  * word, and costs the operator nothing but backticks.
  */
-const MYSQL_IDENT: IdentifierQuote = (name) => `\`${name.replace(/`/g, '``')}\``;
+const MYSQL_IDENT: IdentifierQuote = quoteMysqlIdentifier;
 
 /** {@link sysSettingIdentityKeyParts}, in a chosen identifier spelling. */
 function keyPartsIn(quote: IdentifierQuote): string[] {
@@ -276,20 +281,32 @@ export function sysSettingIdentityKeyParts(): string[] {
 }
 
 /**
- * `CREATE UNIQUE INDEX … ` under the given name, over the NULL-safe key parts.
+ * `CREATE UNIQUE INDEX … ` under the given name, over the NULL-safe key parts,
+ * in the spelling of the connected dialect (`client`, the knex client name).
  *
  * Unrestricted — no `WHERE`. Unlike both sibling migrations this index is not
  * scoped to a subset of rows: `sys_setting` has no lifecycle column and the
  * declaration means every row.
  *
- * Identifiers are bare, as in both precedents. ⚠️ `key` is a RESERVED word in
- * MySQL (it is non-reserved in PostgreSQL and not a keyword at all in SQLite),
- * which is one more reason MySQL takes the degradation path here — it already
- * rejects the unparenthesized `COALESCE` key parts, and has no
- * `DROP INDEX IF EXISTS`. Quoting would not change that verdict, and each
- * dialect spells the quote differently.
+ * SQLite and PostgreSQL take the bare spelling, as in both precedents.
+ *
+ * MySQL (#41873) takes none of that statement: it has no `IF NOT EXISTS` for
+ * `CREATE INDEX`, `key` is a RESERVED word there, and a functional key part
+ * must be parenthesized. Measured on 8.0.46, the bare statement is
+ * `ER_PARSE_ERROR` on every boot, which the probe read as "this dialect cannot
+ * build the index" — so every MySQL deployment ran without the NULL-safe key
+ * and logged that its server was too old. Its form here is one functional key
+ * part over the digest of the same key parts, backtick-quoted
+ * ({@link buildMysqlDigestUniqueIndexSql} carries why a digest: the five
+ * columns are too wide for InnoDB to key directly, which is why the driver
+ * already keys the declared index on a hash shadow there). MySQL 8.0.13+
+ * builds it; MySQL before 8.0.13 and MariaDB have no functional key parts and
+ * refuse it, which is the `unsupported` arm's one remaining audience.
  */
-export function buildSysSettingIdentityIndexSql(indexName: string): string {
+export function buildSysSettingIdentityIndexSql(indexName: string, client?: string): string {
+    if (catalogFamilyOf(client) === 'mysql') {
+        return buildMysqlDigestUniqueIndexSql(indexName, SYS_SETTING_TABLE, keyPartsIn(MYSQL_IDENT));
+    }
     return (
         `CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ` +
         `ON ${SYS_SETTING_TABLE} (${sysSettingIdentityKeyParts().join(', ')})`
@@ -336,34 +353,31 @@ export function buildSysSettingDuplicateProbeSql(): string {
 }
 
 /**
- * The SAME query, spelled for MySQL — for the one arm whose reader is a MySQL
- * operator and whose server rejects the bare form (#9434).
+ * The SAME query, spelled for MySQL — for every report whose reader is a MySQL
+ * operator, whose server rejects the bare form (#9434, #41873).
  *
  * ## Why a second spelling exists at all
  *
  * `key` is a RESERVED word on MySQL, so the bare statement above is not a
  * degraded-but-usable query there — it is `ERROR 1064`, measured on MySQL
- * 8.0.46. The `unsupported` arm is reached *specifically* on MySQL/MariaDB —
- * `classifyIndexFailure`'s dialect arm in `partial-index-probe.ts` stands for
- * exactly the two refusals MySQL raises — so the one remedy that arm offered was
- * a statement its only audience could not run: the operator is told to watch for
- * duplicates and handed a parse error to do it with.
+ * 8.0.46. The `unsupported` arm is reached *specifically* on MySQL before
+ * 8.0.13 and MariaDB — servers with no functional key parts — so the one
+ * remedy that arm offered was a statement its only audience could not run: the
+ * operator is told to watch for duplicates and handed a parse error to do it
+ * with. Since MySQL 8.0.13+ builds the index (#41873), the `conflict` arm has a
+ * MySQL reader too, and prints this spelling there for the same reason.
  *
- * ## Why a variant, and not a dialect threaded through the migration
+ * ## Why a variant of ONE body
  *
- * Because nothing executes this string. `ensureSysSettingIdentityIndex` takes a
- * bare {@link IndexExec} and has no dialect in hand; giving it one — the route
- * the sibling `seed-tenancy-backfill.ts` had to take, because its statements
- * really do run — would be a new seam through a boot hook, paid for a piece of
- * text the platform prints. The `unsupported` arm already knows its dialect by
- * construction, which is what makes the cheap answer the correct one here
- * (triage adjudication, 2026-08-18).
+ * Both spellings come from `duplicateProbeSqlIn`, so they cannot describe
+ * different keys. Which one a report prints is decided by the dialect the
+ * migration was handed (`opts.client`); the `unsupported` arm prints this one
+ * whatever it was handed, because only a MySQL-family server ever reaches it.
  *
- * ⚠️ This does NOT extend to {@link buildSysSettingIdentityIndexSql}. That
- * statement's verdict — MySQL refuses it whatever the quoting, for the
- * unparenthesized functional key parts — is unchanged and still stated at its
- * own definition. Quoting rescues the `SELECT`, which MySQL can otherwise run;
- * it rescues nothing about the `CREATE`.
+ * The index itself has a MySQL form too since #41873 — not a re-quoting of the
+ * bare `CREATE`, which MySQL refuses whatever the quoting (no `IF NOT EXISTS`,
+ * unparenthesized functional key parts), but its own statement; see
+ * {@link buildSysSettingIdentityIndexSql}.
  *
  * ## What stays in the platform's own spelling
  *
@@ -530,12 +544,16 @@ export async function ensureSysSettingIdentityIndex(
         buildSql: buildSysSettingIdentityIndexSql,
         // [#26630] The table and the dialect select PostgreSQL's drop and
         // read-back; without them that dialect left the NULL-distinct constraint
-        // in place and reported 'created'.
+        // in place and reported 'created'. [#41873] They select MySQL's
+        // catalog-guarded order the same way, and `client` reaches the builder.
         table: SYS_SETTING_TABLE,
         client: opts.client,
     });
 
-    if (outcome.status === 'created') return { status: 'created' };
+    if (outcome.status === 'created') {
+        reportRetiredShadowColumn(logger, SYS_SETTING_TABLE, outcome.retiredShadowColumn);
+        return { status: 'created' };
+    }
 
     const detail = outcome.detail ?? '';
     if (outcome.failedAt === 'replace') {
@@ -565,7 +583,7 @@ export async function ensureSysSettingIdentityIndex(
                   ),
               )
             : '';
-    reportDegradation(outcome.status, detail, logger, duplicates);
+    reportDegradation(outcome.status, detail, logger, duplicates, catalogFamilyOf(opts.client) === 'mysql');
     return { status: outcome.status, detail };
 }
 
@@ -588,23 +606,24 @@ function reportDegradation(
     detail: string,
     logger?: EnsureSysSettingIndexLogger,
     duplicates = '',
+    mysql = false,
 ): void {
     const columns = SYS_SETTING_IDENTITY_INDEX_COLUMNS.join(', ');
     const keyParts = sysSettingIdentityKeyParts().join(', ');
-    // The bare spelling, for the arms whose reader is NOT known to be MySQL.
-    // `conflict` is the live one: it means real rows blocked a build that the
-    // server was willing to attempt, which only SQLite and PostgreSQL ever are —
-    // MySQL never gets that far, it refuses the statement and lands in
-    // `unsupported` above, which prints the MySQL spelling instead (#9434).
-    const duplicateQuery = buildSysSettingDuplicateProbeSql();
+    // The statement an operator pastes, in the spelling their server parses.
+    // [#41873] `conflict` has a MySQL reader since MySQL 8.0.13+ builds the
+    // index: real rows block the probe there too, and the bare form is ERROR
+    // 1064 on MySQL (`key` is reserved), so it is handed the MySQL one (#9434).
+    const duplicateQuery = mysql ? buildSysSettingDuplicateProbeSqlMysql() : buildSysSettingDuplicateProbeSql();
 
     if (status === 'unsupported') {
-        // Expected on MySQL/MariaDB: no functional key parts before 8.0.13, and
-        // this statement does not parenthesize them for the versions that have
-        // them (`key` is a reserved word there besides). The outcome is exactly
-        // ADR-0120 D3's degradation — the previous index stays in force —
-        // reached by keeping it rather than by rebuilding it, which is also
-        // `createNullSafeUniqueIndex`'s handling of the same refusal.
+        // [#41873] Reached on a MySQL-family server with no functional key
+        // parts: MySQL before 8.0.13, and MariaDB. MySQL 8.0.13+ builds the
+        // index, so this line no longer blames a version on servers that have
+        // the feature. The outcome is exactly ADR-0120 D3's degradation — the
+        // previous index stays in force — reached by keeping it rather than by
+        // rebuilding it, which is also `createNullSafeUniqueIndex`'s handling of
+        // the same refusal.
         //
         // The remedy query is the MySQL-spelled one (#9434). This arm's reader
         // is a MySQL/MariaDB operator by construction, and the bare form is not
@@ -618,10 +637,11 @@ function reportDegradation(
             `over (${columns}). The system keeps looking healthy while the declared row identity is void on ` +
             `every row that is not scope='user' — user_id is NULL there — so two tenant-scope rows for one ` +
             `(namespace, key, scope) in ONE organization can coexist ` +
-            `and SettingsService has no defined answer for which one wins. MySQL/MariaDB before ` +
-            `8.0.13 has no functional key parts, so there is no in-dialect fix: run this platform on ` +
-            `SQLite/PostgreSQL for the guarantee, and meanwhile watch for duplicates with this MySQL ` +
-            `statement: ${buildSysSettingDuplicateProbeSqlMysql()}`,
+            `and SettingsService has no defined answer for which one wins. The index needs a functional ` +
+            `key part, which this server refused (see the cause below): MySQL before 8.0.13 and MariaDB ` +
+            `have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL 8.0.13+ (or run on ` +
+            `PostgreSQL/SQLite) and restart for the guarantee, and meanwhile watch for duplicates with this ` +
+            `MySQL statement: ${buildSysSettingDuplicateProbeSqlMysql()}`,
             detail,
         );
         return;

@@ -106,6 +106,8 @@
 import {
   isAgentAccountRow,
   resolveCatalogReference,
+  declaredPositionSetNames,
+  positionGrantedSets,
   securityCatalogReaderOf,
   storedPermissionSetScope,
   type SecurityCatalogEntry,
@@ -475,9 +477,14 @@ async function positionBreachingSets(
   }
   const out = new Map<string, Set<string>>();
   for (const entry of entries) {
-    const bound = Array.isArray(entry.definition?.permissionSets) ? entry.definition.permissionSets : [];
-    for (const setName of new Set(bound.filter((n): n is string => typeof n === 'string' && n !== ''))) {
-      const breaches = await setBreaches(catalog, setName, { position: entry }, sources);
+    // [#41796, ADR-0168 D3.2] The served position grants its definition's sets
+    // as its app pair's `position_extension` adjusts them, each read where the
+    // resolver reads it; a disabled holder's definition is read as declared.
+    const bound: Array<{ name: string; scope: SecurityCatalogReferenceScope }> = entry === served
+      ? (await positionGrantedSets(catalog, entry)).sets.map((set) => ({ name: set.name, scope: set.scope }))
+      : declaredPositionSetNames(entry.definition).map((setName) => ({ name: setName, scope: { position: entry } }));
+    for (const { name: setName, scope } of bound) {
+      const breaches = await setBreaches(catalog, setName, scope, sources);
       if (breaches.length === 0) continue;
       const held = out.get(setName) ?? new Set<string>();
       for (const breach of breaches) held.add(breach);

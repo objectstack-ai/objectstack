@@ -812,7 +812,7 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     expect(BARE_TYPES.length).toBeGreaterThan(0);
     expect(PANEL_TYPES.length).toBeGreaterThan(0);
     expect(BARE_TYPES.length + PANEL_TYPES.length).toBe(REGISTRY_TYPES.length);
-    for (const type of ['seed', 'mapping', 'api', 'doc', 'book', 'capability', 'picklist', 'sharing_rule', 'queue', 'assignment_rule', 'object_extension', 'picklist_extension']) {
+    for (const type of ['seed', 'mapping', 'api', 'doc', 'book', 'capability', 'picklist', 'sharing_rule', 'queue', 'assignment_rule', 'object_extension', 'picklist_extension', 'position_extension']) {
       expect(BARE_TYPES, `${type} is bare`).toContain(type);
     }
     for (const type of AUTHORED_BARE_TYPES) expect(BARE_TYPES, `${type} is bare`).toContain(type);
@@ -840,8 +840,8 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     expect(registryEntry('dataset')?.description, 'dataset carries a registry description like the six').toBeTruthy();
     expect(isBare('dataset')).toBe(false);
     const described = REGISTRY_TYPES.filter((t) => typeof registryEntry(t)?.description === 'string');
-    expect([...described].sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'dataset', 'doc', 'mapping', 'object_extension', 'picklist', 'picklist_extension', 'queue', 'seed', 'sharing_rule']);
-    expect(described.filter(isBare).sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'doc', 'mapping', 'object_extension', 'picklist', 'picklist_extension', 'queue', 'seed', 'sharing_rule']);
+    expect([...described].sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'dataset', 'doc', 'mapping', 'object_extension', 'picklist', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule']);
+    expect(described.filter(isBare).sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'doc', 'mapping', 'object_extension', 'picklist', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule']);
     // And no panel type's own display pair echoes — the exclusion removes only
     // leaves that are already decided elsewhere or already authored.
     const panelEchoes: string[] = [];

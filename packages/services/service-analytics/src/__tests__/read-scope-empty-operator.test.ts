@@ -177,8 +177,14 @@ describe('[#20445] compileScopedFilterToSql — `$empty` by the declared type, e
 });
 
 describe('[#20445] the SQL each dialect is handed (Postgres / MySQL: compiled, not executed here)', () => {
-  const sqlOf = (dialect: string, scope: FilterCondition) =>
-    compileScopedFilterToSql(scope, ALIAS, { dialect, declaredValueShape: (field) => SHAPES[field] });
+  // [#41875] MySQL's scope leaves in backtick identifiers; the pins below are
+  // written ANSI and read MySQL's answer with its quote turned back.
+  const sqlOf = (dialect: string, scope: FilterCondition) => {
+    const out = compileScopedFilterToSql(scope, ALIAS, { dialect, declaredValueShape: (field) => SHAPES[field] });
+    if (dialect !== 'mysql') return out;
+    expect(out.sql, 'MySQL reads "name" as a string literal').not.toContain('"');
+    return { ...out, sql: out.sql.replace(/`/g, '"') };
+  };
 
   it('text-like and null-only rows are dialect-free, and bind the empty string', () => {
     for (const dialect of ['sqlite', 'postgres', 'mysql', 'unknown']) {

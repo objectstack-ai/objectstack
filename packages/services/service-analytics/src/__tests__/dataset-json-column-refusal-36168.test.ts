@@ -318,7 +318,7 @@ describe('[#36168] NativeSQLStrategy: refused on every named dialect, declined o
         expect(err.status).toBe(400);
       }
       const { sql } = await strategy.generateSql(query({ label: { $in: ['a'] } }), ctxFor(dialect));
-      expect(sql).toMatch(/label"?\]? IN \(/);
+      expect(sql).toMatch(/label["`]?\]? IN \(/);
     });
   }
 

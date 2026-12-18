@@ -77,7 +77,7 @@ import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 
 import { backfillOverlayBundleMembers } from './overlay-index.js';
 import { collectRuntimeIndexPreflight } from './runtime-index-preflight.js';
-import { probeThenReplaceIndex, type IndexExec } from './partial-index-probe.js';
+import { probeThenReplaceIndex, reportRetiredShadowColumn, type IndexExec } from './partial-index-probe.js';
 import {
     backfillSeedTenancy,
     buildGlobalCounterProbeSql,
@@ -652,6 +652,133 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
         expect(result.status).toBe('failed');
         expect(reports).toHaveLength(1);
         expect(reports[0]).toContain('cannot drop index because constraint requires it');
+        expect(`${reports[0]} ${inspect(result)}`).not.toContain(SENTINEL);
+    });
+
+    /**
+     * [#41873] The MySQL arm's five sites: the catalog read, the probe build,
+     * the guarded drop of the real name, the replace build and the shadow-column
+     * retirement. Each refusal is the raw path's envelope with the sentinel
+     * bound into the statement; every carrier it reaches is checked — the
+     * outcome (`detail`, `retiredShadowColumn.detail`), the `warn` line that
+     * reports a column it could not drop, and, for the `verify` leg, the
+     * caller's degradation line and its `Error` through
+     * `ensureSysSettingIdentityIndex` on a `mysql2` seam.
+     */
+    it('partial-index-probe — the MySQL arm, every site and the lines it feeds', async () => {
+        const refused = (sql: string, diagnostic: string): Error =>
+            rawStatementFault(knexDump(`${sql} -- ?`, [SENTINEL], diagnostic));
+        const options = {
+            indexName: 'idx_real',
+            probeIndexName: 'idx_probe',
+            buildSql: (name: string) => `CREATE UNIQUE INDEX \`${name}\` ON \`t\` ((UNHEX(SHA2(k, 256))))`,
+            table: 't',
+            client: 'mysql2',
+        };
+        /**
+         * A `mysql2` seam over a small catalog: index name → its one key part
+         * (`c:` a column, `e:` an expression). CREATE and DROP move it; the
+         * shadow column is GENERATED and keyed by nothing once its index is gone.
+         */
+        const mysqlSeam = (start: Record<string, string>, refuse: (sql: string) => string | undefined): IndexExec => {
+            const catalog = new Map(Object.entries(start));
+            return async (sql: string) => {
+                const diagnostic = refuse(sql);
+                if (diagnostic) throw refused(sql, diagnostic);
+                if (isTablePresenceCatalogSql(sql, 'sys_setting')) return [[{ 1: 1 }], []];
+                let m = /information_schema\.statistics .*index_name = '(\w+)'/.exec(sql);
+                if (m) {
+                    const part = catalog.get(m[1]!);
+                    if (part === undefined) return [[], []];
+                    return [[part.startsWith('c:')
+                        ? { column_name: part.slice(2), expression: null, non_unique: 0 }
+                        : { column_name: null, expression: part.slice(2), non_unique: 0 }], []];
+                }
+                if (/information_schema\.columns/.test(sql)) return [[{ extra: 'STORED GENERATED' }], []];
+                if (/information_schema\.statistics .*column_name = /.test(sql)) return [[], []];
+                m = /^DROP INDEX `(\w+)`/.exec(sql);
+                if (m) catalog.delete(m[1]!);
+                m = /^CREATE UNIQUE INDEX `(\w+)` ON `\w+` \(\((.*)\)\)$/.exec(sql);
+                if (m) catalog.set(m[1]!, `e:${m[2]!.toLowerCase()}`);
+                return [{ affectedRows: 0 }, undefined];
+            };
+        };
+        const carried = { idx_real: 'c:idx_real__hash' };
+
+        const atCatalog = await probeThenReplaceIndex(
+            mysqlSeam(carried, (sql) => (sql.includes('information_schema.statistics') ? 'SELECT command denied to user' : undefined)),
+            options,
+        );
+        const atProbe = await probeThenReplaceIndex(
+            mysqlSeam(carried, (sql) =>
+                sql.startsWith('CREATE UNIQUE INDEX `idx_probe`') ? 'You have an error in your SQL syntax' : undefined,
+            ),
+            options,
+        );
+        const atVerify = await probeThenReplaceIndex(
+            mysqlSeam(carried, (sql) => (sql.startsWith('DROP INDEX `idx_real`') ? 'Lock wait timeout exceeded' : undefined)),
+            options,
+        );
+        const atReplace = await probeThenReplaceIndex(
+            mysqlSeam(carried, (sql) => (sql.startsWith('CREATE UNIQUE INDEX `idx_real`') ? 'Disk full' : undefined)),
+            options,
+        );
+        const atShadow = await probeThenReplaceIndex(
+            mysqlSeam(carried, (sql) => (sql.startsWith('ALTER TABLE `t` DROP COLUMN') ? 'ALTER command denied' : undefined)),
+            options,
+        );
+
+        expect([atCatalog.failedAt, atProbe.failedAt, atVerify.failedAt, atReplace.failedAt]).toEqual([
+            'probe',
+            'probe',
+            'verify',
+            'replace',
+        ]);
+        expect(atProbe.status).toBe('unsupported');
+        expect(atShadow.status).toBe('created');
+        expect(atShadow.retiredShadowColumn).toMatchObject({ column: 'idx_real__hash', dropped: false });
+        for (const [carrier, dialect] of [
+            [atCatalog.detail, 'SELECT command denied'],
+            [atProbe.detail, 'You have an error in your SQL syntax'],
+            [atVerify.detail, 'Lock wait timeout exceeded'],
+            [atReplace.detail, 'Disk full'],
+            [atShadow.retiredShadowColumn?.detail, 'ALTER command denied'],
+        ] as const) {
+            expect(carrier).toContain(dialect);
+            expect(inspect(carrier)).not.toContain(SENTINEL);
+        }
+        for (const outcome of [atCatalog, atProbe, atVerify, atReplace, atShadow]) {
+            expect(inspect(outcome, { depth: 8 })).not.toContain(SENTINEL);
+        }
+
+        // The `warn` line for a shadow column that could not be dropped.
+        const warned: string[] = [];
+        reportRetiredShadowColumn(
+            { warn: (message: string, meta?: unknown) => warned.push(`${message} ${inspect(meta, { depth: 8 })}`) },
+            't',
+            atShadow.retiredShadowColumn,
+        );
+        expect(warned).toHaveLength(1);
+        expect(warned[0]).toContain('ALTER command denied');
+        expect(warned[0]).not.toContain(SENTINEL);
+
+        // The caller's carrier: the degradation line and its Error, when the
+        // guarded drop of sys_setting's real name is refused.
+        const reports: string[] = [];
+        const result = await ensureSysSettingIdentityIndex(
+            mysqlSeam(
+                { uniq_sys_setting_organization_id_namespace_key_scope_user_id: 'c:shadow__hash' },
+                (sql) => (sql.startsWith('DROP INDEX `uniq_sys_setting') ? 'Lock wait timeout exceeded' : undefined),
+            ),
+            {
+                warn: (message: string, meta?: unknown) => reports.push(`${message} ${inspect(meta, { depth: 8 })}`),
+                error: (message: string, error?: Error) => reports.push(`${message} ${inspect(error)}`),
+            },
+            { client: 'mysql2' },
+        );
+        expect(result.status).toBe('failed');
+        expect(reports).toHaveLength(1);
+        expect(reports[0]).toContain('Lock wait timeout exceeded');
         expect(`${reports[0]} ${inspect(result)}`).not.toContain(SENTINEL);
     });
 
