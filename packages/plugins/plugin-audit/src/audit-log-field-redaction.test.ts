@@ -47,7 +47,7 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 
 import { AuditPlugin } from './audit-plugin.js';
-import { redactAuditLogRows } from './audit-log-field-redaction.js';
+import { LEDGER_ROWS_SERVED_AS_WRITTEN, redactAuditLogRows } from './audit-log-field-redaction.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 const LEDGER = 'sys_audit_log';
@@ -184,16 +184,17 @@ describe('[#21155] sys_audit_log before/after snapshots are served through the s
     rowIds.updated = idOf((r) => r.action === 'update' && r.record_id === ids.live);
     rowIds.deleted = idOf((r) => r.action === 'delete' && r.record_id === ids.deleted);
 
-    // Rows other writers put on the ledger, in their writers' shapes: a
-    // settings digest and an administrator roster (not a parent's field map),
-    // and three record-write rows the mirror's own shape cannot judge. Each
+    // Rows other writers put on the ledger, in their writers' shapes: the
+    // deployment notice's hide and the administrator roster (the two rows
+    // served as written, neither a parent's field map), and three record-write
+    // rows the mirror's own shape cannot judge. Each
     // carries the Default Organization: a row with no `tenant_id` is a
     // deployment-level row, served to the platform administrator alone
     // (#26750), and every reader here is an organization reader.
     const stamp = new Date().toISOString();
     const extra: Array<[keyof typeof rowIds, Row]> = [
-      ['config', { action: 'config_change', object_name: ITEM, new_value: JSON.stringify({ namespace: 'n', key: 'k', scope: 's', digest: 'd' }) }],
-      ['roster', { action: 'platform_admin_standing_change', object_name: ITEM, old_value: null, new_value: JSON.stringify([{ entry: 'e', userId: null }]) }],
+      ['config', { action: 'config_change', object_name: null, new_value: JSON.stringify({ hidden: true, fingerprint: 'fp', findings: ['f1'] }) }],
+      ['roster', { action: 'platform_admin_standing_change', object_name: 'sys_user', old_value: null, new_value: JSON.stringify([{ entry: 'e', userId: null }]) }],
       ['opaque', { action: 'update', object_name: ITEM, record_id: ids.live, old_value: `not json ${V.unserved1}`, new_value: JSON.stringify([V.unserved2]) }],
       ['orphan', { action: 'update', object_name: null, record_id: ids.live, old_value: JSON.stringify({ f_unserved: V.unserved1 }) }],
       ['foreign', { action: 'create', object_name: 'alr_not_registered', record_id: 'x1', new_value: JSON.stringify({ any: V.foreign }) }],
@@ -304,10 +305,11 @@ describe('[#21155] sys_audit_log before/after snapshots are served through the s
 
   // ── rows the mirror did not write in its shape ─────────────────────────
 
-  it('a row of another action is served as written: its snapshot is not a parent record field map', async () => {
-    const rows = await read(UNSERVED_READER);
-    expect(snap(byId(rows, 'config'), 'new_value')).toEqual({ namespace: 'n', key: 'k', scope: 's', digest: 'd' });
-    expect(snap(byId(rows, 'roster'), 'new_value')).toEqual([{ entry: 'e', userId: null }]);
+  it('the two rows served as written keep their snapshots: neither is a parent record field map', async () => {
+    const config = await redactedAtRest('config', UNSERVED_READER);
+    expect(snap(config, 'new_value')).toEqual({ hidden: true, fingerprint: 'fp', findings: ['f1'] });
+    const roster = await redactedAtRest('roster', UNSERVED_READER);
+    expect(snap(roster, 'new_value')).toEqual([{ entry: 'e', userId: null }]);
   });
 
   it('fail closed: a record-write snapshot that is not a JSON object is dropped whole', async () => {
@@ -436,5 +438,145 @@ describe('[#30923] a config_change row is narrowed by the settings store\'s `val
     await redactAuditLogRows([row], settingsSecurity, SERVED_VALUE);
     expect(row).not.toHaveProperty('old_value');
     expect(snap(row, 'new_value').value).toBe(S.after);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Every row naming a parent object is judged, whatever its action
+// ---------------------------------------------------------------------------
+
+/**
+ * A ledger row that names a parent object and carries a snapshot is judged by
+ * that object's field answer whatever its action: a `restore` or `import` row,
+ * or an action this package does not know, takes the narrowing a record write
+ * takes. Only the rows `LEDGER_ROWS_SERVED_AS_WRITTEN` lists, each by its
+ * action AND its stamped `object_name`, keep their snapshots as written.
+ *
+ * Pinned on the seam's own function, over rows in the shapes a writer could
+ * store, under each answer the security service can give about the parent:
+ * narrowed (a field withheld, or none served), no answer (`undefined`), and a
+ * throw. Its read-path mount is the one the first scene pins.
+ */
+describe('a ledger row naming a parent object is judged whatever its action', () => {
+  const OBJ = 'alr_judged_item';
+  const FIELDS = ['id', 'name', 'f_secret', 'f_open'];
+  const SECRET = 'ALRJUDGEDSECRET51';
+  const OPEN = 'ALRJUDGEDOPEN52';
+  const READER = { userId: 'u_judged', tenantId: 'org_1' };
+
+  /** Served every field but `f_secret`. */
+  const narrowed = {
+    async getReadableFields(object: string) { return object === OBJ || object === 'sys_user' ? FIELDS.filter((f) => f !== 'f_secret') : undefined; },
+    async getQueryableFields(object: string) { return object === OBJ || object === 'sys_user' ? FIELDS.filter((f) => f !== 'f_secret') : undefined; },
+  };
+  /** Served no field of the parent. */
+  const none = {
+    async getReadableFields() { return ['id']; },
+    async getQueryableFields() { return []; },
+  };
+  /** No answer for the parent: an object no longer registered. */
+  const noAnswer = {
+    async getReadableFields() { return undefined; },
+    async getQueryableFields() { return undefined; },
+  };
+  /** The answer could not be had. */
+  const throws = {
+    async getReadableFields(): Promise<string[]> { throw new Error('answer failed'); },
+    async getQueryableFields(): Promise<string[]> { throw new Error('answer failed'); },
+  };
+  const control = {
+    async getReadableFields() { return FIELDS; },
+    async getQueryableFields() { return FIELDS; },
+  };
+
+  const snapshot = JSON.stringify({ name: 'n', f_secret: SECRET, f_open: OPEN });
+  const rowOf = (action: string, object_name: string | null = OBJ): Row => ({
+    id: `r_${action}`, action, object_name, record_id: 'x1', old_value: snapshot, new_value: snapshot,
+  });
+  const JUDGED_ACTIONS = ['restore', 'import', 'export', 'an_action_no_writer_here_uses', 'create', 'update', 'delete'];
+
+  for (const action of JUDGED_ACTIONS) {
+    it(`${action}: a field the reader is not served is dropped from both sides; the rest stays`, async () => {
+      const row = rowOf(action);
+      await redactAuditLogRows([row], narrowed, READER);
+      expect(snap(row, 'old_value')).toEqual({ name: 'n', f_open: OPEN });
+      expect(snap(row, 'new_value')).toEqual({ name: 'n', f_open: OPEN });
+      expect(JSON.stringify(row)).not.toContain(SECRET);
+    });
+
+    it(`${action}: a reader served no field keeps no value; no answer and a throw strip both snapshots`, async () => {
+      const emptied = rowOf(action);
+      await redactAuditLogRows([emptied], none, READER);
+      expect(snap(emptied, 'old_value')).toEqual({});
+      expect(snap(emptied, 'new_value')).toEqual({});
+      for (const security of [noAnswer, throws]) {
+        const row = rowOf(action);
+        await redactAuditLogRows([row], security, READER);
+        expect(row).not.toHaveProperty('old_value');
+        expect(row).not.toHaveProperty('new_value');
+        expect(row).toMatchObject({ id: `r_${action}`, action, object_name: OBJ });
+      }
+    });
+  }
+
+  it('an action no writer here uses, naming no object, loses its snapshots (fail closed)', async () => {
+    const row = rowOf('an_action_no_writer_here_uses', null);
+    await redactAuditLogRows([row], control, READER);
+    expect(row).not.toHaveProperty('old_value');
+    expect(row).not.toHaveProperty('new_value');
+  });
+
+  it('a judged snapshot that is not a JSON object is dropped whole', async () => {
+    const row = { ...rowOf('restore'), old_value: `not json ${SECRET}`, new_value: JSON.stringify([SECRET]) };
+    await redactAuditLogRows([row], control, READER);
+    expect(row).not.toHaveProperty('old_value');
+    expect(row).not.toHaveProperty('new_value');
+  });
+
+  it('CONTROL: a reader served every field reads a judged row byte-identical to the row at rest', async () => {
+    for (const action of JUDGED_ACTIONS) {
+      const row = rowOf(action);
+      const atRest = { ...row };
+      await redactAuditLogRows([row], control, READER);
+      expect(row, action).toEqual(atRest);
+    }
+  });
+
+  it('CONTROL: with no security service installed every row is served as written', async () => {
+    const row = rowOf('restore');
+    const atRest = { ...row };
+    await redactAuditLogRows([row], undefined, READER);
+    expect(row).toEqual(atRest);
+  });
+
+  it('the rows served as written are named by action AND object, and nothing else is', () => {
+    expect(LEDGER_ROWS_SERVED_AS_WRITTEN).toEqual([
+      { action: 'platform_admin_standing_change', objectName: 'sys_user' },
+      { action: 'config_change', objectName: null },
+    ]);
+  });
+
+  it('the administrator roster row and the notice hide row keep their snapshots under every answer', async () => {
+    const roster = JSON.stringify([{ entry: 'e', userId: 'u1' }]);
+    const hide = JSON.stringify({ hidden: true, fingerprint: 'fp', findings: ['f1'] });
+    for (const security of [narrowed, none, noAnswer, throws]) {
+      const rows: Row[] = [
+        { id: 'roster', action: 'platform_admin_standing_change', object_name: 'sys_user', old_value: null, new_value: roster },
+        { id: 'hide', action: 'config_change', object_name: null, new_value: hide },
+        { id: 'hide_unprojected', action: 'config_change', new_value: hide },
+      ];
+      const atRest = rows.map((row) => ({ ...row }));
+      await redactAuditLogRows(rows, security, READER);
+      expect(rows).toEqual(atRest);
+    }
+  });
+
+  it('an exempt action on another object is judged: the pair, not the action, is the exemption', async () => {
+    for (const action of ['platform_admin_standing_change', 'config_change']) {
+      const row = rowOf(action);
+      await redactAuditLogRows([row], narrowed, READER);
+      expect(JSON.stringify(row), action).not.toContain(SECRET);
+      expect(snap(row, 'new_value'), action).toEqual({ name: 'n', f_open: OPEN });
+    }
   });
 });
