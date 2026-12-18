@@ -811,7 +811,8 @@ describe('feature-gate lowering matrix (#2874)', () => {
   // through `requiresFeature`, so this gate is authored in `visible` and both
   // lowerings compose after it.
   const MANAGED = 'features.cloudManaged != true';
-  const PLAIN_PAIR_ROW = '!(has(features.cloudManaged) && features.cloudManaged == true && !(has(record.principal_kind) && record.principal_kind == "agent"))';
+  const AGENT_ROW = 'has(record.principal_kind) && record.principal_kind == "agent"';
+  const PLAIN_PAIR_ROW = `!(has(features.cloudManaged) && features.cloudManaged == true && !(${AGENT_ROW}))`;
   // ...and offers the two doors that add a pending person, there only.
   const MANAGED_ON = 'has(features.cloudManaged) && features.cloudManaged == true';
 
@@ -847,7 +848,9 @@ describe('feature-gate lowering matrix (#2874)', () => {
     // The rest of the platform-admin family. Three carry no feature gate, so
     // the authored predicate is served as written — no lowering — and is
     // pinned here anyway, beside add_member, so every member has its row.
-    ['SysUser', SysUser, 'set_user_manager', STANDING],
+    // …and not on an AI service account's row (ADR-0151; truth table in
+    // `identity/managed-user-lifecycle-visibility.test.ts`).
+    ['SysUser', SysUser, 'set_user_manager', `${STANDING} && !(${AGENT_ROW})`],
     ['SysSsoProvider', SysSsoProvider, 'register_sso_provider', STANDING],
     ['SysSsoProvider', SysSsoProvider, 'register_saml_provider', STANDING],
     ['SysSsoProvider', SysSsoProvider, 'request_domain_verification', STANDING],
@@ -890,8 +893,8 @@ describe('feature-gate lowering matrix (#2874)', () => {
     ['SysUser', SysUser, 'unlock_user', `${STANDING} && ((has(record.locked_until) && record.locked_until != null) || (has(record.two_factor_enabled) && record.two_factor_enabled == true))`],
     // …and Set Password is not offered on a row SSO-only mode refuses (#34225;
     // truth table in `identity/sso-only-set-password-visibility.test.ts`).
-    ['SysUser', SysUser, 'set_user_password', `${STANDING} && ${MANAGED} && !(has(features.ssoEnforced) && features.ssoEnforced == true && has(record.source) && record.source == 'idp_provisioned' && !(has(record.id) && record.id == current_user.id))`],
-    ['SysUser', SysUser, 'impersonate_user', `(${STANDING}) && features.admin == true`],
+    ['SysUser', SysUser, 'set_user_password', `${STANDING} && ${MANAGED} && !(has(features.ssoEnforced) && features.ssoEnforced == true && has(record.source) && record.source == 'idp_provisioned' && !(has(record.id) && record.id == current_user.id)) && !(${AGENT_ROW})`],
+    ['SysUser', SysUser, 'impersonate_user', `(${STANDING} && !(${AGENT_ROW})) && features.admin == true`],
     ['SysUser', SysUser, 'enable_two_factor', '(has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled != true) && features.twoFactor == true'],
     ['SysUser', SysUser, 'disable_two_factor', '(has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled == true) && features.twoFactor == true'],
     ['SysUser', SysUser, 'generate_backup_codes', '(has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled == true) && features.twoFactor == true'],

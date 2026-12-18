@@ -15,8 +15,10 @@
  *     managed-update whitelist is `{name, image, locale}`, so a picker that
  *     PATCHed `/api/v1/data/sys_user/:id` would be refused by the identity
  *     write guard — correctly — and would read as a Console bug.
- *  2. **The `visible` predicate reads NO record column — neither the
- *     self-service ownership term nor the `source` term.** The three
+ *  2. **The `visible` predicate reads ONE record column, the row's kind
+ *     (`principal_kind`, ADR-0151: an AI service account reports to no
+ *     manager) — neither the self-service ownership term nor the `source`
+ *     term.** The three
  *     self-service identity actions on this object spell
  *     `record.source != "idp_provisioned"` beside `record.id == ctx.user.id`.
  *     Copying either half — the natural thing to do — hides an ADMIN action
@@ -31,8 +33,8 @@
  *     at the write, in one derivation (`applyUserManagerLink`), which the bulk
  *     importer already routes onto rather than re-deriving. A client-side
  *     duplicate is the drift, not the safety net — so this file pins that the
- *     declaration reads no record column and declares no predicate for any
- *     of the five refusals.
+ *     declaration reads no record column but the row's kind and declares no
+ *     predicate for any of the five refusals.
  *
  * The sweep in `action-predicate-sparse-face.test.ts` already covers this
  * action's predicate for the sparse-face guard; that is deliberately not
@@ -140,8 +142,10 @@ describe('#19249 — sys_user.set_user_manager posts the admin endpoint', () => 
   it('⛔ declares no second copy of the server-side refusals', () => {
     // Every refusal is enforced at the write and surfaces from there. What
     // would go wrong quietly is a client-side re-derivation drifting from the
-    // endpoint's; so the predicate is pinned to reading no record column at
-    // all, and the declaration to having no other gate.
+    // endpoint's; so the predicate is pinned to reading no record column but
+    // the row's kind (ADR-0151, not a server refusal: a person-only action is
+    // not offered on an AI service account's row), and the declaration to
+    // having no other gate.
     const visible = sourceOf(ACTION.visible);
     expect(visible).toBeDefined();
     // Positive control: the standing term really is there, so the empty column
@@ -150,7 +154,7 @@ describe('#19249 — sys_user.set_user_manager posts the admin endpoint', () => 
     const columns = new Set(
       [...visible!.matchAll(/record\.([a-z_][a-z0-9_]*)/gi)].map((m) => m[1]),
     );
-    expect([...columns]).toEqual([]);
+    expect([...columns]).toEqual(['principal_kind']);
     expect(ACTION.disabled).toBeUndefined();
     // The manager chain, the organization screen and the self-assignment check
     // are the endpoint's; none of them is expressible — or declared — here.
@@ -260,7 +264,11 @@ describe('sys_user.remove_user_manager clears the link through the same endpoint
     expect(REMOVE.requiredPermissions).toEqual(ACTION.requiredPermissions);
     expect(REMOVE.requiresFeature).toBeUndefined();
     expect(REMOVE.locations).toEqual(ACTION.locations);
-    const standing = sourceOf(ACTION.visible)!;
+    // The standing term is set_user_manager's FIRST term. Its row-kind term
+    // is deliberately not carried: a link already on an AI service account's
+    // row stays clearable here, and Remove is offered only where a manager is.
+    const standing = sourceOf(ACTION.visible)!.split(' && ')[0];
+    expect(standing).toBe('current_user.isPlatformAdmin == true');
     expect(sourceOf(REMOVE.visible)!.startsWith(`${standing} && `)).toBe(true);
   });
 
