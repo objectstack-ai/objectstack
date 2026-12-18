@@ -400,36 +400,129 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       });
     }
 
-    // [#41033, contract review 7845757790 M1 and 7848699482 N6, zone ruling:
-    // not healed here, follow-up #42032] KNOWN GAP, said in the 41033
-    // changeset's "Not moved": a container row bound to A by its own column,
-    // under a container name B also ships. B installed before the first list
-    // read: the hydrator lays no such view row (#22057), so it keeps no
-    // record. B installed after it: the row's record, under A's envelope,
-    // takes the declined arm at A's uninstall, beside the pre-lay. Either way
-    // the reconcile expands it as A's: the names only A shipped keep A's
-    // envelope until the next restart.
+    // [#42032, contract review 7845757790 M1 and 7848699482 N6] A container
+    // row bound to A by its own column, under a container name B also ships.
+    // B installed before the first list read: the hydrator laid no such view
+    // row (#22057) and kept no record of it. B installed after it: the row's
+    // record, under A's envelope, took the declined arm at A's uninstall,
+    // which ran no pre-lay. Either way the reconcile expanded it as A's.
+    // FROM: the names only A shipped kept A's envelope until the next
+    // restart. TO: each name answers a restart with B installed, in the
+    // uninstall's own turn; a name B ships stays B's.
+    const C = 'com.acme.gamma';
+    const installB = (q: ObjectQL) => q.registerApp({
+      id: B, name: B, version: '1.0.0', type: 'app', namespace: 'beta',
+      views: [{ name: 'account', listViews: { b_only: grid('beta only') } }],
+    } as never);
+    const installC = (q: ObjectQL) => q.registerApp({ id: C, name: C, version: '1.0.0', type: 'app', namespace: 'gamma' } as never);
+    const BOUND_NAMES = [...NAMES, 'account.b_only'];
+    /** A restart over `rows` with the apps installed in the order given. */
+    const restartWith = async (rows: Row[], apps: ReadonlyArray<'A' | 'B' | 'C'>) => {
+      const fresh = bootC(rows);
+      for (const app of apps) {
+        if (app === 'A') fresh.installA();
+        else if (app === 'B') installB(fresh.ql);
+        else installC(fresh.ql);
+      }
+      await fresh.hydrate('view');
+      return fresh;
+    };
     for (const order of ['B installed before the first list read', 'B installed after it'] as const) {
-      it(`KNOWN GAP (#42032), ${order}: a container row bound to A under a container name B also ships keeps A's envelope on the names only A shipped`, async () => {
+      it(`a container row bound to A under a container name B also ships, ${order}: after A's uninstall each name equals a restart with B; a reinstall equals a restart with B and A`, async () => {
         const rows = rowsOf(A);
-        const installB = (q: ObjectQL) => q.registerApp({
-          id: B, name: B, version: '1.0.0', type: 'app', namespace: 'beta',
-          views: [{ name: 'account', listViews: { b_only: grid('beta only') } }],
-        } as never);
         const p = bootC(rows);
         p.installA();
         if (order === 'B installed before the first list read') installB(p.ql);
         await p.hydrate('view');
         if (order === 'B installed after it') installB(p.ql);
+        for (const n of SHIPPED) expect(p.entry(n), `PREMISE ${n}`).toMatchObject({ _packageId: A, _provenance: 'package' });
         p.registry.uninstallPackage(A);
+        const restarted = await restartWith(rows, ['B']);
+        for (const n of BOUND_NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(restarted.entry(n));
         await settle();
+        for (const n of BOUND_NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+        // A literal, so a change that moves both readings together is red.
+        for (const n of SHIPPED) {
+          expect(p.entry(n), n).toMatchObject({ _packageId: A, _provenance: 'org' });
+          expect(p.entry(n)?._packageVersion, n).toBeUndefined();
+        }
+        expect(p.entry('account.b_only'), 'a name B ships stays B\'s').toMatchObject({ _packageId: B, _provenance: 'package' });
         await p.hydrate('view');
-        const fresh = bootC(rows);
-        installB(fresh.ql);
-        await fresh.hydrate('view');
-        expect(fresh.entry('account.all_accounts'), 'a restart: bound to A, no envelope').toMatchObject({ _packageId: A, _provenance: 'org' });
-        expect(p.entry('account.all_accounts'), 'the uninstalling process: A\'s envelope').toMatchObject({ _packageId: A, _provenance: 'package' });
+        for (const n of BOUND_NAMES) expect(p.entry(n), `${n}: a later read hydrates the same entry`).toEqual(restarted.entry(n));
+        p.installA();
+        await settle();
+        const withBA = await restartWith(rows, ['B', 'A']);
+        for (const n of BOUND_NAMES) expect(p.entry(n), `${n}: A reinstalled`).toEqual(withBA.entry(n));
+        expect(p.entry('account.all_accounts')).toMatchObject({ _packageId: A, _provenance: 'package' });
       });
+    }
+
+    // [#42032, contract review 7848699482 N7] The install door's twin of S2:
+    // a view item stored under the shipped list's own name beside the kept
+    // container, A uninstalled and then installed again. FROM, container
+    // stored first: the container's hand-back laid its member over the item,
+    // and the item's record, no longer holding the slot, was dropped, so the
+    // item came back only at the next list read. TO: each name answers a
+    // restart with A installed, in either store order.
+    for (const packageId of [null, A]) {
+      for (const order of ['container first', 'item first'] as const) {
+        it(`N7: a stored view item named account.all_accounts beside the container${packageId === null ? '' : ' bound to A'}, ${order}: A uninstalled and reinstalled, each name equals a restart with A`, async () => {
+          const item: Row = {
+            id: 'view_item', type: 'view', name: 'account.all_accounts', state: 'active', package_id: null, bundle_member: null,
+            metadata: JSON.stringify({ name: 'account.all_accounts', object: 'account', viewKind: 'list', ...grid('env item') }),
+          };
+          const rows = order === 'container first' ? [...rowsOf(packageId), item] : [item, ...rowsOf(packageId)];
+          const p = bootC(rows);
+          p.installA();
+          await p.hydrate('view');
+          p.registry.uninstallPackage(A);
+          await settle();
+          p.installA();
+          const withA = await restartWith(rows, ['A']);
+          // The row hydrated last holds the name, in a restart as in this process.
+          expect(withA.entry('account.all_accounts')).toMatchObject({ label: order === 'container first' ? 'env item' : 'env all', _packageId: A, _provenance: 'package' });
+          for (const n of NAMES) expect(p.entry(n), `${n}, in the install's own turn`).toEqual(withA.entry(n));
+          await settle();
+          for (const n of NAMES) expect(p.entry(n), n).toEqual(withA.entry(n));
+          await p.hydrate('view');
+          for (const n of NAMES) expect(p.entry(n), `${n}, after the next list read`).toEqual(withA.entry(n));
+        });
+      }
+    }
+
+    // [#42032, contract review 7850829343 N9] A view item stored under one of
+    // the names A shipped, bound to another app that does not ship that name
+    // now (C: never installed, or installed without it), beside the kept
+    // package-less container. The hydrator never laid that row while A
+    // shipped the name (#22057), so it kept no record. FROM: at A's uninstall
+    // the name answered the container's list, where a restart with the
+    // container stored first answers the stored item, until the next list
+    // read of views. TO: each name answers the restart at once.
+    for (const cInstalled of [false, true]) {
+      for (const order of ['container first', 'item first'] as const) {
+        it(`N9: a stored view item named account.all_accounts bound to C (${cInstalled ? 'installed without that name' : 'never installed'}), ${order}: after A's uninstall each name equals a restart`, async () => {
+          const item: Row = {
+            id: 'view_item_c', type: 'view', name: 'account.all_accounts', state: 'active', package_id: C, bundle_member: null,
+            metadata: JSON.stringify({ name: 'account.all_accounts', object: 'account', viewKind: 'list', ...grid('env item c') }),
+          };
+          const rows = order === 'container first' ? [...rowsOf(null), item] : [item, ...rowsOf(null)];
+          const p = bootC(rows);
+          if (cInstalled) installC(p.ql);
+          p.installA();
+          await p.hydrate('view');
+          expect(p.entry('account.all_accounts'), 'PREMISE: the container\'s member, A\'s envelope').toMatchObject({ label: 'env all', _packageId: A, _provenance: 'package' });
+          p.registry.uninstallPackage(A);
+          const restarted = await restartWith(rows, cInstalled ? ['C'] : []);
+          expect(restarted.entry('account.all_accounts')).toMatchObject(order === 'container first'
+            ? { label: 'env item c', _packageId: C, _provenance: 'org' }
+            : { label: 'env all', _provenance: 'org' });
+          for (const n of NAMES) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(restarted.entry(n));
+          await settle();
+          for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+          await p.hydrate('view');
+          for (const n of NAMES) expect(p.entry(n), `${n}, after the next list read`).toEqual(restarted.entry(n));
+        });
+      }
     }
 
     it('a name B also ships is left to B, as a restart with B installed leaves it', async () => {
