@@ -1,0 +1,136 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0168 D3.1, R10] The body of
+ * `ObjectStackProtocolImplementation#writeObjectDefaultVisibility`: THE ONE
+ * WRITE of an installed app object's default visibility, the `sharingModel`
+ * of the object extension row of the app's paired `.custom` package. The
+ * Setup door (`PUT /security/object-default-visibility/:object`,
+ * `@objectstack/runtime`) calls it after it has judged the value: the object
+ * takes one, the value is not the app's, a wider one is confirmed. This
+ * method writes the key alone:
+ *
+ *  - a pending draft of the row, when one exists, with the key set (or taken
+ *    off) and every other key as stored, so publishing the draft later does
+ *    not undo the change. No draft is published;
+ *  - the published row, as stored, with the key set (or taken off); a row
+ *    left with nothing but its target is deleted. With no published row, one
+ *    holding only the target and the key is created.
+ *
+ * Each write goes through the save or the delete door, so every gate they
+ * ask judges it, the history row and the audit row are written, and the
+ * write-through serves it at once. They carry the module-private pass the
+ * generic doors' judge reads (`protocol-object-default-visibility-judge.ts`),
+ * which no request shape and no published type declares: any other write of
+ * a changed `sharingModel` is refused there.
+ */
+
+import type { ObjectStackProtocolImplementation } from './protocol.js';
+import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
+
+const OBJECT_EXTENSION_TYPE = 'object_extension';
+
+/** What the Setup door asks to be written. */
+export interface ObjectDefaultVisibilityWriteRequest {
+    /** The object whose default visibility is set. */
+    object: string;
+    /** The paired `.custom` package whose extension row holds the value. */
+    packageId: string;
+    /** The value to store; `null` takes the key off (the app's value applies). */
+    sharingModel: 'private' | 'public_read' | 'public_read_write' | null;
+    /** The user the history and audit rows record. */
+    actor?: string;
+}
+
+/** What each lifecycle's row became. */
+export interface ObjectDefaultVisibilityWriteOutcome {
+    draft: 'written' | 'unchanged' | 'absent';
+    published: 'written' | 'deleted' | 'unchanged' | 'absent';
+}
+
+type AnyRecord = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is AnyRecord =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The members of the protocol this body reads. */
+export interface ObjectDefaultVisibilityWriteHost {
+    findEnvironmentRows: ObjectStackProtocolImplementation['findEnvironmentRows'];
+    getMetaItem: ObjectStackProtocolImplementation['getMetaItem'];
+    saveMetaItem: ObjectStackProtocolImplementation['saveMetaItem'];
+    deleteMetaItem: ObjectStackProtocolImplementation['deleteMetaItem'];
+}
+
+/** A stored row of one lifecycle: its body as stored and the version token the save pins. */
+interface StoredRow {
+    readonly body: AnyRecord;
+    readonly version: string | undefined;
+}
+
+/** `body` with `sharingModel` set to `value`, or taken off for `null`; every other key as stored. */
+function withSharingModel(body: AnyRecord, value: string | null): AnyRecord {
+    const { sharingModel: _previous, ...rest } = body;
+    return value === null ? rest : { ...rest, sharingModel: value };
+}
+
+/** Whether a published body says nothing but its target (its default `priority` aside). */
+function isEmptyExtension(body: AnyRecord): boolean {
+    return Object.keys(body).every((key) => key === 'extend' || key === 'priority' || key.startsWith('_'));
+}
+
+/** The body of `ObjectStackProtocolImplementation#writeObjectDefaultVisibility`; the method's docblock there points here. */
+export async function writeObjectDefaultVisibility(
+    this: ObjectDefaultVisibilityWriteHost,
+    request: ObjectDefaultVisibilityWriteRequest,
+): Promise<ObjectDefaultVisibilityWriteOutcome> {
+    const { object, packageId, sharingModel: value, actor } = request;
+    const address = { type: OBJECT_EXTENSION_TYPE, name: object, packageId };
+    const rows = (await this.findEnvironmentRows('sys_metadata', {
+        where: { type: OBJECT_EXTENSION_TYPE, name: object, package_id: packageId },
+        context: { isSystem: true },
+    })) ?? [];
+    const stored: { active?: StoredRow; draft?: StoredRow } = {};
+    for (const state of ['active', 'draft'] as const) {
+        const row = rows.find((r: AnyRecord) => r.state === state);
+        if (!row) continue;
+        const raw = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+        if (!isRecord(raw)) continue;
+        // The version the save pins, as the item read serves it for this lifecycle.
+        const read = await this.getMetaItem({ ...address, ...(state === 'draft' ? { state: 'draft' as const } : {}) });
+        const version = (read as { version?: unknown } | undefined)?.version;
+        stored[state] = { body: raw, version: typeof version === 'string' ? version : undefined };
+    }
+    const outcome: ObjectDefaultVisibilityWriteOutcome = { draft: 'absent', published: 'absent' };
+    const pinned = (row: StoredRow) => (row.version !== undefined ? { parentVersion: row.version } : {});
+
+    // The pending draft first: if the published write is refused after it,
+    // the draft already holds the administrator's value, never the old one.
+    if (stored.draft) {
+        outcome.draft = 'unchanged';
+        if ((stored.draft.body.sharingModel ?? null) !== value) {
+            await this.saveMetaItem(asObjectDefaultVisibilityWrite({
+                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value), ...pinned(stored.draft),
+            }));
+            outcome.draft = 'written';
+        }
+    }
+    if (stored.active) {
+        const next = withSharingModel(stored.active.body, value);
+        outcome.published = 'unchanged';
+        if (isEmptyExtension(next)) {
+            await this.deleteMetaItem(asObjectDefaultVisibilityWrite({ ...address, state: 'active' as const, actor }));
+            outcome.published = 'deleted';
+        } else if ((stored.active.body.sharingModel ?? null) !== value) {
+            await this.saveMetaItem(asObjectDefaultVisibilityWrite({
+                ...address, mode: 'publish' as const, actor, item: next, ...pinned(stored.active),
+            }));
+            outcome.published = 'written';
+        }
+    } else if (value !== null) {
+        await this.saveMetaItem(asObjectDefaultVisibilityWrite({
+            ...address, mode: 'publish' as const, actor, item: { extend: object, sharingModel: value }, parentVersion: null,
+        }));
+        outcome.published = 'written';
+    }
+    return outcome;
+}

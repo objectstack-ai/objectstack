@@ -390,6 +390,7 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // ADR-0146 D3 — the ensure door of a base's paired `.custom` package, and the
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
+import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteOutcome, type ObjectDefaultVisibilityWriteRequest } from './protocol-object-default-visibility-write.js';
 // [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
 import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
 // [#25467 cut 35] The unmanaged import: the names it would collide with, and the rollback of a failed one.
@@ -1647,6 +1648,7 @@ export class ObjectStackProtocolImplementation implements
             engine,
             formRestoreRefusal: (...a) => this.formRestoreRefusal(...a),
             objectExtensionItemRefusal: (...a) => this.objectExtensionItemRefusal(...a),
+            readItemActiveRows: (...a) => this.readItemActiveRows(...a),
             refuseRestoredBodyTheSaveDoorRefuses: (...a) => this.refuseRestoredBodyTheSaveDoorRefuses(...a),
             restoredBodyDerivation: (...a) => this.restoredBodyDerivation(...a),
         };
@@ -11489,6 +11491,17 @@ export class ObjectStackProtocolImplementation implements
             installPackage: (...a) => this.installPackage(...a),
         };
         return ensureCustomizationPackage.call(host, request);
+    }
+
+    /** [ADR-0168 D3.1] The Setup door's audited write of an object's default visibility: `protocol-object-default-visibility-write.ts`. */
+    writeObjectDefaultVisibility(request: ObjectDefaultVisibilityWriteRequest): Promise<ObjectDefaultVisibilityWriteOutcome> {
+        const host: ThisParameterType<typeof writeObjectDefaultVisibility> = {
+            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
+            getMetaItem: (...a) => this.getMetaItem(...a),
+            saveMetaItem: (...a) => this.saveMetaItem(...a),
+            deleteMetaItem: (...a) => this.deleteMetaItem(...a),
+        };
+        return writeObjectDefaultVisibility.call(host, request);
     }
 
     /**

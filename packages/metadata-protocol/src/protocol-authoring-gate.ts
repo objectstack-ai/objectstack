@@ -70,6 +70,7 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
+import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -96,6 +97,7 @@ export interface AuthoringGateHost {
     hierarchyResolverMounted: ObjectStackProtocolImplementation['hierarchyResolverMounted'];
     isArtifactBacked: ObjectStackProtocolImplementation['isArtifactBacked'];
     objectExtensionItemRefusal: ObjectStackProtocolImplementation['objectExtensionItemRefusal'];
+    readItemActiveRows: ObjectStackProtocolImplementation['readItemActiveRows'];
     orgWallEnforced: ObjectStackProtocolImplementation['orgWallEnforced'];
     permissionSetNameCollisionRefusal: ObjectStackProtocolImplementation['permissionSetNameCollisionRefusal'];
     refuseRestoredBodyTheSaveDoorRefuses: ObjectStackProtocolImplementation['refuseRestoredBodyTheSaveDoorRefuses'];
@@ -132,7 +134,7 @@ export function restoredBodyDerivation(
 
 /** The body of `ObjectStackProtocolImplementation#restoredBodyWriter`; the method's docblock there is its contract. */
 export function restoredBodyWriter(
-    this: Pick<AuthoringGateHost, 'engine' | 'formRestoreRefusal' | 'objectExtensionItemRefusal' | 'refuseRestoredBodyTheSaveDoorRefuses' | 'restoredBodyDerivation'>,
+    this: Pick<AuthoringGateHost, 'engine' | 'formRestoreRefusal' | 'objectExtensionItemRefusal' | 'readItemActiveRows' | 'refuseRestoredBodyTheSaveDoorRefuses' | 'restoredBodyDerivation'>,
     type: string, name: string, binding: string | null, source: string): (historyBody: unknown) => Promise<unknown> {
     const derive = this.restoredBodyDerivation(type);
     return async (historyBody) => {
@@ -146,6 +148,9 @@ export function restoredBodyWriter(
         // [#28574] An `object_extension` version against its address, on the same binding.
         const extensionRefusal = this.objectExtensionItemRefusal(type, historyBody, name, binding);
         if (extensionRefusal) throw extensionRefusal;
+        // [ADR-0168 D3.1] …and its default visibility, which only the Setup door moves.
+        const visibilityRefusal = await objectDefaultVisibilityDoorRefusal(this, { type, name, binding, next: historyBody, door: 'restore', pass: false });
+        if (visibilityRefusal) throw visibilityRefusal;
         // [#39536] …and a `picklist_extension` version, against the list as it stands now.
         const picklistRefusal = picklistExtensionItemRefusal(pluralToSingular(type), {
             item: historyBody, name, binding,

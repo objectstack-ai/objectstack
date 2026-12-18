@@ -75,6 +75,7 @@ import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-refusal.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 
 /**
  * [#32396] A promotion a package publish wrote: what {@link undoLandedPromotions}
@@ -1228,6 +1229,14 @@ export class ProtocolHistoryAndPublishFacet {
                 singularType, draftForGate.body, request.name, promoteInto,
             );
             if (extensionRefusal) throw extensionRefusal;
+        }
+        // [ADR-0168 D3.1] …and its default visibility against the published
+        // row's: only the Setup door moves it. See {@link objectDefaultVisibilityDoorRefusal}.
+        if (draftForGate) {
+            const visibilityRefusal = await objectDefaultVisibilityDoorRefusal(host, {
+                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: false,
+            });
+            if (visibilityRefusal) throw visibilityRefusal;
         }
         // [#39536] …and a `picklist_extension` draft, judged against the list
         // as it stands at publish: another package may have added one of its
