@@ -4,34 +4,81 @@ import type { MetadataConversion } from '../../types.js';
 import { mapPageComponents } from '../../walk.js';
 import { type Dict, isDict } from '../shared.js';
 
-/** A key that names something: a non-empty string. The renderers read an empty one as absent. */
+/** A key that names something: a non-empty string. */
 const named = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
 /** The entry saves a parent total (`totalField`) and names no child column to sum. */
 const owesAmountField = (entry: Dict): boolean => named(entry.totalField) && !named(entry.amountField);
 
 /**
- * The child column `MasterDetailForm` summed for a detail entry that named
- * `totalField` and no `amountField`, or `undefined` when this stack cannot
- * prove it.
- *
- * The renderer keeps an entry exactly as authored when it names
- * `relationshipField` and at least one column and gives every column a `type`:
- * it loads no child schema and summed `amount`. Every other entry is resolved
- * against the child object's schema (`deriveDetail`), and its sum read the
- * `inlineAmountField` the relationship field declares, else `amount`. That
- * field is the authored `relationshipField`, else the child's `master_detail`
- * (then `lookup`) field whose `reference` is the parent object
- * (`findRelationshipField`). The answer is proven only when the stack carries
- * the child object and the field can be named; otherwise nothing is written.
+ * [#41948] An empty `amountField` on an entry that saves no parent total. The
+ * parse refuses the empty string from protocol 19. `LineItemsPanel` reads it as
+ * absent, so there it is deleted, lossless. A detail entry differs: see
+ * {@link loneEmptyIsAbsent}.
  */
-function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string | undefined {
+const emptyAmountField = (entry: Dict): boolean => entry.amountField === '' && !owesAmountField(entry);
+
+/**
+ * `MasterDetailForm` keeps an entry exactly as authored when it names
+ * `relationshipField` and at least one column and gives every column a `type`:
+ * it loads no child schema, and its config is the entry itself.
+ */
+function keptAsAuthored(entry: Dict): boolean {
   const columns = entry.columns;
-  const keptAsAuthored = named(entry.relationshipField)
+  return named(entry.relationshipField)
     && Array.isArray(columns) && columns.length > 0
     && columns.every((column) => isDict(column) && !!column.type);
-  if (keptAsAuthored) return 'amount';
+}
 
+function withoutAmountField(entry: Dict): Dict {
+  const rest = { ...entry };
+  delete rest.amountField;
+  return rest;
+}
+
+/**
+ * Does an extension of `child` in the stack add or replace `relationshipField`,
+ * or, where that field was derived rather than authored (`derivedFrom` names
+ * the parent), add a field whose `reference` is the parent? Either can move the
+ * column the renderer summed away from what the authored child object says.
+ */
+function extensionTouchesRelationship(
+  stack: Dict, child: unknown, relationshipField: string, derivedFrom: string | undefined,
+): boolean {
+  const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
+  return extensions.some((ext) => {
+    if (!isDict(ext) || ext.extend !== child || !isDict(ext.fields)) return false;
+    return Object.entries(ext.fields).some(([name, def]) =>
+      name === relationshipField || (derivedFrom !== undefined && isDict(def) && def.reference === derivedFrom));
+  });
+}
+
+/**
+ * The `inlineAmountField` the child's relationship field declares, as
+ * `MasterDetailForm` resolves it for a detail entry it does not keep as
+ * authored ({@link keptAsAuthored}), or `undefined` when this stack cannot
+ * prove it (`{ declared: undefined }` is a proven absence).
+ *
+ * Such an entry is resolved against the child object's schema
+ * (`deriveDetail`). The relationship field is the authored
+ * `relationshipField`, else the child's `master_detail` (then `lookup`) field
+ * whose `reference` is the parent object (`findRelationshipField`). The answer
+ * is proven only when the stack carries the child object and the field can be
+ * named.
+ *
+ * [#41948] The renderer read the child object as served, with every extension
+ * folded in, while `stack.objects` is the object as authored. An extension of
+ * the child (`objectExtensions[]`, `extend` naming it) whose `fields` adds or
+ * replaces the relationship field can change the `inlineAmountField` read, and
+ * one that adds a field whose `reference` is the parent can change which field
+ * a derived relationship resolves to. Where one of those is in the stack the
+ * column is not proven from the authored object alone, so nothing is written
+ * (`fieldPatches` cannot touch either: it patches display keys only). An
+ * environment overlay of the child is not in the stack at all; a stored row is
+ * converted alone and already lands on the not-proven path when its child is
+ * absent.
+ */
+function declaredInlineAmountField(stack: Dict, entry: Dict, parentObject: unknown): { declared: string | undefined } | undefined {
   const objects = stack.objects;
   if (!Array.isArray(objects)) return undefined;
   const child = objects.find((o): o is Dict => isDict(o) && o.name === entry.childObject);
@@ -39,19 +86,54 @@ function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string |
   const fields = child.fields;
 
   let relationshipField: string | undefined = named(entry.relationshipField) ? entry.relationshipField : undefined;
-  if (!relationshipField && named(parentObject)) {
+  const derivedFrom = !relationshipField && named(parentObject) ? parentObject : undefined;
+  if (derivedFrom) {
     let lookupMatch: string | undefined;
     for (const [name, def] of Object.entries(fields)) {
-      if (!isDict(def) || def.reference !== parentObject) continue;
+      if (!isDict(def) || def.reference !== derivedFrom) continue;
       if (def.type === 'master_detail') { relationshipField = name; break; }
       if (def.type === 'lookup' && !lookupMatch) lookupMatch = name;
     }
     relationshipField ??= lookupMatch;
   }
   if (!relationshipField) return undefined;
+  if (extensionTouchesRelationship(stack, entry.childObject, relationshipField, derivedFrom)) return undefined;
   const fk = fields[relationshipField];
   const declared = isDict(fk) ? fk.inlineAmountField : undefined;
-  return named(declared) ? declared : 'amount';
+  return { declared: named(declared) ? declared : undefined };
+}
+
+/**
+ * The child column `MasterDetailForm` summed into `totalField` for a detail
+ * entry that named no `amountField`, or `undefined` when this stack cannot
+ * prove it. Kept as authored: `amount`. Otherwise the declared
+ * `inlineAmountField` ({@link declaredInlineAmountField}), else `amount`.
+ *
+ * [#41948] An EMPTY `amountField` beside `totalField` is not a missing one
+ * here: the resolve step takes `d.amountField ?? derived.amountField`, and
+ * `??` keeps `''`, so the declared `inlineAmountField` was never read, and the
+ * save summed `d.amountField || 'amount'`: `amount`, on every path.
+ */
+function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string | undefined {
+  if (entry.amountField === '' || keptAsAuthored(entry)) return 'amount';
+  const resolved = declaredInlineAmountField(stack, entry, parentObject);
+  return resolved && (resolved.declared ?? 'amount');
+}
+
+/**
+ * [#41948] Is a lone empty `amountField` on a detail entry (no `totalField`)
+ * the same as an absent one to `MasterDetailForm`? Where the entry is kept as
+ * authored, yes: its config is the entry, and `''` and absent both draw no
+ * running total. Elsewhere `''` blocked the declared `inlineAmountField`
+ * (`??` keeps it), so deleting it would start a running total, and with a tax
+ * rate the tax stack, that was never drawn. Proven absent only where the
+ * stack carries the child, its relationship field can be named, no extension
+ * touches it, and it declares no `inlineAmountField`.
+ */
+function loneEmptyIsAbsent(stack: Dict, entry: Dict, parentObject: unknown): boolean {
+  if (keptAsAuthored(entry)) return true;
+  const resolved = declaredInlineAmountField(stack, entry, parentObject);
+  return resolved !== undefined && resolved.declared === undefined;
 }
 
 /**
@@ -81,13 +163,24 @@ function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string |
  *
  * **Deliberately narrow.** A detail entry whose column depends on a child
  * object this stack does not carry (a stored page row is converted alone),
- * or whose relationship field cannot be named, is NOT converted: it is
+ * whose relationship field cannot be named, or whose relationship an extension
+ * of the child in the stack adds or replaces, is NOT converted: it is
  * reported through `context.reportTodo` and the parse refuses it with the
  * prescription until the author names the column. Writing `amount` there would
  * move a total that summed a declared `inlineAmountField` onto a column chosen
  * by its name, which is the defect this retires. The React `ObjectForm`
  * block's `subforms` prop is JSX in a page's source, no stack collection, and
- * is not walked.
+ * is not walked; `@objectstack/lint`'s react-page props check refuses a static
+ * entry there that sets `totalField` without `amountField`.
+ *
+ * [#41948] The parse also refuses an empty `amountField`: it names no column.
+ * On a `record:line_items` node it reads as absent, so beside `totalField` it
+ * is the case above and alone it is deleted. On a detail entry
+ * `MasterDetailForm` keeps it (`??`): beside `totalField` the save summed
+ * `amount` on every path, so `amount` is written; alone it is deleted only
+ * where the entry is kept as authored or the stack proves the relationship
+ * field declares no `inlineAmountField` ({@link loneEmptyIsAbsent}), else it
+ * is reported as a TODO and left for the author.
  *
  * **Retired from the load path from day one**: a live author meets the parse's
  * prescription; stored rows, built artifacts and `os migrate meta --from 18`
@@ -105,13 +198,20 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
     + '`amountField` gets the child column its renderer summed written as `amountField` (`amount`, or on a '
     + "detail entry the `inlineAmountField` the child's relationship field declares), so the saved and running "
     + 'totals are unchanged; `totalField` alone is refused from protocol 19, as nothing is summed for its name. '
-    + 'A detail entry whose column this stack cannot prove is left for the author',
+    + 'A detail entry whose column this stack cannot prove is left for the author. An empty `amountField` beside '
+    + '`totalField` is written `amount`, the column summed for it; alone it is deleted where it reads as absent '
+    + '(a `record:line_items` node, or a detail entry whose stack proves no `inlineAmountField` is resolved in its '
+    + 'place), else left for the author',
   apply(stack, emit, context) {
     return mapPageComponents(stack, (component, path) => {
       const properties = component.properties;
       if (!isDict(properties)) return component;
 
       if (component.type === 'record:line_items') {
+        if (emptyAmountField(properties)) {
+          emit({ from: "''", to: '(deleted)', path: `${path}.properties.amountField` });
+          return { ...component, properties: withoutAmountField(properties) };
+        }
         if (!owesAmountField(properties)) return component;
         emit({ from: JSON.stringify(properties.amountField ?? '(omitted)'), to: "'amount'", path: `${path}.properties.amountField` });
         return { ...component, properties: { ...properties, amountField: 'amount' } };
@@ -120,8 +220,27 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
       if (component.type !== 'object-master-detail-form' || !Array.isArray(properties.details)) return component;
       let changed = false;
       const details = (properties.details as unknown[]).map((entry, i) => {
-        if (!isDict(entry) || !owesAmountField(entry)) return entry;
+        if (!isDict(entry)) return entry;
         const at = `${path}.properties.details[${i}]`;
+        if (emptyAmountField(entry)) {
+          if (!loneEmptyIsAbsent(stack, entry, properties.objectName)) {
+            context?.reportTodo?.({
+              path: `${at}.amountField`,
+              from: "''",
+              reason:
+                'The entry names an empty `amountField`, which the parse refuses. Its renderer kept the empty '
+                + "string, so the `inlineAmountField` the child's relationship field may declare was not read and no "
+                + 'running total was drawn; deleting it could start one, and this stack does not prove the field '
+                + 'declares none. Delete `amountField` (a declared running total is then drawn), or name the '
+                + 'numeric child column to sum.',
+            });
+            return entry;
+          }
+          changed = true;
+          emit({ from: "''", to: '(deleted)', path: `${at}.amountField` });
+          return withoutAmountField(entry);
+        }
+        if (!owesAmountField(entry)) return entry;
         const column = summedColumn(stack, entry, properties.objectName);
         if (column === undefined) {
           context?.reportTodo?.({
@@ -130,7 +249,8 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
             reason:
               "The entry saves a parent total and names no `amountField`. Its renderer summed the `inlineAmountField` "
               + "the child's relationship field declares, else the child column `amount`, and this stack does not "
-              + 'carry the child object (or its relationship field cannot be named), so the column is not proven. '
+              + 'carry the child object, its relationship field cannot be named, or an extension of the child adds '
+              + 'or replaces that field, so the column is not proven. '
               + 'Set `amountField` to the numeric child column to sum, or delete `totalField`.',
           });
           return entry;
