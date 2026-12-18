@@ -260,3 +260,74 @@ describe('judgeExtensionArrangement — the pair lookup a door passes', () => {
         expect(refusals[0]!.message).toContain('only the object extension of a base\'s paired `.custom` package');
     });
 });
+
+/**
+ * [ADR-0168 D3, D5 rows 2–4] The access key `sharingModel` (an installed
+ * object's default visibility as the customer sets it) is judged by the same
+ * rule at the same doors: only the object's pair writes it. Written by the
+ * pair, the item gate refuses it on an object that takes no adjustment.
+ */
+describe('[ADR-0168 D3] `sharingModel` — only the object\'s pair writes it', () => {
+    const OTHER_PAIR = `${PARTNER}.custom`;
+    const manifests: Record<string, Record<string, unknown>> = {
+        [BASE]: { id: BASE, type: 'app' },
+        [PAIR]: { id: PAIR, type: 'app', dependencies: { [BASE]: '*' } },
+        [PARTNER]: { id: PARTNER, type: 'app', dependencies: { [BASE]: '*' } },
+        [OTHER_PAIR]: { id: OTHER_PAIR, type: 'app', dependencies: { [PARTNER]: '*' } },
+    };
+    const definitions: Record<string, Record<string, unknown>> = {
+        crm_opportunity: { name: 'crm_opportunity', label: 'Opportunity', sharingModel: 'public_read_write', fields: { name: { type: 'text' } } },
+        crm_line: {
+            name: 'crm_line', sharingModel: 'controlled_by_parent',
+            fields: { opportunity: { type: 'master_detail', reference: 'crm_opportunity', required: true } },
+        },
+        crm_region: { name: 'crm_region', ownership: 'org', fields: { name: { type: 'text' } } },
+        crm_audit: { name: 'crm_audit', isSystem: true, fields: { name: { type: 'text' } } },
+    };
+    const registry = {
+        getObject: (name: string) => definitions[name],
+        getObjectOwner: (name: string) => (name in definitions ? { packageId: BASE, definition: definitions[name] } : undefined),
+        getPackage: (id: string) => (id in manifests ? { manifest: manifests[id] } : undefined),
+    };
+    const ask = (binding: string, target: string, body: Record<string, unknown>, reg: unknown = registry) =>
+        objectExtensionItemRefusal('object_extension', {
+            item: { extend: target, ...body }, name: target, binding, registry: reg as never, scope: undefined,
+        }) as (Error & { code?: string; status?: number; issues?: Array<{ path: string; message: string }> }) | undefined;
+
+    it('acceptance 3: a package that is not a `.custom` one is refused at the key, by every door\'s judge', () => {
+        const refusals = judgeExtensionArrangement({ packageId: PARTNER, objectExtensions: [{ extend: 'crm_opportunity', sharingModel: 'private' }] });
+        expect(refusals.map((r) => [r.path, r.key])).toEqual([['objectExtensions[0].sharingModel', 'sharingModel']]);
+        expect(refusals[0]!.message).toContain("default visibility (ADR-0168 D3)");
+        const err = ask(PARTNER, 'crm_opportunity', { sharingModel: 'private' });
+        expect(err?.code).toBe('VALIDATION_ERROR');
+        expect(err?.status).toBe(400);
+        expect(err?.issues?.map((i) => i.path)).toEqual(['sharingModel']);
+    });
+
+    it('a `.custom` package that is not the object\'s pair is refused, naming the pair', () => {
+        const err = ask(OTHER_PAIR, 'crm_opportunity', { sharingModel: 'private' });
+        expect(err?.status).toBe(400);
+        expect(err?.message).toContain(`is '${PAIR}'`);
+    });
+
+    it('CONTROL: the pair is admitted, tighter or wider', () => {
+        expect(ask(PAIR, 'crm_opportunity', { sharingModel: 'private' })).toBeUndefined();
+        expect(ask(PAIR, 'crm_opportunity', { sharingModel: 'public_read_write' })).toBeUndefined();
+    });
+
+    it.each([
+        ['a detail, naming its master by label', 'crm_line', "its master 'Opportunity' (crm_opportunity)"],
+        ['an object with no owner field', 'crm_region', 'has no owner field'],
+        ['a platform object', 'crm_audit', 'is a platform object'],
+    ])('the pair writing it on %s is refused at the key', (_kind, target, phrase) => {
+        const err = ask(PAIR, target, { sharingModel: 'private' });
+        expect(err?.code).toBe('VALIDATION_ERROR');
+        expect(err?.status).toBe(400);
+        expect(err?.issues?.map((i) => i.path)).toEqual(['sharingModel']);
+        expect(err?.message).toContain(phrase);
+    });
+
+    it('CONTROL: the pair\'s row on those objects without the key is admitted', () => {
+        expect(ask(PAIR, 'crm_line', { fields: { note__c: { type: 'text' } } })).toBeUndefined();
+    });
+});

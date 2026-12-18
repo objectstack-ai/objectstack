@@ -498,13 +498,46 @@ export function recordDisplayValueAt(record: any, field: string | undefined): st
  * {@link formatTitleTemplate}, run ONE implementation of that judgement rather
  * than two that agree today (objectui#10446). Read its full definition on
  * {@link recordDisplayValueAt}.
+ *
+ * A placeholder address is empty too (ruling 7828495574: placeholder emails
+ * are never shown, for any account). It is judged here, after an embedded
+ * reference has been reduced to its display string, so every rung of the
+ * ladder skips one: a user with no real address is never titled
+ * `u-…@placeholder.invalid`, by its own email field, by the email fallback of
+ * an expanded reference, or by a `titleFormat` placeholder.
  */
 function displayValueOf(value: any): string | undefined {
   let v: any = value;
   if (v && typeof v === 'object') v = displayNameOfEmbeddedObject(v);
   if (v === null || v === undefined) return undefined;
   const s = typeof v === 'string' ? v.trim() : String(v);
+  if (isPlaceholderAddress(s)) return undefined;
   return s === '' ? undefined : s;
+}
+
+/**
+ * The domain plugin-auth mints placeholder addresses under, for a user with no
+ * real address (`PLACEHOLDER_EMAIL_DOMAIN` in plugin-auth's
+ * `placeholder-email.ts`): a phone-only person, an AI service account. It is
+ * under `.invalid`, so no address on it is deliverable.
+ *
+ * A module-private copy, not an import. The shared rule lives in
+ * `@object-ui/components` (`lib/placeholder-email.ts`), which depends on this
+ * package, so importing it here would close a cycle; and putting the rule in
+ * this package for components to re-export would move a published export. The
+ * copies are held equal to plugin-auth's constant by the drift pin beside the
+ * components module
+ * (`src/__tests__/placeholder-email-drift.test.ts` in `@object-ui/components`).
+ */
+const PLACEHOLDER_EMAIL_DOMAIN = 'placeholder.invalid';
+
+/**
+ * Whether a display string is a placeholder address: it ends in
+ * `@placeholder.invalid`, in any case. The same test as `isPlaceholderEmail`
+ * in `@object-ui/components`, on an already-trimmed string.
+ */
+function isPlaceholderAddress(s: string): boolean {
+  return s.toLowerCase().endsWith(`@${PLACEHOLDER_EMAIL_DOMAIN}`);
 }
 
 export interface RecordDisplayNameOptions {
