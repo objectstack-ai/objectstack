@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] A record deleted
+ * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A, and 7853980586
+ * letter B] A record deleted
  * while its approval was pending cannot come back from the recycle bin still
  * reading that approval's pending status: the delete cancelled the request
  * (`record_deleted`), so nobody would ever decide it. The restore refuses
@@ -12,9 +13,14 @@
  *
  *  - deleted mid-approval: the restore is refused with the code, the status
  *    and the row and field it names; nothing comes back and the entry stays;
- *  - the app wrote the record back to a non-approval value in its own
- *    `beforeDelete` before the delete (the shape a CRM app ships): the
- *    request is still cancelled `record_deleted`, and the restore succeeds;
+ *  - the shape HotCRM's expense report ships: the approval's node names no
+ *    `approvalStatusField`, the app writes the record's own `status`
+ *    (`submitted` on submit), and its `beforeDelete` writes a Submitted
+ *    record back to Draft before the delete. The request is still cancelled
+ *    `record_deleted`, and the restore succeeds, reading Draft;
+ *  - the platform judges only the status it writes (ruling 7853980586): the
+ *    same shape with no Draft write is not judged, and restores reading the
+ *    app's `submitted` as the delete left it;
  *  - a request a delete cancelled in an EARLIER life of the same id (its
  *    `completed_at` before this entry's `deleted_at`) is not this entry's:
  *    the restore succeeds;
@@ -56,6 +62,11 @@ import { APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT, REQUEST_ID_BATCH, approvalCancel
 
 /** A request with an approval status mirror, as a leave or expense form carries. */
 const REQ = 'rb_leave_request';
+/**
+ * HotCRM's expense report shape: the record's own `status` is the app's, and
+ * the approval's node names no `approvalStatusField`.
+ */
+const REPORT = 'rb_expense_report';
 /** A master with no approval of its own, and its detail, which has one. */
 const MASTER = 'rb_trip';
 const DETAIL = 'rb_trip_expense';
@@ -71,6 +82,10 @@ const title = { name: 'title', label: 'Title', type: 'text' as const };
 const approvalStatus = { name: 'approval_status', label: 'Approval Status', type: 'text' as const };
 
 const leaveRequest = { name: REQ, label: 'Leave Request', fields: { id: idField, title, approval_status: approvalStatus } };
+const expenseReport = {
+  name: REPORT, label: 'Expense Report',
+  fields: { id: idField, title, status: { name: 'status', label: 'Status', type: 'text' as const } },
+};
 const trip = { name: MASTER, label: 'Trip', fields: { id: idField, title } };
 const tripExpense = {
   name: DETAIL, label: 'Trip Expense',
@@ -87,6 +102,13 @@ const nodeConfig = {
   behavior: 'first_response' as const,
   lockRecord: true,
   approvalStatusField: 'approval_status',
+};
+
+/** HotCRM's expense approval node: the same, naming no `approvalStatusField`. */
+const reportNodeConfig = {
+  approvers: nodeConfig.approvers,
+  behavior: nodeConfig.behavior,
+  lockRecord: true,
 };
 
 let current: ObjectQL | undefined;
@@ -112,7 +134,7 @@ async function boot(): Promise<Rig> {
     useNullAsDefault: true,
   }), true);
   await engine.init();
-  for (const def of [leaveRequest, trip, tripExpense, bin, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation]) {
+  for (const def of [leaveRequest, expenseReport, trip, tripExpense, bin, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation]) {
     engine.registry.registerObject(def as any, PKG, PKG);
   }
   await engine.syncSchemas();
@@ -134,12 +156,21 @@ async function boot(): Promise<Rig> {
 }
 
 /** Open an approval on a record, as the approval node does: the record then reads `pending`. */
-async function submit(rig: Rig, object: string, recordId: string): Promise<void> {
+async function submit(rig: Rig, object: string, recordId: string, config: Record<string, unknown> = nodeConfig): Promise<void> {
   await rig.svc.openNodeRequest({
     object, recordId, runId: `run_${recordId}`, nodeId: 'review', flowName: 'review',
-    config: nodeConfig as any, submitterId: SUBMITTER,
+    config: config as any, submitterId: SUBMITTER,
     record: { id: recordId, title: recordId },
   }, asUser(SUBMITTER));
+}
+
+/**
+ * Submit an expense report as HotCRM's flow does: the flow writes the record's
+ * own `status`, and the approval node it opens names no status field.
+ */
+async function submitReport(rig: Rig, recordId: string): Promise<void> {
+  await rig.engine.update(REPORT, { id: recordId, status: 'submitted' }, { context: SYSTEM });
+  await submit(rig, REPORT, recordId, reportNodeConfig);
 }
 
 const rowOf = async (engine: ObjectQL, object: string, id: string) =>
@@ -180,24 +211,40 @@ describe('[ADR-0148 D2] restoring a record deleted while its approval was pendin
     expect(await entryOf(rig.engine, 'LR1')).toBeDefined();
   });
 
-  it('control: a record the app wrote back to Draft in its own beforeDelete restores, though its request is cancelled `record_deleted`', async () => {
+  it('control: HotCRM\'s expense report shape (no status field on the node, an app-written status put back to Draft in its own beforeDelete) restores as a Draft, though its request is cancelled `record_deleted`', async () => {
     const rig = await boot();
-    // The app's own beforeDelete: a record waiting for approval goes back to Draft before it is deleted.
+    // The app's own beforeDelete: a Submitted report goes back to Draft before it is deleted.
     rig.engine.registerHook('beforeDelete', async (ctx: any) => {
       const id = ctx?.input?.id ?? ctx?.previous?.id;
       if (!id) return;
-      await rig.engine.update(REQ, { id, approval_status: 'draft' }, { context: SYSTEM });
-    }, { object: REQ } as any);
-    await rig.engine.insert(REQ, { id: 'LR2', title: 'Leave', approval_status: 'draft' }, { context: SYSTEM });
-    await submit(rig, REQ, 'LR2');
-    expect((await rowOf(rig.engine, REQ, 'LR2')).approval_status).toBe('pending');
+      const was = (await rowOf(rig.engine, REPORT, String(id)))?.status;
+      if (was === 'submitted') await rig.engine.update(REPORT, { id, status: 'draft' }, { context: SYSTEM });
+    }, { object: REPORT } as any);
+    await rig.engine.insert(REPORT, { id: 'ER1', title: 'Expenses', status: 'draft' }, { context: SYSTEM });
+    await submitReport(rig, 'ER1');
+    expect((await rowOf(rig.engine, REPORT, 'ER1')).status).toBe('submitted');
+    expect(JSON.parse((await requestsOf(rig.engine, 'ER1'))[0].node_config_json).approvalStatusField, 'the node names no status field').toBeUndefined();
 
-    await rig.engine.delete(REQ, { where: { id: 'LR2' }, context: asUser(SUBMITTER) } as any);
-    expect((await requestsOf(rig.engine, 'LR2')).map((r) => [r.status, r.cancel_reason])).toEqual([['cancelled', 'record_deleted']]);
-    const entry = await entryOf(rig.engine, 'LR2');
+    await rig.engine.delete(REPORT, { where: { id: 'ER1' }, context: asUser(SUBMITTER) } as any);
+    expect((await requestsOf(rig.engine, 'ER1')).map((r) => [r.status, r.cancel_reason])).toEqual([['cancelled', 'record_deleted']]);
+    const entry = await entryOf(rig.engine, 'ER1');
 
-    await expect(rig.engine.restore(String(entry.id), { context: asUser(SUBMITTER) })).resolves.toMatchObject({ recordId: 'LR2' });
-    expect((await rowOf(rig.engine, REQ, 'LR2')).approval_status).toBe('draft');
+    await expect(rig.engine.restore(String(entry.id), { context: asUser(SUBMITTER) })).resolves.toMatchObject({ recordId: 'ER1' });
+    expect((await rowOf(rig.engine, REPORT, 'ER1')).status).toBe('draft');
+  });
+
+  it('the platform judges only the status it writes: an approval whose node names no status field is not judged, and its record restores as the delete left it', async () => {
+    const rig = await boot();
+    // The same shape with no Draft write: the app-written status stays `submitted`.
+    await rig.engine.insert(REPORT, { id: 'ER2', title: 'Expenses', status: 'draft' }, { context: SYSTEM });
+    await submitReport(rig, 'ER2');
+
+    await rig.engine.delete(REPORT, { where: { id: 'ER2' }, context: asUser(SUBMITTER) } as any);
+    expect((await requestsOf(rig.engine, 'ER2')).map((r) => [r.status, r.cancel_reason])).toEqual([['cancelled', 'record_deleted']]);
+    const entry = await entryOf(rig.engine, 'ER2');
+
+    await expect(rig.engine.restore(String(entry.id), { context: asUser(SUBMITTER) })).resolves.toMatchObject({ recordId: 'ER2' });
+    expect((await rowOf(rig.engine, REPORT, 'ER2')).status).toBe('submitted');
   });
 
   it('control: a request a delete cancelled in an earlier life of the same id is not this entry\'s, and the restore succeeds', async () => {

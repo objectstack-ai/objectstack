@@ -833,7 +833,12 @@ nothing: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
 the parent's entry (`parentEntryId`) so it can be restored first, or
 `RESTORE_APPROVAL_CANCELLED`, when the row was deleted mid-approval and the delete cancelled
 that approval, so it would come back pending with nothing left to decide it: create the
-record again and submit it for approval.
+record again and submit it for approval. Only the status the platform writes is judged: the
+field the approval's node names as its `approvalStatusField`, still reading `pending`. An
+approval whose node names no `approvalStatusField` is not judged, and its record restores as
+the delete left it. An app that keeps the approval's status in a field it writes itself leaves
+the record true before the delete: its own `beforeDelete` writes the record back to a value
+that holds without the approval, such as Draft.
 
 **Constraint Violations:**
 Database constraint failures are surfaced as structured errors. For example, a

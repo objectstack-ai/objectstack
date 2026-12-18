@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] The approvals
+ * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A, and 7853980586
+ * letter B, "the platform answers only for the status it writes"] The approvals
  * plugin's judge for the recycle bin's restore (`@objectstack/objectql`
  * `recycle-bin/restore.ts`): which rows of an entry would come back reading the
  * pending status of an approval that the entry's own delete ended. The
@@ -50,8 +51,11 @@
  *  - the snapshot row still reads `pending`, the value the approval's opening
  *    mirrors (`ApprovalService.openNodeRequest`) and a held-back decision
  *    keeps, in that request's `approvalStatusField`. A row the app wrote back
- *    to another value before the delete restores, and so does a row of an
- *    approval that mirrors no status field.
+ *    to another value before the delete restores. An approval whose node
+ *    names no `approvalStatusField` is not judged (ruling 7853980586): the
+ *    status it lives by is one the app writes and only the app can read, so
+ *    the app leaves the record true before the delete, in its own
+ *    `beforeDelete`, and its row restores as that left it.
  *
  * Every row of the entry is judged: a detail row can carry its own approval.
  *
