@@ -3,8 +3,8 @@
 '@objectstack/metadata-protocol': minor
 '@objectstack/core': minor
 '@objectstack/objectql': patch
-'@objectstack/plugin-security': patch
-'@objectstack/rest': patch
+'@objectstack/plugin-security': minor
+'@objectstack/rest': minor
 '@objectstack/cloud-connection': patch
 '@objectstack/platform-objects': patch
 '@object-ui/i18n': patch
