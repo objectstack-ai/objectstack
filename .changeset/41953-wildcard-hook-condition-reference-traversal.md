@@ -4,7 +4,7 @@
 
 fix(lint)!: judge a wildcard hook's condition that reads through an injected reference column
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: none — no skill or doc teaches a wildcard hook condition that reads through a reference column, and the finding carries its own repair
 

@@ -128,6 +128,16 @@ describe("a wildcard hook (`object: '*'`) is judged against the injected referen
     expect(found[0].message).toContain('`previous` is the stored row');
   });
 
+  it("judges a list holding only the wildcard (`object: ['*']`), the finding the string spelling gets", () => {
+    const condition = "record.owner_id.name == 'Ann'";
+    for (const served of [false, true]) {
+      const found = traversalFindings([hook(condition, { object: ['*'] })], served);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ where: "hook 'probe' (*) condition", severity: 'error', source: condition });
+      expect(found[0].message).toContain('through `record.owner_id`, a `lookup` field');
+    }
+  });
+
   it("judges the wildcard listed beside a named target, next to that target's own finding", () => {
     const found = traversalFindings([hook("record.owner_id.name == 'Ann'", { object: ['*', 'crm_deal'] })]);
     expect(found.map((i) => i.where)).toEqual(["hook 'probe' (crm_deal) condition", "hook 'probe' (*) condition"]);
