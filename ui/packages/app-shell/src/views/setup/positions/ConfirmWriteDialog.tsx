@@ -1,14 +1,26 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → positions: the confirm a destructive write asks (remove a set,
- * delete a position). The write runs while the dialog stays open; a refusal
+ * Setup → positions: the confirm a write asks (remove a set, delete a
+ * position) and the save dialog of an app position's adjustment
+ * (objectstack#41800). The write runs while the dialog stays open; a refusal
  * is shown in it, in the server's words, and nothing closes until the write
  * either lands or the person cancels.
+ *
+ * The save dialog says what the change adds and removes, and — ADR-0168 M3,
+ * S37 = A, the delegate gate stays fail-closed — which delegated
+ * administrators lose reach over the position, with the two ways back. It
+ * carries two typed slots that a later read fills: the people who hold each
+ * delegate set (`DelegateReachLossShown.holders`) and the per-person impact of
+ * the change ({@link PersonImpact}, objectstack#41802). Until they are served,
+ * the dialog shows the summary only. It takes no note: the change-note
+ * channel is not there yet.
  */
 
 import * as React from 'react';
 import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
@@ -18,7 +30,28 @@ import {
   AlertDialogTitle,
   Button,
 } from '@object-ui/components';
+import { AlertTriangle } from 'lucide-react';
 import { usePositionsCopy } from './positionsCopy.js';
+
+/** One delegate set a change takes out of reach, as the dialog names it. */
+export interface DelegateReachLossShown {
+  /** The delegate set's label. */
+  delegate: string;
+  /** The labels of the sets its allowlist does not name. */
+  offList: string[];
+  /** The people who hold the delegate set — a slot no read fills yet; absent: not shown. */
+  holders?: readonly string[];
+}
+
+/**
+ * [objectstack#41802] One person a change affects, and how. The slot is typed
+ * here so that card wires a read into it; nothing fills it today.
+ */
+export interface PersonImpact {
+  person: string;
+  /** What the person gains or loses, in words. */
+  detail: string;
+}
 
 export interface ConfirmWriteDialogProps {
   title: string;
@@ -28,12 +61,58 @@ export interface ConfirmWriteDialogProps {
   onConfirm: () => Promise<string | null>;
   onClose: () => void;
   testId?: string;
+  /** `default` for a save that adds; `destructive` (the default) for a removal or a delete. */
+  tone?: 'default' | 'destructive';
+  /** What the change adds and removes, by label. */
+  changes?: { added: readonly string[]; removed: readonly string[] };
+  /** The delegated administrators the change takes out of reach (ADR-0168 M3). */
+  delegateLosses?: readonly DelegateReachLossShown[];
+  /** [objectstack#41802] The per-person impact; absent until a read serves it. */
+  impact?: readonly PersonImpact[];
+  /** Anything else the confirm asks (a choice), drawn above the buttons. */
+  children?: React.ReactNode;
 }
 
-export function ConfirmWriteDialog({ title, body, confirm, onConfirm, onClose, testId }: ConfirmWriteDialogProps) {
+/** The delegate warning, shared by the save dialog and the single-permission dialog. */
+export function DelegateReachWarning({ losses }: { losses: readonly DelegateReachLossShown[] }): React.ReactElement | null {
+  const { c } = usePositionsCopy();
+  if (losses.length === 0) return null;
+  return (
+    <Alert className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="position-delegate-warning">
+      <AlertTriangle className="h-4 w-4" />
+      <AlertDescription className="space-y-1 text-sm">
+        {losses.map((loss) => (
+          <p key={loss.delegate} data-testid="position-delegate-loss" data-delegate={loss.delegate}>
+            {c('delegate.lose', {
+              delegate: loss.delegate,
+              sets: loss.offList.map((set) => c('adjust.quoted', { set })).join(c('ops.sep')),
+            })}
+            {loss.holders && loss.holders.length > 0 ? ` ${c('delegate.holders', { people: loss.holders.join(c('ops.sep')) })}` : null}
+          </p>
+        ))}
+        <p className="text-xs">{c('delegate.waysBack')}</p>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function ConfirmWriteDialog({
+  title,
+  body,
+  confirm,
+  onConfirm,
+  onClose,
+  testId,
+  tone = 'destructive',
+  changes,
+  delegateLosses,
+  impact,
+  children,
+}: ConfirmWriteDialogProps) {
   const { c } = usePositionsCopy();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const quoted = (labels: readonly string[]) => labels.map((set) => c('adjust.quoted', { set })).join(c('ops.sep'));
   return (
     <AlertDialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <AlertDialogContent data-testid={testId ?? 'position-confirm'}>
@@ -41,6 +120,29 @@ export function ConfirmWriteDialog({ title, body, confirm, onConfirm, onClose, t
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
+        {changes && (changes.added.length > 0 || changes.removed.length > 0) && (
+          <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="position-save-changes">
+            {changes.added.length > 0 && <li data-testid="position-save-added">{c('save.add', { sets: quoted(changes.added) })}</li>}
+            {changes.removed.length > 0 && (
+              <li data-testid="position-save-removed">{c('save.remove', { sets: quoted(changes.removed) })}</li>
+            )}
+          </ul>
+        )}
+        {delegateLosses && <DelegateReachWarning losses={delegateLosses} />}
+        {impact && impact.length > 0 && (
+          <section className="space-y-0.5 text-sm" data-testid="position-save-impact">
+            <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
+            <ul>
+              {impact.map((row) => (
+                <li key={row.person}>
+                  {row.person}
+                  <span className="text-muted-foreground"> · {row.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {children}
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="position-confirm-error">
             {error}
@@ -49,7 +151,7 @@ export function ConfirmWriteDialog({ title, body, confirm, onConfirm, onClose, t
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>{c('form.cancel')}</AlertDialogCancel>
           <Button
-            variant="destructive"
+            variant={tone === 'destructive' ? 'destructive' : 'default'}
             disabled={busy}
             data-testid="position-confirm-ok"
             onClick={async () => {
