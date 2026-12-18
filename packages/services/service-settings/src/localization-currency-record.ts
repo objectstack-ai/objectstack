@@ -344,7 +344,8 @@ function listed(names: string[]): string {
  */
 async function pinOrNoSetting(host: HomeCurrencyRecordHost): Promise<string | null | undefined> {
   try {
-    return await pinnedHomeCurrency(host);
+    // Unpinned, the cascade reads the table the records live in: absent, nothing is stored there.
+    return await absentReadsAs(PLATFORM_SETTING_OBJECT, null, () => pinnedHomeCurrency(host));
   } catch (error) {
     if (isUnregisteredSetting(error)) return undefined;
     throw error;

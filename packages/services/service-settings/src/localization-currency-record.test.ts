@@ -13,6 +13,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { LiteKernel, ObjectKernel } from '@objectstack/core';
+import type { Plugin, PluginContext } from '@objectstack/core';
+import { ObjectQL } from '@objectstack/objectql';
+import { SysExchangeRate, SysPlatformSetting, SysSecret, SysSetting } from '@objectstack/platform-objects/system';
+import { SettingsServicePlugin } from './settings-service-plugin.js';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SettingsService } from './settings-service.js';
 import { localizationSettingsManifest } from './manifests/localization.manifest.js';
@@ -24,8 +29,10 @@ import {
   enforceHomeCurrencyAtBoot,
   homeCurrencyRecordKey,
   judgeHomeCurrencyAtBoot,
+  liftChangedHomeCurrencies,
   type HomeCurrencyRecordEngine,
 } from './localization-currency-record.js';
+import { HomeCurrencyBoot } from './localization-currency-boot.js';
 import type { SettingsEngine } from './settings-service.types.js';
 
 type Row = Record<string, unknown>;
@@ -47,6 +54,7 @@ const INVOICE = {
       },
     },
     amount_home: { type: 'currency', readonly: true },
+    organization_id: { type: 'lookup', reference: 'sys_organization' },
   },
 };
 const NOTE = { name: 'note', label: 'Note', fields: { body: { type: 'text' } } };
@@ -112,6 +120,16 @@ function database(opts: { objects?: unknown[]; organizations?: string[] | null }
     async count(object: string, query: any = {}) {
       return table(object).filter((r) => matches(r, query.where)).length;
     },
+    async aggregate(object: string, query: any = {}) {
+      // The one shape the record sends: a count grouped by one field.
+      expect(query.groupBy).toHaveLength(1);
+      const by = query.groupBy[0] as string;
+      const groups = new Map<unknown, number>();
+      for (const r of table(object).filter((row) => matches(row, query.where))) {
+        groups.set(r[by] ?? null, (groups.get(r[by] ?? null) ?? 0) + 1);
+      }
+      return [...groups].map(([key, n]) => ({ [by]: key, rates: n }));
+    },
     registry: {
       getAllObjects: () => objects,
       getObject: (name: string) => {
@@ -127,13 +145,21 @@ function database(opts: { objects?: unknown[]; organizations?: string[] | null }
       return hooks.splice(0).length;
     },
   };
+  const calls: string[] = [];
+  for (const verb of ['find', 'insert', 'update', 'delete', 'count', 'aggregate'] as const) {
+    const real = (engine as any)[verb].bind(engine);
+    (engine as any)[verb] = (object: string, ...rest: unknown[]) => {
+      calls.push(`${verb} ${object}`);
+      return real(object, ...rest);
+    };
+  }
   const addRate = (organizationId: string | null, currency = 'EUR') =>
     table(EXCHANGE_RATE_OBJECT).push({ id: `rate_${++seq}`, organization_id: organizationId, currency, rate: 0.9 });
   const recordOf = (organizationId: string | null) =>
     table('sys_platform_setting').find(
       (r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE && r.key === homeCurrencyRecordKey(organizationId),
     )?.value;
-  return { engine, table, objects, hooks, addRate, recordOf };
+  return { engine, table, objects, hooks, calls, addRate, recordOf };
 }
 
 /** One boot of the settings service over `db`, with the environment it reads. */
@@ -141,6 +167,13 @@ function boot(db: ReturnType<typeof database>, env: Record<string, string> = {})
   const svc = new SettingsService({ engine: db.engine, env });
   svc.registerManifest(localizationSettingsManifest);
   return svc;
+}
+
+/** Run the hooks bound for `event` the way the engine dispatches them. */
+async function fire(db: ReturnType<typeof database>, event: string, ctx: Row) {
+  for (const h of db.hooks) {
+    if (h.event === event && (h.object === undefined || h.object === ctx.object)) await h.handler(ctx);
+  }
 }
 
 async function refusalOf(p: Promise<unknown>): Promise<HomeCurrencyChangedError> {
@@ -226,16 +259,21 @@ describe('home currency record — the boot check', () => {
     expect(db.recordOf(ORG)).toBe('GBP');
   });
 
-  it("the lock's lift: once nothing uses the currency, the record is dropped and another pin boots", async () => {
-    const db = database({ objects: [NOTE] });
+  it('a boot never drops a record: one that sees the currency unused still refuses another pin', async () => {
+    const db = database({ objects: [INVOICE] });
     db.addRate(ORG);
     await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    // The same database booted without the package that declares the home
+    // amount, and with no rate: its tables still hold the converted amounts.
+    db.objects.splice(0);
     db.table(EXCHANGE_RATE_OBJECT).splice(0);
-    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine);
-    expect(db.recordOf(ORG)).toBeUndefined();
-    db.addRate(ORG);
-    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine);
-    expect(db.recordOf(ORG)).toBe('EUR');
+    const err = await refusalOf(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine));
+    expect(err.mismatches).toEqual([{ organizationId: ORG, recorded: 'USD', inForce: 'EUR', source: 'env' }]);
+    expect(db.recordOf(ORG)).toBe('USD');
+    // Back with the package, the record still names the converted currency.
+    db.objects.push(INVOICE);
+    await refusalOf(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine));
+    await expect(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine)).resolves.toBeUndefined();
   });
 
   it('judges each organization on its own, and lists every one refused', async () => {
@@ -313,12 +351,12 @@ describe('home currency record — a boot that repairs nothing (write: false)', 
     ).resolves.toBeUndefined();
   });
 
-  it('an unused currency keeps its record: the lift is left to a boot that writes', async () => {
+  it('an unused currency keeps its record, and another pin is still refused', async () => {
     const db = database({ objects: [NOTE] });
     db.addRate(ORG);
     await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
     db.table(EXCHANGE_RATE_OBJECT).splice(0);
-    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine, NO_WRITE);
+    await refusalOf(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine, NO_WRITE));
     expect(db.recordOf(ORG)).toBe('USD');
   });
 });
@@ -359,11 +397,6 @@ describe('home currency record — a boot over tables not created yet', () => {
 });
 
 describe('home currency record — first use at runtime', () => {
-  const fire = async (db: ReturnType<typeof database>, event: string, ctx: Row) => {
-    for (const h of db.hooks) {
-      if (h.event === event && (h.object === undefined || h.object === ctx.object)) await h.handler(ctx);
-    }
-  };
 
   it('the first exchange rate row records the currency in force, so a later pin change is refused', async () => {
     const db = database({ objects: [NOTE] });
@@ -410,5 +443,342 @@ describe('home currency record — first use at runtime', () => {
     db.addRate(ORG);
     await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
     expect(db.recordOf(ORG)).toBeUndefined();
+  });
+});
+
+describe('home currency record — rows that belong to no organization', () => {
+  it('a registered organization object with no rows still judges the amounts seeded with no organization', async () => {
+    const db = database({ objects: [INVOICE], organizations: [] });
+    db.table('invoice').push({ id: 'inv_1', organization_id: null, amount: 10 });
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    expect(db.recordOf(null)).toBe('USD');
+    const err = await refusalOf(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine));
+    expect(err.mismatches).toEqual([{ organizationId: null, recorded: 'USD', inForce: 'EUR', source: 'env' }]);
+    expect(err.message).toContain('The rows of no organization: amounts converted into USD');
+  });
+
+  it('a rate row with no organization is a use of its own, beside the organizations\'', async () => {
+    const db = database({ objects: [NOTE], organizations: [ORG] });
+    db.addRate(null);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    expect(db.recordOf(null)).toBe('USD');
+    expect(db.recordOf(ORG)).toBeUndefined();
+  });
+
+  it('CONTROL: with no row of no organization, the deployment is not recorded', async () => {
+    const db = database({ objects: [INVOICE], organizations: [ORG] });
+    db.table('invoice').push({ id: 'inv_1', organization_id: ORG, amount: 10 });
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    expect(db.recordOf(ORG)).toBe('USD');
+    expect(db.recordOf(null)).toBeUndefined();
+  });
+
+  it('the first-use hook files a row that names no organization under the deployment, which the boot judges', async () => {
+    const db = database({ objects: [INVOICE], organizations: [] });
+    const svc = boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    bindHomeCurrencyRecordHooks(db.engine, svc);
+    await fire(db, 'afterInsert', { object: 'invoice', result: { id: 'inv_1', organization_id: null } });
+    expect(db.recordOf(null)).toBe('USD');
+    await refusalOf(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine));
+  });
+});
+
+describe('home currency record — a host without the localization setting', () => {
+  it('is not judged, whatever is recorded and pinned', async () => {
+    const db = database({ objects: [INVOICE] });
+    db.addRate(ORG);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    const bare = new SettingsService({ engine: db.engine, env: { OS_LOCALIZATION_CURRENCY: 'EUR' } });
+    await expect(enforceHomeCurrencyAtBoot(bare, db.engine)).resolves.toBeUndefined();
+  });
+});
+
+describe('home currency record — the lift at a change in Settings', () => {
+  it('a change the settings door admits, with nothing using the currency, drops the record it ends', async () => {
+    const db = database({ objects: [NOTE] });
+    await boot(db).set('localization', 'currency', 'USD', { tenantId: ORG });
+    db.addRate(ORG);
+    await enforceHomeCurrencyAtBoot(boot(db), db.engine);
+    expect(db.recordOf(ORG)).toBe('USD');
+    db.table(EXCHANGE_RATE_OBJECT).splice(0);
+
+    const svc = boot(db);
+    const homeCurrency = new HomeCurrencyBoot({ host: svc, env: {}, write: true });
+    homeCurrency.arm(db.engine);
+    homeCurrency.bind(true);
+    await svc.set('localization', 'currency', 'EUR', { tenantId: ORG });
+    await expect.poll(() => db.recordOf(ORG)).toBeUndefined();
+    // The next boot runs under the new currency.
+    await expect(enforceHomeCurrencyAtBoot(boot(db), db.engine)).resolves.toBeUndefined();
+    homeCurrency.dispose();
+  });
+
+  it('a record whose currency is still used is kept', async () => {
+    const db = database({ objects: [INVOICE] });
+    await boot(db).set('localization', 'currency', 'USD', { tenantId: ORG });
+    await enforceHomeCurrencyAtBoot(boot(db), db.engine);
+    // A value moved beneath the record by a path the lock does not judge.
+    for (const r of db.table('sys_setting')) if (r.key === 'currency') r.value = 'EUR';
+    await liftChangedHomeCurrencies(boot(db), db.engine);
+    expect(db.recordOf(ORG)).toBe('USD');
+  });
+
+  it('the way back is worded by where the value in force comes from', async () => {
+    const db = database({ objects: [INVOICE] });
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    const pinned = await refusalOf(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine));
+    expect(pinned.message).toContain('Fix: set OS_LOCALIZATION_CURRENCY=USD (or remove it, if the saved setting is USD)');
+    await boot(db).set('localization', 'currency', 'EUR', { tenantId: ORG });
+    const saved = await refusalOf(enforceHomeCurrencyAtBoot(boot(db), db.engine));
+    expect(saved.message).toContain('EUR is in force now (the saved setting)');
+    expect(saved.message).toContain('Fix: set OS_LOCALIZATION_CURRENCY=USD, the pin that was in force');
+  });
+});
+
+describe('home currency record — the cost of a boot', () => {
+  it('a pinned boot over many recorded organizations reads a fixed number of times, and writes nothing', async () => {
+    const organizations = Array.from({ length: 1000 }, (_, i) => `org_${i}`);
+    const db = database({ objects: [INVOICE], organizations });
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    expect(db.table('sys_platform_setting')).toHaveLength(1000);
+    db.calls.splice(0);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    // The records, the organization ids, and the rows of no organization
+    // (one count of the rates, one per declaring object): nothing per organization.
+    expect(db.calls).toEqual([
+      'find sys_platform_setting',
+      'find sys_organization',
+      'count sys_exchange_rate',
+      'count invoice',
+    ]);
+  });
+});
+
+describe('home currency record — first use by an update', () => {
+  it('an update of a row declaring a home amount records an organization not recorded yet', async () => {
+    const db = database({ objects: [INVOICE] });
+    const svc = boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    bindHomeCurrencyRecordHooks(db.engine, svc);
+    await fire(db, 'afterUpdate', { object: 'invoice', previous: { id: 'inv_1', organization_id: ORG }, result: 1 });
+    expect(db.recordOf(ORG)).toBe('USD');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The plugin itself, over the real `ObjectQL` on a driver of plain Maps (the
+// shape `settings-prebind-read-warning.test.ts` uses): when the boot judges,
+// and that a writer is held until it has.
+// ---------------------------------------------------------------------------
+
+function mapDriver() {
+  const store = new Map<string, Map<string, Row>>();
+  let nextId = 0;
+  const rowsOf = (object: string) => {
+    let rows = store.get(object);
+    if (!rows) store.set(object, (rows = new Map()));
+    return rows;
+  };
+  const matches = (row: Row, where: any): boolean => {
+    if (!where || typeof where !== 'object') return true;
+    return Object.entries(where).every(([k, v]) => {
+      if (k === '$or') return (v as any[]).some((b) => matches(row, b));
+      if (k === '$and') return (v as any[]).every((b) => matches(row, b));
+      if (k.startsWith('$')) throw new Error(`map driver: unsupported operator ${k}`);
+      return (row[k] ?? null) === (v ?? null);
+    });
+  };
+  const driver: any = {
+    name: 'memory', version: '0.0.0', supports: {} as any,
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; },
+    async execute() { return null; },
+    async find(o: string, ast: any) { return [...rowsOf(o).values()].filter((r) => matches(r, ast?.where)).map((r) => ({ ...r })); },
+    async findOne(o: string, ast: any) {
+      for (const r of rowsOf(o).values()) if (matches(r, ast?.where)) return { ...r };
+      return null;
+    },
+    async create(o: string, data: Row) {
+      const id = (data.id as string) ?? `row_${++nextId}`;
+      const row = { ...data, id };
+      rowsOf(o).set(id, row);
+      return { ...row };
+    },
+    async update(o: string, id: string, data: Row) {
+      const cur = rowsOf(o).get(id);
+      if (!cur) return null;
+      const next = { ...cur, ...data, id };
+      rowsOf(o).set(id, next);
+      return { ...next };
+    },
+    async upsert(o: string, data: Row) {
+      const id = data.id as string | undefined;
+      return id && rowsOf(o).has(id) ? this.update(o, id, data) : this.create(o, data);
+    },
+    async delete(o: string, id: string) { return rowsOf(o).delete(id); },
+    async count(o: string, ast: any) { return (await this.find(o, ast)).length; },
+    async aggregate() { return []; },
+    async bulkCreate(o: string, rows: Row[]) { return Promise.all(rows.map((r) => this.create(o, r))); },
+    async bulkUpdate() { return []; },
+    async bulkDelete() {},
+    async updateMany() { return 0; },
+    async deleteMany() { return 0; },
+    async syncSchema() {}, async dropTable() {},
+    async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
+    async commit() {}, async rollback() {},
+  };
+  return { driver, rowsOf };
+}
+
+/** Publishes `objectql` from `init()`, where the real ObjectQLPlugin does. */
+class EnginePlugin implements Plugin {
+  name = 'com.objectstack.engine.objectql';
+  version = '0.0.0';
+  type = 'standard' as const;
+  providesServices = ['objectql'];
+  constructor(private readonly engine: ObjectQL) {}
+  init = async (ctx: PluginContext) => {
+    ctx.registerService('objectql', this.engine);
+  };
+}
+
+/** A writer whose `start()` adds an exchange rate row: a seed that starts before the settings plugin. */
+class RateWriterPlugin implements Plugin {
+  name = 'com.objectstack.test.rate-writer';
+  version = '0.0.0';
+  type = 'standard' as const;
+  outcome = 'not run';
+  constructor(private readonly engine: ObjectQL) {}
+  init = async () => {};
+  start = async () => {
+    try {
+      await this.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 150, effective_date: '2026-01-01' }, { context: { isSystem: true } } as never);
+      this.outcome = 'written';
+    } catch (e: any) {
+      this.outcome = `refused: ${e?.name}`;
+    }
+  };
+}
+
+/** A database with no organization object: one record of the deployment, and its rate rows. */
+async function pluginDatabase(opts: { recorded?: string; rates?: number } = {}) {
+  const { driver, rowsOf } = mapDriver();
+  const engine = new ObjectQL();
+  engine.registerDriver(driver, true);
+  await engine.init();
+  for (const o of [SysSetting, SysPlatformSetting, SysSecret, SysExchangeRate]) {
+    engine.registry.registerObject(o as any, 'com.objectstack.test.home-currency');
+  }
+  if (opts.recorded !== undefined) {
+    rowsOf('sys_platform_setting').set('rec_1', {
+      id: 'rec_1', namespace: HOME_CURRENCY_RECORD_NAMESPACE, key: homeCurrencyRecordKey(null), value: opts.recorded,
+      value_enc: null, encrypted: false, updated_at: new Date().toISOString(), updated_by: null,
+    });
+  }
+  for (let i = 0; i < (opts.rates ?? 0); i++) {
+    rowsOf(EXCHANGE_RATE_OBJECT).set(`rate_${i}`, { id: `rate_${i}`, currency: 'EUR', rate: 0.9, effective_date: '2025-01-01', source: 'manual' });
+  }
+  const recordOf = () => [...rowsOf('sys_platform_setting').values()]
+    .find((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE && r.key === homeCurrencyRecordKey(null))?.value;
+  return { engine, rowsOf, recordOf };
+}
+
+function settingsPlugin(env: Record<string, string>, extra: { manifests?: unknown[] } = {}) {
+  return new SettingsServicePlugin({
+    registerRoutes: false,
+    env,
+    manifests: (extra.manifests ?? [localizationSettingsManifest]) as never,
+    actionHandlers: {},
+  });
+}
+
+const REFUSAL = /Refusing to start: the home currency in force is not the one/;
+
+describe('SettingsServicePlugin — when the home currency is judged', () => {
+  it('a writer that starts before the settings plugin is refused under a changed pin, and the boot with it', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const writer = new RateWriterPlugin(db.engine);
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(writer);
+    kernel.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'EUR' }));
+    await expect(kernel.bootstrap()).rejects.toThrow(REFUSAL);
+    expect(writer.outcome).toBe('refused: HomeCurrencyChangedError');
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(1);
+    expect(db.recordOf()).toBe('USD');
+  });
+
+  it('CONTROL: under the recorded pin the same writer writes, and the boot goes ahead', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const writer = new RateWriterPlugin(db.engine);
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(writer);
+    kernel.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'USD' }));
+    await kernel.bootstrap();
+    expect(writer.outcome).toBe('written');
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
+    await kernel.shutdown();
+  });
+
+  it('a kernel that withholds its boot-phase hooks is still refused, in start()', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const kernel = new ObjectKernel({
+      bootPhaseHooks: false, gracefulShutdown: false, skipSystemValidation: true, logger: { level: 'silent' },
+    } as never);
+    await kernel.use(new EnginePlugin(db.engine));
+    await kernel.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'EUR' }));
+    await expect(kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('a removed pin is refused at kernel:bootstrapped, once the stored value can be read', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(settingsPlugin({}));
+    await expect(kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('a used database records at boot, and a first rate written at run time records too', async () => {
+    const used = await pluginDatabase({ rates: 1 });
+    const first = new LiteKernel({ logger: { level: 'silent' } as never });
+    first.use(new EnginePlugin(used.engine));
+    first.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'USD' }));
+    await first.bootstrap();
+    expect(used.recordOf()).toBe('USD');
+    await first.shutdown();
+
+    const fresh = await pluginDatabase();
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(fresh.engine));
+    kernel.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'USD' }));
+    await kernel.bootstrap();
+    expect(fresh.recordOf()).toBeUndefined();
+    await fresh.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 150, effective_date: '2026-01-01' }, { context: { isSystem: true } } as never);
+    await expect.poll(() => fresh.recordOf()).toBe('USD');
+    await kernel.shutdown();
+  });
+
+  it('an engine that cannot be judged (no count, no aggregate) stops the boot', async () => {
+    const partial = {
+      async find() { return []; }, async findOne() { return null; }, async insert(_o: string, d: unknown) { return d; },
+      async update() { return null; }, async delete() { return false; }, registry: { getAllObjects: () => [], getObject: () => undefined },
+    };
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use({
+      name: 'com.objectstack.engine.objectql', version: '0.0.0', type: 'standard', providesServices: ['objectql'],
+      init: async (ctx: PluginContext) => ctx.registerService('objectql', partial),
+    } as Plugin);
+    kernel.use(settingsPlugin({}));
+    await expect(kernel.bootstrap()).rejects.toThrow(/offers no find \/ count \/ aggregate/);
+  });
+
+  it('a host that replaced the built-in manifests boots, whatever is recorded and pinned', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'EUR' }, {
+      manifests: [{ namespace: 'probe', version: 1, label: 'Probe', scope: 'global', specifiers: [] }],
+    }));
+    await kernel.bootstrap();
+    await kernel.shutdown();
   });
 });
