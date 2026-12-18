@@ -25,6 +25,10 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+// Paid during collection, not inside a case's clock: the menu's save path reaches both
+// through dynamic imports (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
+import '@objectstack/formula/eval-permissions';
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', async (importOriginal) => ({

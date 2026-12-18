@@ -99,6 +99,9 @@ vi.mock('../providers/ExpressionProvider', () => ({ useExpressionContext: () => 
 // inspector): pay its load at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { ReportView } from './ReportView';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';

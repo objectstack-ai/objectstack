@@ -107,6 +107,9 @@ vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => ({ pa
 // inspector): pay its load at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { ReportView } from './ReportView';
 import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';

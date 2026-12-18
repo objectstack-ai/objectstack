@@ -49,6 +49,9 @@ import { MetadataCtx } from '@object-ui/react';
 // and its New dataset dialog `@objectstack/formula` (objectstack#39630).
 import '@objectstack/lint';
 import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const meta = vi.hoisted(() => ({ value: null as unknown }));
 /** `reading`: the gate's package list not answered yet (objectstack#39459). */

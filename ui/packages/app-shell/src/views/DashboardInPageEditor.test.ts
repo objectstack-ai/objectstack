@@ -11,6 +11,8 @@ import { describe, it, expect, vi } from 'vitest';
 // reach both through dynamic imports (check:test-source-alias).
 import '@objectstack/lint';
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import {
   commitStagedDashboard,
   datasetPublishFor,
