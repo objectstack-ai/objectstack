@@ -117,6 +117,9 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { AuthManager } from '@objectstack/plugin-auth';
 import * as identityObjects from '@objectstack/platform-objects/identity';
 import { ObjectStackClient } from './index';
+// Pays the source's first dynamic load at collection, never inside a clocked case
+// (`check:test-source-alias`, the source reach).
+import '@objectstack/spec/api';
 
 const SECRET = 'test-secret-at-least-32-chars-long!!';
 const ORIGIN = 'http://localhost:3000';
