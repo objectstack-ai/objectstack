@@ -955,6 +955,13 @@ export const SysUser = ObjectSchema.create({
           // clearing is `remove_user_manager` below.
           required: true,
           helpText: 'The user this person reports to. The server refuses a manager outside their organization, a self-assignment, and a link that would close or over-deepen the reporting chain.',
+          // The picker never offers the user being edited (maintainer ruling
+          // 7722908200, P1b on the same seam): the endpoint refuses a
+          // self-assignment, so the dialog opened on this row puts the row's
+          // own id in place of the `$record` value and leaves that one user out.
+          lookupFilters: [
+            { field: 'id', operator: 'ne', value: { $record: 'id' } },
+          ],
         },
       ],
       // ADR-0011 identity-actions note, bucket C: exposed, and the

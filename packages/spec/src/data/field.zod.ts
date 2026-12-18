@@ -1525,13 +1525,28 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  * - **Operator.** Only the six scalar comparisons
  *   ({@link LOOKUP_FILTER_SCALAR_COMPARISONS}), and the reference is the whole
  *   value: never a member of an `in` / `notIn` list.
- * - **Where it resolves.** In a record form only, whatever its layout (the
- *   auto layout, authored or field-group sections, a modal, drawer, tabbed or
- *   wizard form, a master-detail header form). Every other picker host leaves
- *   every `{ $record }` entry out — inline edit on a record page, a record
- *   page's header or related list, an action's parameter dialog, and a
- *   picker with no single record being edited (a bulk action over selected
- *   rows).
+ * - **Where it resolves.** Two hosts, each holding ONE record:
+ *   - a record form, whatever its layout (the auto layout, authored or
+ *     field-group sections, a modal, drawer, tabbed or wizard form, a
+ *     master-detail header form) — the record being edited;
+ *   - an action's parameter dialog opened on one record — from a record
+ *     page's header or from a list row — where a param's own `lookupFilters`
+ *     (`ActionParamSchema.lookupFilters`) read the row the dialog was opened
+ *     on, as the server SERVED it. That row is also where a service's
+ *     per-caller read attachment lives (`ObjectSchema.attachedOnRead`), so a
+ *     path there may name `<block>.<leaf>` of a declared block the way a hop
+ *     names a field of the hop's row: `viewer.reassign_refused_user_id` on an
+ *     approval request (maintainer ruling 7722908200 「D 服务端给出「不能转给谁」」:
+ *     the server says who may not take the reassignment, and the dialog's
+ *     picker filters on that served value).
+ *
+ *   Every other picker host leaves every `{ $record }` entry out — inline
+ *   edit on a record page, a record page's related list, and a picker with no
+ *   single record (a bulk action over selected rows, an action dispatched
+ *   with no record). A field's own `lookupFilters` resolve in a record form
+ *   only: an action param that borrows the field keeps them, and its dialog
+ *   leaves their `{ $record }` entries out, since the row it holds is not a
+ *   record being edited.
  * - **An empty value.** When the referenced value is empty (null, unset, an
  *   empty string, or a hop whose lookup is unset) or cannot be read (the
  *   hop's row or field does not come back, no object is named for the hop,
@@ -1634,6 +1649,49 @@ function refuseMalformedLookupFilterEntry(
     });
   }
 }
+
+/**
+ * One `lookupFilters` entry: a column of the CANDIDATE record compared with a
+ * value. The one shape both pickers that take one declare it in —
+ * `FieldSchema.lookupFilters` and an action param's
+ * `ActionParamSchema.lookupFilters` — so a rule refused on one is refused on
+ * the other ({@link refuseMalformedLookupFilterEntry}).
+ */
+export const LookupFilterEntrySchema = lazySchema(() => strictObject({
+  surface: 'this lookup filter',
+  history: FIELD_HISTORY,
+  aliases: {
+    name: 'field', fieldName: 'field', op: 'operator', comparator: 'operator', condition: 'operator',
+    orNull: 'orEmpty', orBlank: 'orEmpty', allowEmpty: 'orEmpty', allowNull: 'orEmpty', includeEmpty: 'orEmpty', includeNull: 'orEmpty',
+  },
+  guidance: {
+    // A filter that silently does nothing on a PICKER is a filter that offers
+    // records the author meant to exclude — worth naming the vocabulary.
+    $in: "the operator vocabulary here is flat, not Mongo-style — write `{ field, operator: 'in', value: [...] }`",
+    values: 'a multi-value filter puts the array in `value` with `operator: \'in\'`',
+  },
+}, {
+  field: z.string(),
+  operator: z.enum(['eq', 'ne', 'gt', 'lt', 'gte', 'lte', 'contains', 'in', 'notIn']),
+  value: z.any().describe(
+    'The comparand: a literal (an array for `in` / `notIn`), a date placeholder such as `{today}` or a '
+    + '{ $now: true, addDays } comparand for a date relative to today, or a { $record: "path" } reference to the '
+    + 'host\'s one record — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
+    + 'only with eq, ne, gt, lt, gte or lte. In a record form, whatever its layout, the picker sends the referenced '
+    + 'value of the record being edited in place of the reference; in an action\'s parameter dialog opened on one '
+    + 'record, a param\'s own entries read the row the dialog was opened on, as served (a path may also name '
+    + '`<block>.<leaf>` of the object\'s `attachedOnRead` block); every other picker host leaves the entry out. A '
+    + '{ $record } path whose first field, or whose leaf behind the hop, holds a list or an object rather than one '
+    + 'value has no single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes '
+    + 'or tags field) or a structured one (json, address, location, repeater and the like). It is not resolved, and '
+    + 'lint refuses it (`object-field-ref-unknown`). A { $record } that '
+    + 'reaches a server unresolved is refused (INVALID_FILTER), never read as null.',
+  ),
+  orEmpty: z.boolean().optional().describe(
+    'TRUE: the entry also matches a candidate whose column is null — "valid from the quote date, or with no '
+    + 'start date". Only with eq, ne, gt, lt, gte or lte. The picker sends the comparison or a null match on the same column.',
+  ),
+}).superRefine(refuseMalformedLookupFilterEntry));
 
 /**
  * The prescription a boolean `inlineEdit` meets (protocol 19, ADR-0049
@@ -2613,46 +2671,15 @@ export const FieldSchema = lazySchema(() => {
     type: z.string().optional(),
   })])).optional().describe('Explicit columns for the record-picker table; auto-derived from the referenced object when omitted.'),
   lookupPageSize: z.number().int().positive().optional().describe('Rows per page in the record-picker dialog (default 10).'),
-  lookupFilters: z.array(strictObject({
-    surface: 'this lookup filter',
-    history: FIELD_HISTORY,
-    aliases: {
-      name: 'field', fieldName: 'field', op: 'operator', comparator: 'operator', condition: 'operator',
-      orNull: 'orEmpty', orBlank: 'orEmpty', allowEmpty: 'orEmpty', allowNull: 'orEmpty', includeEmpty: 'orEmpty', includeNull: 'orEmpty',
-    },
-    guidance: {
-      // A filter that silently does nothing on a PICKER is a filter that offers
-      // records the author meant to exclude — worth naming the vocabulary.
-      $in: "the operator vocabulary here is flat, not Mongo-style — write `{ field, operator: 'in', value: [...] }`",
-      values: 'a multi-value filter puts the array in `value` with `operator: \'in\'`',
-    },
-  }, {
-    field: z.string(),
-    operator: z.enum(['eq', 'ne', 'gt', 'lt', 'gte', 'lte', 'contains', 'in', 'notIn']),
-    value: z.any().describe(
-      'The comparand: a literal (an array for `in` / `notIn`), a date placeholder such as `{today}` or a '
-      + '{ $now: true, addDays } comparand for a date relative to today, or a { $record: "path" } reference to the '
-      + 'record being edited — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
-      + 'only with eq, ne, gt, lt, gte or lte. In a record form, whatever its layout, the picker sends the referenced '
-      + 'value in place of the reference; every other picker host leaves the entry out. A { $record } path whose '
-      + 'first field, or whose leaf behind the hop, holds a list or an object rather than one value has no single '
-      + 'value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) or a '
-      + 'structured one (json, address, location, repeater and the like). It is not resolved, and lint refuses it '
-      + '(`object-field-ref-unknown`). A { $record } that '
-      + 'reaches a server unresolved is refused (INVALID_FILTER), never read as null.',
-    ),
-    orEmpty: z.boolean().optional().describe(
-      'TRUE: the entry also matches a candidate whose column is null — "valid from the quote date, or with no '
-      + 'start date". Only with eq, ne, gt, lt, gte or lte. The picker sends the comparison or a null match on the same column.',
-    ),
-  }).superRefine(refuseMalformedLookupFilterEntry)).optional().describe(
+  lookupFilters: z.array(LookupFilterEntrySchema).optional().describe(
     'Base filters restricting which records are selectable (e.g. only active). The structured, picker-honoured lookup filter. '
     + 'Each entry compares a column of the CANDIDATE record (`field`, on the referenced object) with `value`. A value may '
     + 'read the record being edited as { $record: "field" } or { $record: "lookup_field.field" } (at most one lookup '
     + 'hop). In a record form, whatever its layout, the picker sends that value in its place and re-queries whenever a '
     + 'referenced field changes; every other picker host leaves every { $record } entry out: inline edit on a record '
-    + 'page, a record page\'s header or related list, an action\'s parameter dialog, and a picker with no single record '
-    + 'being edited (a bulk action over selected rows). The referenced fields '
+    + 'page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
+    + '`lookupFilters`, never the ones it borrows from this field), and a picker with no single record being edited (a '
+    + 'bulk action over selected rows). The referenced fields '
     + 'are implied: do not list them in `dependsOn`, which also scopes the candidate query by equality '
     + '(`dependsOn: [\'quote_date\']` adds `quote_date = …` to the query over the referenced object). While the value is '
     + 'empty or cannot be read (the hop\'s row or field does not come back, no object is named for the hop, or the host '

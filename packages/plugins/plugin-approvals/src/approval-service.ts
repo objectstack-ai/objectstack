@@ -283,8 +283,10 @@ import {
   PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY,
   pendingSlateOf,
   platformAdminSlotOpened,
+  reassignRefusedUserIdOf,
   rowFromAction,
   rowFromRequest,
+  stepExcludesSubmitter,
 } from './approval-service/rows.js';
 import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval-service/read-doors.js';
 import {
@@ -5732,8 +5734,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     viaOverride: boolean,
     context: ExecutionContext,
   ): Promise<void> {
-    const excludes = parseJson<{ excludeSubmitter?: unknown } | null>(raw.node_config_json, null)
-      ?.excludeSubmitter === true;
+    // The one reading `attachViewers` serves the picker's refused id by
+    // (`reassignRefusedUserIdOf`), so the picker hides whom this refuses.
+    const excludes = stepExcludesSubmitter(raw);
     if (!excludes && !viaOverride) return;
     const submitterSlots = await this.actors.submitterSlots(raw.submitter_id);
     if (!submitterSlots.length) return;
@@ -8681,7 +8684,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.display.enrichRows(list, served, context);
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
-    this.attachViewers(list, context, caller);
+    this.attachViewers(list, context, caller, Array.isArray(rows) ? rows : []);
     return list;
   }
 
@@ -8983,7 +8986,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) localizeRequestLabels(row, labels);
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, raw);
-    this.attachViewers([row], context, caller);
+    this.attachViewers([row], context, caller, [raw]);
     return row;
   }
 
@@ -9074,25 +9077,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * reject / reassign / recall OR in `can_override`, so the Approve control is
    * not offered where the server would refuse it. `can_override` itself is
    * unchanged: the field is added beside it, never in place of it.
+   *
+   * [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」]
+   * `reassign_refused_user_id` is the user id the reassign door refuses as
+   * this caller's target ({@link reassignRefusedUserIdOf}), read off the
+   * stored row (`raws[i]`, the row `rows[i]` was served from, for its step's
+   * config snapshot) and the two flags computed here — no further read. The
+   * Reassign picker filters on it.
    */
   private attachViewers(
     rows: ApprovalRequestRow[],
     context: ExecutionContext,
     caller: ActingCaller | null,
+    raws: readonly any[],
   ): void {
     const uid = context?.userId != null ? String(context.userId) : null;
     const person = recordedActor(context);
-    for (const row of rows) {
+    rows.forEach((row, i) => {
       const pending = row.pending_approvers ?? [];
       const canOverride = row.status === 'pending'
         && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
+      const canAct = row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined;
       (row as any).viewer = {
-        can_act: row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined,
+        can_act: canAct,
         is_submitter: !!uid && row.submitter_id != null && String(row.submitter_id) === uid,
         can_override: canOverride,
         can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person),
+        reassign_refused_user_id: reassignRefusedUserIdOf(raws[i], { canAct, canOverride }),
       };
-    }
+    });
   }
 
   /**
