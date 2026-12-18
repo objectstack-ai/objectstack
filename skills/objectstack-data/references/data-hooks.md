@@ -115,9 +115,11 @@ const myHook = defineHook({
 
 #### `condition` — Declarative Filtering
 
-Skips the hook when false. Author it as a **CEL
+Skips the hook when false. Write a **CEL
 predicate** over `record` and `previous` (use `P\`...\`` from
-`@objectstack/spec`; SQL-style `=` / `AND` / `IN (...)` is not CEL):
+`@objectstack/spec`; SQL-style `=` / `AND` / `IN (...)` is not CEL). It binds only
+those two: build and publish refuse any other root, the acting user included
+(`current_user`, `user`, `ctx.user`); read the user in the hook body (`ctx.user`):
 
 ```typescript
 condition: P`record.status in ['pending', 'in_review']`
@@ -133,28 +135,28 @@ named object; any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
 **`record` here is the RECORD, not this write's payload.** The condition
-is evaluated against the stored row overlaid with the fields this write carries,
-made total over the object's **declared** fields (`null` when a declared field is
-in neither). So:
+reads the stored row overlaid with the fields this write carries,
+total over the object's **declared** fields (`null` for one in neither). So:
 
-- Reference **any** declared field, not just the ones this update touches —
-  `record.done == true` works on an update that only sets `status`.
+- Reference **any** declared field: `record.done == true` works on an update
+  that only sets `status`.
 - `record` describes the record's **state**, not the diff. `record.done == true`
-  fires on every update of an already-done record, not only on the update that
-  set it. **For the transition, compare against `previous`**, as above. `previous` is the stored
-  pre-write row, made total over the same declared fields.
+  fires on every update of an already-done record. **For the transition,
+  compare against `previous`**: the stored
+  pre-write row, total over the same declared fields.
 - **`previous` is `null` on insert** (`beforeInsert` / `afterInsert`), so
   `previous == null || …` judges an insert and `previous != null && …` skips
-  one; a column read off it there (`previous.done`) has no value and faults.
+  one; a column read off it there (`previous.done`) faults, and build and
+  publish refuse it unguarded on a hook with an insert event
+  (`has(previous.done)` and `previous.?done` are safe; `previous.done != null`
+  is no guard).
   On a write `previous` is UNBOUND only for one to an existing row whose prior
   state is not in hand, which fails closed rather than reading an update as an
-  insert. The dispatch of a predicate (`multi: true`) write is
-  **not** such a case: each matched row is dispatched
-  with its pre-image as `previous`, so a transition condition evaluates there
-  exactly as on a single-record write, and `record` is that row's state, stored ⊕ payload. Only
-  the *payload* stays batch-scoped:
-  every row's dispatch carries the one payload, so a rewrite made on any row
-  applies to every matched row, and a rewrite *decided* per row must assign the
+  insert. A predicate (`multi: true`) write is **not** such a case: a transition
+  condition evaluates per matched row as on a single-record write, `record`
+  being that row's state, stored ⊕ payload. Only the *payload* is batch-scoped:
+  every row's dispatch carries the one payload, so a rewrite on any row
+  applies to all, and one *decided* per row must assign the
   same key set on every row, in place (`ctx.input.x = …`, never a replaced
   object) — the engine refuses the batch whole, before any write, when two rows'
   key sets differ (`MULTI_UPDATE_HOOK_KEY_DIVERGENCE`, status 400; ADR-0058
@@ -162,13 +164,11 @@ in neither). So:
 - **Guard optional values with `!= null`, never with `has(...)`.** A declared
   field holding `null` is *present*, so `has(record.spent)` is uniformly true and
   `has(record.spent) && record.spent > record.budget` still faults on
-  `null > null`. `has()` asks whether the key is declared at all: your
-  spelling, not your data.
+  `null > null`: `has()` asks about your spelling, not your data.
 
 ⚠️ **An unevaluable condition ABORTS the operation.** A typo'd key
-(`record.stauts`) or a comparison CEL has no overload for does **not** degrade
-to "the hook did not fire" — it
-**fails the write**.
+(`record.stauts`) or a comparison CEL has no overload for does not skip the
+hook: it **fails the write**.
 
 ---
 

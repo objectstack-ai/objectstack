@@ -145,6 +145,14 @@ Because `record` now means the record's *state*, `record.done == true` alone is 
 on **every** update of an already-done row. If you wrote a condition under the old
 payload semantics expecting "the write that changed it", add the `previous` half.
 
+**Only `record` and `previous` are bound.** The acting user is not in scope under any
+spelling (`current_user`, `user`, `ctx.user`), nor is any other root, so `os build` and the
+publish gate refuse a condition that reads one. Read the user in the hook body (`ctx.user`,
+`undefined` on a system write), or gate on a column the record carries (`record.owner_id`).
+On `beforeInsert` / `afterInsert` `previous` is `null`, and they refuse a hook listing either
+whose condition reads `previous.<field>` outside a guard: `previous != null && …`,
+`previous == null || …`, `has(previous.<field>)` or `previous.?<field>`, never `previous.<field> != null`.
+
 **A field that can be `null` needs a `!= null` guard before `<`, `>`, `+` and the
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
 the write fails. `os build` and the publish gate refuse the unguarded form. That
