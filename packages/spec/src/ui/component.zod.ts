@@ -68,7 +68,7 @@ import { AggregationFunction } from '../data/query.zod';
 // `{ formats }` while the grid reads `.formats` and lifts nothing. Declared
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
-import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema, actionDisabledReason } from './action.zod';
 import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
@@ -3572,6 +3572,20 @@ const elementListHistory = (type: string) =>
  */
 const actionRowCopy = (key: ActionRowCopyKey) => actionCopyTemplateSlot(templateExpressionInput(ExpressionSchema, actionCopyRefusals(key)), key);
 
+/**
+ * [#41390] An `action:group` / `action:menu` member's copy key: the row's slot
+ * with the inline locale map `ActionSchema`'s copy keys keep (its `actionCopy`),
+ * so a member's `confirmText`, `successMessage` and `errorMessage` take the
+ * same `{ en, "zh-CN" }` map an `element:button`'s inline action does. The
+ * container renderers collapse the map to the reader's language before the
+ * runner sees it (`useActionTextLocalizer`). Built here for the census reason
+ * {@link actionRowCopy} gives.
+ */
+const actionMemberCopy = (key: ActionRowCopyKey) => actionCopyTemplateSlot(templateExpressionInput(ExpressionSchema, actionCopyRefusals(key, { localeMap: true })), key, { localeMap: true });
+
+/** The sentence a member copy key's describe adds about its locale map. */
+const MEMBER_COPY_LOCALE_MAP = 'An inline locale map ({ en, "zh-CN" }) is accepted too, each value such a sentence, resolved to the reader\'s language by the container.';
+
 /** The describe of each row copy key — the row's wording, then the slot's grammar and roots. */
 const ACTION_ROW_COPY_DESCRIBE: Record<ActionRowCopyKey, string> = {
   confirmText: `Confirmation question asked before the action runs — ${ACTION_CONFIRM_TEXT_TEMPLATE_DESCRIBE}`,
@@ -4332,11 +4346,15 @@ export type ActionIconPropsParsed = z.infer<typeof ActionIconPropsSchema>;
  *
  * - **drawn**, in the group — the inline button (`InlineActionButton`) and the
  *   dropdown item (`DropdownActionItem`) — and in the menu's item
- *   (`ActionMenuItem`): `visible` (the shared fail-closed gate), `disabled`,
- *   `icon`, `label` falling back to `name`, `variant` (group inline, `primary`
- *   drawn as `default`; the dropdown and menu items, where `danger` draws
- *   the item red) and `tags` (a `separator-before` tag draws a divider above
- *   the item);
+ *   (`ActionMenuItem`): `visible` (the shared fail-closed gate), `disabled`
+ *   with its `disabledReason` (the greyed item's reason), `icon`, `label`
+ *   falling back to `name`, `variant` (group inline, `primary` drawn as
+ *   `default`; the dropdown and menu items, where `danger` draws the item red)
+ *   and `tags` (a `separator-before` tag draws a divider above the item). Each
+ *   member's texts — `label`, `description`, `confirmText`, `successMessage`,
+ *   `errorMessage`, `disabledReason` — take an inline locale map, as an
+ *   `element:button` action's do, collapsed to the reader's language through
+ *   `useActionTextLocalizer` before the item draws and the runner runs (#41390);
  * - **`size`**, on an `action:group` member only: its inline button reads it,
  *   `md` drawn as `default`. An `action:menu` item reads no `size`, so that
  *   member declares none — the `action:icon` precedent, measured per block;
@@ -4404,8 +4422,8 @@ function actionContainerMemberShape() {
   return {
     name: z.string().optional()
       .describe('Action name, forwarded to the action runner, and the item\'s text when there is no `label`. Optional: a member is not a registered object action, and the runner dispatches a nameless one on its `type`. With no `type`, or an empty one, the runner dispatches on the name instead, so a `name` of `url` or `navigation` runs the url navigator and its `target` is judged as a url target, and `onSuccess` is judged beside the executor the name names. Beside `operation: \'update\'` it is required: it names the declared action the platform action route runs, whose `patch` is the write'),
-    label: z.string().optional()
-      .describe('The item\'s text. A literal string, placed as-is — localize through the translation bundle entry for this component id'),
+    label: I18nLabelSchema.optional()
+      .describe('The item\'s text — a string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render, as an `element:button` action\'s `label` is. A named member\'s text is also looked up in the translation bundle at `_actions.NAME.label`, the string or map being the fallback'),
     icon: z.string().optional()
       .describe('Lucide icon name drawn before the label, resolved through the shared action-icon resolver (an unknown name draws no icon)'),
     type: z.string().optional()
@@ -4416,12 +4434,14 @@ function actionContainerMemberShape() {
       .describe('Visibility predicate — a boolean, a CEL string, or a `{ dialect, source }` envelope, evaluated against the row the host binds; the item is not drawn when it is FALSE, and a predicate that fails to evaluate hides it. Omit for always-visible'),
     disabled: actionCondition().optional()
       .describe('Disabled predicate — a boolean, a CEL string, or a `{ dialect, source }` envelope; the item is drawn but cannot be pressed while it is TRUE, and a predicate that fails to evaluate disables it. Omit for never-disabled'),
+    disabledReason: actionDisabledReason().optional()
+      .describe('Display-only reason the greyed item shows (a menu item\'s second line, an inline button\'s hover title and accessible description) while `disabled` evaluates TRUE — a string, or an inline locale map resolved to the reader\'s language; a named member\'s reason is also looked up at `_actions.NAME.disabledReason`. Not a gate: nothing reads it as a condition. Omit = the default reason, "Not available for this record". A blank reason is refused'),
     tags: z.array(z.enum(['separator-before'])).optional()
       .describe('Item tags — `separator-before` draws a divider above the item in a dropdown or menu (not above the first item); no other tag is drawn'),
     params: z.unknown().optional()
       .describe('Action parameters, forwarded to the runner: an array is the list of inputs to collect from the user before the action runs. Only a `type: \'api\'` member takes any other value, forwarded as its request payload (use `bodyExtra` for that); on every other member a non-array `params` is refused — author an action with static parameter values as its own `action:button` node'),
-    description: z.string().optional()
-      .describe('Action description, forwarded to the runner — the parameter dialog shows it under its title'),
+    description: I18nLabelSchema.optional()
+      .describe('Action description, forwarded to the runner — the parameter dialog shows it under its title. A string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language before the runner sees it'),
     target: z.string().optional()
       .describe('Executor target, forwarded to the runner: the URL, script name, flow name or API endpoint, per `type`. For the url navigator (`type: \'url\'`, or no or an empty `type` and a `name` of `url` or `navigation`): an http:// or https:// URL, a mailto: address, or an in-app path starting with / or ./ — every other scheme and a protocol-relative //host are refused'),
     openIn: z.enum(['self', 'new-tab']).optional()
@@ -4431,10 +4451,10 @@ function actionContainerMemberShape() {
     bodyShape: z.unknown().optional().describe('How an `api` action shapes its request body, forwarded to the runner'),
     operation: actionOperation().optional().describe('Declarative single-record write: `ActionSchema`\'s own `operation`, whose one member is `update`. The row runs the declared action its `name` names. The runner reads `operation` before any executor and posts the row\'s values to the platform action route under that `name`; the route resolves that action by name and writes ITS `patch`, so the row has no `patch` of its own and needs a `name`. What the row\'s `params` supply rides the request as params, written only where that action declares them and otherwise refused by the route. Judged as `ActionSchema` judges it: beside it the executor key is absent or `script`, `target`, `method`, `bodyExtra`, `bodyShape` and `onSuccess` are refused, and `list` is not a location'),
     patch: rowPatchRetired('An `action:group` or `action:menu` member\'s'),
-    confirmText: actionRowCopy('confirmText').optional()
-      .describe(`${ACTION_ROW_COPY_DESCRIBE.confirmText} Beside a non-empty array \`params\` it is refused — the runner would show the confirm and then the param dialog, two dialogs for one decision; put the question on \`description\` instead. Correct with no \`params\`, beside \`params: []\`, and beside a \`type: 'api'\` member's object \`params\` (its request payload, no param dialog)`),
-    successMessage: actionRowCopy('successMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.successMessage),
-    errorMessage: actionRowCopy('errorMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.errorMessage),
+    confirmText: actionMemberCopy('confirmText').optional()
+      .describe(`${ACTION_ROW_COPY_DESCRIBE.confirmText} ${MEMBER_COPY_LOCALE_MAP} Beside a non-empty array \`params\` it is refused — the runner would show the confirm and then the param dialog, two dialogs for one decision; put the question on \`description\` instead. Correct with no \`params\`, beside \`params: []\`, and beside a \`type: 'api'\` member's object \`params\` (its request payload, no param dialog)`),
+    successMessage: actionMemberCopy('successMessage').optional().describe(`${ACTION_ROW_COPY_DESCRIBE.successMessage} ${MEMBER_COPY_LOCALE_MAP}`),
+    errorMessage: actionMemberCopy('errorMessage').optional().describe(`${ACTION_ROW_COPY_DESCRIBE.errorMessage} ${MEMBER_COPY_LOCALE_MAP}`),
     refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
     locations: z.array(PageComponentActionLocationSchema).optional()
       .describe('Action locations, forwarded to the runner — an `action:group` with a `location` draws only the members that list it, and the console uses them to tell a record-scoped action from an object-level one'),
@@ -4642,8 +4662,8 @@ export const ActionGroupPropsSchema = lazySchema(() => strictObject({
     .describe('Display mode: `inline` renders every action as a button row; `dropdown` renders one trigger button and lists the actions in its menu (renderer default: `inline`)'),
   location: PageComponentActionLocationSchema.optional()
     .describe('Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid\'s selection bar. Omit to render every member'),
-  label: z.string().optional()
-    .describe('Dropdown trigger text (renderer default: `Actions`). Inline mode renders no group label. A literal string — localize through the translation bundle entry for this component id'),
+  label: I18nLabelSchema.optional()
+    .describe('Dropdown trigger text (renderer default: `Actions`). Inline mode renders no group label. A string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render; the translation bundle entry for this component id overlays either'),
   icon: z.string().optional()
     .describe('Lucide icon name on the dropdown trigger. Inline mode renders no group icon'),
   variant: actionBlockVariant("An `action:group`'s", []).optional()
@@ -4697,8 +4717,8 @@ export const ActionMenuPropsSchema = lazySchema(() => strictObject({
 }, {
   actions: z.array(actionMenuMember()).optional()
     .describe('The menu\'s actions, in order — each an action object the menu draws and runs itself (`name`, `label`, `icon`, `type`, `target`, `visible`, `disabled`, `tags`, …); a member\'s executor is its `type`'),
-  label: z.string().optional()
-    .describe('Trigger text and accessible label; omit for an icon-only trigger labelled "More actions". A literal string — localize through the translation bundle entry for this component id'),
+  label: I18nLabelSchema.optional()
+    .describe('Trigger text and accessible label; omit for an icon-only trigger labelled "More actions". A string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render; the translation bundle entry for this component id overlays either'),
   icon: z.string().optional()
     .describe('Lucide icon name on the trigger (renderer default: the horizontal ellipsis)'),
   variant: actionBlockVariant("An `action:menu`'s", []).optional()
