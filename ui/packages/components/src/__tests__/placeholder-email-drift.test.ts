@@ -7,11 +7,12 @@
  */
 
 /**
- * Drift pin: every UI copy of the placeholder email domain equals the one
- * plugin-auth mints addresses under (ruling 7828495574: placeholder emails are
- * never shown, for any account).
+ * Drift pin: every UI copy of the placeholder email domain equals the others
+ * and the literal `placeholder.invalid` (ruling 7828495574: placeholder emails
+ * are never shown, for any account).
  *
- * plugin-auth's `PLACEHOLDER_EMAIL_DOMAIN` is the authority: it is the domain
+ * The authority is plugin-auth's `PLACEHOLDER_EMAIL_DOMAIN`
+ * (`packages/plugins/plugin-auth/src/placeholder-email.ts`): it is the domain
  * the stored `u-…@placeholder.invalid` addresses carry. The UI cannot import
  * it (no UI package depends on plugin-auth, and no package both sides read
  * exports it), so the UI holds copies:
@@ -22,10 +23,12 @@
  *  - `utils/record-title.ts` in `@object-ui/core`, module-private: the record
  *    title ladder, below this package in the dependency graph.
  *
- * If plugin-auth ever mints under another domain and a copy is not moved with
- * it, that face silently shows every new placeholder address again. This pin
- * reads each copy's declaration and holds it to plugin-auth's, so the drift is
- * a red test instead.
+ * This pin stays inside `ui/`: it holds the three copies to each other and to
+ * the literal below. Holding the literal to plugin-auth's constant is a
+ * cross-tree read, which the CI path filters do not attribute to a `ui/`
+ * job; that authority pin is a follow-up card, not this test. Until it lands,
+ * moving plugin-auth's domain means moving `EXPECTED_DOMAIN` and the three
+ * copies with it.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -34,12 +37,11 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLACEHOLDER_EMAIL_DOMAIN } from '../lib/placeholder-email';
 
+/** Mirrors plugin-auth's `PLACEHOLDER_EMAIL_DOMAIN`, the authority. */
+const EXPECTED_DOMAIN = 'placeholder.invalid';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-const AUTH_SOURCE = readFileSync(
-  resolve(HERE, '../../../../../packages/plugins/plugin-auth/src/placeholder-email.ts'),
-  'utf8',
-);
 const GRID_SOURCE = readFileSync(
   resolve(HERE, '../../../plugin-grid/src/importCoercionContract.ts'),
   'utf8',
@@ -59,26 +61,23 @@ function declaredDomains(source: string): string[] {
   return out;
 }
 
-describe('placeholder email domain: the UI copies equal plugin-auth', () => {
-  const authority = declaredDomains(AUTH_SOURCE);
-
-  it('reads exactly one declaration in plugin-auth, the authority', () => {
-    // A renamed or moved constant must fail here, not leave the pin comparing
-    // the copies against nothing.
-    expect(authority).toHaveLength(1);
-    expect(authority[0]).toMatch(/^[a-z0-9.-]+$/);
-  });
-
+describe('placeholder email domain: the UI copies agree', () => {
   it.each([
     ['components lib/placeholder-email.ts', RULE_SOURCE],
     ['plugin-grid importCoercionContract.ts', GRID_SOURCE],
     ['core utils/record-title.ts', CORE_SOURCE],
-  ])('%s declares exactly the plugin-auth domain', (_name, source) => {
-    expect(declaredDomains(source)).toEqual(authority);
+  ])('%s declares exactly the expected domain, once', (_name, source) => {
+    expect(declaredDomains(source)).toEqual([EXPECTED_DOMAIN]);
   });
 
-  it('the exported constant this package serves is the plugin-auth domain', () => {
-    expect(PLACEHOLDER_EMAIL_DOMAIN).toBe(authority[0]);
+  it('the three copies equal each other', () => {
+    const all = [RULE_SOURCE, GRID_SOURCE, CORE_SOURCE].flatMap(declaredDomains);
+    expect(all).toHaveLength(3);
+    expect(new Set(all).size).toBe(1);
+  });
+
+  it('the exported constant this package serves is the expected domain', () => {
+    expect(PLACEHOLDER_EMAIL_DOMAIN).toBe(EXPECTED_DOMAIN);
   });
 
   it('CONTROL: the reader sees a drifted copy as different', () => {
@@ -87,6 +86,6 @@ describe('placeholder email domain: the UI copies equal plugin-auth', () => {
       "$1placeholder.example'",
     );
     expect(declaredDomains(drifted)).toEqual(['placeholder.example']);
-    expect(declaredDomains(drifted)).not.toEqual(authority);
+    expect(declaredDomains(drifted)).not.toEqual([EXPECTED_DOMAIN]);
   });
 });
