@@ -566,6 +566,13 @@ export interface RunHalf {
      * from the child rows the seed does send. Absent when the seed left none out.
      */
     leftOut?: string[];
+    /**
+     * The objects whose rows the seed loaded with no owner although the card
+     * names a person on them: each one the build declares with no record owner
+     * (`ownership` other than `user`, {@link ownerlessObjects}), which holds no
+     * `owner_id` to set. Absent when the seed left no row unowned.
+     */
+    unowned?: string[];
   };
   questions: QuestionResult[];
   /**
@@ -1251,7 +1258,12 @@ async function buildHalf(
  * rows make, and the platform derives it from them — a roll-up the seed path
  * were sent would be stored as written, so a rule that caps a child at its
  * parent's open balance would read the end state and refuse the very rows
- * that make it (#35654). A restore sends the same body
+ * that make it (#35654). With `ownerless` (the build declares the object with
+ * no record owner, {@link ownerlessObjects}) no `owner_id` is sent at all —
+ * the object has no such column, and the platform refuses the whole row for
+ * it — and `unowned` says the row would otherwise have been owned; every other
+ * value, a rewritten user-handle field and a persona record's `user` field
+ * included, is sent as before. A restore sends the same body
  * for a seeded row it inserts again ({@link restoreSeededRows}).
  */
 function seedRowBody(
@@ -1261,7 +1273,8 @@ function seedRowBody(
   accounts: readonly PersonaAccount[],
   adminId: string,
   rollups: ReadonlySet<string> = new Set(),
-): { body: Record<string, unknown>; rewritten: string[]; asAdmin: string[]; leftOut: string[] } {
+  ownerless = false,
+): { body: Record<string, unknown>; rewritten: string[]; asAdmin: string[]; leftOut: string[]; unowned: boolean } {
   const handles = personaHandles(card);
   const userFields = userHandleFields(card);
   const accountOf = (persona: string | undefined) => (persona === undefined ? undefined : accounts.find((a) => a.persona === persona));
@@ -1275,15 +1288,39 @@ function seedRowBody(
     const acct = accountOf(handles.get(v));
     const userId = acct?.userId ?? adminId;
     body[k] = userId;
-    body.owner_id = userId;
+    if (!ownerless) body.owner_id = userId;
     rewritten.push(`${object}.${k}`);
     if (!acct) asAdmin.push(v);
   }
   const self = accountOf(personaRecords(card).get(`${object}/${row.id}`));
   if (self) body[PERSON_USER_FIELD] = self.userId;
   const owner = accountOf(rowOwner(card, object, row));
-  if (owner) body.owner_id = owner.userId;
-  return { body, rewritten, asAdmin, leftOut: leftOut.map((k) => `${object}.${k}`) };
+  if (owner && !ownerless) body.owner_id = owner.userId;
+  const unowned = ownerless && (rewritten.length > 0 || owner !== undefined);
+  return { body, rewritten, asAdmin, leftOut: leftOut.map((k) => `${object}.${k}`), unowned };
+}
+
+/**
+ * The objects a built artifact declares with no record owner: an `ownership`
+ * other than `user` (the spec's default, `ObjectSchema.ownership`), which the
+ * platform answers by injecting no `owner_id`, so a write naming that column
+ * is refused (`Unknown field 'owner_id'`) and the seed would lose the row and
+ * every row whose lookup names it. Read through the scorer's one artifact
+ * reader ({@link readArtifactFacts}); empty when the artifact cannot be read,
+ * so every object keeps its owner as before. The seed loads such an object's
+ * rows unowned ({@link seedRowBody}) and names it in `seed.unowned`.
+ */
+export function ownerlessObjects(built: unknown): Set<string> {
+  const out = new Set<string>();
+  if (built === undefined) return out;
+  try {
+    for (const [name, def] of readArtifactFacts(built).objects) {
+      if (def.ownership !== undefined && def.ownership !== 'user') out.add(name);
+    }
+  } catch {
+    /* unreadable: the score half reports it; no object is known to lack an owner */
+  }
+  return out;
 }
 
 /**
@@ -1310,7 +1347,11 @@ function bindingPatch(card: Card, object: string, body: Record<string, unknown>,
  * ({@link requiredLookups}), so a cycle is broken on a side the build left
  * optional; without it any side may wait. `rollups` is the build's roll-ups,
  * per object ({@link rollupFields}): their card values are left out of every
- * row ({@link seedRowBody}) and named in the tally's `leftOut`.
+ * row ({@link seedRowBody}) and named in the tally's `leftOut`. `ownerless`
+ * is the objects the build declares with no record owner
+ * ({@link ownerlessObjects}): their rows are loaded with no `owner_id`, and
+ * each such object a row would otherwise have been owned on is named in the
+ * tally's `unowned`.
  *
  * Row ownership follows the persons the card declares ({@link rowOwner}). A
  * row is owned (`owner_id`, the platform's record owner) by a persona's user
@@ -1363,6 +1404,7 @@ export async function seedApp(
   seed: RunHalf['seed'] = { inserted: 0, refused: [] },
   required?: ReadonlySet<string>,
   rollups: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  ownerless: ReadonlySet<string> = new Set(),
 ): Promise<RunHalf['seed']> {
   const { card } = scenario;
   const plan = seedPlan(card, required);
@@ -1378,9 +1420,10 @@ export async function seedApp(
   for (const object of plan.order) {
     const records: Array<Record<string, unknown>> = [];
     for (const row of card.run.seed[object] ?? []) {
-      const { body, rewritten, asAdmin, leftOut } = seedRowBody(card, object, row, accounts, app.adminUserId(), rollups.get(object));
+      const { body, rewritten, asAdmin, leftOut, unowned } = seedRowBody(card, object, row, accounts, app.adminUserId(), rollups.get(object), ownerless.has(object));
       if (rewritten.length) seed.rewritten = [...new Set([...(seed.rewritten ?? []), ...rewritten])].sort();
       if (leftOut.length) seed.leftOut = [...new Set([...(seed.leftOut ?? []), ...leftOut])].sort();
+      if (unowned) seed.unowned = [...new Set([...(seed.unowned ?? []), object])].sort();
       if (asAdmin.length) seed.handlesAsAdmin = [...new Set([...(seed.handlesAsAdmin ?? []), ...asAdmin])].sort();
       const waits = later.get(`${object}/${row.id}`);
       for (const field of Object.keys(waits?.patch ?? {})) delete body[field];
@@ -1458,7 +1501,9 @@ export function seedCopyReport(install: HttpAnswer | undefined): SeedCopyReport 
  * user-handle field are set, with one update through the data API, where they
  * differ from what the copy wrote; no other field is touched. A binding the
  * app refuses moves the row from `inserted` to `refused`, with the `fields` it
- * does not hold. `seed.bound` names each field so set.
+ * does not hold. `seed.bound` names each field so set. A row of an object the
+ * build declares with no record owner (`ownerless`, {@link ownerlessObjects})
+ * is bound with no `owner_id`, as {@link seedApp} loads it.
  */
 export async function seedFromCopy(
   scenario: LoadedScenario,
@@ -1466,6 +1511,7 @@ export async function seedFromCopy(
   accounts: readonly PersonaAccount[],
   install: HttpAnswer | undefined,
   seed: RunHalf['seed'] = { inserted: 0, refused: [] },
+  ownerless: ReadonlySet<string> = new Set(),
 ): Promise<RunHalf['seed']> {
   const { card } = scenario;
   const report = seedCopyReport(install);
@@ -1491,7 +1537,8 @@ export async function seedFromCopy(
         seed.refused.push({ object, id, message: `not in the copy: the install's seed copy did not write it${report.errorSample ? `; the door's first error: ${report.errorSample}` : ''}`.slice(0, 300) });
         continue;
       }
-      const { body, asAdmin } = seedRowBody(card, object, row, accounts, app.adminUserId());
+      const { body, asAdmin, unowned } = seedRowBody(card, object, row, accounts, app.adminUserId(), undefined, ownerless.has(object));
+      if (unowned) seed.unowned = [...new Set([...(seed.unowned ?? []), object])].sort();
       const patch = bindingPatch(card, object, body, copied);
       if (Object.keys(patch).length === 0) {
         seed.inserted++;
@@ -1814,6 +1861,7 @@ export async function restoreSeededRows(
   const { card } = scenario;
   const derived = derivedFields(built);
   const rollups = rollupFields(built);
+  const ownerless = ownerlessObjects(built);
   const unwritten = (object: string) => new Set([...RESTORE_UNWRITTEN, ...(derived.get(object) ?? [])]);
   const order = restoreOrder(card, seeded);
   const deleted = new Set<string>();
@@ -1872,7 +1920,7 @@ export async function restoreSeededRows(
         skip.delete('id');
         records.push(
           seedRow
-            ? seedRowBody(card, d.object, seedRow, accounts, app.adminUserId(), rollups.get(d.object)).body
+            ? seedRowBody(card, d.object, seedRow, accounts, app.adminUserId(), rollups.get(d.object), ownerless.has(d.object)).body
             : Object.fromEntries(Object.entries(was).filter(([k]) => !skip.has(k))),
         );
       }
@@ -1957,7 +2005,9 @@ export async function runHalf(
   assertAskRepeats(askRepeats);
   /** The half's rows on `target`: the runner's seed, or the rows its install copied. */
   const loadSeed = (target: AppHarness, accts: readonly PersonaAccount[], tally: RunHalf['seed'], install: HttpAnswer | undefined) =>
-    seedCopy ? seedFromCopy(scenario, target, accts, install, tally) : seedApp(scenario, target, accts, tally, requiredLookups(built), rollupFields(built));
+    seedCopy
+      ? seedFromCopy(scenario, target, accts, install, tally, ownerlessObjects(built))
+      : seedApp(scenario, target, accts, tally, requiredLookups(built), rollupFields(built), ownerlessObjects(built));
   const { card } = scenario;
   const half: RunHalf = { personas: [], seed: { inserted: 0, refused: [] }, questions: [], operations: [] };
   const accounts: PersonaAccount[] = [];
