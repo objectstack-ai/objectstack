@@ -1,0 +1,151 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A master-detail entry that saves a parent total names the child column it
+ * sums (#41466: maintainer choice B under ruling 7720512413, only a total the
+ * metadata states is summed). `totalField` (the PARENT field the sum is saved
+ * to) without `amountField` (the CHILD column summed) is refused at parse on
+ * both entries — `record:line_items` and an `object-master-detail-form` detail
+ * entry — where both renderers used to sum the child column named `amount`.
+ *
+ * Both rules are the closed list's `dependentRequired`
+ * (`shared/refinement-projection.ts`), so `build-schemas.ts` publishes them as
+ * JSON Schema `dependentRequired` and the dropped-refinements ledger does not
+ * grow; that build gate, not this file, holds the projection.
+ *
+ * On the assertion set: a schema refusal raises a `ZodError` whose issues carry
+ * `code` and `path` but no ADR-0112 `status` — no HTTP door parses this props
+ * bag (the page write door parses `properties` as an open bag). So each refusal
+ * is pinned by the issue `code`, the `path` naming the key, and the key the
+ * prescription names.
+ *
+ * The ADR-0087 conversion `master-detail-amount-field-defaulted` writes the
+ * column the renderer summed where it can prove it; its fixture pair runs in
+ * `conversions.test.ts`, and the paths the fixture does not reach are pinned
+ * here: a stored page row converted alone, and idempotence.
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
+
+import { ALL_CONVERSIONS } from '../conversions/registry';
+import { applyConversionsToStoredItem } from '../conversions/stored';
+import type { ConversionApplication, ConversionNotice, ConversionTodoDetail } from '../conversions/types';
+import { ComponentPropsMap, ObjectMasterDetailFormPropsSchema, RecordLineItemsProps } from './component.zod';
+
+const CONVERSION_ID = 'master-detail-amount-field-defaulted';
+
+const LINE_ITEMS = {
+  childObject: 'crm_invoice_line',
+  relationshipField: 'invoice',
+  columns: [{ name: 'quantity' }],
+} as const;
+
+function refusal(result: { success: boolean; error?: z.ZodError }) {
+  expect(result.success).toBe(false);
+  return result.error!.issues;
+}
+
+describe('totalField requires amountField — record:line_items', () => {
+  it('refuses `totalField` alone, at `totalField`, with a prescription naming `amountField`', () => {
+    const issues = refusal(RecordLineItemsProps.safeParse({ ...LINE_ITEMS, totalField: 'total' }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.code).toBe('custom');
+    expect(issues[0]!.path).toEqual(['totalField']);
+    expect(issues[0]!.message).toContain('Add `amountField`');
+  });
+
+  it('the row the props lint dispatches on is the same schema, so it refuses it too', () => {
+    expect(ComponentPropsMap['record:line_items']).toBe(RecordLineItemsProps);
+  });
+
+  it('CONTROL: both keys, `amountField` alone and neither all parse', () => {
+    expect(RecordLineItemsProps.safeParse({ ...LINE_ITEMS, amountField: 'amount', totalField: 'total' }).success).toBe(true);
+    expect(RecordLineItemsProps.safeParse({ ...LINE_ITEMS, amountField: 'amount' }).success).toBe(true);
+    expect(RecordLineItemsProps.safeParse(LINE_ITEMS).success).toBe(true);
+  });
+});
+
+describe('totalField requires amountField — object-master-detail-form detail entry', () => {
+  const parse = (entry: Record<string, unknown>) =>
+    ObjectMasterDetailFormPropsSchema.safeParse({ objectName: 'crm_invoice', details: [entry] });
+
+  it('refuses `totalField` alone, at the entry\'s `totalField`, with a prescription naming `amountField` and `inlineAmountField`', () => {
+    const issues = refusal(parse({ childObject: 'crm_invoice_line', totalField: 'total' }));
+    expect(issues).toHaveLength(1);
+    expect(issues[0]!.code).toBe('custom');
+    expect(issues[0]!.path).toEqual(['details', 0, 'totalField']);
+    expect(issues[0]!.message).toContain('Add `amountField`');
+    // The child's relationship declaration does not stand in for the entry's key.
+    expect(issues[0]!.message).toContain('`inlineAmountField`');
+  });
+
+  it('CONTROL: both keys, `amountField` alone and neither all parse', () => {
+    expect(parse({ childObject: 'crm_invoice_line', amountField: 'amount', totalField: 'total' }).success).toBe(true);
+    expect(parse({ childObject: 'crm_invoice_line', amountField: 'amount' }).success).toBe(true);
+    expect(parse({ childObject: 'crm_invoice_line' }).success).toBe(true);
+  });
+});
+
+describe('totalField requires amountField — the D2 conversion, past its fixture', () => {
+  const conversion = () => ALL_CONVERSIONS.find((c) => c.id === CONVERSION_ID)!;
+
+  function run(stack: Record<string, unknown>) {
+    const notices: ConversionApplication[] = [];
+    const todos: ConversionTodoDetail[] = [];
+    const out = conversion().apply(structuredClone(stack), (n) => notices.push(n), { reportTodo: (t) => todos.push(t) });
+    return { out, notices, todos };
+  }
+
+  const page = (components: unknown[]) => ({ name: 'inv_desk', regions: [{ name: 'main', components }] });
+
+  it('is registered under major 19, retired from the load path and stamped', () => {
+    const entry = conversion();
+    expect(entry.toMajor).toBe(19);
+    expect(entry.retiredFromLoadPath).toBe(true);
+    expect(entry.retiredAfter).toBe('19.0.0');
+  });
+
+  it('a STORED page row converts a `record:line_items` alone, and the result parses', () => {
+    const notices: ConversionNotice[] = [];
+    const row = page([{ type: 'record:line_items', properties: { ...LINE_ITEMS, totalField: 'total' } }]);
+    const out = applyConversionsToStoredItem('page', row, { onNotice: (n) => notices.push(n) }) as ReturnType<typeof page>;
+    const properties = (out.regions[0]!.components[0] as { properties: Record<string, unknown> }).properties;
+    expect(properties).toEqual({ ...LINE_ITEMS, totalField: 'total', amountField: 'amount' });
+    expect(RecordLineItemsProps.safeParse(properties).success).toBe(true);
+    expect(notices.filter((n) => n.conversionId === CONVERSION_ID).map((n) => n.path)).toEqual([
+      'pages[0].regions[0].components[0].properties.amountField',
+    ]);
+  });
+
+  it('a detail entry kept as authored (FK + every column typed) converts without the child object', () => {
+    const entry = { childObject: 'crm_invoice_line', relationshipField: 'invoice', columns: [{ name: 'qty', type: 'number' }], totalField: 'total' };
+    const { out, notices, todos } = run({ pages: [page([{ type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [entry] } }])] });
+    expect(JSON.stringify(out)).toContain('"amountField":"amount"');
+    expect(notices).toHaveLength(1);
+    expect(todos).toEqual([]);
+  });
+
+  it('a derived detail entry whose child object the stack does not carry is NOT converted: a TODO, no notice', () => {
+    const stack = { pages: [page([{ type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [{ childObject: 'crm_invoice_line', totalField: 'total' }] } }])] };
+    const { out, notices, todos } = run(stack);
+    expect(out).toEqual(stack);
+    expect(notices).toEqual([]);
+    expect(todos).toHaveLength(1);
+    expect(todos[0]!.path).toBe('pages[0].regions[0].components[0].properties.details[0].totalField');
+    expect(todos[0]!.reason).toContain('Set `amountField`');
+  });
+
+  it('writes the `inlineAmountField` the resolved FK declares, never `amount`, where the stack carries the child', () => {
+    const objects = [{ name: 'crm_invoice_line', fields: { invoice: { type: 'master_detail', reference: 'crm_invoice', inlineAmountField: 'line_total' } } }];
+    const { out } = run({ objects, pages: [page([{ type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [{ childObject: 'crm_invoice_line', totalField: 'total' }] } }])] });
+    expect(JSON.stringify(out)).toContain('"amountField":"line_total"');
+  });
+
+  it('is idempotent by construction: a second replay converts nothing', () => {
+    const first = run({ pages: [page([{ type: 'record:line_items', properties: { ...LINE_ITEMS, totalField: 'total' } }])] });
+    const second = run(first.out);
+    expect(second.notices).toEqual([]);
+    expect(second.out).toEqual(first.out);
+  });
+});

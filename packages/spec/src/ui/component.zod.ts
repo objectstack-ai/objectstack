@@ -121,6 +121,7 @@ import { ElementDataSourceSchema, RETIRED_PAGE_COMPONENT_TYPES } from './page.zo
 // shared source rather than re-spelled here (commit 78f0be872).
 import { SortItemSchema } from '../shared/enums.zod';
 import { strictObject } from '../shared/strict-object';
+import { dependentRequired } from '../shared/refinement-projection';
 import { ruleArrayFilterError } from './filter-rule-array';
 import type { KeySetGuidance } from '../shared/suggestions.zod';
 // [#13855] The section → field-group reference form, shared with
@@ -2567,7 +2568,9 @@ const RECORD_LINE_ITEMS_HISTORY =
  * states is summed, maintainer choice B on #41466): a child with no `amount`
  * column saved 0 to the parent, silently. So `totalField` without
  * `amountField` is refused here, on both entries, and the renderers read
- * `amountField` alone.
+ * `amountField` alone. The rule is the closed list's `dependentRequired`
+ * (`shared/refinement-projection.ts`), so the published JSON Schema carries it
+ * too and refuses what the parse refuses.
  *
  * On the detail entry the refusal holds even when the child's relationship
  * field declares `inlineAmountField`: an entry that writes a parent total names
@@ -2577,18 +2580,13 @@ const RECORD_LINE_ITEMS_HISTORY =
  * `master-detail-amount-field-defaulted`, which writes the column the renderer
  * summed (`amount`, or the `inlineAmountField` it read) where it can prove it.
  */
-function refuseTotalFieldWithoutAmountField(surface: string, keptColumn: string) {
-  return (entry: { amountField?: unknown; totalField?: unknown }, ctx: z.RefinementCtx): void => {
-    const named = (value: unknown) => typeof value === 'string' && value.length > 0;
-    if (!named(entry.totalField) || named(entry.amountField)) return;
-    ctx.addIssue({
-      code: 'custom',
-      path: ['totalField'],
-      message: `\`totalField\` (${JSON.stringify(entry.totalField)}) names the parent field the line sum is saved to, `
-        + `but ${surface} names no \`amountField\`, the child column that sum is taken from, and no column is `
-        + `summed for its name. Add \`amountField\` naming the numeric child column to sum (${keptColumn}), or `
-        + 'delete `totalField` to save the lines without a parent total.',
-    });
+function totalFieldWithoutAmountFieldRefusal(surface: string, keptColumn: string): { path: string[]; message: string } {
+  return {
+    path: ['totalField'],
+    message: `\`totalField\` names the parent field the line sum is saved to, but ${surface} names no `
+      + '`amountField`, the child column that sum is taken from, and no column is summed for its name. Add '
+      + `\`amountField\` naming the numeric child column to sum (${keptColumn}), or delete \`totalField\` to save `
+      + 'the lines without a parent total.',
   };
 }
 
@@ -2717,7 +2715,7 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
     .describe('Load order for the child rows — the SortItem array form `[{ field, order }, ...]` (renderer default: storage order)'),
   limit: z.number().int().positive().optional()
     .describe('Row cap for the child fetch (renderer default: 500). The grid has no pagination, so this is the window of rows that are editable and saved together'),
-}).superRefine(refuseTotalFieldWithoutAmountField(
+}).refine(dependentRequired({ totalField: ['amountField'] }), totalFieldWithoutAmountFieldRefusal(
   'this `record:line_items`',
   '`amountField: \'amount\'` keeps the column a `totalField` alone used to sum',
 )));
@@ -7591,7 +7589,7 @@ function masterDetailDetailEntry() {
     // parent object: the console hands a placing group's count to the form
     // through this entry.
     initialRows: z.number().int().min(1).optional().describe("How many blank lines the collection starts with when the form creates a record: each starts on the child object's defaults and is neither saved nor flagged until the user edits a cell of it. Read in `create` mode only (an edit shows the stored lines and adds none), and only by a collection drawn as a grid: one drawn as a list with a per-row form ('form') starts empty. Absent: no starting lines. The console fills it from the parent's placing field group (`fieldGroups[].initialRows`)"),
-  }).superRefine(refuseTotalFieldWithoutAmountField(
+  }).refine(dependentRequired({ totalField: ['amountField'] }), totalFieldWithoutAmountFieldRefusal(
     'this `object-master-detail-form` detail entry',
     'the `inlineAmountField` the child\'s relationship field declares, when it declares one, else `amount`, '
       + 'keeps the column a `totalField` alone used to sum; that declaration does not stand in for `amountField` '
