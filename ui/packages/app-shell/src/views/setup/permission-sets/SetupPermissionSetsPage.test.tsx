@@ -25,6 +25,7 @@ import '@objectstack/spec/identity';
 import '@objectstack/spec/security';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
