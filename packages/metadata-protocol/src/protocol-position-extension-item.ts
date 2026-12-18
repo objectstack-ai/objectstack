@@ -32,6 +32,7 @@
 import { z } from 'zod';
 import { PositionExtensionSchema, AUDIENCE_ANCHOR_POSITIONS, BUILTIN_IDENTITY_NAMES } from '@objectstack/spec/identity';
 import { customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
+import { MCP_AGENT_PERMISSION_SETS } from '@objectstack/spec/ai';
 import { withoutProtectionEnvelope } from './protocol-object-extension-item.js';
 import type { MetadataIssueEntry } from './protocol.js';
 
@@ -164,7 +165,8 @@ function addedSetHolders(registry: PositionExtensionRegistry, name: string, pkg:
  *     does not declare — another app's, the customer's own — is refused,
  *     naming who may adjust it.
  *  4. Every `addSets` entry resolves to exactly one set, is not one the app's
- *     position declares, is not also in `removeSets`, and is listed once.
+ *     position declares, is not also in `removeSets`, is listed once, and is
+ *     not an agent ceiling set (ADR-0090 D10).
  *  5. Every `removeSets` entry is a set the app's position declares now.
  *  6. Both lists empty: the row adjusts nothing — the app's declaration is
  *     what deleting the row restores, so the save is refused with that
@@ -269,6 +271,18 @@ export function positionExtensionItemRefusal(
         }
         if (removeSets.includes(setName)) {
             issues.push({ path: at, message: `'${setName}' is both added and removed — keep it in one list` });
+            return;
+        }
+        // [ADR-0090 D10] An agent ceiling set is the permission ceiling of an AI
+        // assistant connected over MCP, never a person's: no position, declared
+        // or adjusted, gives it (the `position` door's refusal, held here for
+        // the adjustment — `agent-ceiling-grant-refusal.ts`).
+        if ((MCP_AGENT_PERMISSION_SETS as readonly string[]).includes(setName)) {
+            issues.push({
+                path: at,
+                message: `'${setName}' is the permission ceiling of an AI assistant connected over MCP, not a permission set `
+                    + 'for a person — a position cannot give it to its holders',
+            });
             return;
         }
         const holders = addedSetHolders(registry, setName, pkg);

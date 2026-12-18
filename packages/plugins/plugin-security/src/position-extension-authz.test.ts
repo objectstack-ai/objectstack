@@ -29,6 +29,8 @@ import {
 import { registerStoredPositionExtension, resyncStoredPositionExtensions } from '@objectstack/metadata-protocol';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
 import { collectCatalogReferences } from './catalog-reference-report.js';
+import { detectPackagedPermissionSetOverlays } from './packaged-permission-set-overlay-detection.js';
+import { registerAgentCeilingGrantRefusal } from './agent-ceiling-grant-refusal.js';
 
 const CRM = 'com.example.crm';
 const PAIR = 'com.example.crm.custom';
@@ -224,6 +226,16 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
     expect(String(err.message)).toMatch(/position 'crm_sales_rep' distributes permission set 'showcase_contributor', which is not in the scope's allowlist/);
   });
 
+  it('assignment keeps working on an adjusted position whose added set is on the allowlist (control for S37)', async () => {
+    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] }] }, CRM_POSITIONS, false);
+    SCOPE.assignablePermissionSets = ['crm_sales_user', 'showcase_contributor'];
+    try {
+      await expect(assign('crm_sales_rep')).resolves.toBeUndefined();
+    } finally {
+      SCOPE.assignablePermissionSets = ['crm_sales_user'];
+    }
+  });
+
   it('D4.7: an unreadable adjustment is not "nothing outside the allowlist" — the delegate\'s assignment is refused', async () => {
     boot(undefined, CRM_POSITIONS, false);
     storeRow('crm_sales_rep', { extend: 'crm_sales_rep', addSets: 'not-a-list' });
@@ -234,5 +246,43 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
     // Control: the same position with no row is in reach.
     boot(undefined, CRM_POSITIONS, false);
     await expect(assign('crm_sales_rep')).resolves.toBeUndefined();
+  });
+});
+
+describe('[ADR-0168 D3.2, S44] scope 6 — a position_extension row is not a security catalog overlay', () => {
+  it('the cold boot\'s environment-holder check names no conflict for the pair\'s row; a bare position row is one (control)', () => {
+    boot();
+    storeRow('crm_sales_rep', { extend: 'crm_sales_rep', removeSets: ['crm_sales_user'] });
+    const conflicts = () => (engine.registry as unknown as { environmentHeldSecurityCatalogConflicts: () => unknown[] })
+      .environmentHeldSecurityCatalogConflicts();
+    expect(conflicts()).toEqual([]);
+    (engine.registry as unknown as { registerItem: (t: string, i: unknown, k: string) => void })
+      .registerItem('position', { name: 'crm_sales_rep', permissionSets: [] }, 'name');
+    expect(conflicts()).toEqual([expect.objectContaining({ catalogType: 'position', name: 'crm_sales_rep' })]);
+  });
+
+  it('the packaged-permission-set overlay reading lists no position_extension row; a permission row is listed (control)', async () => {
+    boot();
+    const rows = [
+      { id: 'r1', type: 'position_extension', name: 'crm_sales_user', state: 'active', package_id: PAIR },
+      { id: 'r2', type: 'permission', name: 'crm_sales_user', state: 'active', package_id: null },
+    ];
+    const find = async (_object: string, opts: { where?: { type?: string } }) => rows.filter((r) => r.type === opts?.where?.type);
+    const reading = await detectPackagedPermissionSetOverlays({ registry: engine.registry, find });
+    expect(reading.findings.map((f) => f.overlayIds)).toEqual([['r2']]);
+  });
+});
+
+describe('[ADR-0090 D10] an added agent ceiling set reaches no person', () => {
+  it('a sys_user_position write naming a position whose pair adds an agent ceiling set is refused; its sibling is not', async () => {
+    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'mcp_agent_data_read' }] }] }, CRM_POSITIONS, false);
+    const hooks: Array<{ event: string; fn: (ctx: unknown) => Promise<void> | void; object?: string }> = [];
+    const hookHost = { registerHook: (event: string, fn: any, opts: { object?: string }) => hooks.push({ event, fn, object: opts?.object }) };
+    bindSecurityCatalogReader(hookHost, catalog);
+    expect(registerAgentCeilingGrantRefusal(hookHost as never)).toBe(true);
+    const insert = hooks.find((h) => h.event === 'beforeInsert' && h.object === 'sys_user_position')!;
+    const write = (position: string) => insert.fn({ object: 'sys_user_position', input: { data: { position } }, session: {} });
+    await expect(write('crm_sales_rep')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await expect(write('crm_sales_manager')).resolves.toBeUndefined();
   });
 });

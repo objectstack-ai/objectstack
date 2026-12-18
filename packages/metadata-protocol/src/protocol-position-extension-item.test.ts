@@ -113,6 +113,12 @@ describe('positionExtensionItemRefusal — the item doors\' judge', () => {
         expect(err!.issues!.map((i) => i.path)).toEqual(['addSets.0.name', 'addSets.2.name', 'addSets.3.name']);
     });
 
+    it('refuses an added agent ceiling set: a position never gives one to a person (ADR-0090 D10)', () => {
+        const err = judge({ extend: 'crm_sales_rep', addSets: [{ name: 'mcp_agent_data_read' }] });
+        expect(err).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+        expect(err!.issues!.map((i) => i.path)).toEqual(['addSets.0.name']);
+    });
+
     it('refuses a removed set the app\'s position does not declare (rule 5)', () => {
         const err = judge({ extend: 'crm_sales_rep', removeSets: ['showcase_contributor'] });
         expect(err!.issues!.map((i) => i.path)).toEqual(['removeSets.0']);
