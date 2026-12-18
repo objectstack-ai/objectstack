@@ -3209,12 +3209,13 @@ export const DiffMetaItemRequestSchema = lazySchema(() => z.object({
   fromVersion: z.number().int().optional().describe(
     'The older side\'s history version, a whole number as the history lists it. Absent, the nearest '
     + 'earlier version whose body differs from the `to` side\'s. A version with no history row of the '
-    + 'item (or, with `packageId`, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
+    + 'item (or, with `packageId`, or with none where one row slot holds the name, of that holder) is '
+    + 'refused 404 `VERSION_NOT_FOUND`.',
   ),
   toVersion: z.number().int().optional().describe(
     'The newer side\'s history version, a whole number as the history lists it. Absent, the active '
-    + 'row (with `packageId`, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
-    + '`fromVersion` is.',
+    + 'row (with `packageId`, or with none where one row slot holds the name, that holder\'s own active '
+    + 'row). Refused 404 `VERSION_NOT_FOUND` as `fromVersion` is.',
   ),
   packageId: z.string().optional().describe(HISTORY_PACKAGE_SELECTOR_DESCRIPTION),
 }));
