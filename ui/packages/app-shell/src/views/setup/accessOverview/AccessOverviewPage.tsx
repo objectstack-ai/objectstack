@@ -842,8 +842,8 @@ export function DefaultVisibilityDialog({
             className={cn(
               'space-y-1.5 rounded-md border px-3 py-2 text-sm',
               widensCurrent
-                ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200'
-                : 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200',
+                ? 'border-destructive/30 bg-danger-subtle text-danger-subtle-foreground'
+                : 'border-info/30 bg-info-subtle text-info-subtle-foreground',
             )}
             data-testid="owd-consequence"
             data-widening={String(widensCurrent)}
