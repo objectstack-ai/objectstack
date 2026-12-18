@@ -157,7 +157,7 @@ as a *view* of something your app already executes.
 
 | Field | Required | Meaning |
 |:---|:---|:---|
-| `name` | ✅ | Machine name, `snake_case`, globally unique — this is what a skill's `tools[]` names |
+| `name` | ✅ | Machine name, `snake_case` — this is what a skill's `tools[]` names. A tool is addressed by (package, name) ([ADR-0150](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md)): packages of two namespaces may each hold the same name. The by-name read that names no package (`/meta/tool/NAME`) refuses a name two packages hold, `409 RESOURCE_CONFLICT` naming both; `?package=` reads each package's own |
 | `label` | ✅ | Human-readable display name |
 | `description` | ✅ | The text the **model** reads to decide when to call the tool |
 | `parameters` | ✅ | JSON Schema for the tool input — the model generates arguments conforming to it |

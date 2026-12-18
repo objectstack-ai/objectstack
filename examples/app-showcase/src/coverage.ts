@@ -176,6 +176,13 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
     files: ['src/security/positions.ts'],
     notes: 'Flat positions only (no hierarchy — ADR-0090 D3); everyone/guest are built-in anchors, never declared.',
   },
+  // [#41796, ADR-0168 D3.2] A customer's adjustment of an installed app's position.
+  position_extension: {
+    status: 'waived',
+    reason:
+      'Only an app\'s paired `.custom` package writes one (ADR-0168 D3): the showcase is an app, not a pair, so declaring `positionExtensions` here would be refused at `os validate` and at install. An item of this kind is STORED by the customer through `/api/v1/meta/position_extension/<position>?package=<app id>.custom`, adding or removing permission sets on the app\'s position.',
+    issue: 'https://github.com/objectstack-ai/objectstack/issues/41796',
+  },
   // [#5961] `capability` graduated into the registry (schema + entry, code-only:
   // allowRuntimeCreate/allowEnvironmentOverlay both false — ADR-0066 D1). The showcase
   // has declared capabilities since ADR-0066 landed; the registry entry only

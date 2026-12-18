@@ -69,6 +69,7 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { historySnapshotBody } from '@objectstack/metadata/history-snapshot';
 import { ENVIRONMENT_HISTORY_MARK, PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, refusePlatformRecordRestore } from '@objectstack/metadata';
 import { EXTENSION_WRITER_RECORDED_TYPES } from './protocol-extension-rollback-refusal.js';
+import { POSITION_EXTENSION_TYPE } from './protocol-position-extension-item.js';
 import { readEnvWithDeprecation } from '@objectstack/types';
 import type {
   MetadataRepository,
@@ -576,7 +577,7 @@ export function versionNotFoundError(
  *
  * [#40349, ruling 7517889498 A] And for the two extension types stored one row
  * per writing package (`EXTENSION_WRITER_RECORDED_TYPES`: `object_extension`,
- * `picklist_extension`): the row's package, so the rollback of a name one
+ * `picklist_extension`, and ADR-0168's `position_extension`): the row's package, so the rollback of a name one
  * holder is left with restores only that holder's versions. Such a row is
  * always bound to a package (a write naming none is refused), so no
  * environment mark is written; a row bound to none leaves the column out.
@@ -587,7 +588,8 @@ function historySnapshotPackageColumn(
   binding: string | null | undefined,
 ): { package_id?: string } {
   const bound = typeof binding === 'string' && binding !== '';
-  if (EXTENSION_WRITER_RECORDED_TYPES.has(type)) return bound ? { package_id: binding } : {};
+  // [ADR-0168 D3] A `position_extension` row is one per writing package too (its pair's): recorded the same way.
+  if (EXTENSION_WRITER_RECORDED_TYPES.has(type) || type === POSITION_EXTENSION_TYPE) return bound ? { package_id: binding } : {};
   if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return {};
   return { package_id: bound ? binding : ENVIRONMENT_HISTORY_MARK };
 }

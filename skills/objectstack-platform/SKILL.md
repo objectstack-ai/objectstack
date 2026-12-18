@@ -45,7 +45,7 @@ metadata:
 are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 `picklistExtensions`, `views`, `forms`, `apps`, `pages`, `dashboards`, `reports`,
 `datasets`, `actions`, `flows`, `jobs`,
-`emailTemplates`, `docs`, `books`, `positions`, `permissions`,
+`emailTemplates`, `docs`, `books`, `positions`, `positionExtensions`, `permissions`,
 `capabilities`, `sharingRules`, `queues`, `assignmentRules`, `apis`, `webhooks`, `api`, `server`,
 `agents`, `tools`, `skills`, `aiContexts`, `knowledgeSources`, `hooks`, `functions`, `mappings`,
 `analyticsCubes`, `connectors`, `data` (seed), `datasources`,
@@ -55,9 +55,9 @@ are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 There is **no** top-level `workflows` or `approvals` collection:
 an approval is a flow with Approval nodes, and record
 state machines are a `state_machine` validation rule on each object.
-A phantom key (`roles:`, `policies:`) is no no-op:
+A phantom key (`roles:`) is no no-op:
 the top level refuses it and the stack fails to load.
-Each `objects[]` entry or field refuses an undeclared key (`TS2353`). A surface not
+Each `objects[]` entry or field refuses an undeclared key. A surface not
 closed yet (`connectors` is one) only warns that the key's
 `value is dropped at load`.
 

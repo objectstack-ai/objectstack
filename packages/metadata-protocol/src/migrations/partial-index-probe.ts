@@ -45,6 +45,15 @@
  * dialect's own words back out of that chain, so a stored record still names
  * `no such column: foo`. The envelope itself is left exactly as the driver
  * declared it: this is a READ of the cause, never a widening of the disclosure.
+ *
+ * ## Per dialect
+ *
+ * The order above is dialect-blind and runs as written on SQLite. A caller that
+ * names its table and its seam's dialect gets PostgreSQL's arm (a constraint-
+ * aware drop and a read-back, #26630) or MySQL's (#41873): MySQL has neither
+ * `DROP INDEX IF EXISTS` nor `CREATE INDEX IF NOT EXISTS`, so there every drop
+ * is guarded by a catalog read, the verdict is a read-back, and the builder is
+ * handed the dialect so it can emit MySQL's own statement.
  */
 
 import { isUniqueViolationError, operatorFacingErrorText } from '@objectstack/types';
@@ -410,8 +419,10 @@ export function describeDuplicateKeys(count: { keys: number; rows: number } | un
  * `DROP INDEX IF EXISTS`, swallowing everything.
  *
  * Best-effort by contract. MySQL has no `DROP INDEX IF EXISTS <name>` form at
- * all, so this throws there on every call — which is harmless precisely because
- * the probe has already decided whether anything is allowed to be dropped.
+ * all, so this throws there on every call — and `driver-sql` logs each refused
+ * raw statement at `error`, which is why a caller that names its table and
+ * dialect never reaches this on MySQL: {@link probeThenReplaceIndex} takes the
+ * catalog-guarded MySQL order there (#41873).
  */
 export async function dropIndexQuietly(exec: IndexExec, indexName: string): Promise<void> {
     try {
@@ -426,14 +437,20 @@ export interface ProbeThenReplaceOptions {
     indexName: string;
     /** Throwaway name used to prove the form is possible before dropping anything. */
     probeIndexName: string;
-    /** Builds the tighter `CREATE …` statement for a given index name. */
-    buildSql: (indexName: string) => string;
+    /**
+     * Builds the tighter `CREATE …` statement for a given index name, in the
+     * spelling of `client` (the same value as {@link client} below, handed
+     * through so a builder with a MySQL form can pick it; a builder with one
+     * spelling ignores it).
+     */
+    buildSql: (indexName: string, client?: string) => string;
     /**
      * [#26630] The table the index is on, and the knex client name of the seam
      * (`resolveIndexSeamForTable`'s `client`). Together they select the
-     * PostgreSQL arm of the replace step — see {@link probeThenReplaceIndex}.
-     * Either one missing keeps the dialect-blind order exactly as it was, which
-     * is what SQLite and every caller that does not pass them still get.
+     * PostgreSQL or the MySQL arm of the replace step — see
+     * {@link probeThenReplaceIndex}. Either one missing keeps the dialect-blind
+     * order exactly as it was, which is what SQLite and every caller that does
+     * not pass them still get.
      */
     table?: string;
     client?: string;
@@ -454,15 +471,58 @@ export interface ProbeThenReplaceOutcome {
      * another process is the only way to get here). The caller owes the loudest
      * report it has: this is the one branch where the name may now hold nothing.
      *
-     * `'verify'` — [#26630] PostgreSQL only. Every statement ran, but the
-     * definition read back under the real name is not the one the probe built,
-     * so the tighter key is NOT in place. The one way there is the name still
-     * being held by what the drop could not remove (`detail` carries the
-     * refusal), and `CREATE … IF NOT EXISTS` then succeeding as a no-op. The
-     * previous index is what is enforcing, so it is reported as `'failed'` with
-     * the caller's "existing index unchanged" wording, never as `'created'`.
+     * `'verify'` — [#26630] PostgreSQL and MySQL. The definition read back
+     * under the real name is not the one the probe built, so the tighter key
+     * is NOT in place. The one way there is the name still being held by what
+     * the drop could not remove (`detail` carries the refusal): on PostgreSQL
+     * `CREATE … IF NOT EXISTS` then succeeds as a no-op, and on MySQL the
+     * create is not attempted at all. The previous index is what is
+     * enforcing, so it is reported as `'failed'` with the caller's "existing
+     * index unchanged" wording, never as `'created'`.
      */
     failedAt?: 'probe' | 'replace' | 'verify';
+    /**
+     * MySQL only, after a `'created'` that replaced a hash-shadow-carried
+     * index: the shadow column that index was keyed on, which nothing keys any
+     * more. See {@link retireMysqlShadowColumn}. `dropped: false` carries the
+     * refusal in `detail`; the index itself is in place either way.
+     */
+    retiredShadowColumn?: { column: string; dropped: boolean; detail?: string };
+}
+
+/**
+ * MySQL's identifier quote — backticks, with an embedded backtick doubled.
+ * Every identifier, never only the reserved ones: MySQL adds reserved words in
+ * point releases, so a list of them is wrong sooner or later (the reasoning
+ * `sys-setting-identity-index.ts` records at its own copy of this rule).
+ */
+export function quoteMysqlIdentifier(name: string): string {
+    return `\`${name.replace(/`/g, '``')}\``;
+}
+
+/**
+ * The CREATE statement of a NULL-safe UNIQUE index on MySQL 8.0.13+: ONE
+ * functional key part over the driver's hash-shadow digest of the key parts,
+ * `UNHEX(SHA2(CONCAT(part, 0x1f, part, …), 256))`.
+ *
+ * Why a digest and not the key parts themselves: measured on MySQL 8.0.46, the
+ * driver keys both identity tables on a hash shadow already, because their
+ * columns are too wide for InnoDB's 3072-byte key (a five-part key over
+ * `VARCHAR(255)` utf8mb4 columns is refused, ER_TOO_LONG_KEY), and a 32-byte
+ * digest always fits. It is the spelling `user-permission-set-packageless-index.ts`
+ * already builds on this dialect, and the digest `driver-sql`'s own shadow
+ * column stores; the one difference is that the NULL-safe parts arrive here
+ * already folded through `COALESCE`, so a NULL no longer turns the whole
+ * digest NULL (which a UNIQUE index exempts, the defect this index fixes).
+ *
+ * `keyParts` are spelled by the caller for MySQL, backtick-quoted. No
+ * `IF NOT EXISTS`: MySQL has none for `CREATE INDEX`.
+ */
+export function buildMysqlDigestUniqueIndexSql(indexName: string, table: string, keyParts: readonly string[]): string {
+    return (
+        `CREATE UNIQUE INDEX ${quoteMysqlIdentifier(indexName)} ON ${quoteMysqlIdentifier(table)} ` +
+        `((UNHEX(SHA2(CONCAT(${keyParts.join(', 0x1f, ')}), 256))))`
+    );
 }
 
 /**
@@ -541,14 +601,17 @@ export async function probeThenReplaceIndex(
     { indexName, probeIndexName, buildSql, table, client }: ProbeThenReplaceOptions,
 ): Promise<ProbeThenReplaceOutcome> {
     if (table !== undefined && catalogFamilyOf(client) === 'postgres') {
-        return probeThenReplaceIndexPostgres(exec, { indexName, probeIndexName, buildSql, table });
+        return probeThenReplaceIndexPostgres(exec, { indexName, probeIndexName, buildSql, table, client });
+    }
+    if (table !== undefined && catalogFamilyOf(client) === 'mysql') {
+        return probeThenReplaceIndexMysql(exec, { indexName, probeIndexName, buildSql, table, client });
     }
     // ── Step 1: prove the form is possible WITHOUT touching the index that is
     // currently protecting the table. The leading drop clears residue from a
     // process that died mid-probe on an earlier boot. ─────────────────────────
     await dropIndexQuietly(exec, probeIndexName);
     try {
-        await exec(buildSql(probeIndexName));
+        await exec(buildSql(probeIndexName, client));
     } catch (err: unknown) {
         // `detail` is the OPERATOR-facing text: the dialect's own prose, read
         // out of the `cause` the raw seam attaches when it declares its fault
@@ -568,7 +631,7 @@ export async function probeThenReplaceIndex(
     // Claim the real name. ────────────────────────────────────────────────────
     await dropIndexQuietly(exec, indexName);
     try {
-        await exec(buildSql(indexName));
+        await exec(buildSql(indexName, client));
     } catch (err: unknown) {
         const detail = operatorFacingErrorText(err);
         return { status: 'failed', detail, failedAt: 'replace' };
@@ -596,11 +659,11 @@ export async function probeThenReplaceIndex(
  */
 async function probeThenReplaceIndexPostgres(
     exec: IndexExec,
-    { indexName, probeIndexName, buildSql, table }: ProbeThenReplaceOptions & { table: string },
+    { indexName, probeIndexName, buildSql, table, client }: ProbeThenReplaceOptions & { table: string },
 ): Promise<ProbeThenReplaceOutcome> {
     await dropIndexQuietly(exec, probeIndexName);
     try {
-        await exec(buildSql(probeIndexName));
+        await exec(buildSql(probeIndexName, client));
     } catch (err: unknown) {
         const detail = operatorFacingErrorText(err);
         await dropIndexQuietly(exec, probeIndexName);
@@ -621,7 +684,7 @@ async function probeThenReplaceIndexPostgres(
 
     const refusal = await freePostgresIndexName(exec, table, indexName);
     try {
-        await exec(buildSql(indexName));
+        await exec(buildSql(indexName, client));
     } catch (err: unknown) {
         const detail = operatorFacingErrorText(err);
         return { status: 'failed', detail, failedAt: 'replace' };
@@ -641,4 +704,237 @@ async function probeThenReplaceIndexPostgres(
             (refusal ? `. The drop was refused: ${refusal}` : ''),
         failedAt: 'verify',
     };
+}
+
+/**
+ * One index as MySQL's catalog holds it: its key parts in key order (a plain
+ * column, or a functional key part's stored expression) and whether it is
+ * UNIQUE. `definition` is those facts as one comparable string — what the
+ * probe built and what the real name holds compare equal exactly when they
+ * enforce the same key, because MySQL normalizes both from one statement the
+ * same way (the reason the PostgreSQL arm compares `pg_get_indexdef` output
+ * rather than a literal of ours).
+ */
+interface MysqlIndexShape {
+    definition: string;
+    /** The one plain column the index keys, when it keys exactly one. */
+    soleColumn?: string;
+}
+
+/**
+ * Read `indexName` on `table` out of `information_schema.statistics`, scoped to
+ * the connected schema the unqualified DDL acts on. `undefined` = no index
+ * holds the name; `{ error }` = the catalog could not be read.
+ *
+ * Why the catalog is read before every drop on this dialect: MySQL has no
+ * `DROP INDEX IF EXISTS`, and `driver-sql` logs every raw statement the server
+ * refuses at `error`. So a drop issued blind at a name that is not there — the
+ * probe name, on every boot — is an `ER_CANT_DROP_FIELD_OR_KEY` line in a
+ * healthy boot's log. A drop issued here names an index the catalog has just
+ * shown to exist.
+ */
+async function readMysqlIndex(
+    exec: IndexExec,
+    table: string,
+    indexName: string,
+): Promise<{ shape?: MysqlIndexShape } | { error: string }> {
+    let result: unknown;
+    try {
+        result = await exec(
+            `SELECT column_name AS column_name, expression AS expression, non_unique AS non_unique ` +
+                `FROM information_schema.statistics ` +
+                `WHERE table_schema = DATABASE() AND table_name = '${table}' AND index_name = '${indexName}' ` +
+                `ORDER BY seq_in_index`,
+        );
+    } catch (err: unknown) {
+        return { error: operatorFacingErrorText(err) };
+    }
+    if (!isResultSet(result)) {
+        return { error: `the catalog read of '${indexName}' returned no result set` };
+    }
+    const rows = normalizeRows(result);
+    if (rows.length === 0) return { shape: undefined };
+    const parts = rows.map((r) => (r.column_name != null ? `\`${String(r.column_name)}\`` : `(${String(r.expression)})`));
+    const unique = String(rows[0]!.non_unique) === '0';
+    const soleColumn = rows.length === 1 && rows[0]!.column_name != null ? String(rows[0]!.column_name) : undefined;
+    return { shape: { definition: `${unique ? 'UNIQUE ' : ''}(${parts.join(', ')})`, soleColumn } };
+}
+
+/** `DROP INDEX … ON …`, MySQL's only form. The refusal's text, or `undefined` when it ran. */
+async function dropMysqlIndex(exec: IndexExec, table: string, indexName: string): Promise<string | undefined> {
+    try {
+        await exec(`DROP INDEX ${quoteMysqlIdentifier(indexName)} ON ${quoteMysqlIdentifier(table)}`);
+        return undefined;
+    } catch (err: unknown) {
+        return operatorFacingErrorText(err);
+    }
+}
+
+/**
+ * The suffix `driver-sql`'s `hashShadowColumnFor` ends every hash-shadow column
+ * name with (`HASH_SHADOW_SUFFIX` there). Re-spelled rather than imported, as
+ * `read-probe.ts` re-spells the client vocabularies: this package does not
+ * depend on the driver.
+ */
+const HASH_SHADOW_SUFFIX = '__hash';
+
+/**
+ * After the real name was rebuilt on MySQL: retire the hash-shadow column the
+ * PREVIOUS index was keyed on, when it was one.
+ *
+ * On MySQL `driver-sql` carries a UNIQUE it cannot key directly on a STORED
+ * generated `VARBINARY(32)` column (measured on 8.0.46: both identity tables).
+ * Dropping the index by name leaves that column behind, keyed by nothing but
+ * still recomputed on every insert and on every update of its sources, and the
+ * driver's orphan-column pass skips shadows by design — so nobody else would
+ * ever remove it. It is derived data, so dropping it loses nothing.
+ *
+ * Only a column that is (a) the previous index's one key part, (b) named the
+ * way the driver names a shadow, (c) a GENERATED column, and (d) keyed by no
+ * other index is dropped. Anything else is left exactly where it is.
+ */
+async function retireMysqlShadowColumn(
+    exec: IndexExec,
+    table: string,
+    column: string,
+): Promise<{ column: string; dropped: boolean; detail?: string } | undefined> {
+    if (!column.endsWith(HASH_SHADOW_SUFFIX)) return undefined;
+    try {
+        const generated = normalizeRows(
+            await exec(
+                `SELECT extra AS extra FROM information_schema.columns ` +
+                    `WHERE table_schema = DATABASE() AND table_name = '${table}' AND column_name = '${column}'`,
+            ),
+        );
+        if (generated.length !== 1 || !/generated/i.test(String(generated[0]!.extra ?? ''))) return undefined;
+        const keyedBy = normalizeRows(
+            await exec(
+                `SELECT index_name AS index_name FROM information_schema.statistics ` +
+                    `WHERE table_schema = DATABASE() AND table_name = '${table}' AND column_name = '${column}'`,
+            ),
+        );
+        if (keyedBy.length > 0) return undefined;
+        await exec(`ALTER TABLE ${quoteMysqlIdentifier(table)} DROP COLUMN ${quoteMysqlIdentifier(column)}`);
+        return { column, dropped: true };
+    } catch (err: unknown) {
+        return { column, dropped: false, detail: operatorFacingErrorText(err) };
+    }
+}
+
+/**
+ * Say what {@link retireMysqlShadowColumn} did, when it did anything: `info`
+ * for a column dropped, `warn` for one that could not be — a functional
+ * degradation (writes keep paying to compute a digest nothing reads), never a
+ * durability one: the NULL-safe index is in place either way. Shared so both
+ * identity migrations say it the same way.
+ */
+export function reportRetiredShadowColumn(
+    logger: IndexMigrationLogger | undefined,
+    table: string,
+    retired: ProbeThenReplaceOutcome['retiredShadowColumn'],
+): void {
+    if (!retired) return;
+    if (retired.dropped) {
+        logger?.info?.(
+            `[metadata-protocol] dropped the hash-shadow column "${retired.column}" on "${table}": the unique ` +
+                'index it carried was replaced by the NULL-safe one, so nothing keys it any more.',
+        );
+        return;
+    }
+    logger?.warn?.(
+        `[metadata-protocol] could not drop the hash-shadow column "${retired.column}" on "${table}", which ` +
+            'nothing keys any more since its unique index was replaced by the NULL-safe one. The index is in place; ' +
+            `the column only costs a digest on every write. Drop it by hand with: ALTER TABLE ` +
+            `${quoteMysqlIdentifier(table)} DROP COLUMN ${quoteMysqlIdentifier(retired.column)}`,
+        { detail: retired.detail ?? '' },
+    );
+}
+
+/**
+ * The same order on MySQL 8.0.13+, where the dialect-blind order cannot run at
+ * all: MySQL has no `DROP INDEX IF EXISTS` and no `CREATE INDEX IF NOT EXISTS`,
+ * so every statement of that order is `ER_PARSE_ERROR` there, each one logged
+ * by the driver, and the probe is then misread as a dialect that cannot build
+ * the index.
+ *
+ * 1. **Every drop is catalog-guarded** ({@link readMysqlIndex}): a statement
+ *    the server refuses is an `error` line in the operator's log, so a healthy
+ *    boot issues none.
+ * 2. **The verdict is a read-back**, as on PostgreSQL: the probe's catalog
+ *    definition is the target, and `'created'` is answered only when the real
+ *    name reads back equal to it.
+ * 3. **A real name that already holds the target is left alone.** The probe
+ *    still runs (it is what proves the data still fits), but the real index is
+ *    not dropped and rebuilt on every boot: a rebuild leaves the table without
+ *    its key for the length of a DDL statement, and on this dialect each one
+ *    is an online ALTER of the table.
+ *
+ * After a replace, the hash-shadow column the previous index was keyed on is
+ * retired ({@link retireMysqlShadowColumn}).
+ *
+ * A server with no functional key parts (MySQL before 8.0.13, MariaDB) refuses
+ * the probe's CREATE with a syntax error — `'unsupported'` at `'probe'`,
+ * nothing touched, exactly the verdict the dialect-blind order reached there.
+ */
+async function probeThenReplaceIndexMysql(
+    exec: IndexExec,
+    { indexName, probeIndexName, buildSql, table, client }: ProbeThenReplaceOptions & { table: string },
+): Promise<ProbeThenReplaceOutcome> {
+    const unreadable = (detail: string): ProbeThenReplaceOutcome => ({ status: 'failed', detail, failedAt: 'probe' });
+
+    // Residue of a process that died mid-probe on an earlier boot.
+    const residue = await readMysqlIndex(exec, table, probeIndexName);
+    if ('error' in residue) return unreadable(residue.error);
+    if (residue.shape !== undefined) await dropMysqlIndex(exec, table, probeIndexName);
+
+    try {
+        await exec(buildSql(probeIndexName, client));
+    } catch (err: unknown) {
+        // A refused CREATE INDEX creates nothing on MySQL, so there is no probe
+        // to clean up — and a blind drop would be one more refused statement.
+        return { status: classifyIndexFailure(err), detail: operatorFacingErrorText(err), failedAt: 'probe' };
+    }
+    const target = await readMysqlIndex(exec, table, probeIndexName);
+    await dropMysqlIndex(exec, table, probeIndexName);
+    if ('error' in target) return unreadable(target.error);
+    if (target.shape === undefined) {
+        return unreadable(`the probe index '${probeIndexName}' was created but its definition could not be read back`);
+    }
+
+    const current = await readMysqlIndex(exec, table, indexName);
+    if ('error' in current) return unreadable(current.error);
+    if (current.shape?.definition === target.shape.definition) return { status: 'created' };
+
+    if (current.shape !== undefined) {
+        const refusal = await dropMysqlIndex(exec, table, indexName);
+        if (refusal !== undefined) {
+            return {
+                status: 'failed',
+                detail: `'${indexName}' still holds its previous definition (${current.shape.definition}): the drop was refused: ${refusal}`,
+                failedAt: 'verify',
+            };
+        }
+    }
+    try {
+        await exec(buildSql(indexName, client));
+    } catch (err: unknown) {
+        return { status: 'failed', detail: operatorFacingErrorText(err), failedAt: 'replace' };
+    }
+    const landed = await readMysqlIndex(exec, table, indexName);
+    if ('error' in landed || landed.shape?.definition !== target.shape.definition) {
+        const found =
+            'error' in landed
+                ? `its definition could not be read back (${landed.error})`
+                : landed.shape === undefined
+                  ? 'no index holds that name'
+                  : `it reads back as '${landed.shape.definition}'`;
+        return {
+            status: 'failed',
+            detail: `'${indexName}' does not carry the tighter definition (${target.shape.definition}): ${found}`,
+            failedAt: 'replace',
+        };
+    }
+    const retired =
+        current.shape?.soleColumn !== undefined ? await retireMysqlShadowColumn(exec, table, current.shape.soleColumn) : undefined;
+    return retired ? { status: 'created', retiredShadowColumn: retired } : { status: 'created' };
 }
