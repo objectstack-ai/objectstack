@@ -1316,7 +1316,25 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
   '@objectstack/plugin-security': {
     // src/audience-anchor-set-claims.pin.test.ts pins against spec's
     // high-privilege table, and cross-checks spec's own delegatable pin.
-    globs: ['packages/spec/src/security/**', 'packages/spec/src/identity/**'],
+    //
+    // [#41796, ADR-0168 R1] src/position-granted-sets-sole-reader.arch.test.ts
+    // walks the non-test sources of every package that reads the security
+    // catalog for a raw read of a position's `permissionSets`: a new reader in
+    // any of them must re-run it.
+    globs: [
+      'packages/spec/src/security/**', 'packages/spec/src/identity/**',
+      'packages/core/src/**', 'packages/rest/src/**', 'packages/runtime/src/**',
+      'packages/metadata-protocol/src/**', 'packages/plugins/*/src/**',
+    ],
+    heldBy: {
+      // The architecture pin seeds each root with a recognised expression and
+      // then descends with `readdirSync` on a LOOP VARIABLE, so the escape
+      // verdict resolves and the NAME does not.
+      'packages/rest/src/**': ['packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts'],
+      'packages/runtime/src/**': ['packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts'],
+      'packages/metadata-protocol/src/**': ['packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts'],
+      'packages/plugins/*/src/**': ['packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts'],
+    },
   },
   '@objectstack/trigger-record-change': {
     // [#11081] src/record-change-integration.test.ts imports

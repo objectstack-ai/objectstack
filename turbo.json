@@ -596,7 +596,12 @@
         "!.turbo/**",
         "!**/node_modules/**",
         "$TURBO_ROOT$/packages/spec/src/security/**",
-        "$TURBO_ROOT$/packages/spec/src/identity/**"
+        "$TURBO_ROOT$/packages/spec/src/identity/**",
+        "$TURBO_ROOT$/packages/core/src/**",
+        "$TURBO_ROOT$/packages/rest/src/**",
+        "$TURBO_ROOT$/packages/runtime/src/**",
+        "$TURBO_ROOT$/packages/metadata-protocol/src/**",
+        "$TURBO_ROOT$/packages/plugins/*/src/**"
       ]
     },
     "@objectstack/vitest-filter-preflight#test": {
