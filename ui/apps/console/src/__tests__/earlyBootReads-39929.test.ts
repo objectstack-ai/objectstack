@@ -20,6 +20,10 @@ import { ObjectStackClient } from '@objectstack/client';
 import { loadLanguage } from '../loadLanguage';
 import { publishAuthState } from '../i18nSession';
 import { __resetLocalesRead, readLocales } from '../localesRead';
+import {
+  EARLY_BOOT_APP_BUNDLE_KEY,
+  keepEarlyBootAppBundle,
+} from '../../../../packages/app-shell/src/console/earlyBootAppBundle';
 
 const TOKEN = 'tok_valid';
 const USER = 'u_1';
@@ -218,6 +222,45 @@ describe('a returning, signed-in boot asks each read once', () => {
     parse();
     await settle();
     expect(dataReads()).toHaveLength(0);
+  });
+});
+
+describe('objectstack#41786 — a package-id route asks the bundle under the name the console asks it by', () => {
+  const PACKAGE_ID = 'com.example.crm';
+  const BY_PACKAGE = `/api/v1/meta/app/${PACKAGE_ID}/bundle`;
+  const bundleReads = () => [...calls(BUNDLE), ...calls(BY_PACKAGE)];
+
+  it('a segment entered on an earlier load: one bundle request, the parse-time one adopted', async () => {
+    returningVisit();
+    // The earlier load: `AppContent` entered app `crm` on route segment `com.example.crm`.
+    keepEarlyBootAppBundle(PACKAGE_ID, 'crm');
+    window.history.replaceState({}, '', `/apps/${PACKAGE_ID}/account`);
+    parse();
+    await settle();
+    expect(calls(BUNDLE)).toHaveLength(1);
+    expect(calls(BY_PACKAGE)).toHaveLength(0);
+
+    await consoleReads('crm');
+    expect(bundleReads()).toHaveLength(1);
+  });
+
+  it('nothing kept for the segment: the segment is asked, as before, and the console asks by name', async () => {
+    returningVisit();
+    window.history.replaceState({}, '', `/apps/${PACKAGE_ID}/account`);
+    parse();
+    await settle();
+    expect(calls(BY_PACKAGE)).toHaveLength(1);
+    await consoleReads('crm');
+    expect(calls(BUNDLE)).toHaveLength(1);
+  });
+
+  it('an unreadable kept value asks the segment and never throws', async () => {
+    returningVisit();
+    localStorage.setItem(EARLY_BOOT_APP_BUNDLE_KEY, '{not json');
+    window.history.replaceState({}, '', `/apps/${PACKAGE_ID}/account`);
+    expect(() => parse()).not.toThrow();
+    await settle();
+    expect(calls(BY_PACKAGE)).toHaveLength(1);
   });
 });
 

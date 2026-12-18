@@ -275,7 +275,12 @@
       (objectstack#39929): `GET /api/v1/auth/me/permissions`, the launcher's
       apps `GET /api/v1/me/apps`, the app list `GET /api/v1/meta/app`, and on
       an `/apps/APP/...` route that app's metadata bundle
-      `GET /api/v1/meta/app/APP/bundle`. On every route it also asks the app's
+      `GET /api/v1/meta/app/NAME/bundle`. The console asks the bundle by the
+      app's NAME, which only the app list knows, while the route carries the
+      package id (ADR-0048); the name it asked under for that segment is kept
+      under `os:boot:app-bundle` (`@object-ui/app-shell`'s
+      `earlyBootAppBundle.ts`, objectstack#41786), and the segment itself is
+      asked when nothing is kept. On every route it also asks the app's
       translations in the boot language, `GET /api/v1/i18n/translations/LANG`,
       and the locale list `GET /api/v1/i18n/locales`. The console waits on each
       of them, and asked from the bundle they left only once the session had
@@ -312,6 +317,17 @@
             return localStorage.getItem(key);
           } catch (_) {
             return null;
+          }
+        }
+        // The name the console asked this segment's bundle under on an earlier
+        // load (`os:boot:app-bundle`, objectstack#41786); else the segment.
+        function bundleName(segment) {
+          try {
+            const kept = JSON.parse(read('os:boot:app-bundle') || 'null');
+            const name = kept && typeof kept === 'object' && Object.prototype.hasOwnProperty.call(kept, segment) ? kept[segment] : undefined;
+            return typeof name === 'string' && name ? name : segment;
+          } catch (_) {
+            return segment;
           }
         }
         const lang = read('os:boot:lang');
@@ -369,7 +385,7 @@
           ask('/api/v1/auth/me/permissions');
           ask('/api/v1/me/apps');
           metaReads.push(ask(META + '/app'));
-          if (app) metaReads.push(ask(META + '/app/' + encodeURIComponent(app) + '/bundle'));
+          if (app) metaReads.push(ask(META + '/app/' + encodeURIComponent(bundleName(app)) + '/bundle'));
         }
         // The app's translations in the language the console boots in (the
         // value `I18nProvider` hands `loadLanguage`), and the deployment's
