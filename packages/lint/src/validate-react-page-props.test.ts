@@ -1027,6 +1027,37 @@ describe('validateReactPageProps — <ObjectForm subforms> resolve per child obj
     expect(f[1].message).toContain('crm_account');
   });
 
+  it('[#41948] refuses an entry that sets totalField with no (or an empty) amountField, at its totalField', () => {
+    const f = validateReactPageProps(
+      propsPage(
+        jsx(
+          'ObjectForm',
+          `objectName="crm_account" subforms={[` +
+            `{ childObject: 'crm_invoice', totalField: 'total' }, ` +
+            `{ childObject: 'crm_invoice', amountField: '', totalField: 'total' }, ` +
+            `{ childObject: 'crm_invoice', amountField: 'total', totalField: 'total' }, ` +
+            `{ childObject: 'crm_invoice', amountField: 'total' }, ` +
+            // An empty totalField saves no parent total in the renderer (`if (!d.totalField) return`): not judged.
+            `{ childObject: 'crm_invoice', totalField: '' }]}`,
+        ),
+      ),
+    ).filter((x) => x.rule === 'react-prop-missing-required');
+    expect(f.map((x) => [x.severity, x.path])).toEqual([
+      ['error', 'pages[0].source › subforms[0].totalField'],
+      ['error', 'pages[0].source › subforms[1].totalField'],
+    ]);
+    expect(f[0].message).toContain('"amountField"');
+    expect(f[1].message).toContain('non-empty "amountField"');
+    expect(f[0].hint).toContain('Add amountField');
+  });
+
+  it('[#41948] CONTROL: a subforms value built at run time is not judged', () => {
+    const f = validateReactPageProps(
+      propsPage(`const subs = [{ childObject: 'crm_invoice', totalField: 'total' }];\n` + jsx('ObjectForm', `objectName="crm_account" subforms={subs}`)),
+    );
+    expect(f.filter((x) => x.rule === 'react-prop-missing-required')).toEqual([]);
+  });
+
   it('skips an entry whose childObject is absent or from another package', () => {
     const f = validateReactPageProps(
       propsPage(
@@ -1582,7 +1613,7 @@ describe('validateReactPageProps — unprovisioned injected anchors (#8340)', ()
     // the form's own and the child is local.
     const f = validateReactPageProps(
       extPage(
-        `function Page(){ return <ObjectForm objectName="ext_customer" subforms={[{ childObject: 'crm_order', columns: ['code'], totalField: 'owner_id' }]} />; }`,
+        `function Page(){ return <ObjectForm objectName="ext_customer" subforms={[{ childObject: 'crm_order', columns: ['code'], amountField: 'code', totalField: 'owner_id' }]} />; }`,
         [extCustomer(), localOrder],
       ),
     );
