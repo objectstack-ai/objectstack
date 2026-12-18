@@ -8,7 +8,7 @@ fix(spec, lint)!: an empty `amountField` is refused, and the JSX `ObjectForm.sub
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: already-registered master-detail-amount-field-defaulted -->
+<!-- adr-0087: not-required (already-registered master-detail-amount-field-defaulted) the existing conversion now also covers an empty amountField -->
 
 **BREAKING** accept-set narrowing of the `record:line_items` props and of an `object-master-detail-form` detail entry (`details[]`): `amountField` must name a column, so an empty string is refused at parse on both, and the published JSON Schema carries the same rule (`minLength`). The renderers read `amountField` only when it names a column, so an entry with `amountField: ''` beside `totalField` passed the presence rule and then saved no parent total, and one with `amountField: ''` alone drew no running total.
 
