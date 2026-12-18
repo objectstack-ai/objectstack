@@ -238,6 +238,8 @@ const server = {
   pages: [] as Doc[],
   /** By-name object reads the server answers with this error envelope instead (objectstack#29878). */
   refuse: {} as Record<string, { httpStatus: number; code: string }>,
+  /** objectstack#41809 — while set, a `?names=` read answers once it resolves. */
+  holdNames: null as Promise<void> | null,
 };
 
 function makeAdapter() {
@@ -259,7 +261,7 @@ function makeAdapter() {
             // objectstack#41809 — and leaves out a name the caller is refused, as it leaves out an absent one.
             const named: any[] =
               type === 'object' ? server.objects.filter((o: any) => options.names!.includes(o.name) && !server.refuse[o.name]) : [];
-            return Promise.resolve({ type, items: structuredClone(named) });
+            return (server.holdNames ?? Promise.resolve()).then(() => ({ type, items: structuredClone(named) }));
           }
           server.calls.push(options?.packageId ? `${type}?package=${options.packageId}` : type);
           const all: Doc[] =
@@ -334,6 +336,7 @@ beforeEach(() => {
   server.objects = OBJECTS;
   server.pages = [];
   server.refuse = {};
+  server.holdNames = null;
   recordViewRenders.length = 0;
   pageDrawer.on = false;
   pageDiscussion.on = false;
@@ -792,6 +795,23 @@ describe('a synthesized record page’s stream objects ride the route’s one pr
 
     expect(byName()).toEqual([]);
     expect(objectCalls().join(' ')).not.toContain('sys_audit_log');
+    expect(namesReads()).toEqual(['sys_comment_reaction']);
+  });
+
+  it('the discussion mounted while that read is on the wire joins it, and asks nothing by name', async () => {
+    let release!: () => void;
+    server.holdNames = new Promise<void>((resolve) => (release = resolve));
+    server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
+    // No trackHistory: the route does not wait for the read, so the view mounts while it is out.
+    boot('/apps/crm/crm_contact/record/c1');
+    await waitFor(() => expect(screen.getByTestId('reaction-store')).toHaveTextContent('null'));
+    await settle();
+    expect(byName()).toEqual([]);
+
+    act(() => release());
+    await waitFor(() => expect(screen.getByTestId('reaction-store')).toHaveTextContent('records'));
+    await settle();
+    expect(byName()).toEqual([]);
     expect(namesReads()).toEqual(['sys_comment_reaction']);
   });
 
