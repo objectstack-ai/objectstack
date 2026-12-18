@@ -99,6 +99,12 @@ export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'and its prefix must be declared in the dataset\'s `include` ' +
       '(`dashboard-filter-field-not-included` otherwise). The verdict\'s "Did you mean" names the ' +
       'nearest field of the object the miss landed on.',
+    'A date filter — the built-in `dateRange`, or a `globalFilters` entry of `type: \'date\'` — ' +
+      'compares its effective field against a window of ISO dates. A field that exists but holds no ' +
+      'date (text, select, number, a relationship) matches no row, so the widget reads zero with no ' +
+      'error; the same rule refuses it, and the fix is the same edit: point the binding (or ' +
+      '`dateRange.field`) at a `date` or `datetime` field, or opt the widget out. A field with no ' +
+      'declared type is not judged.',
   ],
 };
 

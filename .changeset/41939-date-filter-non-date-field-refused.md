@@ -1,5 +1,6 @@
 ---
 '@objectstack/lint': minor
+'@objectstack/spec': minor
 '@object-ui/console': minor
 '@objectstack/console': minor
 ---
@@ -8,6 +9,8 @@ fix(lint): a dashboard date filter bound to a field that holds no date is refuse
 
 Clause-②: no
 Metadata-protocol: narrowed
+
+<!-- adr-0087: registered ui-dashboard-date-filter-field-not-date-refused -->
 
 A dashboard date filter compares its field against a date window. Bound to a text, select, number or relationship field, the widget's query matched no row, so the tile read zero with no error, and save and publish both accepted it.
 
