@@ -58,6 +58,9 @@ import '@objectstack/metadata-core';
 // The expression scope and the metadata admin's CEL authoring load these lazily: same reason.
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
+// objectstack#41809 — the record view double mounts the real discussion hook, whose module
+// graph (plugin-detail, collaboration) the first case would otherwise load inside its window.
+import '../../views/useRecordDiscussion';
 
 vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-designer')>()),
