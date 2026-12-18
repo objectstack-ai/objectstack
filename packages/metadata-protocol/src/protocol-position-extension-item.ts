@@ -49,7 +49,22 @@ const PLATFORM_NAMESPACE = 'sys';
  * `PositionExtensionSchema` itself, strict, over the body with the ADR-0010
  * envelope a read or a loader stamps peeled off (as its twins').
  */
-export const POSITION_EXTENSION_ITEM_SCHEMA = z.preprocess(withoutProtectionEnvelope, PositionExtensionSchema);
+export const POSITION_EXTENSION_ITEM_SCHEMA = z.preprocess(withoutRegistryName, PositionExtensionSchema);
+
+/**
+ * …and without the `name` a registry item carries: a manifest's
+ * `positionExtensions` entry is registered under the position it adjusts
+ * (`resolveMetadataItemName` stamps `name` = `extend`), and a read that serves
+ * that registry item — an export of the pair — hands it back with the stamp.
+ * Only a `name` equal to `extend` is the stamp; any other is the author's, and
+ * the strict schema refuses it.
+ */
+function withoutRegistryName(body: unknown): unknown {
+    const peeled = withoutProtectionEnvelope(body);
+    if (!isRecord(peeled) || !('name' in peeled) || peeled.name !== peeled.extend) return peeled;
+    const { name: _name, ...rest } = peeled;
+    return rest;
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
     v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -240,7 +255,8 @@ export function positionExtensionItemRefusal(
         const setName = typeof entry.name === 'string' ? entry.name : undefined;
         if (setName === undefined) return;
         const pkg = typeof entry.package === 'string' && entry.package !== '' ? entry.package : undefined;
-        const key = `${pkg ?? ''}\u0000${setName}`;
+        // A position names each set once, whichever package an entry names.
+        const key = setName;
         const at = `addSets.${index}.name`;
         if (seen.has(key)) {
             issues.push({ path: at, message: `'${setName}' is listed twice — list each added set once` });

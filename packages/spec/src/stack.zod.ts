@@ -89,6 +89,8 @@ import { JobSchema } from './system/job.zod';
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
 import { PositionExtensionSchema } from './identity/position-extension.zod';
+import { AUDIENCE_ANCHOR_POSITIONS } from './identity/position.zod';
+import { BUILTIN_IDENTITY_NAMES } from './identity/builtin-identity-names';
 import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-from';
 import { PermissionSetSchema, findHierarchyScopeGrants } from './security/permission.zod';
 import { judgePermissionSetOwnerBinding } from './security/permission-set-owner-binding';
@@ -480,6 +482,11 @@ interface VisibleObjectExtension {
  *
  * Judged per package: the stack's own `manifest.id` for its top level, and
  * each `packages[i].manifest.id` for that body.
+ *
+ * Each entry of a pair is judged too, by the rules of ADR-0168 D3.2 the body
+ * shows by itself ({@link positionExtensionBodyIssues}); the rules that need the
+ * app's declaration and the installed sets are the item doors' judge
+ * (`protocol-position-extension-item.ts`), which asks these again.
  */
 function applyPositionExtensionPairGate(
   config: { manifest?: unknown; positionExtensions?: unknown; packages?: unknown },
@@ -492,7 +499,14 @@ function applyPositionExtensionPairGate(
   const judge = (body: Record<string, unknown> | undefined, id: unknown, path: (string | number)[]): void => {
     const entries = body?.positionExtensions;
     if (!Array.isArray(entries) || entries.length === 0) return;
-    if (isCustomizationPackage(id)) return;
+    if (isCustomizationPackage(id)) {
+      entries.forEach((entry: unknown, i: number) => {
+        for (const issue of positionExtensionBodyIssues(asRecord(entry))) {
+          ctx.addIssue({ code: 'custom', path: [...path, i, ...issue.path], message: issue.message });
+        }
+      });
+      return;
+    }
     const named = typeof id === 'string' && id !== '' ? `package '${id}'` : 'a package with no `manifest.id`';
     ctx.addIssue({
       code: 'custom',
@@ -509,6 +523,57 @@ function applyPositionExtensionPairGate(
       judge(body, body?.id, ['packages', i, 'manifest', 'positionExtensions']);
     });
   }
+}
+
+const UNADJUSTABLE_POSITIONS: ReadonlySet<string> = new Set<string>([...AUDIENCE_ANCHOR_POSITIONS, ...BUILTIN_IDENTITY_NAMES]);
+
+/**
+ * [ADR-0168 D3.2] The rules a `positionExtensions` entry shows by itself:
+ *
+ *  - the target is not a built-in audience anchor (`everyone`, `guest`) or a
+ *    reserved built-in identity — those positions are the platform's (D5 row 2);
+ *  - an added set is listed once (by name: a position names each set once),
+ *    and is not also removed;
+ *  - at least one list says something: an adjustment of nothing is no
+ *    adjustment — deleting the entry is what restores the app's declaration.
+ *
+ * A malformed entry is the element schema's to refuse; this reads only what
+ * it can.
+ */
+function positionExtensionBodyIssues(entry: Record<string, unknown> | undefined): Array<{ path: (string | number)[]; message: string }> {
+  if (entry === undefined || typeof entry.extend !== 'string') return [];
+  const issues: Array<{ path: (string | number)[]; message: string }> = [];
+  const target = entry.extend;
+  if (UNADJUSTABLE_POSITIONS.has(target)) {
+    issues.push({
+      path: ['extend'],
+      message: `Position '${target}' is a built-in position of the platform and no position extension adjusts it `
+        + '(ADR-0168 D5). Give its holders a permission set through a position an app declares instead.',
+    });
+  }
+  const added = Array.isArray(entry.addSets) ? entry.addSets : [];
+  const removed = new Set((Array.isArray(entry.removeSets) ? entry.removeSets : []).filter((n): n is string => typeof n === 'string'));
+  const seen = new Set<string>();
+  added.forEach((set: unknown, i: number) => {
+    const name = typeof set === 'object' && set !== null ? (set as { name?: unknown }).name : undefined;
+    if (typeof name !== 'string') return;
+    if (seen.has(name)) {
+      issues.push({ path: ['addSets', i], message: `Permission set '${name}' is added twice. List it once.` });
+      return;
+    }
+    seen.add(name);
+    if (removed.has(name)) {
+      issues.push({ path: ['addSets', i], message: `Permission set '${name}' is both added and removed. Keep it in one list.` });
+    }
+  });
+  if (added.length === 0 && removed.size === 0) {
+    issues.push({
+      path: [],
+      message: `The position extension of '${target}' adds and removes nothing. Delete it instead: `
+        + 'deleting the extension is what returns the app\'s own permission sets.',
+    });
+  }
+  return issues;
 }
 
 /**
