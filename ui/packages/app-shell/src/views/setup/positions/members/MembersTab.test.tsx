@@ -6,11 +6,11 @@
  *
  *  - each row shows its department anchor (or 「跟随本人」), its validity, its
  *    note and who added it; a delegation row is labelled and offers only End
- *    early; no row is ever edited in place;
+ *    early;
  *  - the status filters and their counts, and the search by name or department;
  *  - Remove confirms first and deletes the row; Cancel writes nothing;
- *  - Add writes several people at once, removes a person's ended row before
- *    writing their fresh one, stores an end day as the next day's 00:00 in the
+ *  - Add writes several people at once, replaces a person's ended row with
+ *    their fresh one in ONE batch, stores an end day as the next day's 00:00 in the
  *    organization's zone, and shows the server's refusal and a concurrent add
  *    in words instead of a duplicate-key error;
  *  - a caller without the row grant, or outside a delegated scope, sees the
@@ -21,6 +21,10 @@
  *    positions are read again with the rows, so the served people count the
  *    page header and the tab label show moves without a reload, and the
  *    active filter stays.
+ *  - objectstack#41805 (phase 2): the row actions by row kind (current, ended,
+ *    delegation) and by capability; Edit is one update of the changed
+ *    columns; Move and Add again are one atomic batch, and a refused step is
+ *    named while nothing changes.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -83,6 +87,9 @@ const units = [
 const members = ['u_1', 'u_2', 'u_3', 'u_4', 'u_5'].map((u, i) => ({ id: `m_${i}`, user_id: u, organization_id: 'org_1' }));
 let readRefusal: Error | null = null;
 let createRefusal: ((body: Row) => unknown) | null = null;
+let updateRefusal: Error | null = null;
+/** Refuses op `index` of a batch, as the server's atomic `POST /batch` does: nothing lands. */
+let batchRefusal: ((op: Row, index: number) => Error | null) | null = null;
 let nextId = 100;
 
 const inFilter = (ids: unknown) => ((ids as { $in?: string[] } | undefined)?.$in ?? null);
@@ -91,7 +98,8 @@ const adapter = {
   find: vi.fn(async (object: string, query: any) => {
     if (object === 'sys_user_position') {
       if (readRefusal) throw readRefusal;
-      return { data: rows.filter((r) => r.position === query?.$filter?.position) };
+      const f = query?.$filter ?? {};
+      return { data: rows.filter((r) => Object.entries(f).every(([k, v]) => r[k] === v)) };
     }
     if (object === 'sys_user') {
       const ids = inFilter(query?.$filter?.id);
@@ -116,6 +124,28 @@ const adapter = {
   delete: vi.fn(async (_object: string, id: string) => {
     rows = rows.filter((r) => r.id !== id);
     return {};
+  }),
+  update: vi.fn(async (_object: string, id: string, body: Row) => {
+    if (updateRefusal) throw updateRefusal;
+    rows = rows.map((r) => (r.id === id ? { ...r, ...body } : r));
+    return rows.find((r) => r.id === id);
+  }),
+  batchTransaction: vi.fn(async (ops: Array<{ action: string; id?: string; data?: Row; object: string }>) => {
+    let draft = rows.slice();
+    const results: unknown[] = [];
+    for (const [index, op] of ops.entries()) {
+      const refusal =
+        batchRefusal?.(op as unknown as Row, index) ?? (op.action === 'create' && createRefusal ? (createRefusal(op.data!) as Error | null) : null);
+      if (refusal) throw Object.assign(refusal, { details: { failedOperation: { index, object: op.object } } });
+      if (op.action === 'delete') draft = draft.filter((r) => r.id !== op.id);
+      else {
+        const row = { id: `up_${nextId++}`, organization_id: 'org_1', granted_by: 'u_9', created_at: new Date(NOW).toISOString(), ...op.data };
+        draft.push(row);
+        results.push(row);
+      }
+    }
+    rows = draft;
+    return { results };
   }),
 };
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -188,7 +218,12 @@ function PageDouble({ children }: { children: React.ReactNode }): React.ReactEle
       data: {
         loading: false,
         error: null,
-        positions: [{ name: 'sales_mgr', label: 'Sales manager', _holderCount: count }],
+        positions: [
+          { name: 'everyone', label: 'Everyone' },
+          { name: 'sales_mgr', label: 'Sales manager', _holderCount: count },
+          { name: 'sales_rep', label: 'Sales rep' },
+          { name: 'sales_vp', label: 'Sales VP' },
+        ],
         sets: [],
         setsByName: new Map(),
         packages: null,
@@ -231,6 +266,8 @@ beforeEach(() => {
   delegableRead = async () => null;
   readRefusal = null;
   createRefusal = null;
+  updateRefusal = null;
+  batchRefusal = null;
   toasts.length = 0;
   pageReads.n = 0;
 });
@@ -259,15 +296,17 @@ describe('the rows', () => {
     expect(within(li).getByTestId('position-members-note')).toHaveTextContent('Acting lead');
   });
 
-  it('labels a delegation row and offers it only End early; no row offers an edit', async () => {
+  it('labels a delegation row and offers it only End early; a current row offers Edit, Move and Remove', async () => {
     await mount();
     const wu = rowOf('u_3');
     expect(within(wu).getByTestId('position-members-validity')).toHaveTextContent('Until 2026-12-20 (6 days left)');
     expect(within(wu).getByTestId('position-members-note')).toHaveTextContent('Delegate for Zhang Wei, Leave cover');
-    expect(within(wu).getByTestId('position-members-end-early')).toHaveTextContent('End early');
-    expect(within(wu).queryByTestId('position-members-remove')).toBeNull();
-    expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toHaveTextContent('Remove');
-    expect(screen.queryByRole('button', { name: /edit|re-add/i })).toBeNull();
+    expect(within(wu).getAllByRole('button').map((b) => b.textContent)).toEqual(['End early']);
+    expect(within(rowOf('u_1')).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Edit',
+      'Move to another position…',
+      'Remove',
+    ]);
     expect(screen.getByTestId('position-members-footer')).toHaveTextContent('This position allows delegation');
   });
 });
@@ -284,7 +323,7 @@ describe('a narrow screen', () => {
 });
 
 describe('the filters and the search', () => {
-  it('counts each status and lists it; ended rows offer nothing', async () => {
+  it('counts each status and lists it; ended rows offer only Add again', async () => {
     await mount();
     expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 3');
     expect(screen.getByTestId('position-members-filter-endingSoon')).toHaveTextContent('Ending within 30 days 1');
@@ -296,7 +335,8 @@ describe('the filters and the search', () => {
     fireEvent.click(screen.getByTestId('position-members-filter-ended'));
     expect(shownUsers()).toEqual(['u_5']);
     expect(within(rowOf('u_5')).getByTestId('position-members-validity')).toHaveTextContent('Ended on 2026-12-11');
-    expect(within(rowOf('u_5')).queryByRole('button')).toBeNull();
+    // An ended row offers only Add again (objectstack#41805).
+    expect(within(rowOf('u_5')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add again']);
   });
 
   it("searches the name and the department, the followed one included", async () => {
@@ -366,7 +406,7 @@ describe('Add members', () => {
     expect(offered.sort()).toEqual(['u_4', 'u_5']);
   });
 
-  it("adds several people with an end day, a department and a note; an ended row is removed before the person's fresh row", async () => {
+  it("adds several people with an end day, a department and a note; an ended row is replaced by the person's fresh one in one batch", async () => {
     await mount();
     await openAdd();
     pick('u_4');
@@ -384,13 +424,15 @@ describe('Add members', () => {
       business_unit_id: 'bu_south',
       reason: 'New hire',
     };
+    expect(adapter.create).toHaveBeenCalledTimes(1);
     expect(adapter.create).toHaveBeenCalledWith('sys_user_position', { user_id: 'u_4', ...expected });
-    expect(adapter.create).toHaveBeenCalledWith('sys_user_position', { user_id: 'u_5', ...expected });
-    expect(adapter.delete).toHaveBeenCalledTimes(1);
-    expect(adapter.delete).toHaveBeenCalledWith('sys_user_position', 'up_4');
-    expect(adapter.delete.mock.invocationCallOrder[0]).toBeLessThan(
-      adapter.create.mock.invocationCallOrder[adapter.create.mock.calls.findIndex(([, b]) => b.user_id === 'u_5')],
-    );
+    // objectstack#41805 — the re-add of u_5 is ONE request: the ended row goes and the fresh one lands, or neither.
+    expect(adapter.delete).not.toHaveBeenCalled();
+    expect(adapter.batchTransaction).toHaveBeenCalledTimes(1);
+    expect(adapter.batchTransaction).toHaveBeenCalledWith([
+      { object: 'sys_user_position', action: 'delete', id: 'up_4' },
+      { object: 'sys_user_position', action: 'create', data: { user_id: 'u_5', ...expected } },
+    ]);
     expect(toasts).toEqual(['Added 2 people, effective now']);
     await waitFor(() => expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 5'));
   });
@@ -637,5 +679,212 @@ describe("objectstack#41587 — the page's people count moves with the tab's wri
     await screen.findByTestId('position-members-remove-error');
     expect(pageReads.n).toBe(0);
     expect(screen.getByTestId('page-people')).toHaveTextContent('3');
+  });
+});
+
+describe('objectstack#41805 — Edit, Move and Add again', () => {
+  const buttonsOf = (user: string) => within(rowOf(user)).queryAllByRole('button').map((b) => b.textContent);
+  const scope = { setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: ['bu_east'] };
+
+  describe('the row actions, by row kind and by capability', () => {
+    it('a caller without the row grant: no Edit, Move or Add again either', async () => {
+      grants.write = false;
+      await mount();
+      expect(buttonsOf('u_1')).toEqual([]);
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      expect(buttonsOf('u_5')).toEqual([]);
+    });
+
+    it('an organization administrator, whose right creates and removes rows only: Move, Remove and Add again, no Edit', async () => {
+      delegableRead = async () => ({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] });
+      await mount();
+      await waitFor(() => expect(buttonsOf('u_1')).toEqual(['Move to another position…', 'Remove']));
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      expect(buttonsOf('u_5')).toEqual(['Add again']);
+    });
+
+    it('a delegate whose scope covers the position: every action; one whose scope does not: none', async () => {
+      delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr'] });
+      const first = await mount();
+      await waitFor(() => expect(buttonsOf('u_1')).toEqual(['Edit', 'Move to another position…', 'Remove']));
+      first.unmount();
+      delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: [] });
+      await mount();
+      await waitFor(() => expect(buttonsOf('u_1')).toEqual([]));
+    });
+  });
+
+  describe('Edit', () => {
+    it("changing only the end date is one update of that column: the row's id stays, and the people count and tab label do not move", async () => {
+      await mount();
+      const before = screen.getByTestId('page-people').textContent;
+      fireEvent.click(within(rowOf('u_2')).getByTestId('position-members-edit'));
+      const dialog = await screen.findByTestId('position-members-edit-dialog');
+      expect(within(dialog).getByRole('heading')).toHaveTextContent('Change Li Na’s settings in “Sales manager”');
+      // The dialog opens on the row's settings.
+      expect(screen.getByTestId('position-members-settings-end-day')).toHaveValue('2027-06-30');
+      expect(screen.getByTestId('position-members-settings-unit')).toHaveValue('bu_east');
+      expect(screen.getByTestId('position-members-settings-note')).toHaveValue('Acting lead');
+      fireEvent.change(screen.getByTestId('position-members-settings-end-day'), { target: { value: '2027-09-30' } });
+      fireEvent.click(screen.getByTestId('position-members-edit-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('position-members-edit-dialog')).toBeNull());
+
+      expect(adapter.update).toHaveBeenCalledTimes(1);
+      expect(adapter.update).toHaveBeenCalledWith('sys_user_position', 'up_2', { valid_until: '2027-09-30T16:00:00.000Z' });
+      expect(adapter.batchTransaction).not.toHaveBeenCalled();
+      expect(adapter.delete).not.toHaveBeenCalled();
+      expect(toasts).toEqual(['Saved']);
+      await waitFor(() => expect(within(rowOf('u_2')).getByTestId('position-members-validity')).toHaveTextContent('Until 2027-09-30'));
+      expect(rows.find((r) => r.user_id === 'u_2')?.id).toBe('up_2');
+      expect(pageReads.n).toBe(1);
+      expect(screen.getByTestId('page-people').textContent).toBe(before);
+      expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 3');
+    });
+
+    it("shows the server's refusal in the dialog and keeps it open", async () => {
+      updateRefusal = Object.assign(new Error("Outside your delegated scope: business unit 'bu_south' is outside the delegated subtree"), {
+        code: 'DELEGATION_SCOPE_VIOLATION',
+        httpStatus: 403,
+      });
+      await mount();
+      fireEvent.click(within(rowOf('u_2')).getByTestId('position-members-edit'));
+      await screen.findByTestId('position-members-edit-dialog');
+      fireEvent.change(screen.getByTestId('position-members-settings-unit'), { target: { value: 'bu_south' } });
+      fireEvent.click(screen.getByTestId('position-members-edit-confirm'));
+      const error = await screen.findByTestId('position-members-edit-error');
+      expect(error).toHaveTextContent("The change was not saved: Outside your delegated scope: business unit 'bu_south' is outside the delegated subtree");
+      expect(rows.find((r) => r.id === 'up_2')?.business_unit_id).toBe('bu_east');
+    });
+  });
+
+  describe('Move to another position', () => {
+    async function openMove(user: string) {
+      fireEvent.click(within(rowOf(user)).getByTestId('position-members-move'));
+      await screen.findByTestId('position-members-move-dialog');
+      await screen.findAllByTestId('position-members-move-option');
+    }
+    const option = (position: string) =>
+      screen.getAllByTestId('position-members-move-option').find((o) => o.getAttribute('data-position') === position)!;
+
+    it('offers every other position but the audience anchors, and moves the person in one batch', async () => {
+      await mount();
+      await openMove('u_1');
+      expect(screen.getAllByTestId('position-members-move-option').map((o) => o.getAttribute('data-position'))).toEqual([
+        'sales_rep',
+        'sales_vp',
+      ]);
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.change(screen.getByTestId('position-members-settings-note'), { target: { value: 'Promoted' } });
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('position-members-move-dialog')).toBeNull());
+
+      expect(adapter.batchTransaction).toHaveBeenCalledTimes(1);
+      expect(adapter.batchTransaction).toHaveBeenCalledWith([
+        { object: 'sys_user_position', action: 'delete', id: 'up_1' },
+        { object: 'sys_user_position', action: 'create', data: { user_id: 'u_1', position: 'sales_rep', reason: 'Promoted' } },
+      ]);
+      expect(adapter.delete).not.toHaveBeenCalled();
+      expect(adapter.create).not.toHaveBeenCalled();
+      expect(toasts).toEqual(['Wang Fang was moved to “Sales rep”']);
+      await waitFor(() => expect(shownUsers()).toEqual(['u_3', 'u_2']));
+      expect(rows.filter((r) => r.user_id === 'u_1').map((r) => r.position)).toEqual(['sales_rep']);
+    });
+
+    it('a refused new assignment changes nothing and is named: the person still holds the position', async () => {
+      batchRefusal = (_op, index) =>
+        index === 1
+          ? Object.assign(new Error("Outside your delegated scope: position 'sales_rep' distributes a set not in the scope's allowlist"), {
+              code: 'DELEGATION_SCOPE_VIOLATION',
+              httpStatus: 403,
+            })
+          : null;
+      await mount();
+      await openMove('u_1');
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      const error = await screen.findByTestId('position-members-move-error');
+      expect(error).toHaveTextContent(
+        "Nothing was changed: the new assignment to “Sales rep” was refused. Outside your delegated scope: position 'sales_rep' distributes a set not in the scope's allowlist",
+      );
+      expect(rows.filter((r) => r.user_id === 'u_1').map((r) => [r.id, r.position])).toEqual([['up_1', 'sales_mgr']]);
+      expect(shownUsers()).toContain('u_1');
+    });
+
+    it('a refused removal is named as the removal from this position', async () => {
+      batchRefusal = (_op, index) => (index === 0 ? Object.assign(new Error('Access denied'), { code: 'PERMISSION_DENIED', httpStatus: 403 }) : null);
+      await mount();
+      await openMove('u_1');
+      fireEvent.click(within(option('sales_vp')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      expect(await screen.findByTestId('position-members-move-error')).toHaveTextContent(
+        'Nothing was changed: removing them from “Sales manager” was refused. Access denied',
+      );
+    });
+
+    it("clears the person's ended row of the new position in the same batch; a position they hold already cannot be picked", async () => {
+      rows.push(
+        { id: 'up_8', user_id: 'u_1', position: 'sales_rep', organization_id: 'org_1', valid_until: iso(NOW - 10 * DAY) },
+        { id: 'up_9', user_id: 'u_1', position: 'sales_vp', organization_id: 'org_1' },
+      );
+      await mount();
+      await openMove('u_1');
+      expect(within(option('sales_vp')).getByRole('radio')).toBeDisabled();
+      expect(option('sales_vp')).toHaveTextContent('already holds it');
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      await waitFor(() => expect(adapter.batchTransaction).toHaveBeenCalledTimes(1));
+      expect(adapter.batchTransaction.mock.calls[0][0].map((o: { action: string; id?: string }) => [o.action, o.id ?? null])).toEqual([
+        ['delete', 'up_1'],
+        ['delete', 'up_8'],
+        ['create', null],
+      ]);
+    });
+
+    it("a delegate sees a position outside what they may assign, and cannot pick it", async () => {
+      delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr', 'sales_rep'] });
+      await mount();
+      await waitFor(() => expect(within(rowOf('u_1')).queryByTestId('position-members-move')).not.toBeNull());
+      await openMove('u_1');
+      expect(within(option('sales_vp')).getByRole('radio')).toBeDisabled();
+      expect(option('sales_vp')).toHaveTextContent('outside what you may assign');
+      expect(within(option('sales_rep')).getByRole('radio')).not.toBeDisabled();
+    });
+  });
+
+  describe('Add again', () => {
+    it('re-adding an ended member is one request, opening on the dialog the mockup draws', async () => {
+      await mount();
+      fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+      fireEvent.click(within(rowOf('u_5')).getByTestId('position-members-re-add'));
+      const dialog = await screen.findByTestId('position-members-edit-dialog');
+      expect(within(dialog).getByRole('heading')).toHaveTextContent('Add Chen Jing to “Sales manager” again');
+      fireEvent.click(screen.getByTestId('position-members-settings-long-term'));
+      expect(screen.getByTestId('position-members-edit-confirm')).toHaveTextContent('Add again');
+      fireEvent.click(screen.getByTestId('position-members-edit-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('position-members-edit-dialog')).toBeNull());
+      expect(adapter.batchTransaction).toHaveBeenCalledTimes(1);
+      expect(adapter.batchTransaction).toHaveBeenCalledWith([
+        { object: 'sys_user_position', action: 'delete', id: 'up_4' },
+        { object: 'sys_user_position', action: 'create', data: { user_id: 'u_5', position: 'sales_mgr' } },
+      ]);
+      expect(adapter.delete).not.toHaveBeenCalled();
+      expect(adapter.create).not.toHaveBeenCalled();
+      expect(toasts).toEqual(['Chen Jing was added again, effective now']);
+      await waitFor(() => expect(screen.getByTestId('position-members-filter-current')).toHaveTextContent('Current 4'));
+      expect(screen.getByTestId('page-people')).toHaveTextContent('4');
+    });
+  });
+
+  it('in Chinese: 修改, 调到其他岗位… and 重新添加, and the editMem title', async () => {
+    locale.value = 'zh-CN';
+    await mount();
+    expect(within(rowOf('u_1')).getAllByRole('button').map((b) => b.textContent)).toEqual(['修改', '调到其他岗位…', '移除']);
+    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-edit'));
+    const dialog = await screen.findByTestId('position-members-edit-dialog');
+    expect(within(dialog).getByRole('heading')).toHaveTextContent('修改 Wang Fang 在「Sales manager」中的设置');
+    expect(screen.getByTestId('position-members-edit-confirm')).toHaveTextContent('保存');
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+    fireEvent.click(screen.getByTestId('position-members-filter-ended'));
+    expect(within(rowOf('u_5')).getAllByRole('button').map((b) => b.textContent)).toEqual(['重新添加']);
   });
 });
