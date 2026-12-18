@@ -904,9 +904,19 @@ function readObjectRouteNames(
   const asked = read(names);
   const first = relatedNames.length > 0 ? inRelatedOrder(asked, relatedNames) : asked;
   const routeDef = objectName ? first.objects.find((o: any) => o?.name === objectName) : undefined;
-  const lookups = routeDef ? servedByName(readObjectScope, packageId, names, lookupTargetNames(routeDef)) : [];
-  const streamNames = synthesizedRecordPage && routeDef ? recordStreamObjectNames(routeDef) : [];
-  if (lookups.length === 0 && streamNames.length === 0) return { scope: first, ready, ...routeOutcome };
+  // objectstack#41809 — a synthesized record page's stream objects (the ones
+  // it waits for, and the discussion's reaction object it asks beside them)
+  // ride the lookup targets' ONE presence read, instead of a by-name read
+  // each: a name that read answers served is answered with the definition it
+  // carried (objectstack#35306); one it leaves out, absent or refused alike,
+  // is never asked by name, and the stream it feeds stays off.
+  const lookupCandidates = routeDef ? lookupTargetNames(routeDef) : [];
+  const streamCandidates = synthesizedRecordPage && routeDef ? recordStreamObjectNames(routeDef) : [];
+  const beside = synthesizedRecordPage && routeDef ? [RECORD_REACTION_OBJECT] : [];
+  const served = routeDef ? servedByName(readObjectScope, packageId, names, [...lookupCandidates, ...streamCandidates, ...beside]) : [];
+  const lookups = served.filter((name) => lookupCandidates.includes(name));
+  const streamNames = served.filter((name) => streamCandidates.includes(name));
+  if (lookups.length === 0 && streamCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
   // The lookup targets are asked without views, through the same scope as the
   // route's names: a lookup cell links and names its target and reads none of
   // its views, and a target outside the app bundle (`sys_user`) composed with
@@ -919,16 +929,19 @@ function readObjectRouteNames(
   const readNames = (names: readonly string[]) =>
     packageId ? readWithoutViews({ packageId, names, views: false }) : readWithoutViews({ names, views: false });
   if (lookups.length > 0) readNames(lookups);
-  if (streamNames.length === 0) return { scope: first, ready, ...routeOutcome };
+  if (streamCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
   // objectstack#29878 — the stream objects are asked the same way, once the
   // route's object says it needs them, and the route waits for them: the
   // record view reads them on its first render, where the page payload's ask
   // goes out (`fieldChanges`). A refused, absent or failed read settles the
   // wait without the object, so the stream it feeds stays off and the page is
   // drawn; it is not the route's failure (`routeOutcome` reads the route's own
-  // object only).
-  const streamRead = readNames(streamNames);
-  return { scope: first, ready: ready && routeReadDone(streamRead), ...routeOutcome };
+  // object only). objectstack#41809 — the wait is for the presence read's
+  // answer, then for the served names it answered (no request of their own).
+  const { presence, held } = readObjectPresence(readObjectScope, packageId, streamCandidates.filter((name) => !names.includes(name)));
+  const decided = held !== null && routeReadDone(presence as unknown as AppObjectScope);
+  const streamDone = streamNames.length === 0 || routeReadDone(readNames(streamNames));
+  return { scope: first, ready: ready && decided && streamDone, ...routeOutcome };
 }
 
 /**
@@ -940,6 +953,13 @@ function readObjectRouteNames(
  * registry held it; the route's scoped read holds only what is asked.
  */
 const RECORD_HISTORY_OBJECT = 'sys_audit_log';
+/**
+ * objectstack#41809 — the object a synthesized record page's discussion asks
+ * the presence of (`useRecordDiscussion`'s reaction store), in the batched read
+ * the route asks here, so the discussion joins that request. Not waited for:
+ * the discussion waits for its own answer.
+ */
+const RECORD_REACTION_OBJECT = 'sys_comment_reaction';
 function recordStreamObjectNames(routeDef: { name?: unknown; enable?: { trackHistory?: unknown } }): string[] {
   if (routeDef.name === RECORD_HISTORY_OBJECT) return [];
   return routeDef.enable?.trackHistory === true ? [RECORD_HISTORY_OBJECT] : [];

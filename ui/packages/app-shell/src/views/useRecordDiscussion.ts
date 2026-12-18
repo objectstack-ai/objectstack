@@ -29,7 +29,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { extractMentions, useRecordVerdict } from '@object-ui/plugin-detail';
 import { isRefusedFeedRead } from '@object-ui/plugin-detail/core';
-import { answeredLoadFailure, classifyLoadError, notifyDataChanged } from '@object-ui/react';
+import { answeredLoadFailure, classifyLoadError, notifyDataChanged, useMetadata } from '@object-ui/react';
 import { resolveAffordance, type AffordanceGrantPrincipal, type ConfirmationHandler, type SchemaLike } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { isCommentAuthor } from '@object-ui/collaboration';
@@ -290,6 +290,11 @@ interface ReactionLedger {
  * objectstack-ai/objectstack#22573, after this.
  */
 const COMMENT_REACTION_OBJECT = 'sys_comment_reaction';
+/** The provider's batched names read (`MetadataProvider`'s `batch: true` hand-off beside `views: false`). */
+type ReadNamesInOneRequest = (scope: { names: readonly string[]; views: false; batch: true }) => {
+  objects: readonly unknown[];
+  settled: boolean;
+};
 
 /**
  * The unreact door, `DELETE` + `/:id` of a `sys_comment_reaction` row
@@ -708,7 +713,24 @@ export function useRecordDiscussion({
   // is read or offered. The column write there answered `400 INVALID_FIELD`
   // on every click, and the caller's own reaction row is refused too.
   const reactionReadRefused = perms.isLoaded && !perms.can(COMMENT_REACTION_OBJECT, 'read');
-  const reactionPresence = useObjectPresence(reactionReadRefused ? '' : COMMENT_REACTION_OBJECT);
+  // objectstack#41809 — where the provider's object scopes are read, asked in
+  // the batched `?names=` presence read (`batch: true`), which a record route
+  // asks this name in beside its lookup targets (`appObjectScope.ts`): this
+  // joins that request instead of reading the object by name. The read leaves
+  // out an absent object and a refused one alike, both absent here, as the
+  // by-name read's 404 was. Anywhere else the shell's presence reading answers.
+  const { readObjectScope, getTypeStatus } = useMetadata();
+  const batchedReaction = !reactionReadRefused && !!readObjectScope && getTypeStatus?.('object') === 'idle';
+  const shellReactionPresence = useObjectPresence(reactionReadRefused || batchedReaction ? '' : COMMENT_REACTION_OBJECT);
+  const reactionScope = batchedReaction
+    ? (readObjectScope as unknown as ReadNamesInOneRequest)({ names: [COMMENT_REACTION_OBJECT], views: false, batch: true })
+    : undefined;
+  const reactionPresence = reactionScope
+    ? {
+        settled: reactionScope.settled,
+        presence: reactionScope.objects.some((o) => (o as { name?: unknown } | null)?.name === COMMENT_REACTION_OBJECT) ? 'present' : 'absent',
+      }
+    : shellReactionPresence;
   const reactionObjectUnread =
     reactionReadRefused || (reactionPresence.settled && reactionPresence.presence === 'absent');
   const commentPresence = useObjectPresence(reactionObjectUnread ? COMMENT_OBJECT : '');
