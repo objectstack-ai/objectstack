@@ -35,6 +35,25 @@
  * field holds a value the load computes or resolves before it is a literal
  * (an expression envelope, a `seedFile` reference, an object or a list). The
  * load still judges those, after it resolves them.
+ *
+ * ## Across datasets of one object (#41986)
+ *
+ * The load reads an object's rows once per DATASET, so two `upsert` /
+ * `update` datasets of one object that name one key each write the row the
+ * key finds. When the two records set a column both name to different values,
+ * the row was written twice on every load, once with each value, and never
+ * settled. The rule judges the datasets of one stack (one package) against
+ * each other and refuses the later record of that shape only; the load
+ * (`crossDatasetSeedKeyRefusal`) refuses the same shape across every dataset
+ * and package of one load. Left alone, because they settle: the same key with
+ * columns the two records do not share, equal values, and any pair with an
+ * `ignore` dataset. Two datasets that cannot load together are not compared:
+ * `env` lists that share no environment, or `locale` lists that share no tag.
+ * A column is compared only where both values are literals of one type (`null`
+ * and `''` are one blank) and neither dataset writes it on create only
+ * (`columns.<name>.applyOn: 'create'`); an expression, a file reference, a
+ * list or an object on either side is not compared. The runtime door judges
+ * one `seed` item, so it sees no second dataset: there the load is the judge.
  */
 
 import { recordsOf } from './object-graph.js';
@@ -84,10 +103,59 @@ function literalKeyOf(record: AnyRec, fields: readonly string[]): string | undef
   return JSON.stringify(parts);
 }
 
-/** Every seed record that repeats the key of an earlier record of its dataset. */
+const ALL_ENVS = ['prod', 'dev', 'test'];
+
+/** A comparable literal: a string, number or boolean, or `null` (a blank, as `''` is). */
+const isLiteral = (v: unknown): boolean =>
+  v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+
+/** Whether two authored values are different literals (`false` when equal or not comparable). */
+function literalsDiffer(first: unknown, later: unknown): boolean {
+  if (!isLiteral(first) || !isLiteral(later)) return false;
+  const firstBlank = first === null || first === '';
+  const laterBlank = later === null || later === '';
+  if (firstBlank || laterBlank) return firstBlank !== laterBlank;
+  if (typeof first !== typeof later) return false;
+  return first !== later;
+}
+
+/** Whether two declared scopes share no entry (absent = every entry; case-insensitive). */
+function scopesApart(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  const tags = new Set(a.map((tag) => String(tag).toLowerCase()));
+  return !b.some((tag) => tags.has(String(tag).toLowerCase()));
+}
+
+/** The columns a dataset writes on create only (never on a replay). */
+function createOnlyColumnsOf(dataset: AnyRec): Set<string> {
+  const columns = new Set<string>();
+  if (!isRec(dataset.columns)) return columns;
+  for (const [column, policy] of Object.entries(dataset.columns)) {
+    if (isRec(policy) && policy.applyOn === 'create') columns.add(column);
+  }
+  return columns;
+}
+
+interface WrittenRecord {
+  di: number;
+  ri: number;
+  mode: string;
+  record: AnyRec;
+  createOnly: Set<string>;
+  env: unknown;
+  locale: unknown;
+}
+
+/**
+ * Every seed record that repeats the key of an earlier record of its dataset,
+ * and every record whose key an earlier writing dataset of the same object
+ * writes with a different value for a column both name.
+ */
 export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[] {
   const findings: SeedRepeatedKeyFinding[] = [];
   if (!isRec(stack) || !Array.isArray(stack.data)) return findings;
+  /** [#41986] Object, sorted key fields and key value → the records writing datasets wrote under it. */
+  const writtenByKey = new Map<string, WrittenRecord[]>();
 
   stack.data.forEach((dataset: unknown, di: number) => {
     if (!isRec(dataset) || typeof dataset.object !== 'string') return;
@@ -99,12 +167,19 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
     const keyLabel = fields.join('+');
     const firstIndexByKey = new Map<string, number>();
 
+    const createOnly = createOnlyColumnsOf(dataset);
+    const env = dataset.env ?? ALL_ENVS;
+
     recordsOf(dataset.records).forEach((record, ri) => {
       const key = literalKeyOf(record, fields);
       if (key === undefined) return;
       const first = firstIndexByKey.get(key);
       if (first === undefined) {
         firstIndexByKey.set(key, ri);
+        const clash = crossDatasetClash(writtenByKey, object, fields, {
+          di, ri, mode: dataset.mode as string, record, createOnly, env, locale: dataset.locale,
+        });
+        if (clash) findings.push(clash);
         return;
       }
       const values = fields.map((field) => `${field} = ${JSON.stringify(record[field])}`).join(', ');
@@ -126,4 +201,55 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
   });
 
   return findings;
+}
+
+/**
+ * [#41986] Judge one record of a writing dataset against the records earlier
+ * writing datasets of the same object wrote under the same key: a finding for
+ * the first that sets a column both name to a different literal, or `undefined`
+ * after recording this one.
+ */
+function crossDatasetClash(
+  writtenByKey: Map<string, WrittenRecord[]>,
+  object: string,
+  fields: readonly string[],
+  later: WrittenRecord,
+): SeedRepeatedKeyFinding | undefined {
+  // The key of the sorted fields, so `['a', 'b']` and `['b', 'a']` are one key.
+  const sorted = [...fields].sort();
+  const slot = JSON.stringify([object, sorted, literalKeyOf(later.record, sorted)]);
+  const earlier = writtenByKey.get(slot) ?? [];
+  for (const first of earlier) {
+    if (first.di === later.di) continue;
+    if (scopesApart(first.env, later.env) || scopesApart(first.locale, later.locale)) continue;
+    const columns = Object.keys(later.record).filter((column) =>
+      !fields.includes(column)
+      && !first.createOnly.has(column) && !later.createOnly.has(column)
+      && Object.prototype.hasOwnProperty.call(first.record, column)
+      && literalsDiffer(first.record[column], later.record[column]));
+    if (columns.length === 0) continue;
+    const values = fields.map((field) => `${field} = ${JSON.stringify(later.record[field])}`).join(', ');
+    const clashes = columns
+      .map((column) =>
+        `'${column}' (${JSON.stringify(later.record[column])} here, ${JSON.stringify(first.record[column])} there)`)
+      .join(', ');
+    const there = `data[${first.di}].records[${first.ri}] (a '${first.mode}' dataset)`;
+    return {
+      severity: 'error',
+      rule: SEED_RECORD_KEY_REPEATED,
+      where: `seed "${object}" · data[${later.di}].records[${later.ri}]`,
+      path: `data[${later.di}].records[${later.ri}].${columns[0]}`,
+      message:
+        `seed record ${later.ri} of data[${later.di}] (a '${later.mode}' dataset of "${object}") has the ` +
+        `externalId '${fields.join('+')}' key (${values}) of ${there}, and the two set ${clashes}. Both datasets ` +
+        'write the row their key finds, so every load would write that row twice, once with each value, and no ' +
+        `replay would leave it alone. The seed load keeps ${there} and refuses this record.`,
+      hint:
+        'Keep one value: set the column in one of the two records only, give both the same value, or make one ' +
+        "of the two datasets 'ignore'. When the records are meant to be different rows, give them different key values.",
+    };
+  }
+  earlier.push(later);
+  writtenByKey.set(slot, earlier);
+  return undefined;
 }

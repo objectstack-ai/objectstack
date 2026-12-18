@@ -58,7 +58,7 @@ import { createHash } from 'node:crypto';
 import { SeedDatasetFiles, type SeedFileClaims } from './seed-files.js';
 import type { SeedLandingResult } from './seed-applied-landed.js';
 // [#41938] A record that repeats the key of an earlier record of its dataset.
-import { SeedDatasetKeys, repeatedSeedKeyRefusal } from './seed-repeated-key.js';
+import { SeedDatasetKeys, SeedLoadKeys, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal } from './seed-repeated-key.js';
 
 interface Logger {
   info(message: string, meta?: Record<string, any>): void;
@@ -1111,6 +1111,8 @@ export class SeedLoaderService implements ISeedLoaderService {
    * several parameters away from where the load opens it. Reset per `load`.
    */
   private landedKeyLedger?: LandedKeyLedger;
+  /** [#41986] The keys this load's writing datasets wrote, across datasets of one object (`seed-repeated-key.ts`). */
+  private seedLoadKeys = new SeedLoadKeys();
   /**
    * [#34458] The person references the last {@link load} left NULL because no
    * `sys_user` row answered yet, each on a row it landed on. Reset per `load`;
@@ -1394,6 +1396,8 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.uncomparedCredentials.clear();
     // [#31021] One load's record belongs to one organization (opened below).
     this.landedKeyLedger = undefined;
+    // [#41986] One load's datasets are judged against each other, never another load's.
+    this.seedLoadKeys = new SeedLoadKeys();
 
     // When the caller pinned no target org (an in-process publish has no active
     // user session — the AI build agent's publish path; the `single`-posture
@@ -1796,6 +1800,8 @@ export class SeedLoaderService implements ISeedLoaderService {
   ): Promise<SeedLoadResultParsed> {
     const objectName = dataset.object;
     const mode = dataset.mode || config.defaultMode;
+    /** [#41986] This dataset's ordinal among the datasets of its object this load reads, from 1. */
+    const loadDatasetOrdinal = this.seedLoadKeys.openDataset(objectName);
     // [#34613] A mode outside the live `SeedMode` set refuses the dataset HERE,
     // whatever the caller parsed: `load()` and `validate()` take requests they
     // do not parse, and the retired `insert` / `replace` would otherwise fall to
@@ -2287,6 +2293,8 @@ export class SeedLoaderService implements ISeedLoaderService {
     /** [#41938] The first record each key of this dataset was taken by; the repeat refusal is logged once per dataset. */
     const datasetKeys = new SeedDatasetKeys();
     let repeatedKeyRefusalLogged = false;
+    /** [#41986] The cross-dataset refusal is logged once per dataset. */
+    let crossDatasetRefusalLogged = false;
 
     // Pin a single `now()` snapshot for the entire dataset so multi-pass
     // loads see one logical clock — the M9 determinism guarantee for seeds.
@@ -2515,6 +2523,40 @@ export class SeedLoaderService implements ISeedLoaderService {
             repeatedKeyRefusalLogged = true;
             this.logger.error(`[SeedLoader] ${error.message}`, undefined, {
               object: objectName, recordIndex: i, firstRecordIndex: firstIndex,
+            });
+          }
+          continue;
+        }
+        // [#41986] A record whose key an earlier `upsert` / `update` dataset of
+        // this object already writes in this load, with a different value for a
+        // column both name: each dataset reads the rows once and writes the row
+        // its key finds, so that row was written twice on every load and never
+        // settled. The later record is REFUSED, before anything of it is
+        // written; the same key with columns not both named, equal values, or
+        // an `ignore` side settles and is left alone. See `seed-repeated-key.ts`.
+        const conflict = mode === 'upsert' || mode === 'update'
+          ? this.seedLoadKeys.claim(objectName, externalId, seedLandedKey(record, externalId), {
+            dataset: loadDatasetOrdinal,
+            mode,
+            recordIndex: i,
+            authored: dataset.records[i] as Record<string, unknown>,
+            createOnly: createOnlyColumns,
+            locale: dataset.locale as string[] | undefined,
+          })
+          : undefined;
+        if (conflict !== undefined) {
+          errored++;
+          const error = crossDatasetSeedKeyRefusal(
+            objectName, loadDatasetOrdinal, mode as string, i, externalId, record, conflict,
+          );
+          errors.push(error);
+          allErrors.push(error);
+          // `error` (#4632): the record is dropped. Said once per dataset, as
+          // the refusals above are; every refused record is in the result.
+          if (!config.dryRun && !crossDatasetRefusalLogged) {
+            crossDatasetRefusalLogged = true;
+            this.logger.error(`[SeedLoader] ${error.message}`, undefined, {
+              object: objectName, recordIndex: i, firstDataset: conflict.firstDataset, firstRecordIndex: conflict.firstIndex,
             });
           }
           continue;
