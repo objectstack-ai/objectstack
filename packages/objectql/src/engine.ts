@@ -1039,7 +1039,7 @@ export class ObjectQL implements IObjectQLEngine {
    *   inline `(ctx: any)`; the params on `ctx` are validated against the
    *   action's declared param contract at dispatch before the handler runs.
    *   The seam itself stays untyped so existing untyped handlers keep working.
-   * @param packageName Optional package owner (for cleanup)
+   * @param packageName Optional package owner (for cleanup); `coordinate`, optional: see `ActionsFacet.registerAction`
    *
    * [#24472] A key another package already holds is still replaced — the last
    * registration runs, as before — but no longer silently: the replacement is
@@ -1060,9 +1060,9 @@ export class ObjectQL implements IObjectQLEngine {
    * registration under the key, one with no package included, replaces the
    * override and is warned like every other.
    */
-  registerAction(objectName: string, actionName: string, handler: (ctx: any) => Promise<any> | any, packageName?: string): void {
+  registerAction(objectName: string, actionName: string, handler: (ctx: any) => Promise<any> | any, packageName?: string, coordinate?: string): void {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
-    return ActionsFacet.registerAction.call(actionsHost.of(this), objectName, actionName, handler, packageName);
+    return ActionsFacet.registerAction.call(actionsHost.of(this), objectName, actionName, handler, packageName, coordinate);
   }
 
   /**
