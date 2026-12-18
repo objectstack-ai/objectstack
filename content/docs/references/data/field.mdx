@@ -204,7 +204,7 @@ const result = CurrencyConfigSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **field** | `string` | ✅ | The SOURCE field: another field of the same object whose value the suggestion is computed from (snake_case machine name), e.g. `'label'`. |
-| **transform** | `Enum<'slugify'>` | ✅ | How the source value becomes the suggestion. Closed set: `'slugify'` — a machine name: Chinese characters romanised as pinyin first, accents dropped, lowercased, every run of other characters one `_`, no leading or trailing `_`, a leading digit prefixed `n_`, at most 64 characters (「售后服务」 → `shou_hou_fu_wu`, `Sales Order` → `sales_order`). |
+| **transform** | `Enum<'slugify'>` | ✅ | How the source value becomes the suggestion. Closed set: `'slugify'` — a machine name: Chinese characters romanised as pinyin first, accents dropped, lowercased, every run of other characters one `_`, no leading or trailing `_`, a leading digit prefixed `n_`, at most 64 characters (`Sales Order` → `sales_order`); a source whose slug comes out empty suggests nothing. |
 
 ### Nested Shape: `Field.options[number]`
 
