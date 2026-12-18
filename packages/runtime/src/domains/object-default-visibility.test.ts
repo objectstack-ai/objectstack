@@ -32,6 +32,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/platform-objects/metadata';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { HttpDispatcher, type HttpProtocolContext } from '../http-dispatcher.js';
 import { servedSharingModelOf } from './object-default-visibility.js';
 import '@objectstack/metadata';
@@ -108,7 +109,7 @@ afterEach(async () => {
     }
 });
 
-async function boot() {
+async function boot(options: { pair?: boolean } = {}) {
     const engine = new ObjectQL();
     liveEngines.push(engine);
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
@@ -121,9 +122,11 @@ async function boot() {
     await engine.syncSchemas();
     const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map());
     const p = protocol as any;
-    await p.installPackage({
-        manifest: { id: PAIR, name: 'crm-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom', dependencies: { [BASE]: '^4' } },
-    });
+    if (options.pair !== false) {
+        await p.installPackage({
+            manifest: { id: PAIR, name: 'crm-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom', dependencies: { [BASE]: '^4' } },
+        });
+    }
     const reconciled: string[] = [];
     const sharingRules = { evaluateAllRulesForObject: async (object: string) => { reconciled.push(object); return 2; } };
     const named: Record<string, unknown> = { protocol, objectql: engine, sharingRules };
@@ -266,6 +269,26 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         const read = await rig.call('GET', '', undefined, MEMBER());
         expect(read.response?.status).toBe(403);
         expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+
+    it('no pair yet, on a protocol that cannot ensure one: a 501 in the request\'s language, nothing written', async () => {
+        const rig = await boot({ pair: false });
+        // An instance member shadowing the protocol's own: this host cannot ensure a customization package.
+        rig.protocol.ensureCustomizationPackage = undefined;
+        for (const [locale, headers] of [['en', {}], ['ja-JP', { 'accept-language': 'ja-JP,ja;q=0.9' }]] as const) {
+            const ctx = { ...ADMIN(), request: { headers } } as unknown as HttpProtocolContext;
+            const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' }, ctx);
+            expect(res.response?.status, locale).toBe(501);
+            expect(res.response?.body?.error?.code, locale).toBe('NOT_IMPLEMENTED');
+            expect(res.response?.body?.error?.message, locale).toBe(
+                BUILTIN_OPERATION_MESSAGES[locale].object_default_visibility_pair_unsupported
+                    .replace('{{name}}', OPPORTUNITY).replace('{{packageId}}', BASE),
+            );
+            expect(res.response?.headers?.Vary, locale).toBe('Accept-Language');
+        }
+        expect(await rig.rows()).toEqual([]);
+        expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
+        expect(rig.reconciled).toEqual([]);
     }, 60_000);
 
     it('the body and the query are closed', async () => {

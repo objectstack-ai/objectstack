@@ -459,6 +459,8 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * `security.ts`, `share-links.ts`, #37811), read the same way: by the
  * request's top `Accept-Language` tag, with no `errors.*` override consulted.
  * Their English is byte-identical to the fixed sentences they replace.
+ * `object_default_visibility_pair_unsupported` (`object-default-visibility.ts`,
+ * ADR-0168) is read the same way and was localized from the start.
  * `{{member}}`, `{{table}}`, `{{name}}` and `{{packageId}}` are code, table,
  * item and package names, never translated; `{{noun}}` is one of the
  * `catalog_activation_noun_*` keys, rendered in the same locale.
@@ -643,6 +645,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       "Permission set '{{name}}' is shipped by read-only package '{{packageId}}', so its copy belongs in that package's paired customization package, and this deployment's metadata protocol cannot ensure one.",
     permission_set_clone_no_protocol:
       'This deployment has no metadata protocol to save the copy through, so a permission set cannot be cloned here.',
+    object_default_visibility_pair_unsupported:
+      "Object '{{name}}' is shipped by package '{{packageId}}', so its adjusted default visibility belongs in that package's paired customization package, and this deployment's metadata protocol cannot ensure one. Nothing was saved.",
     security_audience_reopen_unsupported:
       "This deployment's security service does not implement re-opening a dismissed audience-binding suggestion, so the dismissal stands.",
     share_links_unconfigured: 'Sharing is not configured',
@@ -773,6 +777,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     permission_set_clone_pair_unsupported:
       "权限集 '{{name}}' 由只读软件包 '{{packageId}}' 提供，因此它的副本应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。",
     permission_set_clone_no_protocol: '此部署没有可用于保存副本的元数据协议，因此无法在这里复制权限集。',
+    object_default_visibility_pair_unsupported:
+      "对象 '{{name}}' 由软件包 '{{packageId}}' 提供，因此调整后的默认可见范围应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。未保存任何内容。",
     security_audience_reopen_unsupported: '此部署的安全服务未实现重新打开已忽略的受众绑定建议，因此该忽略保持有效。',
     share_links_unconfigured: '未配置共享。',
     capability_unavailable_install: '安装 {{package}} 即可启用。',
@@ -932,6 +938,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     permission_set_clone_pair_unsupported:
       "権限セット '{{name}}' は読み取り専用パッケージ '{{packageId}}' が提供しているため、そのコピーはこのパッケージと対になるカスタマイズパッケージに属しますが、このデプロイメントのメタデータプロトコルはそれを確保できません。",
     permission_set_clone_no_protocol: 'このデプロイメントにはコピーを保存するためのメタデータプロトコルがないため、ここでは権限セットを複製できません。',
+    object_default_visibility_pair_unsupported:
+      "オブジェクト '{{name}}' はパッケージ '{{packageId}}' が提供しているため、調整した既定の可視範囲はこのパッケージと対になるカスタマイズパッケージに属しますが、このデプロイメントのメタデータプロトコルはそれを確保できません。何も保存されていません。",
     security_audience_reopen_unsupported: 'このデプロイメントのセキュリティサービスは却下された対象者バインドの提案を再度開く機能を実装していないため、却下はそのまま有効です。',
     share_links_unconfigured: '共有が構成されていません。',
     capability_unavailable_install: '有効にするには {{package}} をインストールしてください。',
@@ -1109,6 +1117,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       "El conjunto de permisos '{{name}}' lo proporciona el paquete de solo lectura '{{packageId}}', así que su copia pertenece al paquete de personalización emparejado con ese paquete, y el protocolo de metadatos de esta implementación no puede asegurarlo.",
     permission_set_clone_no_protocol:
       'Esta implementación no tiene un protocolo de metadatos con el que guardar la copia, por lo que aquí no se puede clonar un conjunto de permisos.',
+    object_default_visibility_pair_unsupported:
+      "El objeto '{{name}}' lo proporciona el paquete '{{packageId}}', así que su visibilidad predeterminada ajustada pertenece al paquete de personalización emparejado con ese paquete, y el protocolo de metadatos de esta implementación no puede asegurarlo. No se guardó nada.",
     security_audience_reopen_unsupported:
       'El servicio de seguridad de esta implementación no implementa reabrir una sugerencia de vinculación de audiencia descartada, por lo que el descarte se mantiene.',
     share_links_unconfigured: 'El uso compartido no está configurado.',

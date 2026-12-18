@@ -6,6 +6,7 @@ import {
   BASE_FIELD_DISPLAY_WHITELIST,
   CUSTOM_SHARING_MODELS,
   isExtensionFieldName,
+  isPlatformObjectSchema,
   type BaseFieldDisplayProperty,
   type BaseFieldOptionDisplayProperty,
 } from './field-customization';
@@ -7232,8 +7233,8 @@ function objectExtensionRelatedListsDescription(): string {
  * judge at save, by the registry fold (which leaves the key unapplied there,
  * whatever it holds, ADR-0168 D4.7) and by the Setup door:
  *
- *  - `platform_object` — a platform object: `isSystem`, or a `sys_` name (the
- *    sharing service's own reading, `isPlatformObjectSchema`);
+ *  - `platform_object` — a platform object: `isSystem`, or a `sys_` name
+ *    ({@link isPlatformObjectSchema}, the sharing service's own reading);
  *  - `controlled_by_parent` — the app declares the object a detail, whose
  *    access follows its master;
  *  - `no_owner_field` — the object carries no `owner_id` column, declared or
@@ -7246,8 +7247,7 @@ export type ObjectDefaultVisibilityUnavailability = 'platform_object' | 'control
 export function objectDefaultVisibilityUnavailability(object: unknown): ObjectDefaultVisibilityUnavailability | undefined {
   if (typeof object !== 'object' || object === null || Array.isArray(object)) return undefined;
   const def = object as Record<string, unknown>;
-  const name = typeof def.name === 'string' ? def.name : '';
-  if (def.isSystem === true || name.startsWith('sys_')) return 'platform_object';
+  if (isPlatformObjectSchema(def)) return 'platform_object';
   if (def.sharingModel === 'controlled_by_parent') return 'controlled_by_parent';
   const fields = def.fields;
   // The owner anchor is the injected-column plan's `owner_id`, or one the object declares itself.

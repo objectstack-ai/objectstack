@@ -70,6 +70,7 @@ import {
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict, installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
+import { catalogNotImplemented } from './own-door-bridge.js';
 import { validationFailure } from '../validation-failure.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
@@ -382,7 +383,7 @@ export async function handleObjectDefaultVisibilityRequest(
                 return { handled: true, response: deps.success({ ...entry, reconciledRules: null }) };
             }
             if (typeof protocol.ensureCustomizationPackage !== 'function') {
-                return { handled: true, response: deps.error('No customization package can be created here, so nothing can be saved.', 501) };
+                return catalogNotImplemented(deps, context, 'object_default_visibility_pair_unsupported', { name: object, packageId: owner.packageId! });
             }
             pair = (await protocol.ensureCustomizationPackage({ basePackageId: owner.packageId! })).packageId;
         }

@@ -201,3 +201,19 @@ export function extensionAccessKeys(extension: unknown): CustomAccessKey[] {
   const body = extension as Record<string, unknown>;
   return CUSTOM_ACCESS_KEYS.filter((key) => body[key] !== undefined && body[key] !== null);
 }
+
+/**
+ * [ADR-0168 D5 row 2] A platform (system) object: one the registry marks
+ * `isSystem` (the `Object.isSystem` metadata field, not the elevation flag of
+ * an execution context), or one named with the platform's `sys_` prefix. The
+ * ONE spelling of that test: the sharing service's default for an unset
+ * `sharingModel` (`effectiveSharingModel`, `@objectstack/plugin-sharing`), its
+ * sharing-rule object picker, and the default-visibility adjustment's
+ * unavailability (`objectDefaultVisibilityUnavailability`, `object.zod.ts`) all ask it.
+ * Tolerant of an unparsed definition.
+ */
+export function isPlatformObjectSchema(schema: unknown): boolean {
+  if (typeof schema !== 'object' || schema === null) return false;
+  if ('isSystem' in schema && schema.isSystem === true) return true;
+  return 'name' in schema && typeof schema.name === 'string' && schema.name.startsWith('sys_');
+}
