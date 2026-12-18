@@ -217,7 +217,8 @@ for (const cell of CELLS) {
         ...(readScope ? { getReadScope: readScope } : {}),
         executeRawSql: async (object: string, sql: string, params: unknown[]) => {
           const result = await (engine as any).execute(sql.replace(/\$(\d+)/g, '?'), { args: params, object });
-          return Array.isArray(result) ? result : (result as { rows: Row[] }).rows;
+          if (Array.isArray(result)) return Array.isArray(result[0]) ? result[0] : result; // mysql2: [rows, fields]
+          return (result as { rows: Row[] }).rows;
         },
       }) as unknown as DatasetScopedStrategyContext;
 
@@ -288,7 +289,8 @@ for (const cell of CELLS) {
         expectDialectQuotes(statements[0]);
         expect(statements[0]).toContain(`LEFT JOIN ${ident(OWNER)} ${ident('owner')}`);
         expect(statements[0]).toContain(`${ident(TASK)}.${ident('status')}`);
-        expect(res.sql).toBe(statements[0]);
+        // The scope binds a parameter: the bridge's `$N` → `?` is the only difference.
+        expect(res.sql!.replace(/\$(\d+)/g, '?')).toBe(statements[0]);
         expect(tuples(res.rows, ['owner.region', 'est_hours'])).toEqual([['east', 2], ['west', 4]]);
       });
 

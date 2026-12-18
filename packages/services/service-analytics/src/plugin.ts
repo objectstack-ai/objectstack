@@ -649,7 +649,14 @@ export class AnalyticsServicePlugin implements Plugin {
           err.code = 'RAW_SQL_UNSUPPORTED';
           throw err;
         }
-        if (Array.isArray(result)) return result as Record<string, unknown>[];
+        // [#41875] The three shapes a `knex.raw` read answers (`IDataEngine.execute`
+        // declares `unknown`): the row array (SQLite), `{ rows }` (PostgreSQL), and
+        // mysql2's `[rows, fields]` tuple, whose first element IS the row array. A
+        // row is an object, never an array, so the tuple cannot be mistaken for
+        // rows; read as rows, it answered MySQL's two halves as two empty rows.
+        if (Array.isArray(result)) {
+          return (Array.isArray(result[0]) ? result[0] : result) as Record<string, unknown>[];
+        }
         if (typeof result === 'object' && 'rows' in (result as Record<string, unknown>)) {
           return (result as { rows: Record<string, unknown>[] }).rows;
         }
