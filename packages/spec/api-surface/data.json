@@ -1172,6 +1172,7 @@
     "isOwnerAnchorUnprovable (function)",
     "isPeriodKeyToken (function)",
     "isPlainRecord (function)",
+    "isPlatformObjectSchema (function)",
     "isPointerRelatedListChild (function)",
     "isPublicSharingEnabled (function)",
     "isReadableIds (function)",
