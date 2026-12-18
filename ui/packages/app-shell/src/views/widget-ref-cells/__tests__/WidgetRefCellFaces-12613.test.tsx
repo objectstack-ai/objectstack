@@ -408,7 +408,7 @@ describe('objectstack#41947 — the Record cell names an import job and a settin
   }
 
   function stubSettingsList(answer: () => Response) {
-    const fetchMock = vi.fn(async () => answer());
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => answer());
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
