@@ -299,8 +299,9 @@ describe('a page route reads the objects its page binds, never the whole registr
     // objectstack#34244 — the `requiresObject` entry and the lookup target in
     // presence reads; the unregistered `cloud_only` is never asked by name, and
     // the served `sys_user` is answered by its read (objectstack#35306).
+    // objectstack#41809 — the route object by name, no package list.
     expect([...objectCalls()].sort()).toEqual(
-      [`object?package=${CRM}`, 'object?names=cloud_only', 'object?names=sys_user'].sort(),
+      ['object/crm_account', 'object?names=cloud_only', 'object?names=sys_user'].sort(),
     );
   });
 

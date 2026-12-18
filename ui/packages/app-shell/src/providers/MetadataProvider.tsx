@@ -2370,8 +2370,11 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
               // entered app's bundle holds with the bundle's definition (the
               // by-name answer itself) in the read that asks it, so a route
               // reading its object here knows that object's lookup targets on
-              // the same render, and asks them with the chrome's names.
-              const bundled = packageId === NAMES_ONLY_SCOPE ? readBundledItem('object', name) : BUNDLE_MISS;
+              // the same render, and asks them with the chrome's names. Not
+              // from a bundle a whole-type invalidation left stale.
+              const peek = packageId === NAMES_ONLY_SCOPE ? peekBundle() : null;
+              const fresh = !!peek && !(peek.status === 'ready' && peek.items === staleBundleItemsRef.current);
+              const bundled = fresh ? readBundledItem('object', name) : BUNDLE_MISS;
               if (bundled.state === 'hit') {
                 entry.names.set(name, 'answered');
                 entry.items = [...entry.items, bundled.value];

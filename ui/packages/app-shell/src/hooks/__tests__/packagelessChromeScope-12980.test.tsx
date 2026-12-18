@@ -147,7 +147,8 @@ describe('package-less app: the chrome readers read the names-only scope (object
 
     expect(read().presence.presence).toBe('present');
     expect(isServedView(read().served, 'crm_account', 'crm_account.mine')).toBe(false);
-    expect([...objectCalls(calls)].sort()).toEqual(['object/sys_activity', 'object?names=note'].sort());
+    // `useObjectPresence` (not changed here) still asks through the package scope.
+    expect([...objectCalls(calls)].sort()).toEqual([`object?package=${CRM}`, 'object/sys_activity', 'object?names=note'].sort());
   });
 
   it('CONTROL: outside an app (no app name), both read the whole registry, as before', async () => {

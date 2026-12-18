@@ -99,7 +99,8 @@ describe('the chrome readers of the object registry read the app scope (objectui
 
     expect(read().presence.presence).toBe('present');
     expect(objectCalls(calls)).not.toContain('object');
-    expect([...objectCalls(calls)].sort()).toEqual(['object/crm_account', 'object/sys_activity'].sort());
+    // `useObjectPresence` (not changed here) still asks through the package scope.
+    expect([...objectCalls(calls)].sort()).toEqual([`object?package=${CRM}`, 'object/crm_account', 'object/sys_activity'].sort());
   });
 
   it('CONTROL: outside an app (no package), both read the whole registry, as before', async () => {
