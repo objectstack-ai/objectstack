@@ -24,7 +24,7 @@
  * Refusals assert the envelope (`code` + `status`) and that no row was left.
  */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -109,7 +109,7 @@ afterEach(async () => {
     }
 });
 
-async function boot(options: { pair?: boolean } = {}) {
+async function boot(options: { pair?: boolean; tenancyPosture?: 'single' | 'isolated' | 'group' } = {}) {
     const engine = new ObjectQL();
     liveEngines.push(engine);
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
@@ -129,12 +129,15 @@ async function boot(options: { pair?: boolean } = {}) {
     }
     const reconciled: string[] = [];
     const sharingRules = { evaluateAllRulesForObject: async (object: string) => { reconciled.push(object); return 2; } };
-    const named: Record<string, unknown> = { protocol, objectql: engine, sharingRules };
+    const named: Record<string, unknown> = {
+        protocol, objectql: engine, sharingRules,
+        ...(options.tenancyPosture !== undefined ? { tenancy: { posture: options.tenancyPosture } } : {}),
+    };
     const get = (name: string) => named[name] ?? null;
     const kernel: any = { context: { getService: get }, getService: get, getServiceAsync: async (name: string) => get(name) };
     const dispatcher = new HttpDispatcher(kernel);
-    const call = (method: 'GET' | 'PUT', path: string, body?: unknown, ctx: HttpProtocolContext = ADMIN()) =>
-        dispatcher.handleSecurity(`/object-default-visibility${path}`, method, body, {}, ctx);
+    const call = (method: 'GET' | 'PUT', path: string, body?: unknown, ctx: HttpProtocolContext = ADMIN(), query: Record<string, unknown> = {}) =>
+        dispatcher.handleSecurity(`/object-default-visibility${path}`, method, body, query, ctx);
     const rows = async () => ((await engine.find('sys_metadata', { where: { type: TYPE }, context: { isSystem: true } })) ?? [])
         .map((r: any) => ({
             name: r.name, package_id: r.package_id ?? null, state: r.state,
@@ -264,11 +267,47 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
 
     it('the door is the metadata door\'s: a caller without manage_metadata is refused before anything is read', async () => {
         const rig = await boot();
+        const reads = [vi.spyOn(rig.engine, 'find'), vi.spyOn(rig.engine.registry, 'getObject'), vi.spyOn(rig.protocol, 'getMetaItem')];
         const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' }, MEMBER());
         expect(res.response?.status).toBe(403);
+        expect(res.response?.body?.error?.code).toBe('PERMISSION_DENIED');
         const read = await rig.call('GET', '', undefined, MEMBER());
         expect(read.response?.status).toBe(403);
+        expect(read.response?.body?.error?.code).toBe('PERMISSION_DENIED');
+        for (const spy of reads) expect(spy).not.toHaveBeenCalled();
+        for (const spy of reads) spy.mockRestore();
         expect(await rig.rows()).toEqual([]);
+        expect(rig.reconciled).toEqual([]);
+    }, 60_000);
+
+    it('the walled catalog: under isolated or group, an organization administrator is refused 403, nothing read or written', async () => {
+        for (const tenancyPosture of ['isolated', 'group'] as const) {
+            const rig = await boot({ tenancyPosture });
+            const reads = [vi.spyOn(rig.engine, 'find'), vi.spyOn(rig.engine.registry, 'getObject'), vi.spyOn(rig.protocol, 'getMetaItem')];
+            const writes = [vi.spyOn(rig.protocol, 'saveMetaItem'), vi.spyOn(rig.protocol, 'deleteMetaItem')];
+            // ADMIN holds manage_metadata, so the metadata verdict admits it: the wall is what refuses.
+            const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+            expect(res.response?.status, tenancyPosture).toBe(403);
+            expect(res.response?.body?.error?.code, tenancyPosture).toBe('PERMISSION_DENIED');
+            expect(res.response?.body?.error?.message, tenancyPosture).toContain(`'${tenancyPosture}' tenancy posture`);
+            const read = await rig.call('GET', `/${OPPORTUNITY}`);
+            expect(read.response?.status, tenancyPosture).toBe(403);
+            expect(read.response?.body?.error?.code, tenancyPosture).toBe('PERMISSION_DENIED');
+            for (const spy of [...reads, ...writes]) expect(spy, tenancyPosture).not.toHaveBeenCalled();
+            for (const spy of [...reads, ...writes]) spy.mockRestore();
+            expect(await rig.rows(), tenancyPosture).toEqual([]);
+            expect(rig.served(OPPORTUNITY), tenancyPosture).toBe('public_read_write');
+            expect(rig.reconciled, tenancyPosture).toEqual([]);
+
+            // The control: the platform operator passes the same wall and writes.
+            const operator = {
+                ...ADMIN(),
+                executionContext: { ...ADMIN().executionContext, posture: 'PLATFORM_ADMIN' },
+            } as unknown as HttpProtocolContext;
+            const passed = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' }, operator);
+            expect(passed.response?.status, `${tenancyPosture}: ${JSON.stringify(passed.response?.body)}`).toBe(200);
+            expect(rig.served(OPPORTUNITY), tenancyPosture).toBe('private');
+        }
     }, 60_000);
 
     it('no pair yet, on a protocol that cannot ensure one: a 501 in the request\'s language, nothing written', async () => {
@@ -295,8 +334,17 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         const rig = await boot();
         const extra = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private', note: 'x' });
         expect(extra.response?.status).toBe(400);
+        expect(extra.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect(JSON.stringify(extra.response?.body?.error)).toContain('unknown_field');
         const detail = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'controlled_by_parent' });
         expect(detail.response?.status).toBe(400);
+        expect(detail.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect(JSON.stringify(detail.response?.body?.error)).toContain('invalid_format');
+        const query = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' }, ADMIN(), { expand: '1' });
+        expect(query.response?.status).toBe(400);
+        expect(query.response?.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(query.response?.body?.error?.message).toContain('expand');
         expect(await rig.rows()).toEqual([]);
+        expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
     }, 60_000);
 });
