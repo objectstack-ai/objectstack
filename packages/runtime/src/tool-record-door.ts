@@ -456,13 +456,13 @@ async function forwardAction(
     }
     // [ADR-0150 D4] Whose handler runs. A package coordinate tells two
     // holders of the key apart, so the dispatch names the target's package
-    // only when another holder declares the same name on the same key. The
+    // only when another holder declares the same name on the same key; there
+    // it reaches the target's own handler, an environment-authored package's
+    // body included (the resync binds it at its package's coordinate). The
     // key's sole declaration is handed as the action door hands it
-    // (`resolveRouteActionDeclaration` carries no package for it), and the
-    // action door's own attribution names the handler: the body of an
-    // environment-authored package's action is bound in the environment's
-    // handler slot, not under its package, so a package-qualified dispatch
-    // of it reaches nothing.
+    // (`resolveRouteActionDeclaration` carries no package for it), so the
+    // action door's own attribution names the handler and the two doors run
+    // one dispatch.
     const packageId = named.length > 1 ? target.packageId : undefined;
     const answer = await runResolvedActionAsRest(deps, context, {
         posture: 'ai',

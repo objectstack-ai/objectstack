@@ -1,6 +1,6 @@
 # ADR-0094: Permission-Set Definitions Have One Authoritative Store — `sys_permission_set` Becomes a Pure Projection
 
-**Status**: Accepted (2026-07-14); **D5 retired 2026-08-09** (see D5-R) · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D2/D3/D13): **the projection is retired by execution** — #15204 stage 8 (`66949b7729`, 2026-10-13) unregistered the `sys_permission_set` row object, the `permission` projector with its boot reconcile, and the data-door write-through; D1 stands, generalized by ADR-0131 D3. See the notes under the TL;DR, D1–D4, the Consequences, the 2026-07-14 addendum and the 2026-09-04 amendment. · **Amended** (2026-11-15, #34077): **on both `revertCommit` limbs a projector failure now reaches the caller** — since PR #33805 (`568f214a6c`) the revert reads the projector's answer, reports the item in `failed[]` and answers `success: false`; the 2026-09-04 amendment's "logged without reaching the caller" still holds for `rollbackMetaItem`. See the notes under D2 and in that amendment (below its table and in its `projectionApplied` bullet).
+**Status**: Accepted (2026-07-14); **D5 retired 2026-08-09** (see D5-R) · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D2/D3/D13): **the projection is retired by execution** — #15204 stage 8 (`66949b7729`, 2026-10-13) unregistered the `sys_permission_set` row object, the `permission` projector with its boot reconcile, and the data-door write-through; D1 stands, generalized by ADR-0131 D3. See the notes under the TL;DR, D1–D4, the Consequences, the 2026-07-14 addendum and the 2026-09-04 amendment. · **Amended** (2026-11-15, #34077): **on both `revertCommit` limbs a projector failure now reaches the caller** — since PR #33805 (`568f214a6c`) the revert reads the projector's answer, reports the item in `failed[]` and answers `success: false`; the 2026-09-04 amendment's "logged without reaching the caller" still holds for `rollbackMetaItem`. See the notes under D2 and in that amendment (below its table and in its `projectionApplied` bullet). · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」 and 「包括岗位和权限集的自定义」): D5-R's "edit the package and re-publish" is no longer the only channel for a packaged set, which a customer now adjusts in place through a `permission_extension` item of the app's paired `.custom` package; D5-R's retirement of the ADR-0005 overlay stands. The 2026-08-14 amendment's "R1 STAYS" holds for the gate and not for the tighten-only principle. See the notes of this date in the TL;DR, under D2, in D5-R and under that R1 bullet.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0005](./0005-metadata-customization-overlay.md) (overlay store), [ADR-0056](./0056-permission-model-landing-verification.md) (landing verification), [ADR-0086](./0086-authz-metadata-config-boundary-and-cross-package-composition.md) (two doors / provenance)
 **Closes**: framework#2875 (root cause behind the #2857 display-freshness class)
@@ -52,6 +52,13 @@ of the write. Environment authoring survives on a different tier — `allowRunti
 for sets whose definition lives only in `sys_metadata` — and that tier is a direct edit
 of the one stored definition, **not** an overlay. Forging package provenance through the
 data door stays impossible.
+
+> **Note (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793)) — superseded in part by
+> [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md).**
+> The retirement stands: an ADR-0005 overlay of a code-declared set is still refused. What no longer holds is the
+> reading that the environment cannot customize such a set short of re-publishing the package. An installed
+> app's set is adjusted in place, cell by cell, through a `permission_extension` item of the app's paired
+> `.custom` package (ADR-0168 D3.3): a difference composed at the security catalog read, not an overlay document.
 
 ---
 
@@ -142,7 +149,10 @@ effective body** and:
   body too, with its `managed_by:'package'` + `package_id` provenance preserved
   (see D5-R — **D5's "an env overlay is the standard customization of a packaged
   set" direction is RETIRED as of 2026-08-09**, so for an artifact-backed set there
-  is normally no overlay layer left to contribute to that effective body);
+  is normally no overlay layer left to contribute to that effective body; amended in place
+  2026-12-17 by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md):
+  a customer's adjustment of such a set is a difference item of the app's paired `.custom` package,
+  not an overlay layer — see the D5-R note of that date);
 - syncs the **metadata manager's in-memory `permission` entry**
   (`registerInMemory`) so the evaluator's registry-first `list('permission')`
   resolution sees the same effective body it projects — closing the
@@ -283,7 +293,7 @@ longer get a bespoke, stricter rule that the rest of the platform contradicts.
 declares `allowOrgOverride: true`, so refusing an env overlay would make it
 "the one metadata type whose declared flag is a lie". #6483 removed the
 premise. The 2026-08-08 maintainer ruling read ADR-0005's security row —
-*"Authorization correctness; overlays would create silent privilege drift"* —
+*"Authorization correctness; overlays would create silent privilege drift"* (a row [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) supersedes in part, 2026-12-17) —
 as excluding `permission` outright, ruled the unratified `true` back to
 `false` without waiting for a row-count measurement, and PR #6608 landed it
 (merged 2026-08-09). The maintainer then ruled **option A** on the conflict
@@ -334,6 +344,19 @@ none; an environment that has one should treat it as legacy state to be lifted
 by an operator (`OS_METADATA_WRITABLE=permission` for the removal), because
 the ordinary delete path is `override-artifact` intent and refuses like any
 other write.
+
+> **Note (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793)) — superseded in part by
+> [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md).**
+> Maintainer, verbatim: 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」 and 「包括岗位和权限集的自定义」. "The supported
+> channel is the one ADR-0086 always named: edit the package and re-publish" is no longer the only channel. An
+> installed app's set is adjusted in place through a `permission_extension` item of the app's paired `.custom`
+> package, stored as the cells the customer changed and composed at the security catalog read (ADR-0168 D2,
+> D3.3). What this section decided stands as written: the ADR-0005 whole-document overlay of an artifact-backed
+> set stays retired and refused, `allowOrgOverride` stays `false`, and nothing here restores D5. The risk D5 had
+> accepted and the last paragraph calls "gone with the channel", a vendor's tightening that does not reach a
+> customized set, returns in one bounded form: a cell the customer widened. ADR-0168 accepts it and names the
+> four places that report it (its Consequences, R2). Read "no longer a customization channel of any kind" as a
+> sentence about the ADR-0005 overlay.
 
 ## Consequences
 
@@ -538,6 +561,14 @@ two rules the `object` authoring gate (`objectPostureGate`,
   declaration, ADR-0086 D1) STAYS.** No lint rule can judge it: it compares
   the write against the packaged DECLARATION, a deployment fact only this
   seam holds.
+
+  > **Note (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793)) — superseded in part by
+  > [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md).**
+  > The gate stays where it is: it answers a whole `object` save, and an object extension never passes it. What
+  > is superseded is tighten-only as the bound on the environment. A customer sets an installed app's default
+  > visibility tighter or wider through the paired `.custom` package's object extension (ADR-0168 D3.1), and the
+  > gate's sentence, which today prescribes the package source, is changed by the card that builds that key
+  > (#41794).
 
 Door order, as pinned in `packages/rest/src/meta-object-owd-gate.test.ts`:
 the 422 lint gate answers first; this seam's 403 R1 door answers for writes

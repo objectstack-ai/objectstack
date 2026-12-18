@@ -131,3 +131,50 @@ describe('[#41302] Setup → Users on a managed environment offers the actions e
     expect(typeof confirm === 'string' ? confirm : (confirm as { source?: string }).source).toContain('new invitation');
   });
 });
+
+/**
+ * ADR-0151: surfaces that mean people, not principals, filter by
+ * `principal_kind`. An AI service account's row is not offered the three
+ * person-only admin actions — Set Password (it holds no password), Set
+ * Manager (its accountable owner is `accountable_user_id`, never a reporting
+ * line) and Impersonate User (it never holds a session) — managed or not.
+ *
+ * CONTROLs: a person's row, a row stamped `human`, and a row the console did
+ * not project `principal_kind` for keep every offer each action's other terms
+ * allow (Set Password stays hidden on a managed environment, its own rule).
+ */
+describe('[ADR-0151] the person-only admin actions are not offered on an AI service account row', () => {
+  const PERSON_ONLY = ['set_user_password', 'set_user_manager', 'impersonate_user'] as const;
+
+  function personOnlyOn(record: Record<string, unknown>, features: Record<string, unknown>, subject = ADMIN): string[] {
+    return PERSON_ONLY.filter((name) => {
+      const v = offered(name, record, features, subject);
+      if (typeof v === 'string') throw new Error(`${name} on ${JSON.stringify(record)}: ${v}`);
+      return v;
+    });
+  }
+
+  it('an AI service account row is offered none of the three, self-hosted or managed', () => {
+    for (const features of [SELF_HOSTED, NO_FLAG, MANAGED]) {
+      expect(personOnlyOn(AGENT, features), JSON.stringify(features)).toEqual([]);
+    }
+  });
+
+  it.each([
+    ["a person's local row (principal_kind 'human')", { ...PERSON, source: 'env_native', principal_kind: 'human' }],
+    ["a person's IdP-provisioned row (principal_kind 'human')", { ...PERSON, principal_kind: 'human' }],
+    ['a row with no stored principal_kind, which reads as a person', { ...PERSON, source: 'env_native' }],
+    ['the sparse face (no column projected but the id)', { id: 'usr_x' }],
+  ])('CONTROL: %s is offered all three self-hosted', (_row, record) => {
+    expect(personOnlyOn(record, SELF_HOSTED)).toEqual(['set_user_password', 'set_user_manager', 'impersonate_user']);
+  });
+
+  it("CONTROL: a person's row on a managed environment keeps Set Manager; Set Password and Impersonate stay hidden by their own rules", () => {
+    // `MANAGED` serves `admin: false`, the impersonation door's plugin gate.
+    expect(personOnlyOn(PERSON, MANAGED)).toEqual(['set_user_manager']);
+  });
+
+  it('CONTROL: an organization owner without platform-admin standing is offered none of them on a person row', () => {
+    expect(personOnlyOn({ ...PERSON, source: 'env_native' }, SELF_HOSTED, ORG_OWNER)).toEqual([]);
+  });
+});

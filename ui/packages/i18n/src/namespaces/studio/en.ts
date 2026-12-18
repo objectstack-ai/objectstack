@@ -3485,7 +3485,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBackground.reason.notConfigured.title': 'This environment does not run AI agents in the background',
   'engine.agentBackground.reason.notConfigured.body': 'The trigger can be saved and published as usual, but there is no background run service here: saving a record starts no agent. In an environment that provides background runs, the account and the switch appear here.',
   'engine.agentBackground.reason.freePlan.title': 'Not running in the background: the free plan has no background runs',
-  'engine.agentBackground.reason.freePlan.body': 'You can still set the trigger and bind an account, and run the agent by hand in Test run. On a paid plan, turn the switch on to run in the background.',
+  'engine.agentBackground.reason.freePlan.body': 'Background runs come with the paid plans. After upgrading, they can be turned on here.',
   'engine.agentBackground.reason.agentDisabled.title': 'Not running in the background: this agent is disabled',
   'engine.agentBackground.reason.agentDisabled.body': 'A disabled agent runs nowhere, neither in Test run nor in the background. Enable it again in the agent list.',
   'engine.agentBackground.reason.agentInactive.title': 'Not running in the background: the published version is not active',

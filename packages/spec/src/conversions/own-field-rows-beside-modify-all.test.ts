@@ -55,14 +55,22 @@ describe('ownFieldRowsBesideModifyAll', () => {
   });
 
   it('each choice leads to a row the list no longer names, so the next run is quiet', () => {
-    // The row each choice spells, by outcome: the one shape 19 answers as 18 did.
-    const followed: Record<string, Record<string, unknown>> = {
-      hidden: { readable: true, editable: true },
-      'read-only': { readable: true, editable: true },
-      'read-only-where-when-matches': { readable: true, editable: true },
-      'edit-only-where-when-matches': { readable: true, editable: true },
+    // The followed row is DERIVED from the choice text, never mapped by outcome: a
+    // choice that spelled a row the list names again would loop, and fail here.
+    const follow = (row: Record<string, unknown>, choice: string): Record<string, unknown> => {
+      const replace = /change the row to `readable: true, editable: true`( with no `when`)?;/.exec(choice);
+      if (replace) {
+        // "change the row to X": X is the whole row, so a `when` the row carried does not survive it.
+        return { readable: true, editable: true };
+      }
+      if (/add `editable: true` to the row;/.test(choice)) return { ...row, editable: true };
+      if (/remove the row's `when`;/.test(choice)) {
+        const { when: _when, ...rest } = row;
+        return rest;
+      }
+      throw new Error(`a choice this test cannot follow: ${choice}`);
     };
-    const before = {
+    const before: Record<string, Record<string, unknown>> = {
       'contact.a': { readable: false },
       'contact.b': { readable: true },
       'contact.c': { readable: true, when: 'status == "open"' },
@@ -72,10 +80,7 @@ describe('ownFieldRowsBesideModifyAll', () => {
     expect(listed.map((r) => r.protocol19)).toEqual([
       'hidden', 'read-only', 'read-only-where-when-matches', 'edit-only-where-when-matches',
     ]);
-    for (const row of listed) {
-      expect(row.choice).toMatch(/`readable: true, editable: true`|add `editable: true`|remove the row's `when`/);
-    }
-    const after = Object.fromEntries(listed.map((r) => [r.field, followed[r.protocol19]]));
+    const after = Object.fromEntries(listed.map((r) => [r.field, follow(before[r.field]!, r.choice)]));
     expect(ownFieldRowsBesideModifyAll({ name: 'x', objects: { contact: MODIFY_ALL }, fields: after })).toEqual([]);
   });
 
