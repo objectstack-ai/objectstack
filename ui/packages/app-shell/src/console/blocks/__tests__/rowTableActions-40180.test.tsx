@@ -406,3 +406,51 @@ describe('row-table row action inputs (objectstack#41731)', () => {
     expect(parsed.error?.issues.map((issue) => issue.code)).toContain('unrecognized_keys');
   });
 });
+
+describe('row-table row action variant (objectstack#41480)', () => {
+  // The object action's own key and value (`@objectstack/spec` `ActionSchema.variant`):
+  // `danger` is the one value a row action draws, so it is the one it takes.
+  const REMOVE = { ...UNINSTALL, name: 'remove', label: 'Remove', variant: 'danger' };
+
+  it('asks a danger action\'s confirmation with the destructive confirm, and draws its menu entry destructive', async () => {
+    const { apiHandler, onConfirm } = renderTable({ rows: APPS, columns: COLUMNS, rowActions: [REMOVE] });
+    const menu = await openMenu(0);
+    const item = within(menu).getByRole('menuitem', { name: 'Remove' });
+    expect(item.className).toContain('text-destructive');
+    fireEvent.click(item);
+    await waitFor(() => expect(apiHandler).toHaveBeenCalledTimes(1));
+    expect(onConfirm.mock.calls[0]).toEqual([
+      'Uninstall this app?',
+      expect.objectContaining({ title: 'Remove', confirmText: 'Remove', destructive: true }),
+    ]);
+  });
+
+  it('leaves an action with no variant as it was: a plain confirm, a plain menu entry', async () => {
+    const { apiHandler, onConfirm } = renderTable({ rows: APPS, columns: COLUMNS, rowActions: [UNINSTALL] });
+    const menu = await openMenu(0);
+    const item = within(menu).getByRole('menuitem', { name: 'Uninstall' });
+    expect(item.className).not.toContain('text-destructive');
+    fireEvent.click(item);
+    await waitFor(() => expect(apiHandler).toHaveBeenCalledTimes(1));
+    const options = (onConfirm.mock.calls[0] as unknown[])[1] as Record<string, unknown> | undefined;
+    expect(options?.destructive).toBeUndefined();
+  });
+
+  it.each(['primary', 'destructive', 42])('refuses a variant the menu does not draw with the read-error face (%#)', (variant) => {
+    renderTable({ rows: APPS, columns: COLUMNS, rowActions: [{ ...UNINSTALL, variant }] });
+    expect(screen.getByTestId('row-table-datasource-error').textContent)
+      .toContain(`row-table: rowActions[0].variant "${String(variant)}" is not danger`);
+    expect(screen.queryByTestId('row-table-block')).toBeNull();
+  });
+
+  it('the zod arm accepts variant: danger', () => {
+    const parsed = RowTableRowActionSchema.safeParse(REMOVE);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  });
+
+  it.each(['primary', 'secondary', 'ghost', 'link', 'destructive'])('the zod arm refuses variant %s at its path', (variant) => {
+    const parsed = RowTableRowActionSchema.safeParse({ ...UNINSTALL, variant });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(['variant']);
+  });
+});

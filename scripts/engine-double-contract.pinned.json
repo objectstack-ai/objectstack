@@ -6947,6 +6947,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-settings/src/company-legal-name-default.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-settings/src/settings-engine-id-fold-wins.test.ts",
       "verb": "update",
       "pinned": 1
