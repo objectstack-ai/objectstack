@@ -9,7 +9,7 @@ import { SEED_RECORD_KEY_REPEATED, validateSeedRepeatedKeys } from './validate-s
  * record is refused, naming both datasets, both records, the key and the
  * column. Every shape that settles stays unrefused. The load's own refusal,
  * across every package of one load, is pinned in
- * `packages/metadata-protocol/src/seed-loader-cross-dataset-key-41986.test.ts`.
+ * `packages/metadata-protocol/src/seed-loader-repeated-key-41938.test.ts`.
  */
 
 const seed = (mode: string | undefined, records: Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
