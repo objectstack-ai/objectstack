@@ -667,9 +667,10 @@ export function auditPerformerMetadata(
  * Action name produced from a HookContext.event string.
  *
  * [#21155] Typed by the ledger's record-write vocabulary: these are the rows
- * whose snapshots are a parent record's field map, and the read side
- * (`audit-log-field-redaction.ts`) narrows exactly those. A new record-write
- * action does not compile until that list names it.
+ * whose snapshots are a parent record's field map. The read side
+ * (`audit-log-field-redaction.ts`) narrows them, and every other row naming
+ * a parent object that it does not list as served as written. A new
+ * record-write action does not compile until that list names it.
  */
 function actionFor(event: string): LedgerRecordWriteAction | null {
   if (event === 'afterInsert') return 'create';
