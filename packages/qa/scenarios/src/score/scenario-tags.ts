@@ -666,7 +666,7 @@ export const CAPABILITY_TAG_CHECKS: Readonly<Record<string, TagCheck>> = Object.
           check(
             'activity-timeline-on-expected-object',
             listed.length > 0,
-            listed.length > 0 ? `listed: ${listed.join('; ')}` : gaps.length > 0 ? gaps.join('; ') : 'no dated record of an object the card names references another it names',
+            listed.length > 0 ? `${listed.length} listed, ${listed.slice(0, 3).join('; ')}${listed.length > 3 ? '; …' : ''}` : gaps.length > 0 ? gaps.join('; ') : 'no dated record of an object the card names references another it names',
           ),
         ],
       };

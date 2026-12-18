@@ -53,6 +53,7 @@ function richArtifact(edit?: (stack: Bag) => void): Bag {
   delete stack.objects[1].fields.project.inlineEdit;
   stack.objects[1].fields.blocked_by = { type: 'lookup', label: 'Blocked By', reference: 'task' };
   stack.objects[1].fields.estimate_days = { type: 'formula', label: 'Estimate (days)', expression: 'record.estimate_hours / 8', returnType: 'number' };
+  stack.objects[1].fields.due_date = { type: 'date', label: 'Due Date' };
   stack.objects[1].validations = [
     { name: 'estimate_not_negative', type: 'script', condition: 'record.estimate_hours < 0', message: 'An estimate cannot be negative.' },
   ];
@@ -97,6 +98,40 @@ function richArtifact(edit?: (stack: Bag) => void): Bag {
       ],
       edges: [{ id: 'e1', source: 'start', target: 'end' }],
     },
+    {
+      // A nightly job over the tasks: it writes records, so it runs as system.
+      name: 'nightly_task_start',
+      label: 'Nightly Task Start',
+      type: 'schedule',
+      status: 'active',
+      runAs: 'system',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: { schedule: { type: 'cron', expression: '0 2 * * *', timezone: 'UTC' } } },
+        { id: 'begin', type: 'update_record', label: 'Begin', config: { objectName: 'task', filter: { status: 'todo' }, fields: { status: 'in_progress' } } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'begin' },
+        { id: 'e2', source: 'begin', target: 'end' },
+      ],
+    },
+    {
+      // A sweep the day before each open task falls due.
+      name: 'task_due_sweep',
+      label: 'Task Due Sweep',
+      type: 'schedule',
+      status: 'active',
+      runAs: 'system',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: { timeRelative: { object: 'task', dateField: 'due_date', offsetDays: [1], filter: { status: { $ne: 'done' } } } } },
+        { id: 'flag', type: 'update_record', label: 'Flag', config: { objectName: 'task', filter: { status: 'todo' }, fields: { status: 'in_progress' } } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'flag' },
+        { id: 'e2', source: 'flag', target: 'end' },
+      ],
+    },
   ];
   stack.datasets = [{
     name: 'task_metrics',
@@ -126,8 +161,12 @@ function richArtifact(edit?: (stack: Bag) => void): Bag {
 
 const ALL_TAGS = Object.keys(CAPABILITY_TAG_CHECKS);
 
+/** The rows that judge nothing of the artifact: each says where its tag IS judged, and is `unscored` on every build. */
+const RUN_JUDGED = ['ai.ask-data'];
+const BUILD_TAGS = ALL_TAGS.filter((t) => !RUN_JUDGED.includes(t));
+
 const CARD: ScenarioArtifactCard = {
-  expect: { objects: ['project', 'task'], minFieldsPerObject: 2, lookups: [{ object: 'task', field: 'project', to: 'project' }] },
+  expect: { objects: ['project', 'task'], minFieldsPerObject: 2, lookups: [{ object: 'task', field: 'project', to: 'project', masterDetail: true }] },
   capabilities: ALL_TAGS,
   run: {
     personas: [
@@ -161,6 +200,19 @@ const TAG_DEGRADATIONS: Record<string, Record<string, (a: Bag) => void>> = {
       field(a, 'task', 'project').inlineEdit = true;
     },
     'dangling master-detail target': (a) => { field(a, 'task', 'project').reference = 'no_such_object'; },
+  },
+  'records-forms.master-detail-atomic-save': {
+    'detail serves no bulk write': (a) => { (a.objects[1] as Bag).enable = { apiMethods: ['get', 'list', 'create', 'update', 'delete'] }; },
+    // `bulk` granted, `update` not: the batch gates each op as `bulk ∧ child`.
+    'master serves no bulk update': (a) => { (a.objects[0] as Bag).enable = { apiMethods: ['get', 'list', 'create', 'delete', 'bulk'] }; },
+  },
+  'records-forms.activity-timeline': {
+    'parent turns its activity stream off': (a) => { (a.objects[0] as Bag).enable = { activities: false }; },
+    'the only dated child carries no date': (a) => { delete (a.objects[1] as Bag).fields.due_date; },
+    'the parent lists another child only, and no field group places it': (a) => {
+      delete (a.objects[0] as Bag).fieldGroups;
+      (a.objects[0] as Bag).relatedLists = ['sys_attachment'];
+    },
   },
   'records-forms.roll-up-summary': {
     'no roll-up': (a) => {
@@ -225,6 +277,25 @@ const TAG_DEGRADATIONS: Record<string, Record<string, (a: Bag) => void>> = {
     'no record trigger': (a) => { a.flows[1].nodes[0].config = {}; },
     'record trigger on a missing object': (a) => { a.flows[1].nodes[0].config.objectName = 'no_such_object'; },
   },
+  'automation.scheduled-flow': {
+    'no scheduled flow': (a) => { a.flows = a.flows.filter((f: Bag) => f.name !== 'nightly_task_start'); },
+    'scheduled flow with no cadence': (a) => { delete a.flows[2].nodes[0].config.schedule; },
+    'scheduled flow with a cadence the trigger cannot read': (a) => { a.flows[2].nodes[0].config.schedule = { type: 'cron', cron: '0 2 * * *' }; },
+    'scheduled flow writing records as the user': (a) => { a.flows[2].runAs = 'user'; },
+    'scheduled flow writing no object the card names': (a) => { a.flows[2].nodes[1].config.objectName = 'sys_user'; },
+  },
+  'automation.time-relative-trigger': {
+    'no sweep': (a) => { a.flows = a.flows.filter((f: Bag) => f.name !== 'task_due_sweep'); },
+    'sweep over a field that is not a date': (a) => { a.flows[3].nodes[0].config.timeRelative.dateField = 'title'; },
+    'sweep over an object the build lacks': (a) => { a.flows[3].nodes[0].config.timeRelative.object = 'no_such_object'; },
+    'sweep declaring both windows': (a) => { a.flows[3].nodes[0].config.timeRelative.withinDays = 3; },
+    'sweep filter beside the descriptor, where nothing reads it': (a) => {
+      const config = a.flows[3].nodes[0].config;
+      config.filter = config.timeRelative.filter;
+      delete config.timeRelative.filter;
+    },
+    'sweep writing records as the user': (a) => { a.flows[3].runAs = 'user'; },
+  },
   'dashboards.widget-measures': {
     'dangling widget measure': (a) => { a.dashboards[0].widgets[0].values = ['no_such_measure']; },
     'no dashboard': (a) => { a.dashboards = []; },
@@ -246,10 +317,18 @@ const TAG_DEGRADATIONS: Record<string, Record<string, (a: Bag) => void>> = {
  * leaves them relating to nothing; the steps and the record-routed approver
  * are the approval flow's own, so a flow with no approval, or bound away from
  * the card's objects, takes them along; and an object every persona reads in
- * full keeps no row to anyone, under either row tag.
+ * full keeps no row to anyone, under either row tag. The atomic save is the
+ * placed master-detail's, so a detail no group places, or a dangling one,
+ * saves with no master; the task is the build's only dated child of a card
+ * object, so a dangling one or one with no date leaves the timeline nothing to
+ * list, and the sweep nothing to sweep.
  */
 const ALSO_FAILS: Record<string, readonly string[]> = {
-  'dangling master-detail target': ['records-forms.roll-up-summary'],
+  'master-detail not edited inline': ['records-forms.master-detail-atomic-save'],
+  'master-detail carrying only the retired `inlineEdit: true`': ['records-forms.master-detail-atomic-save'],
+  'dangling master-detail target': ['records-forms.roll-up-summary', 'records-forms.master-detail-atomic-save', 'records-forms.activity-timeline'],
+  'the only dated child carries no date': ['automation.time-relative-trigger'],
+  'the parent lists another child only, and no field group places it': ['records-forms.master-detail-inline-edit', 'records-forms.master-detail-atomic-save'],
   'no approval node': ['approvals.multi-step-approval', 'approvals.dynamic-approver-routing'],
   'approval bound to a missing object': ['approvals.multi-step-approval', 'approvals.dynamic-approver-routing'],
   'approval bound to no object the card names': ['approvals.multi-step-approval', 'approvals.dynamic-approver-routing'],
@@ -275,11 +354,11 @@ describe('the closed tag table', () => {
 
   it('reports a tag with no row unscored, never a pass, and counts it nowhere', () => {
     const artifact = richArtifact();
-    const card = { ...CARD, capabilities: ['ai.ask-data', 'approvals.anything-else'] };
+    const card = { ...CARD, capabilities: ['ai.anything-else', 'approvals.anything-else'] };
     const s = scoreScenarioArtifact(artifact, card);
     expect(s.tags.map((t) => t.status)).toEqual(['unscored', 'unscored']);
     expect(s.unscored).toEqual([
-      { tag: 'ai.ask-data', reason: 'no check in the closed tag table' },
+      { tag: 'ai.anything-else', reason: 'no check in the closed tag table' },
       { tag: 'approvals.anything-else', reason: 'no check in the closed tag table' },
     ]);
     // Not an area prefix: `approvals.approval-flow` passes on this build, yet a
@@ -296,13 +375,32 @@ describe('the closed tag table', () => {
     });
     expect(verdicts.map((v) => [v.status, v.checks.length])).toEqual([['unscored', 0], ['unscored', 0], ['unscored', 0], ['unscored', 0]]);
   });
+
+  it('reports the atomic save unscored on a card that names no master-detail, whatever the build carries', () => {
+    const card = { ...CARD, expect: { ...CARD.expect, lookups: [{ object: 'task', field: 'project', to: 'project' }] }, capabilities: ['records-forms.master-detail-atomic-save'] };
+    expect(gradeCapabilityTags(readArtifactFacts(richArtifact()), card)).toEqual([{
+      tag: 'records-forms.master-detail-atomic-save',
+      status: 'unscored',
+      checks: [],
+      reason: 'the card names no master-detail relationship (`expect.lookups[].masterDetail`), so no master and detail save together',
+    }]);
+  });
+
+  it("reports ai.ask-data unscored on every build, naming the Run half as its judge, and counts it nowhere", () => {
+    const card = { ...CARD, capabilities: ['ai.ask-data'] };
+    for (const artifact of [richArtifact(), {}]) {
+      const s = scoreScenarioArtifact(artifact, card);
+      expect(s.unscored).toEqual([{ tag: 'ai.ask-data', reason: expect.stringMatching(/^an ask-data answer is graded by the Run half/) }]);
+      expect(s.total).toBe(scoreScenarioArtifact(artifact, { ...CARD, capabilities: [] }).total);
+    }
+  });
 });
 
 describe('capability tags — discrimination over a rich build', () => {
   const intact = scoreScenarioArtifact(richArtifact(), CARD);
 
   it('passes every row of the table, and every agent action, on the intact build', () => {
-    expect(intact.tags.map((t) => [t.tag, t.status])).toEqual(ALL_TAGS.map((t) => [t, 'pass']));
+    expect(intact.tags.map((t) => [t.tag, t.status])).toEqual(ALL_TAGS.map((t) => [t, RUN_JUDGED.includes(t) ? 'unscored' : 'pass']));
     expect(intact.agentActions.every((c) => c.pass)).toBe(true);
     expect(intact.agentActions).toHaveLength(6);
     expect(intact.score).toBe(1);
@@ -314,15 +412,15 @@ describe('capability tags — discrimination over a rich build', () => {
         const artifact = richArtifact();
         degrade(artifact);
         const s = scoreScenarioArtifact(artifact, CARD);
-        const failed = s.tags.filter((t) => t.status !== 'pass').map((t) => t.tag);
+        const failed = s.tags.filter((t) => t.status !== 'pass' && !RUN_JUDGED.includes(t.tag)).map((t) => t.tag);
         expect(failed.sort()).toEqual([tag, ...(ALSO_FAILS[name] ?? [])].sort());
         expect(s.score!).toBeLessThan(intact.score!);
       });
     }
   }
 
-  it('has a degradation for every row of the table', () => {
-    expect(Object.keys(TAG_DEGRADATIONS).sort()).toEqual([...ALL_TAGS].sort());
+  it('has a degradation for every row of the table that reads the build', () => {
+    expect(Object.keys(TAG_DEGRADATIONS).sort()).toEqual([...BUILD_TAGS].sort());
   });
 });
 
@@ -792,6 +890,42 @@ describe('the library — every tag a mid-tier card declares that this table now
       expect(verdicts.length, card.id).toBeGreaterThan(0);
       expect(verdicts.map((v) => [v.tag, v.status]), card.id).toEqual(verdicts.map((v) => [v.tag, 'fail']));
     }
+  });
+});
+
+describe('the library — the five tags the cards declared outside the table now have a row', () => {
+  const ROWS_ADDED = [
+    'ai.ask-data',
+    'automation.scheduled-flow',
+    'automation.time-relative-trigger',
+    'records-forms.activity-timeline',
+    'records-forms.master-detail-atomic-save',
+  ];
+  const { cards, refusals } = loadScenarios(SCENARIOS_DIR, { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
+  const empty = readArtifactFacts({});
+  const verdicts = () =>
+    cards.flatMap(({ card }) =>
+      gradeCapabilityTags(empty, card).filter((v) => ROWS_ADDED.includes(v.tag)).map((v) => ({ card: card.id, ...v })),
+    );
+
+  it('has a row for each, and each is declared by a card', () => {
+    expect(refusals.map(formatRefusal)).toEqual([]);
+    for (const tag of ROWS_ADDED) {
+      expect(ALL_TAGS, tag).toContain(tag);
+      expect(cards.some((c) => c.card.capabilities.includes(tag)), tag).toBe(true);
+    }
+  });
+
+  it('reports none of them as a tag with no check', () => {
+    expect(verdicts().filter((v) => v.reason === 'no check in the closed tag table')).toEqual([]);
+  });
+
+  it('fails each build-read row on an empty build, on every card that declares it and gives it something to judge', () => {
+    // ai.ask-data is the Run half's; the atomic save is judged only where the
+    // card names a master-detail, which service_desk does not.
+    const unscored = verdicts().filter((v) => v.status === 'unscored').map((v) => `${v.card}:${v.tag}`);
+    expect(unscored.filter((u) => !u.endsWith(':ai.ask-data'))).toEqual(['service_desk:records-forms.master-detail-atomic-save']);
+    for (const v of verdicts().filter((x) => x.status !== 'unscored')) expect(v.status, `${v.card}:${v.tag}`).toBe('fail');
   });
 });
 
