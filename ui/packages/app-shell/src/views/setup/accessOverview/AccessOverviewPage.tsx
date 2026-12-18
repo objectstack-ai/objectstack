@@ -657,7 +657,7 @@ function DefaultCell({
       reason = master && label ? (
         <button
           type="button"
-          className="text-xs text-primary hover:underline"
+          className="text-left text-xs text-primary underline decoration-dotted underline-offset-2 hover:decoration-solid"
           onClick={() => onGoToMaster(master)}
           data-testid="access-overview-owd-reason"
           data-reason={entry.reason}
@@ -709,7 +709,7 @@ function DefaultCell({
               {' · '}
               <button
                 type="button"
-                className="text-primary hover:underline disabled:opacity-50"
+                className="text-left text-primary hover:underline disabled:opacity-50"
                 disabled={restoring}
                 onClick={onRestore}
                 data-testid="access-overview-owd-restore"
