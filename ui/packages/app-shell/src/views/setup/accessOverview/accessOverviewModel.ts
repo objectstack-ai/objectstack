@@ -12,6 +12,13 @@
  */
 
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
+import {
+  CUSTOM_SHARING_MODELS,
+  detailMasterOf,
+  isCustomSharingModel,
+  type CustomSharingModel,
+  type ObjectDefaultVisibilityUnavailability,
+} from '@objectstack/spec/data';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import type { AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
@@ -24,6 +31,8 @@ export interface ServedObject {
   name: string;
   label?: string;
   sharingModel?: string;
+  /** The fields, read only for a detail's master (`detailMasterOf`). */
+  fields?: unknown;
   /** The owning package, as the served item names it. */
   packageId?: string;
   _packageId?: string;
@@ -39,8 +48,14 @@ export interface AccessOverviewRow {
   positions: string[];
   /** `null` when the caller may not count, or the count is not known. */
   exceptionHolderCount: number | null;
-  /** The declared record-sharing default; unset reads as `private` (ADR-0090 D1). */
+  /**
+   * Who sees its records by default: the door's served value when the door
+   * answered for it, otherwise the object read's declaration (unset reads as
+   * `private`, ADR-0090 D1).
+   */
   sharingModel: string;
+  /** The default visibility door's entry, when the door answered for this object. */
+  visibility?: DefaultVisibilityEntry;
   /** A platform object: folded under "N more system objects" unless a non-default position uses it. */
   system: boolean;
   /** No listed position reads it: only an administrator can. */
@@ -66,10 +81,15 @@ export function sharingCopyKey(sharingModel: string): AccessOverviewCopyKey {
   }
 }
 
-/** The overview's rows, labelled, sorted by label. */
+/**
+ * The overview's rows, labelled, sorted by label. `visibility` is the default
+ * visibility door's answer: a row it names shows the door's served value and
+ * carries its entry.
+ */
 export function overviewRows(
   answer: AccessOverviewAnswer,
   objects: readonly ServedObject[],
+  visibility?: ReadonlyMap<string, DefaultVisibilityEntry>,
 ): AccessOverviewRow[] {
   const byName = new Map(objects.filter((o) => o && typeof o.name === 'string').map((o) => [o.name, o]));
   return answer.objects
@@ -77,13 +97,17 @@ export function overviewRows(
       const served = byName.get(entry.object);
       const label = typeof served?.label === 'string' && served.label ? served.label : entry.object;
       const packageId = served?.packageId ?? served?._packageId;
+      const door = visibility?.get(entry.object);
       return {
         object: entry.object,
         label,
         packageId: typeof packageId === 'string' && packageId ? packageId : undefined,
         positions: [...entry.positions],
         exceptionHolderCount: entry.exceptionHolderCount,
-        sharingModel: typeof served?.sharingModel === 'string' && served.sharingModel ? served.sharingModel : 'private',
+        sharingModel: door
+          ? door.effective
+          : typeof served?.sharingModel === 'string' && served.sharingModel ? served.sharingModel : 'private',
+        ...(door ? { visibility: door } : {}),
         system: isSystemObject(entry.object),
         // 仅管理员 is a claim that nobody else reaches the object: only a KNOWN
         // zero says so. An unknown count (`null`) asserts nothing.
@@ -173,4 +197,135 @@ export function explainPickerGroups(
     platform: platform.sort(byLabel),
     otherSystem: otherSystem.sort(byLabel),
   };
+}
+
+// ── [ADR-0168 D3.1] the default visibility door ─────────────────────────────
+
+/**
+ * One object's entry as the default visibility door answers it
+ * (`GET`/`PUT /security/object-default-visibility`): the value served, the
+ * app's value, whether the organization's difference is in force, whether the
+ * object takes one and, when it does not, why. The page reads these; it never
+ * derives them from the object read.
+ */
+export interface DefaultVisibilityEntry {
+  object: string;
+  /** The value served: one of the three, or `controlled_by_parent`. */
+  effective: string;
+  /** The app's current value. */
+  appDefault: string;
+  adjusted: boolean;
+  adjustable: boolean;
+  reason?: ObjectDefaultVisibilityUnavailability;
+}
+
+/** The door's path under the API base. */
+export const DEFAULT_VISIBILITY_PATH = '/security/object-default-visibility';
+
+/** The three values a default visibility takes, narrowest first. */
+export const DEFAULT_VISIBILITY_CHOICES: readonly CustomSharingModel[] = CUSTOM_SHARING_MODELS;
+
+const REASONS: readonly ObjectDefaultVisibilityUnavailability[] = ['platform_object', 'controlled_by_parent', 'no_owner_field'];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** One entry off the wire, or `undefined` when the shape is not the door's. */
+function entryOf(raw: unknown): DefaultVisibilityEntry | undefined {
+  if (!isRecord(raw) || typeof raw.object !== 'string' || typeof raw.effective !== 'string' || typeof raw.appDefault !== 'string') {
+    return undefined;
+  }
+  const reason = REASONS.find((r) => r === raw.reason);
+  return {
+    object: raw.object,
+    effective: raw.effective,
+    appDefault: raw.appDefault,
+    adjusted: raw.adjusted === true,
+    adjustable: raw.adjustable === true,
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
+
+/** The envelope's `data`, or the body itself when it carries none. */
+function dataOf(json: unknown): unknown {
+  return isRecord(json) && 'data' in json ? json.data : json;
+}
+
+/** The read form's entries (`{ objects }`), keyed by object. */
+export function defaultVisibilityEntriesOf(json: unknown): Map<string, DefaultVisibilityEntry> {
+  const data = dataOf(json);
+  const list = isRecord(data) && Array.isArray(data.objects) ? data.objects : [];
+  const out = new Map<string, DefaultVisibilityEntry>();
+  for (const raw of list) {
+    const entry = entryOf(raw);
+    if (entry) out.set(entry.object, entry);
+  }
+  return out;
+}
+
+/** The write's answer: the object's entry after the save. */
+export function defaultVisibilityEntryOf(json: unknown): DefaultVisibilityEntry | undefined {
+  return entryOf(dataOf(json));
+}
+
+/** How wide a value is, narrowest first; `-1` for a value that is none of the three. */
+export function visibilityWidth(model: string): number {
+  return (DEFAULT_VISIBILITY_CHOICES as readonly string[]).indexOf(model);
+}
+
+/** Whether going from `from` to `to` lets more members see records. */
+export function isWidening(from: string, to: string): boolean {
+  return isCustomSharingModel(to) && visibilityWidth(to) > visibilityWidth(from);
+}
+
+/**
+ * Whether the door asks for the widening to be confirmed: `400
+ * VALIDATION_FAILED` naming the `confirmWidening` field. The page answers it
+ * with its own confirm step; the server's sentence is never shown.
+ */
+export function isConfirmationRequired(status: number, json: unknown): boolean {
+  if (status !== 400 || !isRecord(json)) return false;
+  const error = isRecord(json.error) ? json.error : json;
+  if (error.code !== 'VALIDATION_FAILED') return false;
+  const details = isRecord(error.details) ? error.details : undefined;
+  const fields = Array.isArray(details?.fields) ? details.fields : Array.isArray(error.fields) ? error.fields : [];
+  return fields.some((f) => isRecord(f) && f.field === 'confirmWidening');
+}
+
+/** The sentence that says why an object takes no adjustment. */
+export function unavailabilityCopyKey(reason: ObjectDefaultVisibilityUnavailability): AccessOverviewCopyKey {
+  switch (reason) {
+    case 'controlled_by_parent':
+      return 'owd.reason.controlled_by_parent';
+    case 'no_owner_field':
+      return 'owd.reason.no_owner_field';
+    default:
+      return 'owd.reason.platform_object';
+  }
+}
+
+/** A detail's master, as its served definition names it (`detailMasterOf`, `@objectstack/spec/data`). */
+export function masterOf(objects: readonly ServedObject[], object: string): string | undefined {
+  return detailMasterOf(objects.find((o) => o?.name === object));
+}
+
+/** The objects that follow `master`: its `controlled_by_parent` details. */
+export function detailsOf(objects: readonly ServedObject[], master: string): ServedObject[] {
+  return objects.filter((o) => o && o.sharingModel === 'controlled_by_parent' && detailMasterOf(o) === master);
+}
+
+/**
+ * The consequence sentences the change dialog says (ADR-0168 S3 (c), S5 (c)),
+ * as copy keys, for a change from `from` to `to`. A widening also says that
+ * external members and the guest are not affected (R11).
+ */
+export function changeSentenceKeys(from: string, to: string): AccessOverviewCopyKey[] {
+  if (from === to || !isCustomSharingModel(to)) return [];
+  if (!isWidening(from, to)) {
+    return [to === 'private' ? 'owd.change.toPrivate' : 'owd.change.toPublicRead'];
+  }
+  const said: AccessOverviewCopyKey = to === 'public_read'
+    ? 'owd.change.widenRead'
+    : from === 'public_read' ? 'owd.change.widenEditFromRead' : 'owd.change.widenEdit';
+  return [said, 'owd.change.external'];
 }
