@@ -25,6 +25,8 @@ import { MetadataCtx } from '@object-ui/react';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 
 import { ActivityFeed } from '../ActivityFeed';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import type { ActivityItem } from '../activityItemType';
 import { CREATED, HOSTILE, MARKDOWN, RICHTEXT, item, metadata, served, type Lang } from './activityRichTextChange.fixtures-40137';
 
