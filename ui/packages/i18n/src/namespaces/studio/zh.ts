@@ -3037,6 +3037,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.result.calledModel': '运行号 {id} · 已调用模型，计入用量',
   'engine.agentRun.refused.title': '没有运行：{reason}',
   'engine.agentRun.refused.noCost': '没有调用模型，没有用量。',
+  'engine.agentRun.allowance.resetsAt': '{date} 起可以再次运行。',
   'engine.agentRun.reason.agentDisabled': '这个 AI 员工已停用',
   'engine.agentRun.reason.agentDisabledHint': '在 AI 员工清单里重新启用后再试。',
   'engine.agentRun.reason.draftNotFound': '没有已保存的草稿',

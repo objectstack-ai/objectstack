@@ -18,9 +18,10 @@ import {
   AiAgentRunErrorSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
+  makeAiAgentRunErrorSchema,
   type AiAgentRun,
 } from '@objectstack/spec/api';
-import { AgentTestPanel, buildRunRequest } from './AgentTestPanel';
+import { AgentTestPanel, allowanceSpentUntil, buildRunRequest, formatAllowanceResetsAt } from './AgentTestPanel';
 import type { AgentRunsState } from './agent-run-api';
 
 afterEach(() => {
@@ -372,6 +373,87 @@ describe('#40905 AgentTestPanel — no write-back field (ruling F6)', () => {
     expect(screen.getByTestId('agent-test-no-write-back').textContent).toMatch(/set a write-back field first/i);
     expect(screen.queryByTestId('agent-test-run')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
+  });
+});
+
+describe('#41765 AgentTestPanel — the week\'s AI allowance is spent (a host\'s allowance refusal)', () => {
+  // A host's own ledger code: the panel cannot list it, it reads the details.
+  const HostRunError = makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED'] as const);
+  const spentWeek = (resetsAt: string) => HostRunError.parse({
+    code: 'ACME_ALLOWANCE_EXHAUSTED',
+    message: '本周的 AI 额度已用完，将于 2026-12-21 重置；如需立即继续可购买额度包。',
+    category: 'rate_limit',
+    details: {
+      messageEn: 'Your AI allowance for this week is used up. It resets on 2026-12-21, or buy a credit pack to continue now.',
+      upgrade: false,
+      topUp: true,
+      resetsTonight: false,
+      resetsAt,
+    },
+  });
+  const inTwoDays = () => new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString();
+
+  it('is "Not run" with the host\'s English sentence and the reset date, at no cost, and offers no retry', async () => {
+    const resetsAt = inTwoDays();
+    fakeRunEndpoint(429, { success: false, error: spentWeek(resetsAt) });
+    const { onRunEnded } = renderPanel();
+    typeRecord('T-0990');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-allowance-refused');
+    expect(box.textContent).toContain('Not run: Your AI allowance for this week is used up.');
+    expect(box.textContent).not.toContain('本周');
+    expect(screen.getByTestId('agent-run-allowance-resets').textContent).toBe(
+      `Runs are possible again from ${formatAllowanceResetsAt(resetsAt)}.`,
+    );
+    expect(box.textContent).toMatch(/model was not called/i);
+    expect(screen.queryByTestId('agent-run-unknown')).toBeNull();
+    expect(onRunEnded).toHaveBeenCalledTimes(1);
+    // The record is still given, and the button stays off while the week is spent.
+    await waitFor(() => expect(screen.queryByText(/running/i)).toBeNull());
+    expect(runButton().disabled).toBe(true);
+  });
+
+  it('shows the host\'s own sentence (message) in a Chinese UI', async () => {
+    fakeRunEndpoint(429, { success: false, error: spentWeek(inTwoDays()) });
+    renderPanel({ locale: 'zh-CN' });
+    fireEvent.change(screen.getByLabelText(/support_ticket/i), { target: { value: 'T-0990' } });
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-allowance-refused');
+    expect(box.textContent).toContain('本周的 AI 额度已用完');
+    expect(box.textContent).not.toContain('Your AI allowance');
+  });
+
+  it('offers a run again once resetsAt has passed', async () => {
+    fakeRunEndpoint(429, { success: false, error: spentWeek(new Date(Date.now() - 1000).toISOString()) });
+    renderPanel();
+    typeRecord('T-0990');
+    fireEvent.click(runButton());
+    await screen.findByTestId('agent-run-allowance-refused');
+    await waitFor(() => expect(runButton().disabled).toBe(false));
+  });
+
+  it('keeps the button off until resetsAt, and only that long', () => {
+    const now = Date.parse('2026-12-18T10:00:00.000Z');
+    const error = spentWeek('2026-12-21T09:30:00.000Z');
+    expect(allowanceSpentUntil(error, now)).toBe(Date.parse('2026-12-21T09:30:00.000Z'));
+    expect(allowanceSpentUntil(error, Date.parse('2026-12-22T00:00:00.000Z'))).toBeNull();
+    expect(allowanceSpentUntil(fail({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_disabled' } }).error, now)).toBeNull();
+  });
+
+  it('a 429 that is not the allowance refusal is outcome unknown: a standard code, or a host code without the details', async () => {
+    const details = spentWeek(inTwoDays()).details;
+    for (const error of [
+      { code: 'RATE_LIMIT_EXCEEDED', message: 'Slow down', details },
+      { code: 'ACME_ALLOWANCE_EXHAUSTED', message: 'Spent', details: { note: 'spent' } },
+    ]) {
+      cleanup();
+      fakeRunEndpoint(429, { success: false, error });
+      renderPanel();
+      typeRecord('T-0990');
+      fireEvent.click(runButton());
+      expect((await screen.findByTestId('agent-run-unknown')).textContent, error.code).toContain('Outcome unknown');
+      expect(screen.queryByTestId('agent-run-allowance-refused')).toBeNull();
+    }
   });
 });
 

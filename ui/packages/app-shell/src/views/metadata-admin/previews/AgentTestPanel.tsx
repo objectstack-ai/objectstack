@@ -28,6 +28,14 @@
  * other answer (a gateway TIMEOUT, a 5xx with no envelope, a 2xx the contract
  * does not describe) is "outcome unknown", since the model may have been
  * called and the record written: check Runs before running again.
+ *
+ * A run refused because the caller's AI allowance for the week is spent
+ * (objectstack#41765) is a refusal too: the host answers it with chat's code
+ * and details, which this panel cannot list in advance, so it is recognised by
+ * its details (`readAllowanceRefusal` in `agent-run-api.ts`). The panel shows
+ * the host's sentence (`message` in a Chinese UI, `details.messageEn`
+ * otherwise, as chat picks between the two) and when runs are possible again
+ * (`details.resetsAt`), and keeps the run button off until then.
  */
 
 import * as React from 'react';
@@ -37,13 +45,22 @@ import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
 import {
   AiAgentRunRefusalReasonSchema,
+  type AiAgentRunAllowanceError,
   type AiAgentRunError,
   type AiAgentRunRequest,
   type AiAgentRunResponse,
   type AiAgentRun,
 } from '@objectstack/spec/api';
 import { t as tr, tFormat } from '../i18n.js';
-import { formatRunSeconds, runAgent, type AgentRunCallResult, type AgentRunsState } from './agent-run-api.js';
+import { isZhLocale } from '../schema-field-label.js';
+import {
+  formatRunSeconds,
+  isAllowanceRefusal,
+  runAgent,
+  type AgentRunCallResult,
+  type AgentRunRefusal,
+  type AgentRunsState,
+} from './agent-run-api.js';
 
 export interface AgentWriteBack {
   object: string;
@@ -65,6 +82,9 @@ export interface AgentTestPanelProps {
 
 type Version = 'published' | 'draft';
 
+/** The longest delay `setTimeout` holds (2^31 - 1 ms). */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /** Build the request body: the draft arm takes `dryRun: true` and nothing else. */
 export function buildRunRequest(version: Version, recordId: string, previewOnly: boolean): AiAgentRunRequest {
   return version === 'draft'
@@ -79,12 +99,25 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
   const [previewSwitch, setPreviewSwitch] = React.useState(true);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [running, setRunning] = React.useState(false);
-  const [outcome, setOutcome] = React.useState<{ result: AgentRunCallResult<AiAgentRunResponse>; recordId: string } | null>(null);
+  const [outcome, setOutcome] = React.useState<{ result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>; recordId: string } | null>(null);
+  // While the week's AI allowance is spent, no new run is offered: until `resetsAt` (epoch ms).
+  const [spentUntil, setSpentUntil] = React.useState<number | null>(null);
+  const [spentRearm, setSpentRearm] = React.useState(0);
+
+  React.useEffect(() => {
+    if (spentUntil == null) return;
+    const wait = spentUntil - Date.now();
+    // setTimeout holds at most 2^31 - 1 ms (24.8 days); a longer wait re-arms when it fires.
+    const timer = wait > MAX_TIMEOUT_MS
+      ? setTimeout(() => setSpentRearm((n) => n + 1), MAX_TIMEOUT_MS)
+      : setTimeout(() => setSpentUntil(null), Math.max(wait, 0));
+    return () => clearTimeout(timer);
+  }, [spentUntil, spentRearm]);
 
   const isDraft = version === 'draft';
   const previewOnly = isDraft || previewSwitch;
   const notConfigured = runsState.status === 'not_configured';
-  const canRun = !!writeBack && !notConfigured && !running && recordId.trim().length > 0;
+  const canRun = !!writeBack && !notConfigured && !running && spentUntil == null && recordId.trim().length > 0;
 
   const onRun = async () => {
     if (!canRun) return;
@@ -94,6 +127,7 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
     const result = await runAgent(agentName, buildRunRequest(version, id, previewOnly));
     setRunning(false);
     setOutcome({ result, recordId: id });
+    setSpentUntil(result.kind === 'refused' ? allowanceSpentUntil(result.error) : null);
     if (result.kind !== 'offline') onRunEnded?.();
   };
 
@@ -335,7 +369,7 @@ function RunOutcome({
   onShowRuns,
   locale,
 }: {
-  result: AgentRunCallResult<AiAgentRunResponse>;
+  result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>;
   recordId: string;
   writeBack: AgentWriteBack;
   onShowRuns?: () => void;
@@ -344,6 +378,9 @@ function RunOutcome({
   if (result.kind === 'not_configured') return <NotConfiguredNotice locale={locale} />;
   if (result.kind === 'offline') {
     return <Notice testId="agent-run-offline" icon={XCircle} title={tr('engine.agentRun.offline', locale)} />;
+  }
+  if (result.kind === 'refused' && isAllowanceRefusal(result.error)) {
+    return <AllowanceRefusedNotice error={result.error} locale={locale} />;
   }
   if (result.kind === 'refused') {
     return <RefusedNotice status={result.status} error={result.error} writeBack={writeBack} locale={locale} />;
@@ -549,6 +586,50 @@ function RefusedNotice({
       )}
       {/* A refusal the contract does not name: the producer's own sentence is the explanation. */}
       {!named && error?.message && <p className="text-[13px] text-muted-foreground">{error.message}</p>}
+      <p className="text-xs text-muted-foreground">{tr('engine.agentRun.refused.noCost', locale)}</p>
+    </Notice>
+  );
+}
+
+/**
+ * Until when the week's allowance keeps the run button off (epoch ms), or
+ * `null`: not an allowance refusal, or a `resetsAt` already past.
+ */
+export function allowanceSpentUntil(error: AgentRunRefusal, now = Date.now()): number | null {
+  if (!isAllowanceRefusal(error)) return null;
+  const at = Date.parse(error.details.resetsAt);
+  return Number.isFinite(at) && at > now ? at : null;
+}
+
+/** `resetsAt` as a date and time in the panel's locale. */
+export function formatAllowanceResetsAt(resetsAt: string, locale?: string): string {
+  const at = new Date(resetsAt);
+  try {
+    return at.toLocaleString(locale || undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    // A locale tag the runtime does not know.
+    return at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+}
+
+/**
+ * A run refused because the week's AI allowance is spent: the host's own
+ * sentence (the same words chat answers), when runs are possible again, and
+ * that the refusal cost nothing. No retry is offered: the run button stays off
+ * until `resetsAt`.
+ */
+function AllowanceRefusedNotice({ error, locale }: { error: AiAgentRunAllowanceError; locale?: string }) {
+  const sentence = isZhLocale(locale) ? error.message || error.details.messageEn : error.details.messageEn || error.message;
+  return (
+    <Notice
+      testId="agent-run-allowance-refused"
+      icon={Ban}
+      tone="amber"
+      title={tFormat('engine.agentRun.refused.title', locale, { reason: sentence })}
+    >
+      <p className="text-[13px] text-muted-foreground" data-testid="agent-run-allowance-resets">
+        {tFormat('engine.agentRun.allowance.resetsAt', locale, { date: formatAllowanceResetsAt(error.details.resetsAt, locale) })}
+      </p>
       <p className="text-xs text-muted-foreground">{tr('engine.agentRun.refused.noCost', locale)}</p>
     </Notice>
   );
