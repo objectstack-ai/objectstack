@@ -264,6 +264,34 @@
           "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms (hands the placing group's count to the create and edit forms' collection as its `initialRows`, through placingGroupInitialRows); ui/packages/plugin-form/src/initialRows.ts#initialRowsFor (the starting lines: that many untouched lines on the child's defaults, capped at maxRows, none for a 'form' collection); ui/packages/plugin-form/src/MasterDetailForm.tsx#MasterDetailForm (seeds them on a create form, again after a create empties the lines; an edit form seeds none)",
           "note": "#41374. How many blank lines the related list the group places starts with on the parent's create form. Each is an untouched line (the UNTOUCHED_NEW_ROW mark a line Add starts on its defaults carries, #35940): skipped by the save and never flagged until edited. Refused on a group without `relatedList`."
         },
+        "tableColumns": {
+          "status": "live",
+          "verifiedAt": "2026-12-18",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/app-shell/src/utils/deriveRelatedLists.ts#placingGroupTableColumns (the first group placing the list hands its tableColumns to the derived list); ui/packages/app-shell/src/views/RecordDetailView.tsx (forwards them to the page synthesizer); ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#asBodyTable (the overview's and a field tab's body table draw them in place of columns; the list's tab keeps columns)",
+          "note": "#41414 (ruling 7732150933 Q4, naming record 7833254308: `columns` already counts a group's layout columns). The read columns of the body table the group places, child field names. Win over the relatedLists entry's columns and the FK's relatedListColumns for the table only; the tab keeps those. Refused on a group without `relatedList`."
+        },
+        "formColumns": {
+          "status": "live",
+          "verifiedAt": "2026-12-18",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms (the placing group's formColumns become the form collection's columns, over the FK's inlineColumns); ui/packages/plugin-form/src/MasterDetailForm.tsx (draws the entry grid from the collection's columns)",
+          "note": "#41414 (ruling 7732150933 Q4). The entry grid's columns on the parent's create and edit forms, strict InlineGridColumnSchema entries. Win over the FK's inlineColumns; absent, that key, else derived columns. Refused on a group without `relatedList`."
+        },
+        "inlineEdit": {
+          "status": "live",
+          "verifiedAt": "2026-12-18",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms (the placing group's inlineEdit resolves the collection's inlineMode, over the FK's); ui/packages/plugin-form/src/deriveMasterDetail.ts#placingGroupOverrides (the record page's edit state, RecordBodyTableEditor, reads it the same way)",
+          "note": "#41414 (ruling 7732150933 Q5). The placed child's form factor, 'grid' or 'form'. Wins over the FK's inlineEdit; absent, that key, else the grid (#41410). Refused on a group without `relatedList`."
+        },
+        "amountField": {
+          "status": "live",
+          "verifiedAt": "2026-12-18",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms (the placing group's amountField becomes the collection's amountField, over the FK's inlineAmountField); ui/packages/plugin-form/src/deriveMasterDetail.ts#placingGroupOverrides (RecordBodyTableEditor's totals line on the record page's edit state)",
+          "note": "#41414 (ruling 7732150933 Q5; ruling 7720512413: only a declared total is drawn). The child column the placed grid totals. Wins over the FK's inlineAmountField; absent, that key, else no total. Refused on a group without `relatedList`."
+        },
         "visibleWhen": {
           "status": "live",
           "verifiedAt": "2026-10-28",

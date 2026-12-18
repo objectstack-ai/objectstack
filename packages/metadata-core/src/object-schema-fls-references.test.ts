@@ -361,6 +361,20 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
         expect(served.relatedLists).toEqual(entries);
     });
 
+    it('[#41414] serves a placing group\'s tableColumns, formColumns and amountField naming a child column that shares the denied field\'s name', () => {
+        // They name fields of the CHILD the group places, as a relatedLists
+        // entry's columns do: the child's own projection governs them.
+        const group = {
+            key: 'lines', label: 'Lines', relatedList: 'task',
+            tableColumns: ['subject', 'secret_score'],
+            formColumns: [{ name: 'subject' }, { name: 'secret_score', label: 'Score' }],
+            inlineEdit: 'grid',
+            amountField: 'secret_score',
+        };
+        const served = mask({ name: 'thing', fields: fieldsWith({}), fieldGroups: [group] });
+        expect(served.fieldGroups).toEqual([group]);
+    });
+
     it('deletes an UNCLASSIFIED key that mentions the denied field — fail-safe, never a leak', () => {
         const served = mask({ name: 'thing', fields: fieldsWith(), futureKey: { pick: 'record.secret_score' }, otherKey: 'title' });
         expect(served).not.toHaveProperty('futureKey');

@@ -934,6 +934,13 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
         // [#35900] The group's own member list: field names of this object, so
         // a denied one is filtered out and the readable rest keep their order.
         fields: names,
+        // [#41414] The placed table's columns, entry columns and totals column
+        // name fields of the CHILD the group places, as a `relatedLists`
+        // entry's `columns` do, so they are kept like it: the child's own
+        // projection governs them, and its rows are read through it. Read as
+        // unclassified, an entry whose child field shares a denied parent
+        // field's name would be deleted. `inlineEdit` is a form factor.
+        tableColumns: keep, formColumns: keep, amountField: keep, inlineEdit: keep,
     })),
     tenancy: block({ enabled: keep, tenantField: pointer }),
     lifecycle: block({
