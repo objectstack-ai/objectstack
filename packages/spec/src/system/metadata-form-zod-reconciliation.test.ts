@@ -438,24 +438,24 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'landing',
     why: "planned, not yet rendered — each entry's `item` is refused at parse unless it names an openable entry of the app's own navigation, and its audience predicate is shape-checked, but no console opens an app on it until the landing redirect lands. A form control offered today would let an author set a landing nobody is sent to",
   },
-  // #41504 — a navigation row's `dataSource` is declared `[PLANNED — not yet
-  // rendered]` on the navigation item; the repeater's row inputs leave it out
-  // on purpose until a navigation renderer reads it.
+  // #41504 — the repeater's row inputs leave a navigation row's `dataSource`
+  // out on purpose. Its reader is in (the console's navigation gates, #39904
+  // flipped the ledger row `live`); what is left is the nested binding form.
   {
     kind: 'omit',
     type: 'app',
     path: 'navigation',
     key: 'dataSource',
-    why: "planned, not yet rendered — a navigation item's `dataSource` is validated at parse and its describe is marked `[PLANNED — not yet rendered]`, but no navigation renderer reads it yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+    why: "not offered by this reconciliation: the reader is in — the console's navigation gates read a navigation item's `dataSource` and bind the value its `path` selects as `data` for the entry's `visible` — but the binding is a nested object (`provider`, `read.url`, `read.method`, `path`, `face`), and its form would draw those inputs under every row of the repeater, so offering it is a form-face addition rather than a reconciliation of a scalar key. A stored value is kept by the row as it is",
   },
   // #41739 — an area's navigation rows share the app's row inputs, so the
-  // same planned key is left out there for the same reason.
+  // same key is left out there for the same reason.
   {
     kind: 'omit',
     type: 'app',
     path: 'areas.navigation',
     key: 'dataSource',
-    why: "planned, not yet rendered — an area's navigation items are the same item union as the app's own list, and their `dataSource` is the same `[PLANNED — not yet rendered]` key no navigation renderer reads yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+    why: "not offered by this reconciliation: an area's navigation items are the same item union as the app's own list and share its row inputs, so their `dataSource` is left out for the same reason — the reader is in, but the binding is a nested object whose form would draw its inputs under every row, a form-face addition rather than a reconciliation of a scalar key",
   },
   // #22228 — a field's cell formatting rules land spec-first the same way:
   // `planned` in the liveness ledger, read by no renderer until objectui's cell
