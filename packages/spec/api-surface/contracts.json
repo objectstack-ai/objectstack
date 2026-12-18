@@ -338,6 +338,8 @@
     "PRINCIPAL_SESSION_MAX_TTL_SECONDS (const)",
     "PendingActionRow (interface)",
     "PendingActionStatus (type)",
+    "PermissionSetAdjustmentSummary (interface)",
+    "PermissionSetCellSummary (interface)",
     "PermissionSetUsageSummary (interface)",
     "PlatformBaselineSetAdmission (interface)",
     "PlatformBaselineSetContribution (interface)",

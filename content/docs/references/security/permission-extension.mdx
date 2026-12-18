@@ -1,0 +1,178 @@
+---
+title: Permission Extension — Security Protocol
+navTitle: Permission Extension
+description: "Permission extension — the customer's difference on an installed app's permission set: only the cells the customer changed."
+---
+
+{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
+
+[ADR-0168 D3.3] Permission extension — the customer's difference on an
+installed app's permission set: only the cells the customer changed.
+
+A permission set an app package ships (`definePermissionSet`) is read-only
+to the customer as a whole. The customer adjusts it in place, under the
+set's own name, without cloning it: one `permission_extension` item, written
+into the app's paired `.custom` package (ADR-0146 D3) and stored under the
+set's name (one row per package per target, ADR-0168 D3). The item is a
+SPARSE permission set — its cells are named exactly as the set names them
+(`PermissionSetSchema`):
+
+ - `objects` — per object, the operation bits and the record scopes;
+ - `fields` — per `object.field`, `readable` and `editable`;
+ - `systemPermissions` — a set, so two lists: `add` and `remove`;
+ - `tabPermissions` — per app, its visibility.
+
+`extend` names the set, `package` the app package that ships it (stamped by
+the server), and `basedOn` the app's version at the write — advice for the
+upgrade notice only, gating nothing (ADR-0146 D2).
+
+The effective set, per cell: the extension's value where it names the cell,
+the app's current value everywhere else (ADR-0168 D2). Deleting the item
+returns the app's set. A cell the app changes in a later version follows
+the app unless the customer wrote it. The composition is the runtime's, at
+the security catalog read (`@objectstack/core` `createSecurityCatalogReader`).
+
+## Not carried (ADR-0168 D3.3)
+
+The set's `name`, its `label` and `description` (translation's), `isDefault`
+(the accept-or-decline of a suggestion to everyone), `adminScope`,
+`rowLevelSecurity` and the protection envelope. The shape is closed: what it
+does not carry is not adjustable through it.
+
+## Unreadable (ADR-0168 D4.7)
+
+A stored row of the pair that does not parse as this shape — an unknown cell
+name included — makes the set it targets grant NOTHING until the row is
+repaired or deleted. It never falls back to the app's value, which could
+widen.
+
+```ts
+// permission_extension in com.example.crm.custom, stored under crm_sales_user
+{ extend: 'crm_sales_user', package: 'com.example.crm', basedOn: '4.0.0',
+  objects: { crm_account: { allowExport: false } } }
+```
+
+<Callout type="info">
+**Source:** `packages/spec/src/security/permission-extension.zod.ts`
+</Callout>
+
+## TypeScript Usage
+
+```typescript
+import { PermissionExtensionSchema, PermissionExtensionFieldCellsSchema, PermissionExtensionObjectCellsSchema, PermissionExtensionSystemPermissionsSchema } from '@objectstack/spec/security';
+import type { PermissionExtension, PermissionExtensionFieldCells, PermissionExtensionObjectCells, PermissionExtensionSystemPermissions } from '@objectstack/spec/security';
+
+// Validate data
+const result = PermissionExtensionSchema.parse(data);
+```
+
+---
+
+## PermissionExtension
+
+The cells a customer changed on an installed app's permission set (ADR-0168 D3.3)
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **extend** | `string` | ✅ | Name of the app's permission set (shipped by an installed app package) to adjust |
+| **package** | `string` | ✅ | The app package that ships the set — the pair's base; stamped by the server |
+| **basedOn** | `string` | optional | The app's version when the adjustment was written — advice for the upgrade notice only |
+| **objects** | `Record<string, { allowRead?: boolean; allowCreate?: boolean; allowEdit?: boolean; allowDelete?: boolean; … }>` | optional | Per object, the operation bits and record scopes the customer changed |
+| **fields** | `Record<string, { readable?: boolean; editable?: boolean }>` | optional | Per `object.field`, the `readable` / `editable` cells the customer changed |
+| **systemPermissions** | `{ add?: string[]; remove?: string[] }` | optional | Feature permissions added to and removed from the app's set |
+| **tabPermissions** | `Record<string, Enum<'visible' \| 'hidden' \| 'default_on' \| 'default_off'>>` | optional | Per app, the visibility the customer set |
+
+### Nested Shape: `PermissionExtension.objects[string]`
+
+The object cells a permission extension changes, each the customer's value
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **allowRead** | `boolean` | optional | Read permission |
+| **allowCreate** | `boolean` | optional | Create permission |
+| **allowEdit** | `boolean` | optional | Edit permission (requires read on the composed entry) |
+| **allowDelete** | `boolean` | optional | Delete permission (requires read on the composed entry) |
+| **allowExport** | `boolean` | optional | Export permission |
+| **allowTransfer** | `boolean` | optional | Change record ownership |
+| **allowRestoreOwnDeleted** | `boolean` | optional | Recycle bin: restore the entries the caller deleted |
+| **manageRecycleBin** | `boolean` | optional | Recycle bin administration on this object |
+| **viewAllRecords** | `boolean` | optional | View All Data (bypass sharing) on this object |
+| **modifyAllRecords** | `boolean` | optional | Modify All Data (bypass sharing) on this object |
+| **viewAllFields** | `boolean` | optional | A read vote on every field of this object |
+| **readScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Read depth: own\|own_and_reports\|unit\|unit_and_below\|org |
+| **writeScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Write depth: own\|own_and_reports\|unit\|unit_and_below\|org |
+
+### Nested Shape: `PermissionExtension.fields[string]`
+
+The field cells a permission extension changes, each the customer's value
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **readable** | `boolean` | optional | Field read access |
+| **editable** | `boolean` | optional | Field edit access |
+
+### Nested Shape: `PermissionExtension.systemPermissions`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **add** | `string[]` | optional | Feature permissions the set grants in addition to the app's |
+| **remove** | `string[]` | optional | Feature permissions of the app's set it no longer grants |
+
+
+---
+
+## PermissionExtensionFieldCells
+
+The field cells a permission extension changes, each the customer's value
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **readable** | `boolean` | optional | Field read access |
+| **editable** | `boolean` | optional | Field edit access |
+
+
+---
+
+## PermissionExtensionObjectCells
+
+The object cells a permission extension changes, each the customer's value
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **allowRead** | `boolean` | optional | Read permission |
+| **allowCreate** | `boolean` | optional | Create permission |
+| **allowEdit** | `boolean` | optional | Edit permission (requires read on the composed entry) |
+| **allowDelete** | `boolean` | optional | Delete permission (requires read on the composed entry) |
+| **allowExport** | `boolean` | optional | Export permission |
+| **allowTransfer** | `boolean` | optional | Change record ownership |
+| **allowRestoreOwnDeleted** | `boolean` | optional | Recycle bin: restore the entries the caller deleted |
+| **manageRecycleBin** | `boolean` | optional | Recycle bin administration on this object |
+| **viewAllRecords** | `boolean` | optional | View All Data (bypass sharing) on this object |
+| **modifyAllRecords** | `boolean` | optional | Modify All Data (bypass sharing) on this object |
+| **viewAllFields** | `boolean` | optional | A read vote on every field of this object |
+| **readScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Read depth: own\|own_and_reports\|unit\|unit_and_below\|org |
+| **writeScope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | Write depth: own\|own_and_reports\|unit\|unit_and_below\|org |
+
+
+---
+
+## PermissionExtensionSystemPermissions
+
+Feature permissions added to and removed from the app's set
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **add** | `string[]` | optional | Feature permissions the set grants in addition to the app's |
+| **remove** | `string[]` | optional | Feature permissions of the app's set it no longer grants |
+
+
+---
+

@@ -125,6 +125,7 @@ Installed package row whose manifest is the assembled package body
 | **books** | `{ name: string; label?: string; description?: string; slug?: string; … }[]` | optional | Documentation navigation spines — ordered groups with derived membership (ADR-0046 §6) |
 | **positions** | `{ name: string; label: string; description?: string; permissionSets?: string[]; … }[]` | optional | Positions — flat capability-distribution groups (ADR-0090 D3) |
 | **positionExtensions** | `{ extend: string; addSets?: object[]; removeSets?: string[]; basedOn?: string }[]` | optional | Permission sets added to or removed from installed apps' positions (the app's paired `.custom` package only) |
+| **permissionExtensions** | `{ extend: string; package: string; basedOn?: string; objects?: Record<string, object>; … }[]` | optional | Cells changed on installed apps' permission sets (the app's paired `.custom` package only) |
 | **sharingRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | Record Sharing Rules |
 | **queues** | `{ name: string; label: string; description?: string; members?: object[]; … }[]` | optional | [ADR-0142 D1] Ownership queues — named sets of people records can sit in until a member claims them |
 | **assignmentRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | [ADR-0142 D5] Assignment rules — route new ownerless records to a queue or a person, once, on insert |
@@ -387,6 +388,7 @@ This schema accepts one of the following structures:
 | **books** | `{ name: string; label?: string; description?: string; slug?: string; … }[]` | optional | Documentation navigation spines — ordered groups with derived membership (ADR-0046 §6) |
 | **positions** | `{ name: string; label: string; description?: string; permissionSets?: string[]; … }[]` | optional | Positions — flat capability-distribution groups (ADR-0090 D3) |
 | **positionExtensions** | `{ extend: string; addSets?: object[]; removeSets?: string[]; basedOn?: string }[]` | optional | Permission sets added to or removed from installed apps' positions (the app's paired `.custom` package only) |
+| **permissionExtensions** | `{ extend: string; package: string; basedOn?: string; objects?: Record<string, object>; … }[]` | optional | Cells changed on installed apps' permission sets (the app's paired `.custom` package only) |
 | **sharingRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | Record Sharing Rules |
 | **queues** | `{ name: string; label: string; description?: string; members?: object[]; … }[]` | optional | [ADR-0142 D1] Ownership queues — named sets of people records can sit in until a member claims them |
 | **assignmentRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | [ADR-0142 D5] Assignment rules — route new ownerless records to a queue or a person, once, on insert |
