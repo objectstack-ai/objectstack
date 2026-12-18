@@ -659,6 +659,13 @@ export interface FeedItem {
    * carries the column (objectstack#25959). Names only, never values.
    */
   changedFields?: string[];
+  /**
+   * The row's recorded details were not served to this reader
+   * (`auditRowDetailsWithheld` / `activityRowDetailsWithheld` in
+   * `@object-ui/core`): the timeline reads "Details not shown for now" in
+   * place of its summary and its before and after values.
+   */
+  detailsWithheld?: boolean;
 }
 
 /**

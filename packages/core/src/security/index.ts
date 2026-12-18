@@ -585,6 +585,23 @@ export {
   type SecurityCatalogResolution,
 } from './security-catalog.js';
 
+// ADR-0168 D3.2 — the ONE answer to "which sets does this position distribute":
+// the app's declared sets with the customer's `position_extension` difference
+// composed beside them (never a new definition object), each with its scope.
+export {
+  positionGrantedSets,
+  positionGrantedSetsByName,
+  readPositionAdjustment,
+  declaredPositionSetNames,
+  adjustablePositionOwner,
+  POSITION_EXTENSION_TYPE,
+  type PositionGrantedSet,
+  type PositionGrantedSets,
+  type PositionAddedSet,
+  type PositionAdjustmentRead,
+  type PositionAdjustmentSkip,
+} from './position-granted-sets.js';
+
 // ADR-0150 D8 — a grant whose package no longer serves its set confers nothing
 // beside a grant of the same user, set and organization bound to the holder it
 // reads: the authorization resolver and the boot report ask the one rule.

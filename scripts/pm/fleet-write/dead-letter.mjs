@@ -40,8 +40,8 @@
  * prints NEVER STARTED, so its run carries no guarantee to break. So until `UNSTAMPED_ACCEPTED_UNTIL` the envelope
  * admits a payload WITHOUT `dispatched_at` and the relay runs it with no age judgement, saying so on one line; from
  * that instant (on the judging clock) a missing stamp is refused by name like any other envelope key. A stamped
- * payload is judged in full throughout. The window is one week past the day this was written; it retires by the
- * clock, with no second change.
+ * payload is judged in full throughout. The window closes at the instant `UNSTAMPED_ACCEPTED_UNTIL` names
+ * (2026-12-25T00:00Z); it retires by the clock, with no second change.
  *
  * ## The two numbers, and their order against the seat's ceilings
  *
@@ -236,8 +236,8 @@ export async function deadLetterTableBattery({ t, battery, validatePayload, fixt
 }
 
 export const DEAD_LETTER_SEAT_BATTERY = Object.freeze({
-  name: 'the dead-letter at the seat: every payload stamped with dispatched_at at packing and re-stamped with the poller\'s own clock after the pace turn, immediately before the fetch; the start window is exactly the never-started reading point and inside the completion ceiling; a no-run on a page that is not full or an unstarted run read 150 s or more after the dispatch is NEVER STARTED with the resend-is-safe words, an earlier reading, a shortened start window, a full or unreadable run list, a status-less row or a started run stays plain UNCONFIRMED',
-  cases: 12,
+  name: 'the dead-letter at the seat: every payload stamped with dispatched_at at packing and re-stamped with the poller\'s own clock after the pace turn, immediately before the fetch; the start window is exactly the never-started reading point and inside the completion ceiling; a no-run on a page that is not full or an unstarted run read 150 s or more after the dispatch is NEVER STARTED with the resend-is-safe words, an earlier reading, a shortened start window, a full or unreadable run list, a status-less row, a run whose later answers name no status or a started run stays plain UNCONFIRMED',
+  cases: 13,
 });
 
 /**
@@ -269,6 +269,8 @@ export async function deadLetterSeatBattery({ t, battery, packRequest, drive, RU
   t('⛔ a no-run read on a FULL page of the run list is no reading: plain UNCONFIRMED, and the detail says the page was full', [full.state, full.neverStarted, String(full.detail).includes('FULL page')], ['no-run', false, true]);
   const statusless = await drive({ runs: () => [{ ...RUN('queued'), status: null }], one: () => ({ ...RUN('queued'), status: null }) }, ceilings());
   t('a found run whose rows never name a status is no reading either', [statusless.state, statusless.neverStarted], ['timeout', false]);
+  const listedOnce = await drive({ runs: () => [RUN('queued')], one: () => ({ ...RUN('queued'), status: undefined }) }, ceilings());
+  t('⛔ a run read queued once, then answered 200 with no status, keeps its FIRST reading\'s time: plain UNCONFIRMED, never dated to the later answers', [listedOnce.state, listedOnce.neverStarted, unconfirmedText(listedOnce).includes('do not re-run')], ['timeout', false, true]);
   // The pace turn: a 30 s gap held before the fetch is spent BEFORE the clock the relay and the poller share starts.
   const paceFile = freshPaceFile();
   const paceDeps = (clock) => ({ file: paceFile, env: { OS_PM_WRITE_MIN_GAP_MS: '30000' }, lease: false, now: clock.now, sleep: async (ms) => clock.advance(ms), sleepSync: (ms) => clock.advance(ms), log: () => {}, exit: (code) => { throw new Error(`pace exit ${code}`); } });

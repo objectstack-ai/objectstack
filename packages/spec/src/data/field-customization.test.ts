@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { BASE_FIELD_DISPLAY_WHITELIST, EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from './field-customization';
+import { BASE_FIELD_DISPLAY_WHITELIST, EXTENSION_FIELD_SUFFIX, isExtensionFieldName, isPlatformObjectSchema } from './field-customization';
 import { FieldSchema, SelectOptionSchema } from './field.zod';
 import { ObjectExtensionSchema, ObjectSchema } from './object.zod';
 
@@ -473,5 +473,17 @@ describe('extension `fields` keys — the field map\'s own key grammar', () => {
         .some((i) => i.code === 'invalid_key' && i.path.join('.') === `fields.${key}`);
       expect(refusedAtKey, key).toBe(!admitted.includes(key));
     }
+  });
+});
+
+describe('[ADR-0168 D5 row 2] isPlatformObjectSchema — the one platform-object test', () => {
+  it('is an `isSystem` object or a `sys_` name, and nothing else', () => {
+    expect(isPlatformObjectSchema({ name: 'crm_audit_entry', isSystem: true })).toBe(true);
+    expect(isPlatformObjectSchema({ name: 'sys_user' })).toBe(true);
+    expect(isPlatformObjectSchema({ name: 'crm_account', isSystem: false })).toBe(false);
+    expect(isPlatformObjectSchema({ name: 'crm_sys_note' })).toBe(false);
+    // Tolerant of an unparsed definition: a truthy non-boolean is not `true`.
+    expect(isPlatformObjectSchema({ name: 'crm_account', isSystem: 'true' })).toBe(false);
+    for (const value of [undefined, null, 'sys_user', 42, []]) expect(isPlatformObjectSchema(value)).toBe(false);
   });
 });

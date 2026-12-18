@@ -26,6 +26,9 @@
  *                                                            webhook (`webhook`) on/off
  *                                                            for this deployment (`./catalog-activation.ts`);
  *                                                            `?package=` names a permission set's package
+ *   GET  /security/object-default-visibility[/:object]    → per object: effective / app default / adjusted
+ *   PUT  /security/object-default-visibility/:object      → set an installed app's object's default
+ *                                                            visibility (`./object-default-visibility.ts`)
  *   POST /security/permission-sets/:name/clone            → copy a permission set's whole definition
  *                                                            under a new name (`./permission-set-clone.ts`);
  *                                                            `?package=` names the source set's package
@@ -37,6 +40,7 @@ import {
 } from '@objectstack/core';
 import { isCatalogActivationWrite, handleCatalogActivationWrite } from './catalog-activation.js';
 import { isPermissionSetCloneWrite, handlePermissionSetCloneWrite } from './permission-set-clone.js';
+import { isObjectDefaultVisibilityRequest, handleObjectDefaultVisibilityRequest } from './object-default-visibility.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
@@ -121,6 +125,13 @@ export async function handleSecurityRequest(
     // behind the metadata door's own authority (`./permission-set-clone.ts`).
     if (isPermissionSetCloneWrite(activationParts, method.toUpperCase())) {
         return handlePermissionSetCloneWrite(deps, activationParts, _body, context, query);
+    }
+
+    // [ADR-0168 D3.1] THE OBJECT DEFAULT VISIBILITY DOOR — an installed app's
+    // object's default visibility as the customer sets it, written key by key
+    // through the metadata protocol (`./object-default-visibility.ts`).
+    if (isObjectDefaultVisibilityRequest(activationParts, method.toUpperCase())) {
+        return handleObjectDefaultVisibilityRequest(deps, activationParts, method.toUpperCase(), _body, context, query);
     }
 
     // [#4127 batch 3] The `as any` was the only thing between this call and

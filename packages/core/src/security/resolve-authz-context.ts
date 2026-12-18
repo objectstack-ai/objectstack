@@ -95,6 +95,8 @@ import {
   type SecurityCatalogReader,
   type SecurityCatalogReferenceScope,
 } from './security-catalog.js';
+// [ADR-0168 D3.2] A position's sets: the app's declaration with the customer's difference beside it.
+import { positionGrantedSets } from './position-granted-sets.js';
 import type { PermissionSetAddressParsed } from '@objectstack/spec/kernel';
 import { resolveSystemWriteOrganization, type SystemWriteOrganizationDecision } from './system-write-organization.js';
 import { METADATA_ACTIVATION_TABLE } from '../utils/metadata-activation-store.js';
@@ -1745,17 +1747,6 @@ async function readCatalogLedgerRows(ql: any): Promise<any[]> {
   );
 }
 
-/**
- * [ADR-0131 D3/D4] The permission sets a position definition names
- * (`PositionSchema.permissionSets`), in declared order — the position → set
- * binding, read from the definition and from no junction row.
- */
-function positionSetNamesOf(definition: Readonly<Record<string, unknown>> | undefined): string[] {
-  const value = definition?.permissionSets;
-  if (!Array.isArray(value)) return [];
-  return value.filter((n): n is string => typeof n === 'string' && n !== '');
-}
-
 /** What §6b derives from one held set: its catalog body, read from the definition. */
 interface CatalogSetBody {
   name: string;
@@ -1862,11 +1853,14 @@ async function positionSetBodies(
   catalog: SecurityCatalogReader | undefined,
   name: string,
   positionName: string,
-  position: SecurityCatalogEntry | undefined,
+  scope: SecurityCatalogReferenceScope | undefined,
 ): Promise<CatalogSetBody[]> {
   const scopes = audienceAnchorSetScopesOf(ql, positionName, name);
   if (!scopes) {
-    const body = await catalogSetBody(catalog, name, position);
+    // [ADR-0168 D3.2] The scope {@link positionGrantedSets} answered for this
+    // set: the app's own sets from the position's package (ADR-0150 D7), an
+    // added set from the package written on it, or the environment's.
+    const body = await catalogSetBody(catalog, name, undefined, scope);
     return body ? [body] : [];
   }
   const bodies: CatalogSetBody[] = [];
@@ -1877,15 +1871,26 @@ async function positionSetBodies(
   return bodies;
 }
 
-/** What {@link positionBoundSetNames} reads: each position's set names, and the position each was read from. */
+/** What {@link positionBoundSetNames} reads: each position's set names, and the scope each is read in. */
 interface PositionBindings {
-  /** The sets each position's definition names, in declared order. */
-  named: Map<string, string[]>;
   /**
-   * [ADR-0150 D7] The catalog entry of each position read — what each of its
-   * sets resolves from ({@link catalogSetBody}'s `position`).
+   * [ADR-0168 D3.2] The sets each position distributes, in order — the app's
+   * declared sets less the customer's `removeSets`, then `addSets`
+   * ({@link positionGrantedSets}).
    */
+  named: Map<string, string[]>;
+  /** The catalog entry of each position read (its definition is the app's own object). */
   entries: Map<string, SecurityCatalogEntry>;
+  /**
+   * [ADR-0150 D7, ADR-0168 D3.2] The scope each set of each position resolves
+   * in ({@link catalogSetBody}'s `stored` scope), by position then set name.
+   */
+  scopes: Map<string, Map<string, SecurityCatalogReferenceScope>>;
+}
+
+/** The scope {@link positionBoundSetNames} answered for `setName` on `positionName`. */
+function positionSetScope(bindings: Pick<PositionBindings, 'scopes'>, positionName: string, setName: string): SecurityCatalogReferenceScope | undefined {
+  return bindings.scopes.get(positionName)?.get(setName);
 }
 
 /**
@@ -1902,13 +1907,22 @@ async function positionBoundSetNames(
 ): Promise<PositionBindings> {
   const named = new Map<string, string[]>();
   const entries = new Map<string, SecurityCatalogEntry>();
-  if (!catalog) return { named, entries };
+  const scopes = new Map<string, Map<string, SecurityCatalogReferenceScope>>();
+  if (!catalog) return { named, entries, scopes };
   for (const positionName of positions) {
     const entry = await catalog.resolve('position', positionName);
-    if (entry) entries.set(positionName, entry);
-    named.set(positionName, positionSetNamesOf(entry?.definition));
+    if (!entry) {
+      named.set(positionName, []);
+      continue;
+    }
+    entries.set(positionName, entry);
+    // [ADR-0168 D3.2] THE one function: the app's sets with the customer's
+    // difference beside them; an unreadable difference distributes nothing (D4.7).
+    const granted = await positionGrantedSets(catalog, entry);
+    named.set(positionName, granted.sets.map((set) => set.name));
+    scopes.set(positionName, new Map(granted.sets.map((set) => [set.name, set.scope])));
   }
-  return { named, entries };
+  return { named, entries, scopes };
 }
 
 /**
@@ -2041,7 +2055,8 @@ export async function readPositionGrantsInForce(
 }> {
   const names = [...new Set(positions.filter((n) => typeof n === 'string' && n !== ''))];
   const catalog = securityCatalogReaderOf(ql);
-  const { named: namedByPosition, entries: positionEntries } = await positionBoundSetNames(catalog, names);
+  const bindings = await positionBoundSetNames(catalog, names);
+  const namedByPosition = bindings.named;
   const disabled = await readDisabledCatalogNames(ql, names, [...namedByPosition.values()].flat());
   const inForce = setsInForceByPosition(names, namedByPosition, disabled);
   const addresses = new Map<string, PermissionSetAddressParsed[]>();
@@ -2051,7 +2066,7 @@ export async function readPositionGrantsInForce(
     for (const setName of setNames) {
       if (held.includes(setName)) continue;
       // [ADR-0150 D7] Resolved from the position's package; [D4] switched off per holder.
-      for (const body of await positionSetBodies(ql, catalog, setName, positionName, positionEntries.get(positionName))) {
+      for (const body of await positionSetBodies(ql, catalog, setName, positionName, positionSetScope(bindings, positionName, setName))) {
         if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
         if (!held.includes(setName)) held.push(setName);
         heldAddresses.push({ packageId: body.packageId, name: body.name });
@@ -2561,7 +2576,7 @@ async function resolveGuestAnchorGrants(
   if (disabled.positions.has(GUEST_POSITION)) return grants;
   const bodies: CatalogSetBody[] = [];
   for (const name of bound) {
-    for (const body of await positionSetBodies(ql, catalog, name, GUEST_POSITION, guestBindings.entries.get(GUEST_POSITION))) {
+    for (const body of await positionSetBodies(ql, catalog, name, GUEST_POSITION, positionSetScope(guestBindings, GUEST_POSITION, name))) {
       // [ADR-0150 D4] Switched off per holder: the one this name resolved to.
       if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
       if (!bodies.some((b) => b.name === body.name && b.packageId === body.packageId)) bodies.push(body);
@@ -2934,22 +2949,23 @@ export async function resolveUserAuthzGrants(
   //     rows are Leg 1's, so judging them costs no read and no leg.
   const readPositionLedger = async (): Promise<{
     namedByPosition: Map<string, string[]>;
-    positionEntries: Map<string, SecurityCatalogEntry>;
+    positionBindings: PositionBindings;
     disabled: DisabledCatalogItems;
   }> => {
     // The definitions first (in-process), so the ledger's answer covers every
     // position and every set this resolution may grant. The rows were read in
     // Leg 1; only the names asked about are judged ({@link disabledCatalogItemsOf}).
-    const { named: namedByPosition, entries: positionEntries } = await positionBoundSetNames(catalog, grants.positions);
+    const positionBindings = await positionBoundSetNames(catalog, grants.positions);
+    const namedByPosition = positionBindings.named;
     if (!ledgerLeg.ok) throw ledgerLeg.error;
     const disabled = await disabledCatalogItemsOf(ql, ledgerLeg.rows, [
       ...grants.positions,
       ...ledgerSetNames,
       ...[...namedByPosition.values()].flat(),
     ]);
-    return { namedByPosition, positionEntries, disabled };
+    return { namedByPosition, positionBindings, disabled };
   };
-  const [defaultOrganizationId, { namedByPosition, positionEntries, disabled }] = await Promise.all([
+  const [defaultOrganizationId, { namedByPosition, positionBindings, disabled }] = await Promise.all([
     anchorReadsDefaultOrganization ? memoisedDefaultOrganizationId(ql) : Promise.resolve(undefined),
     readPositionLedger(),
   ]);
@@ -3061,7 +3077,7 @@ export async function resolveUserAuthzGrants(
     // set another position names in a scope that resolves it — and a name a
     // grant row already took may name another holder here, which is granted
     // too (`take` keys by holder).
-    for (const body of await positionSetBodies(ql, catalog, name, positionName, positionEntries.get(positionName))) {
+    for (const body of await positionSetBodies(ql, catalog, name, positionName, positionSetScope(positionBindings, positionName, name))) {
       take(body, !permissionSetSwitchedOff(disabled, body.packageId, body.name));
     }
   }

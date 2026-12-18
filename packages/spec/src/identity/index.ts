@@ -3,6 +3,8 @@
 export * from './identity.zod';
 export * from './protocol';
 export * from './position.zod';
+// [ADR-0168 D3.2] The customer's difference on an app's position (`position_extension`).
+export * from './position-extension.zod';
 export { positionForm } from './position.metadata-form';
 export * from './organization.zod';
 export * from './scim.zod';

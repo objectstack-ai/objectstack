@@ -9,6 +9,8 @@
     "identity/Member",
     "identity/Organization",
     "identity/Position",
+    "identity/PositionExtension",
+    "identity/PositionExtensionAddedSet",
     "identity/SCIMAddress",
     "identity/SCIMBulkOperation",
     "identity/SCIMBulkRequest",

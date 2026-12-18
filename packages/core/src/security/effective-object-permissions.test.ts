@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { objectPermissionGrants } from '@objectstack/spec/security';
+import { FieldPermissionSchema, objectPermissionGrants } from '@objectstack/spec/security';
 import {
   buildEffectiveFieldPermissions,
   buildEffectiveObjectPermissions,
@@ -836,12 +836,50 @@ describe('[#28877] an object of a disabled package leaves the map', () => {
 });
 
 describe('fieldPermissionVote (#25866)', () => {
-  it('an entry without a `when` votes as declared under every verdict, `=== true` as the merges always read it', () => {
+  it('an entry without a `when` votes as declared under every verdict, a spelled bit only when it is `true`', () => {
     for (const verdict of ['matched', 'unmatched', 'unjudged'] as const) {
       expect(fieldPermissionVote({ readable: true, editable: true }, verdict)).toEqual({ readable: true, editable: true });
       expect(fieldPermissionVote({ readable: false, editable: false }, verdict)).toEqual({ readable: false, editable: false });
-      expect(fieldPermissionVote({}, verdict)).toEqual({ readable: false, editable: false });
+      // A value that is not a boolean grants nothing.
+      expect(fieldPermissionVote({ readable: 'yes', editable: 1 } as never, verdict)).toEqual({ readable: false, editable: false });
     }
+  });
+
+  // A stored permission set reaches the merges as its author saved it,
+  // unparsed: an omitted bit must vote what `FieldPermissionSchema` parses it to.
+  it('an omitted bit votes the schema default, read off `FieldPermissionSchema` itself', () => {
+    const defaults = FieldPermissionSchema.parse({});
+    expect(defaults).toEqual({ readable: true, editable: false });
+    for (const verdict of ['matched', 'unmatched', 'unjudged'] as const) {
+      expect(fieldPermissionVote({}, verdict)).toEqual({ readable: defaults.readable, editable: defaults.editable });
+      // The stored row the card names: `{ editable: false }` is a read grant.
+      expect(fieldPermissionVote({ editable: false }, verdict)).toEqual({ readable: true, editable: false });
+      expect(fieldPermissionVote({ editable: true }, verdict)).toEqual({ readable: true, editable: true });
+      expect(fieldPermissionVote({ readable: false }, verdict)).toEqual({ readable: false, editable: false });
+    }
+    // Every vote equals the vote of the parsed entry.
+    for (const entry of [{}, { editable: false }, { editable: true }, { readable: false }, { readable: true }]) {
+      expect(fieldPermissionVote(entry, 'matched')).toEqual(fieldPermissionVote(FieldPermissionSchema.parse(entry), 'matched'));
+    }
+    // A row-conditioned entry that omits `readable` reads as declared (row-blind), its edit as before.
+    const lock = { editable: false, when: "status == 'approved'" };
+    expect(fieldPermissionVote(lock, 'matched')).toEqual({ readable: true, editable: false });
+    expect(fieldPermissionVote(lock, 'unmatched')).toBeNull();
+    expect(fieldPermissionVote(lock, 'unjudged')).toEqual({ readable: true, editable: false });
+  });
+
+  // Only a row the schema accepts takes its defaults: a row it refuses keeps
+  // the spelled-only reading, so an omitted bit there grants nothing.
+  it('a row the schema refuses votes only what it spells, an omitted bit granting nothing', () => {
+    const refused: unknown[] = [{ hidden: true }, { visible: false }, { read: false }, { editable: 'no' }, false, true, 'readable', 0, []];
+    for (const entry of refused) {
+      expect(FieldPermissionSchema.safeParse(entry).success).toBe(false);
+      for (const verdict of ['matched', 'unmatched', 'unjudged'] as const) {
+        expect(fieldPermissionVote(entry as never, verdict)).toEqual({ readable: false, editable: false });
+      }
+    }
+    // A refused row still votes a bit it spells `true`.
+    expect(fieldPermissionVote({ readable: true, hidden: true } as never, 'matched')).toEqual({ readable: true, editable: false });
   });
 
   it('a conditioned entry votes as declared when matched, is ABSENT when unmatched, and is its lock when unjudged', () => {
@@ -883,6 +921,17 @@ describe('buildEffectiveFieldPermissions (#25866)', () => {
       { fields: { 'deal.amount': { readable: true, editable: true } } },
     ]);
     expect(widened).toEqual({ 'deal.amount': { readable: true, editable: true } });
+  });
+
+  it('a stored field row without `readable` votes a read, as the schema default says', () => {
+    // The only set naming the field omits `readable`: unparsed, the merge used to hide the field.
+    expect(buildEffectiveFieldPermissions([{ fields: { 'deal.amount': { editable: false } } }])).toEqual({
+      'deal.amount': { readable: true, editable: false },
+    });
+    // Control: an explicit `readable: false` still hides it.
+    expect(buildEffectiveFieldPermissions([{ fields: { 'deal.amount': { readable: false } } }])).toEqual({
+      'deal.amount': { readable: false, editable: false },
+    });
   });
 
   // [ADR-0066 ⑧, v19, #36055] `viewAllFields` is the only "every field"

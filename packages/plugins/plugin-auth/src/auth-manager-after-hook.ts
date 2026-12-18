@@ -73,6 +73,7 @@ import { readRequestClientAddress } from './request-client-address.js';
 import { stampRoleChangeGrantedSet } from './role-change-granted-set.js';
 import { attachSessionToCredentialResponse } from './session-envelope-completion.js';
 import { SSO_PROVIDER_DELETE_PATH } from './sign-in-method-floor.js';
+import { DEVICE_APPROVE_PATH, recordDeviceApprovalSignIn } from './sso-session-provider.js';
 import { resetVerifiedOnTwoFactorReenrollment } from './two-factor-reenrollment-verified-reset.js';
 import { echoInstalledSessionToken } from './two-factor-rotated-token-echo.js';
 import { endSessionsOpenedAsBy } from './user-session-sweep-ends-opened-as.js';
@@ -431,6 +432,11 @@ export async function globalAfterHook(this: AfterHookHost, ctx: any) {
   // vendor's writes).
   // See `sso-provider-lifecycle.ts`.
   if (ctx?.path === SSO_PROVIDER_DELETE_PATH) await this.settleSsoProviderDelete(ctx);
+
+  // An approved device code carries how the approving session was signed in,
+  // so the device's session inherits it (`sso-session-provider.ts`). A code
+  // that carries nothing mints a session that vouches for nothing.
+  if (ctx?.path === DEVICE_APPROVE_PATH) await recordDeviceApprovalSignIn(ctx, this.getDataEngine());
 
   // A refused platform sign-in: the environment's callback hands the host's
   // reason on to the sign-in page (`oauth-callback-refusal-reason.ts`).

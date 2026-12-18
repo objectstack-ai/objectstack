@@ -3548,6 +3548,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  position_extension: {
+    label: "직위 확장",
+    description: "고객이 설치된 앱의 직위에 추가하거나 제거하는 권한 세트"
+  },
   capability: {
     label: "시스템 권한",
     description: "패키지가 정의하는 권한으로, 권한 세트를 통해 부여합니다"

@@ -71,6 +71,7 @@
  */
 
 import { activityFieldChangesOf, type ActivityFieldChange } from '@object-ui/plugin-detail/core';
+import { activityRowDetailsWithheld } from '@object-ui/core';
 
 /**
  * What the shell's activity surfaces can present a row AS.
@@ -112,6 +113,12 @@ export interface ActivityItem {
    * is the server's sentence for the same change.
    */
   fieldChanges?: ActivityFieldChange[];
+  /**
+   * The row is a record write served without its recorded details
+   * (`activityRowDetailsWithheld`, `@object-ui/core`): `description` is empty
+   * and the line reads "Details not shown for now".
+   */
+  detailsWithheld?: boolean;
 }
 
 /**
@@ -300,7 +307,9 @@ export function isOwnPreferenceEditRow(row: Record<string, unknown>): boolean {
  *
  * `null` covers exactly what `mapActivityRows` used to drop with a `.filter()`
  * ahead of its `.map()`: a row that names no action (`type` is not a string) or
- * says nothing (`summary` blank); and a person's edit of their own preferences,
+ * says nothing (`summary` blank) — except a record write served without its
+ * recorded details, which is kept and says so ({@link ActivityItem.detailsWithheld});
+ * and a person's edit of their own preferences,
  * which is not organization activity ({@link isOwnPreferenceEditRow}). Raw rows carry plugin-audit's column names
  * (`summary` / `actor_name` / `object_name` / `timestamp`); casting one straight
  * through leaves every field `undefined`, which is what once rendered the
@@ -317,7 +326,8 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
   if (typeof r.type !== 'string') return null;
   if (isOwnPreferenceEditRow(r)) return null;
   const description = String(r.summary ?? '').trim();
-  if (description.length === 0) return null;
+  const detailsWithheld = activityRowDetailsWithheld(r);
+  if (description.length === 0 && !detailsWithheld) return null;
   const fieldChanges = activityFieldChangesOf(r);
   return {
     id: String(r.id),
@@ -328,5 +338,6 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
     description: String(r.summary ?? ''),
     timestamp: activityRowTimestamp(r),
     ...(fieldChanges ? { fieldChanges } : {}),
+    ...(detailsWithheld ? { detailsWithheld: true } : {}),
   };
 }

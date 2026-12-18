@@ -274,7 +274,8 @@ describe('[#15780] the compiled TEXT, per dialect — all three compilers', () =
     // REPLACEs over `CAST(… AS BINARY)`, so the fold is ASCII-only and the
     // comparison is byte-wise whatever the column's collation says.
     const out = await nativeSql({ name: { $icontains: 'acme' } }, 'mysql');
-    expect(out.sql).toContain(`REPLACE(REPLACE(CAST("name" AS BINARY), 'A', 'a')`);
+    // [#41875] In MySQL's identifier quote, the backtick.
+    expect(out.sql).toContain("REPLACE(REPLACE(CAST(`name` AS BINARY), 'A', 'a')");
     expect(out.sql).toContain("REPLACE(REPLACE(CAST($1 AS BINARY), 'A', 'a')");
     expect(out.sql).toContain(' LIKE ');
     expect(out.sql).toContain('ESCAPE $2');
@@ -288,7 +289,7 @@ describe('[#15780] the compiled TEXT, per dialect — all three compilers', () =
       't',
       { dialect: 'mysql' },
     );
-    expect(scoped.sql).toContain('CAST("t"."name" AS BINARY)');
+    expect(scoped.sql).toContain('CAST(`t`.`name` AS BINARY)');
     expect(scoped.sql).toContain('CAST(? AS BINARY)');
     expect(scoped.params).toEqual(['%acme%', '\\']);
   });

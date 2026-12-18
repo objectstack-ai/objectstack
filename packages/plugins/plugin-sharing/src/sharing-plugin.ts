@@ -115,6 +115,7 @@ import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstac
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
+import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 
 /**
@@ -1548,6 +1549,19 @@ export class SharingServicePlugin implements Plugin {
           ctx.logger.warn('SharingServicePlugin: declared rule backfill (kernel:bootstrapped) failed — no rule ' +
             'version is recorded, so the next boot runs it again', { error: err?.message });
         }
+      }
+      // [ADR-0168 M1, D4.7] …and every object served narrower than its app
+      // declares it (a customer's difference, or an unreadable one served
+      // `private`) has its rules reconciled, so a rule shares what it says on
+      // the records that exist. See `adjusted-default-visibility-reconcile.ts`.
+      try {
+        await reconcileAdjustedDefaultVisibilityAtBoot(
+          (this.engine as { registry?: AdjustedVisibilityRegistry } | undefined)?.registry,
+          this.ruleService,
+          ctx.logger as any,
+        );
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: adjusted default-visibility reconcile (kernel:bootstrapped) failed', { error: err?.message });
       }
       // Withdrawal is now complete for this boot; runtime rule writes own it
       // from here (see bindRuleRebindTriggers).
