@@ -27,6 +27,7 @@
  *     `sys_metadata_history`).
  */
 
+import type { DetailsBodyBinding } from './ResourceDetailsForm.js';
 import type { ComponentType, ReactNode } from 'react';
 
 /**
@@ -310,6 +311,16 @@ export interface MetadataResourceConfig {
    * no-op for drafts it does not recognise.
    */
   fromDraft?: (draft: Record<string, unknown>) => Record<string, unknown>;
+
+  /**
+   * Where the item keeps the body its Details form edits, when the type's
+   * served form names body keys one level below the stored item (a ViewItem's
+   * list body under `config`, objectstack#41761). The Details form is then
+   * drawn over the body plus the named envelope rows, and writes each row back
+   * where it lives (`ResourceDetailsForm.tsx`). Absent → the form is drawn
+   * over the item itself.
+   */
+  detailsBody?: DetailsBodyBinding;
 
   /**
    * Optional schema override for create mode only. When present, the

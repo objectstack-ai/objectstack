@@ -154,7 +154,7 @@ const REF_WALK_MAP_KEYS: ReadonlySet<string> = new Set([
  * reference, so every type that carries none renders from the very same object
  * it does today.
  */
-function inlineSchemaRefs(doc: JsonSchema | undefined): JsonSchema | undefined {
+export function inlineSchemaRefs(doc: JsonSchema | undefined): JsonSchema | undefined {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return doc;
 
   /** The target of a LOCAL pointer into this document's own definitions. */
@@ -345,7 +345,7 @@ function valueContradictions(branch: JsonSchema, value: Record<string, unknown>)
  * inputs instead of a raw JSON blob — and by `SchemaFormBody` for a
  * served schema whose TOP level is a union (the `view` type).
  */
-function resolveUnionBranch(
+export function resolveUnionBranch(
   schema: JsonSchema | undefined,
   value: unknown,
 ): JsonSchema | undefined {
