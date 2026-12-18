@@ -402,7 +402,7 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
   it('email_template, the forget shape: the A-bound row deleted beside the package-less row, then B uninstalled, answers a restart with A', async () => {
     const type = 'email_template';
     // The store keeps the canonical member as `null` (`overlayMemberValue`).
-    const rows = [{ ...storedRow(type, 'env row', null), bundle_member: null }, { ...storedRow(type, 'alpha row', A), bundle_member: null }];
+    const rows: Row[] = [{ ...storedRow(type, 'env row', null), bundle_member: null }, { ...storedRow(type, 'alpha row', A), bundle_member: null }];
     const p = boot(rows);
     p.install(A, type);
     await p.hydrate(type);
