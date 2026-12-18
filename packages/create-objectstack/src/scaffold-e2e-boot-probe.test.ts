@@ -691,7 +691,7 @@ function curlBody(url: string): string {
 
 const OS_START_STEPS: Array<[string, string]> = [
   ['scaffold-local', 'Boot from the artifact and probe health'],
-  ['registry-canary', 'Boot and probe health (blank only)'],
+  ['registry-canary', 'Boot and probe health'],
 ];
 
 /**

@@ -432,7 +432,9 @@ export const RowTableRowActionParamSchema = z
  * (`action:button`) `url` and `api` vocabulary, run through the same action
  * runner; a `url` target is judged by `@objectstack/spec`'s
  * `navigationTargetRefusal`, the grammar a page button's url target is judged
- * by, by reference. `visible` is the action family's row predicate. The
+ * by, by reference. `visible` is the action family's row predicate, and
+ * `variant: 'danger'` the object action's destructive mark (objectstack#41480),
+ * the one value of its `variant` a menu entry draws. The
  * block's reader (`readRowTableActions`, `@object-ui/app-shell`) refuses the
  * same keys at render, naming the key.
  */
@@ -471,6 +473,15 @@ export const RowTableRowActionSchema = z
     confirmText: label(
       'Asked before the action runs. With `params`, the question heading the dialog the inputs are drawn in.',
     ).optional(),
+    variant: z
+      .enum(['danger'])
+      .optional()
+      .describe(
+        '`danger` marks an action that destroys or revokes something: its menu entry is drawn in the destructive '
+        + 'colour and its `confirmText` confirmation asks with a destructive confirm button, as the record delete '
+        + 'does. The object action\'s own key and value (`@objectstack/spec` `ActionSchema.variant`); its other '
+        + 'values are not taken, because every row action is a menu entry and draws no button they could style.',
+      ),
     params: z
       .array(RowTableRowActionParamSchema)
       .min(1)

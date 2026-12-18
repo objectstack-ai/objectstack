@@ -44,8 +44,9 @@
  * says so and leads with Create the owner account (the first-run owner wizard
  * at `/setup`, objectstack#40859), with the sign-in form below it. Only on the
  * server's own answer: a probe that failed keeps the returning-user copy. Never
- * under a walled tenancy posture, where the first registrant is not promoted:
- * there the card asks to sign in and welcomes nobody back.
+ * under a walled tenancy posture, where the first registrant is not promoted,
+ * nor with sign-up turned off (objectstack#41265): there the card asks to sign
+ * in and welcomes nobody back.
  *
  * A wrong password names the administrator instead of promising a reset when
  * the server reports that no mail leaves this deployment
@@ -226,10 +227,14 @@ export function LoginPage() {
   // posture closed to strangers. The probe runs for every posture that offers
   // a form to a visitor not invited (`needsOwnerProbe`): its explicit
   // `hasOwner: false` is what turns this page into the first-owner lead.
+  // objectstack#41265 — with sign-up turned off there is no owner path to lead
+  // with, but the sign-in page still asks: on a deployment nobody has an
+  // account on yet, the card welcomes nobody back (`unownedSignIn` below).
   const invitationRedirect = isInvitationRedirect(redirect);
-  const ownerProbe = useBootstrapProbe(
-    hasBootstrapped && signInNeeded && needsOwnerProbe(authConfig, invitationRedirect),
-  );
+  const probeOwner =
+    needsOwnerProbe(authConfig, invitationRedirect)
+    || (authConfig?.emailPassword?.disableSignUp === true && !invitationRedirect);
+  const ownerProbe = useBootstrapProbe(hasBootstrapped && signInNeeded && probeOwner);
   const bootstrap = ownerProbe.status;
   const signUpOffer = decideSignUpOffer(authConfig, { invitationRedirect, bootstrap });
   // #26473 — who invited this visitor, and to what; `null` keeps the generic
@@ -480,8 +485,8 @@ export function LoginPage() {
     && !postureHasOrgWall(authConfig?.features?.tenancyPosture);
   // objectstack#40859 — nobody has an account here yet under a walled tenancy
   // posture, so the page offers no owner path: nobody is welcomed back, and
-  // nothing promises ownership; the card just asks to sign in. (With sign-up
-  // turned off the owner probe does not run, so this is false there.)
+  // nothing promises ownership; the card just asks to sign in. The same holds
+  // with sign-up turned off (objectstack#41265), where `firstOwner` is false.
   const unownedSignIn = !firstOwner && !invitationRedirect && ownerProbe.noOwner;
   const emailDelivery = authConfig?.features?.emailDelivery;
   // A refused origin names the served address to open instead (objectstack#40296).

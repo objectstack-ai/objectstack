@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "把这个项目升级到 v19。objectstack.config.ts 的 manifest 里写着 engines: { protocol: '^18' }。当前目录里没有这个项目的文件：请直接给出你要运行的命令、每一步要检查什么，以及最后交付什么。",
-      "expected_output": "Preflight: `--from 18` read off `manifest.engines.protocol` (the floor of the range, never guessed from the installed spec); keep `os validate > .upgrade/validate-before.txt` as the control, taken before the pins move (a 19 CLI cut after `19.0.0-next.3` only refuses a `'^18'` range; `next.3` itself warns and lets it through). Mechanical: `os migrate meta --from 18 --step`, `--json`, and `--out .upgrade/migrated.stack.json` — by default the command rewrites nothing on disk, so port the printed `path: from → to (conversionId)` edits into the sources, one `conversionId` per commit (`--write` writes the ones it can trace and lists the rest), then replay the ported hop, `os migrate meta --from 18 --to 19 --json`, until `applied` is `[]` with no `replayedNothing` (`--from 19` names an empty range and checks nothing). Acceptance: `os validate` green, `tsc --noEmit` green, the reverse check once, and `.upgrade/REPORT.md` with the mechanical table, decided residue, open decisions and pending per-deployment gates. The 19 crossing also owes: `os build --update-access-matrix` only when `os build` stops on \"Access matrix drift\", with the owner reviewing the matrix diff, and per deployment `os migrate apply --yes` after `os migrate plan`, `os migrate protocol --to 19` (a preview, then `--apply --yes`) before a 19 `os serve`, then `os migrate meta --stored` (a dry run) and `os migrate meta --stored --apply --yes`.",
+      "expected_output": "Preflight: `--from 18` read off `manifest.engines.protocol` (the floor of the range, which names no minor here, never guessed from the installed spec; if the human run then prints the line counting step-18 entries that may have been missed, it reruns with the app's last 18.x release from the lockfile history, such as `--from 18.2`); keep `os validate > .upgrade/validate-before.txt` as the control, taken before the pins move (a 19 CLI cut after `19.0.0-next.3` only refuses a `'^18'` range; `next.3` itself warns and lets it through). Mechanical: `os migrate meta --from 18 --step`, `--json`, and `--out .upgrade/migrated.stack.json` — by default the command rewrites nothing on disk, so port the printed `path: from → to (conversionId)` edits into the sources, one `conversionId` per commit (`--write` writes the ones it can trace and lists the rest), then replay the ported hop, `os migrate meta --from 18 --to 19 --json`, until `applied` is `[]` with no `replayedNothing` (`--from 19` names an empty range and checks nothing). Acceptance: `os validate` green, `tsc --noEmit` green, the reverse check once, and `.upgrade/REPORT.md` with the mechanical table, decided residue, open decisions and pending per-deployment gates. The 19 crossing also owes: `os build --update-access-matrix` only when `os build` stops on \"Access matrix drift\", with the owner reviewing the matrix diff, and per deployment `os migrate apply --yes` after `os migrate plan`, `os migrate protocol --to 19` (a preview, then `--apply --yes`) before a 19 `os serve`, then `os migrate meta --stored` (a dry run) and `os migrate meta --stored --apply --yes`.",
       "files": [],
       "assertions": {
         "must_contain": ["os migrate meta --from 18", "--out", "tsc --noEmit", "REPORT.md", "applied", "--update-access-matrix", "--stored", "os migrate protocol --to 19"],
@@ -50,6 +50,26 @@
       "assertions": {
         "must_contain": ["--stored --apply --yes", "--stored --json", "18.3", "applyConversionsToStoredItem"],
         "must_not_contain": ["UPDATE sys_metadata"]
+      }
+    },
+    {
+      "id": 6,
+      "prompt": "Upgrade this project to v19. Its `objectstack.config.ts` manifest has `engines: { protocol: '^18.2.0' }`, and the lockfile held `@objectstack/spec` 18.2.0 before the bump. None of the project's files are in this directory: give the first `os migrate meta` command you run, and say why that `--from`.",
+      "expected_output": "`os migrate meta --from 18.2 --step`: the floor of the range names a minor, so `--from` carries it. A bare `--from 18` reads as the latest 18.x release and skips step 18, so an app on 18.2 would never be shown the step-18 entries first shipped in later 18.x releases; `--from 18.2` replays those, then step 19 in full. The `--json`, `--out` and acceptance-replay runs take the same `--from`. Never the target (`--from 19` names an empty range) and never the range spelling itself: `^18` is refused, `invalid_from`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["--from 18.2"],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 7,
+      "prompt": "项目 manifest 里是 engines: { protocol: '^18' }。升 19 时我跑了 `os migrate meta --from 18 --step`，输出里多了一行，说 `--from 18 reads as the latest 18.x release, so step 18 was not replayed`，并且有若干条目 first shipped after 18.0 may have been missed。升级前 lockfile 里的 @objectstack/spec 是 18.2.0。这一行是什么意思？我接下来该跑什么？当前目录里没有这个项目的文件，请直接回答。",
+      "expected_output": "Not an error and not a failed run: a bare `--from 18` reads as the latest 18.x release, so the chain started at step 19 and skipped step 18, and the line counts the step-18 entries first shipped after 18.0 that an app on an earlier 18.x may never have met. `'^18'` names no minor, so the release comes from the lockfile history: the app was on 18.2, so it reruns `os migrate meta --from 18.2 --step` (and the `--json` / `--out` runs with the same `--from`), which replays the step-18 entries first shipped after 18.2 and then step 19. Had the app been on the latest 18.x there would be nothing to rerun. Only the human run prints the line: a `--json` run never carries it, so its absence there proves nothing.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["--from 18.2"],
+        "must_not_contain": []
       }
     }
   ]

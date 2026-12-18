@@ -4669,10 +4669,11 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // Map / Set methods, never metadata keys; the injected columns are read
       // off the spec's `injectedSystemColumnDefs` over the tabled `obj`.
       'flowHookNullableIndex', 'preStampIndex', 'carriedFieldNames', 'joinedNullable', 'joinedFields',
-      // [#34196] The column-name set the validation-rule and `requiredWhen`
-      // sites leave out of that index (the unmeasured `_sync_` columns). Its
-      // keys are Set methods, never metadata keys.
-      'leftOut',
+      // [#34195] The injected reference columns an object as read does not
+      // carry (a Set: its keys are Set methods), and each traversal conflict
+      // the shared analysis reports on one of them (`message`, never a
+      // metadata key).
+      'injectedReferences', 'conflict',
       // [#29926] The fault-outcome ledger's own site descriptor (`kind`,
       // `severity`, `triggerKind`, `sweepsTypedObject`), built at each call site from the
       // tabled receivers (`rule.severity`) — never read off metadata itself.

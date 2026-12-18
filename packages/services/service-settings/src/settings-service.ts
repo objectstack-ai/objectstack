@@ -80,6 +80,7 @@ import {
 import { SETTINGS_SECRET_MASK } from './settings-secret-redaction.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
 import { settingsActionCopy } from './settings-action-copy.js';
+import { organizationNameOf, takesOrganizationNameDefault } from './organization-name-default.js';
 import {
   firstRejectedDomainMember,
   knownValueDomain,
@@ -2369,6 +2370,38 @@ export class SettingsService {
   }
 
   /**
+   * objectstack#41378 — the caller organization's own name, for a key that
+   * takes it as its default (Company's legal name, `organization-name-default.ts`);
+   * `undefined` for every other key, a reach that names no organization, or an
+   * organization with no name. A read that fails is a functional degradation,
+   * not a durability one: nothing stored is lost and the page shows the
+   * manifest default, as before — so `warn`, once per key, naming the
+   * consequence.
+   */
+  private async organizationNameDefaultOf(
+    reg: RegisteredManifest,
+    key: string,
+    reach: OrganizationReach,
+  ): Promise<string | undefined> {
+    const namespace = reg.manifest.namespace;
+    if (!takesOrganizationNameDefault(namespace, key)) return undefined;
+    try {
+      return await organizationNameOf(this.engine, reach, SETTINGS_SYSTEM_CONTEXT);
+    } catch (err: any) {
+      const id = `${namespace}.${key}`;
+      if (!this.reportedDeclaredDefaultFaults.has(id)) {
+        this.reportedDeclaredDefaultFaults.add(id);
+        this.logger?.warn?.(
+          `SettingsService: the organization's name could not be read as the default for setting '${id}', so with `
+          + 'nothing stored it resolves to the manifest default. '
+          + `Cause: ${err?.message ?? err}`,
+        );
+      }
+      return undefined;
+    }
+  }
+
+  /**
    * The namespace's live-status statement as an `info_banner` specifier, ready
    * to head the page, or `undefined` when no provider is registered or the
    * provider has nothing to state. The banner half of {@link liveStatementOf}.
@@ -2860,7 +2893,11 @@ export class SettingsService {
     }
 
     // Rung 4: what the deployment declares, else the manifest default (`defaultOf`).
-    const def = this.defaultOf(reg, key);
+    // objectstack#41378 — a key that takes the organization's own name answers
+    // it here, while no rung above holds a value (`organizationNameDefaultOf`).
+    const stored = chain.some((e) => e.value !== null && e.value !== undefined);
+    const def = (stored ? undefined : await this.organizationNameDefaultOf(reg, key, reach))
+      ?? this.defaultOf(reg, key);
     chain.push({ scope: 'default', value: def ?? null });
 
     // Effective row: highest priority entry. Lock anywhere up the chain

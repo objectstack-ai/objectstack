@@ -46,6 +46,11 @@
  *     per row by `isCustomRowActionVisible` (`@object-ui/components`), the
  *     reader the list view's row menu uses: CEL over `record.<field>`, failing
  *     closed.
+ *   - An action's `variant: 'danger'` (objectstack#41480) is the object
+ *     action's destructive mark, handed to the runner as the action's
+ *     `variant`: its yes/no confirmation asks with the destructive confirm
+ *     button the record delete asks with, and its menu entry is drawn in the
+ *     destructive colour, as the list view row menu draws a danger action.
  *   - The menu is the list view row menu's (plugin-grid `RowActionMenu`):
  *     the same Radix dropdown primitives, the same ghost icon trigger with
  *     its `grid.openMenu` screen-reader name, so keyboard and screen-reader
@@ -75,7 +80,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The keys one row action reads, in the order its refusal names them. */
-export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'confirmText', 'params'] as const;
+export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'confirmText', 'variant', 'params'] as const;
+
+/**
+ * The values of the object action's `variant` (`@objectstack/spec`
+ * `ActionSchema.variant`) a row action takes: `danger` alone. Every row
+ * action is a menu entry, so `primary`, `secondary`, `ghost` and `link`
+ * (button styles) would be accepted and drawn no differently.
+ */
+const ROW_TABLE_ACTION_VARIANTS = ['danger'] as const;
 
 /** The keys one input of a row action reads, in the order its refusal names them. */
 export const ROW_TABLE_ACTION_PARAM_KEYS = ['name', 'label', 'type', 'required', 'placeholder', 'helpText', 'defaultFrom'] as const;
@@ -130,6 +143,8 @@ export interface RowTableAction {
   target: string;
   values?: Record<string, string>;
   confirmText?: unknown;
+  /** `danger`: a destructive menu entry, confirmed with a destructive confirm button. */
+  variant?: (typeof ROW_TABLE_ACTION_VARIANTS)[number];
   params?: RowTableActionParam[];
 }
 
@@ -228,6 +243,16 @@ export function readRowTableActions(
     if (action.confirmText !== undefined && !isLabel(action.confirmText)) {
       return { ok: false, message: `${at}.confirmText is not a string or a translation map.` };
     }
+    if (
+      action.variant !== undefined
+      && !(ROW_TABLE_ACTION_VARIANTS as readonly unknown[]).includes(action.variant)
+    ) {
+      return {
+        ok: false,
+        message: `${at}.variant "${String(action.variant)}" is not ${ROW_TABLE_ACTION_VARIANTS.join(', ')}: `
+          + 'the one variant a row action\'s menu entry draws.',
+      };
+    }
     let params: RowTableActionParam[] | undefined;
     if (action.params !== undefined) {
       const read = readRowTableActionParams(action.params, at, action.type, values);
@@ -242,6 +267,7 @@ export function readRowTableActions(
       target: action.target,
       values,
       confirmText: action.confirmText,
+      ...(action.variant !== undefined ? { variant: action.variant as RowTableAction['variant'] } : {}),
       ...(params ? { params } : {}),
     });
   }
@@ -457,6 +483,9 @@ export function RowTableActionsCell({
       label: pickLocalized(action.label, language),
       target: action.target,
       params: { ...rowActionValues(action, row), _rowRecord: row },
+      // The runner's confirmation reads the object action's `variant`: a
+      // `danger` one asks with a destructive confirm button (`confirmOptions`).
+      ...(action.variant ? { variant: action.variant } : {}),
       // With inputs, the question heads the input dialog (its `description`);
       // without, it is the runner's yes/no confirmation.
       ...(actionParams
@@ -486,6 +515,8 @@ export function RowTableActionsCell({
           <DropdownMenuItem
             key={action.name}
             data-testid={`row-table-action-${action.name}`}
+            // A danger entry reads destructive, as the list view row menu draws one.
+            className={action.variant === 'danger' ? 'text-destructive focus:text-destructive' : undefined}
             onSelect={() => run(action)}
           >
             {pickLocalized(action.label, language)}

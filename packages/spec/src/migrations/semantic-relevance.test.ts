@@ -164,6 +164,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:tool-record-binding-input-key-checked': ['tools'],
   '19:tool-record-object-less-action-record-key-refused': ['tools'],
   '19:tool-record-binding-target-checked': ['tools'],
+  '19:injected-lookup-hop-judged': ['objects', 'objectExtensions'],
+  '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:translation-form-tails-move-to-forms': ['translations'],
   '19:translation-related-list-key-under-arrangement-refused': ['translations'],

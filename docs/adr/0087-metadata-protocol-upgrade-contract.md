@@ -1,6 +1,6 @@
 # ADR-0087: Metadata protocol upgrades for AI consumers — conversion over notification, executable migrations, machine-verifiable upgrades
 
-**Status**: Accepted (2026-07-04, #2582) · trued up to as-built 2026-07-15 (see Addendum) · **Amended** (2026-09-30, #20390 ruling A — the artifact-ingestion window decides per entry by each retired conversion's `retiredAfter`; see the amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-09, #22449 ruling B′ — the two D4 projections, the per-major section of `spec-changes.json` and the protocol upgrade guide, are generated at publish rather than committed; see the amendment note under D4, which says what is generated where and where each part landed, and the struck clauses in the P2 phase-status bullet) · **Amended** (2026-10-13, #23038 — the artifact-ingestion window's third disjunct, landed as `58f5c90999`: a floor that is the first release of a major replays that major's conversion step, verdict `'converted-major-step'`; see the 2026-10-13 amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-27, #26220, the maintainer's decision A: D8's predicate 4 gains an index-signature limb, and D9's predicate 1 maps a `src/index.tsx` source entry; see the 2026-10-27 amendment notes under D8's predicate 4 and under D9's unmappable-entry paragraph) · **Amended** (2026-10-27, #26220, ruling A on PR #26365, comment `6439038287` — D9 gains a whole-package operand, `<package>#*`, for a published package deleted at HEAD; see the second 2026-10-27 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-11-14, #30598, the maintainer's decision A narrowed, record `6885400963` — D9's three operands take a literal subpath key of the `exports` map, `<package>/<subpath>#…`, and a wildcard key is refused by name; see the 2026-11-14 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-10-26, #25767 ruling D2 = A, scoped by ruling 6434038284 of 2026-10-27 — a retirement kit (the `retiredKey()` tombstone and its D2 conversion with fixtures) lives one protocol major after the one it retired in and is then removed; a removed key is refused as a strict unknown key whose refusal names the protocol upgrade guide; the kit ages out, the chain's step stays, and the support floor stays 16; see the 2026-10-26 addendum, which also amends the "never deleted" wording in D2 and the conversion "forever" in the 2026-07-31 and 2026-09-13 addenda) · **Amended** (2026-11-28, #37447 and its ADR half #38328, the maintainer's decision 「新增第八类」 of 2026-11-26, recorded on PR #37433 as comment `7183687803` — the changeset disposition vocabulary gains an eighth category, `runtime-member-retyped`, for a member that stays on a published type while its declared type changes; it is D9's sibling, proven by the compiler at both revisions, and D8's predicate 4 gains no limb for it; see the 2026-11-28 addendum, D10, and the 2026-11-28 note under D8's predicate 4)
+**Status**: Accepted (2026-07-04, #2582) · trued up to as-built 2026-07-15 (see Addendum) · **Amended** (2026-09-30, #20390 ruling A — the artifact-ingestion window decides per entry by each retired conversion's `retiredAfter`; see the amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-09, #22449 ruling B′ — the two D4 projections, the per-major section of `spec-changes.json` and the protocol upgrade guide, are generated at publish rather than committed; see the amendment note under D4, which says what is generated where and where each part landed, and the struck clauses in the P2 phase-status bullet) · **Amended** (2026-10-13, #23038 — the artifact-ingestion window's third disjunct, landed as `58f5c90999`: a floor that is the first release of a major replays that major's conversion step, verdict `'converted-major-step'`; see the 2026-10-13 amendment note under the 2026-09-13 addendum's window bullet) · **Amended** (2026-10-27, #26220, the maintainer's decision A: D8's predicate 4 gains an index-signature limb, and D9's predicate 1 maps a `src/index.tsx` source entry; see the 2026-10-27 amendment notes under D8's predicate 4 and under D9's unmappable-entry paragraph) · **Amended** (2026-10-27, #26220, ruling A on PR #26365, comment `6439038287` — D9 gains a whole-package operand, `<package>#*`, for a published package deleted at HEAD; see the second 2026-10-27 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-11-14, #30598, the maintainer's decision A narrowed, record `6885400963` — D9's three operands take a literal subpath key of the `exports` map, `<package>/<subpath>#…`, and a wildcard key is refused by name; see the 2026-11-14 amendment note under D9's unmappable-entry paragraph) · **Amended** (2026-10-26, #25767 ruling D2 = A, scoped by ruling 6434038284 of 2026-10-27 — a retirement kit (the `retiredKey()` tombstone and its D2 conversion with fixtures) lives one protocol major after the one it retired in and is then removed; a removed key is refused as a strict unknown key whose refusal names the protocol upgrade guide; the kit ages out, the chain's step stays, and the support floor stays 16; see the 2026-10-26 addendum, which also amends the "never deleted" wording in D2 and the conversion "forever" in the 2026-07-31 and 2026-09-13 addenda) · **Amended** (2026-11-28, #37447 and its ADR half #38328, the maintainer's decision 「新增第八类」 of 2026-11-26, recorded on PR #37433 as comment `7183687803` — the changeset disposition vocabulary gains an eighth category, `runtime-member-retyped`, for a member that stays on a published type while its declared type changes; it is D9's sibling, proven by the compiler at both revisions, and D8's predicate 4 gains no limb for it; see the 2026-11-28 addendum, D10, and the 2026-11-28 note under D8's predicate 4) · **Amended** (2026-12-17, #38277 and its ADR half #40945, the maintainer's ruling 「做,只写大版本时加提示」 of 2026-12-11, recorded on #38277 as comment `7622193602` — D3's `--from` also takes a release, `N.m` or `N.m.p`: step N is then replayed, cut to what an app on that release could still owe, ahead of every later step; a bare `--from N` keeps its meaning and its human run gains one hint line; see the 2026-12-17 addendum and the 2026-12-17 note under D3's cross-major bullet)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0059](./0059-third-party-backward-compatibility-gates.md) (layered backward-compat gates — this ADR is its consumer-facing sequel), [ADR-0078](./0078-no-silently-inert-metadata.md) (no declarable-but-unenforced metadata — the un-checked `engines.protocol` is exactly this class), [ADR-0025](./0025-plugin-package-distribution.md) (§3.2 `engines.protocol` / `engines.platform` compatibility ranges, §3.10 #3 protocol-first check order), [ADR-0033](./0033-ai-assisted-metadata-authoring.md) (the authoring population this ADR designs for), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove), [ADR-0054](./0054-runtime-proof-for-authorable-surface.md) (prove-it-runs), AGENTS.md Prime Directive #12 (contract-first, no consumer-side dialect fallbacks — §"Why the conversion layer does not violate PD #12" draws the line)
 **Consumers**: `@objectstack/spec` (protocol version constant, conversion layer, deprecation/change registries), `@objectstack/cli` (`validate`, `doctor`, `migrate meta`), the runtime metadata loader (handshake + conversion), `@objectstack/mcp` (the AI-native change/migration surface), `@objectstack/create-objectstack`, the Release workflow, and every third-party consumer — whose maintainer is assumed to be an **AI agent**
@@ -193,6 +193,13 @@ chain** — the database-migration model applied to metadata source files.
   four majors replays four steps; it never needed to be present, warned, or reading
   anything while those majors shipped. The chain is why timeliness is not load-bearing
   anywhere in this design.
+
+  > **Amended 2026-12-17 (#38277) — `--from` also takes a release.** A bare `--from N`
+  > composes the steps N+1 → current, as above: it reads as major N's latest release, so
+  > step N itself is not replayed. `--from N.m` (or `N.m.p`) names the release the app
+  > is on, and also replays step N, cut to the entries an app on that release could
+  > still owe. The rule, the hint a bare major prints, and the unchanged filing rule are
+  > the 2026-12-17 addendum.
 - **The chain is tested as a chain.** Each step keeps its old-shape → new-shape
   fixture pairs, and CI replays the *full* chain from the oldest supported major's
   fixtures to current on every release — a break in composability is a release
@@ -1731,3 +1738,74 @@ fetch `refs/tags/@objectstack/spec@<N>.0.0` dates by the registry only; CI's sha
 jobs fetch the one tag, `--depth=1`, exactly as they fetch `origin/main`. The 58 kept
 strip-container tombstones are a list in the #25767 report, to be retired container
 by container as each is made strict.
+
+## Addendum (2026-12-17) — the chain can start from a release, not only a major (#38277)
+
+**The ruling.** The maintainer's words, verbatim, on the decision card for #38277
+(2026-12-11T13:35Z, recorded on #38277 as comment `7622193602`): 「做,只写大版本时加提示」.
+They answer the two questions of evaluation `7619750872` on that card: build a
+minor-aware `--from` (Q1 = A), and keep a bare `--from N` meaning what it meant, plus one
+hint line (Q2 = A). The option not taken on Q2 read a bare `N` as `N.0`. It landed in two
+halves: the chain (`79606e53f1`, PR #40926) and the CLI flag with its hint (`f18a1b851d`,
+PR #41057). This addendum is the record; it adds no behaviour of its own.
+
+**The gap it closes.** D3 composes `--from N` as the steps N+1 → current. That is exact
+only for an app on major N's last release. Entries keep landing throughout a major's
+line and are filed under that major (below), so step N holds entries an app on an early
+N release never met, and a bare `--from N` skips step N whole. Read off the chain at
+`fc4dffa9` (`countMinorReplay`): an app on 18.0 is owed 140 semantic entries and 16
+conversions of step 18, and an app on 19.0 already 38 and 3 of step 19.
+
+**The spellings.** `os migrate meta --from` takes `N`, `N.m` or `N.m.p`, the number alone;
+`N.m` reads as `N.m.0`. Any other spelling (`18.x`, `v18`, `^18`, a prerelease) is
+refused with exit 1, `error: "invalid_from"` under `--json`, and is never read as its
+leading number: that would drop the minor the author meant to give, which is the gap
+itself. `composeMigrationChain` and `applyMetaMigrations` (`@objectstack/spec/migrations`)
+take the same two forms: a bare major, or a `MigrationFromVersion`
+`{ major, minor, patch? }`.
+
+**From a release, step N is replayed filtered, then every later step in full.** Given
+`N.m.p`, the chain is led by a copy of step N cut to what an app on that release could
+still owe; the registry's step is not changed.
+
+- **Conversions:** those whose `retiredAfter` is at or above `N.m.p`. `retiredAfter` is
+  the last release whose authoring surface accepted the old shape, so this is the
+  artifact door's rule (`floor ≤ retiredAfter`, the 2026-09-30 amendment under the
+  2026-09-13 addendum). A conversion with no `retiredAfter` (still live on the load path)
+  stays in the step, and so does an id the build no longer carries, which rewrites
+  nothing: replaying a rewrite with nothing to rewrite emits nothing.
+- **Semantic entries:** those first shipped after `N.m.p`. The release an entry first
+  shipped in is not authored. It is read off the published `@objectstack/spec` tarballs
+  into a committed census (`packages/spec/src/migrations/first-shipped.census.json`,
+  written by `packages/spec/scripts/build-first-shipped-census.ts`), from which
+  `gen:migration-registry` derives `SEMANTIC_FIRST_SHIPPED`. An id the census does not
+  hold (unreleased, or shipped since the census was last refreshed) is replayed for
+  every minor, so a census that trails the published line shows more entries, never
+  fewer.
+- A filtered step with nothing owed is elided, as a major with no break is. The result
+  carries `fromVersion` (`"fromVersion": "18.2.0"` under `--json`), and `--step` labels
+  that hop with the release it was cut by. The support floor is judged by the major, as
+  for a bare `N`.
+
+**A bare `--from N` is unchanged, plus one hint.** It reads as major N's latest release:
+step N is not replayed, the chain starts at N+1, and the result and the `--json` payload
+are what they were. When step N holds entries first shipped after `N.0`
+(`countMinorReplay({ major: N, minor: 0 })`), the human run prints one line: how many,
+manual and mechanical, may have been missed, and the rerun. The rerun names the release
+the manifest's `engines.protocol` floor declares when that floor is in major N and above
+`N.0.0` (`^18.2.0` gives `--from 18.2`, `^18.2.1` gives `--from 18.2.1`), and the
+placeholder `--from N.MINOR` otherwise: `^18` and `^18.0.0` are what every scaffold and
+`os lint` write, and say nothing about which release the app is on. The line changes no
+exit code, and a `--json` run carries nothing of it.
+
+**The filing rule is unchanged.** An entry is filed under the major of the release line
+it lands on (`packages/spec/scripts/build-schemas.ts`, `CURRENT_MAJOR`; the step-18
+comment in `packages/spec/src/migrations/registry.ts.template` records the 17.x line's
+forward filing as history). No entry file moved and none gained a version field. A
+major-keyed step cannot say which minor an entry first shipped in; the census says it
+instead, and selection reads the census.
+
+**What this does not decide.** The stored pass (`os migrate meta --stored`) takes no
+`--from` and is untouched. `MIGRATION_SUPPORT_FLOOR` stays 16. D2's window, the artifact
+door and the 2026-10-26 kit aging are untouched: a conversion that aged out of the tree
+is not replayed for any `--from`, as before.

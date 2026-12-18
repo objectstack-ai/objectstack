@@ -140,3 +140,75 @@ describe('[#34196] the object_extension publish door refuses an added validation
         expect(publish(extension("record.owner_id != null && record.owner_id > 'a'"))).toBeNull();
     });
 });
+
+/**
+ * [#41004] An `object_extension` write that adds a field whose `requiredWhen`
+ * orders a nullable field without a guard, or reads through a reference: the
+ * registry folds the field into its target, so the write path evaluates the
+ * predicate as a declared field's and refuses every write it faults on. The
+ * extension door now runs the object walk's field-rule pass over the added
+ * field, so it refuses the extension as the object door refuses the field.
+ */
+describe('[#41004] the object_extension publish door judges an added field\'s requiredWhen as the object door judges a declared one', () => {
+    const target = { ...account, fields: { ...account.fields, amount: { type: 'number', label: 'Amount' }, parent_acct: { type: 'lookup', label: 'Parent', reference: 'crm_account' } } };
+    const servedTarget = applyInjectedSystemColumns(target);
+    const extension = (requiredWhen: string) => ({
+        extend: 'crm_account',
+        fields: { note: { type: 'text', label: 'Note', requiredWhen } },
+    });
+    const publish = (body: { extend: string }) => evaluateRuntimeAuthoringGate({
+        type: 'object_extension', name: body.extend, state: 'active', body, objects: [servedTarget],
+    }).error as (Error & { code?: string; status?: number; issues?: Array<{ message: string }> }) | null;
+
+    for (const [title, source, phrase] of [
+        ['an unguarded ordering over a nullable field', 'record.amount > 1000', 'declares as nullable'],
+        ['a read through a reference', "record.parent_acct.name == 'x'", 'never reads the related record'],
+    ] as const) {
+        it(`${title}: refused with INVALID_METADATA / 422, located at the entry`, () => {
+            const err = publish(extension(source));
+            expect(err?.code).toBe('INVALID_METADATA');
+            expect(err?.status).toBe(422);
+            const found = (err?.issues ?? []).filter((i) => i.message.includes(phrase));
+            expect(found).toHaveLength(1);
+        });
+    }
+
+    it('CONTROL: the guarded spelling publishes', () => {
+        expect(publish(extension('record.amount != null && record.amount > 1000'))).toBeNull();
+    });
+});
+
+/**
+ * [#34195] An `object` write whose validation rule reads through a reference
+ * the registry injects (`owner_id`, a `lookup` to `sys_user`): the engine
+ * serves the hop as through a declared lookup, so a leaf the target does not
+ * declare, or the reference read both through the hop and as a plain value,
+ * refuses every write. The object door now judges both, as for a declared
+ * lookup, where the target is among the door's objects.
+ */
+describe('[#34195] the object publish door judges a validation rule\'s hop through an injected lookup as through a declared one', () => {
+    const user = { name: 'sys_user', label: 'User', fields: { name: { type: 'text', label: 'Name' } } };
+    const withRule = (rule: Record<string, unknown>) => ({ ...account, validations: [{ name: 'probe_rule', message: 'Probe', severity: 'error', ...rule }] });
+    const publish = (body: { name: string }) => evaluateRuntimeAuthoringGate({
+        type: 'object', name: body.name, state: 'active', body, objects: [served, applyInjectedSystemColumns(user)],
+    }).error as (Error & { code?: string; status?: number; issues?: Array<{ message: string }> }) | null;
+
+    for (const [title, condition, phrase] of [
+        ['a leaf `sys_user` does not declare', "record.owner_id.nmae == 'x'", 'unknown field `nmae` on `sys_user`'],
+        ['the reference read both through the hop and as a value', "record.owner_id != null && record.owner_id.name == 'x'", 'is read BOTH through the relationship'],
+    ] as const) {
+        it(`${title}: refused with INVALID_METADATA / 422`, () => {
+            const err = publish(withRule({ type: 'script', condition }));
+            expect(err?.code).toBe('INVALID_METADATA');
+            expect(err?.status).toBe(422);
+            expect((err?.issues ?? []).filter((i) => i.message.includes(phrase))).toHaveLength(1);
+        });
+    }
+
+    it('CONTROL: a declared leaf read under a `conditional` rule guarded on the reference publishes', () => {
+        expect(publish(withRule({
+            type: 'conditional', when: 'record.owner_id != null',
+            then: { name: 'probe_then', type: 'script', condition: "record.owner_id.name == 'x'", message: 'Probe', severity: 'error' },
+        }))).toBeNull();
+    });
+});
