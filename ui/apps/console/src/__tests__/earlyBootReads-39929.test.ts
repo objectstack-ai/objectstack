@@ -14,7 +14,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import indexHtml from '../../index.html?raw';
 import mainSource from '../main.tsx?raw';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { createAuthClient, createAuthenticatedFetch } from '@object-ui/auth';
 import { startMePermissionsRequest, releaseMePermissionsRequest } from '@object-ui/permissions';
 import { ObjectStackClient } from '@objectstack/client';
 import { loadLanguage } from '../loadLanguage';
@@ -374,5 +374,76 @@ describe('the first route\'s translations are asked at parse time and adopted', 
     expect(calls('/api/v1/i18n/translations/en')).toHaveLength(1);
     // The locale list is asked with `en` now: a different question, so asked again.
     expect(calls(LOCALES)).toHaveLength(2);
+  });
+});
+
+describe("objectstack#41808 — the auth client's boot reads are asked at parse time and adopted", () => {
+  const ORG_LIST = '/api/v1/auth/organization/list';
+  const MEMBER = '/api/v1/auth/organization/get-active-member';
+  const CONFIG = '/api/v1/auth/config';
+  const authReads = () => [ORG_LIST, MEMBER, CONFIG].flatMap(calls);
+
+  /** `AuthProvider`'s boot reads and the account menu's config read, over the real auth client. */
+  async function authClientReads(): Promise<void> {
+    const client = createAuthClient({ baseURL: '/api/v1/auth' });
+    await Promise.all([client.listOrganizations(), client.getActiveMember(), client.getConfig()]);
+    await settle();
+  }
+
+  it('asks all three in the parse pass, header for header as the bearer fetch sends them', async () => {
+    returningVisit();
+    parse();
+    expect(authReads()).toHaveLength(3);
+    for (const [, init] of authReads()) {
+      expect(init?.credentials).toBe('include');
+      const headers = new Headers(init?.headers);
+      expect(headers.get('Authorization')).toBe(`Bearer ${TOKEN}`);
+      expect(headers.has('Accept-Language')).toBe(false);
+      expect(headers.has('X-Tenant-ID')).toBe(false);
+    }
+  });
+
+  it('the auth client adopts each one: one request per read, answered by the parse-time one', async () => {
+    returningVisit();
+    readAnswer = (path) => json(path === ORG_LIST ? [{ id: ORG, name: 'Acme', slug: 'acme' }] : { from: 'parse', path });
+    parse();
+    await settle();
+    const client = createAuthClient({ baseURL: '/api/v1/auth' });
+    expect(await client.listOrganizations()).toEqual([{ id: ORG, name: 'Acme', slug: 'acme' }]);
+    expect(await client.getActiveMember()).toMatchObject({ from: 'parse', path: MEMBER });
+    await client.getConfig();
+    for (const path of [ORG_LIST, MEMBER, CONFIG]) expect(calls(path)).toHaveLength(1);
+  });
+
+  it('the member row is dropped when the session names another organization: the client asks itself', async () => {
+    returningVisit();
+    sessionAnswer = () => json({ ...SESSION_BODY, session: { ...SESSION_BODY.session, activeOrganizationId: 'org_other' } });
+    parse();
+    await settle();
+    await authClientReads();
+    expect(calls(MEMBER)).toHaveLength(2);
+    expect(calls(ORG_LIST)).toHaveLength(1);
+  });
+
+  it('no stored organization: no member row early; off the shell routes: no config early', async () => {
+    returningVisit();
+    localStorage.removeItem(`auth-active-organization-id:u:${USER}`);
+    window.history.replaceState({}, '', '/studio');
+    parse();
+    await settle();
+    expect(calls(ORG_LIST)).toHaveLength(1);
+    expect(calls(MEMBER)).toHaveLength(0);
+    expect(calls(CONFIG)).toHaveLength(0);
+  });
+
+  it('a stale Bearer: the auth reads are aborted too, and the client asks each itself', async () => {
+    returningVisit();
+    sessionAnswer = () => json({ code: 'UNAUTHENTICATED' }, 401);
+    parse();
+    await settle();
+    await settle();
+    expect(authReads().every(([, init]) => init?.signal?.aborted)).toBe(true);
+    await authClientReads();
+    for (const path of [ORG_LIST, MEMBER, CONFIG]) expect(calls(path)).toHaveLength(2);
   });
 });

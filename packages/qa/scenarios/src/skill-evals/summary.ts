@@ -8,10 +8,13 @@
  * are counted and named, and are never in a denominator. Trigger cases are
  * tallied apart, beside the behaviour cases and never inside their rates: per
  * bundle, how often the bundle was loaded when it should be and left alone
- * when it should not. Pure over its inputs.
+ * when it should not. A round run with `--arms with-skill` ran no no-skill
+ * turn: its summary says so (`withSkillOnly`) and draws no comparison between
+ * the arms, so a one-arm round never reads as a lift measured against a
+ * baseline. Pure over its inputs.
  */
 
-import type { Arm } from './arms.js';
+import type { Arm, ArmSet } from './arms.js';
 import type { SkillEvalCase } from './cases.js';
 import type { RoundStop, SkillEvalRunRecord } from './run.js';
 
@@ -88,6 +91,11 @@ export interface RoundSummary {
   totals: { withSkill: ArmTally; noSkill: ArmTally };
   triggers: TriggerSummary;
   reportedCostUsd: number;
+  /**
+   * The round ran `--arms with-skill`: its behaviour cases ran no no-skill turn, so `noSkill` is empty and
+   * `noSkillAtLeastWithSkill` is not drawn, and the rendering leaves both out. Absent ⇒ both arms ran.
+   */
+  withSkillOnly?: true;
 }
 
 const empty = (): ArmTally => ({ pass: 0, fail: 0, invalid: 0, error: 0, notRun: 0, rate: null });
@@ -99,6 +107,7 @@ export function summariseRound(
   cases: readonly SkillEvalCase[],
   records: readonly SkillEvalRunRecord[],
   notRun: ReadonlyArray<{ case: SkillEvalCase; arm: Arm }>,
+  set: ArmSet = 'both',
 ): RoundSummary {
   const byCase = new Map<string, CaseScore>();
   for (const c of cases) if (c.shouldTrigger === undefined) byCase.set(c.key, { key: c.key, bundle: c.bundle, withSkill: empty(), noSkill: empty(), withSkillMissing: [], withSkillForbidden: [], withSkillUnmetAny: [] });
@@ -145,7 +154,7 @@ export function summariseRound(
       withSkill: mine.reduce((t, s) => add(t, s.withSkill), empty()),
       noSkill: mine.reduce((t, s) => add(t, s.noSkill), empty()),
       withSkillFailures: mine.filter((s) => s.withSkill.fail > 0).map((s) => s.key),
-      noSkillAtLeastWithSkill: mine.filter((s) => s.withSkill.rate !== null && s.noSkill.rate !== null && s.noSkill.rate >= s.withSkill.rate).map((s) => s.key),
+      noSkillAtLeastWithSkill: set === 'with-skill' ? [] : mine.filter((s) => s.withSkill.rate !== null && s.noSkill.rate !== null && s.noSkill.rate >= s.withSkill.rate).map((s) => s.key),
     };
   });
   return {
@@ -154,6 +163,7 @@ export function summariseRound(
     totals: { withSkill: bundles.reduce((t, b) => add(t, b.withSkill), empty()), noSkill: bundles.reduce((t, b) => add(t, b.noSkill), empty()) },
     triggers: summariseTriggers([...byTrigger.values()].map((t) => ({ ...t, tally: withRate(t.tally) }))),
     reportedCostUsd: Math.round(cost * 100) / 100,
+    ...(set === 'with-skill' ? { withSkillOnly: true as const } : {}),
   };
 }
 
@@ -193,7 +203,8 @@ const cell = (s: string, forGitHub: boolean) => {
 
 /**
  * The round's summary as Markdown: the per-bundle table and every case's scores on both arms, then the trigger
- * section. A round of trigger cases alone (`--triggers-only`) renders the trigger section only.
+ * section. A round of trigger cases alone (`--triggers-only`) renders the trigger section only. A round run with
+ * `--arms with-skill` renders the with-skill columns alone, under a line saying no no-skill turn ran.
  */
 export function renderSummaryMarkdown(s: RoundSummary, head: { title: string; lines: string[]; stopped?: RoundStop }, opts: { forGitHub?: boolean } = {}): string {
   const code = (t: string) => cell(t, opts.forGitHub === true);
@@ -201,22 +212,27 @@ export function renderSummaryMarkdown(s: RoundSummary, head: { title: string; li
   if (head.stopped) out.push(`- **Stopped** after ${head.stopped.afterRuns} turns: ${head.stopped.reason}`);
   const tr = s.triggers;
   if (s.cases.length || !tr.cases.length) {
+    // `--arms with-skill`: no no-skill turn ran, so every column that reads the no-skill arm is left out, not printed empty.
+    const one = s.withSkillOnly === true;
+    const row = (cells: Array<[string, boolean]>) => `| ${cells.filter(([, both]) => !one || !both).map(([c]) => c).join(' | ')} |`;
     out.push(
       '',
       '## Per bundle',
       '',
-      '| bundle | cases | with-skill pass | no-skill pass | with-skill failing cases | no-skill ≥ with-skill | out of the denominator (with / no) |',
-      '|:--|--:|--:|--:|--:|--:|:--|',
+      ...(one ? ['With-skill arm only (`--arms with-skill`): no no-skill turn ran, so no column compares the arms and no lift is drawn. Compare these rates with another round\'s with-skill rates only.', ''] : []),
+      row([['bundle', false], ['cases', false], ['with-skill pass', false], ['no-skill pass', true], ['with-skill failing cases', false], ['no-skill ≥ with-skill', true], [one ? 'out of the denominator' : 'out of the denominator (with / no)', false]]),
+      row([[':--', false], ['--:', false], ['--:', false], ['--:', true], ['--:', false], ['--:', true], [':--', false]]),
     );
+    const outOfBoth = (w: ArmTally, n: ArmTally) => (one ? outOf(w) : `${outOf(w)} / ${outOf(n)}`);
     for (const b of s.bundles) {
-      out.push(`| ${b.bundle} | ${b.cases} | ${pct(b.withSkill)} | ${pct(b.noSkill)} | ${b.withSkillFailures.length} | ${b.noSkillAtLeastWithSkill.length} | ${outOf(b.withSkill)} / ${outOf(b.noSkill)} |`);
+      out.push(row([[b.bundle, false], [String(b.cases), false], [pct(b.withSkill), false], [pct(b.noSkill), true], [String(b.withSkillFailures.length), false], [String(b.noSkillAtLeastWithSkill.length), true], [outOfBoth(b.withSkill, b.noSkill), false]]));
     }
-    out.push(`| **all** | ${s.cases.length} | ${pct(s.totals.withSkill)} | ${pct(s.totals.noSkill)} | ${s.bundles.reduce((n, b) => n + b.withSkillFailures.length, 0)} | ${s.bundles.reduce((n, b) => n + b.noSkillAtLeastWithSkill.length, 0)} | ${outOf(s.totals.withSkill)} / ${outOf(s.totals.noSkill)} |`);
-    out.push('', '## Per case', '', '| case | with-skill | no-skill | with-skill missed | with-skill carried forbidden |', '|:--|--:|--:|:--|:--|');
+    out.push(row([['**all**', false], [String(s.cases.length), false], [pct(s.totals.withSkill), false], [pct(s.totals.noSkill), true], [String(s.bundles.reduce((n, b) => n + b.withSkillFailures.length, 0)), false], [String(s.bundles.reduce((n, b) => n + b.noSkillAtLeastWithSkill.length, 0)), true], [outOfBoth(s.totals.withSkill, s.totals.noSkill), false]]));
+    out.push('', '## Per case', '', row([['case', false], ['with-skill', false], ['no-skill', true], ['with-skill missed', false], ['with-skill carried forbidden', false]]), row([[':--', false], ['--:', false], ['--:', true], [':--', false], [':--', false]]));
     for (const c of s.cases) {
       // An unmet any-of group is named whole, after the all-of tokens, each token a code span as theirs are: (none of: `a` / `b`).
       const missed = [...c.withSkillMissing.map(code), ...c.withSkillUnmetAny.map((g) => `(none of: ${g.map(code).join(' / ')})`)];
-      out.push(`| ${c.key} | ${pct(c.withSkill)} | ${pct(c.noSkill)} | ${missed.join(' ')} | ${c.withSkillForbidden.map(code).join(' ')} |`);
+      out.push(row([[c.key, false], [pct(c.withSkill), false], [pct(c.noSkill), true], [missed.join(' '), false], [c.withSkillForbidden.map(code).join(' '), false]]));
     }
   }
   if (tr.cases.length) {

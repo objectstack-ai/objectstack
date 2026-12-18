@@ -157,6 +157,7 @@ export const FIELD_KEY_STORAGE_CLASS: Readonly<Record<string, FieldKeyClass>> = 
   dependsOn: 'presentation',
   allowCreate: 'presentation',
   lookupAutofill: 'presentation', // a lookup's pick autofill pairs (#27945), read by the form and grid on pick — never by `createColumn`
+  suggestFrom: 'presentation', // a create-time suggestion of this field's value from a sibling (ruling A on #39156), read by a create form only — never by `createColumn`: the column is the one the field's type already sizes
   // Read by the WRITE path, never by the DDL: `initObjects` registers an
   // autonumber generator off `type: 'auto_number'` without skipping builtin
   // names, so the format an author declares is honoured rather than discarded.
