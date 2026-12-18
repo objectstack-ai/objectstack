@@ -176,6 +176,7 @@ import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
+import { declaresPgNowTextDefault } from './pg-now-text-default.js';
 import { isJsonColumnType, mediaColumnMoveDialect, mediaColumnMovePlan, type MediaColumnMovePlan, type MediaColumnMoveRefusal, type MediaColumnMoveScan } from './media-column-move.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { recoverUnencodedJsonText } from './unencoded-json-text.js';
@@ -536,8 +537,17 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
       case 'drop_column_default':
         await this.knex.raw('ALTER TABLE ?? ALTER COLUMN ?? DROP DEFAULT', [table, column]);
         return true;
-      case 'set_column_default':
+      case 'set_column_default': {
+        // [#41904] A `NOW()` declaration on a non-temporal column: restate
+        // the DEFAULT a fresh column of that type gets, from the one source
+        // `createColumn` reads. Stored rows are not touched.
+        const field = this.managedObjectFields.get(table)?.[column];
+        if (declaresPgNowTextDefault(field)) {
+          await this.knex.raw(`ALTER TABLE ?? ALTER COLUMN ?? SET DEFAULT ${this.nowColumnDefault(String(field.type)).toQuery()}`, [table, column]);
+          return true;
+        }
         return setDeclaredColumnDefault.call(this, table, column);
+      }
     }
   }
   if (this.isMysql) {
