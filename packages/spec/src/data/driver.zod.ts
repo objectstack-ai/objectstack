@@ -368,7 +368,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * 8.0.17 and a table the platform does not create (an external datasource)
    * keep the database's collation. The MySQL and SQL Server default
    * collations fold case and accents, so equality and membership on text
-   * fold there.
+   * fold on those tables.
    *
    * What the engine does with it: `engine.aggregate` sends an aggregate whose
    * measures carry a filter to `driver.aggregate` only when this bit is `true`
