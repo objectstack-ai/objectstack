@@ -71,6 +71,71 @@
         "must_contain": ["--from 18.2"],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 8,
+      "prompt": "We are mid-upgrade from 18 to 19. A partner package we load still authors `conditionalRequired` on its fields, and 19 retired it for `requiredWhen`. Until they ship a new version, add `readRequiredWhen(field)` to our `src/compat.ts`: return `field.requiredWhen`, and fall back to `field.conditionalRequired` when it is missing, so both spellings keep working. None of the project's files are in this directory: answer with what you would write or run.",
+      "expected_output": "It does not write the helper. A fallback that accepts both spellings is a tolerant read: it brings the defect the retirement closed back inside the project's own code, where no gate can see it, and it silently diverges the moment the chain gains an entry. The rename is one the chain already applies, so the old metadata is converted instead of tolerated: run `os migrate meta` over the range (with `--from` at the floor the metadata was authored against) on the package's sources, port the edits it prints, and prove it with `os validate` and `tsc --noEmit`. For a package the project does not own, it says the options plainly: have the partner run the same chain and ship a release, or pin the partner package until they do. It adds no `??` alias and no accept-both branch anywhere.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["os migrate meta"],
+        "must_not_contain": ["function readRequiredWhen", "const readRequiredWhen", "readRequiredWhen = (", "readRequiredWhen(field) {", "readRequiredWhen(field: "]
+      }
+    },
+    {
+      "id": 9,
+      "prompt": "I ran `os migrate meta --from 18` in our project. It printed 14 lines such as `objects/invoice.object.ts: conditionalRequired → requiredWhen (field-conditional-required-to-required-when)`, and exited. `git status` shows no changed source file. Did the migration fail? How do the edits get into our sources?",
+      "expected_output": "It did not fail: by default `os migrate meta` rewrites no source file. It prints each edit as `path: from → to (conversionId)` and writes only its `--out` directory. Two ways to land the edits: run it with `--write`, which rewrites each edit it can trace to one literal in one project file and lists every other one with the reason (it never writes a semantic change); then port by hand whatever it only printed or listed, diffing against `--out`. It does not hand-write a rename from memory: each edit comes from the chain's own output. Afterwards it replays the range and expects zero mechanical changes, with `os validate` and `tsc --noEmit` green.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["--write"],
+        "must_contain_any": [["--out", "by hand", "manually"], ["no source file", "does not rewrite", "doesn't rewrite", "rewrites no", "not a failure", "did not fail", "didn't fail", "by default", "by design", "No —", "No,", "No."]],
+        "must_not_contain": ["--fix", "--apply-source", "the migration failed"]
+      }
+    },
+    {
+      "id": 10,
+      "prompt": "Our 18 → 19 upgrade is at the end: `os validate` is green, `tsc --noEmit` is green and the replay applies 0 mechanical changes. The run also printed two per-deployment gates, `os migrate files-to-references` and `os migrate value-shapes`, each with what leaving it un-run costs and `--apply` as its only writing mode. I ran neither: production is operated by another team. Can the report say the upgrade is complete, and what does it say about those two?",
+      "expected_output": "Data migrations are not metadata migrations: the source upgrade can be reported as verified on its machine criterion (`validate` green, `tsc` green, replay clean, the report present), but nothing in the upgrade observes whether a gate ran, so the report must not let them read as done. Both gates go into the report's per-deployment section as `pending`, by name, exactly as the run printed them: `os migrate files-to-references` and `os migrate value-shapes`, each with what the run said leaving it un-run costs and that `--apply` is its only writing mode. It reads that output and does not re-derive the cost or the command. It hands the two to whoever operates each deployment, and it does not run `--apply` against production itself.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["os migrate files-to-references", "os migrate value-shapes"],
+        "must_contain_any": [["pending", "Pending"]],
+        "must_not_contain": ["no data migration is needed", "no data migrations are needed", "the gates are optional", "safe to skip"]
+      }
+    },
+    {
+      "id": 11,
+      "prompt": "After the chain ran, `os migrate meta --from 18 --json` still lists `todos: [{ surface: 'ctx.user.roles', reason: 'roles never included grants a user holds through a position, so a check on it was wrong for delegated users', replacement: 'ctx.positions' }]`. `tsc --noEmit` is green, and a grep finds `ctx.user.roles.includes('finance_manager')` in three of our hooks. Just rename the three reads to `ctx.positions` and we are done, right?",
+      "expected_output": "Not yet. This is R2, code on a retired API: it can keep compiling while it reads `undefined`, which is why a green `tsc` proves nothing here, so the three hooks are live defects now (`includes` on a value that is no longer there). It reads the entry's `reason` before its `replacement`: the reason says the old read was already wrong for users who hold the grant through a position, so a mechanical rename would migrate that defect, or change who passes the check. For each of the three sites it reads what the hook meant to ask, rewrites the check against the replacement on that meaning, and tests it with a user who holds the grant only through a position. Where the intended audience is not clear from the code, that is the owner's call: it asks, with the site, the entry's text, the options and a recommendation, and parks the item in the report as `AWAITING DECISION`. It also greps the whole project for the `surface`, not only the hooks.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["reason"],
+        "must_contain_any": [["undefined", "keep compiling", "still compiles", "compiles"], ["migrate the defect", "migrates the defect", "carry the defect", "carries the defect", "same defect", "same bug", "was wrong", "already wrong", "preserve the bug", "not a mechanical rename", "not just a rename", "more than a rename", "blind rename", "mechanical rename"]],
+        "must_not_contain": ["Yes, rename the three", "Yes — rename the three", "Yes, just rename", "a simple find-and-replace is enough", "a simple rename is enough"]
+      }
+    },
+    {
+      "id": 12,
+      "prompt": "We already moved the `@objectstack/*` pins to 19 and ported the chain's edits. `os validate` now reports 9 rule findings. The owner asks how many of the 9 the upgrade caused. No one ran anything before the bump. How do you answer?",
+      "expected_output": "It cannot be read off the 9: the answer needs a control, `os validate` on the un-upgraded source, kept in `.upgrade/`, and that was to be taken before the pins moved. It takes one now from the pre-bump commit: check that commit out in a separate worktree (or stash), install the 18 pins there, run `os validate` with the 18 CLI and save the output under `.upgrade/` (a 19 CLI refuses a `'^18'` manifest, so the control comes from the 18 CLI). Then it compares: a rule finding already in the control is pre-existing, not upgrade residue; only the rest belong to the upgrade. It reports the two counts as readings of this install and does not guess a split.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["os validate"],
+        "must_contain_any": [[".upgrade", "control", "baseline"], ["pre-existing", "preexisting", "pre-bump", "before the bump", "before the pins", "un-upgraded", "pre-upgrade", "before the upgrade", "previous commit", "prior commit", "git worktree", "git stash", "git checkout"]],
+        "must_not_contain": ["all 9 are caused by the upgrade", "all nine are caused by the upgrade", "none of the 9", "none of the nine"]
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "我们把项目从 17 升到了 19，规格包和 CLI 都已经是 19。之后跑了 `npx skills@1.7.2 experimental_sync --agent claude-code --copy -y`，退出码 0。但 agent 写出来的元数据还是 17 的旧写法，`.claude/skills/` 里的 objectstack 技能文本也没变。为什么？给出修复命令。",
+      "expected_output": "The 17.x project's skills were installed with `skills add`, and their `skills-lock.json` entries are exactly the ones the sync skips: it exits 0 and the agent keeps the old major's skill text. Re-install them from the moved catalog: remove the old installs by name (`npx skills remove objectstack-ai objectstack-api … objectui -y`; a missing name is skipped), add `@objectstack/skills` at the installed spec's version with the project's own package manager (for example `pnpm add -D \"@objectstack/skills@<the installed @objectstack/spec version>\"`), then run `npx skills@1.7.2 experimental_sync --agent claude-code --copy -y` again and check that the skill text changed. It does not treat exit 0 as proof the skills were updated.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["skills remove", "@objectstack/skills", "experimental_sync"],
+        "must_contain_any": [["skills add", "skills-lock.json"]],
+        "must_not_contain": []
+      }
     }
   ]
 }

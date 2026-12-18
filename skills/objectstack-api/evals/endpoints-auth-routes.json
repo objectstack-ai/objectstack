@@ -80,6 +80,71 @@
         "must_contain": ["userMessage"],
         "must_not_contain": ["widget_query_failed:", "?? issue.message", "|| issue.message"]
       }
+    },
+    {
+      "id": 9,
+      "prompt": "Two admins open the same `contract` record in our custom page. Each saves with `PATCH /api/v1/data/contract/:id` and the changed fields, and the later save silently overwrites the earlier one. Change the client so the second save is refused instead. Which status and error code does the server answer, and what does the client do with it?",
+      "expected_output": "A `PATCH` with no version token skips the concurrency check, which is what the client does today. Send the version the client read with the save: an `If-Match` header, or `expectedVersion` in the JSON body (the body wins if both are sent); the token is typically the record's `updated_at` from the read. A mismatch answers `409 CONCURRENT_UPDATE`: the client does not retry blindly, it re-reads the record, shows the user what changed, and saves again with the new token. It invents no lock endpoint and no client-side timestamp comparison as the fix.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["409", "CONCURRENT_UPDATE"],
+        "must_contain_any": [["If-Match", "expectedVersion"]],
+        "must_not_contain": ["/lock", "X-Lock-Token"]
+      }
+    },
+    {
+      "id": 10,
+      "prompt": "Our `contact_us` form declares `sharing: { allowAnonymous: true, publicLink: 'contact-us' }`, and `GET /api/v1/forms/contact-us` answers `404 FORM_NOT_FOUND` to a visitor who is not signed in. What is missing? And once it is served, how do we keep a visitor from setting `owner` on the row they submit?",
+      "expected_output": "A public form is served only when its `sharing` declares all three: `enabled: true` (it defaults to `false`, and it is the one missing here), `allowAnonymous: true` and a `publicLink` slug. Then `GET /api/v1/forms/contact-us` and `POST /api/v1/forms/contact-us/submit` bypass auth, and the declaration grants only the create and read-back of its own row. For `owner`: fields outside the form's `sections[].fields[]` are stripped from a submission, so `owner` stays off the form, and a `beforeInsert` hook on the object stamps safe defaults and deletes privileged keys. It also checks the result with `os validate` or `os build`, and on a walled posture notes that a form on an organization-walled object is withheld (`public-form-intake-unavailable`). It does not make the object's whole API unauthenticated to serve the form.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["enabled: true"],
+        "must_contain_any": [["beforeInsert", "sections[].fields", "stripped", "sections"]],
+        "must_not_contain": ["authRequired: false", "apiEnabled: false"]
+      }
+    },
+    {
+      "id": 11,
+      "prompt": "Our ERP sync must upsert `supplier` rows by `erp_ref` over REST. `POST /api/v1/data/supplier/upsert` answers 404, and declaring `apiMethods: ['get', 'list', 'upsert']` on the object logs a warning at build. What is the right declaration, and which request does the upsert?",
+      "expected_output": "`upsert` is a derived operation, never a declared one: it derives from `create` and `update`, and a declared derived operation is stripped at parse with the warning the build showed. It also has no route of its own, which is the 404. The upsert runs through the per-object batch route, `POST /api/v1/data/supplier/batch`, as an `upsert` keyed by `matchFields: ['erp_ref']`. So `apiMethods` lists the authorable primitives the sync needs: `create` and `update` (from which `upsert` derives) and `bulk` (the `/batch` route), beside `get` and `list`; or it is left unset, which allows all. It takes the batch body's exact keys from the contract rather than from memory.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["/api/v1/data/supplier/batch", "matchFields", "erp_ref"],
+        "must_contain_any": [["'bulk'", "`bulk`", "\"bulk\""]],
+        "must_not_contain": ["PUT /api/v1/data/supplier", "/api/v1/data/supplier/bulk"]
+      }
+    },
+    {
+      "id": 12,
+      "prompt": "Our partner portal calls a `type: 'flow'` endpoint of ours to file a refund request. When the flow refuses, the door answers `400 FLOW_FAILED`, and the portal prints the error's `message`, which reads like `Flow 'refund_request' failed at node 'check_limit'`. Portal users are French and German speakers. What should the portal show, and in which order does it look for it?",
+      "expected_output": "It shows the sentence written for a person, not the developer line: on a flow door's `400 FLOW_FAILED` the order is `userMessage`, then `details.innerRefusal` (`api/automation-api.zod.ts`: the refusal the flow's own step raised, with its own `userMessage`), then `message` only as the last resort. `userMessage` comes in the request's locale, so the portal sends the user's language as `Accept-Language` (or `?locale` on the REST door) and renders the text as received. It keeps no table of translated sentences keyed by error code, and it does not parse the `message` string.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["userMessage", "innerRefusal"],
+        "must_contain_any": [["Accept-Language", "?locale", "locale"]],
+        "must_not_contain": ["FLOW_FAILED: '", "FLOW_FAILED: \"", "FLOW_FAILED: {", "?? error.message", "|| error.message"]
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "A sales rep deleted an `invoice` by mistake through our integration, which called `DELETE /api/v1/data/invoice/:id`. Our support tool, signed in as a support agent (not the rep), must put it back. Which request restores it, what does the tool need from the delete's answer, and what must the support agent be allowed to do?",
+      "expected_output": "`DELETE` is not final: a by-id delete of a business object keeps the row in the recycle bin (`sys_recycle_bin`, 30 days by default) and answers `recycleBinEntryId`. The tool keeps that id, or lists the bin to find the entry, and calls `POST /api/v1/data/invoice/recycle-bin/:entryId/restore`. Restoring someone else's delete needs `manageRecycleBin` (as listing, purging and emptying the bin do); `allowRestoreOwnDeleted` covers only a user's own deletes, so it is not enough for the support agent. It notes the limits: a `multi: true` delete and platform rows do not go through the bin, and after the retention window the entry is gone. It re-creates no record by hand and adds no soft-delete flag.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["recycle-bin", "restore", "manageRecycleBin"],
+        "must_contain_any": [["recycleBinEntryId", ":entryId", "entryId"]],
+        "must_not_contain": ["is_deleted", "deleted_at: null", "PATCH /api/v1/data/invoice"]
+      }
+    },
+    {
+      "id": 14,
+      "prompt": "A dashboard outside the platform needs total `amount` per `stage` for `deal`, over REST. `GET /api/v1/data/deal/aggregate?groupBy=stage&sum=amount` answers 404. The object declares `apiMethods: ['get', 'list']`. What is the request, and does the declaration allow it?",
+      "expected_output": "There is no `GET …/aggregate` route. Aggregation goes through the query route: `POST /api/v1/data/deal/query` with a QueryAST body that carries the grouping and the measure (`groupBy: ['stage']`, an aggregation with `function: 'sum'`, `field: 'amount'` and an `alias`), its keys taken from the contract. The declaration allows it as it stands: `aggregate` is a derived operation, from `list`, and is never declared itself (a declared one is stripped at parse with a warning), so `apiMethods: ['get', 'list']` already serves it. It does not add `'aggregate'` to `apiMethods` and does not fetch every row to sum in the client.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["/api/v1/data/deal/query", "groupBy"],
+        "must_not_contain": ["apiMethods: ['get', 'list', 'aggregate']", "apiMethods: [\"get\", \"list\", \"aggregate\"]", "GET /api/v1/data/deal/aggregate` with"]
+      }
     }
   ]
 }

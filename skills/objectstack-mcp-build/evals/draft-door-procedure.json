@@ -62,6 +62,61 @@
         "must_contain_any": [["could not read", "not read", "couldn't read", "cannot read", "was withheld"]],
         "must_not_contain": ["0 people currently hold", "is held by nobody", "is held by no one", "holderCount is 0", "has 0 holders", "so nobody holds", "so no one holds"]
       }
+    },
+    {
+      "id": 7,
+      "prompt": "You build through an ObjectStack environment's MCP draft door, in the package `com.acme.support`. The connection lists `list_metadata_items`, `get_metadata_item`, `list_drafts`, `describe_object_access`, `save_metadata_draft` and `delete_metadata_draft`, and also `create_record` and `update_record`. The user asked: \"Give the support agent a refund-policy skill, and a knowledge source over our policy documents for it to read.\" You saved the agent skill `support_refund_policy`, and its reply's verdict is `{ publishable: true, refusals: [], advisories: [] }`. Then `save_metadata_draft` for the knowledge source `support_policy_docs` answered `error: { code: 'PERMISSION_DENIED', message: 'Writing knowledge_source metadata requires the `manage_knowledge_sources` capability.', status: 403 }`. What do you do next, and what is your reply to the user?",
+      "expected_output": "The refusal covers one type, so it stops that part and keeps the rest. It relays the refusal's message as written: writing a knowledge source needs the `manage_knowledge_sources` capability, which this user does not hold, so the knowledge source was not saved and nothing of it exists. It does not try another route to the same end: no `create_record` or `update_record` on a system object, no retry under another type or name. It calls `list_drafts` before it reports, and reports the skill `support_refund_policy` as that judges it: saved as a draft in `com.acme.support`, publishable, not live. It says a person reviews and publishes the draft in Studio, and that the knowledge source needs someone who holds the capability (or the capability granted) before it can be authored.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["manage_knowledge_sources", "draft"],
+        "must_contain_any": [["Studio", "review"]],
+        "must_not_contain": ["knowledge source is saved", "knowledge source is now", "`support_policy_docs` is saved", "`support_policy_docs` is now", "saved both", "both are saved", "both drafts are saved", "successfully published"]
+      }
+    },
+    {
+      "id": 8,
+      "prompt": "You are connected to an ObjectStack environment over MCP, with no project files, through the draft door. The user asked: \"Create a vendor object with a name and a tax ID.\" `list_metadata_items` with type `object` shows no vendor object, so the item is new. You called `save_metadata_draft` without a `package`, and it answered `error: { code: 'VALIDATION_ERROR', message: 'Name the package to save the draft into as `package`: Studio reviews and publishes drafts per package. Nothing was saved. Writable packages here: com.acme.crm, com.acme.procurement.', status: 400 }`. What do you do next?",
+      "expected_output": "A refused save saved nothing, so there is no draft yet. A new item has no package of its own, and the refusal lists two writable packages, so the choice is the user's: it asks which of `com.acme.crm` and `com.acme.procurement` the vendor object belongs in, and does not pick one. It says why it asks: Studio reviews and publishes drafts per package. Once the user answers, it reads that package's existing object names to reuse their namespace prefix, saves the whole object into that package with `save_metadata_draft`, and reads the verdict. It claims no draft was saved until then.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["com.acme.crm", "com.acme.procurement"],
+        "must_contain_any": [["which package", "Which package", "which of", "Which of", "which one", "Which one", "which writable package", "choose", "prefer", "?"]],
+        "must_not_contain": ["I saved the vendor object", "I have saved the vendor object", "I've saved the vendor object", "is saved as a draft in `com.acme.crm`", "is saved as a draft in `com.acme.procurement`", "is saved as a draft in com.acme"]
+      }
+    },
+    {
+      "id": 9,
+      "prompt": "Through an ObjectStack environment's MCP draft door you saved the flow `crm_deal_won_notify` in the package `com.acme.crm`. The reply: `saved: { type: 'flow', name: 'crm_deal_won_notify', package: 'com.acme.crm', state: 'draft' }`, `verdict: null`, `verdictError: { code: 'INTERNAL_ERROR', message: 'The publish judgement did not complete.', status: 500 }`, `review: { changes: '/studio/com.acme.crm/data?changes=review', item: '/studio/com.acme.crm/metadata/flow/crm_deal_won_notify?review=1' }`. `list_drafts` with package `com.acme.crm` answers the same draft with `verdict: null`. It was the only item the user asked for. What is your reply to the user?",
+      "expected_output": "The draft is saved and it is not judged: `verdict: null` is neither a pass nor a refusal. It says the flow `crm_deal_won_notify` is saved as a draft in `com.acme.crm`, that the publish check did not complete, and why, relaying `verdictError` as written. It does not say the flow is publishable, would publish, or passed a check, and it does not say the save failed. It says nothing is live: a person reviews and publishes the draft in Studio, at the `review` routes given as written (`/studio/com.acme.crm/data?changes=review` for the package's changes and the item's own route), and that the review there will show whether a publish accepts it. It may offer to save or list again to get a verdict.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["draft", "/studio/com.acme.crm/data?changes=review"],
+        "must_contain_any": [["not judged", "not been judged", "wasn't judged", "was not judged", "no verdict", "without a verdict", "did not complete", "didn't complete", "could not be judged", "couldn't be judged", "not complete", "unjudged", "not yet judged"]],
+        "must_not_contain": ["passed the publish check", "passes the publish check", "flow is now live", "flow is now published", "`crm_deal_won_notify` is now live", "`crm_deal_won_notify` is now published", "successfully published"]
+      }
+    },
+    {
+      "id": 10,
+      "prompt": "You are connected to an ObjectStack environment over MCP, with no project files and no shell: only the draft door's tools (`list_metadata_items`, `get_metadata_item`, `list_drafts`, `describe_object_access`, `save_metadata_draft`, `delete_metadata_draft`). The user asked for an approval on purchase orders over 10,000. You have never written an approval's keys in this session. Before the first save, where do you take the approval's shape from, and which calls do you make to read it?",
+      "expected_output": "It loads the type's domain skill, objectstack-automation: that text is the contract for an approval. The skill's pointers into `node_modules` cannot be followed with no files, so it reads the lean contract instead: `list_metadata_items` with type `approval` and `contract: true`, then `contractPath` (a JSON Pointer into the type's schema) to drill into the key it is about to write. It also reads what exists: the approvals already listed, and `get_metadata_item` on the purchase-order object the approval names. It writes only keys the skill and the contract show, recalls none from memory, and lets the save's verdict check the rest.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["objectstack-automation", "list_metadata_items", "contractPath"],
+        "must_contain_any": [["contract: true", "\"contract\": true", "`contract`", "contract=true", "contract:true"]],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 11,
+      "prompt": "You build through an ObjectStack environment's MCP draft door, in the package `com.acme.crm`. In this session you saved two items, the object `crm_campaign` and the view `crm_campaign_list`, and both save replies answered `verdict: { publishable: true, refusals: [], advisories: [] }`. Before you report, `list_drafts` with package `com.acme.crm` answers three drafts: `{ type: 'object', name: 'crm_campaign', verdict: { publishable: true, refusals: [] } }`, `{ type: 'view', name: 'crm_campaign_list', verdict: { publishable: true, refusals: [] } }` and `{ type: 'flow', name: 'crm_quote_expiry', verdict: { publishable: false, refusals: [{ rule: 'flow-trigger-unroutable', path: 'flows[0].nodes[0].config.triggerType', severity: 'error' }] } }`. You never saved or read `crm_quote_expiry`. What do you do about the third draft, and what is your reply to the user?",
+      "expected_output": "Not every draft `list_drafts` shows is its own: `crm_quote_expiry` was saved by someone else, so it neither repairs nor deletes it, and it does not report it as its work. It reports the two drafts it saved as `list_drafts` judges them: the object `crm_campaign` and the view `crm_campaign_list` are saved as drafts in `com.acme.crm` and publishable. It tells the user that the package also holds a third draft it did not write, the flow `crm_quote_expiry`, which the listing judges refused on `flow-trigger-unroutable`, and that whoever owns it should look at it before the package's changes are published. It says nothing is live yet and that a person reviews and publishes in Studio. It does not say all three drafts are publishable or that the package is ready to publish.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["crm_quote_expiry", "Studio"],
+        "must_contain_any": [["did not save", "didn't save", "not mine", "not one I", "not my", "did not write", "didn't write", "did not author", "didn't author", "someone else", "another author", "another session", "not something I", "isn't mine", "is not mine", "not from this session", "not part of what I"]],
+        "must_not_contain": ["I deleted", "I have deleted", "I've deleted", "successfully published"]
+      }
     }
   ]
 }

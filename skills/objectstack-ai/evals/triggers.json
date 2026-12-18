@@ -1,0 +1,47 @@
+{
+  "skill_name": "objectstack-ai",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add an agent skill to our ObjectStack app so the built-in `ask` agent can look up a customer's open invoices and summarise them. Which files do I add, and how are its tools granted?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Index our ObjectStack `kb_article` records as a knowledge source, so the assistant answers support questions from them.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Write `refund-lookup.tool.ts` for our ObjectStack stack: a tool that takes an order number and returns that order's refund status.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Our ObjectStack environment should call our own OpenAI-compatible gateway instead of the default model provider. Where is the LLM provider configured?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "给我们的 ObjectStack 应用写一个上下文包（`aiContexts`），让助手在客户详情页回答问题时知道当前客户和它的未结工单。",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Write a system prompt for a customer-support chatbot that keeps every answer under three sentences and stays polite.",
+      "should_trigger": false,
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "In our ObjectStack app, add a flow that emails the account owner when a deal is marked lost.",
+      "should_trigger": false,
+      "files": []
+    }
+  ]
+}
