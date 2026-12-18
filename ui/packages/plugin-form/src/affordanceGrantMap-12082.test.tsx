@@ -772,16 +772,26 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx :: PositionHoldersSection > removeHolder :: delete':
     mapped(['relatedRowDelete'], POSITION_HOLDERS),
   // The position page's Members tab (objectstack#41278) is the same junction, read the same way: Add creates
-  // rows (`relatedNew`); Remove and End early delete one (`relatedRowDelete`).
+  // rows (`relatedNew`); Remove and End early delete one (`relatedRowDelete`). Since objectstack#41805 a row is
+  // edited in place (`relatedRowEdit`), and a move, an ended person's re-add and Add's re-add of an ended row each
+  // remove a row and write one in ONE batch.
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > add :: create':
     mapped(['relatedNew'], POSITION_MEMBERS_TAB),
-  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > add :: delete': outOfFamily(
-    "a step of Add, not an affordance: a picked person's ENDED row is deleted before their fresh one is written, so " +
-      'the unique index never answers a duplicate. It runs only inside an Add the `relatedNew` row offered; the ' +
-      'server asks the delete grant of it like any other, and a refusal is shown in its words.',
-  ),
+  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > add :: batch': {
+    ...mapped(['relatedNew'], POSITION_MEMBERS_TAB),
+    note:
+      "Add's re-add of a person whose row has ended: the ended row's delete is a step of the Add, not an affordance, " +
+      'committed with the fresh row or not at all; the server asks the delete grant of it like any other, and a ' +
+      'refusal is shown in its words',
+  } as WriteSite,
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > remove :: delete':
     mapped(['relatedRowDelete'], POSITION_MEMBERS_TAB),
+  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > saveSettings :: update':
+    mapped(['relatedRowEdit'], POSITION_MEMBERS_TAB),
+  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > saveSettings :: batch':
+    mapped(['relatedNew', 'relatedRowDelete'], POSITION_MEMBERS_TAB),
+  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > move :: batch':
+    mapped(['relatedNew', 'relatedRowDelete'], POSITION_MEMBERS_TAB),
   // A permission set's personal exceptions (objectstack#41281) are rows of the same grant junction: Add creates one
   // (`relatedNew`); Set an end date and End early update its `valid_until` (`relatedRowEdit`) and never delete it.
   'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > add :: create':
