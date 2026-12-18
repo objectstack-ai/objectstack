@@ -120,7 +120,11 @@ import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
  *   and `'grid'` when that is absent too (never picked from the child's shape).
  * - `amountField` is the CHILD column summed, and reaches the grid as its
  *   `totalField`; `totalField` is the PARENT field the sum is saved to, and is
- *   not forwarded to the grid.
+ *   not forwarded to the grid. The sum saved to `totalField` is taken from the
+ *   resolved `amountField` alone (authored, else the relationship's
+ *   `inlineAmountField`): no column is summed for its name, and the spec
+ *   refuses an entry that names `totalField` without `amountField`
+ *   (objectstack#41466).
  * - `title` heads the collection's section; unset, the label of the parent
  *   field group that places it, else the child's plural label, else `Line
  *   Items` (objectstack#41075, `collectionHeading.ts`);
@@ -1218,8 +1222,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // Only a DECLARED amount column is added: the same entries that switch the
   // stack on (`showTaxStack`) and that `totalsCurrency` reads the currency
   // from, i.e. those with an `amountField`. An entry that declares none adds
-  // nothing, even when its child has a column named `amount` or the entry
-  // names only a `totalField` (that entry keeps its own grid footer instead).
+  // nothing, even when its child has a column named `amount`.
   const subtotal = entries.reduce(
     (acc, e) =>
       e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField) : acc,
@@ -1408,19 +1411,13 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
                   ),
                   // Show the per-grid running total whenever an amount column is
                   // set — unless the document totals stack below subsumes it.
-                  // The stack sums only entries with an `amountField`, so an
-                  // entry naming only a `totalField` keeps its own footer even
-                  // when the stack is drawn: its sum is shown somewhere.
                   // The grid's `totalField` names the CHILD column summed (this
                   // detail's `amountField`); the detail's own `totalField` is the
                   // PARENT field the sum is saved to, and never reaches the grid.
-                  totalField: d.amountField
-                    ? showTaxStack
-                      ? undefined
-                      : d.amountField
-                    : d.totalField
-                      ? 'amount'
-                      : undefined,
+                  // No column is summed for its name: an entry with no
+                  // `amountField` draws no footer, whatever `totalField` says
+                  // (objectstack#41466).
+                  totalField: d.amountField && !showTaxStack ? d.amountField : undefined,
                   sortField: entry.sortField,
                   minRows: d.minRows,
                   maxRows: d.maxRows,
@@ -2331,11 +2328,21 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         .reduce((n, e) => n + (rowStateRef.current[e.id]?.rows ?? []).filter(isUntouchedNewRow).length, 0);
       // Client-side rollups merged into the parent payload (hooks can't do
       // nested writes — see ADR-0001).
+      // The sum is taken from the resolved `amountField` alone, never from a
+      // column chosen by its name (objectstack#41466): the spec refuses a
+      // `totalField` with no `amountField`, so an entry here without one is
+      // off-spec input (or a JSX `subforms` prop no parse judged), and its
+      // parent field is left unwritten, loudly.
       entries.forEach((e) => {
         const d = e.config;
-        if (d.totalField) {
-          parentData[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField || 'amount');
+        if (!d.totalField) return;
+        if (!d.amountField) {
+          console.warn(
+            `[MasterDetailForm] the "${d.childObject}" collection names totalField "${d.totalField}" but no amountField — the parent total is not written. Set amountField to the child column to sum.`,
+          );
+          return;
         }
+        parentData[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField);
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes

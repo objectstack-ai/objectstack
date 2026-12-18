@@ -36,6 +36,7 @@ import { SQL_AGGREGATE_FUNCTIONS, TEXT_OPERATORS, refuseAggregateFunction } from
 import type { SqlAggregateLowering } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { oracleRawUuidColumns } from './sql-driver-oracle-dialect.js';
+import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link FieldMappingFacet} read — every one of
@@ -236,7 +237,7 @@ export class FieldMappingFacet {
  */
 function collectTextMatchObjects(node: unknown, objects: Set<string>): boolean {
   if (isComposedReadableIds(node)) {
-    objects.add(node.object);
+    objects.add(readableIdsLeafObject(node));
     return collectTextMatchObjects(node.scope, objects);
   }
   if (Array.isArray(node)) {

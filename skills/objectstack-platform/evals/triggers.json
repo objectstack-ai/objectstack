@@ -1,0 +1,47 @@
+{
+  "skill_name": "objectstack-platform",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Set up a new ObjectStack project from scratch: `objectstack.config.ts` with `defineStack`, a PostgreSQL driver and the dev server.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Write an ObjectStack plugin that registers a `pricing` service and warms its cache once the kernel is ready.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Which `os` CLI commands plan and apply a database migration before we deploy our ObjectStack app to production?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Our ObjectStack app needs scheduled jobs and outbound email switched on. How do I declare those platform capabilities so the right service plugins boot?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "我们要把 ObjectStack 应用部署到生产环境：用 Docker 运行，数据库是 PostgreSQL。部署前后各要做哪些检查？",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Add a `beforeInsert` hook on our ObjectStack `order` object that fills in the order number.",
+      "should_trigger": false,
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Using ObjectQL, list the accounts with no activity in the last 90 days, oldest first.",
+      "should_trigger": false,
+      "files": []
+    }
+  ]
+}

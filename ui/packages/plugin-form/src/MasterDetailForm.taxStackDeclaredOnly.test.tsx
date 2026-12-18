@@ -18,6 +18,9 @@
  * 10%: the stack reads 100 / 10 / 110, never 150 / 15 / 165. The same holds
  * when the sibling entry names only a `totalField` and no `amountField`: the
  * stack sums the entries `totalsCurrency` reads its currency from, and no other.
+ * Such an entry is refused by the spec (objectstack#41466); handed to the
+ * renderer all the same, it draws no footer either: no column is summed for its
+ * name, `amount` included.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -134,15 +137,15 @@ describe('the tax stack Subtotal adds only declared amounts', () => {
     });
   });
 
-  it('a sibling entry naming only a `totalField` is not summed into the stack, and keeps its own footer', async () => {
+  it('a sibling entry naming only a `totalField` is not summed into the stack, and draws no footer of `amount`', async () => {
     const got = await stackFor({ childObject: 'po_misc', title: 'Misc', totalField: 'misc_total' });
-    expect({ subtotal: got.subtotal, tax: got.tax, total: got.total }).toEqual({
+    expect(got).toEqual({
       subtotal: '100.00',
       tax: '10.00',
       total: '110.00',
+      // objectstack#41466: its `amount` column is no longer summed by name, so
+      // no grid on the form draws a footer.
+      footers: [],
     });
-    // Its sum is drawn once, in its own grid: the only footer on the form.
-    expect(got.footers).toHaveLength(1);
-    expect(got.footers[0]).toMatch(/(^|\D)50$/);
   });
 });

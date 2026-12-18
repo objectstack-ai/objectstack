@@ -380,6 +380,8 @@ describe('identity is judged with one auth per request', () => {
                 { objectql: { registry: {}, insert, find: vi.fn(async () => []) } },
             );
             (context as { admission?: unknown }).admission = { credential: 'session' };
+            // The caller's own session, which the door asks again once the row is written.
+            (context as { request?: unknown }).request = { headers: { 'x-user': 'u_1' } };
             return { deps, context, insert, hostAuth };
         }
 

@@ -112,6 +112,15 @@ function declareCell(cell: DialectCell): void {
       });
     });
 
+    it('a related object in the legacy namespace__name form joins its storage table: the buckets are the CONTROL\'s', async () => {
+      // `os_rgj__os_rgj_parent` is stored in `os_rgj_parent` (`StorageNameMapping.resolveTableName`).
+      // Before, the derived table named the object and the statement failed (`no such table`).
+      const scope = { owner: 'me' };
+      const control = await driver.aggregate(CHILD, query([join(ReadableIds.compose(ReadableIds.of(PARENT), scope))]), { tenantId: 'org_a' });
+      const legacy = await driver.aggregate(CHILD, query([join(ReadableIds.compose(ReadableIds.of(`os_rgj__${PARENT}`), scope))]), { tenantId: 'org_a' });
+      expect(buckets(legacy as Array<Record<string, unknown>>)).toEqual(buckets(control as Array<Record<string, unknown>>));
+    });
+
     it('beside a base group key, and with no scope (every same-tenant parent readable)', async () => {
       const rows = await driver.aggregate(CHILD, query([join(ReadableIds.compose(ReadableIds.of(PARENT), undefined))], { groupBy: ['g'] }), { tenantId: 'org_a' });
       const got = Object.fromEntries((rows as Array<Record<string, unknown>>).map((r) => [`${String(r.g)}|${String(r.rg_stage)}|${String(r.rg_resolved)}`, Number(r.total)]));

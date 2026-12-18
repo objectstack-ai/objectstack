@@ -73,6 +73,17 @@
  * read — the shape `service-datasource`'s admin routes take for the same
  * capability — see `holdsPlatformSettings`.
  *
+ * ## Who may install from the marketplace — `manage_metadata`
+ *
+ * `POST /install` admits the callers the install-local doors admit for a
+ * package install: a signed-in session of the environment that holds
+ * `manage_metadata` ({@link MARKETPLACE_INSTALL_CAPABILITY}), read through the
+ * same resolver, and — under a walled tenancy posture — only the platform
+ * operator (`walledCatalogWriteVerdict`). Anyone else gets
+ * `403 PERMISSION_DENIED`, before the connection is consulted, the body is
+ * read or the control plane is called. The read doors beside it
+ * (`installation`, `install-namespace`, `installed`) ask for a session only.
+ *
  * ## A platform-managed connection is not this runtime's to manage (ruling 甲, #25097; #25113)
  *
  * A runtime holding the env→cloud service key (`controlPlaneApiKey` /
@@ -167,6 +178,10 @@ import { declaresMultiNode } from '@objectstack/service-cluster';
 import { createCloudBinding } from './cloud-binding.js';
 import { CLOUD_BINDING_SERVICE, type ICloudBindingService } from '@objectstack/spec/contracts';
 import { CLOUD_CONNECTION_CAPABILITY, CLOUD_CONNECTION_UI_BUNDLE } from './cloud-connection-ui.js';
+// [ADR-0131 D3 · D12 items 7–8] The walled refusal's one predicate, the one the
+// install-local doors and every other environment-metadata write door ask.
+import { walledCatalogWriteVerdict } from '@objectstack/metadata-core';
+import type { TenancyPosture } from '@objectstack/spec/security';
 import { readJsonRequestBody } from './request-json-body.js';
 import { installedCopyAnswer, readHeldUnmanagedCopy } from './cloud-connection-installed-copy.js';
 import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@objectstack/rest';
@@ -215,6 +230,31 @@ const CAPABILITY_REFUSAL = {
     code: 'PERMISSION_DENIED',
     status: 403,
     message: `Managing this runtime's cloud connection requires the \`${CLOUD_CONNECTION_CAPABILITY}\` capability.`,
+} as const;
+
+/**
+ * The capability `POST /install` admits a caller on: `manage_metadata`, ADR-0066
+ * D1's authoring capability, and the same key — read the same way, from
+ * `resolveAuthzContext`'s `systemPermissions` — the install-local doors require
+ * (`INSTALL_LOCAL_CAPABILITY`, `marketplace-install-local-plugin.ts`). An
+ * install through the control plane registers the package's metadata in this
+ * environment exactly as an install-local one does, so the two doors admit the
+ * same callers. ⛔ Not a new install-specific key, for the reason that file
+ * gives: it would split "may author metadata" from "may install metadata".
+ */
+const MARKETPLACE_INSTALL_CAPABILITY = 'manage_metadata';
+
+/**
+ * The refusal `POST /install` gives a signed-in caller who does not hold
+ * {@link MARKETPLACE_INSTALL_CAPABILITY}, and (with the walled predicate's own
+ * sentence for a message) one a walled posture does not admit.
+ * `PERMISSION_DENIED`, for the reason {@link CAPABILITY_REFUSAL} gives; the
+ * message names the capability, so the caller learns which grant they need.
+ */
+const MARKETPLACE_INSTALL_REFUSAL = {
+    code: 'PERMISSION_DENIED',
+    status: 403,
+    message: `Installing an app requires the \`${MARKETPLACE_INSTALL_CAPABILITY}\` capability. Nothing was sent to the cloud.`,
 } as const;
 
 /**
@@ -292,6 +332,17 @@ interface ResolvedSession {
         authService: IAuthService | undefined;
         kernel?: EnvironmentKernel;
     };
+}
+
+/**
+ * What the shared resolver established THIS session holds: its capabilities,
+ * its ADR-0095 posture rung, and the deployment's effective tenancy posture
+ * the resolution read (`undefined` with no `tenancy` service).
+ */
+interface CallerGrants {
+    systemPermissions: string[];
+    posture: unknown;
+    tenancyPosture: TenancyPosture | undefined;
 }
 
 /**
@@ -946,11 +997,14 @@ export class CloudConnectionPlugin implements Plugin {
             };
 
             /**
-             * [#24148, ruling 乙 #25119] Does the caller this surface admitted
-             * hold {@link CLOUD_CONNECTION_CAPABILITY}
-             * (`manage_platform_settings`)? The ONE reading of the grant on this
-             * surface: the three connection-changing doors and `status`'s
-             * full-record branch all ask it, so no second reading can disagree.
+             * [#24148, ruling 乙 #25119] What does the caller this surface
+             * admitted hold? `null` when nothing is established for this
+             * session. The ONE reading of the grants on this surface: the three
+             * connection-changing doors and `status`'s full-record branch ask
+             * it for {@link CLOUD_CONNECTION_CAPABILITY}
+             * (`manage_platform_settings`, `holdsPlatformSettings`), and
+             * `POST /install` for {@link MARKETPLACE_INSTALL_CAPABILITY}
+             * (`refuseMarketplaceInstall`), so no second reading can disagree.
              *
              * ## Asked of the platform's one resolver, never re-derived
              *
@@ -981,7 +1035,7 @@ export class CloudConnectionPlugin implements Plugin {
              * Multi-tenant, the environment's own kernel answers (its `objectql`
              * holds its grants, its `tenancy` its posture); single-environment,
              * the host's. With no data engine there are no grants to hold, so
-             * the answer is `false` — fail closed.
+             * the answer is `null` — fail closed.
              *
              * ## An outage is not a denial
              *
@@ -989,15 +1043,15 @@ export class CloudConnectionPlugin implements Plugin {
              * `AuthzStoreUnavailableError` (from the resolver or the tenancy
              * classification) is re-raised to the host's thrown-envelope render
              * (`503 SERVICE_UNAVAILABLE`) rather than answered as "does not
-             * hold". Any other fault fails closed.
+             * hold". Any other fault fails closed (`null`).
              */
-            const holdsPlatformSettings = async (
+            const resolveCallerGrants = async (
                 rawReq: Request,
                 caller: ResolvedSession,
                 // [#31898] The transport's own peer address (`transportPeerAddressOf(c)`),
                 // for the `credential_use` row an API key this read admits writes.
                 remoteAddress: string | undefined,
-            ): Promise<boolean> => {
+            ): Promise<CallerGrants | null> => {
                 const { sessionData, authService, kernel } = caller.readFrom;
                 let ql: IObjectQLEngine | undefined;
                 if (kernel) {
@@ -1026,12 +1080,59 @@ export class CloudConnectionPlugin implements Plugin {
                         // admitted API key writes; the auth service applies the trust rule.
                         client: credentialUseClientFor(authService, { headers: rawReq.headers, remoteAddress }),
                     });
-                    if (authz.credential !== 'session' || authz.userId !== caller.userId) return false;
-                    return Array.isArray(authz.systemPermissions) && authz.systemPermissions.includes(CLOUD_CONNECTION_CAPABILITY);
+                    if (authz.credential !== 'session' || authz.userId !== caller.userId) return null;
+                    return {
+                        systemPermissions: Array.isArray(authz.systemPermissions) ? authz.systemPermissions : [],
+                        posture: authz.posture,
+                        tenancyPosture,
+                    };
                 } catch (err) {
                     if (isAuthzStoreUnavailableError(err)) throw err;
-                    return false;
+                    return null;
                 }
+            };
+
+            /** [#24148, #25119] The connection-changing doors' and `status`'s question, asked of {@link resolveCallerGrants}. */
+            const holdsPlatformSettings = async (
+                rawReq: Request,
+                caller: ResolvedSession,
+                remoteAddress: string | undefined,
+            ): Promise<boolean> =>
+                (await resolveCallerGrants(rawReq, caller, remoteAddress))?.systemPermissions.includes(CLOUD_CONNECTION_CAPABILITY) === true;
+
+            /**
+             * The marketplace install door's admission, asked of the same
+             * {@link resolveCallerGrants} reading and judged as the
+             * install-local doors judge a package install: the caller holds
+             * {@link MARKETPLACE_INSTALL_CAPABILITY} (`manage_metadata`), and
+             * under a walled tenancy posture is the platform operator
+             * (`walledCatalogWriteVerdict`, the one predicate every
+             * environment-metadata write door asks). An install registers the
+             * package's metadata in the environment every organization of it
+             * shares, which is what both rules guard. Returns the refusal, or
+             * `null` to admit. A permission store that cannot be read is
+             * re-raised (`503`) by {@link resolveCallerGrants}, never answered
+             * as a refusal.
+             */
+            const refuseMarketplaceInstall = async (c: any, caller: ResolvedSession): Promise<Response | null> => {
+                const grants = await resolveCallerGrants(c.req.raw, caller, transportPeerAddressOf(c));
+                if (!grants || !grants.systemPermissions.includes(MARKETPLACE_INSTALL_CAPABILITY)) {
+                    ctx.logger?.warn?.(
+                        `[CloudConnectionPlugin] refused a marketplace install for ${caller.userId} — `
+                        + `missing the \`${MARKETPLACE_INSTALL_CAPABILITY}\` capability`,
+                    );
+                    return c.json({ success: false, error: { code: MARKETPLACE_INSTALL_REFUSAL.code, message: MARKETPLACE_INSTALL_REFUSAL.message } }, MARKETPLACE_INSTALL_REFUSAL.status);
+                }
+                const verdict = walledCatalogWriteVerdict({ type: 'package', tenancyPosture: grants.tenancyPosture, callerPosture: grants.posture });
+                if (verdict.allowed) return null;
+                ctx.logger?.warn?.(
+                    `[CloudConnectionPlugin] refused a marketplace install for ${caller.userId}: the environment's metadata is `
+                    + `the platform operator's under the '${grants.tenancyPosture}' posture (ADR-0131 D12 items 7–8)`,
+                );
+                return c.json({
+                    success: false,
+                    error: { code: MARKETPLACE_INSTALL_REFUSAL.code, message: `Installing a package is refused. ${verdict.message}` },
+                }, MARKETPLACE_INSTALL_REFUSAL.status);
             };
 
             /** [#24148, #25119] The one `403` the three connection-changing doors give a caller without the capability. */
@@ -1381,21 +1482,29 @@ export class CloudConnectionPlugin implements Plugin {
 
             // POST /install { package_id, version?, seed_sample_data?, install_mode?, target_namespace?, confirm_schema_upgrade? } — in-environment
             // marketplace install. Authorizes the caller against the
-            // environment's own session (SSO-as-owner only ever admits org
-            // owners/admins), then performs the install against the cloud
-            // control plane using the env→cloud service credential.
+            // environment's own session and what that session holds
+            // (`refuseMarketplaceInstall`: `manage_metadata`, and the platform
+            // operator under a walled posture), then performs the install
+            // against the cloud control plane using the env→cloud service
+            // credential.
             rawApp.post(`${CLOUD_CONNECTION_PREFIX}/install`, door(async (c: any) => {
                 const environmentId = await resolveEnvironmentId(c);
                 if (!environmentId) return c.json({ success: false, error: { code: 'ENVIRONMENT_NOT_FOUND', message: ENVIRONMENT_NOT_FOUND_MESSAGE } }, 404);
 
-                // Local authz: require a valid env session. (TODO: tighten to an
-                // explicit env-admin role check; today only owners/admins obtain
-                // a session via SSO-as-owner.)
+                // Local authz: a signed-in session of this environment, not held
+                // by the ADR-0069 policy, that holds `manage_metadata` and passes
+                // the walled-posture rule. Every session of the environment is
+                // admitted to the first two (members included), so the grant is
+                // what decides. Asked before the connection, the body and any
+                // control-plane call, so a refused caller sends nothing and
+                // learns nothing about either.
                 const session = await resolveSession(environmentId, c.req.raw);
                 if (session?.authGate) return refuseHeldSession(c, session.authGate);
                 if (!session?.userId) {
                     return c.json({ success: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in to install apps.' } }, 401);
                 }
+                const refused = await refuseMarketplaceInstall(c, session);
+                if (refused) return refused;
 
                 if (!cloudUrl || !credential()) {
                     return c.json({ success: false, error: { code: 'CLOUD_UNCONFIGURED', message: 'This runtime is not connected to a cloud account; install is unavailable.' } }, 503);
@@ -1446,7 +1555,8 @@ export class CloudConnectionPlugin implements Plugin {
 
                 // Call the cloud install endpoint in service mode. We do NOT send
                 // an active org → package-install treats this as platform/CI and
-                // installs unrestricted (we already authorized the env admin above).
+                // installs unrestricted (the caller was authorized above: a
+                // `manage_metadata` holder, the platform operator under a wall).
                 // The installer travels only as the `installer_user_id` body param
                 // below, always sent: the id of the session admitted above.
                 try {
@@ -1763,9 +1873,11 @@ export class CloudConnectionPlugin implements Plugin {
             // call: it is cross-origin, and the console does not know its own
             // environment id.
             //
-            // Gated as `POST /install` is: this request's environment, a
-            // signed-in session of it, a held session refused (ADR-0069), all
-            // before the control plane is asked. Unlike the read-only probes
+            // Gated on this request's environment and a signed-in session of
+            // it, a held session refused (ADR-0069), all before the control
+            // plane is asked. It is a read, so it does not ask what
+            // `POST /install` also asks (`manage_metadata`, the walled-posture
+            // rule): any signed-in session of the environment is answered. Unlike the read-only probes
             // beside it, it never degrades to a made-up answer: no connection
             // is `503 CLOUD_UNCONFIGURED` and an unreachable control plane is
             // `502`, so the dialog reads "no default" and leaves the field

@@ -122,6 +122,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
 import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
+import { buildHookConditionReferenceIndex, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -177,6 +178,8 @@ import {
 import type { FlowCelEntrance } from './flow-cel-root-scope.js';
 import { injectedColumnDefsFor, injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import { findUnguardedNullableOperands, nullGuardMessage, provenNonNullKeys } from './validate-null-guards.js';
+import { enclosingGuardKeys, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
+import type { EnclosingWhen } from './validate-null-guards.js';
 import type { NullGuardFinding, NullGuardOptions, NullGuardOutcome } from './validate-null-guards.js';
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
 import { objectExtensionsByTarget, objectsAsServed, objectsWithoutTiedFields, recordsOf } from './object-graph.js';
@@ -729,18 +732,19 @@ function isStampedComparisonFinding(stamped: ReadonlySet<string> | undefined, fi
  * [#33246] The hook events on which a hook condition reads a STORED row the
  * platform has already stamped: `record` is the stored row (overlaid with the
  * write's payload) after the stamp on an `afterInsert`, and the prior row on
- * an update or a delete. Not here: `beforeInsert`, which a hook can run on
- * ahead of `sys_stamp_audit_insert` (priority 10) and read both columns as
- * `null`, at any priority; `beforeFind` / `afterFind`, which carry no record
- * at all. A hook keeps every stamped-column verdict unless each of its events
- * is listed.
+ * an update or a delete. Not here: `beforeInsert`, judged by the hook's
+ * priority ({@link hookRunsBeforeStamp}); `beforeFind` / `afterFind`, which
+ * carry no record at all. A hook keeps every stamped-column verdict unless
+ * each of its events reads a stamped row.
  */
 const STAMPED_ROW_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete',
 ]);
-function hookReadsStampedRow(hookEvents: unknown): boolean {
+function hookReadsStampedRow(hookEvents: unknown, hookPriority: unknown): boolean {
+  const afterStamp = !hookRunsBeforeStamp(['beforeInsert'], hookPriority);
   return Array.isArray(hookEvents) && hookEvents.length > 0
-    && hookEvents.every((e) => typeof e === 'string' && STAMPED_ROW_HOOK_EVENTS.has(e));
+    && hookEvents.every((e) => typeof e === 'string'
+      && (STAMPED_ROW_HOOK_EVENTS.has(e) || (e === 'beforeInsert' && afterStamp)));
 }
 
 /**
@@ -833,15 +837,23 @@ function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>>
 /**
  * [#33435] object name → the platform-stamped columns
  * ({@link PLATFORM_STAMPED_COLUMNS}) the object as read does not carry. Read
- * only for a hook that can run before the stamp ({@link hookRunsBeforeStamp}):
- * there `created_at` / `updated_at` are `null`, and the door judges them so
- * over the served objects.
+ * only for a hook whose events include `beforeInsert`
+ * ({@link hookListsBeforeInsert}): one that runs before the stamp
+ * ({@link hookRunsBeforeStamp}) reads `created_at` / `updated_at` as `null`,
+ * and the door judges them so over the served objects.
+ *
+ * [#34194] One that runs after it is judged as the door judges a stamped row:
+ * the columns stay in its index and only an ordering over the current row's
+ * column is left out ({@link isStampedComparisonFinding}), over the objects
+ * the platform provisions storage for (`provisionedOnly`), as
+ * {@link buildPlatformStampedIndex} reads them at the door. So arithmetic on
+ * either column and a `previous.` read keep the door's verdict at the build.
  */
-function buildPreStampIndex(objects: AnyRec[]): Map<string, Set<string>> {
+function buildPreStampIndex(objects: AnyRec[], provisionedOnly = false): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
-    if (!name) continue;
+    if (!name || (provisionedOnly && !platformProvisionsStorage(obj))) continue;
     const stamped = injectedColumnsNotCarried(obj).filter((fname) => PLATFORM_STAMPED_COLUMNS.has(fname));
     if (stamped.length > 0) idx.set(name, new Set(stamped));
   }
@@ -849,11 +861,35 @@ function buildPreStampIndex(objects: AnyRec[]): Map<string, Set<string>> {
 }
 
 /**
- * [#33435] Can this hook run before `sys_stamp_audit_insert` writes
- * `created_at` / `updated_at`? A `beforeInsert` hook can, at any priority
- * below the stamp's, and its condition then reads both as `null`.
+ * [#34194] The priority `sys_stamp_audit_insert` (`@objectstack/objectql`)
+ * runs at, and the one the hook binder gives a hook that declares none
+ * (`HookSchema.priority`'s default). This package may not import a runtime,
+ * so both are spelled here.
  */
-function hookRunsBeforeStamp(hookEvents: unknown): boolean {
+const AUDIT_STAMP_HOOK_PRIORITY = 10;
+const DEFAULT_HOOK_PRIORITY = 100;
+
+/**
+ * [#33435] Does this hook run before `sys_stamp_audit_insert` writes
+ * `created_at` / `updated_at`? A `beforeInsert` hook does when its priority is
+ * below the stamp's, and its condition then reads both as `null`.
+ *
+ * [#34194] Judged by the priority, as the binder reads it (a number, else
+ * {@link DEFAULT_HOOK_PRIORITY}). Measured on the engine's insert path through
+ * the real `ObjectQLPlugin` and the hook binder, for a member, a system and a
+ * context-less write alike: a `beforeInsert` hook condition at priority 1, 5
+ * or 9 read both columns `null`, and at 10, 11, 50, 100 or none read the
+ * stamped values. At 10 the tie keeps registration order (the engine's sort
+ * is stable), and `ObjectQLPlugin.start` registers the stamp before any
+ * package's hooks are bound, so a hook at 10 runs after it.
+ */
+function hookRunsBeforeStamp(hookEvents: unknown, hookPriority: unknown): boolean {
+  const priority = typeof hookPriority === 'number' ? hookPriority : DEFAULT_HOOK_PRIORITY;
+  return hookListsBeforeInsert(hookEvents) && priority < AUDIT_STAMP_HOOK_PRIORITY;
+}
+
+/** [#34194] Does this hook fire on `beforeInsert`, at any priority? */
+function hookListsBeforeInsert(hookEvents: unknown): boolean {
   return Array.isArray(hookEvents) && hookEvents.includes('beforeInsert');
 }
 
@@ -948,6 +984,8 @@ interface RulePredicate {
    * `then.condition`, `otherwise.then.when`), for a finding's `path`.
    */
   key: string;
+  /** [#41833] The enclosing `conditional`s' `when` sources, outermost first, and the branch taken under each. */
+  enclosing: EnclosingWhen[];
 }
 
 /**
@@ -955,7 +993,9 @@ interface RulePredicate {
  * `conditional` rule's `then` / `otherwise` — the trap hides there just as
  * happily as at the top level.
  */
-function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): RulePredicate[] {
+function rulePredicates(
+  rule: AnyRec, path: string, depth = 0, keyPrefix = '', enclosing: RulePredicate['enclosing'] = [],
+): RulePredicate[] {
   const out: RulePredicate[] = [];
   const name = typeof rule.name === 'string' ? rule.name : '?';
   const here = path ? `${path} → '${name}'` : `'${name}'`;
@@ -969,17 +1009,18 @@ function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): 
   // predicate short-circuited away and the alias validated instead (#5017).
   const main = rule.condition;
   if (main != null) {
-    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition` });
+    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition`, enclosing });
   }
   if (rule.when != null) {
     out.push({
-      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`,
+      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`, enclosing,
     });
   }
   for (const branch of ['then', 'otherwise'] as const) {
     const nested = rule[branch];
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`));
+      const guard = { whenSource: celSourceOf(rule.when), branch };
+      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`, [...enclosing, guard]));
     }
   }
   return out;
@@ -2753,11 +2794,17 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `null` there too ({@link buildInjectedNullableIndex}).
   const ruleSiteNullableIndex = flowHookNullableIndex;
   const preStampIndex = buildPreStampIndex(servedObjects);
+  // [#41833] object name → its single-valued references a rule-site write can
+  // hold empty, each mapped to whether the platform injects it.
+  const nullableReferencesFor = nullableReferenceReader(typedObjects, fieldEntries, ruleSiteNullableIndex, multiValueFieldIndex);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
   const platformStampedIndex = options.runtimeWriteType !== undefined
     ? buildPlatformStampedIndex(typedObjects)
     : new Map<string, Set<string>>();
+  // [#34194] The same columns where a stamp writes them, for a `beforeInsert`
+  // hook that runs after it ({@link buildPreStampIndex}).
+  const preStampProvisionedIndex = buildPreStampIndex(servedObjects, true);
   // [#24316] object name → its references into a stored-metadata-body table,
   // read the first time a site of that object serves a hop, or (#24677) when
   // the walk reaches the object's fields, whichever comes first — never before
@@ -3045,24 +3092,31 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // whose predicate can run before the stamp passes `false`.
     // [#33435] `nullable`: the index the site judges against; a flow or hook
     // condition passes `flowHookNullableIndex`, [#34196] a validation rule or
-    // `requiredWhen` passes `ruleSiteNullableIndex`. `beforeStamp`: a hook that can
-    // run before the stamp also judges the stamped columns the objects as read
-    // do not carry ({@link buildPreStampIndex}).
+    // `requiredWhen` passes `ruleSiteNullableIndex`. `insertStamp`: a hook whose
+    // events include `beforeInsert` also judges the stamped columns the objects
+    // as read do not carry ({@link buildPreStampIndex}); [#34194] when it runs
+    // after the stamp (`stampedComparisons`), an ordering over them is left
+    // out as the door leaves it out.
     {
       stampedComparisons = true,
       nullable = nullableIndex,
-      beforeStamp = false,
-    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; beforeStamp?: boolean } = {},
+      insertStamp = false,
+    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; insertStamp?: boolean } = {},
   ): void => {
     if (!objectName) return;
     const nullableFields = new Set([
       ...(nullable.get(objectName) ?? []),
-      ...(beforeStamp ? preStampIndex.get(objectName) ?? [] : []),
+      ...(insertStamp ? preStampIndex.get(objectName) ?? [] : []),
     ]);
     if (nullableFields.size === 0) return;
     const source = celSourceOf(raw);
     if (!source) return;
-    const stamped = stampedComparisons ? platformStampedIndex.get(objectName) : undefined;
+    const stamped = stampedComparisons
+      ? new Set([
+        ...(platformStampedIndex.get(objectName) ?? []),
+        ...(insertStamp ? preStampProvisionedIndex.get(objectName) ?? [] : []),
+      ])
+      : undefined;
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
       if (isStampedComparisonFinding(stamped, finding)) continue;
       issues.push({
@@ -4261,6 +4315,22 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
       atSlot(p.key, first);
     }
+    // [#41833] A hop through a nullable reference, unless an enclosing
+    // `conditional`'s `when` proves it set on this branch: the engine refuses
+    // the write with the reference empty before the predicate is evaluated.
+    // Located where `check()` above located the same predicate.
+    const hopRefs = objectName !== undefined ? nullableReferencesFor(objectName) : undefined;
+    for (const p of hopRefs ? predicates : []) {
+      const source = celSourceOf(p.raw);
+      if (!source) continue;
+      const at = p.depth > 0 ? `${locus} · ${p.label}` : p.slot === 'when' ? `${where} when` : where;
+      first = issues.length;
+      for (const hop of findUnguardedNullableHops(source, { nullableReferences: hopRefs!, presumed: enclosingGuardKeys(p.enclosing) })) {
+        const message = nullableHopMessage(p.label, objectName, hop, ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed');
+        issues.push({ where: at, message, source, severity: 'error' });
+      }
+      atSlot(p.key, first);
+    }
     // [#37909, ruling P3] The rule's `message` — and each nested branch's —
     // is a `{{ }}` template over `record` / `previous`: a single-brace token,
     // a hole over another root, a hole that is not one of the object's own
@@ -5097,19 +5167,22 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // A lifecycle hook's `condition` skips the handler when false; it is
   // evaluated against the record, so a bare ref silently makes the hook
   // run on every record (or never) instead of the intended subset.
+  // A read THROUGH a reference field faults on every write that sets it
+  // ({@link hookConditionTraversalIssues}).
+  const hookReferences = buildHookConditionReferenceIndex(servedObjects, fieldTypeIndex);
   for (const hook of objectWrite ? [] : recordsOf(stack.hooks)) {
     const hookName = (hook.name as string) ?? '?';
     // [#33246] Only a hook whose every event reads a stamped stored row may
     // leave out an ordering over `created_at` / `updated_at`
-    // ({@link hookReadsStampedRow}): not on `beforeInsert`, `beforeFind` or
-    // `afterFind`.
-    const stampedComparisons = hookReadsStampedRow(hook.events);
+    // ({@link hookReadsStampedRow}): not on `beforeFind`, `afterFind` or,
+    // [#34194], a `beforeInsert` below the stamp's priority.
+    const stampedComparisons = hookReadsStampedRow(hook.events, hook.priority);
     // [#33435] …and every hook judges the injected columns a stored row can
     // hold `null` in, and a `beforeInsert` one the stamped timestamps too.
     const hookNullGuards = {
       stampedComparisons,
       nullable: flowHookNullableIndex,
-      beforeStamp: hookRunsBeforeStamp(hook.events),
+      insertStamp: hookListsBeforeInsert(hook.events),
     };
     // [#33529] On a read event the bare-reference finding is worded for it,
     // and on read events alone the read-event pass refuses every record read,
@@ -5118,6 +5191,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const guardNulls = !hookRunsOnReadEventsOnly(hook.events);
     if (typeof hook.object === 'string') {
       check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${hook.object}) condition`, celSourceOf(hook.condition), hook.object, hookReferences));
       // #4763 — the third instance the issue found lived on exactly this path.
       if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
@@ -5154,6 +5228,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const target of targets) {
       const mark = issues.length;
       check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${target}) condition`, celSourceOf(hook.condition), target, hookReferences));
       if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${target}) condition`,
         `hook '${hookName}' condition`,

@@ -353,6 +353,11 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#41833] A validation rule's hop through a nullable reference: asks only whether a field is a reference.
+  'packages/lint/src/validate-null-guards.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
   // [#32529] A stored expression's hop judged as a warning: names the target in the message only.
   'packages/lint/src/stored-expression-inputs.ts': {
     kind: 'not-a-served-read',

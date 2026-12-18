@@ -364,7 +364,8 @@ describe('#24468 — the object door refuses a rule hop to a field the target do
     name: 'fx_order',
     label: 'Order',
     sharingModel: 'private',
-    fields: { account: { type: 'lookup', label: 'Account', reference: 'fx_account' } },
+    // Required: an optional one is refused for the hop itself (#41833), a verdict of its own.
+    fields: { account: { type: 'lookup', label: 'Account', reference: 'fx_account', required: true } },
     validations,
   });
   const rule = (name: string, condition: string) => ({ name, type: 'script', condition, message: 'x' });
@@ -418,7 +419,8 @@ describe('#24512 — the object door judges a `conditional` rule\'s `when` hop a
     sharingModel: 'private',
     fields: {
       amount: { type: 'number', label: 'Amount' },
-      account: { type: 'lookup', label: 'Account', reference: 'fx_account' },
+      // Required: an optional one is refused for the hop itself (#41833), a verdict of its own.
+      account: { type: 'lookup', label: 'Account', reference: 'fx_account', required: true },
     },
     validations,
   });

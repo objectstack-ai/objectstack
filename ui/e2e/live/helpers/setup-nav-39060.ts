@@ -159,7 +159,7 @@ export const DEPARTMENT_ADMIN_PERMISSION_SET = 'organization_admin';
 
 /** The entries gated on `manage_platform_settings`, alone or by their group's gate. */
 const PLATFORM_SETTINGS_ENTRIES = [
-  // group_apps_ai: every entry carries the gate.
+  // group_apps_ai: no group gate; these three carry it on the entry (Browse Marketplace gates on `manage_metadata`).
   'Installed Apps',
   'AI Model Service',
   'Connect an AI Assistant',

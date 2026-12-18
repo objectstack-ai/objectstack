@@ -156,8 +156,10 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
         disposition: 'server-only',
         note:
             'installs a package into this environment VIA the control plane, authorized by the env→cloud service credential '
-            + 'the browser never holds. The SPA drives it same-origin; the credential and the cloud round-trip stay on the '
-            + 'runtime. No `@objectstack/client` method builds a `/cloud-connection/install` URL.',
+            + 'the browser never holds. Admits a signed-in session that holds `manage_metadata` (under a walled tenancy '
+            + 'posture, the platform operator only), as the install-local doors do. The SPA drives it same-origin; the '
+            + 'credential and the cloud round-trip stay on the runtime. No `@objectstack/client` method builds a '
+            + '`/cloud-connection/install` URL.',
     },
     {
         route: 'GET /api/v1/cloud-connection/installation',
@@ -178,8 +180,8 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
         disposition: 'server-only',
         note:
             'the control plane\'s default namespace for an unmanaged copy of one package in this environment, read by the '
-            + 'Console\'s install dialog as the editable default it sends back as `target_namespace`. Gated as `POST /install` '
-            + 'is (a signed-in session of this environment, a held session refused) and answered from a credentialed '
+            + 'Console\'s install dialog as the editable default it sends back as `target_namespace`. Gated on a signed-in '
+            + 'session of this environment, a held session refused (not on the capability `POST /install` asks), and answered from a credentialed '
             + 'control-plane read keyed by the environment this host resolves to, which the browser can neither name nor '
             + 'authorize. Closed query set: `package_id` only. No `@objectstack/client` method builds this URL.',
     },

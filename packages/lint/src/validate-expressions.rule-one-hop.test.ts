@@ -37,7 +37,8 @@ const order = (condition: string, reference = 'hop_account') => ({
   label: 'Order',
   fields: {
     amount: { type: 'number', label: 'Amount' },
-    account: { type: 'lookup', label: 'Account', reference },
+    // Required: an optional one is refused for the hop itself (#41833), a verdict of its own.
+    account: { type: 'lookup', label: 'Account', reference, required: true },
   },
   validations: [{ name: 'r', type: 'script', severity: 'error', message: 'x', condition }],
 });
@@ -124,5 +125,95 @@ describe('[#24512] a `conditional` rule\'s `when` reads one hop through a refere
 
   it('CONTROL — the guard spelling reads the stored id and is admitted', () => {
     expect(errorsAt(gate('record.account != null'))).toEqual([]);
+  });
+});
+
+/**
+ * [#41833] A validation rule reading THROUGH a nullable reference. ObjectQL
+ * resolves the hop before it evaluates the predicate, so on a write where the
+ * reference is empty the write is refused ("no single related record")
+ * whichever operator reads it — an optional lookup the object declares, and a
+ * reference the platform injects (`owner_id`, `organization_id`) alike. The
+ * build refuses it, located on the predicate's slot; the guard the engine
+ * honours is an enclosing `conditional` whose `when` proves the reference set.
+ * The runtime half is `engine-predicate-relationship.test.ts` (#20007); the
+ * door half is `runtime-authoring-gate.nullable-hop-guard.test.ts` in
+ * `@objectstack/metadata-protocol`.
+ */
+describe('[#41833] a validation rule reads through a nullable reference', () => {
+  const optional = (validations: unknown[], required = false) => ({
+    name: 'nh_order',
+    label: 'Order',
+    fields: {
+      amount: { type: 'number', label: 'Amount' },
+      account: { type: 'lookup', label: 'Account', reference: 'hop_account', ...(required ? { required: true } : {}) },
+    },
+    validations,
+  });
+  const script = (name: string, condition: string, severity = 'error') => ({ name, type: 'script', severity, message: 'x', condition });
+  const findings = (validations: unknown[], required = false) =>
+    validateStackExpressions(specValid({ objects: [account, optional(validations, required)] }))
+      .filter((i) => (i.severity ?? 'error') === 'error');
+  const hopFindings = (validations: unknown[], required = false) =>
+    findings(validations, required).filter((i) => i.message.includes('no related record to read'));
+
+  it('⭐ LIT — an unguarded hop is refused whichever operator reads it, at the rule\'s slot', () => {
+    for (const condition of ["record.account.status > 'a'", "record.account.status == 'closed'"]) {
+      const errors = findings([script('r', condition)]);
+      expect(errors, condition).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ where: "object 'nh_order' · validation 'r'", path: 'objects[1].validations[0].condition', source: condition });
+      expect(errors[0]!.message).toContain("reads 'status' through `record.account`");
+      expect(errors[0]!.message).toContain('no single related record');
+      expect(errors[0]!.message).toContain('make it the `then` of a `conditional` rule whose `when` is `record.account != null`');
+      expect(errors[0]!.message).toContain('make `account` required');
+    }
+  });
+
+  it('⭐ LIT — a hop through a reference the platform injects, with only the `conditional` repair', () => {
+    for (const field of ['owner_id', 'organization_id']) {
+      const errors = hopFindings([script('r', `record.${field}.name > 'a'`)]);
+      expect(errors, field).toHaveLength(1);
+      expect(errors[0]!.message).toContain(`through \`record.${field}\``);
+      expect(errors[0]!.message).toContain('a reference the platform injects');
+      expect(errors[0]!.message).not.toContain('required: true`)');
+    }
+  });
+
+  it('⭐ LIT — a `conditional` rule\'s `when` that hops, and an advisory rule with its skip', () => {
+    const when = hopFindings([{ name: 'gate', type: 'conditional', severity: 'error', message: 'x', when: "record.account.status == 'open'", then: script('cap', 'record.amount != null && record.amount > 100') }]);
+    expect(when.map((e) => [e.where, e.path])).toEqual([["object 'nh_order' · validation 'gate' when", 'objects[1].validations[0].when']]);
+    const advisory = hopFindings([script('soft', "record.account.status == 'closed'", 'warning')]);
+    expect(advisory).toHaveLength(1);
+    expect(advisory[0]!.message).toContain('it is advisory, so the write proceeds');
+  });
+
+  it('⭐ CONTROL — the guard the engine honours: `then` under `!= null`, `otherwise` under `== null`, down a nested chain', () => {
+    expect(findings([{ name: 'g', type: 'conditional', severity: 'error', message: 'x', when: 'record.account != null', then: script('inner', "record.account.status > 'a'") }])).toEqual([]);
+    expect(findings([{
+      name: 'g', type: 'conditional', severity: 'error', message: 'x', when: 'record.account == null',
+      then: script('none', 'record.amount != null && record.amount > 1'), otherwise: script('some', "record.account.status > 'a'"),
+    }])).toEqual([]);
+    expect(findings([{
+      name: 'outer', type: 'conditional', severity: 'error', message: 'x', when: 'record.account != null',
+      then: { name: 'mid', type: 'conditional', severity: 'error', message: 'x', when: "record.account.status == 'open'", then: script('deep', "record.account.status != 'x'") },
+    }])).toEqual([]);
+  });
+
+  it('⭐ LIT — the guard on the other branch, a `has()` test, or a guard on another field guards nothing', () => {
+    const other = script('other', 'record.amount != null && record.amount > 1');
+    for (const [when, branch] of [['record.account != null', 'otherwise'], ['has(record.account)', 'then'], ['record.amount != null', 'then']] as const) {
+      const rule = { name: 'g', type: 'conditional', severity: 'error', message: 'x', when, then: other, [branch]: script('inner', "record.account.status > 'a'") };
+      expect(hopFindings([rule]), `${when} / ${branch}`).toHaveLength(1);
+    }
+  });
+
+  it('⭐ CONTROL — a required reference is never empty on a write that reaches the rule', () => {
+    expect(findings([script('r', "record.account.status > 'a'")], true)).toEqual([]);
+  });
+
+  it('the in-predicate test is answered by the traversal-conflict finding alone, not twice', () => {
+    const errors = findings([script('r', "record.account != null && record.account.status > 'a'")]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toContain('is read BOTH through the relationship');
   });
 });

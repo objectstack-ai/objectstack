@@ -2598,7 +2598,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // declaration interpolated fine from `record_row`. Dispatching a fresh object
   // also keeps ActionRunner's collected-params merge (which writes
   // `action.params` in place) from mutating the authored schema node between
-  // invocations. Non-record hosts (no RecordContext data) dispatch unchanged.
+  // invocations. Non-record hosts (no RecordContext data) dispatch an
+  // unchanged shape, as a fresh copy for the same reason: the localized def
+  // this renderer hands over is kept across renders.
   //
   // One exception on both paths (objectui#10462, ruling A on objectui#10289):
   // an OBJECT `params` is carried as values only for a `type: 'api'` action,
@@ -2617,7 +2619,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       : readActionEntryParamValues({ ...rest, params: rawParams }, rest.type || rest.actionType, 'page:header');
     if (!record || typeof record !== 'object') {
       const dropsObjectParams = rawParams != null && !Array.isArray(rawParams) && values === undefined;
-      return run(dropsObjectParams ? rest : action);
+      return run(dropsObjectParams ? rest : { ...action });
     }
     const dispatch: any = { ...rest };
     if (Array.isArray(rawParams)) {
