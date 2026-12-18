@@ -1,0 +1,32 @@
+{
+  "number": 42047,
+  "kind": "issue",
+  "title": "cli: os migrate security-catalog-overlays lists a customized permission set the cold boot does not refuse when its base was registered second",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T18:56:10Z",
+  "updated_at": "2026-12-18T19:13:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42047",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxvwaSnEqa9mRLFUqS\n\nFiling gate: ① product defect with a named producer and a measured reproduction. Source: fleet (contract review 7849229940 on PR #42011, nit N4; measured by the #41357 card thread).\n\nGrade: `priority:p3`. Bug × an upgrade step that can delete a customer's customization × rare configuration (two packages of different namespaces ship one permission-set name, and the customer customized the one registered second in its `<base>.custom` pair).\n\nIf-never-done: customer-visible — `os migrate security-catalog-overlays --apply` lists, and would delete, a customized permission set the cold boot does not refuse, so an administrator running the upgrade step loses that customization.\n\n## Business reason\n\n`os migrate security-catalog-overlays` exists to remove only the stored permission-set rows the cold boot refuses (ADR-0048). Packages `com.qa.alpha` and `com.qa.beta` (different namespaces) both ship permission set `X`. The customer customized `X` in the paired package of the one registered second (`com.qa.beta.custom`). The cold boot does not refuse that row; the step lists it as held against `com.qa.beta`, and `--apply` deletes it. Registered first, both agree.\n\n## Location\n\n- `packages/objectql/src/security-catalog-stored-rows.ts` `findStoredSecurityCatalogRowHolders` (used by `packages/cli/src/utils/security-catalog-overlays.ts` `listSecurityCatalogOverlayRows`): stamps a pair-bound row with its base unconditionally.\n- Hydration's envelope graft (`packages/metadata-protocol/src/protocol-registry-hydration.ts`, `pairRowEnvelopeHolder` / `ownPermissionEnvelope`; `getArtifactItem` falls back to the first-registered shipper) grafts no envelope when the pair's base was registered second, so the boot check (`environmentHeldSecurityCatalogConflicts`) holds nothing against it.\n\n## Reproduction (measured)\n\nProbe `/mnt/project-files/card-41357/n4-probe/` (n4-probe.integration.test.ts, readings, run log) on the shared harness of `packages/cli/src/commands/migrate/security-catalog-overlays.integration.test.ts`, at PR #42011 head 27dfdf2c (tree of d8c489f4): `Tests 4 passed (4)`.\n\n| registration order | row bound to pair of | cold boot refuses | step lists |\n|---|---|---|---|\n| alpha, beta | beta (second) | no | yes, held by com.qa.beta |\n| beta, alpha | alpha (second) | no | yes, held by com.qa.alpha |\n| alpha, beta | alpha (first) CONTROL | yes | yes |\n| beta, alpha | beta (first) CONTROL | yes | yes |\n\nCaveat: `ensureCustomizationPackage` refuses a writable base, so the probe marked the base read-only for that call only.\n\n## Acceptance\n\n1. In both \"pair of the second-registered shipper\" cells, the step's listing equals the cold boot's verdict (not listed, not deleted), or the boot is shown to be the side that is wrong and fixed instead, with the choice stated. FROM: the step lists the row in 2 of 4 cells the boot does not refuse.\n2. CONTROLs: the two first-registered cells answer as today.\n3. Declaration by the claimant (`Clause-②`).\n\nReader who acts: an `area:package` lane, from the queue (after PR #42011 merges; it adds the predicate).\n\nDedupe: `q='repo:objectstack-ai/objectstack is:issue security-catalog-overlays customization pair'` (12 hits, none of this shape; #41797 is the app permission-set adjustment card) and `q='… findStoredSecurityCatalogRowHolders'` (0).\n"
+}

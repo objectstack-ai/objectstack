@@ -1,0 +1,32 @@
+{
+  "number": 42027,
+  "kind": "issue",
+  "title": "metadata-protocol: on an environment kernel a draft discard naming no package removes a package's own draft while the bare draft read refuses 409",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T15:47:40Z",
+  "updated_at": "2026-12-18T16:19:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42027",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\nFiling gate: ① product defect with a measured reproduction. Source: fleet (contract review L2 escalation (1) on PR #42011, record 7843407590; measured by the #41357 card thread). Pre-existing: same answer before and after #42011.\nGrade: `priority:p3` — rare configuration (two namespaces hold one name, one holds its own item with a draft); the lost draft is unpublished work.\nIf-never-done: wrong-data — an administrator discarding a draft by bare name on an environment kernel can remove another package's own unpublished draft, while the bare draft read asks which package is meant.\n\n## Reproduction (measured)\n#42011's harness (`meta-delete-packageless-own-item-41357.integration.test.ts` composition), at TO 778ba3fc and FROM (door file ablated to 8ad74a96), same answer both. Environment kernel; crm ships page X; hr holds its own active page X plus a draft. Bare draft read: 409. Bare `deleteMetaItem({ type: 'page', name: X, state: 'draft' })`: 200, hr's draft removed. Host-config kernel: 409 (consistent). Readings: `/mnt/project-files/card-41357/`.\nSuspected seam (not measured): the draft-discard branch keeps the registry-only holder judgment that #42011 replaced for the active delete (`ownItemHoldersRefusal`, ruling 7666203447).\n\n## Expected\nA bare draft discard over a name two holders hold answers 409 naming both, as the bare draft read does, in both kernels; the discard naming `hr` removes hr's draft (CONTROL).\nDeclaration expected at claim: `Clause-②: no (narrowing)`.\n\nDedupe: searched open issues for `draft discard naming no package`, `bare discard draft 409` — none."
+}

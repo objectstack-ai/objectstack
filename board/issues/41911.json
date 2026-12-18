@@ -19,11 +19,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T06:22:33Z",
-  "updated_at": "2026-12-18T07:29:28Z",
+  "updated_at": "2026-12-18T16:38:19Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41911",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFollow-up from the contract review of #41779 (agent skill publish rule, part of #41770). The review passed with no must-fix; these should-fix items land after it so the governed approval stays on the reviewed head.\n\n1. **Registry without `getPackage` refuses dependency-held skills.** `judgeRuntimeAuthoringRules` passes `packages` whenever the registry is non-null, and `complete` only needs `listItems`. A registry that lists but cannot read a package gives an empty closure, so every skill held by a declared dependency is refused as `outside-closure`, with a hint to declare a dependency that is already declared. Pass `packages` only when `getPackage` is a function, or answer `unreadable`.\n2. **Picker vs door wording.** The `agentSkillCatalog.ts` header, the `agent-skill-resolution.ts` module doc and `content/docs/ai/agents.mdx` say the picker offers exactly what the door admits. It does not (the door also reads unfolded platform rows). State the residual and point at #41812.\n3. **Undeclared widening.** The door now admits an agent whose resolved skill is `ask` while another holder's same-named `build` skill lists first (the old loop judged the first row). Name it in the changeset prose / semantic entry wording of the next release note.\n4. **Package-less agent, switched-off environment skill (product question).** An agent bound to no package whose environment skill of that name is switched off falls through to a package's or the platform's skill of the same name. Ruling A refuses this for a packaged agent's own package and its pair; whether the environment counts as a package-less agent's home is not ruled. Seat recommendation: refuse (`inactive`), same as ruling A. Needs the maintainer's word before code.\n5. Nits: one comment line in `platformSkillHolderRows` saying why package-bound rows are filtered in app code; `agentSkillPackageOf` vs `resolvePackageScopedHolders` disagree on the runtime compatibility package id (no customer effect found).\n\nAlso owed from #41779: `skills/objectstack-ai/references/agents.md` still teaches name-exists only (declared on the changeset's `Skills-docs:` line).\n\nBlocked-by: #41779"

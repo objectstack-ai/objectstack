@@ -2,8 +2,8 @@
   "number": 41872,
   "kind": "issue",
   "title": "migrate organization-ownership: on a 17.x MySQL database the apply stops at column drops — a generated hash column still depends on sys_metadata.organization_id",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-tesla"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T02:34:14Z",
-  "updated_at": "2026-12-18T12:38:05Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T16:21:51Z",
+  "closed_at": "2026-12-18T14:40:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41872",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYgMT9rDvmBE2Fz7oD\n\nFiling gate: ① (product defect, reproduced) · Source: fleet (QA run of `priority:P0` on MySQL for #41852)\nType: Bug · area:data · Grade: p1 — Broken × builders on the upgrade path: a MySQL deployment from 17.x cannot finish the required ceremony, so it cannot boot the current release at all.\nreach: public command measured — `os migrate organization-ownership --apply` exits 1 on a real 17.7.0 MySQL database.\nDedupe: `organization-ownership mysql` (55 hits, none open; #23558 and #31374 closed, other mechanisms), `generated column dependency` (no card on this mechanism).\n\n## Business reason\nEvery MySQL customer upgrading from 17.x must pass this ceremony before the new release boots. Today it stops half-way on MySQL with 13 of 14 column drops done, the database refuses to boot (\"ceremony has not finished\"), and the remedy the blocker names does not work.\n\n## Reproduction\n1. Scaffold `create-objectstack@17.7.0` (blank), add `mysql2`, boot once with `os dev --seed-admin -d mysql://…/V17`, stop it; `mysqldump` V17 into COPY.\n2. With `OS_AUTH_SECRET` set, from a current app: `os migrate organization-ownership --database-url mysql://…/COPY --out PLAN` → exit 0.\n3. `os migrate organization-ownership --database-url mysql://…/COPY --apply --plan-file PLAN --backup-taken --json`.\n- Expected: exit 0, complete:true, blocking 0, ownership marker verified (what Postgres and SQLite copies of the same 17.7.0 database do).\n- Actual: exit 1, complete:false, blocking 1; the column-drops step stops at 13/14 with \"ALTER TABLE `sys_metadata` DROP COLUMN `organization_id` - Column 'organization_id' has a generated column dependency\"; marker verified_at NULL. Re-running (resume) stops at the same step. The blocker tells the operator to run `os migrate apply --allow-destructive`, which refuses ownership drops, so the named remedy is a dead end.\n\n## Mechanism\nThe 17.x MySQL DDL created a STORED generated column `idx_sys_metadata_overlay_active__hash` = `unhex(sha2(concat(type,0x1f,name,0x1f,organization_id,0x1f,package_id),256))` backing index `idx_sys_metadata_overlay_active` (the driver's hash shadow for a keyed index). The ceremony's column-drop step drops `organization_id` without first dropping (or rebuilding) dependent generated columns and their index.\n\n## Acceptance\n- On a 17.7.0 MySQL copy the apply completes (complete:true, marker verified) and the next `os serve` proceeds as it does on Postgres.\n- The rebuilt overlay index no longer references `organization_id`.\n- A blocker that does fire names a remedy that works.\n\nQA-source: #41871 · cli.organization-ownership-ceremony · 2"

@@ -1,0 +1,31 @@
+{
+  "number": 42029,
+  "kind": "issue",
+  "title": "Object default visibility door is not mounted over HTTP: GET and PUT /api/v1/security/object-default-visibility answer 404",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T15:51:28Z",
+  "updated_at": "2026-12-18T16:19:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42029",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员现在完全无法通过网页或接口改已安装应用对象的「默认谁能看到记录」，接口一律返回 404；修好后 #41795 的访问总览界面才能用。\n- 为什么做：#41794 已合入，但它的接口只在进程内的分发器里有处理代码，服务器上没有挂对应的 HTTP 路由，单元测试直接调用处理函数，所以没发现。\n- 出错会怎样：只补路由，不改权限判断；修错了最多是这个接口仍然 404。\n- 要你做什么：无。\n\n## What is wrong\n\nFound in the phase-2 acceptance run on `main` at `45eca0c502` (#41276), `examples/app-showcase` booted with `objectstack dev --ui --seed-admin`, signed in as the dev admin (holds `manage_metadata`).\n\n```\nGET /api/v1/security/object-default-visibility                    -> 404 {\"success\":false,\"error\":{\"code\":\"ENDPOINT_NOT_FOUND\",\"message\":\"Not found\"}}\nPUT /api/v1/security/object-default-visibility/showcase_inquiry   -> 404 (same body)\n```\n\nControl on the same server and session: `GET /api/v1/security/suggested-bindings` answers 200 with data.\n\nThe handler exists and is reached from `handleSecurityRequest` (`packages/runtime/src/domains/security.ts`, the `isObjectDefaultVisibilityRequest` arm). The REST server mounts only `/security/suggested-bindings` and `/security/explain`, and `packages/runtime/src/dispatcher-plugin.ts` (around line 2300) mounts only `POST /security/_activation/:type/:name`, `POST /security/_activation/webhook/:ns/:name` and `POST /security/permission-sets/:name/clone` for the dispatcher's `/security` domain. Nothing mounts `GET /security/object-default-visibility`, `GET /security/object-default-visibility/:object` or `PUT /security/object-default-visibility/:object`, and `packages/runtime/src/route-ledger.ts` has no row for them, so the route-ledger to live-mount parity gate (#7526) had nothing to compare.\n\nThe developer of #42021 (card #41795) hit the same 404 and reported it in that PR's body (\"Blocker found while verifying\"); this card is that report filed.\n\n## What done looks like\n\n- The three routes are mounted the way the permission-set clone door is (dispatched through `dispatcher.dispatch()` so the session and the per-project kernel resolve), with ledger rows in `route-ledger.ts` naming their disposition.\n- Over HTTP on a real server: the GET list answers 200 with one entry per installed app object; `PUT` with a tightening answers 200 and the next GET shows `adjusted: true`; a widening without `confirmWidening: true` answers 400 naming `confirmWidening`; `sharingModel: null` restores the app's value. Anonymous answers 401, a caller without `manage_metadata` 403.\n- An HTTP-level test (a real server, not a direct handler call) pins the three routes, so a later refactor that drops the mount fails a test.\n\n## Notes\n\n- Blocks #41795 / PR #42021: with that PR alone the page shows \"读取默认谁能看到记录没有成功，暂时不能修改：Not found\".\n- Parent: #41276. Lane: server (`area:package`)."
+}

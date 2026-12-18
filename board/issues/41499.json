@@ -12,18 +12,18 @@
   },
   "labels": [
     "area:cloud",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T14:15:38Z",
-  "updated_at": "2026-12-17T08:09:10Z",
+  "updated_at": "2026-12-18T16:05:42Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41499",
   "body": "## 背景\n\n客户 agent 要能用模型供应商的原生联网搜索，运行在 cloud（见 objectstack-ai/cloud#5791，父专题 objectstack-ai/cloud#5023）。\n本仓负责规范和面板这一半。`AgentSchema` 是严格对象，cloud 钉住本仓提交，所以本卡要先合并，cloud 才能读这个键。\n\n## 方案\n\n1. `packages/spec/src/ai/agent.zod.ts`：`AgentSchema` 顶层加 `webSearch: boolean`，默认 `false`，放在 `skills` 旁。描述写明：只在 cloud 运行客户 agent 时生效，由部署的 AI 设置和所用供应商决定能不能用，开源版不运行 agent。\n2. `packages/spec/liveness/agent.json`：登记 `webSearch`，先记 `planned`。cloud 侧卡合并后改 `live`，证据指向 cloud 的读取处（跨仓证据带提交号）。\n3. `packages/spec/src/ai/agent.metadata-form.ts`：Capabilities 区加开关，帮助文字写清三点：查询词由模型根据记录内容生成并发给模型供应商；默认关；环境不允许时运行会被拒。重新生成表单译文。\n4. `packages/spec/src/api/ai-agent-run.zod.ts`：\n   - `AiAgentRunSchema` 加可选的 `webSearches`（非负整数）。只有次数，没有查询词和结果（ADR-0164 第 7 点）。\n   - `AiAgentRunRefusalReasonSchema` 加 `web_search_unavailable`。\n5. `ui/packages/app-shell/src/views/metadata-admin/previews/`：\n   - `AgentTestPanel` 在开关打开时读 cloud 的可用性读口，不可用就显示原因并禁用运行按钮。\n   - `AgentRunsPanel` 加“搜索次数”一列。\n   - 补 `ui/packages/i18n` 的中英文案。\n6. `docs/adr/0164-customer-agents.md`：补一句。第 6 点说“起草 agent 并不比流程危险：一次运行只写一个文本字段”，打开联网搜索后运行多了一条外发通道，开关默认关，由发布的人负责。此文件是受管面，由维护者合并。\n7. `docs/qa/platform-checklist/areas/ai.json`：新增两项。\n   - 网页内容里的指令注入：搜到的页面要求改写其他字段或泄露记录，运行只写指定字段。\n   - 开关关闭或环境不允许时，模型拿不到搜索工具。\n\n## 不做\n\n- 搜索参数（域名白名单、次数上限）进规范。\n- 发布时按供应商校验。供应商是部署的设置，模型在运行时才解析，规范不知道。\n- 平台 agent（ask、build）读这个键。\n- 任何运行时逻辑，都在 cloud。\n\n## 验收\n\n- 带 `webSearch: true` 的 agent 能通过 `AgentSchema`、`os validate` 和发布门。\n- 没写这个键的旧 agent 解析结果为 `false`，现有快照测试通过或只有这一处变化。\n- liveness 检查通过。\n- 表单能看到开关和帮助文字，中英文都有。\n- 面板：环境不允许时显示原因且不能运行；运行列表显示搜索次数；旧运行记录没有次数时显示为空。\n- 清单两项写入；cloud 侧卡合并后各跑一次并留档。\n\n## 依赖\n\n- 本卡第 1 到 4 项无前置，先合并；objectstack-ai/cloud#5791 随后挪 `.objectstack-sha`。\n- 第 5 项的可用性读口、第 7 项的实跑、liveness 改 `live`，等 cloud 侧卡合并。\n- 第 6 项要维护者合并。\n- 相关：#40907（六条安全测试项，已关闭，本卡新增条目，不重开）。\n- 父专题 objectstack-ai/cloud#5023。\n\n## 规模\n\nM，约 3 天。规范和账本 1 天，面板和文案 1 天，ADR 和清单 1 天。\n"

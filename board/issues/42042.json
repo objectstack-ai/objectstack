@@ -1,0 +1,38 @@
+{
+  "number": 42042,
+  "kind": "issue",
+  "title": "Clause-② reader takes only the first declaring line, so a second (widening) arm in a mixed PR goes unread",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "finding",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T17:23:17Z",
+  "updated_at": "2026-12-18T19:53:36Z",
+  "closed_at": "2026-12-18T19:52:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42042",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\n**Finding (read in code at origin/main, seen on PR #42011 at `5664782a`).** A PR that carries two `Clause-②:` lines in its body, one per card arm (here `yes (widening)` for #42026 and `no (narrowing)` for #41357, each in its own changeset), is read by `scripts/pm/clause2-line.mjs#readClause2Line`, and that reader returns on the first declaring line. So the PR-level readers that call it once see only one arm:\n- `check-changeset-no-major.mjs`: the level axis quoted only the first line (`Clause-②: no (narrowing) — #41357 …`) and ignored the `yes (widening)` line. No gate refused the mixed body.\n- `check-owed-reviews.mjs` (~:269) and `l1-face.mjs` (~:309) also call it once on the body.\n\nNot affected: the landing gates. `check-governed-queue-guard.mjs` reads narrowing declarations line by line (`narrowingDeclarationsIn`), and `label-write.mjs#landDogfoodMarkers` adds every further narrowing line. So a narrowing arm is not lost at landing in either order. The gap is that a second, **widening** arm goes unread by the readers above, so a `Clause-②: yes` review that a widening owes is not flagged when the widening line is not the first.\n\n**To do.** Decide whether a body may declare more than one arm. If it may, the readers that take one line should read every declaring line and take the stricter owed review. If it may not, a gate should refuse a second declaring line and name the remedy. Either way, the behaviour should be explicit, not first-line-wins by accident.\n\nRe-check: `grep -n \"readClause2Line(body)\" scripts/pm/check-owed-reviews.mjs scripts/pm/l1-face.mjs`\nResponsibility: fleet tooling (`scripts/pm/clause2-line.mjs` and its single-call readers), objectstack | the landing gates read every narrowing line | the seats and zones that fold two cards with different Clause-② arms into one PR\nDedupe: searched open issues for \"Clause-② first line\" / \"readClause2Line\" — none."
+}

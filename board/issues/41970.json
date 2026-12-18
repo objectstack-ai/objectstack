@@ -2,8 +2,8 @@
   "number": 41970,
   "kind": "issue",
   "title": "knowledge-bench: share the platform's embedder-settings resolver instead of a hand copy (follow-up of #41958)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T08:20:31Z",
-  "updated_at": "2026-12-18T09:20:34Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T16:13:44Z",
+  "closed_at": "2026-12-18T16:12:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41970",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbGoh6tpGfshK9bGfH\n\nFiling gate: ① follow-up of PR #41958 (L1 7834748229, nit) · Source: #41885\nType: Task · area:ai · priority:p3 · Parent: #41885 · Reader: zone ob-ai of `repo:objectstack@os-bill`.\nDedupe: `repo:objectstack-ai/objectstack is:issue embedderFromSettings export resolver` — none.\n\n## What\n`packages/qa/knowledge-bench` (`embedder-config.ts`, `bench.ts` `buildEmbedder`) copies by hand how `service-knowledge` (`knowledge-service-plugin.ts` `embedderFromSettings`, not exported) turns `OS_AI_EMBEDDER_*` settings into an embedder: the provider list, base URL only for custom and azure, the batch cap, the Ollama stand-in key, positive-integer parsing. If the platform's rules change, the benchmark measures a different embedder configuration than a server would use, silently.\nAlso: with the Ollama stand-in key `'ollama'`, the bench's key redaction blanks the word \"ollama\" in error text.\n\n## Ask\nExport one pure resolver (for example `resolveEmbedderSettings(values)`) and a builder from `service-knowledge` or `embedder-openai`; have both the server and the benchmark call it. Skip redaction when the key is the Ollama stand-in.\n\n## Done when\nOne resolver serves both; a test pins that the bench and the server resolve the same settings to the same embedder descriptor.\n\nIf-never-done: a platform change to embedder settings leaves the retrieval benchmark measuring a configuration no server runs, with nothing red."

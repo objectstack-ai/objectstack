@@ -1,0 +1,33 @@
+{
+  "number": 42026,
+  "kind": "issue",
+  "title": "os migrate security-catalog-overlays: with #42011 the --apply delete of a boot-refusing unbound permission fork is refused 409 when another namespace holds its own set of the name, and the command over-lists that own set",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T15:46:30Z",
+  "updated_at": "2026-12-18T17:19:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42026",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\nFiling gate: ① product defect with a named location and a measured reproduction. Source: fleet (contract review L2 escalation (2) on PR #42011, record 7843407590; measured by the #41357 card thread).\nGrade: `priority:p2` — a migration command the boot refusal names as its remedy stops working (the boot stays refused), and the listing it shows included another package's own set, which the pre-#42011 delete removed (data loss).\nIf-never-done: wrong-data — an operator following the boot refusal's remedy either cannot clear the refusing fork (with #42011) or deletes another package's own permission set (without it).\nCaused-by: PR #42011 (card #41357) for the 409; the over-listing predates it.\n\n## Reproduction (measured)\nHarness of #42011's integration test, util list/delete functions called directly (CLI not driven). TO = PR head 778ba3fc; FROM = the one changed file ablated to main 8ad74a96 (the PR's 18 FROM cells red, so the ablation took). Files: `/mnt/project-files/card-41357/` (probe test, TO/FROM readings JSON, run lines).\n- Listing (both): `packages/cli/src/commands/migrate/security-catalog-overlays.ts` lists every stored permission row at a package-held name, hr's own cross-namespace set included; the boot check does not refuse that set (hydrated, conflict `[]`).\n- hr own set alone: FROM deletes it (not the command's purpose); TO answers 409, keeps it, prints that cold boot still refuses (false), exit 1.\n- hr own set + an unbound fork that the boot check refuses: FROM deletes both; TO answers 409 for both, the fork stays, boot stays refused, exit 1. ← the regression.\n- Fork alone: deleted at FROM and TO (unchanged, control).\n\n## Expected\n1. The command lists only rows the boot check refuses.\n2. It deletes the unbound fork by an address naming it, never by the bare name, so the #42011 bare-delete 409 does not stand in the way and no other package's own row is touched.\nCONTROLs: fork alone deleted as before; hr's own set never listed, never deleted.\n\nReader who acts: `area:package` (zone ot-package), with or before #42011.\nDedupe: searched open issues for `security-catalog-overlays`, `permission fork 409 migrate` — none."
+}

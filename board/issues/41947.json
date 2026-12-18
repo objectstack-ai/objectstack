@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "needs-user-decision",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:08:33Z",
-  "updated_at": "2026-12-18T07:30:48Z",
+  "updated_at": "2026-12-18T17:46:06Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41947",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41929 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:ux · Bug · Cosmetic · UX rule: ordinary use of the Setup audit log · measured → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `audit log record column import job object_name` (open and closed issues) → 41 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nAdministrators reading the audit log see machine names in the Record column for import jobs and setting changes.\n\n## Finding\n- QA-source: ux-conventions.labels-over-machine-names (revision 6), off-clause probe beside clause 0 (the item samples the audit log's actor column only; this is its Record column). Not scored.\n- Reproduction (admin, two fresh loads, same result):\n  1. Run any data import on showcase_task (Tasks list, Import, create or update mode), and change a localization setting (for example fiscal year start) in Setup.\n  2. Open /_console/apps/com.objectstack.setup/sys_audit_log.\n  3. Read the Record column of the import-job rows (Create and Update rows whose object is sys_import_job) and of the Config Change row.\n- Expected: the Record cell names the record by a label a person reads (for example 'Task import' or the job's file name; 'Fiscal year start'), with any API name secondary.\n- Actual: the import-job rows read 'showcase_task' (the target object's API name, although its label 'Task' exists) and the Config Change row reads 'fiscal_year_start' (the setting key). Neighbouring rows read real titles ('WF Import B', 'QA Locale Probe', 'Dev Admin').\n- Mechanism (read): the Record cell draws getRecordDisplayName, the ADR-0079 title ladder (ui/packages/plugin-grid/src/RecordPointerCell.tsx:21-26). sys_import_job declares nameField and displayNameField 'object_name' (packages/platform-objects/src/audit/sys-import-job.object.ts:30-31), a text field holding the API name; sys_setting and sys_platform_setting declare nameField 'key' (packages/platform-objects/src/system/sys-setting.object.ts:51-52, sys-platform-setting.object.ts:69-70). Which of the two setting objects the Config Change row points at was not read.\n- Related observation, same page: the view's default filter chip lists objects by API name ('Object: is none of sys_secret, sys_setting_audit, sys_platform_setting_audit, ...'); object_name is a plain text field, so the chip has no label to resolve.\n- Dedupe words: audit log record column, import job title, object_name nameField, setting key title, machine name"

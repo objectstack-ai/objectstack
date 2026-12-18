@@ -1,0 +1,31 @@
+{
+  "number": 42040,
+  "kind": "issue",
+  "title": "Deleting a customer's pair (.custom) package removes its object default-visibility rows unjudged: confirm, or at least reconcile sharing rules, on pair delete",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-18T17:01:11Z",
+  "updated_at": "2026-12-18T17:19:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42040",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (fleet follow-up) · Source: contract L2 early notice on PR #42019 (lead, unmeasured); seat call 2026-12-18 · Parent: #41992\n\n## 维护者速读\n- **问题**：#41992 之后，对象默认可见性只能在 Setup 改，其他入口都拒绝。但删除整个客户定制包（配对的 `.custom` 包）时，里面的可见性调整会一起消失。如果某个对象原来被收紧过，删包之后就回到应用的值，等于放宽了，没有确认，共享规则也不重算。\n- **席位判断**：删自己的定制包本来就是有意撤掉全部调整，不算漏洞，所以不在 #41992 里修。这张卡只回答：删包前要不要先确认，或者至少删完后重算规则。\n\n## Scope\n- Measure what `deletePackage` of a pair does to its `object_extension` rows (and the `position_extension` / `permission_extension` rows) today.\n- Propose: (a) the delete confirmation lists objects whose visibility widens; and/or (b) after the delete, the sharing rules of each affected object are reconciled (ADR-0168 M1). This overlaps #41806 (disable / uninstall lists the adjustments that stop applying); fold into it if that card's dialog covers delete.\n\nBlocked-by: #41992\n\n## Done when\nThe pair delete either confirms the widening objects or reconciles their rules, pinned; or the card is folded into #41806 with a line there.\n\nIf-never-done: security — deleting the customer's adjustment package widens objects with no prompt, and existing records keep rule grants computed for the tighter value until the next boot."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 42045,
+  "kind": "pull_request",
+  "title": "fix(studio): the view-column inspector draws the column's declared form, with no English schema help (#41738)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T17:35:12Z",
+  "updated_at": "2026-12-18T17:41:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42045",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D8kQ9h9MQnSBn8v1Qu3tsTd)_\nFixes #41738\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 是什么：Studio 视图「列」检查器按声明的表单绘制（含「前缀」组合项），中文界面不再出现英文 schema 说明。\n- 为什么：#41738 的后一半（评论 7803138429），前一半已随 #41750 合入。\n- 要你做什么：无。\n\n## What changes\n- `ViewColumnInspector.tsx` draws the column through the exported `getListColumnForm(locale)`, the children the view form declares for its `columns` row, localized by the `metadataForms.view` overlay; every schema `description` is stripped from the ListColumn schema, the rule SchemaForm already applies to repeater rows.\n- `metadata-form-zh-cn.ts` gains `columns.prefix.field` and `columns.prefix.type`, copied from the platform pack as the pin's own rule requires.\n- `metadata-form-option-names.test.ts`: the `view:columns.prefix.type` exemption (`UNRENDERED`) is retired; the row is a fifth pinned select.\n- New `ViewColumnInspector.declaredForm-41738.test.tsx`: zh-CN DOM render, and the N3 pin (prefix options = `ColumnPrefixSchema` enum; both children carry a declared label and help).\n\n## Tests\n- Green at 97a944d5: new file + option-names 14/14; every app-shell test importing the inspector, overlay or list-column schema: 17 files, 152 tests.\n- Red before (ablation-replace, restore proven): inspector on the bare schema → 2 failed; zh overlay row removed → 4 failed.\n- app-shell type-check exit 0 (src and test programs).\n\n## Acceptance notes\n- Done-when line 1 asks for a zh-CN screen capture; none was taken (app not booted in the dev container). The zh-CN DOM test stands in; the capture is owed at L1/QA.\n- dropped — the inspector form now renders as one bordered section; not captured. Selects without declared options (align, pinned) may still read English labels under zh-CN; not measured on screen.\n\nClaim-ref: card claim comment 7848455754 names this head branch.\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czCqVXnf6vELgV7cPg -->\n"
+}

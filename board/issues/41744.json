@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-17T06:21:24Z",
-  "updated_at": "2026-12-17T07:14:28Z",
+  "updated_at": "2026-12-18T16:18:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41744",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzfuXnqziugJNjbgfM3\n\nSource: fleet — follow-up owed by PR #41736 (card #41499, AI 员工 topic objectstack-ai/cloud#5023), whose body carries `Skills-docs: follow-up owed — skills/objectstack-ai/references/agents.md`.\n\nBlocked-by: #41736\nBlocked-by: objectstack-ai/cloud#5791\n\n## What is missing\n\nPR #41736 adds `AgentSchema.webSearch` (boolean, default `false`): a customer agent's run may search the web through the model provider's own search tool. The run record counts searches (`webSearches`) and keeps no query or result, and a run the environment cannot give a search is refused (`web_search_unavailable`). Until objectstack-ai/cloud#5791 ships, nothing reads the key and `os validate` / `os lint` warn when an agent sets it (`liveness-planned-property`). `skills/objectstack-ai/references/agents.md` does not mention the key, so an AI author building an agent that needs outside facts cannot learn it exists, or what switching it on sends out.\n\n## Done when\n\n`skills/objectstack-ai/references/agents.md` teaches `webSearch` as shipped once cloud#5791 has merged and the liveness row is `live`: ☁️ only; off by default; the model writes queries from what the run reads and the provider runs them as web searches; web results enter the run and can change the reply (never where it is written); whether a run can search is the environment's AI settings and the model's provider, and a run that cannot is refused. Eval assertions in `skills/objectstack-ai/evals/` exercise it. `skills/**` makes the PR Tier H. Measured against `main` after both blockers merge.\n\nIf-never-done: shipped-text — the published objectstack-ai skill never tells AI authors that an agent can search the web or what that sends out, so they either skip a working capability or switch it on without the disclosure the Studio form gives.\nRe-check: `git grep -n \"webSearch\" -- skills/objectstack-ai/references/agents.md`"

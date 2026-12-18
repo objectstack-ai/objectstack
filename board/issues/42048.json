@@ -1,0 +1,35 @@
+{
+  "number": 42048,
+  "kind": "pull_request",
+  "title": "fix(pm): Clause-② readers read every declaring line, not the first",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T19:14:16Z",
+  "updated_at": "2026-12-18T19:52:33Z",
+  "closed_at": "2026-12-18T19:52:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T19:52:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42048",
+  "body": "Fixes #42042\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:这是车队内部工具的修正,合并多张卡的拉取请求里每一行变更声明现在都会被读到,而不只是第一行。\n- 替车队审核席解决:一张拉取请求合并两张卡时,第二行的放宽声明此前被漏读,它应得的复核没有被提示。\n- 出错时只影响车队工具给出的提示与等级判定,不碰产品代码,可直接撤回。\n- 无\n\n## What changes\n\nA PR body that folds several cards MAY carry one `Clause-②:` line per card (the card's open question, answered \"may\" in the claim). `readClause2Line` returns on the first declaring line, so the three single-call readers saw one arm. Each now runs the same `readClause2Line` once per line, the way the queue guard's `narrowingDeclarationsIn` does, and takes the lines together at the strictest. No second parser; `scripts/pm/clause2-line.mjs` is untouched.\n\n- `scripts/check-changeset-no-major.mjs` (`declarationFromPullRequest`, the level axis): every declaring line is quoted in the readings; value `yes` when any line says `yes`; arm `narrowing` when any line names it (else `widening` when any does); a malformed line anywhere leaves the value unread (fail closed, as one malformed line alone does). So `no (narrowing)` beside `yes (widening)` reads as `yes (narrowing)`, a diff that widens one surface and narrows another. Measured on the unfixed code: that body with `Metadata-protocol: added` read `no (narrowing)` and was refused as `added` under `no` (`contradiction`); it now reaches `enforce`/`clean` on its level.\n- `scripts/pm/check-owed-reviews.mjs` (`owedFace`): the narrowing limb is unchanged (it was already read on every line). Otherwise an unreadable line anywhere lists `clause2-unreadable`, else a `yes` on any line lists `declaration`. A bare `no` first no longer hides a `yes (widening)` below it, which on the unfixed code read as owing nothing.\n- `scripts/pm/l1-face.mjs` (declarations and Skills-docs items): the same fold. The item names every line read (`N lines read together: …`). A bare `no` first no longer draws a false \"published widening\" flag when a later line declares `yes (widening)`. A `(narrowing)` arm on a later line still makes the Skills-docs line owed.\n\nA body with one declaring line, or none, reads exactly as before in all three. Each reader has a control row for this.\n\nFirst files to read, by risk:\n1. `scripts/check-changeset-no-major.mjs`, `declarationFromPullRequest`: a required CI gate. The fold decides `value`/`arm` for `judgeLevel`.\n2. `scripts/pm/check-owed-reviews.mjs`, `owedFace`: the precedence order (narrowing, then unreadable, then declaration).\n3. `scripts/pm/l1-face.mjs`, the `c2` fold and `say`.\n\n## Tests\n\n<details><summary>Self-tests at the final head, new rows and battery floors</summary>\n\n- `node scripts/check-changeset-no-major.mjs --self-test`: exit 0, `460 assertions`. The LEVEL-axis battery floor goes from 56 to 60. New rows: mixed with `no (narrowing)` first, mixed in reverse order, a one-line control, and a malformed line beside a readable one.\n- `node scripts/pm/check-owed-reviews.mjs --self-test`: exit 0, `147 cases pass in 12 batteries`. The owed-face battery floor goes from 11 to 15. New rows: mixed with `no (narrowing)` first plus a bare `no` first, the reverse order, a one-line control, and an unreadable line below a `yes`.\n- `node scripts/pm/l1-face.mjs --self-test`: exit 0, `79 cases pass across 7 batteries`. The declarations battery floor goes from 21 to 25. New rows: mixed with `no (narrowing)` first, a bare `no` first, the reverse order, and a one-line control.\n</details>\n\n<details><summary>Ablations: each on-disk mutation, the rows it reds, then restored with git checkout HEAD</summary>\n\n- changeset gate, `if (declaring.length > 1)` changed to `if (false)` (first line wins): exit 1. The mixed row reds (`got no/narrowing/contradiction`), and so do the reverse row (`got yes/widening`) and the malformed row.\n- changeset gate, `> 1` changed to `> 0` (fold even one line): exit 1. The one-line control reds.\n- changeset gate, malformed branch dropped: exit 1. The malformed row reds.\n- owed reviews, `[readClause2Line(body)]` (first line wins): exit 1. The mixed row and the unreadable-below-yes row red.\n- owed reviews, the last line wins: exit 1. The reverse-order row reds.\n- owed reviews, `declaration` only when two `yes` lines exist: the self-test throws in a later battery (exit 1). Read directly, the control row is `\" / narrowing\"` (RED) under the mutation and `\"declaration / narrowing\"` restored.\n- l1-face, `c2 = readClause2Line(body)` (first line wins): exit 1. The mixed, bare-`no`-first and reverse rows red.\n- l1-face, `< 2` changed to `< 1` (fold even one line): exit 1. The one-line control reds.\n- l1-face, the arm taken from the first line only: exit 1. The reverse row reds.\n</details>\n\n## Acceptance notes\n\n- Other single calls of `readClause2Line` were checked with `grep -rn \"readClause2Line(\" scripts`:\n  - `scripts/pm/record-recognisers.mjs:310` (`reviewFace`) is governed, so it is reported and not touched. `owedFace` hands it the narrowing face line first, so a narrowing on any line is already read there. Its malformed-unless-narrowing reading of the body is still first-line.\n  - `scripts/pm/check-governed-queue-guard.mjs` (governed) already reads line by line.\n  - `scripts/pm/label-write.mjs#landDogfoodMarkers` reads only narrowing markers, and it already takes every narrowing line through `narrowingDeclarationsIn`. A second widening arm is not its question, so it is not touched.\n  - `scripts/release-github-releases.mjs` (one CHANGELOG bullet), `scripts/check-adr-0087-registration.mjs` (one changeset body) and `scripts/pm/post-stamped.mjs` (one claim) each read one card's text, not a PR body.\n- A body whose lines conflict about the same card is out of scope, per the claim.\n- Unpublished: every path is under repo-root `scripts/` (the root package is `private: true`), so this PR carries `skip-changeset`.\n\n## Verification\n\nTwo minutes: `node scripts/check-changeset-no-major.mjs --self-test`. You should see `✓ … 460 assertions`. Then revert the `if (declaring.length > 1)` line to `if (false)` and run it again: the three `#42042` rows go red, and the mixed one reads `got no/narrowing/contradiction`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzV7s4wsbWqhhPXiov\n"
+}

@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:03:10Z",
-  "updated_at": "2026-12-18T07:30:30Z",
+  "updated_at": "2026-12-18T17:39:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41941",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41921 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:ux · Bug · Cosmetic · UX rule: ordinary drill-through · measured → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `drill month bucket heading` (open and closed issues) → 11 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nThe drill dialog of a month bucket is headed with the raw key while the chart shows the label, so the two disagree on screen.\n\n## Finding\nQA-source: QA run (this record) · dashboards.drill-through-range · clause 4 (observed in the dialog heading, scored pass on the dialog shape)\n\nSeverity: low (cosmetic). The scope is correct: the dialog has the right rows and the right chips.\n\nReproduction:\n1. Boot the showcase at a 1280x800 viewport and open /_console/apps/com.example.showcase/dashboard/showcase_chart_gallery.\n2. Click the Nov 2026 bucket on the \"Tasks Created (monthly)\" line widget (line_created).\n3. The drill dialog (data-testid drill-down-dialog) opens with the heading \"2026-11\". Its chips read \"Created: gte Nov 1, 2026, 12:00 AM\" and \"Created: before Dec 1, 2026, 12:00 AM\", and it lists 3 records. The x-axis tick for the clicked bucket reads \"Nov 2026\".\n\nExpected: the heading uses the same label the clicked bucket shows on the chart (\"Nov 2026\"). A status drill does this: its heading reads \"In Review\", the label rather than the in_review key.\nActual: the heading prints the dataset row's raw time key, 2026-11.\n\nMechanism: not traced to a line. The dataset answer carries created_at \"2026-11\" as the row value, and the axis formats it while the drill heading does not. Look at ui/packages/plugin-dashboard/src/DrillDownDrawer.tsx and the dataset widget's drill-title derivation.\n\nDedupe words: drill dialog heading month bucket raw key"

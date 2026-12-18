@@ -1,0 +1,38 @@
+{
+  "number": 42022,
+  "kind": "pull_request",
+  "title": "feat(embedder-openai): one embedder-settings resolver shared by the knowledge service and knowledge-bench",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T15:16:12Z",
+  "updated_at": "2026-12-18T16:12:25Z",
+  "closed_at": "2026-12-18T16:12:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T16:12:23Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42022",
+  "body": "Fixes #41970\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:检索基准与服务端启动时，从同一组嵌入模型设置构建出的嵌入器从此由同一段规则算出。\n- 为什么做：知识检索基准此前手抄服务端的嵌入设置规则，平台规则一改，基准就会悄悄测一个没有服务端在跑的配置。\n- 出错会怎样：服务端注册的嵌入器与日志不变;若有偏差，只影响基准读数，可直接撤回本改动。\n- 要你做什么：无。\n\n## What changes\n\n`@objectstack/embedder-openai` (the smaller import, and already a dependency of both callers) now exports the one resolver and builder for the `ai.embedder_*` settings. This widens that package's public surface (Clause-② yes); nothing is removed or renamed.\n\n- `resolveEmbedderSettings(values)`: pure; takes the saved `ai` values keyed as the namespace keys them and answers `disabled` / `invalid` (key + problem: `missing`, `not_positive_integer`, `no_endpoint`) / `resolved` (`ResolvedEmbedderSettings`). The rules are moved verbatim out of `embedderFromSettings` in `service-knowledge`: the settings page's completeness predicates, base URL only for `custom`/`azure`, positive-integer number keys (number or decimal text), only a saved batch size as the cap held to the model's documented cap, the Ollama stand-in key.\n- `createEmbedderFromSettings(settings)`, `embedderSettingsHost(settings)`, `EMBEDDER_BASE_URL_PROVIDERS`, `OLLAMA_STAND_IN_API_KEY`.\n- `service-knowledge`: `embedderFromSettings` keeps its settings read, its `aiTestEmbedderActionHandler` check and every message, and calls the resolver and builder for the rest. Its private copies (`BASE_URL_PROVIDERS`, `positiveIntegerSetting`, `hostOf`) are deleted. No server test file is changed.\n- `knowledge-bench`: `resolveEmbedderConfig` maps `OS_AI_EMBEDDER_*` onto the `ai` keys and calls the resolver; `buildEmbedder` calls the builder. The hand-kept provider list is gone: an unknown provider is now refused the way the server refuses it (needs a key; then \"names no preset endpoint\"). The key redaction skips the Ollama stand-in key, so \"ollama\" stays readable in error text (`redactKey`).\n- `knowledge-bench/package.json`: devDependencies `@objectstack/core` and `@objectstack/service-settings` for the parity test (and the matching `pnpm-lock.yaml` importer lines).\n\n## Tests\n\n<details><summary>Commands and readings</summary>\n\n- `pnpm turbo run typecheck test --filter=@objectstack/embedder-openai --filter=@objectstack/service-knowledge --filter=@objectstack/knowledge-bench --concurrency=2 --force`: 34/34 tasks successful; embedder-openai 1 file passed, service-knowledge 37 files passed (unchanged test files), knowledge-bench 3 files passed.\n- New: `embedder-openai` `resolveEmbedderSettings` describe (7 cases: disabled, completeness, number keys, base URL / no endpoint, batch cap, Ollama stand-in, builder end to end).\n- New: `knowledge-bench/test/embedder-config.test.ts` \"the bench and a server build the same embedder from the same settings\": four `OS_AI_EMBEDDER_*` sets; each boots a real `LiteKernel` with `KnowledgeServicePlugin` + `SettingsServicePlugin({ env })` and compares the server's registered embedder with the bench's (id, model, width, input limit, and every request's URL, bearer, model, width and batch size). Ablation: bench builder made to drop the batch cap ⇒ the `custom` case goes red (1 failed / 9 passed); restored from HEAD.\n- New: redaction pins (a real key is cut; the Ollama stand-in is not).\n\n</details>\n\n## Acceptance notes\n\n- Two server branches are now unreachable by construction and are kept as defensive mappings: the resolver's `disabled` (the server already answered unset / `none`) and its `missing` key/base-URL (the server's `aiTestEmbedderActionHandler` check, which uses the same predicates, already answered).\n- The bench README table still lists the providers by name; it remains accurate and is outside this card's file surface.\n\n## Verification\n\nRead first: `packages/plugins/embedder-openai/src/index.ts` (`resolveEmbedderSettings`: the rule order must equal the server's old order), `packages/services/service-knowledge/src/knowledge-service-plugin.ts` (`embedderFromSettings`: the message mapping), `packages/qa/knowledge-bench/test/embedder-config.test.ts` (the parity describe).\n\nTwo-minute check: `pnpm --filter @objectstack/knowledge-bench exec vitest run test/embedder-config.test.ts` after building the bench's dependency closure: 10 tests pass, four of them parity cases against a booted server.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwxC8K3w2tU6TmYucp\n"
+}

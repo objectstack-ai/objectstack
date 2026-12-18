@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T10:44:26Z",
-  "updated_at": "2026-12-18T13:58:44Z",
+  "updated_at": "2026-12-18T18:35:53Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41992",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (fleet follow-up) · Source: contract L2 7835877607 on PR #41895, S1; size measured in dev report 7837946934; seat route A · Parent: #41794\n\n## 维护者速读\n- **问题**：#41794 给对象默认可见性开了 Setup 专用的保存入口，放宽时要确认、留痕、重算规则。但同一个值从 Studio 通用保存、草稿发布、恢复历史、配对包安装这四个入口写进来时，不经过这些步骤。所以放宽可以绕过确认，违反 ADR-0168 D5。\n- **要你定（写代码前）**：这四个入口怎么认出「是 Setup 入口确认过的」：\n  - (b) 在 protocol 加一个新方法，专给 Setup 入口用；\n  - (c) 在公开的 `SaveMetaItemRequestSchema` 加一个字段（会改公开接口形状）。\n  写代码前先出 fable 分析，再请你选。\n- **必须同版发布**：这张卡和 #41794（PR #41895）要在同一个版本里发；否则放宽可以不经确认就发布。\n\n## What is measured (dev report 7837946934)\n- The Setup door writes through `protocol.saveMetaItem`, so the generic doors cannot tell its calls apart from any other caller without a new channel: (b) a new protocol method (`packages/metadata-protocol/src/protocol.ts`, 11.7k lines, so a sibling module), or (c) a new `SaveMetaItemRequestSchema` member (published contract shape).\n- Doors to gate, one pin each:\n  1. generic save: `packages/metadata-protocol/src/protocol-save.ts` (3,999 lines, so a sibling module);\n  2. draft promotion: `protocol-history-and-publish.ts` `promoteDraftForPublish`;\n  3. restore: the restore gate in `protocol-authoring-gate.ts`;\n  4. pair install: `judgeExtensionArrangement` callers in `packages/cloud-connection/src/marketplace-install-local-arrangement.ts` and `packages/cli`.\n- **Prerequisite, verify first**: does Studio's object-extension editor round-trip a key it does not edit (`sharingModel`)? If it does not, refusing a removal blocks every Studio save of a row the Setup door has written. Measure this before choosing (b) or (c).\n\n## Scope\nAfter the maintainer's (b)/(c) choice: an unconfirmed change of `sharingModel` on the pair's `object_extension` is refused at each of the four doors with a sentence naming Setup → Access overview, while a Studio save that carries the key unchanged passes. Clause-② yes under (c), so a contract L2 is owed.\n\nBlocked-by: #41794\n\n## Done when\nThe four doors each refuse an unconfirmed widening (one pin per door), the Studio round-trip is pinned, and the Setup door's confirmed save still passes.\n\nIf-never-done: security — a wider object default visibility can be published from Studio, a draft, a restore or an install with no confirmation, no audit note and no rule reconcile."
