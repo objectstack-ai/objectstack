@@ -7,7 +7,7 @@
 
 fix(lint): a dashboard date filter bound to a field that holds no date is refused at save and publish, and Studio's Date row offers date fields only
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered ui-dashboard-date-filter-field-not-date-refused -->
