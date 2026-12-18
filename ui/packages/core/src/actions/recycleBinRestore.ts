@@ -37,15 +37,16 @@ export interface RecycleBinRefusalLabels {
 
 /**
  * Each code the restore door answers → its `recycleBin.refusal.*` key. The
- * four 409s are the spec's `RECYCLE_BIN_RESTORE_REFUSAL_CODES`; the other
- * three are the door's own answers (the entry is gone, the caller may not
- * restore it, the deployment has no recycle bin).
+ * 409s are the spec's `RECYCLE_BIN_RESTORE_REFUSAL_CODES`; the rest are the
+ * door's own answers (the entry is gone, the caller may not restore it, the
+ * deployment has no recycle bin).
  */
 export const RECYCLE_BIN_RESTORE_REFUSAL_KEYS: Readonly<Record<string, string>> = Object.freeze({
   RESTORE_UNIQUE_VALUE_TAKEN: 'recycleBin.refusal.uniqueValueTaken',
   RESTORE_PARENT_PURGED: 'recycleBin.refusal.parentPurged',
   RESTORE_PACKAGE_UNINSTALLED: 'recycleBin.refusal.packageUninstalled',
   RESTORE_PARENT_IN_RECYCLE_BIN: 'recycleBin.refusal.parentInRecycleBin',
+  RESTORE_APPROVAL_CANCELLED: 'recycleBin.refusal.approvalCancelled',
   RECORD_NOT_FOUND: 'recycleBin.refusal.notFound',
   PERMISSION_DENIED: 'recycleBin.refusal.permissionDenied',
   NOT_IMPLEMENTED: 'recycleBin.refusal.notAvailable',

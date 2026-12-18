@@ -4370,6 +4370,7 @@ const ko = {
       parentPurged: "복원할 수 없습니다: 이 레코드가 속한 {{parent}} 레코드가 영구 삭제되었습니다.",
       packageUninstalled: "복원할 수 없습니다: {{object}}을(를) 제공한 패키지가 제거되었습니다.",
       parentInRecycleBin: "아직 복원할 수 없습니다: 이 레코드가 속한 {{parent}} 레코드도 휴지통에 있습니다. 해당 레코드를 먼저 복원하세요.",
+      approvalCancelled: '복원할 수 없습니다: 이 {{object}} 레코드는 승인 진행 중에 삭제되었고 해당 승인은 취소되었습니다. 레코드를 다시 만들고 승인을 요청하세요.',
       notFound: "이 레코드는 더 이상 휴지통에 없습니다. 영구 삭제되었을 수 있습니다.",
       permissionDenied: "이 레코드를 복원할 권한이 없습니다.",
       notAvailable: "이 배포에서는 휴지통을 사용할 수 없습니다.",
