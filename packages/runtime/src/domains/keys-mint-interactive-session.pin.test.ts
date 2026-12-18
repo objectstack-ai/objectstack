@@ -47,6 +47,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { hashApiKey, isApiKeyLifecycleRefusalError, isAuthzStoreUnavailableError } from '@objectstack/core';
 
+import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+
 import { deferRequestBody } from '../deferred-request-body.js';
 import { HttpDispatcher, type HttpProtocolContext } from '../http-dispatcher.js';
 
@@ -273,7 +275,8 @@ describe('POST /keys — the admitting session is asked again once the row is wr
                 duringInsert();
                 return { id: stored.id };
             }),
-            update: vi.fn(async (object: string, data: Record<string, unknown>) => {
+            update: vi.fn(async (object: string, data: Record<string, unknown>, options?: unknown) => {
+                assertEngineUpdateDispatch(data, options as never);
                 store.events.push(`update:${object}`);
                 if (store.updateThrows) throw new Error('write refused');
                 const row = rows.find((r) => r.id === data.id);
