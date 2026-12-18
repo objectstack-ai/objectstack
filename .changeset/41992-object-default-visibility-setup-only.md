@@ -2,13 +2,14 @@
 '@objectstack/metadata-protocol': minor
 '@objectstack/runtime': minor
 '@objectstack/cloud-connection': minor
+'@objectstack/spec': minor
 ---
 
 feat(metadata-protocol): an installed app object's default visibility moves only through Setup
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: none — no skill under `skills/**` teaches the `sharingModel` of an object extension; the Setup door that sets it ships in this same release
+Skills-docs: #41993 — the object default-visibility skills docs card; it now also says the key moves only through Setup
 
 <!-- adr-0087: registered object-extension-sharing-model-setup-door-only -->
 
