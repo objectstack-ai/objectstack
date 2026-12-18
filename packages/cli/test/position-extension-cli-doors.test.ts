@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { ObjectQL } from '@objectstack/objectql';
 import { childEnv } from './helpers/serve-process.js';
 import { writeDefineStackConfig } from './helpers/define-stack-fixture.js';
+import '@objectstack/metadata-protocol';
 import { listSecurityCatalogOverlayRows } from '../src/utils/security-catalog-overlays.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
@@ -122,6 +123,18 @@ describe('acceptance 7 — `positionExtensions` outside an app\'s pair', () => {
   }, SPAWN_TIMEOUT_MS);
 });
 
+/** The stored `sys_metadata` rows the step reads: the pair's adjustment, and a `position` row over the same name (control). */
+const STORED_ROWS = [
+  { id: 'r_ext', type: 'position_extension', name: 'crm_sales_rep', state: 'active', package_id: 'com.example.crm.custom', checksum: null },
+  { id: 'r_pos', type: 'position', name: 'crm_sales_rep', state: 'active', package_id: null, checksum: null },
+];
+
+/** The engine's `find` over {@link STORED_ROWS}: filtered by `where.type`, then bounded by the caller's `limit`. */
+async function findStoredRows(_object: string, query?: { where?: { type?: string }; limit?: number }) {
+  const matched = STORED_ROWS.filter((r) => r.type === query?.where?.type);
+  return typeof query?.limit === 'number' ? matched.slice(0, query.limit) : matched;
+}
+
 describe('acceptance 6 — `os migrate security-catalog-overlays` does not list a position_extension row', () => {
   it('lists the `position` row over the app\'s position name, never the pair\'s `position_extension` row', async () => {
     const engine = new ObjectQL();
@@ -131,13 +144,9 @@ describe('acceptance 6 — `os migrate security-catalog-overlays` does not list 
       permissions: [{ name: 'crm_sales_user', label: 'CRM sales user', objects: {} }],
       positions: [{ name: 'crm_sales_rep', label: 'Sales rep', permissionSets: ['crm_sales_user'] }],
     } as any);
-    const rows = [
-      { id: 'r_ext', type: 'position_extension', name: 'crm_sales_rep', state: 'active', package_id: PAIR, checksum: null },
-      { id: 'r_pos', type: 'position', name: 'crm_sales_rep', state: 'active', package_id: null, checksum: null },
-    ];
     const engineLike = {
       registry: engine.registry,
-      find: async (_object: string, query: { where?: { type?: string } }) => rows.filter((r) => r.type === query?.where?.type),
+      find: findStoredRows,
       getDriverForObject: () => undefined,
     };
     const listed = await listSecurityCatalogOverlayRows({ getService: () => engineLike });

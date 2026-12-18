@@ -21,17 +21,18 @@
 
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REPO = resolve(fileURLToPath(import.meta.url), '../../../../..');
-const ROOTS = [
-  'packages/core/src',
-  'packages/rest/src',
-  'packages/runtime/src',
-  'packages/metadata-protocol/src',
-  'packages/plugins',
-];
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, '../../../..');
+/** The walked roots, each declared for this package's tests in the cross-package input roster. */
+const CORE_SRC = resolve(HERE, '../../../core/src');
+const REST_SRC = resolve(HERE, '../../../rest/src');
+const RUNTIME_SRC = resolve(HERE, '../../../runtime/src');
+const METADATA_PROTOCOL_SRC = resolve(HERE, '../../../metadata-protocol/src');
+const PLUGINS = resolve(HERE, '../..');
+const ROOTS = [CORE_SRC, REST_SRC, RUNTIME_SRC, METADATA_PROTOCOL_SRC, PLUGINS];
 
 const DEFINITION_READ = /definition\??\.permissionSets\b|definition\??\[\s*['"]permissionSets['"]\s*\]|\[POSITION_SETS_KEY\]/;
 
@@ -64,8 +65,7 @@ function hits(file: string): string[] {
 
 describe('ADR-0168 R1 — a position\'s granted sets are read through positionGrantedSets only', () => {
   const found = new Map<string, string[]>();
-  for (const root of ROOTS) {
-    const dir = join(REPO, root);
+  for (const dir of ROOTS) {
     for (const file of sourceFiles(dir)) {
       const lines = hits(file);
       if (lines.length > 0) found.set(relative(REPO, file).split('\\').join('/'), lines);

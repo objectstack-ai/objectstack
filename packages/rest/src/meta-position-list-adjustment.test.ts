@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import '@objectstack/spec/ui';
 import { createMetaListAnswer, type MetaListAnswerSources } from './meta-item-read-gate.js';
 
 const CRM = 'com.example.crm';

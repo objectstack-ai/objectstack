@@ -204,8 +204,15 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
       ],
       sys_user_position: [], sys_business_unit_member: [], sys_user: [],
     };
-    const matches = (row: any, where: any) => Object.entries(where ?? {}).every(([k, v]) =>
-      v && typeof v === 'object' && Array.isArray((v as any).$in) ? (v as any).$in.includes(row[k]) : row[k] === v);
+    // Refuses what it does not implement: a combinator or an operator other than `$in`.
+    const matches = (row: any, where: any): boolean => Object.entries(where ?? {}).every(([k, v]) => {
+      if (k.startsWith('$')) throw new Error(`gate double: combinator ${k} not implemented`);
+      if (v && typeof v === 'object') {
+        if (!Array.isArray((v as any).$in) || Object.keys(v).length !== 1) throw new Error(`gate double: operator on ${k} not implemented`);
+        return (v as any).$in.includes(row[k]);
+      }
+      return row[k] === v;
+    });
     (engine as any).find = async (object: string, opts: any) => (rows[object] ?? []).filter((r) => matches(r, opts?.where));
     (engine as any).findOne = async (object: string, opts: any) => (rows[object] ?? []).filter((r) => matches(r, opts?.where))[0] ?? null;
     return new DelegatedAdminGate({ ql: engine as any, resolveSets: async () => [{ name: 'east_admin', objects: {}, adminScope: SCOPE }] as any });
