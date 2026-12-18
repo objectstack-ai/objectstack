@@ -14,8 +14,8 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 | `script` | CEL predicate over the record | When predicate evaluates to `true` | Merged record — prior row plus this write |
 | `state_machine` | Legal state transitions | When transition not allowed | Written value vs the prior row's, only when the write sets the field (insert: `initialStates`) |
 | `format` | Regex or built-in format | When format doesn't match | Write payload only — an omitted field is never judged |
-| `cross_field` | CEL predicate comparing fields | When predicate evaluates to `true` | Merged record — prior row plus this write |
-| `json_schema` | Validate JSON field | When JSON doesn't match schema | Write payload only — an omitted field is never judged |
+| `cross_field` | CEL predicate comparing fields | When predicate evaluates to `true` | As `script` |
+| `json_schema` | Validate JSON field | When JSON doesn't match schema | As `format` |
 | `conditional` | Apply nested rule when a predicate holds | When nested rule fails | Its `when` on the merged record; the nested rule as its own type |
 
 - **No `unique` type** — enforce uniqueness with a **unique index**
@@ -24,12 +24,17 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 
 ## Expression Syntax
 
-`condition` / `when` are **CEL predicates** (ADR-0032). Author them with the
+`condition` / `when` are **CEL predicates**. Author them with the
 `P` tag from `@objectstack/spec`; a plain string is parsed as CEL too. Fields
 read as `record.<field>`; on update the prior row is `previous.<field>`. CEL
 operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
+So is a read through a reference that is not `required`
+(`record.invoice.amount`, `record.owner_id.name`), and a `!= null` test in
+the same predicate does not guard it: make the rule the `then` of a
+[`conditional`](#conditional-validation) whose `when` is
+`record.invoice != null`, or make the reference `required: true`.
 
 **⚠️ CRITICAL:** For `script` **and** `cross_field`, the predicate expresses
 the **failure** condition — validation **fails** when it evaluates to `true`.
@@ -70,13 +75,13 @@ components under a block binding its own row (`dataSource`,
 
 ## Script Validation
 
-**Tool choice — this is the invariant tool.** `script` and `cross_field`
-are judged against the *merged* record on every write, with no pre-state
-exemption, so a row that already violates the rule is refused on any edit until
-a repairing write lands (frozen, not bricked). A condition that must hold only
-from a transition onward is not this tool: use `requiredWhen` or a field bound
-(`min` / `max` / `minLength` / `maxLength`), which judge the write, not the
-stored row (`SKILL.md` § Conditional Field Rules).
+**The invariant tool.** `script` and `cross_field` are judged against the
+*merged* record on every write, with no pre-state exemption, so a row that
+already violates the rule is refused on any edit until a repairing write lands.
+A condition that must hold only from a transition onward is not this tool: use
+`requiredWhen` or a field bound (`min` / `max` / `minLength` / `maxLength`),
+which judge the write, not the stored row (`SKILL.md` § Conditional Field
+Rules).
 
 <!-- os:check -->
 ```typescript
@@ -88,8 +93,6 @@ const validations = [
     type: 'script',
     condition: P`record.due_date != null && record.due_date < today()`,
     message: 'Due date cannot be in the past',
-    severity: 'error',
-    events: ['insert', 'update'],
   },
 ];
 ```
@@ -97,7 +100,6 @@ const validations = [
 ### Common Script Patterns
 
 ```typescript
-// Require field when another field has value
 condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
 
@@ -111,13 +113,12 @@ A unique **index** on the object, composite included:
 ```typescript
 indexes: [
   { fields: ['email'], unique: 'organization' },              // one per organization
-  { fields: ['department', 'email'], unique: 'organization' }, // composite, per organization
+  { fields: ['department', 'email'], unique: 'organization' }, // composite
   { fields: ['hostname'], unique: 'global' },                 // one across the installation
 ]
 ```
 
-The database rejects duplicate writes. Index options:
-[indexing.md](./indexing.md).
+The database rejects duplicates. Index options: [indexing.md](./indexing.md).
 
 ## State Machine Validation
 
@@ -196,7 +197,6 @@ validations: [
         timeout: { type: 'number', minimum: 0 },
       },
       required: ['timeout'],
-      additionalProperties: false,
     },
     message: 'Invalid configuration format',
   },
@@ -206,7 +206,7 @@ validations: [
 ## Conditional Validation
 
 `when` is a CEL predicate, `then` a **single** nested rule applied when it
-holds, `otherwise` (optional) one applied when it doesn't. There is no
+holds, `otherwise` (optional) one applied when it doesn't. No
 `validations: []` array: compose several checks as top-level rules or nested
 conditionals.
 
@@ -214,13 +214,13 @@ conditionals.
 {
   name: 'payment_validation',
   type: 'conditional',
-  when: P`record.order_total != null && record.order_total > 10000`,
-  message: 'Order validation',
+  when: P`record.invoice != null`,
+  message: 'Payment validation',
   then: {
-    name: 'manager_approval_required',
+    name: 'payment_within_invoice',
     type: 'script',
-    condition: P`isBlank(record.manager_approval_id)`,
-    message: 'Orders over $10,000 require manager approval',
+    condition: P`record.amount != null && record.amount > record.invoice.amount`,
+    message: 'A payment cannot exceed its invoice',
   },
   otherwise: {
     name: 'payment_method_required',
