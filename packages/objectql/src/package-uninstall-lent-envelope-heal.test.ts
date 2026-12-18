@@ -345,6 +345,39 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       await fresh.hydrate('view');
       for (const n of NAMES) expect(p.entry(n), n).toEqual(fresh.entry(n));
     });
+
+    // [#41033, zone ruling on 7840130497 (A)] The heal reads
+    // `expandRuntimeViewContainer` off the host the hydrator handed
+    // `recordLentEnvelope`, where the member is optional. The heal asks it
+    // before it hands the row back, and the protocol's host member calls the
+    // protocol's own method, so a tenant-authored expansion of the container
+    // ahead of that hand-back is the heal's, through that host. The loud path
+    // (a host without it) is pinned in metadata-protocol's
+    // `protocol.register-item-call-sites.test.ts`.
+    it('the host the hydrator hands the heal carries expandRuntimeViewContainer: the heal expands through it before it hands the row back', async () => {
+      const p = bootC(rowsOf(null));
+      p.installA();
+      await p.hydrate('view');
+      const proto = p.protocol as unknown as Record<string, (...a: unknown[]) => unknown>;
+      const expand = vi.spyOn(proto, 'expandRuntimeViewContainer');
+      const handBack = vi.spyOn(proto, 'hydrateOverlayIntoRegistry');
+      const warn = vi.spyOn(console, 'warn');
+      try {
+        p.registry.uninstallPackage(A);
+        const handedBackAt = handBack.mock.invocationCallOrder[0];
+        expect(handedBackAt, 'PREMISE: the heal handed the container row back').toBeDefined();
+        const healAsked = expand.mock.calls.filter((call, i) => expand.mock.invocationCallOrder[i]! < handedBackAt!
+          && call[0] === 'view' && (call[1] as Row).name === 'account'
+          && (call[2] as { tenantAuthored?: boolean }).tenantAuthored === true);
+        expect(healAsked).toHaveLength(1);
+        expect(warn.mock.calls.filter((call) => String(call[0]).includes('expandRuntimeViewContainer'))).toEqual([]);
+      } finally {
+        expand.mockRestore();
+        handBack.mockRestore();
+        warn.mockRestore();
+      }
+      await settle();
+    });
   });
 
   // [#41033, scope note 7640279529 (S9)] A package-less row the hydrator laid

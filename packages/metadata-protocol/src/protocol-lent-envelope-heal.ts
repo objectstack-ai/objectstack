@@ -45,6 +45,7 @@
  * it and owns the slot.
  */
 
+import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { boundPackageOf, BORROWED_ENVELOPE_DECLINED_TYPES, stateTenantAuthorship, withRowBinding } from './protocol-package-bindings.js';
 import type { HydrationOptions } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -69,7 +70,9 @@ export interface LentEnvelopeRow {
      * The hydrator's host. [#41033] It expands a view container as the
      * hydrator's reconcile does: the protocol's own host always carries
      * `expandRuntimeViewContainer`, while the hydrator's signature names only
-     * the members it reads itself, so the member is optional here.
+     * the members it reads itself, so the member is optional here. A host
+     * without it is loud at the heal ({@link layHandedBackExpansions}), never
+     * a silent skip.
      */
     readonly host: Pick<ProtocolHost, 'anotherPackageShips' | 'hydrateOverlayIntoRegistry'> & Partial<Pick<ProtocolHost, 'expandRuntimeViewContainer'>>;
     readonly type: string;
@@ -305,10 +308,24 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
  * `left` is asked as the name's own package, so the entry `left` lent is no
  * other package's artifact. ⛔ The reconcile's record is not read here: the
  * names come from the row's own expansion.
+ *
+ * ⛔ A host that carries no `expandRuntimeViewContainer` does not skip a
+ * container silently: the heal says which container kept the gone package's
+ * envelope on its views, and hands the row back as it would otherwise.
  */
 function layHandedBackExpansions(registry: LentEnvelopeRegistry, row: LentEnvelopeRow, left: string): void {
-    if (row.canonicalType !== 'view' || typeof row.host.expandRuntimeViewContainer !== 'function') return;
+    if (row.canonicalType !== 'view') return;
     const container = withRowBinding(row.data, row.options.packageId);
+    if (typeof row.host.expandRuntimeViewContainer !== 'function') {
+        if (isAggregatedViewContainer(container)) {
+            console.warn(
+                `[Metadata] the stored ${row.type} container '${row.name}' was handed back after package '${left}' was `
+                    + 'uninstalled, but the hydrator\'s host carries no expandRuntimeViewContainer: the views it expands to '
+                    + `keep the envelope of package '${left}' until the next restart.`,
+            );
+        }
+        return;
+    }
     for (const item of row.host.expandRuntimeViewContainer(row.type, container, { ...row.options, tenantAuthored: true })) {
         const name = String(item.name);
         const sitting = registry.getItem?.(row.type, name) as { _packageId?: unknown; _provenance?: unknown } | undefined;
