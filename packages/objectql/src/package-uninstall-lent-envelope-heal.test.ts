@@ -365,7 +365,11 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       expect(p.bare(type)).toMatchObject({ label: 'env row', _provenance: 'org' });
     });
 
-    it(`${type}, S9: A disabled at the first list read, B installed, then A uninstalled, answers a restart with B`, async () => {
+    // CONTROL (green before #41033 too, measured by ablation): with A
+    // disabled, B's install makes B the one holder served, and the
+    // sole-holder heal lends B's envelope, not A's, so A's uninstall has
+    // nothing of A's to hand back.
+    it(`${type}, S9 CONTROL: A disabled at the first list read, B installed, then A uninstalled, answers a restart with B`, async () => {
       const rows = [storedRow(type, 'env row', null)];
       const p = boot(rows);
       p.install(A, type);
