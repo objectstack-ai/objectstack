@@ -169,6 +169,7 @@ export const MetadataTypeSchema = lazySchema(() => z.enum([
   // Security Protocol
   'permission',  // Permission sets (PermissionSetSchema)
   'position',    // Positions — flat capability-distribution groups (ADR-0090 D3)
+  'position_extension', // Sets a customer adds to or removes from an app's position, in the app's paired `.custom` package (PositionExtensionSchema; ADR-0168 D3.2)
   // [#5961] `capability` was ENFORCED BUT UNDECLARED — the same mirror of
   // `declared ≠ enforced` that #5271 closed for `api`. `PLURAL_TO_SINGULAR`
   // has mapped `capabilities` → `capability` since #5870, `AppPlugin`
@@ -1291,6 +1292,19 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // file it there; do not flip this flag back ad hoc.
   { type: 'permission', label: 'Permission Set', filePatterns: ['**/*.permission.ts', '**/*.permission.yml'], supportsOverlay: true, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 15, domain: 'security' },
   { type: 'position', label: 'Position', filePatterns: ['**/*.position.ts', '**/*.position.yml'], supportsOverlay: true, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: false, executionPinned: false, loadOrder: 15, domain: 'security' },
+  // [ADR-0168 D3.2] `position_extension`: the customer's difference on an
+  // installed app's position — the sets added to it and the app's own sets
+  // removed from it — the twin of `picklist_extension` for the security
+  // catalog. A stored item of the app's paired `.custom` package, one per
+  // position, filed under the position's name; its body is
+  // `PositionExtensionSchema` (`extend`, `addSets`, `removeSets`, `basedOn`,
+  // no `name`), judged by the item doors (`protocol-position-extension-item.ts`).
+  // A code `.custom` package may declare `positionExtensions` too, which
+  // `registerApp` registers as items of this type. Runtime-creatable (that is
+  // how a customer writes one), versioned (each save leaves history),
+  // overlay-closed (an extension is its own item, never an overlay of one).
+  // Loaded after the positions it adjusts.
+  { type: 'position_extension', label: 'Position Extension', description: 'Permission sets a customer adds to or removes from an installed app\'s position', filePatterns: ['**/*.position-extension.ts'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 16, domain: 'security' },
   // [#5961] Package-declared authorization capabilities (ADR-0066 D1).
   //
   // RUNTIME-CREATABLE, OVERLAY-CLOSED (#35157). ADR-0066 D1 says a package

@@ -293,7 +293,8 @@ describe('[#20987] the read scope compiles the membership construct per dialect'
 
   it('mysql: JSON_CONTAINS of the array-wrapped candidate, no binary LIKE', () => {
     const { sql, params } = compileScopedFilterToSql({ tags: { $contains: 'u1' } }, 't', opts('mysql'));
-    expect(sql).toContain('JSON_CONTAINS("t"."tags", ?)');
+    // [#41875] In MySQL's identifier quote, the backtick.
+    expect(sql).toContain('JSON_CONTAINS(`t`.`tags`, ?)');
     expect(sql).not.toMatch(/LIKE/);
     expect(params).toEqual(['["u1"]']);
   });
@@ -356,7 +357,7 @@ describe('[#20987] the native where compiles the membership construct per dialec
 
   it('mysql: JSON_CONTAINS of the array-wrapped candidate', async () => {
     const { sql, params } = await new NativeSQLStrategy().generateSql(query({ tags: { $contains: 'u1' } }), ctxFor('mysql'));
-    expect(sql).toMatch(/JSON_CONTAINS\([^)]*tags"?, \$\d+\)/);
+    expect(sql).toMatch(/JSON_CONTAINS\([^)]*tags`?, \$\d+\)/);
     expect(sql).not.toMatch(/LIKE/);
     expect(params).toContain('["u1"]');
   });

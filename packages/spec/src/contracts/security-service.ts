@@ -152,6 +152,34 @@ export interface PositionGrantSummary {
    * Empty for a position the activation ledger switched off.
    */
   permissionSets: Array<{ name: string; via: PositionGrantVia }>;
+  /**
+   * [ADR-0168 D3.2] The customer's difference on the position, beside the
+   * app's own list. Absent when the service does not describe it (a service
+   * that predates it); `status: 'none'` when the position carries none.
+   */
+  adjustment?: PositionAdjustmentSummary;
+}
+
+/**
+ * [ADR-0168 D3.2] A position's `position_extension`, as the position list
+ * shows it: whether the position is adjusted, the sets the customer added,
+ * the app's sets the customer removed, and the app's own list.
+ */
+export interface PositionAdjustmentSummary {
+  /**
+   * `none` — the app's declaration as it stands; `adjusted` — the customer's
+   * difference applies; `unreadable` — the pair's row cannot be read, and the
+   * position distributes no set until it is repaired or deleted (ADR-0168 D4.7).
+   */
+  status: 'none' | 'adjusted' | 'unreadable';
+  /** `true` for `adjusted` and `unreadable`: the position is not the app's declaration. */
+  adjusted: boolean;
+  /** The sets the customer added, each with the package written on it. */
+  addedSets: Array<{ name: string; package?: string }>;
+  /** The app's sets the customer removed that the app still declares. */
+  removedSets: string[];
+  /** The app's own list, as the position's definition declares it. */
+  appPermissionSets: string[];
 }
 
 /** One permission set, as {@link ISecurityService.describePermissionSetUsage} describes it. */
