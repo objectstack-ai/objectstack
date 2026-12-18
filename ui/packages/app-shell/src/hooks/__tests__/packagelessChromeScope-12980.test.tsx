@@ -15,9 +15,10 @@
  * whole registry on a page route — the one route where such an app reads the
  * names-only scope (`readPageObjectScope`).
  *
- * CONTROL: inside a package app both read the package scope exactly as
- * objectui#12811 left them; outside an app (no app name) both read the whole
- * registry; and once anything has loaded the whole registry, both read it.
+ * Inside a package app both read the same names-only scope, never the package
+ * list (objectstack#41809). CONTROL: outside an app (no app name) both read
+ * the whole registry; and once anything has loaded the whole registry, both
+ * read it.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -150,8 +151,8 @@ describe('package-less app: the chrome readers read the names-only scope (object
 
     expect(read().presence.presence).toBe('present');
     expect(isServedView(read().served, 'crm_account', 'crm_account.mine')).toBe(false);
-    // `useObjectPresence` (not changed here) still asks through the package scope.
-    expect([...objectCalls(calls)].sort()).toEqual([`object?package=${CRM}`, 'object/sys_activity', 'object?names=note'].sort());
+    expect(objectCalls(calls)).not.toContain(`object?package=${CRM}`);
+    expect([...objectCalls(calls)].sort()).toEqual(['object/sys_activity', 'object?names=note'].sort());
   });
 
   it('CONTROL: outside an app (no app name), both read the whole registry, as before', async () => {

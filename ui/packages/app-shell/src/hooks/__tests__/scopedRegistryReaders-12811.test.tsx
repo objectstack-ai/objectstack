@@ -10,7 +10,8 @@
  * (which view-tab labels the server already translated) and in
  * `useObjectPresence` (whether `sys_activity` exists, for the bell's activity
  * feed). Inside an app whose served item names its package, and while nothing
- * has asked for the whole registry, both now read the app's scope.
+ * has asked for the whole registry, both now read the app's scope — by name,
+ * never the package list (objectstack#41809).
  *
  * CONTROL: outside an app (no package) both read the whole registry, as
  * before; and once anything has loaded the whole registry, both read it.
@@ -102,8 +103,9 @@ describe('the chrome readers of the object registry read the app scope (objectui
 
     expect(read().presence.presence).toBe('present');
     expect(objectCalls(calls)).not.toContain('object');
-    // `useObjectPresence` (not changed here) still asks through the package scope.
-    expect([...objectCalls(calls)].sort()).toEqual([`object?package=${CRM}`, 'object/crm_account', 'object/sys_activity'].sort());
+    // objectstack#41809 — presence asks its one name too: never the package list.
+    expect(objectCalls(calls)).not.toContain(`object?package=${CRM}`);
+    expect([...objectCalls(calls)].sort()).toEqual(['object/crm_account', 'object/sys_activity'].sort());
   });
 
   it('CONTROL: outside an app (no package), both read the whole registry, as before', async () => {
