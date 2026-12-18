@@ -10,6 +10,7 @@ import {
   DEFAULT_AGENT_LEGACY_ALIAS,
 } from './validate-ai-agent-authoring.js';
 import { explainRule } from './rule-explanations.js';
+import { agentSkillCallerScope, agentSkillHoldersFromRows, resolveAgentSkillNames } from '@objectstack/metadata-core';
 import { runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 
@@ -413,6 +414,108 @@ describe('[ADR-0164 point 1] the build and the publish door refuse the same agen
     expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'build' }], complete: true }))
       .toEqual(['agents[0].skills[0]']);
     expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'ask' }], complete: true })).toEqual([]);
+  });
+});
+
+// [ADR-0150 D3; cloud#5879] With the agent's package and the package registry
+// stated (the publish gate), each skill name is judged by the rule the hosted
+// run resolves it with — `resolveAgentSkillNames` in metadata-core, the one
+// copy — so the door refuses exactly the names a run would fail on.
+describe('[ADR-0150 D3] the publish door judges skills by the run\'s rule', () => {
+  const APP = 'com.acme.ops';
+  const DEP = 'com.acme.dep';
+  const DEP2 = 'com.acme.dep2';
+  const OTHER = 'com.acme.other';
+  const rows = [
+    { manifest: { id: APP, type: 'app', dependencies: { [DEP]: '^1', [DEP2]: '^1' } } },
+    { manifest: { id: DEP, type: 'module' } },
+    { manifest: { id: DEP2, type: 'module' } },
+    { manifest: { id: OTHER, type: 'app' } },
+  ];
+  const registry = { getPackage: (id: string) => rows.find((r) => r.manifest.id === id), getAllPackages: () => rows };
+  const judged = (skills: Record<string, unknown>[], names: string[]) =>
+    validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: names }] },
+      { agentSkills: { skills, complete: true, packages: { callerPackageId: APP, registry } } },
+    ).map((f) => [f.path, f.message]);
+  const sk = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, instructions: 'x', tools: [], ...extra });
+
+  it('admits a dependency holder, the own skill, and a platform skill no package in reach holds', () => {
+    expect(judged([sk('a', { _packageId: DEP })], ['a'])).toEqual([]);
+    expect(judged([sk('a', { _packageId: APP }), sk('a', { _packageId: DEP }), sk('a', { _provenance: 'platform' })], ['a'])).toEqual([]);
+    expect(judged([sk('a', { _provenance: 'platform' })], ['a'])).toEqual([]);
+  });
+
+  it.each([
+    ['an undeclared package holder', [sk('a', { _packageId: OTHER })], 'outside the dependencies'],
+    ['two holders in reach', [sk('a', { _packageId: DEP }), sk('a', { _packageId: DEP2 })], 'more than one holder'],
+    ['a platform skill beside a reachable holder', [sk('a', { _packageId: DEP }), sk('a', { _provenance: 'platform' })], 'more than one holder'],
+    ['the own skill switched off (ruling A)', [sk('a', { _packageId: APP, active: false }), sk('a', { _packageId: DEP })], 'switched off'],
+    ['a name nothing holds', [sk('b', { _packageId: APP })], 'does not exist here'],
+    ['a build-surface own skill', [sk('a', { _packageId: APP, surface: 'build' })], 'another surface'],
+  ] as const)('refuses %s at the name\'s first index', (_what, skills, fragment) => {
+    const out = judged([...skills], ['a', 'a']);
+    expect(out).toHaveLength(1);
+    expect(out[0]![0]).toBe('agents[0].skills[0]');
+    expect(out[0]![1]).toContain('skill "a"');
+    expect(out[0]![1]).toContain(fragment);
+  });
+
+  it('agrees with the shared rule on every case: refused names are exactly its unresolved names', () => {
+    const skills = [
+      sk('dep', { _packageId: DEP }), sk('other', { _packageId: OTHER }),
+      sk('two', { _packageId: DEP }), sk('two', { _packageId: DEP2 }),
+      sk('beside', { _packageId: DEP }), sk('beside', { _provenance: 'platform' }),
+      sk('off', { _packageId: APP, active: false }), sk('off', { _packageId: DEP }),
+      sk('plat', { _provenance: 'platform' }),
+    ];
+    const names = ['dep', 'other', 'two', 'beside', 'off', 'plat', 'none'];
+    const rule = resolveAgentSkillNames(names, agentSkillHoldersFromRows(skills), agentSkillCallerScope(APP, registry));
+    const unresolved = rule.filter((r) => r.status === 'unresolved').map((r) => `agents[0].skills[${names.indexOf(r.name)}]`);
+    expect(judged(skills, names).map(([path]) => path)).toEqual(unresolved);
+    expect(unresolved).toEqual(['agents[0].skills[1]', 'agents[0].skills[2]', 'agents[0].skills[3]', 'agents[0].skills[4]', 'agents[0].skills[6]']);
+  });
+
+  it('judges an agent bound to no package environment-wide: one holder admitted, two package holders refused', () => {
+    const unbound = (skills: Record<string, unknown>[]) => validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: ['a'] }] },
+      { agentSkills: { skills, complete: true, packages: { callerPackageId: undefined, registry } } },
+    ).map((f) => f.message);
+    expect(unbound([sk('a', { _packageId: OTHER })])).toEqual([]);
+    expect(unbound([sk('a')])).toEqual([]);
+    const two = unbound([sk('a', { _packageId: DEP }), sk('a', { _packageId: OTHER })]);
+    expect(two).toHaveLength(1);
+    expect(two[0]).toContain('more than one holder');
+  });
+
+  it('an agent bound to no package: an environment skill switched off holds the name (S1 of the contract review)', () => {
+    const out = validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: ['a'] }] },
+      { agentSkills: { skills: [sk('a', { active: false }), sk('a', { _packageId: OTHER })], complete: true, packages: { callerPackageId: undefined, registry } } },
+    ).map((f) => f.message);
+    expect(out).toEqual([expect.stringContaining('switched off in this environment')]);
+  });
+
+  it('a registry with no getPackage answers could-not-be-checked, never outside the dependencies (S4 of the contract review)', () => {
+    const listsOnly = { getAllPackages: () => rows };
+    const out = validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: ['a'] }] },
+      { agentSkills: { skills: [sk('a', { _packageId: DEP })], complete: true, packages: { callerPackageId: APP, registry: listsOnly } } },
+    ).map((f) => f.message);
+    expect(out).toEqual([expect.stringContaining('could not be checked')]);
+    expect(out[0]).not.toContain('outside the dependencies');
+  });
+
+  it('a row the skill schema refuses holds nothing, as the run drops it', () => {
+    expect(judged([{ name: 'a', _packageId: DEP }], ['a']).map(([, m]) => m)).toEqual([expect.stringContaining('does not exist here')]);
+  });
+
+  it('without the registry, a complete catalog still refuses only a name no skill carries', () => {
+    const out = validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: ['a'] }] },
+      { agentSkills: { skills: [sk('a', { _packageId: OTHER })], complete: true } },
+    );
+    expect(out).toEqual([]);
   });
 });
 

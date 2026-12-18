@@ -247,7 +247,12 @@
  *   stack safely.
  */
 
-import { createRequire } from 'node:module';
+// [cloud#5879] A namespace import, not a named one: in a browser bundle served
+// unbundled (the Vite dev server) `node:module` is an empty stand-in, and a
+// NAMED import of it fails when the module links, which took every lazy
+// `import('@objectstack/metadata-core')` down with it. The namespace links
+// everywhere; the read below is already guarded for a runtime without it.
+import * as nodeModule from 'node:module';
 // ⚠ VALUE import only, and deliberately no `type` import beside it: this module
 // must keep the `@objectstack/spec` ROOT entry out of this package's PUBLIC
 // declaration surface. When an exported signature here referenced a root spec
@@ -460,7 +465,7 @@ export function resolveInstalledSpecVersion(): string | null {
   // catch covers a missing shim; it cannot, and this file has already paid
   // for the assumption once.
   try {
-    const req = createRequire(import.meta.url);
+    const req = nodeModule.createRequire(import.meta.url);
     const pkg = req('@objectstack/spec/package.json') as { version?: string };
     if (typeof pkg?.version === 'string') return pkg.version;
   } catch {
