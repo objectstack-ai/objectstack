@@ -11,7 +11,7 @@ Metadata-protocol: none
 
 **BREAKING** accept-set narrowing of `POST /api/v1/keys`. Once the door has written the `sys_api_key` row, it reads the caller's session again, from the auth service's own session read (not from what the request read when it arrived), before it answers.
 
-FROM → TO:
+What each answer becomes:
 
 - The session no longer exists, has expired, or now resolves to another user: `201` with the key → `401 UNAUTHENTICATED` with the door's signed-in-session message, and the row just written is stored `revoked: true`, so it never authenticates.
 - The session read throws: `201` with the key → `503`, the store-unavailable answer the door already gives when the tenancy or key-policy read fails; the row is revoked the same way.
