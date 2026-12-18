@@ -182,7 +182,9 @@ const SITES: ReadonlyArray<Site & {
             + 'entry still wears the uninstalled package\'s envelope; a name another installed package ships is skipped, as '
             + 'the reconcile skips it (the uninstalled package asked as the name\'s own, so the entry it lent is no other '
             + 'package\'s artifact); a name whose slot another lent-envelope record still holds (a view item stored '
-            + 'under the list\'s own name) is skipped too, left to that record\'s own hand-back (contract review 7845757790, S2)',
+            + 'under the list\'s own name) is skipped too, left to that record\'s own hand-back (contract review 7845757790, S2); '
+            + 'a record the heal left to another package\'s artifact holds no entry of its own row and does not count '
+            + '(contract review 7848699482, S3)',
         viewOnlyBy: 'if (row.canonicalType !== \'view\') return;',
     },
     {

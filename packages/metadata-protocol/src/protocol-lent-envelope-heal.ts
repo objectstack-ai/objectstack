@@ -119,7 +119,12 @@ const slotKey = (type: string, name: string, member: string | undefined) => `${t
  * removal's re-lay after {@link forgetLentEnvelope} is recorded again. A
  * package-less row of a name no package holds is not: nothing can lend it an
  * envelope until a package that holds the name is installed, and that
- * install's own hydration of the type (the next list read) lays it. ⛔ Nor is
+ * install's own hydration of the type (the next list read) lays it. Accepted
+ * (contract review 7848699482, N4): the holders count by name, the envelope
+ * by member, so an email template of a locale its one holder does not ship is
+ * recorded too. It is handed back at each uninstall, install and enable, and
+ * laid at once at an install that ships its locale; no uninstall's answer
+ * moves. ⛔ Nor is
  * a row bound to a package by its own `package_id` column that wears no
  * envelope (contract review 7845757790, S1): the registry counts the row's own
  * binding among the name's holders, so asked here it would record every such
@@ -274,7 +279,7 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         const until = declined
             ? 'its name is left to the item another package ships'
             : left !== undefined
-                ? `it answers as its row states it, without package '${left}'s envelope`
+                ? `it answers as its row states it, without the envelope of package '${left}'`
                 : 'it answers as it did before';
         hydration.catch((err: unknown) => {
             console.warn(
@@ -335,9 +340,11 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
  *
  * Not reached (contract review 7845757790 M1, follow-up #42032): a container
  * row bound to `left` by its own column under a container name another
- * installed package ships. The hydrator keeps no record of it (#22057), or
- * the heal takes the `declined` arm, so its expansions under names only
- * `left` shipped keep `left`'s envelope until the next restart.
+ * installed package ships. The hydrator keeps no record of it (#22057, that
+ * package installed before the first list read), or the heal takes the
+ * `declined` arm (installed after it), so its expansions under names only
+ * `left` shipped keep `left`'s envelope until the next restart; both orders
+ * are pinned as the gap.
  *
  * ⛔ A host that carries no `expandRuntimeViewContainer` does not skip a
  * container silently: the heal says which container kept the gone package's
@@ -370,10 +377,19 @@ function layHandedBackExpansions(registry: LentEnvelopeRegistry, records: Record
  * [#41033, contract review 7845757790 S2] Whether a record other than `row`'s
  * (its own was taken off before the hand-back) still holds the bare slot of
  * `name` of `row`'s type, as {@link stillHolds} judges it.
+ *
+ * ⛔ Not a record the heal left to another package's artifact (`declined`,
+ * contract review 7848699482 S3): it holds no entry of its own row, and
+ * {@link stillHolds} answers true for any package's entry in the slot, the
+ * gone package's member laid there since included. Counted, the name kept
+ * `left`'s envelope until the next restart: the reconcile read it as `left`'s
+ * artifact, and the declined row's own turn, reading the same entry, laid
+ * nothing. A name left to another installed package's item is already
+ * skipped by the two checks above the call.
  */
 function anotherRecordHolds(registry: LentEnvelopeRegistry, records: Records, row: LentEnvelopeRow, name: string): boolean {
     for (const other of records.rows.values()) {
-        if (other === row || other.canonicalType !== row.canonicalType || other.name !== name) continue;
+        if (other === row || other.declined === true || other.canonicalType !== row.canonicalType || other.name !== name) continue;
         if (stillHolds(registry.getItem?.(other.type, other.name, undefined, other.member), other)) return true;
     }
     return false;
