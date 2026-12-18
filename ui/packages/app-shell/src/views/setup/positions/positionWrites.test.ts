@@ -19,11 +19,22 @@
  *     refused publish takes back the draft the edit wrote.
  *  4. A create is the first-write pin plus `createOnly`, its publish asserts
  *     no live row; a delete is the item's delete door at its package.
+ *  5. objectstack#41800 — an app position's adjustment writes the pair's
+ *     `position_extension` row (S10, S12) with the same pins, never over a
+ *     foreign draft, and deletes it to restore (S14); S11 writes the
+ *     supplemental set, then the reference, and a refused reference after a
+ *     landed set is reported with a retry that is that write alone.
  */
 
 import { describe, expect, it } from 'vitest';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 import {
+  addSinglePermission,
+  adjustPosition,
+  attachSupplementalSet,
+  removeSinglePermission,
+  restoreAppDefault,
+  type AdjustIo,
   deletePosition,
   draftUnreadableSentence,
   isWriteConflict,
@@ -279,5 +290,223 @@ describe('a create and a delete', () => {
     };
     expect(await deletePosition(client(door), NAME, PKG)).toEqual({ kind: 'refused', error: refusal });
     expect(isWriteConflict(refusal)).toBe(false);
+  });
+});
+
+// ─── objectstack#41800 — the `position_extension` row and S11's two writes ──
+
+const EXT = 'position_extension';
+const APP = 'com.example.crm';
+const PAIR = 'com.example.crm.custom';
+const ORG = 'com.objectstack.organization-customization';
+
+function io(): AdjustIo & { ensured: string[] } {
+  const ensured: string[] = [];
+  return {
+    ensured,
+    ensurePair: async (base) => {
+      ensured.push(base);
+      return { packageId: `${base}.custom` };
+    },
+    appVersion: async () => '4.0.0',
+  };
+}
+
+describe('an adjustment writes the pair\'s position_extension row, never the app\'s position', () => {
+  it('S10 — a first write: the pair from the ensure door, the first-write pin, the set\'s package on the entry', async () => {
+    const door = draftPublishDoor();
+    const deps = io();
+    const outcome = await adjustPosition(client(door), deps, {
+      position: 'crm_sales_rep',
+      appPackageId: APP,
+      change: { kind: 'add', name: 'showcase_contributor', package: 'com.example.showcase' },
+    });
+    expect(outcome).toEqual({ kind: 'published' });
+    expect(deps.ensured).toEqual([APP]);
+    expect(door.liveOf(EXT, 'crm_sales_rep', PAIR)).toEqual({
+      extend: 'crm_sales_rep',
+      addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }],
+      basedOn: '4.0.0',
+    });
+    const save = door.calls.find(([d]) => d === 'save')!;
+    expect(save[1]).toBe(EXT);
+    expect(save[3]).toMatchObject({ mode: 'draft', packageId: PAIR, ifNoneMatch: '*', createOnly: true });
+    expect(door.calls.every(([, type]) => type === EXT)).toBe(true);
+  });
+
+  it('S12 — an edit starts from the row as authored and publishes pinned to it', async () => {
+    const door = draftPublishDoor();
+    const live = door.seedLive(EXT, 'crm_finance_approver', PAIR, {
+      extend: 'crm_finance_approver',
+      name: 'crm_finance_approver',
+      addSets: [{ name: 'x', package: ORG }],
+      _packageId: PAIR,
+    });
+    const outcome = await adjustPosition(client(door), io(), {
+      position: 'crm_finance_approver',
+      appPackageId: APP,
+      change: { kind: 'remove-app', name: 'crm_sales_user' },
+    });
+    expect(outcome).toEqual({ kind: 'published' });
+    expect(door.liveOf(EXT, 'crm_finance_approver', PAIR)).toEqual({
+      extend: 'crm_finance_approver',
+      addSets: [{ name: 'x', package: ORG }],
+      removeSets: ['crm_sales_user'],
+      basedOn: '4.0.0',
+    });
+    const publish = door.calls.find(([d]) => d === 'publish')!;
+    expect(publish[3]).toMatchObject({ ifMatch: live });
+  });
+
+  it('refuses over a foreign pending draft: nothing written, the draft kept', async () => {
+    const door = draftPublishDoor();
+    door.seedLive(EXT, 'p', PAIR, { extend: 'p', addSets: [{ name: 'a' }] });
+    await door.client.save(EXT, 'p', { extend: 'p', addSets: [{ name: 'studio' }] }, { mode: 'draft', packageId: PAIR });
+    door.calls.length = 0;
+    const outcome = await adjustPosition(client(door), io(), { position: 'p', appPackageId: APP, change: { kind: 'add', name: 'b' } });
+    expect(outcome).toEqual({ kind: 'pending-draft' });
+    expect(door.calls.filter(([d]) => d === 'save' || d === 'publish' || d === 'reset')).toEqual([]);
+    expect(door.draftOf(EXT, 'p', PAIR)).toEqual({ extend: 'p', addSets: [{ name: 'studio' }] });
+  });
+
+  it('a concurrent publish between the read and the write is refused as a conflict', async () => {
+    const door = draftPublishDoor();
+    door.seedLive(EXT, 'p', PAIR, { extend: 'p', addSets: [{ name: 'a' }] });
+    const original = door.client.publish;
+    door.client.publish = async (type, name, options) => {
+      door.seedLive(EXT, 'p', PAIR, { extend: 'p', addSets: [{ name: 'other' }] });
+      return original(type, name, options);
+    };
+    const outcome = await adjustPosition(client(door), io(), { position: 'p', appPackageId: APP, change: { kind: 'add', name: 'b' } });
+    expect(outcome.kind).toBe('refused');
+    expect(isWriteConflict((outcome as { error: unknown }).error)).toBe(true);
+  });
+
+  it('S14 — restore deletes the row at the pair; a change that empties the row deletes it too', async () => {
+    const door = draftPublishDoor();
+    door.seedLive(EXT, 'p', PAIR, { extend: 'p', addSets: [{ name: 'a' }] });
+    expect(await restoreAppDefault(client(door), io(), { position: 'p', appPackageId: APP })).toEqual({ kind: 'published' });
+    expect(door.liveOf(EXT, 'p', PAIR)).toBeUndefined();
+    expect(door.calls.find(([d]) => d === 'reset')?.[3]).toMatchObject({ packageId: PAIR });
+
+    door.seedLive(EXT, 'q', PAIR, { extend: 'q', addSets: [{ name: 'a' }] });
+    await adjustPosition(client(door), io(), { position: 'q', appPackageId: APP, change: { kind: 'drop-added', name: 'a' } });
+    expect(door.liveOf(EXT, 'q', PAIR)).toBeUndefined();
+  });
+
+  it('a refused ensure door writes nothing and answers the refusal', async () => {
+    const door = draftPublishDoor();
+    const deps = { ...io(), ensurePair: async () => Promise.reject(Object.assign(new Error('forbidden'), { status: 403 })) };
+    const outcome = await adjustPosition(client(door), deps, { position: 'p', appPackageId: APP, change: { kind: 'add', name: 'a' } });
+    expect(outcome.kind).toBe('refused');
+    expect(door.calls).toEqual([]);
+  });
+});
+
+describe('S11 — 添加权限: the supplemental set, then the reference, in that order', () => {
+  const SET = { name: 'position_crm_sales_manager_extra', label: '销售经理 · 补充权限', packageId: ORG };
+  const GRANT = { object: 'crm_opportunity', ops: ['read' as const], scope: 'org' as const };
+
+  it('creates the set, then adds it to the position with its package', async () => {
+    const door = draftPublishDoor();
+    const outcome = await addSinglePermission(client(door), io(), {
+      position: 'crm_sales_manager',
+      appPackageId: APP,
+      set: { ...SET, exists: false },
+      referenced: false,
+      grant: GRANT,
+    });
+    expect(outcome).toEqual({ kind: 'published' });
+    expect(door.liveOf('permission', SET.name, ORG)).toEqual({
+      name: SET.name,
+      label: SET.label,
+      objects: { crm_opportunity: { allowRead: true, readScope: 'org' } },
+    });
+    expect(door.liveOf(EXT, 'crm_sales_manager', PAIR)).toEqual({
+      extend: 'crm_sales_manager',
+      addSets: [{ name: SET.name, package: ORG }],
+      basedOn: '4.0.0',
+    });
+    const saves = door.calls.filter(([d]) => d === 'save').map(([, type]) => type);
+    expect(saves).toEqual(['permission', EXT]);
+  });
+
+  it('a second single permission lands in the same set and writes no second reference', async () => {
+    const door = draftPublishDoor();
+    door.seedLive('permission', SET.name, ORG, { name: SET.name, label: SET.label, objects: { crm_opportunity: { allowRead: true } } });
+    const outcome = await addSinglePermission(client(door), io(), {
+      position: 'crm_sales_manager',
+      appPackageId: APP,
+      set: { ...SET, exists: true },
+      referenced: true,
+      grant: { object: 'crm_account', ops: ['export'], scope: null },
+    });
+    expect(outcome).toEqual({ kind: 'published' });
+    expect((door.liveOf('permission', SET.name, ORG) as { objects: unknown }).objects).toEqual({
+      crm_opportunity: { allowRead: true },
+      crm_account: { allowRead: true, allowExport: true },
+    });
+    expect(door.calls.some(([, type]) => type === EXT)).toBe(false);
+  });
+
+  it('write (2) refused after (1) landed: the partial failure is reported, and the retry is write (2) alone', async () => {
+    const door = draftPublishDoor();
+    const original = door.client.save;
+    let refuse = true;
+    door.client.save = async (type, name, body, options) => {
+      if (type === EXT && refuse) throw Object.assign(new Error('sealed'), { status: 403, code: 'NOT_OVERRIDABLE' });
+      return original(type, name, body, options);
+    };
+    const outcome = await addSinglePermission(client(door), io(), {
+      position: 'crm_sales_manager',
+      appPackageId: APP,
+      set: { ...SET, exists: false },
+      referenced: false,
+      grant: GRANT,
+    });
+    expect(outcome.kind).toBe('reference-refused');
+    expect(door.liveOf('permission', SET.name, ORG)).toBeDefined();
+    expect(door.liveOf(EXT, 'crm_sales_manager', PAIR)).toBeUndefined();
+
+    refuse = false;
+    door.calls.length = 0;
+    expect(await attachSupplementalSet(client(door), io(), { position: 'crm_sales_manager', appPackageId: APP, set: SET })).toEqual({
+      kind: 'published',
+    });
+    expect(door.calls.some(([, type]) => type === 'permission')).toBe(false);
+    expect(door.liveOf(EXT, 'crm_sales_manager', PAIR)).toMatchObject({ addSets: [{ name: SET.name, package: ORG }] });
+  });
+
+  it('write (1) refused: nothing else is written', async () => {
+    const door = draftPublishDoor();
+    door.client.save = async () => {
+      throw Object.assign(new Error('no'), { status: 403 });
+    };
+    const outcome = await addSinglePermission(client(door), io(), {
+      position: 'p',
+      appPackageId: APP,
+      set: { ...SET, exists: false },
+      referenced: false,
+      grant: GRANT,
+    });
+    expect(outcome.kind).toBe('set-refused');
+    expect(door.calls.some(([d, type]) => d === 'layered' && type === EXT)).toBe(false);
+  });
+
+  it('removing the last single permission drops the reference first, then deletes the set', async () => {
+    const door = draftPublishDoor();
+    door.seedLive('permission', SET.name, ORG, { name: SET.name, objects: { crm_opportunity: { allowRead: true } } });
+    door.seedLive(EXT, 'crm_sales_manager', PAIR, { extend: 'crm_sales_manager', addSets: [{ name: SET.name, package: ORG }] });
+    const outcome = await removeSinglePermission(client(door), io(), {
+      position: 'crm_sales_manager',
+      appPackageId: APP,
+      set: SET,
+      object: 'crm_opportunity',
+    });
+    expect(outcome).toEqual({ kind: 'published' });
+    expect(door.liveOf(EXT, 'crm_sales_manager', PAIR)).toBeUndefined();
+    expect(door.liveOf('permission', SET.name, ORG)).toBeUndefined();
+    const resets = door.calls.filter(([d]) => d === 'reset').map(([, type]) => type);
+    expect(resets).toEqual([EXT, 'permission']);
   });
 });

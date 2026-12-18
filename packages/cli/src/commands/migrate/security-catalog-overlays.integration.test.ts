@@ -432,16 +432,15 @@ describe('os migrate security-catalog-overlays --apply — deletes exactly the l
  * protocol's door naming crm, with its `sys_metadata_audit` row. The fork,
  * bound to no package, has no address of its own at that door: once crm's
  * set is done, the rows of X are read again, and while a row bound to any
- * package (hr's own set, enabled or disabled) is still stored, the delete
- * naming no package would address that row, so it is never sent. The fork
- * then takes the repository beneath, with its history tombstone and no audit
- * row, and its outcome says why (`reason`). With no bound row stored, the
- * fork goes through the door naming no package, audited. The cells where hr
- * or crm is disabled in the deployment's durable record (seeded into the
- * registry before any package is installed, as the app plugin seeds it at
- * boot) are the ones where that door would not refuse, and would remove hr's
- * set (contract review S2). Any refusal of the door (a name only disabled
- * packages hold) is the row's `failed` outcome.
+ * package (hr's own set, enabled or disabled) is still stored, the fork is
+ * removed by its own row through the repository beneath, with its history
+ * tombstone and no audit row, and its outcome says why (`reason`). With no
+ * bound row stored, the fork goes through the door naming no package,
+ * audited. The cells where hr or crm is disabled in the deployment's durable
+ * record (seeded into the registry before any package is installed, as the
+ * app plugin seeds it at boot) pin the same outcome with a holder disabled
+ * (contract review S2): the fork is removed by its own row and hr's set is
+ * kept. Where the door is asked and refuses, the row's outcome is `failed`.
  */
 describe('os migrate security-catalog-overlays — another namespace\'s own permission set is never listed nor deleted (#42026)', () => {
   const CRM = 'com.qa.crm';
@@ -564,8 +563,8 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
     ['S9 environment kernel, crm\'s own stored set + a package-unbound fork', { environmentId: 'env_qa', hr: 'none', fork: true, crm: true }],
     ['S9n kernel with no environment, crm\'s own stored set + a package-unbound fork', { environmentId: undefined, hr: 'none', fork: true, crm: true }],
     ['S10 environment kernel, crm\'s own stored set + hr\'s own set (store) + a package-unbound fork', { environmentId: 'env_qa', hr: 'store', fork: true, crm: true }],
-    // [contract review S2] The door would not refuse the fork's delete naming
-    // no package here: it would address hr's set and remove it.
+    // [contract review S2] With a holder disabled, the fork is removed by its
+    // own row and hr's set is kept.
     ['S11 environment kernel, hr\'s own set (store) + a package-unbound fork, hr disabled', { environmentId: 'env_qa', hr: 'store', fork: true, disabled: 'hr' }],
     ['S11n kernel with no environment, hr\'s own set (store) + a package-unbound fork, hr disabled', { environmentId: undefined, hr: 'store', fork: true, disabled: 'hr' }],
     ['S12 environment kernel, hr\'s own set (store) + a package-unbound fork, crm disabled', { environmentId: 'env_qa', hr: 'store', fork: true, disabled: 'crm' }],
@@ -602,8 +601,8 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
     expect(refused).toEqual(fork || crm ? [`permission/${X} ${CRM}`] : []);
 
     // The fork beside a row of X bound to a package that is still stored once
-    // crm's set is gone (hr's own set, enabled or disabled): the delete naming
-    // no package would not address it, so it takes the repository.
+    // crm's set is gone (hr's own set, enabled or disabled) is removed by its
+    // own row through the repository.
     const forkBeneath = fork && hr !== 'none';
 
     // The step, booted as it boots: no hydration.
@@ -620,9 +619,8 @@ describe('os migrate security-catalog-overlays — another namespace\'s own perm
       if (forkBeneath && !crm && disabled === undefined) {
         // The door's own answer for a delete naming no package, measured
         // here (the step never sends it): refused `409` naming both
-        // packages, removing no row. Where hr or crm is disabled it is not
-        // refused, and would remove hr's set (contract review S2), so it is
-        // not asked there.
+        // packages, removing no row. Asked only in the cells with both
+        // packages enabled.
         const refusal = await p.protocol.deleteMetaItem({ type: 'permission', name: X, state: 'active', actor: ACTOR } as any)
           .then(() => undefined, (e: any) => e);
         expect([refusal?.status, refusal?.code], String(refusal)).toEqual([409, 'RESOURCE_CONFLICT']);
