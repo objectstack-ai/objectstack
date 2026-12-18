@@ -395,11 +395,11 @@ describe('a flow or hook condition over an injected system column is judged by w
     }
   });
 
-  it('⭐ LIT — a hook whose events include `beforeInsert` is still judged on `created_at` / `updated_at`: it can run before the stamp', () => {
+  it('⭐ LIT — a hook whose events include `beforeInsert` below priority 10 is still judged on `created_at` / `updated_at`: it runs before the stamp', () => {
     const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
     for (const events of [['beforeInsert'], ['beforeInsert', 'beforeUpdate']]) {
       for (const object of ['crm_account', ['crm_account']]) {
-        const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events }, collection: 'hooks' };
+        const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events, priority: 5 }, collection: 'hooks' };
         expect(atDoor(write).filter(nullGuardOn('created_at')), `${events.join(',')}: ${condition}`).toHaveLength(1);
       }
     }
@@ -508,14 +508,14 @@ describe('a flow or hook condition over an injected system column is judged by w
     });
   }
 
-  it('⭐ LIT — os build refuses an ordering over `created_at` / `updated_at` at a `beforeInsert` hook, and only there, as the door does', () => {
+  it('⭐ LIT — os build refuses an ordering over `created_at` / `updated_at` at a `beforeInsert` hook below priority 10, and only there, as the door does', () => {
     for (const condition of [
       "record.created_at > timestamp('2025-01-01T00:00:00Z')",
       'record.updated_at > record.created_at',
     ]) {
       for (const events of [['beforeInsert'], ['beforeInsert', 'beforeUpdate']]) {
         for (const object of ['crm_account', ['crm_account']]) {
-          const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events }, collection: 'hooks' };
+          const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events, priority: 5 }, collection: 'hooks' };
           expect(atBuild(write).filter((f) => f.message.includes('declares as nullable')).length, `${events.join(',')}: ${condition}`)
             .toBeGreaterThan(0);
           expect(atBuild(write), `${events.join(',')}: ${condition}`).toEqual(atDoor(write));
@@ -530,6 +530,78 @@ describe('a flow or hook condition over an injected system column is judged by w
         expect(atDoor(write), label(write, condition)).toEqual([]);
       }
     }
+  });
+
+  // #34194 — hooks run in ascending `priority` and the stamp
+  // (`sys_stamp_audit_insert`) sits at 10, so only a `beforeInsert` hook below
+  // 10 reads `created_at` / `updated_at` as null. Reading on the engine's
+  // insert path (real `ObjectQLPlugin`, the hook binder; member, system and
+  // context-less writes alike): a condition at priority 1, 5 or 9 read both
+  // null, at 10, 11, 50, 100 or none read the stamped values. At 10 the tie
+  // keeps registration order, and the stamp is registered in
+  // `ObjectQLPlugin.start`, before any package's hooks are bound: a hook at 10
+  // runs after it, so it is judged as a stamped row.
+  describe('a `beforeInsert` hook is judged on `created_at` / `updated_at` by its priority (#34194)', () => {
+    const ordering = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+    const isNullGuard = (f: { message: string }) => f.message.includes('declares as nullable');
+    const beforeInsertAt = (priority: number | undefined, condition = ordering): Write => ({
+      type: 'hook',
+      item: { ...hookOn('crm_account', condition), events: ['beforeInsert'], ...(priority === undefined ? {} : { priority }) },
+      collection: 'hooks',
+    });
+
+    it('⭐ LIT — priority 5 runs before the stamp: refused at the build and at the door', () => {
+      const write = beforeInsertAt(5);
+      expect(atBuild(write).filter(nullGuardOn('created_at'))).toHaveLength(1);
+      expect(atBuild(write)).toEqual(atDoor(write));
+    });
+
+    it('⭐ LIT — the default priority (100, none declared) runs after the stamp: accepted at the build and at the door', () => {
+      for (const priority of [undefined, 100]) {
+        const write = beforeInsertAt(priority);
+        expect(atBuild(write), `priority ${String(priority)}`).toEqual([]);
+        expect(atDoor(write), `priority ${String(priority)}`).toEqual([]);
+      }
+    });
+
+    it('⭐ LIT — priority 10, the stamp\'s own: the hook is bound after the stamp and reads it stamped, so it is accepted at both doors; 9 is refused', () => {
+      expect(atBuild(beforeInsertAt(10))).toEqual([]);
+      expect(atDoor(beforeInsertAt(10))).toEqual([]);
+      expect(atBuild(beforeInsertAt(9)).filter(nullGuardOn('created_at'))).toHaveLength(1);
+      expect(atDoor(beforeInsertAt(9)).filter(nullGuardOn('created_at'))).toHaveLength(1);
+    });
+
+    it('⭐ LIT — a hook that also lists `beforeInsert` with `beforeUpdate` at the default priority is accepted: every event reads a stamped row', () => {
+      const write: Write = { ...beforeInsertAt(undefined), item: { ...beforeInsertAt(undefined).item, events: ['beforeInsert', 'beforeUpdate'] } };
+      expect(atBuild(write)).toEqual([]);
+      expect(atDoor(write)).toEqual([]);
+    });
+
+    it('⭐ CONTROL — after the stamp only the ordering is left out: arithmetic, a `previous.` read (null on an insert) and the other injected columns keep their verdict, the same at the build as at the door', () => {
+      for (const [condition, column] of [
+        ["record.updated_at - record.created_at > duration('1h')", 'created_at'],
+        ['record.updated_at > previous.updated_at', undefined],
+        ["record.owner_id > 'a'", 'owner_id'],
+      ] as const) {
+        for (const priority of [undefined, 10]) {
+          const write = beforeInsertAt(priority, condition);
+          const door = atDoor(write).filter(isNullGuard);
+          expect(door.length, `${condition} @ ${String(priority)}`).toBeGreaterThan(0);
+          if (column) expect(door.filter(nullGuardOn(column)).length, condition).toBeGreaterThan(0);
+          expect(atBuild(write).filter(isNullGuard), `${condition} @ ${String(priority)}`).toEqual(door);
+        }
+      }
+    });
+
+    it('⭐ CONTROL — on an object the platform provisions no storage for there is no stamp: refused at every priority, at the build as at the door', () => {
+      const external = { ...account, external: { datasource: 'remote', remoteName: 'ACCOUNT' } };
+      for (const priority of [5, undefined]) {
+        const write = beforeInsertAt(priority);
+        const door = atDoor(write, [applyInjectedSystemColumns(external)]).filter(isNullGuard);
+        expect(door.filter(nullGuardOn('created_at')), `priority ${String(priority)}`).toHaveLength(1);
+        expect(atBuild(write, [external]).filter(isNullGuard), `priority ${String(priority)}`).toEqual(door);
+      }
+    });
   });
 
   it('⭐ CONTROL — the guarded spelling publishes and builds over every injected column', () => {

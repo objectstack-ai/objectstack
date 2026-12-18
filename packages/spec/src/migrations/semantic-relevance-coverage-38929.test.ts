@@ -432,6 +432,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     site: 'hooks[]',
     stack: { hooks: [{ name: 'h' }] },
     entries: [
+      'before-insert-hook-stamped-column-ordering-by-priority',
       'body-regexp-pattern-refused',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
       'hook-and-action-bodies-calling-an-ungranted-gate-refused',
