@@ -9,9 +9,16 @@
  * the agent's package; an own skill switched off still holds its name). The
  * picker asks the SAME function, over the skill list `GET /meta/skill` serves
  * (each row's `_packageId` / `_provenance: 'platform'`) and the package list
- * `GET /packages` serves, so it offers exactly what the door admits. ⛔ The
- * rule is not restated here: if the picker disagrees with the door, the fix
- * is in metadata-core, where both callers get it.
+ * `GET /packages` serves. ⛔ The rule is not restated here: a disagreement
+ * with the rule itself is fixed in metadata-core, where both callers get it.
+ *
+ * The picker can still differ from the door, because it reads less. The
+ * served list hides a platform skill behind a same-named package's own stored
+ * row, and the door also reads the platform's rows unfolded. In that case the
+ * picker may offer a name the door refuses as two holders, or flag a name the
+ * door admits (resolving to the platform skill) as not available to this app.
+ * The door and the run agree; the picker is advice. Follow-up:
+ * objectstack#41812.
  *
  * The module is imported lazily, as the other in-browser rule callers in this
  * package do, so the Console's first chunk does not carry it.

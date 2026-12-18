@@ -105,6 +105,18 @@ describe('resolveAgentSkillName — the other steps', () => {
     const broken = { getPackage: () => { throw new Error('down'); }, getAllPackages: () => [] } as unknown as PackageClosureRegistry;
     expect(judge('triage', [skill('triage', { _packageId: DEP })], APP, broken)).toMatchObject({ status: 'unresolved', reason: 'unreadable' });
   });
+
+  it('answers unreadable, not outside-closure, over a registry that cannot produce a package (S4 of the contract review)', () => {
+    const listsOnly = { getAllPackages: () => [] } as unknown as PackageClosureRegistry;
+    expect(judge('triage', [skill('triage', { _packageId: DEP })], APP, listsOnly)).toMatchObject({ status: 'unresolved', reason: 'unreadable' });
+    // The own package needs no closure, so it still resolves.
+    expect(judge('triage', [skill('triage', { _packageId: APP })], APP, listsOnly)).toMatchObject({ status: 'resolved', via: 'own' });
+  });
+
+  it('reads the runtime compatibility id as no package, as step 3 does (N2 of the contract review)', () => {
+    expect(judge('triage', [skill('triage', { _packageId: OTHER })], '__runtime__')).toMatchObject({ status: 'resolved', packageId: OTHER });
+    expect(judge('triage', [skill('triage', { _packageId: '__runtime__' })], null)).toMatchObject({ status: 'resolved', via: 'environment' });
+  });
 });
 
 describe('resolveAgentSkillName — an inactive own skill still holds the name (ruling A)', () => {
@@ -121,6 +133,18 @@ describe('resolveAgentSkillName — an inactive own skill still holds the name (
   it("refuses the pair's one switched-off skill the same way", () => {
     const rows = [skill('triage', { _packageId: `${APP}.custom`, active: false }), skill('triage', { _provenance: 'platform' })];
     expect(judge('triage', rows)).toMatchObject({ status: 'unresolved', reason: 'inactive' });
+  });
+
+  it('for an agent bound to no package, the environment is its home: its switched-off skill holds the name (S1 of the contract review)', () => {
+    const rows = [skill('triage', { active: false }), skill('triage', { _packageId: OTHER }), skill('triage', { _provenance: 'platform' })];
+    const r = judge('triage', rows, null);
+    expect(r).toMatchObject({ status: 'unresolved', reason: 'inactive', candidates: ['environment'] });
+    if (r.status !== 'unresolved') throw new Error('expected unresolved');
+    expect(agentSkillUnresolvedSentence(r)).toContain('switched off in this environment');
+    // CONTROL: an agent in a package does not hold the environment's switched-off skill.
+    expect(judge('triage', [skill('triage', { active: false }), skill('triage', { _packageId: DEP })])).toMatchObject({ status: 'resolved', packageId: DEP });
+    // CONTROL: the environment's active row beside its off one still resolves.
+    expect(judge('triage', [skill('triage', { active: false }), skill('triage')], null)).toMatchObject({ status: 'resolved', via: 'environment' });
   });
 
   it("a dependency's or the platform's switched-off skill holds nothing", () => {

@@ -16,7 +16,8 @@ export const entry: SemanticMigration = {
     + 'reach holds, or a built-in skill beside a package holder in reach; a name whose skill the agent\'s own '
     + 'package (or its customization pair, for a module its App\'s pair) holds with active: false. For an agent '
     + 'bound to no package, judged environment-wide: a name more than one package holds, or a built-in skill beside a '
-    + 'package holder. For either: a name '
+    + 'package holder, or (a decided case) an environment skill of the name switched off, since the environment is '
+    + 'that agent\'s home. For either: a name '
     + 'resolving to a skill whose surface is not ask or both. Each is one finding at agents[i].skills[j]',
   replacement:
     'Declare the holding package as a dependency of the agent\'s package; rename one of two same-named skills; '

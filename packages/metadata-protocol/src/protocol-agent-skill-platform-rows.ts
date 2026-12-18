@@ -78,6 +78,10 @@ export async function platformSkillHolderRows(
         }
         return out;
     }
+    // Package-bound rows are dropped here, not in the query: "no package" has
+    // three spellings (NULL, '', the `sys_metadata` sentinel) and the platform
+    // stamp lives in the JSON body, so neither half pushes down cleanly. This
+    // runs on agent writes only.
     for (const row of rows) {
         const r = row as { package_id?: unknown; metadata?: unknown } | null;
         if (r === null || typeof r !== 'object' || agentSkillPackageOf(r.package_id) !== undefined) continue;

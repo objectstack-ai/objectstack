@@ -488,6 +488,24 @@ describe('[ADR-0150 D3] the publish door judges skills by the run\'s rule', () =
     expect(two[0]).toContain('more than one holder');
   });
 
+  it('an agent bound to no package: an environment skill switched off holds the name (S1 of the contract review)', () => {
+    const out = validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: ['a'] }] },
+      { agentSkills: { skills: [sk('a', { active: false }), sk('a', { _packageId: OTHER })], complete: true, packages: { callerPackageId: undefined, registry } } },
+    ).map((f) => f.message);
+    expect(out).toEqual([expect.stringContaining('switched off in this environment')]);
+  });
+
+  it('a registry with no getPackage answers could-not-be-checked, never outside the dependencies (S4 of the contract review)', () => {
+    const listsOnly = { getAllPackages: () => rows };
+    const out = validateAgentDeclarations(
+      { agents: [{ name: 'triage_helper', label: 'Triage', skills: ['a'] }] },
+      { agentSkills: { skills: [sk('a', { _packageId: DEP })], complete: true, packages: { callerPackageId: APP, registry: listsOnly } } },
+    ).map((f) => f.message);
+    expect(out).toEqual([expect.stringContaining('could not be checked')]);
+    expect(out[0]).not.toContain('outside the dependencies');
+  });
+
   it('a row the skill schema refuses holds nothing, as the run drops it', () => {
     expect(judged([{ name: 'a', _packageId: DEP }], ['a']).map(([, m]) => m)).toEqual([expect.stringContaining('does not exist here')]);
   });

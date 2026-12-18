@@ -10,7 +10,10 @@
  *    `@objectstack/lint`): an agent whose skill would not resolve is refused
  *    where it is written, naming the skill and the reason;
  *  - Studio's skill picker (`ref-multi:skill`, `@object-ui/app-shell`): it
- *    offers the names that resolve for the agent's package, and nothing else;
+ *    offers the names that resolve for the agent's package over the served
+ *    skill list. That list hides a platform skill behind a same-named
+ *    package's stored row, which the door reads unfolded, so the picker can
+ *    differ from the door in that one case (objectstack#41812);
  *  - the run (the hosted runtime's run door, its draft gate and its background
  *    executor): a name that does not resolve fails the run, nothing written.
  *
@@ -41,7 +44,7 @@
  * | reason | when |
  * |:--|:--|
  * | `not-found` | nothing active holds it |
- * | `inactive` | the agent's own package (step 1) or its one group holder (step 2) holds it switched off |
+ * | `inactive` | the agent's own package (step 1) or its one group holder (step 2) holds it switched off; for an agent bound to no package, the environment does |
  * | `outside-closure` | only packages outside the group's closure hold it |
  * | `ambiguous-in-closure` | two group members, or two holders in reach, or one beside a platform skill of the name |
  * | `wrong-surface` | it resolved to a skill of another surface than the agent's |
@@ -55,8 +58,11 @@
  * name. The name is `inactive`, the run fails and writes nothing, and the
  * publish door refuses it: switching a skill off never hands the name to a
  * dependency's or the platform's skill of the same name, silently. Option B
- * (the name falls through to the next step) is not done. Every other inactive
- * item — a dependency's, the platform's, the environment's — holds nothing.
+ * (the name falls through to the next step) is not done. An agent bound to no
+ * package has the environment as its home, so the environment's own skill
+ * switched off holds the name for it the same way (decided on the contract
+ * review of objectstack#41779). Every other inactive item (a dependency's,
+ * the platform's, the environment's for an agent in a package) holds nothing.
  *
  * ## Pure
  *
@@ -70,7 +76,7 @@ import { SkillSchema } from '@objectstack/spec/ai';
 import { customizationBasePackageId, stripReadDecorations } from '@objectstack/spec/kernel';
 import { installedManifestsOf, pairsOf } from './customization-pair-lookup.js';
 import { packageResolutionClosure, type PackageClosureRegistry } from './package-closure.js';
-import { resolvePackageScopedHolders } from './package-scoped-resolution.js';
+import { resolvePackageScopedHolders, RUNTIME_COMPATIBILITY_PACKAGE_ID } from './package-scoped-resolution.js';
 
 /** One holder's skill of a name, and whether it is switched on. */
 export interface AgentSkillHolding<T> {
@@ -138,9 +144,15 @@ export interface AgentSkillCallerScope {
 /** The value `_packageId` carries for a row rehydrated from `sys_metadata`: no package. */
 const OVERLAY_PROVENANCE_SENTINEL = 'sys_metadata';
 
-/** A package id, or `undefined` for none (absent, empty, the overlay sentinel). */
+/**
+ * A package id, or `undefined` for none: absent, empty, the overlay sentinel,
+ * or the runtime compatibility id, which `resolvePackageScopedHolders` also
+ * reads as no package, so every step reads one caller the same way.
+ */
 export function agentSkillPackageOf(id: unknown): string | undefined {
-  return typeof id === 'string' && id !== '' && id.toLowerCase() !== OVERLAY_PROVENANCE_SENTINEL ? id : undefined;
+  return typeof id === 'string' && id !== '' && id.toLowerCase() !== OVERLAY_PROVENANCE_SENTINEL && id !== RUNTIME_COMPATIBILITY_PACKAGE_ID
+    ? id
+    : undefined;
 }
 
 /**
@@ -163,7 +175,10 @@ export function agentSkillCallerScope(
   } catch {
     group = new Set([caller, base]);
   }
-  let reach: ReadonlySet<string> | 'unreadable' | undefined;
+  // A registry that cannot produce a package cannot say what a package declares:
+  // its closure would read as the package alone, refusing every dependency's
+  // skill as outside it. That is a read the host could not make, not an answer.
+  let reach: ReadonlySet<string> | 'unreadable' | undefined = typeof registry?.getPackage === 'function' ? undefined : 'unreadable';
   return {
     callerPackageId: caller,
     group,
@@ -224,6 +239,11 @@ export function resolveAgentSkillName<T>(
       const held = holders.packages.get(paired[0])!;
       return held.active ? resolved(held.item, 'pair', paired[0]) : unresolved('inactive', paired);
     }
+  }
+  else if (holders.environment !== undefined && !holders.environment.active) {
+    // An agent bound to no package: the environment is its home, so its own
+    // skill switched off holds the name as ruling A's own package does.
+    return unresolved('inactive', ['environment']);
   }
   if (holders.unreadableBinding) return unresolved('unreadable');
 
@@ -322,7 +342,9 @@ export function agentSkillUnresolvedSentence(u: Extract<AgentSkillNameResolution
     case 'not-found':
       return `skill "${u.name}" does not exist here, so the agent would run without it`;
     case 'inactive':
-      return `skill "${u.name}" is switched off in ${holders}, the agent's own package, so its runs fail; no other skill of that name takes its place`;
+      return u.candidates.length === 1 && u.candidates[0] === 'environment'
+        ? `skill "${u.name}" is switched off in this environment, the home of an agent bound to no package, so its runs fail; no other skill of that name takes its place`
+        : `skill "${u.name}" is switched off in ${holders}, the agent's own package, so its runs fail; no other skill of that name takes its place`;
     case 'outside-closure':
       return `skill "${u.name}" is held only by ${holders}, outside the dependencies the agent's package declares, so its runs fail`;
     case 'ambiguous-in-closure':
