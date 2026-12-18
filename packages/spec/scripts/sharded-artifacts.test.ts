@@ -38,12 +38,14 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { gitFreeEnv } from '../../../scripts/git-env.mjs';
 
 import {
   API_SURFACE_DIR_NAME,
   AUTHORABLE_SURFACE_DIR_NAME,
+  BLOB_PREFETCH_ATTEMPTS,
   SCHEMA_MANIFEST_DIR_NAME,
   aggregateApiSurfaceShards,
   aggregateCategoryShards,
@@ -56,6 +58,8 @@ import {
   schemaManifestShardTexts,
   shardNameForEntry,
   writeShards,
+  type GitRun,
+  type GitRunResult,
 } from './lib/sharded-artifacts';
 
 /** A miniature surface spanning three categories, in the real key spelling. */
@@ -630,6 +634,151 @@ describe('sharded artifacts — the historical baseline reader (#5837)', () => {
     expect(readShardedKeysAtRev(gitIn(root), rev, SCHEMA_MANIFEST_DIR_NAME, 'schemas')).toEqual({
       entries: defs,
       layout: 'sharded',
+    });
+  });
+
+  /**
+   * CI reads the baseline out of a BLOBLESS clone: `fetch-history.sh` unshallows
+   * with `--filter=blob:none`, so each shard's blob at the anchor rev is fetched
+   * from the remote on first read. One stalled fetch used to red the build with
+   * `cannot read <shard> at <rev>:` and nothing after the colon.
+   *
+   * The remote here is a bare repo beside the fixture, reached over `file://`,
+   * so these cases stay as local as the rest of this file. `protocol.file.allow`
+   * is opened because git's own lazy fetch runs as a non-user transport, which
+   * the `file` protocol refuses by default; the CI remote is https and needs no
+   * such switch.
+   */
+  describe('in a blobless partial clone', () => {
+    function mustRun(run: GitRunResult, what: string): void {
+      if (run.status !== 0) throw new Error(`git ${what} failed (${run.status}): ${run.stderr}`);
+    }
+
+    /** The fixture's repo, served from a bare remote and cloned with no blobs. */
+    function bloblessClone(): { pkg: string; rev: string; origin: string } {
+      const { rev } = repoWith((pkg) => {
+        writeShards(path.join(pkg, AUTHORABLE_SURFACE_DIR_NAME), authorableSurfaceShardTexts(KEYS));
+      });
+      const origin = path.join(dir, 'origin.git');
+      const clone = path.join(dir, 'clone');
+      mustRun(gitIn(dir)('clone', '-q', '--bare', path.join(dir, 'repo'), origin), 'clone --bare');
+      mustRun(gitIn(origin)('config', 'uploadpack.allowFilter', 'true'), 'config');
+      mustRun(gitIn(origin)('config', 'uploadpack.allowAnySHA1InWant', 'true'), 'config');
+      mustRun(
+        gitIn(dir)('clone', '-q', '--no-local', '--no-checkout', '--filter=blob:none', pathToFileURL(origin).href, clone),
+        'clone --filter=blob:none',
+      );
+      const pkg = path.join(clone, 'packages', 'spec');
+      fs.mkdirSync(pkg, { recursive: true });
+      return { pkg, rev, origin };
+    }
+
+    /** The fixture runner, with git's lazy fetch allowed over `file://`. */
+    const cloneGitIn = (cwd: string): GitRun => {
+      const git = gitIn(cwd);
+      return (...args) => git('-c', 'protocol.file.allow=always', ...args);
+    };
+
+    /** Each fetch from the promisor remote lands as its own pack. */
+    const packCount = (pkg: string): number =>
+      fs.readdirSync(path.join(pkg, '..', '..', '.git', 'objects', 'pack')).filter((f) => f.endsWith('.pack')).length;
+
+    /** What spawnSync really returns when its `timeout` kills the child. */
+    function timedOutRun(): GitRunResult {
+      const { spawnSync } = require('node:child_process') as typeof import('node:child_process');
+      const run = spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {
+        encoding: 'utf-8' as const,
+        timeout: 50,
+      });
+      return { ...run, timeoutMs: 50 };
+    }
+
+    it('fetches every missing shard blob in one request, then reads them locally', () => {
+      const { pkg, rev } = bloblessClone();
+      const git = cloneGitIn(pkg);
+      const before = packCount(pkg);
+      const fetches: string[][] = [];
+      const counting: GitRun = (...args) => {
+        if (args.includes('fetch')) fetches.push(args);
+        return git(...args);
+      };
+
+      const read = readShardedKeysAtRev(counting, rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys');
+
+      expect(read).toEqual({ entries: [...KEYS].sort(), layout: 'sharded' });
+      expect(fetches, 'one batched fetch').toHaveLength(1);
+      // Without the batch, each `git show` fetches its own blob: one pack per
+      // shard, three here (KEYS spans ai, data and ui).
+      expect(packCount(pkg) - before, 'one pack from the remote, not one per shard').toBe(1);
+    });
+
+    it('sends no request when the blobs are already here', () => {
+      const { pkg, rev } = bloblessClone();
+      const git = cloneGitIn(pkg);
+      expect(readShardedKeysAtRev(git, rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys')).toHaveProperty('entries');
+      const fetches: string[][] = [];
+      const counting: GitRun = (...args) => {
+        if (args.includes('fetch')) fetches.push(args);
+        return git(...args);
+      };
+      expect(readShardedKeysAtRev(counting, rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys')).toHaveProperty('entries');
+      expect(fetches).toHaveLength(0);
+    });
+
+    it('retries a fetch that timed out, and reads once a retry lands', () => {
+      const { pkg, rev } = bloblessClone();
+      const git = cloneGitIn(pkg);
+      let fetches = 0;
+      const stallsOnce: GitRun = (...args) => {
+        if (args.includes('fetch') && ++fetches === 1) return timedOutRun();
+        return git(...args);
+      };
+      const read = readShardedKeysAtRev(stallsOnce, rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys');
+      expect(read).toEqual({ entries: [...KEYS].sort(), layout: 'sharded' });
+      expect(fetches).toBe(2);
+    });
+
+    it('names the timeout when every fetch attempt timed out', () => {
+      const { pkg, rev } = bloblessClone();
+      const git = cloneGitIn(pkg);
+      let fetches = 0;
+      const alwaysStalls: GitRun = (...args) => {
+        if (args.includes('fetch')) {
+          fetches++;
+          return timedOutRun();
+        }
+        return git(...args);
+      };
+      const read = readShardedKeysAtRev(alwaysStalls, rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys');
+      expect(read).toHaveProperty('error');
+      const message = (read as { error: string }).error;
+      expect(fetches).toBe(BLOB_PREFETCH_ATTEMPTS);
+      expect(message, 'names the directory and the revision').toContain(`${AUTHORABLE_SURFACE_DIR_NAME}/ at ${rev.slice(0, 12)}`);
+      expect(message, 'names the timeout and its limit').toContain('timed out after 0.05 s');
+      expect(message, 'names the attempts').toContain(`all ${BLOB_PREFETCH_ATTEMPTS} attempts`);
+    });
+
+    it('names the timeout when a shard read itself timed out', () => {
+      const { pkg, rev } = bloblessClone();
+      const git = cloneGitIn(pkg);
+      const showStalls: GitRun = (...args) => (args[args.length - 1].endsWith('/ui.json') ? timedOutRun() : git(...args));
+      const read = readShardedKeysAtRev(showStalls, rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys');
+      const message = (read as { error: string }).error;
+      expect(message, 'names the shard and the revision').toContain(
+        `cannot read ${AUTHORABLE_SURFACE_DIR_NAME}/ui.json at ${rev.slice(0, 12)}: `,
+      );
+      expect(message, 'the reason after the colon is not empty').toContain('git timed out after 0.05 s');
+    });
+
+    it('still fails loudly, with git’s own text, on a blob the remote cannot give', () => {
+      const { pkg, rev, origin } = bloblessClone();
+      fs.rmSync(origin, { recursive: true, force: true });
+      const read = readShardedKeysAtRev(cloneGitIn(pkg), rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys');
+      expect(read).toHaveProperty('error');
+      const message = (read as { error: string }).error;
+      expect(message, 'names a shard it could not read').toMatch(/cannot read authorable-surface\/\w+\.json at /);
+      expect(message, 'carries git’s refusal').toContain('from promisor remote');
+      expect(message).not.toContain('timed out');
     });
   });
 });
