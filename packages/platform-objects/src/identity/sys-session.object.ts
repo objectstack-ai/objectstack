@@ -266,7 +266,8 @@ export const SysSession = ObjectSchema.create({
       // `plugin-auth/auth-manager-password-session-policy.ts`).
       // `sso_provider_deleted`: the SSO provider the session was signed in
       // through (`sso_provider_id`) was deleted, which ends the sessions a
-      // sign-in through it opened (`plugin-auth/sso-provider-lifecycle.ts`).
+      // sign-in through it opened, and every session of a user it left with
+      // no other sign-in method (`plugin-auth/sso-provider-lifecycle.ts`).
       // `sso_sign_in_renewal`: on a deployment that uses single sign-on, a
       // session that does not record how it was signed in
       // (`sso_provider_recorded` not set, no `sso_provider_id`: opened before

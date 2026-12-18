@@ -394,10 +394,11 @@ export const SysApiKey = ObjectSchema.create({
     }),
 
     // Why the key was revoked, recorded only where the reason changes WHO may
-    // restore it. Five values. The first three are the same word the platform
-    // writes on `sys_session.revoke_reason` for the same event; a session has
-    // no counterpart of the last two, because a session is never restored (and
-    // a directory deactivation deletes the user's sessions outright):
+    // restore it. Six values. The first three and the last are the same word
+    // the platform writes on `sys_session.revoke_reason` for the same event; a
+    // session has no counterpart of `administrator_suspended` and
+    // `scim_deactivated`, because a session is never restored (and a directory
+    // deactivation deletes the user's sessions outright):
     //
     //  - `admin_password_reset`: an administrator's forced password reset
     //    revokes the user's keys by default because the reset may answer a
@@ -434,6 +435,13 @@ export const SysApiKey = ObjectSchema.create({
     //    a new one. Its one writer is plugin-auth
     //    `scim-deactivation-key-revocation.ts`, in the system context, beside
     //    `revoked: true`.
+    //  - `sso_provider_deleted`: deleting an SSO provider left the key's owner
+    //    with no other sign-in method, so the delete ended every session of
+    //    the owner and suspended its keys. Nothing says the owner did anything
+    //    wrong: the owner restores the key after signing in again, or a
+    //    platform administrator does; no one else may. Its one writer is
+    //    plugin-auth `sso-provider-lifecycle.ts` (through the forced reset's
+    //    revocation), in the system context, beside `revoked: true`.
     //
     // One hook keeps it in step with `revoked` (plugin-auth
     // `api-key-restore-guard.ts`): it refuses the user-context restores each
@@ -453,9 +461,10 @@ export const SysApiKey = ObjectSchema.create({
         { label: 'Organization membership ended', value: 'organization_membership_ended' },
         { label: 'Suspended by an administrator', value: 'administrator_suspended' },
         { label: 'Deactivated by the directory', value: 'scim_deactivated' },
+        { label: 'SSO provider deleted', value: 'sso_provider_deleted' },
       ],
       description:
-        'Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Development seed retired: a server outside development mode retired the key because its owner still had the development seed password, and only a platform administrator can restore it. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization\'s directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.',
+        'Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Development seed retired: a server outside development mode retired the key because its owner still had the development seed password, and only a platform administrator can restore it. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization\'s directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. SSO provider deleted: deleting the SSO provider the owner signed in through left the owner with no other sign-in method, and the owner can restore the key after signing in again, or a platform administrator can. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.',
       group: 'Lifecycle',
     }),
 
