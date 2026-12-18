@@ -87,15 +87,15 @@ describe('positionExtensionItemRefusal — the item doors\' judge', () => {
     });
 
     it('refuses a target the app does not declare, one the environment owns, and one another app declares (rule 3)', () => {
-        expect(judge({ extend: 'nope', removeSets: ['crm_quote_user'] }, { name: 'nope' })).toMatchObject({ code: 'VALIDATION_ERROR' });
-        expect(judge({ extend: 'env_position', addSets: [{ name: 'showcase_contributor' }] }, { name: 'env_position' })).toMatchObject({ code: 'VALIDATION_ERROR' });
+        expect(judge({ extend: 'nope', removeSets: ['crm_quote_user'] }, { name: 'nope' })).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+        expect(judge({ extend: 'env_position', addSets: [{ name: 'showcase_contributor' }] }, { name: 'env_position' })).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
         expect(judge({ extend: 'crm_sales_rep', removeSets: ['crm_quote_user'] }, { binding: 'com.example.other.custom' }))
-            .toMatchObject({ code: 'VALIDATION_ERROR' });
+            .toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
     });
 
     it('refuses a target the platform ships (ADR-0168 D5 row 2)', () => {
         expect(judge({ extend: 'platform_position', addSets: [{ name: 'showcase_contributor' }] },
-            { name: 'platform_position', binding: 'com.objectstack.platform.custom' })).toMatchObject({ code: 'VALIDATION_ERROR' });
+            { name: 'platform_position', binding: 'com.objectstack.platform.custom' })).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
     });
 
     it('refuses an added set the app already declares, one also removed, one listed twice, one nobody holds (rule 4)', () => {
@@ -121,6 +121,7 @@ describe('positionExtensionItemRefusal — the item doors\' judge', () => {
 
     it('refuses a removed set the app\'s position does not declare (rule 5)', () => {
         const err = judge({ extend: 'crm_sales_rep', removeSets: ['showcase_contributor'] });
+        expect(err).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
         expect(err!.issues!.map((i) => i.path)).toEqual(['removeSets.0']);
     });
 

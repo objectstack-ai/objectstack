@@ -61,8 +61,10 @@
  * {@link positionGrantedSets}: the resolver (`resolve-authz-context.ts`), a
  * position's grants in force, a set's reach, explain, the position access
  * description, the delegated-administration gate and the boot reference
- * report. `check:position-sets-one-reader` holds the rule that nothing
- * outside the catalog reads `permissionSets` off a position for authorization.
+ * report. The architecture test
+ * `plugin-security/src/position-granted-sets-sole-reader.arch.test.ts` holds
+ * the rule that nothing outside the catalog reads `permissionSets` off a
+ * position for authorization.
  */
 
 import {

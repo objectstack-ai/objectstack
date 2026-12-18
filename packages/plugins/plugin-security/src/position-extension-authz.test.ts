@@ -19,6 +19,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
+import { resolveThrownHttpError } from '@objectstack/types';
 import {
   bindSecurityCatalogReader,
   createSecurityCatalogReader,
@@ -289,7 +290,15 @@ describe('[ADR-0090 D10] an added agent ceiling set reaches no person', () => {
     expect(registerAgentCeilingGrantRefusal(hookHost as never)).toBe(true);
     const insert = hooks.find((h) => h.event === 'beforeInsert' && h.object === 'sys_user_position')!;
     const write = (position: string) => insert.fn({ object: 'sys_user_position', input: { data: { position } }, session: {} });
-    await expect(write('crm_sales_rep')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const err = await (async () => write('crm_sales_rep'))().then(() => null, (e: unknown) => e);
+    expect(err).not.toBeNull();
+    // The envelope an HTTP door answers this throw with (ADR-0112): 400 VALIDATION_FAILED at `position`, naming the added set.
+    const env = resolveThrownHttpError(err);
+    expect([env.status, env.code]).toEqual([400, 'VALIDATION_FAILED']);
+    expect((env.details?.fields ?? []) as unknown[]).toEqual([expect.objectContaining({
+      field: 'position', code: 'invalid_value', value: 'crm_sales_rep',
+      constraint: { principalKind: 'agent', permissionSet: 'mcp_agent_data_read' },
+    })]);
     await expect(write('crm_sales_manager')).resolves.toBeUndefined();
   });
 });
