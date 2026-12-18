@@ -191,7 +191,7 @@ export function AgentBackgroundBindDialog({
   const [load, setLoad] = React.useState<Load>({ status: 'loading' });
   const [picked, setPicked] = React.useState<string | undefined>(currentAccountId);
   const [binding, setBinding] = React.useState(false);
-  // Each open is one read generation: an answer from an earlier one (or from after a close) is dropped.
+  // Each open starts a read generation: a return read answered after the next open is dropped.
   const generation = React.useRef(0);
   const readList = (): ListAgentAccounts | null =>
     listAccounts ?? (adapter && typeof adapter.find === 'function' ? listAgentAccountsFrom(adapter) : null);
@@ -199,7 +199,8 @@ export function AgentBackgroundBindDialog({
   React.useEffect(() => {
     if (!open) return;
     const list = listAccounts ?? (adapter && typeof adapter.find === 'function' ? listAgentAccountsFrom(adapter) : null);
-    const mine = ++generation.current;
+    generation.current++;
+    let alive = true;
     setPicked(currentAccountId);
     if (!list) {
       setLoad({ status: 'failed' });
@@ -207,11 +208,11 @@ export function AgentBackgroundBindDialog({
     }
     setLoad({ status: 'loading' });
     list().then(
-      (accounts) => generation.current === mine && setLoad({ status: 'ready', accounts }),
-      () => generation.current === mine && setLoad({ status: 'failed' }),
+      (accounts) => alive && setLoad({ status: 'ready', accounts }),
+      () => alive && setLoad({ status: 'failed' }),
     );
     return () => {
-      generation.current++;
+      alive = false;
     };
   }, [open, listAccounts, currentAccountId, adapter]);
 
