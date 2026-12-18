@@ -706,10 +706,10 @@ describe('sharded artifacts — the historical baseline reader (#5837)', () => {
       const read = readShardedKeysAtRev(counting, rev, AUTHORABLE_SURFACE_DIR_NAME, 'keys');
 
       expect(read).toEqual({ entries: [...KEYS].sort(), layout: 'sharded' });
-      expect(fetches, 'one batched fetch').toHaveLength(1);
       // Without the batch, each `git show` fetches its own blob: one pack per
       // shard, three here (KEYS spans ai, data and ui).
       expect(packCount(pkg) - before, 'one pack from the remote, not one per shard').toBe(1);
+      expect(fetches, 'one batched fetch').toHaveLength(1);
     });
 
     it('sends no request when the blobs are already here', () => {
