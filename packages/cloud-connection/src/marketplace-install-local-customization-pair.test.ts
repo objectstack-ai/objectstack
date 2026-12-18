@@ -173,4 +173,26 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         if (plan.ok) return;
         expect(plan.problems).toEqual(['`positionExtensions[0]` has no name']);
     });
+
+    // [#41797] …and its `permission_extension` items travel as its
+    // `permissionExtensions` (ADR-0168 D3.3), each written back as that item,
+    // named by the set it adjusts. The save door judges each one.
+    it('reads a permission extension as a `permission_extension` item named by its set', () => {
+        const entry = { extend: 'crm_sales_user', package: 'com.example.crm', objects: { crm_account: { allowExport: false } } };
+        const plan = planCustomizationPairInstall(exportedPair({ permissionExtensions: [entry] }));
+        expect(plan.ok, JSON.stringify(plan)).toBe(true);
+        if (!plan.ok) return;
+        const items = plan.items.filter((i) => i.type === 'permission_extension');
+        expect(items.map((i) => [i.type, i.name, i.path])).toEqual([
+            ['permission_extension', 'crm_sales_user', 'permissionExtensions[0]'],
+        ]);
+        expect(items[0]!.item).toEqual(entry);
+    });
+
+    it('refuses a permission extension that names no set', () => {
+        const plan = planCustomizationPairInstall(exportedPair({ permissionExtensions: [{ package: 'com.example.crm', objects: {} }] }));
+        expect(plan.ok).toBe(false);
+        if (plan.ok) return;
+        expect(plan.problems).toEqual(['`permissionExtensions[0]` has no name']);
+    });
 });
