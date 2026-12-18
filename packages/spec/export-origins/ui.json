@@ -548,6 +548,7 @@
     "WidgetColorVariant": "src/ui/dashboard.zod.ts#WidgetColorVariant (type)",
     "WidgetColorVariantSchema": "src/ui/dashboard.zod.ts#WidgetColorVariantSchema (const)",
     "actionConfirmTemplateRoots": "src/ui/action-copy-template.ts#actionConfirmTemplateRoots (function)",
+    "actionDisabledReason": "src/ui/action.zod.ts#actionDisabledReason (const)",
     "actionForm": "src/ui/action.metadata-form.ts#actionForm (const)",
     "anonymousFormIntakeCandidates": "src/ui/anonymous-form-intake.ts#anonymousFormIntakeCandidates (function)",
     "anonymousFormIntakeSlug": "src/ui/anonymous-form-intake.ts#anonymousFormIntakeSlug (function)",
