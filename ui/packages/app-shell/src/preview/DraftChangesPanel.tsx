@@ -912,6 +912,10 @@ const TYPE_COUNT: Readonly<Record<string, (t: Translate, count: number) => strin
   doc: (t, count) => t('preview.changes.typeCount.doc', { count, defaultValue: '{{count}} documentation pages' }),
   book: (t, count) => t('preview.changes.typeCount.book', { count, defaultValue: '{{count}} documentation books' }),
   position: (t, count) => t('preview.changes.typeCount.position', { count, defaultValue: '{{count}} positions' }),
+  // ADR-0168 D3.2 — the twin of `picklist_extension` for a position: the sets a
+  // customer adds to or removes from an app's position, in its `.custom` package.
+  position_extension: (t, count) =>
+    t('preview.changes.typeCount.position_extension', { count, defaultValue: '{{count}} position extensions' }),
   capability: (t, count) =>
     t('preview.changes.typeCount.capability', { count, defaultValue: '{{count}} capabilities' }),
   tool: (t, count) => t('preview.changes.typeCount.tool', { count, defaultValue: '{{count}} AI tools' }),

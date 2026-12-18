@@ -35,7 +35,7 @@ import { runCrm, writeRecord as writeGalleryRecord, type FakeApp as GalleryApp }
 import { sampleDataOf } from '../../src/export/trial-package.js';
 import { loadedCardStamp, main as runScenarios, makeDriver, parseArgs, promptChoiceOf } from '../../src/runner/cli.js';
 import { citationLabels, namespacedScenario } from '../../src/runner/namespace.js';
-import { askModeRefusal, askPhaseNotRun, buildPassed, NO_VERIFIED_BUILD, NOTHING_MEASURED_EXIT, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, seedDependence, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
+import { askModeRefusal, askPhaseNotRun, buildPassed, NO_VERIFIED_BUILD, NOTHING_MEASURED_EXIT, doorHarnessGap, confirmationAmbiguous, confirmationNotRecorded, hiddenValues, readRollupSourceFinding, restoreObjects, ownerlessObjects, restoreSeededRows, rollupSourceCharges, runCard, runHalf, seededRows, seedApp, seedDependence, seedFromCopy, type CardRun, type OperationResult, type ProjectOps, type QuestionResult } from '../../src/runner/orchestrate.js';
 import { derivedFields, RESTORE_UNCOMPARED, rollupFields, rowDrift } from '../../src/runner/seed.js';
 import { askCostText, askSpend, askTimeText, buildDenialFindings, cardScorecard, cardStampOf, confirmationTally, datasetTally, confirmedWriteTally, elapsedText, guardrailTally, kindCell, kindTally, modelTally, opsTally, renderScorecard, repeatTally, runRecord, type AskSpend } from '../../src/runner/scorecard.js';
 import { askKindCounts } from '../../src/ask-kinds.js';
@@ -1334,6 +1334,92 @@ describe('seedApp — a build that already holds the card\'s seed rows under the
   it('control: a fresh build holding nothing reads no present row, and the tally is unchanged', async () => {
     const seed = await seedApp(rtr, new FakeApp(), accountsOf(rtr));
     expect([seed.inserted, seed.present, seed.refused.length]).toEqual([total, undefined, 0]);
+  });
+});
+
+/**
+ * A build that declares an object with no record owner (`ownership` other than
+ * `user`): the platform injects no `owner_id` on it, so a write naming that
+ * column is refused whole, as the platform answers it (`Unknown field
+ * 'owner_id' on object …`). Lookups are judged as {@link ReferentialApp} does,
+ * so a refused row takes the rows that name it with it.
+ */
+class OwnerlessApp extends ReferentialApp {
+  constructor(
+    lookups: ReadonlyArray<{ object: string; field: string; to: string }>,
+    private readonly ownerless: ReadonlySet<string>,
+  ) {
+    super(lookups);
+  }
+  private unknownOwner(object: string, values: Record<string, unknown>): HttpAnswer | undefined {
+    if (!this.ownerless.has(object) || !('owner_id' in values)) return undefined;
+    const message = `Unknown field 'owner_id' on object '${object}'`;
+    return { ok: false, status: 400, body: { error: message, code: 'VALIDATION_FAILED' }, code: 'VALIDATION_FAILED', message };
+  }
+  override async insertRow(object: string, row: Record<string, unknown>): Promise<HttpAnswer> {
+    return this.unknownOwner(object, row) ?? super.insertRow(object, row);
+  }
+  override async updateRow(object: string, id: string, patch: Record<string, unknown>): Promise<HttpAnswer> {
+    return this.unknownOwner(object, patch) ?? super.updateRow(object, id, patch);
+  }
+}
+
+describe('seedApp — an object the build declares with no record owner is seeded with no owner_id, so its rows and the rows naming them load', () => {
+  const rtr = namespacedScenario(load(RTR_FILE));
+  const lookups = rtr.card.expect.lookups!;
+  const total = Object.values(rtr.card.run.seed).reduce((n, r) => n + r.length, 0);
+  /** The door build of the incident: departments as a shared catalogue (`ownership: 'none'`), every other object owned. */
+  const built = {
+    objects: [
+      { name: 'demopurchase_department', ownership: 'none', sharingModel: 'public_read', fields: {} },
+      { name: 'demopurchase_employee', fields: {} },
+      { name: 'demopurchase_purchase_requisition', ownership: 'user', fields: {} },
+      { name: 'demopurchase_unit_owned', ownership: 'business_unit', fields: {} },
+      { name: 'demopurchase_org_owned', ownership: 'org', fields: {} },
+    ],
+  };
+  const ownerless = ownerlessObjects(built);
+
+  it('reads the objects with no owner_id off the build: ownership none, org and business_unit; user and an omitted ownership keep theirs', () => {
+    expect([...ownerless].sort()).toEqual(['demopurchase_department', 'demopurchase_org_owned', 'demopurchase_unit_owned']);
+    expect(ownerlessObjects(undefined).size).toBe(0);
+    expect(ownerlessObjects({ objects: [{ fields: {} }, 'not an object'] }).size).toBe(0); // unreadable: every object keeps its owner
+  });
+
+  it('control: sending the persona owner on dep_sales is refused, and the employees of that department go with it', async () => {
+    const seed = await seedApp(rtr, new OwnerlessApp(lookups, ownerless), accountsOf(rtr));
+    const departments = seed.refused.filter((r) => r.object === 'demopurchase_department');
+    expect(departments.map((r) => r.id)).toEqual(['dep_sales']); // the only department a persona's row names (manager e13)
+    expect(departments[0]!.message).toContain("Unknown field 'owner_id' on object 'demopurchase_department'");
+    expect(seed.refused.filter((r) => r.object === 'demopurchase_employee').map((r) => r.id).sort()).toEqual(
+      rtr.card.run.seed.demopurchase_employee!.filter((e) => e.department === 'dep_sales').map((e) => String(e.id)).sort(),
+    );
+  });
+
+  it('loads every row: dep_sales unowned and named in `seed.unowned`, its manager set in the second pass, the persona rows still owned', async () => {
+    const app = new OwnerlessApp(lookups, ownerless);
+    const seed = await seedApp(rtr, app, accountsOf(rtr), undefined, undefined, undefined, ownerless);
+    expect(seed).toMatchObject({ inserted: total, refused: [], unowned: ['demopurchase_department'] });
+    const sales = app.rows.demopurchase_department!.find((d) => d.id === 'dep_sales')!;
+    expect(sales.owner_id).toBeUndefined();
+    expect(sales.manager).toBe('e13');
+    expect(app.rows.demopurchase_employee!.find((e) => e.id === 'e13')).toMatchObject({ owner_id: 'u-dept_manager', user: 'u-dept_manager' });
+    // A requisition is the build's own owned object (`ownership: 'user'`): its persona owners are loaded as before.
+    expect(ownerTally(app, 'demopurchase_purchase_requisition')).toEqual(ownerTally(await (async () => {
+      const plain = new FakeApp();
+      await seedApp(rtr, plain, accountsOf(rtr));
+      return plain;
+    })(), 'demopurchase_purchase_requisition'));
+  });
+
+  it('binds copied rows the same way: no owner_id on an unowned object, so the copy keeps dep_sales', async () => {
+    const copied = (): OwnerlessApp => Object.assign(new OwnerlessApp(lookups, ownerless), { rows: buildsOwnSeed(rtr) });
+    const install: HttpAnswer = { ok: true, status: 200, body: { data: { seeded: { mode: 'inline', inserted: total, errors: 0 } } } };
+    const before = await seedFromCopy(rtr, copied(), accountsOf(rtr), install);
+    expect(before.refused.map((r) => [`${r.object}/${r.id}`, r.fields])).toEqual([['demopurchase_department/dep_sales', ['owner_id']]]);
+    const seed = await seedFromCopy(rtr, copied(), accountsOf(rtr), install, undefined, ownerless);
+    expect(seed).toMatchObject({ inserted: total, refused: [], unowned: ['demopurchase_department'] });
+    expect(seed.bound).not.toContain('demopurchase_department.owner_id');
   });
 });
 

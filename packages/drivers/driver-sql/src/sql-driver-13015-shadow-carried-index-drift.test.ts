@@ -412,6 +412,47 @@ declareDialectCell(MYSQL_CELL, 'shadow-carried index drift (#13015)', (cell) => 
       const fixed = after.cols.find((c: any) => c.COLUMN_NAME === shadow);
       expect(String(fixed.GENERATION_EXPRESSION).toLowerCase()).toContain('coalesce');
     }, 60_000);
+
+    /**
+     * A shadow-carried unique whose NEW declaration fits a plain key: the
+     * rebuild creates a plain index, and the old shadow — keyed by nothing,
+     * still reading the retired key column — is collected with it. Left
+     * behind, MySQL refuses to drop the column it reads ("has a generated
+     * column dependency"): the 17.x `sys_metadata` overlay shadow over
+     * `organization_id` that stopped the organization-ownership ceremony.
+     */
+    it('a rebuild to a plain key collects the old shadow, so the column it read can be dropped', async () => {
+      const table = 'os13015_replain';
+      const indexName = `idx_${table}_overlay`;
+      const shadow = hashShadowColumnFor(indexName);
+      const fields = {
+        // varchar columns: the old key's 1,010 characters pass MySQL's
+        // 3,072-byte key limit only through a shadow, the new key's 355 do not need one.
+        kind: { type: 'string', maxLength: 255 },
+        org_ref: { type: 'string', maxLength: 255 },
+        body: { type: 'string', maxLength: 500 },
+        member: { type: 'string', maxLength: 100 },
+      };
+      const before = { name: table, tenancy: { enabled: false }, fields, indexes: [{ name: indexName, fields: ['kind', 'org_ref', 'body'], unique: true as const }] };
+      const after = { ...before, indexes: [{ name: indexName, fields: ['kind', 'member'], unique: true as const }] };
+      driver = new SqlDriver(cell.config());
+      await (driver as any).knex.schema.dropTableIfExists(table);
+      await driver.initObjects([before]);
+      expect(await carriedUniquePresent(table, indexName)).toBe(true);
+      await driver.disconnect();
+
+      driver = new SqlDriver(cell.config());
+      await driver.initObjects([after]);
+      const rebuild = (await driver.detectManagedDrift([after])).filter((d) => (d.op as any).indexName === indexName);
+      expect(rebuild.map((d) => d.op.type)).toEqual(['recreate_index']);
+      expect((await driver.applyMigrationEntries(rebuild, { allowDestructive: true })).applied).toHaveLength(1);
+
+      const { cols, idx } = await catalog(table);
+      expect(idx.filter((i: any) => i.INDEX_NAME === indexName).map((i: any) => i.COLUMN_NAME)).toEqual(['kind', 'member']);
+      expect(cols.map((c: any) => c.COLUMN_NAME)).not.toContain(shadow);
+      // The column the old shadow read drops cleanly now.
+      await (driver as any).knex.raw(`ALTER TABLE \`${table}\` DROP COLUMN \`org_ref\``);
+    }, 60_000);
   });
 });
 

@@ -101,6 +101,11 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 // `ConsoleLayout` → `DraftPreviewBar`, statically): pay its load at collection,
 // never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { useActionModal } from '../../hooks/useActionModal';
@@ -250,7 +255,10 @@ afterEach(() => {
 const skeletonUp = () => screen.queryByTestId('route-metadata-skeleton') !== null;
 const registryReads = () => server.calls.filter((c) => c === 'object').length;
 const go = (to: string) => act(async () => { nav.current!(to); });
-const SCOPE = 'crm_account,crm_contact,sys_user';
+// objectstack#41809 — the list route's scope holds the objects it names, not
+// the rest of its package; the registry brings those when it joins.
+const SCOPE = 'crm_account,sys_user';
+const JOINED = `${SCOPE},crm_contact,crm_case`;
 
 describe('objectstack#27626 — a record drawer reads the registry beside the scope, never instead of it', () => {
   it('cold: the list keeps its scope, is never remounted, and the registry joins it once it lands', async () => {
@@ -268,7 +276,7 @@ describe('objectstack#27626 — a record drawer reads the registry beside the sc
 
     act(() => server.releaseRegistry());
     await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_case'));
-    expect(screen.getByTestId('object-view')).toHaveTextContent(`${SCOPE},crm_case`);
+    expect(screen.getByTestId('object-view')).toHaveTextContent(JOINED);
 
     await go('/apps/crm/crm_account');
     await waitFor(() => expect(screen.getByTestId('object-view')).not.toHaveTextContent('crm_case'));
@@ -303,12 +311,12 @@ describe('objectstack#27626 — a record drawer reads the registry beside the sc
     // the `?names=` presence read, which waits for a whole list already in
     // flight rather than asking twice (`MetadataProvider`), so it joins once
     // the registry lands; it is never asked by name.
-    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account,crm_contact'));
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
     expect(registryReads()).toBe(1);
     expect(screen.getByTestId('object-view')).not.toHaveTextContent('crm_case');
 
     act(() => server.releaseRegistry());
-    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent(`${SCOPE},crm_case`));
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent(JOINED));
     expect(routeElement.mounts).toBe(1);
     expect(routeElement.docs).toHaveLength(1);
   });

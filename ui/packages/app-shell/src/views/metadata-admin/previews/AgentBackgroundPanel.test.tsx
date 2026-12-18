@@ -22,7 +22,14 @@ import {
   triggerDraftChange,
   type AgentBackgroundPanelProps,
 } from './AgentBackgroundPanel';
-import { listAgentAccountsFrom, type AgentAccountOption } from './AgentBackgroundBindDialog';
+import {
+  AgentBackgroundBindDialog,
+  SETUP_USERS_PATH,
+  listAgentAccountsFrom,
+  type AgentAccountOption,
+} from './AgentBackgroundBindDialog';
+import { MemoryRouter } from 'react-router-dom';
+import { NAV_RUN_ACTION_PARAM } from '../../../urlParams';
 import {
   fetchAgentBackground,
   isBackgroundIdle,
@@ -736,5 +743,67 @@ describe('the bind dialog account list counts grants in the database', () => {
   it('a source with no grouped door shows no count', async () => {
     const list = await listAgentAccountsFrom({ find: vi.fn(async () => ({ data: ACCOUNTS })) })();
     expect(list.every((a) => a.permissionSetCount === undefined)).toBe(true);
+  });
+});
+
+describe('#41777 AgentBackgroundBindDialog — registering a new AI service account from the dialog', () => {
+  const FIRST: AgentAccountOption[] = [{ id: 'usr_ai', name: 'Ticket AI', suspended: false }];
+  const AFTER: AgentAccountOption[] = [...FIRST, { id: 'usr_new', name: 'Invoice AI', suspended: false }];
+
+  function renderDialog(listAccounts: () => Promise<AgentAccountOption[]>) {
+    render(
+      <MemoryRouter>
+        <AgentBackgroundBindDialog
+          open
+          onOpenChange={() => undefined}
+          agentLabel="Ticket Summarizer"
+          onBind={async () => undefined}
+          listAccounts={listAccounts}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it('the link opens the users list with the register action requested through the list deep link, in a new tab', async () => {
+    renderDialog(async () => FIRST);
+    const link = (await screen.findByRole('link', { name: 'Register a new AI service account' })) as HTMLAnchorElement;
+    const href = new URL(link.getAttribute('href') ?? '', 'http://x');
+    expect(href.pathname).toBe(SETUP_USERS_PATH);
+    expect(href.searchParams.get(NAV_RUN_ACTION_PARAM)).toBe('register_service_account');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('coming back to the tab reads the accounts again, keeping the pick, so the new account can be bound', async () => {
+    const listAccounts = vi.fn(async () => FIRST);
+    renderDialog(listAccounts);
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    expect(listAccounts).toHaveBeenCalledTimes(1);
+
+    listAccounts.mockImplementation(async () => AFTER);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(within(dialog).getAllByRole('radio')).toHaveLength(2));
+    expect(listAccounts).toHaveBeenCalledTimes(2);
+    const options = within(dialog).getAllByRole('radio');
+    expect(options[0].getAttribute('aria-checked')).toBe('true');
+    expect(options[1].textContent).toContain('Invoice AI');
+  });
+
+  it('a failed read on return leaves the accounts already shown', async () => {
+    const listAccounts = vi.fn(async () => FIRST);
+    renderDialog(listAccounts);
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    await within(dialog).findAllByRole('radio');
+    listAccounts.mockImplementation(async () => {
+      throw new Error('offline');
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(listAccounts).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
+    expect(screen.queryByTestId('agent-background-bind-failed')).toBeNull();
   });
 });
