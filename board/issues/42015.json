@@ -1,0 +1,33 @@
+{
+  "number": 42015,
+  "kind": "pull_request",
+  "title": "fix(lint): refuse a dashboard date filter bound to a field that holds no date; Studio offers date fields only",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T13:37:33Z",
+  "updated_at": "2026-12-18T13:39:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42015",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D4fSGd7uMEoT6sPHwwJ4y8W)_\nFixes #41939\n\nClause-②: no\nMetadata-protocol: narrowed\nSkills-docs: follow-up owed — skills/objectstack-ui/rules/dashboards.md\n\n## 维护者速读\n- 搭仪表盘的人在 Studio 里给“日期”筛选挑字段时,只会看到日期字段;把日期筛选绑到文字、数字或关联字段上的仪表盘,保存和发布时被拒并说明原因,不再静默显示 0。\n- 为“仪表盘搭建”解决一个静默错数:日期筛选绑错字段时,图表显示 0 却不报错,作者无从察觉。\n- 已存在这种绑定的仪表盘下次保存或发布会被拒,需要改绑到日期字段或让该图表不跟随日期筛选;改动可直接撤回。\n- 本 PR 尚缺一条升级说明登记(规则要求收紧类改动登记一条升级迁移说明),需你批准扩大改动范围到规格包后才能补齐。\n\n## What changes\n\n- **`packages/lint/src/validate-widget-bindings.ts`** — `dashboard-filter-field-unknown` gains a type arm. A date filter (the built-in `dateRange`, or a `globalFilters` entry of `type: 'date'`) whose effective field resolves to a column with a declared type other than `date` / `datetime` is refused (severity error). The effective field covers both the dashboard-level `dateRange.field` (default `created_at`) and the widget's `filterBindings` re-target, dotted paths included. The date types are read from the spec's `CALENDAR_DATE_TYPES` / `INSTANT_TYPES`, not a local list. A leaf with no declared type is not judged. No new rule id: the existing id already carries a \"names something the filter cannot use\" arm precedent (`widget-filter-field-unknown` refuses a measure key the same way).\n- **`ui/packages/app-shell/.../DashboardWidgetInspector.tsx`** — new pure helper `filterBindingFieldOptions`: the Date row (and any date-typed global filter row) offers only the dataset's `type: 'date'` dimensions; other rows keep every dimension. The combo still accepts a typed value, which the rule judges.\n- `packages/services/service-analytics/src/dataset-filter-field-binding.ts` is **not** changed: measured, it holds no rule, only a runtime lowering whose header names the rule. The card's premise that the rule lives there does not hold; the rule lives in `packages/lint` alone, and the publish door runs it through the runtime gate.\n\n## Tests\n\n<details><summary>lint — rule unit tests + runtime gate (HEAD 88655ebc)</summary>\n\n`pnpm --filter @objectstack/lint test`: Test Files 279 passed, Tests 11110 passed. `pnpm --filter @objectstack/lint typecheck`: exit 0.\nNew describe `dashboard-filter-field-unknown — a date filter bound to a field that holds no date`: refuses select / number / lookup / time / dotted text leaves and the dashboard-level `dateRange.field`, accepts date / datetime / dotted date / `created_at`, judges a `type: 'date'` global filter, leaves `select` filters and untyped leaves alone.\nFixture triage: one #8340 fixture re-targeted a `type: 'date'` global filter onto a lookup anchor to test the unprovisioned-anchor warning; its filter type is now `select` (its intent), since the date variant is now refused outright.\n</details>\n\n<details><summary>publish door — code + status (packages/metadata-protocol)</summary>\n\n`protocol.draft-publish-verdict.test.ts` gains a case: `dateRange` re-targeted onto the text field `name`. The draft saves, reads `valid:false`, and publish answers `{ code: 'INVALID_METADATA', status: 422 }` with `dashboard-filter-field-unknown` in `issues[]`. 72 passed.\n</details>\n\n<details><summary>inspector — unit + render (ui)</summary>\n\n`DashboardWidgetInspector.test.tsx` + `.layout-11388.test.tsx`: 32 passed. The render case opens the Date row's combo (lists Customer Since, not Industry) and the Region row's (lists both).\n</details>\n\n<details><summary>ablation</summary>\n\nLint arm neutralised on disk (`isDateFilterFieldType` forced true), lint rebuilt: the publish-door case and 7 of the new lint cases go red. Inspector row wired back to the unfiltered list: the render case goes red. Both restored with `git checkout HEAD --`, rebuilt, green.\n</details>\n\n## Acceptance notes\n\n- **Known red: `check-adr-0087-registration`.** A changeset declaring `Metadata-protocol: narrowed` must register an ADR-0087 semantic ledger entry (`no-migration-prescription` is refused for that kind). The entry belongs in `packages/spec/src/migrations/entries/semantic/`, outside this card's file surface and a new entry on a published ledger, so it is not added here; the precedent is `18.ui-dashboard-filter-binding-unknown-refused.ts`.\n- `os explain dashboard-filter-field-unknown` (`packages/lint/src/rule-explanations/widget-bindings.ts`) does not yet describe the type arm: outside the file surface.\n- Sibling, not fixed: a `globalFilters` entry of `type: 'number'` bound to a non-numeric field compares the same way; the inspector also stores a dimension NAME where the rule reads an object FIELD, so a date dimension whose name differs from its field is offered and then refused as an unknown field.\n- `Type Check UI` for `@object-ui/app-shell` was not run locally (needs the whole `ui/` build closure); CI's run is the reading.\n\n## Verification\n\nRead first: `validate-widget-bindings.ts` hunk after \"The field RESOLVES\" (the type arm and its placement before the include clause), then `filterBindingFieldOptions`.\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-widget-bindings.test.ts -t \"holds no date\"` shows all cases passing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyyd1feFHLCuxhRsx4\n"
+}

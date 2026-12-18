@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T04:45:45Z",
-  "updated_at": "2026-12-18T05:16:23Z",
+  "updated_at": "2026-12-18T10:16:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41892",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxjywR278DDQfXSGZB\n\nFiling gate: ② review follow-up with a named location · Source: fleet (PR #41877 for #40791, its `Skills-docs: follow-up owed` line; the L1 7829344468 requires the card before ACCEPT).\nIf-never-done: shipped-text — the published objectstack-data skill: an AI agent building an app from the objectstack-data skill never learns `suggestFrom`, so it keeps writing machine-name fields with no suggestion, or invents a key the spec refuses.\n\n## 维护者速读\n- 是什么：在 objectstack-data 技能里教新字段声明 `suggestFrom`（「这个字段的值可由同对象另一字段按 slugify 生成」）。\n- 为什么：#39156 裁决 A 的规范半边由 PR #41877 落地；技能不教，AI 写元数据时用不上或写错。\n- 要你做什么：无（`skills/**` 受管面，照常批）。\n\n## What\nAfter PR #41877 merges, teach `suggestFrom: { field, transform: 'slugify' }` where the skill teaches field keys, with its refusals as the spec ships them (unknown transform; source must be another declared field of the same object; target must be writable and of the type the spec accepts).\n\nCandidate files (the PR names them): `skills/objectstack-data/rules/field-types.md`, `skills/objectstack-data/rules/naming.md`. Net-line budget set by the claiming seat; a small feature, a few lines.\n\nBlocked-by: #41877\n\nDone when: the skill names the key, the transform enum and the refusals as main ships them, and its evals still pass."

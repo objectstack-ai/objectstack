@@ -2,8 +2,8 @@
   "number": 41130,
   "kind": "issue",
   "title": "Main-red anchor: Lint · scoped · tooling self-tests — os-verify-lock self-test case \"--status names an unregistered legacy holder as such\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:fleet",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-13T01:13:58Z",
-  "updated_at": "2026-12-18T05:55:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T10:07:25Z",
+  "closed_at": "2026-12-18T10:06:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41130",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: fleet-decision — while this case can flake, a red tooling lane on `main` cannot be told from a real break without opening its log, so every such red costs main-red a read\n\nFiling gate: ① tooling defect read on `main` (triage duty: a red on `main` with no anchor in the window gets one the same round). Source: triage R1797.\nDedupe: `verify-lock self-test`, `unregistered legacy holder` → no open card (#36532 and #38525, closed, are other os-verify-lock defects).\nGrading: `area:fleet` · Bug · p3 · reach: the push-run lane `Lint · scoped · tooling self-tests` on `main`, one hit · evidence: the job log below.\n\n## What happened\n\n- Push run 49048609762 on `main` at `4186711c75` (#41093, a `skills/` docs change): job 150871989794 `Lint · scoped · tooling self-tests` is red.\n- The lane verdict names one red gate, `Verify-lock entry-point self-test`. Inside it, one case of 56 failed:\n  - `✗ --status names an unregistered legacy holder as such` — want `yes`, got `no` (`scripts/pm/os-verify-lock.sh` self-test).\n  - Every other case passed, including the neighbouring \"a legacy free-hand holder blocks the entry point too\".\n- The same lane was green on the commits just before (`db2d3b244a` at 00:13Z and 00:48Z; `8069d8b5c8`; `df9fddd872`), and `4186711c75` touches no script or workflow.\n\n## Reading (not ruled)\n\nA process-state case on a shared runner that fails once, beside a passing twin, on a commit that cannot reach it, reads as timing, not regression. That is why this is p3 and not main-red's p0. A second red of the same case, or a red on a commit that touches `scripts/pm/os-verify-lock.sh`, makes it deterministic and re-grades it.\n\n## Done when\n\n- The case is made independent of runner timing (for example, wait on the legacy holder's state rather than sample it once), with every assertion kept.\n- ⛔ Not by deleting, skipping or loosening the case."

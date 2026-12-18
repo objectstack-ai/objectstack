@@ -1,0 +1,37 @@
+{
+  "number": 41971,
+  "kind": "pull_request",
+  "title": "fix(console): an audit or activity row served without its recorded details says \"Details not shown for now\"",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T08:21:10Z",
+  "updated_at": "2026-12-18T11:25:03Z",
+  "closed_at": "2026-12-18T11:25:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T11:25:01Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41971",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xGpWCFut4CyQYHPAgpWjEsh)_\n\n## What changes\n\nA record write's row that the server serves without its recorded values now says **\"Details not shown for now\"** (all eleven console languages) instead of drawing an empty line, a guessed \"updated\", or nothing. It is read from the served row alone, by two new `@object-ui/core` readings; no API, spec or protocol member changes:\n\n- `auditRowDetailsWithheld(row)`: a `sys_audit_log` `create` / `update` / `delete` row served with neither `old_value` nor `new_value` (presence, not truthiness: a column stored empty arrives as `null` and is not withheld; an emptied object is the row as served).\n- `activityRowDetailsWithheld(row)`: a `sys_activity` `created` / `updated` / `deleted` row served with neither `summary` nor `metadata`.\n\nSurfaces:\n\n- **Audit log (Setup, `AuditLogPage`)**: the table row carries the notice under its object; the drawer reads \"The values recorded on this row are not shown for now. They remain stored in the audit log.\" in place of the Change payload. That sentence used to say the object \"is not available in this environment\", and appeared only when the console's object list lacked the object; it now names no cause and appears for every such row.\n- **Audit log entry page** (`plugin-audit` `sys-audit-log.page.ts`): the banner's copy is the same cause-neutral sentence, in every locale the page ships. Its predicate is unchanged.\n- **Record page 动态 stream** (`plugin-detail`): such an audit entry is kept (it used to be dropped for having no changes) and reads the notice; an activity row paired with one reads the notice where the values sit; a withheld activity row reads the notice; such an entry is not folded into a run of edits. `RecordDetailView` marks the entries it reads.\n- **History tab** (`HistoryTimeline`, `record:history` self-fetch): the notice in place of the entry's summary and changes.\n- **Organization activity feed** (`activityRowToActivityItem` + `useActivityLineText`: the bell's Activity tab, Home's activity card, the activity panel): such a row is kept (it used to be dropped for saying nothing) and reads the notice.\n\n`FeedItem` (`@object-ui/types`) and `ActivityItem` / `HistoryEntry` gain an optional `detailsWithheld`. New key `common.detailsNotShown` in every pack; `console.system.auditLog.valuesNotShown` loses its `{{object}}` and names no cause.\n\n## Why\n\nSuch a row can come from an object no longer registered or from a field answer that failed for the reader, and the row cannot tell which; the reader is now told the details are not shown, without a cause that may be false.\n\n## Verification\n\n- New / extended pins: `audit-details-withheld.test.ts` (core), `recordTimelineStream-27055.test.tsx` and `recordActivityFeed.test.ts` (stream, pairing, fold, mapper), `HistoryTimeline.test.tsx` (en + zh), `activityItemType-6730.test.ts` and `ActivityFeed.richTextChange-40137.test.tsx` (org feed, en + zh-CN), `AuditLogPage.detailsNotShown.test.tsx` (renamed from the earlier removed-object notice pins: row notice and drawer sentence on unserved AND served objects, no cause named, phone width, both keys in every pack), `sys-audit-log-page.test.ts` (banner names no cause).\n- Deliberate pin changes: the drawer now shows the sentence for a row about a served object and while the object list loads (it used to wait for the object to be missing); `activityRowToActivityItem` keeps a `created` row served with neither `summary` nor `metadata`. Three audit-page test fixtures (`objectFilter-13165`, `actorName-11701`, `objectLabels-28968`) now serve a record write's stored-empty value columns as `null`, as the REST door does, instead of leaving them out.\n- Console `src/pages/system/`: 57 files, 368 tests pass. `sys-audit-log-page.test.ts` 17/17. The touched UI packages' builds (declaration type checks) and the console `type-check` pass; eslint 0 errors on the touched files; `check:empty-changeset`, `check:adr-0087-registration`, `check:new-line-citations` clean.\n\nClause-②: no\nMetadata-protocol: none\n\nThe ledger-side rule change ships in a separate pull request from the same thread; the two diffs share no file.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01J8VVAn5FwD5StBz2beEBGc)_\n"
+}

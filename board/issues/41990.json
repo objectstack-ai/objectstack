@@ -1,0 +1,32 @@
+{
+  "number": 41990,
+  "kind": "issue",
+  "title": "MySQL boot logs ER_DUP_KEYNAME for uniq_sys_metadata_activation_packageless on every boot after the first",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:data",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T10:34:52Z",
+  "updated_at": "2026-12-18T11:18:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41990",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (product defect, measured) · Source: fleet (PR #41983 for #41873: os-dev-report 7837718357 out-of-scope finding, class a)\nType: Bug · area:data · Grade: p3 — Impeded × administrators on MySQL: an ERROR line on every boot after the first, for an index that already exists; nothing is wrong in the data, but the boot-health clause fails on it.\nIf-never-done: customer-visible — every second and later `os dev` / `os serve` boot of one MySQL database logs `[sql-driver] DATABASE_ERROR … ER_DUP_KEYNAME … Duplicate key name uniq_sys_metadata_activation_packageless`.\nreach: public boot measured — stock showcase `os dev` on MySQL 8.0.46, second boot of one database (absent on a first boot).\nMechanism: `packages/metadata-protocol/src/migrations/activation-ledger-packageless-index.ts` sends `CREATE UNIQUE INDEX` at a standing name and absorbs `isDuplicateKeyName` as created, but driver-sql logs the refused raw statement at error. The sibling `user-permission-set-packageless-index.ts` reads the catalog first (`readPackagelessIndexPresence`), which is the fix form.\nDedupe: `uniq_sys_metadata_activation_packageless`, `ER_DUP_KEYNAME boot`, `activation ledger packageless MySQL` — no open card.\n\n## Done when\n- The migration reads the catalog before CREATE on MySQL, so a second boot logs no ERROR; a live MySQL pin boots twice and counts zero ERROR lines for it.\n\nReader: ot-data zone (os-tesla seat)."
+}

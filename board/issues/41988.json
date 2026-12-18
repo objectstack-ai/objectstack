@@ -1,0 +1,36 @@
+{
+  "number": 41988,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): sweep round 13 (governed) — NEVER STARTED resend in the relay rules, parent leaves pm:on-hold stateless",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T10:30:55Z",
+  "updated_at": "2026-12-18T11:37:38Z",
+  "closed_at": "2026-12-18T11:35:38Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-18T11:35:38Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41988",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoL3N3Jpv9auzediu1ZwLw6r)_\n\nPart of #39766\nPart of #40976\nFixes #40896\nClause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: maintainer on the #38323 decision card, 2026-12-01T07:20Z, option 「不加取消,过期运行自动作废」 with its consequence 「转发任务启动时若已排队超过时限,就不写入并报失败,调度端超时后可以放心重发。」 (recorded in comment 7303955512); and maintainer in the triage session, 2026-12-11, 「开卡修掉」 on #40896, whose item 3 is the state-machine sentence (quoted in that card's body)\n\n## 维护者速读\n- 用户能看到什么变化:用户无感;只改车队派发技能的三行规则文字,让它们与已合并的写入工具行为一致。\n- 为什么做:属于车队清扫专题;转发写入超时未启动时可安全重发一次、暂停的专题父单可直接恢复无状态,原文仍写着旧说法。\n- 出错会怎样:席位读到错的规则只会多重发一次或多挡一次去标签,不碰代码,可直接撤回这次改动。\n- 要你做什么:无。\n\n## What changes\n\nThree rule-text lines in `.claude/skills/pm-dispatch/references/`, each brought to behaviour already merged on `main`; no script or guard instrument is touched. One commit per card.\n\n1. `rest-channel.md`, the relay exit line. It keeps UNCONFIRMED (exit 6) read-only and never retried, and adds the same-code reading the card asks for, verbatim: NEVER STARTED ⇒ the write never happened and one resend is safe. Source: PR #40943 (merged 98a2b31e). `scripts/pm/fleet-write/dead-letter.mjs` `neverStartedText` prints \"this run will NEVER write. A resend is safe: it cannot double-post. Exit 6.\", and `close-cards.mjs` prints \"NEVER STARTED: the relay will not write any of its pack, so nothing landed and a later run of this row may resend it\", exit 6 in both.\n2. `readings-channels.md`, the relay timing reading. The start window reads 150 s, not 90 s (`DEFAULT_START_MS = NEVER_STARTED_AFTER_MS`, `dispatch.mjs:718`, changed from `90_000` by PR #40943), and the line now names what the writer prints at that point: NEVER STARTED. The rule itself is not restated there; it lives in `rest-channel.md`.\n3. `state-machine.md`, beside 「开着的卡离手恒落一态」: a parent (`pm:epic` / `tracking`) leaves `pm:on-hold` with no state. Source: PR #41908 (merged 3888e3b2), `refuseStatelessWrite` in `scripts/pm/label-write.mjs` passes the strip half for a target carrying a `PARENT_LABELS` label. The quoted rule phrase that `STATELESS_RULE` cites is kept byte-for-byte.\n\nBytes: each file was at or within 3 bytes of its `check-skill-line-ratchet` ceiling, so every added byte is paid by a deletion in the same file. No ceiling row moves. The deletions are restatements or pointers to the next line: `rest-channel.md` line 3 tightened, the trailing explanations on the `state=open` line, the \"反向实调如下\" pointer and the \"本条只归拢判据\" tail; `readings-channels.md` line 5's second clause (line 3 says it); `state-machine.md` line 3's scope sentence.\n\n| file | before | after | ceiling |\n|---|---|---|---|\n| rest-channel.md | 8103 | 8101 | 8103 |\n| readings-channels.md | 7138 | 7129 | 7138 |\n| state-machine.md | 4459 | 4459 | 4462 |\n\nRule-change reading: `ruled`, not `none`. Item 1 changes what a seat may do without the maintainer (one resend after NEVER STARTED). It copies the 2026-12-01 ruling's consequence line, 「调度端超时后可以放心重发」. Item 3 copies the 「开卡修掉」 fix of #40896, which asked for this sentence as its item 3. Item 2 is a reading update.\n\nRead first, by risk:\n1. `rest-channel.md` line 20: the never-retry rule and its carve-out share one line.\n2. `state-machine.md` line 10: the rule phrase label-write quotes must stay intact.\n3. `readings-channels.md` line 12.\n\nTwo-minute check: `node scripts/pm/check-skill-line-ratchet.mjs` prints ✓ on all three files, and `git grep -n \"NEVER STARTED\" -- .claude/skills/pm-dispatch/references` shows the two lines.\n\n## Tests\n\n<details><summary>Local gates at 20d4c60e</summary>\n\n`dispatch-gates --commands` derived 23 families for this diff. All 23 ran under `os-verify-lock` and exited 0. The first pass hit `pnpm install` / build prerequisites (exit 3, nothing measured); those were re-run after install and after the `@objectstack/formula` + `@objectstack/lint` build. `dispatch-gates --ran` with exit codes: \"23 derived famil(ies) accounted for — 23 run, 0 NOT-MEASURED (a DERIVED zero)\". `check:pm-skill-ratchet` exit 0, `check:nul-bytes` exit 0, `check:pm-label-write` exit 0, `check:pm-governed-merges` exit 0. `overlap-check`: VERDICT clean exit 0 against origin/main 4d9adbb5.\n\n</details>\n\nNo behaviour is tested here: rule text only, so no ablation.\n\n## Acceptance notes\n\n- #40976 is `Part of`, not closed. Comment 7629893937 on that card adds two more rows: the dead-letter header calls the transition window \"one week\" (`UNSTAMPED_ACCEPTED_UNTIL` is 2026-12-25, 14 days after 2026-12-11), and the `readAt` reading (N4). The first is in `scripts/pm/fleet-write/dead-letter.mjs`, which this dispatch keeps out of scope. The second was not asked of this round. The seat decides whether to close the card, carry those rows, or flip this line to a closing keyword.\n- `readings-channels.md` keeps the measured numbers (5 s / 17 s / 22 s / 31 s) as read; only the window constant moved.\n\n## Verification\n\nRule text only; CI's `Lint & Repo Gates` carries the full `check:*` battery.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzV7s4wsbWqhhPXiov\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 42013,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the Background panel's register link opens the register_service_account action",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T13:34:25Z",
+  "updated_at": "2026-12-18T13:57:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42013",
+  "body": "Fixes #41777\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在 AI 员工「后台运行」里绑定账号时，点「注册新的 AI 服务账号」会在新标签页直接弹出注册对话框，而不是只打开用户列表；注册完回到原标签页，账号列表自动刷新，新账号可以直接选。\n- 为什么做：这是 AI 服务账号验收卡的最后一项；前两项（隐藏登录相关操作、占位邮箱不显示加主体类型列）已经合并，这一项合并后卡片关闭。\n- 出错会怎样：最坏情况是链接只打开用户列表而对话框没弹出，和改动前一样；不改任何数据，撤回此改动即可恢复。\n- 要你做什么：无\n\n## What changes\n\nAsk 3 of #41777 (card text: 「后台面板的链接直接打开 `register_service_account` 动作。」). Asks 1 and 2 landed in PR #41846 and PR #41893.\n\n- **The link** in the Background panel's bind dialog (`AgentBackgroundBindDialog.tsx`, the \"Register a new AI service account\" link) now points at Setup's users list with the list's existing action deep link: `/apps/setup/sys_user?runAction=register_service_account`, built from `NAV_RUN_ACTION_PARAM` (re-exported by `urlParams.ts`) as the new `REGISTER_SERVICE_ACCOUNT_PATH`. This is the same spelling `resolveHref` writes for a declared nav `runAction`, and the list's header toolbar consumes it through `useOfferedNavRunAction`: the action's param dialog opens (it has a required `name` param, so the address opens and never runs), its declared `visible` gate still applies, and the server route judges the registration as before. It still opens in a new tab.\n- **The account choices refresh on return.** While the dialog is open it uses the panel's existing `useReloadOnReturn` (window `focus` / `visibilitychange`) to read the accounts again when the administrator comes back from the registration tab. The list and the current pick stay on screen until the answer arrives; a failed return read keeps the accounts already shown; an answer from before a later re-open is dropped.\n- No new string: the link text and the \"(then come back here)\" hint are the existing catalogue keys. `AgentBackgroundPanel.tsx` needed no change.\n\n## Tests\n\n<details><summary>New pins and runs (exit captured before any pipe)</summary>\n\n- New top-level describe in the panel's shared harness `AgentBackgroundPanel.test.tsx`, \"#41777 AgentBackgroundBindDialog — registering a new AI service account from the dialog\", 3 cases: the link's path is `SETUP_USERS_PATH` with `runAction=register_service_account` and `target=_blank`; a window `focus` re-reads the accounts, the new account appears and the pick stays checked; a failed return read leaves the accounts shown and no failure state.\n- `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx` (in `ui/`, under `os-verify-lock`): 1 file, 51 tests passed, VERDICT command-exit 0.\n- Ablations (`scripts/ablation-replace.mjs`, src imported directly): link `to` set back to `SETUP_USERS_PATH` ⇒ 1 failed (the link case); `useReloadOnReturn(open, …)` → `useReloadOnReturn(false, …)` ⇒ 2 failed (both return cases). Each restored: blob == HEAD, `git diff HEAD` empty.\n- `eslint --no-inline-config` on the two changed source files: 0 errors; the same 4 warnings kind-for-kind as on `origin/main` (3 fast-refresh, 1 set-state-in-effect that predates this change).\n- NOT MEASURED: `pnpm --filter @object-ui/app-shell type-check`. It needs the whole `@object-ui/*` closure built for its typings (3182 errors, all from unbuilt workspace modules, none from this diff's logic). CI's `Type Check UI` owns it.\n\n</details>\n\n<details><summary>Derived gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --ran` at 335901dd: 38 derived, 38 run, 0 NOT-MEASURED (a derived zero: all 38 recorded exit 0). Three first hit a 280 s per-command timeout and exited 0 on a longer budget (`check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`). `pnpm --dir ui exec vitest run scripts/` first had 2 files red on a `packages/spec/dist` built without typings in this container (`check-doc-snippet-types`, `spec-symbol-ledger-plugin-detail-7265`); after a full spec build those 2 files passed (129 tests); the other 172 files passed on the first run. `pnpm --dir ui check:new-line-citations`: 0 new.\n\n</details>\n\n## Screenshots\n\nNOT MEASURED: no built Console or backend in this container. The dialog's layout does not change; what changes is the page the link opens. An L1 capture of the opened Register AI Service Account dialog (desktop and phone, light) is owed by the seat.\n\n## Acceptance notes\n\n- Read first: `AgentBackgroundBindDialog.tsx` (the `REGISTER_SERVICE_ACCOUNT_PATH` constant and the return-read hook) — the risk hunk is the return read's generation check.\n- Two-minute check: in a running app, open an agent's Background tab, press Bind account, click \"Register a new AI service account\": a new tab opens Setup → Users with the Register AI Service Account dialog open. Register one, switch back: the new account is in the list.\n- The deep link opens only where the action is offered: a caller its `visible` gate hides gets the plain users list, as `useOfferedNavRunAction` reports.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwxC8K3w2tU6TmYucp)_\n"
+}

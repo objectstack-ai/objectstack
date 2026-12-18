@@ -2,8 +2,8 @@
   "number": 41733,
   "kind": "issue",
   "title": "driver-sql: `where: { updated_at: <as read> }` matches no row on PostgreSQL (µs storage, ms presentation)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-tesla"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T04:26:13Z",
-  "updated_at": "2026-12-18T06:27:05Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T14:09:19Z",
+  "closed_at": "2026-12-18T10:54:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41733",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzfCfeQWvmwKK3xqXQy\n\nSource: fleet — follow-up of PR #41713 (card #41708): the boundary flag \"outside this PR, worth a card\" of contract review delta 7795011687, filed as its own card on seat ACCEPT 7795027296.\n\n## What is wrong\n\nAn ordinary filter `where: { updated_at: <value as read> }` matches **no row** on PostgreSQL, while the same filter matches the row on SQLite and the memory driver (probe 11 of 7795011687). The cause is the one #41708's contract review found as M1: PostgreSQL stores `timestamptz` at microsecond grain, and `driver-sql` presents it at the millisecond, floored (measured on PostgreSQL 16: 200 of 200 stamps presented as the stored text cut at the millisecond). An equality on the presented string therefore never equals the stored value. The same holds for any `datetime` field written with sub-millisecond precision by the database itself (`NOW()` stamps), and for `$eq` / `$in` / `$ne` / `$nin` on such a column.\n\nPR #41713 fixed this only inside the by-id update's `expect` (it lowers an instant to `{ $gte: t, $lt: t + 1 ms }`), deliberately leaving ordinary `where` filters unchanged.\n\n## Done when\n\nAn equality-family comparison on a `datetime` column compares at the grain a read presents on every dialect (for example, the driver lowers `$eq` on an instant to the millisecond range, and `$ne` to its complement), or the platform stores at millisecond grain on PostgreSQL; the choice is recorded, and a live-dialect pin (`DIALECT_CELLS`) shows `where: { updated_at: <as read> }` matching the row on SQLite, PostgreSQL and MySQL.\n\nIf-never-done: customer-visible — on PostgreSQL deployments a filter or list view on \"Last modified = <a value the UI showed>\" returns nothing, and any code that re-finds a row by the stamp it read misses it.\nRe-check: `git grep -n \"updated_at\" -- packages/drivers/driver-sql/src/sql-driver-41708-instant-ms-range-compare.test.ts`"

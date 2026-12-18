@@ -1,0 +1,30 @@
+{
+  "number": 41998,
+  "kind": "issue",
+  "title": "changesets: one level for @objectstack/spec when a narrowing adds a notice-only semantic entry (patch vs minor)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T11:26:36Z",
+  "updated_at": "2026-12-18T12:18:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41998",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (contract-review follow-up) · Source: fleet\nType: Task · area:build · Grade: p3 — nit N1 of contract review 7838902115 on PR #41991 (#33529). Sweep row.\nIf-never-done: shipped-text — sibling narrowings that each add a notice-only ADR-0087 semantic entry declare `@objectstack/spec` at different levels (#41991 `patch`; #41969, #41978 `minor`), so the release notes classify the same kind of change two ways.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open changeset spec level semantic entry patch minor` — none.\n\n## Work\n- Pick the convention (where the changeset-level gate or AGENTS.md already says, follow it) and state it where the changeset rules live; if a gate can read it, have it check.\n\n## Acceptance\nOne stated level for a notice-only semantic entry; future PRs follow it."
+}

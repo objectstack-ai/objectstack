@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T07:17:35Z",
-  "updated_at": "2026-12-18T08:18:17Z",
+  "updated_at": "2026-12-18T14:08:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41953",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (contract-review follow-up) · Source: fleet\nType: Task · area:build · Grade: p3 — nit N1 of contract review 7830151370 on PR #41844 (#41832, merged).\nIf-never-done: wrong-data — a package hook bound to `object: '*'` with a condition like `record.owner_id.name` passes `os build` / publish and faults at run time on every object that carries the injected column, the shape #41832 now refuses on a named object.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open hook condition wildcard object reference traversal` — none besides the source.\n\n## Business reason\nPR #41844 refuses a hook condition that reads through a reference column. A hook on `'*'` is skipped, though the injected reference columns (`owner_id`, `created_by`, `updated_by`) exist on every object, so the same read faults on each one at run time.\n\n## Work\n- `packages/lint/src/validate-hook-condition-traversals.ts`: judge `object: '*'` hooks against the injected reference columns every object carries.\n- Pin in `packages/lint/src/validate-hook-condition-traversals.test.ts` and the metadata-protocol door test.\n\n## Acceptance\nA `'*'` hook reading `record.owner_id.name` is refused with the same finding as on a named object; a `'*'` hook reading only own scalar columns stays clean. Narrowing: declared as such, Tier H landing."

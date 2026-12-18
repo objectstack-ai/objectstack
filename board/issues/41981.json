@@ -1,0 +1,31 @@
+{
+  "number": 41981,
+  "kind": "issue",
+  "title": "lint: should arithmetic over the current row's created_at / updated_at get the ordering exception at both doors?",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T08:55:52Z",
+  "updated_at": "2026-12-18T09:20:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41981",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (contract-review follow-up) · Source: fleet\nType: Task · area:build · Grade: p3 — nit N3 of contract review 7835454839 on PR #41969 (#41856), for the seat to weigh.\nIf-never-done: customer-visible — an author's hook or flow condition doing arithmetic on `record.created_at` / `record.updated_at` of an already-stamped row (e.g. `record.updated_at - record.created_at > duration('1h')`) is refused at build and publish though the value cannot be null.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open stamped column arithmetic ordering exception current row` — none.\n\n## Business reason\nAfter #41856 the null guard judges the stamps at both doors. Orderings over the current row's stamps are exempt when the row is stamped (`hookReadsStampedRow` / `preStampProvisionedIndex`); arithmetic over the same operands is not, though it cannot meet a null either.\n\n## Work\n- Decide whether the ordering exception extends to arithmetic over current-row stamps (a widening: `Clause-②: yes`, contract review owed).\n- If yes: extend the exception in the null-guard walk in `packages/lint/src/validate-expressions.ts`, build == door, with CONTROLs: `previous.` arithmetic stays refused, and a non-stamped row stays refused.\n\n## Acceptance\nDecision recorded on this card; if widened, pins at both doors."
+}

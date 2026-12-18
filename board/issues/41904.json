@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:data",
-    "needs-user-decision",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:07:15Z",
-  "updated_at": "2026-12-18T06:27:36Z",
+  "updated_at": "2026-12-18T13:48:11Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41904",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (product defect, measured) · Source: fleet (sweep run 10, PR #41753 for #39764: os-dev-report 7799630182 open question on row 3; os-bill hand-over 7827046485 on #40880)\nType: Bug · area:data · Grade: p3 — Impeded × administrators on PostgreSQL: new rows on old tables keep server-zone text in NOW() text columns while new tables store the canonical UTC instant; no read refuses.\nIf-never-done: wrong-data — on a pre-#41753 PostgreSQL database, NOW() text columns keep storing server-zone text beside canonical UTC instants in newer tables, and `os migrate plan` says nothing.\nreach: boot with the differ (`os migrate plan` / autoMigrate safe), measured on live PostgreSQL 16 at eb2fa99b by that run: a pre-#41753 table reports no drift.\nDedupe: `CURRENT_TIMESTAMP drift` (1 open: #39764 sweep, the parent run), `set_column_default` (#37430 = turso remote face only; #39764), `NOW() default drift postgres` (no card on point). #36245 closed (literal default removal, other arm).\n\n## Business reason\nA PostgreSQL deployment that predates #41753 stores two spellings of the same NOW() stamp in one database: old tables keep `DEFAULT CURRENT_TIMESTAMP` on text/varchar columns (rows like `2026-12-17 14:51:43.445089+08`), new tables store `YYYY-MM-DDTHH:MM:SS.sssZ`. Anything that compares or sorts those texts across tables reads them inconsistently, and nothing tells the operator.\n\n## What happens\n- #41753 (row 3) made `nowColumnDefault` give a non-temporal PostgreSQL column the canonical UTC text default.\n- Existing tables keep `DEFAULT CURRENT_TIMESTAMP`; the differ reads it as an expression and reports nothing.\n\n## Options (from the dev report; this is a maintainer decision, the seat runs the analysis)\n- A: leave as is (two spellings coexist).\n- B: report drift: the differ recognises the PG CURRENT_TIMESTAMP default on a non-temporal column under a NOW() declaration and proposes `set_column_default` (safe; rows untouched). The dev recommends B.\n- C: B plus a backfill rewriting server-zone text rows to the canonical instant (a data change, needs a ruling).\n\nReader: the os-tesla seat runs the decision analysis and puts it to the maintainer; the ot-data zone builds the ruled option. Not claimed."

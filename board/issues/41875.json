@@ -2,8 +2,8 @@
   "number": 41875,
   "kind": "issue",
   "title": "analytics: every dataset and cube query answers 500 on MySQL — the SQL quotes identifiers with ANSI double quotes",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-tesla"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T02:36:14Z",
-  "updated_at": "2026-12-18T05:28:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T14:08:05Z",
+  "closed_at": "2026-12-18T13:25:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41875",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYgMT9rDvmBE2Fz7oD\n\nFiling gate: ① (product defect, reproduced) · Source: fleet (QA run of `priority:P0` on MySQL for #41852)\nType: Bug · area:data · Grade: p1 — Broken × end users daily: on a MySQL deployment every dashboard widget, chart report and analytics query fails; no workaround from the console.\nreach: public door measured — `POST /api/v1/analytics/query` and `POST /api/v1/analytics/dataset/query` answer 500 on a stock showcase on MySQL 8.0.46.\nDedupe: `ANSI_QUOTES` (5 hits; #9381 closed, same mechanism in metadata-protocol migrations, fixed there with a MySQL quote), `quoteIdent mysql` (3 hits), `analytics mysql` (237 hits, none open on this mechanism).\n\n## Business reason\nCustomers deploy on MySQL. Today the whole analytics layer (dashboards, chart reports, Setup › System Overview, 问数 over datasets) is unusable there, while Postgres and SQLite work.\n\n## What happens\nOn MySQL 8.0 with the stock `sql_mode` (no `ANSI_QUOTES`) the analytics SQL is emitted with identifiers in double quotes, which MySQL parses as string literals, so every statement fails with `ER_PARSE_ERROR` and the door answers 500 `DATABASE_ERROR`.\n\n## Reproduction\n1. Boot the stock showcase on MySQL 8.0: `objectstack dev --ui --seed-admin -d mysql://USER:PASSWORD@HOST:3306/DB?allowPublicKeyRetrieval=true`; sign in as admin or a member.\n2. `POST /api/v1/analytics/query` body `{\"cube\":\"showcase_task\",\"measures\":[\"count\"]}` → expected 200 `[{count:10}]` (Postgres, SQLite); actual 500 `{\"code\":\"DATABASE_ERROR\"}`.\n3. `POST /api/v1/analytics/dataset/query?callerPackage=com.example.showcase` body `{\"datasetName\":\"showcase_task_metrics\",\"selection\":{\"dimensions\":[\"status\"],\"measures\":[\"est_hours\"]}}` → 500; log `[sql-driver] DATABASE_ERROR … ER_PARSE_ERROR … near '\"showcase_task\" GROUP BY \"status\"'`.\n4. `POST /api/v1/analytics/sql` with the step 2 body answers 200 and echoes `SELECT COUNT(*) AS \"count\" FROM \"showcase_task\"`.\n5. In the console: Setup › System Overview (Total Users, Active Sessions), Ops dashboard (8 widgets), Chart Gallery (15), Revenue Pulse (8) and the Hours by Status chart report read \"Dataset query failed: 500\".\n\n## Mechanism\n`packages/services/service-analytics/src/read-scope-sql.ts` `quoteIdent` (line ~1095) returns `\"name\"` on every dialect; the native-SQL strategy runs it through `executeRawSql`. Precedent: #9381 fixed the same class in metadata-protocol by quoting per dialect (backticks on MySQL).\n\n## Acceptance\n- On MySQL 8.0 with stock `sql_mode`, the step 2–3 calls answer 200 with the same rows as Postgres, and `/analytics/sql` echoes MySQL-valid SQL.\n- A live MySQL pin over one cube query and one dataset query (the repo's live PG + MySQL conformance lane is the natural home).\n\nQA-source: #41871 · access-security.anonymous-deny-surfaces · 3\nQA-source: #41871 · platform-core.nav-surfaces-render · 0\nQA-source: #41871 · platform-core.builtin-apps-nav-render · 0"

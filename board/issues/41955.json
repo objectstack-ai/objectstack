@@ -2,8 +2,8 @@
   "number": 41955,
   "kind": "issue",
   "title": "objectql: pin that a hook condition reading through a reference is refused on update, not only insert",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,16 +12,19 @@
   },
   "labels": [
     "area:build",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T07:19:04Z",
-  "updated_at": "2026-12-18T08:18:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T08:36:56Z",
+  "closed_at": "2026-12-18T08:35:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

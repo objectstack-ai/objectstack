@@ -2,8 +2,8 @@
   "number": 41910,
   "kind": "issue",
   "title": "skill-evals: run only the with-skill arm on routine rounds (#41778 row 5 follow-up)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T06:22:23Z",
-  "updated_at": "2026-12-18T07:30:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T10:06:33Z",
+  "closed_at": "2026-12-18T10:06:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41910",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbGoh6tpGfshK9bGfH\n\nFiling gate: ① follow-up of PR #41880 (#41778 row 5, L1 zone ob-ai) · Source: #41778\nType: Task · area:ai · priority:p2 · Parent: #41778 · Reader: zone ob-ai of `repo:objectstack@os-bill`.\nDedupe: `repo:objectstack-ai/objectstack is:issue skill-evals arm flag with-skill only` — #41778 only.\n\n## What\nRow 5 of #41778 (the maintainer's 「是否以后都不需要不带技能的测试」, answered: drop no-skill arms from routine rounds) is written into the scenario-eval routine by PR #41880, but the skill-evals runner cannot run the with-skill arm alone: behaviour cases always run both arms (`packages/qa/scenarios/src/skill-evals/cli.ts:107-144`, `arms.ts`). Until it can, row 5 saves nothing on skill evals.\n\n## Ask\nA flag on `objectstack-scenarios skill-evals` (for example `--arms with-skill`) that runs only the with-skill arm of behaviour cases, recorded in the run record so a summary never compares a one-arm run against a two-arm baseline. Default stays both arms. README usage line updated.\n\n## Done when\nThe flag lands with a test that a with-skill-only run makes no no-skill calls and its record names the arm set; PR #41880's interim clause can then point at it.\n\nIf-never-done: routine skill-eval rounds keep paying for the no-skill arm the maintainer asked to drop (about half the round's budget, per #41778)."

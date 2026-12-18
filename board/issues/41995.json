@@ -1,0 +1,32 @@
+{
+  "number": 41995,
+  "kind": "issue",
+  "title": "driver-sql PostgreSQL: $gt, $gte, $lt, $lte and $between on a datetime compare at microsecond grain, not the millisecond a read presents",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:data",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T10:57:32Z",
+  "updated_at": "2026-12-18T11:18:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41995",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ③ (the maintainer's ruling directs it) · Source: maintainer — ruling 7838010433 on #41733, verbatim: 「都按显示的毫秒比」 (option B of analysis 7832309670)\nType: Bug · area:data · Grade: p2 — Impeded × PostgreSQL deployments: ordering filters on a presented datetime disagree with SQLite and MySQL.\nIf-never-done: customer-visible — on PostgreSQL, `updated_at > <value as read>` returns the row it was read from, and `` / ` [t, t]` on that value miss it; SQLite and MySQL answer the other way.\nreach: public door, measured on live PostgreSQL 16 by PR #41894's dev (#41733 os-dev-report, out-of-scope finding a): a row stored at 10:00:00.123456Z reads as 10:00:00.123Z; `` matches it, `` and `` miss it.\nDedupe: `timestamptz microsecond ordering operator`, ` presented millisecond`, `instant grain  delta cursor` — no open card. Parent: #41733 (equality half, PR #41894).\nBlocked-by: #41894\n\n## Ruled scope (7838010433)\n- Compare `` / `` / `` / `` / `` on a declared datetime column at the presented millisecond, on every dialect, reusing PR #41894's `sql-driver-instant-grain.ts` lowering.\n- Consequence the maintainer accepted, from the card: delta sync on \"later than last time\" no longer re-receives the last row, and a row written later within the same millisecond is missed, as on the other two databases.\n- Not under the ruling: a storage change, a new operator or option, a caller-set dialect switch.\n\n## Done when\n- A live-dialect pin (`DIALECT_CELLS`) shows the five operators agree on SQLite, PostgreSQL and MySQL for a µs-stored value; the PR body gives each compile surface a conclusion, as PR #41894 did.\n\nReader: ot-data zone (os-tesla seat), after #41894 merges."
+}

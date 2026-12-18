@@ -1,0 +1,35 @@
+{
+  "number": 42004,
+  "kind": "pull_request",
+  "title": "fix(fleet-write): sweep round 14 — a status-less run answer no longer dates an old status; dead-letter header names its instant",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T12:11:22Z",
+  "updated_at": "2026-12-18T12:48:13Z",
+  "closed_at": "2026-12-18T12:48:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T12:48:10Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42004",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoL3N3Jpv9auzediu1ZwLw6r)_\n\nPart of #39766\nFixes #40976\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:用户无感;只改车队转发写入工具的一句注释和一处等待计时。\n- 为什么做:属于车队清扫专题;注释写的期限与代码不符,等待时一次没带状态的回答会被当成新的读数,可能误判任务从未启动。\n- 出错会怎样:只影响席位判断一次转发写入能否安全重发,改动小,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nSweep round 14 of the fleet tooling card, folding the two script rows of the relay follow-up card. One commit per row.\n\n1. Row 1 (finding 7629893937): the `scripts/pm/fleet-write/dead-letter.mjs` header said the unstamped window is \"one week past the day this was written\", while `UNSTAMPED_ACCEPTED_UNTIL` is `2026-12-25T00:00:00.000Z`. The prose now names that instant. Prose only; no code moved.\n2. Row 2 (L2 7629234716 N4): in `scripts/pm/fleet-write/dispatch.mjs`'s wait loop, a 200 answer with no `status` kept the old status but still moved `readAt`. A run read `queued` once could then be dated to a reading 150 s or more after the dispatch, and `neverStarted` would call it NEVER STARTED (a resend-is-safe verdict) on a status nobody re-read. `readAt` now moves only when the answer names a status (`one.json.status != null`). The status fallback itself is unchanged, so the run keeps its last known status for the message.\n   - New row in the dead-letter seat battery (`deadLetterSeatBattery`, run by `dispatch.mjs --self-test`): run listed `queued`, every later answer 200 with no status, default ceilings ⇒ `timeout`, `neverStarted: false`, \"do not re-run\" text. The battery's pinned case count moves 12 → 13 and its name gains the case.\n\nReading rows (no edit, on main 992d7b3f):\n- The label-write tracking-parent card (37776): Done-when NOT fully met. Bullet 1 holds: `scripts/pm/label-write.mjs:788-805` lets an open `tracking` / `pm:epic` target (`PARENT_LABELS`, imported from `card-pick.mjs`, line 551) drop its last pm state and refuses adding `pm:dispatched` to a `tracking` card; self-test rows at `label-write.mjs:3497-3509`; the skill agrees at `.claude/skills/pm-dispatch/references/seat-lifecycle.md:53` and `state-machine.md:10`. Bullet 2 does not hold: the parent named there (36253) still reads open with `tracking` and `pm:blocked` at this PR's opening. That is a label write for the seat, not a code row.\n- The open eval-run reader card (34118): Done-when met, card already closed. H83 lives in `scripts/pm/check-half-states.mjs` (header 394, row function 5419-5456, wiring in the unscoped loop 26111-26114, 10-case battery 30793-30808 pinned at 27466).\n\nRead first, by risk:\n1. `dispatch.mjs` wait loop (the guarded `readAt = at`): the only behaviour change.\n2. `dead-letter.mjs` seat battery: the new row and the 12 → 13 count.\n3. `dead-letter.mjs` header line 43.\n\nTwo-minute verification: `node scripts/pm/fleet-write/dispatch.mjs --self-test` prints `✓ fleet-write/dispatch self-test: 486 cases pass across 37 batteries`.\n\n## Tests\n\nAt head `1ffd4310` (tree identical to `4a4fa046`, where the gates below ran; the two commits were only reworded to the model-free trailer pair).\n\n<details><summary>Self-tests and ablation</summary>\n\n- `bash scripts/pm/os-verify-lock.sh -c 'node scripts/pm/fleet-write/dispatch.mjs --self-test'`: `✓ fleet-write/dispatch self-test: 486 cases pass across 37 batteries`, `VERDICT command-exit 0`.\n- `node scripts/pm/fleet-write/validate.mjs --self-test`: `✓ fleet-write/validate self-test: 549 cases pass across 27 batteries`, exit 0.\n- Ablation: with `if (one.json.status != null) readAt = at;` put back to `readAt = at;`, the self-test exits 1 with exactly the new row red: `got [\"timeout\",true,false], want [\"timeout\",false,true]` (`1 of 486 case(s) failed`). Fix restored, green again.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 64 commands)</summary>\n\n- 61 of 64 exit 0 after `pnpm install --frozen-lockfile` (the first pass ran before the install, which explains the earlier exit 3s).\n- NOT MEASURED, 3: `pnpm check:i18n-coverage` (PREREQUISITE NOT MET, exit 3: workspace CLI not built; this diff touches no package); `node scripts/check-self-test-workflow-commands.mjs` (exit 1 REFUSED: `spawnSync node ETIMEDOUT` on another script's `--self-test`, twice, on a shared box); `pnpm check:pm-dispatch-gates` (exit 124, a 280 s local timeout). All three run in CI.\n- `dispatch-gates --ran`: `64 derived famil(ies) accounted for — 61 run, 3 NOT-MEASURED`.\n- `pnpm check:nul-bytes`: OK. `pnpm check:pm-fleet-write-dispatch`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- `scripts/pm/**` is internal tooling and is not published: `skip-changeset`.\n- `dispatch.mjs` is over 1,000 lines. The fix is inside the existing wait loop and the test row is in the existing battery in `dead-letter.mjs`, so no code moved.\n\n## Verification\n\nCI's `Lint & Repo Gates` runs the full `check:*` battery, including the three NOT MEASURED above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzV7s4wsbWqhhPXiov\n"
+}

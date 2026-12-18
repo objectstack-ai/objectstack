@@ -1,0 +1,37 @@
+{
+  "number": 41982,
+  "kind": "pull_request",
+  "title": "feat(scenarios): skill-evals --arms with-skill runs behaviour cases on the with-skill arm alone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T09:12:22Z",
+  "updated_at": "2026-12-18T10:06:34Z",
+  "closed_at": "2026-12-18T10:06:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T10:06:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41982",
+  "body": "Fixes #41910\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只有在本仓库里跑技能评测的人能看到变化，评测命令多了一个只跑“带技能”一侧的开关，默认仍两侧都跑。\n- 属于“技能评测省预算”这件事：维护者已决定日常轮次不再跑“不带技能”的对照组，这个开关让这一决定真正省下约一半评测开销。\n- 出错时最多是一轮评测少跑或多跑了对照组，不影响任何发布的功能或用户数据，可直接撤回。\n- 无\n\n## What changes\n\n`objectstack-scenarios skill-evals` (the checkout-only runner under `packages/qa/scenarios/src/skill-evals/`) takes `--arms with-skill|both`:\n\n- `--arms with-skill` plans behaviour cases on the with-skill arm alone: `planRound(cases, repeats, set)` never emits a no-skill job, so no no-skill turn is asked. `--arms both` is the default and plans exactly as before. Trigger cases run on the with-skill arm under either set (unchanged).\n- Every new `round.json` records the set as `scope.armSet` (`both` or `with-skill`), via a new pure `roundScope()` that `main()` now calls; a round recorded before the flag carries none and reads as `both`.\n- The summary of a `with-skill` round (`summariseRound(..., 'with-skill')` sets `withSkillOnly`) prints a line that no no-skill turn ran and leaves out every column that reads the no-skill arm (`no-skill pass`, `no-skill ≥ with-skill`, the per-case `no-skill` column), so a one-arm round never reads as a lift against a two-arm baseline. The header gains an `arms:` line and the turns line reads `× the with-skill arm`. A round on both arms renders byte-identical to before (the existing summary assertion is unchanged and green).\n- `--regrade DIR` keeps the recorded set: a `with-skill` round's absent arm is never counted as `not run`.\n- The flag is refused beside `--triggers-only` (trigger cases already take one arm), `--regrade` (it keeps the recorded set) and `--self-test`; it combines with `--case` and `--skills`. `--dry-run` prints the reduced plan and how many no-skill turns were left out.\n- README: a usage line and a `--arms with-skill` bullet in \"Running the published skills' eval cases\". Patch changeset (README ships in `files[]`).\n\nRead first (by risk):\n1. `packages/qa/scenarios/src/skill-evals/summary.ts` — `renderSummaryMarkdown`: the table rows now go through a `row()` helper that drops the no-skill cells on a one-arm round; risk is a changed byte on a two-arm summary.\n2. `packages/qa/scenarios/src/skill-evals/cli.ts` — `roundScope()` and the `regradeRound` arm-set read.\n3. `packages/qa/scenarios/src/skill-evals/run.ts` — `armsOf` / `planRound` take the set.\n\nClause-② reading: the flag is on the `skill-evals` runner, which is not in the published `bin` (`src/bin.ts` never dispatches it) nor in `exports`. Measured after `pnpm --filter @objectstack/scenarios build`: `grep -rl 'armSet\\|planRound' dist` has zero hits, positive control `subscriptionOnlyEnv` hits `dist/runner.d.ts`. The only published delta is README text, so `no`.\n\n## Tests\n\n<details><summary>New: describe \"--arms with-skill: behaviour cases on the with-skill arm alone, and a record that says so\" (3 tests)</summary>\n\n- flag parsing: `with-skill` / `both`, absent ⇒ undefined (both); bad value and the three refusals.\n- a with-skill-only round over 2 behaviour + 2 trigger cases × 2 repeats: every one of the 8 turns' directories holds its bundle (a no-skill turn's directory holds none), every record is `with-skill`, no `__no-skill__` record file; trigger jobs identical under both sets; `roundScope` gives `armSet: 'with-skill'`, `arms: ['with-skill']`, and `armSet: 'both'` by default.\n- summary and regrade: `withSkillOnly`, no no-skill columns, the two-arm rendering unchanged; `regradeRound` keeps `armSet` and counts 0 no-skill `not run`; the same records under a legacy round with no `armSet` count 2 `not run` (the set is read off the record).\n</details>\n\n<details><summary>Local runs (head 730d361c214)</summary>\n\n- `pnpm --filter @objectstack/scenarios typecheck` — exit 0 (`tsc --listFiles` includes the edited sources and `test/skill-evals/skill-evals.test.ts`).\n- `pnpm --filter @objectstack/scenarios build && pnpm --filter @objectstack/scenarios test` — `Test Files 49 passed (49)`, `Tests 1551 passed (1551)`.\n- Ablation (committed fix, `scripts/ablation-replace.mjs`): `planRound` ignoring the set (`armsOf(c)`) → `Tests 2 failed | 41 passed (43)` in `skill-evals.test.ts`, both new round tests red; restored, blob == HEAD, `git diff HEAD` empty.\n</details>\n\n## Acceptance notes\n\n- No cross-round comparison exists in code (summaries are per round); the guard against a one-arm vs two-arm comparison is the record's `scope.armSet` plus the one-arm summary drawing no arm comparison. Any tooling that compares rounds should read `scope.armSet`.\n- PR #41880's interim clause can now point at `--arms with-skill` (that text lives in a governed surface, outside this card).\n- `self-test.ts` fixtures are unchanged (outside the claimed file surface); the flag is pinned in the vitest suite.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/scenarios skill-evals --dry-run --arms with-skill` prints `N behaviour case(s) × the with-skill arm + M trigger case(s) × the with-skill arm, × 1 = N+M turn(s)` and a line `--arms with-skill: N no-skill turn(s) left out`; without the flag the same plan reads `× 2 arms` and 2N+M turns.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbGoh6tpGfshK9bGfH\n"
+}

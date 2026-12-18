@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "bug",
-    "pm:queue",
-    "priority:p3"
+    "pm:dispatched",
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T01:52:48Z",
-  "updated_at": "2026-12-15T02:14:21Z",
+  "updated_at": "2026-12-18T13:29:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41357",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAop99QcmV7pUeT51Hh\n\nFiling gate: ① product defect with a named location and a measured reproduction. Source: fleet (found measuring #41308, PR #41356; the measurement is outside that PR's pins).\n\nGrade: `priority:p3`. Bug × a destructive verb answering differently for the same state × rare configuration (two namespaces hold one page name). The row removed is the package's own, so no other package's item is lost; the defect is that the same bare delete removes it or refuses it depending on which package registered first, while the bare read refuses it in every case.\n\nIf-never-done: customer-visible — `DELETE /api/v1/meta/page/X` with no `?package=` removes package hr's own page X in some installs and answers `409 RESOURCE_CONFLICT` in others with the same two holders, so an administrator cannot predict whether a bare delete asks which package they mean.\n\n## Business reason\n\nPackage `crm` ships page `X` in code. Package `hr` (another namespace) holds its own stored page `X`. A bare read of `X` answers `409` (two holders, name the package) in every install. A bare delete of `X` should ask the same question. Today it removes hr's page when crm's page registered first, and answers `409` when crm's page registered after hr's rows. Flow (no overlay merge) answers `409` / `403` in every cell, so page is the odd one.\n\n## Location (suspected, not measured)\n\n- `packages/metadata-protocol/src/protocol-diff-delete-load.ts` ~786-848: the delete naming no package takes its address from the stored rows (`packagelessAddress`: only hr's row, so one candidate), then asks `packagelessHolderRefusal` (`protocol-save.ts:3850`).\n- `protocol-save.ts` ~3905 `enabledHoldersRefusal` asks `registry.resolveItem(type, name, null)` and refuses only when that throws `ambiguous-in-environment`. For `page` this answer appears to follow registration order. Which seam decides it is not measured.\n\n## Reproduction (measured)\n\nHarness of `packages/runtime/src/package-uninstall-store-refusal.integration.test.ts` (real ObjectQL + SqlDriver on disk, PackageServicePlugin, protocol, HttpDispatcher). crm registers page `qa_shared_x` in code; hr holds its own row `qa_shared_x`. Call `protocol.deleteMetaItem({ type: 'page', name: 'qa_shared_x' })` with no `packageId`. On `main` 22eef28d:\n\n| hr's row arrived | kernel | crm's X registered | answer | hr's row after |\n|---|---|---|---|---|\n| saved through the door | no environment | first | `200`, reset true, \"Deleted page … (package=com.qa.hr)\" | gone |\n| saved through the door | no environment | last | `409 RESOURCE_CONFLICT` | stays |\n| saved through the door | environment | first | `200`, reset true | gone |\n| saved through the door | environment | last | `200`, reset true | gone |\n| store insert + loadMetaFromDb | no environment | first | `200`, reset true | gone |\n| store insert + loadMetaFromDb | no environment | last | `409 RESOURCE_CONFLICT` | stays |\n| store insert + loadMetaFromDb | environment | first | `200`, reset true | gone |\n| store insert + loadMetaFromDb | environment | last | `409 RESOURCE_CONFLICT` | stays |\n\nThe same shape holds on the commit before PR #41338 (20a7a303) wherever hr's row exists; only the receipt wording changed. A bare read of X answers `409` in every cell.\n\n## Acceptance\n\n1. A page delete naming no package, over a name another enabled namespace's package ships and hr holds its own row, answers `409 RESOURCE_CONFLICT` naming both packages in all 8 cells above, and hr's row stays. FROM: 5 of 8 cells remove the row.\n2. CONTROLs: the delete naming `hr` removes hr's row in every cell; a delete naming no package where only one package holds the name answers as before; flow cells answer as before.\n3. The other overlay-merging types are measured with the same harness and named in the PR (fixed or stated out of scope).\n4. Declaration: a bare delete that removed a row now refused is `Clause-②: no (narrowing)`; the claimant confirms.\n\nReader who acts: an `area:package` lane, from the queue.\n\nDedupe: `q='repo:objectstack-ai/objectstack is:issue is:open page delete naming no package registration order'` and `q='… packageless delete holder order'`: no card of this shape."

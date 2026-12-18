@@ -2,7 +2,7 @@
   "number": 41896,
   "kind": "pull_request",
   "title": "fix(driver-sql): a ReadableIds leaf over a legacy namespace__name parent addresses its storage table",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T05:16:40Z",
-  "updated_at": "2026-12-18T08:16:05Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-18T08:38:50Z",
+  "closed_at": "2026-12-18T08:38:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T08:38:48Z",
   "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41896",

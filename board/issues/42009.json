@@ -1,0 +1,37 @@
+{
+  "number": 42009,
+  "kind": "pull_request",
+  "title": "fix(qa-scenarios): seed an object the build declares with no record owner without owner_id",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T13:15:51Z",
+  "updated_at": "2026-12-18T13:57:58Z",
+  "closed_at": "2026-12-18T13:57:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T13:57:56Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42009",
+  "body": "Fixes #41963\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改评测跑分工具;当搭出的应用把某个对象设为\"无负责人\"时,跑分工具装样例数据不再因写负责人字段被拒,连带的行也不再丢。\n- 替评测席位解决:采购到收货这张场景卡在\"对话搭建\"模式下有十道问数题因样例数据装不进去而无法计分。\n- 出错只影响评测记录的计分,不碰平台与客户数据;可直接撤回本改动,恢复旧行为。\n- 无\n\n## What changes\n\nThe scenario runner owns a seed row by the persona the card names on it, by sending `owner_id`. When the build declares an object with no record owner (`ownership` of `none`, `org` or `business_unit`), the platform injects no `owner_id` on it and refuses the whole row (`Unknown field 'owner_id'`), and every row whose lookup names it goes too. In the incident, `requisition_to_receipt` in door mode built `demopurchase_department` with `ownership: 'none'`, so `dep_sales` (its manager is the `dept_manager` persona) and the employees of that department were refused, and 10 of 13 questions were not measured.\n\nThe platform's refusal is correct; the runner was asking for a column the build never declared. Now:\n\n- `ownerlessObjects(built)` reads each object's declared `ownership` from the artifact the app serves (through the scorer's one artifact reader, `readArtifactFacts`); anything other than `user` or omitted has no `owner_id`. Unreadable artifact: empty set, so behaviour is unchanged.\n- `seedRowBody` sends no `owner_id` on such an object. Every other value is sent as before, including a rewritten user-handle field and a persona record's `user` field.\n- The set reaches all three paths that use `seedRowBody`: the runner's own seed (`seedApp`), the binding of rows an unmanaged install copied (`seedFromCopy`), and a restore that inserts a seeded row again (`restoreSeededRows`). `runHalf` computes it from `built`.\n- The run record names each object whose rows were loaded with no owner in a new optional `seed.unowned` field. The card suggested `seed.rewritten` for this, but that field means something else (the user-handle fields rewritten to a user id), so a separate field keeps both readable.\n\nNo platform change. The platform still refuses the column, and the build prompt is unchanged (see Acceptance notes).\n\nRead first, in order of risk:\n\n1. `packages/qa/scenarios/src/runner/orchestrate.ts`, the `seedRowBody` hunk: the two `owner_id` writes now guarded by `ownerless`.\n2. The same file, `ownerlessObjects`: which `ownership` values count as having no owner.\n3. `packages/qa/scenarios/test/runner/orchestrate.test.ts`, the new `describe` block with the `OwnerlessApp` double.\n\n## Tests\n\nAll readings below were taken at head `1df03ce9`.\n\n- New top-level `describe` in the shared harness file `test/runner/orchestrate.test.ts`, with four tests:\n  - `ownerlessObjects` returns `none`, `org` and `business_unit`. It leaves out `user` and an omitted `ownership`, and returns an empty set for an undefined or unreadable artifact.\n  - Control: without the set, a double that refuses `owner_id` as the platform does refuses `dep_sales` with the platform's message, and that department's employees with it. This reproduces the incident.\n  - With the set, all 637 rows load with none refused, and `seed.unowned` is `['demopurchase_department']`. `dep_sales` has no `owner_id` and gets its manager `e13` in the second pass. Persona rows on owned objects are still owned, and requisition owners match a plain seed.\n  - The same for copied rows (`seedFromCopy`): without the set, `dep_sales` is refused on `owner_id`; with it, every row binds.\n- Ablation: on-disk mutation of `if (owner && !ownerless)` back to `if (owner)` through `scripts/ablation-replace.mjs`. The two fix tests went red (2 failed, 2 passed). The file was restored to HEAD, with the blob hash checked equal and `git diff HEAD` empty.\n- `pnpm --filter @objectstack/scenarios test`: 49 files, 1555 tests, all passed.\n- `pnpm --filter @objectstack/scenarios typecheck`: exit 0. `tsc --listFiles` includes `test/runner/orchestrate.test.ts`.\n\n<details><summary>Gate readings (local subset)</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 68 families at `1df03ce9`.\n- `--ran` reconciliation: 68 derived, 59 run with exit 0, 9 NOT MEASURED, 0 unrun.\n- Two NOT MEASURED stopped on a prerequisite (exit 3: a shallow clone, or no full-repo `dist`):\n  - `check-plugin-teardown-shape --self-test`\n  - `check:dual-build-cjs-loads`\n- Seven NOT MEASURED hit the local per-command timeout on a shared box (exit 124). CI runs all of them:\n  - `check-adr-0087-registration --self-test`\n  - `check-comment-mask-corpus`\n  - `check:changeset-gate-self-tests`\n  - `check:engine-double-contract`\n  - `check:query-options-erasure`\n  - `check:registry-log-declared`\n  - `check:slot-lookup`\n- The ratchet `check:type-check-debt` was rerun with a longer budget and passed: exit 0, \"0 raw tsc error(s) total\".\n- Every family CI runs is read from this PR's check runs, not rerun locally.\n\n</details>\n\n## Acceptance notes\n\n- **The build prompt is not changed.** The card offered a second route: name the persona-owned objects in the Row ownership section and require `ownership: 'user'` there. This PR takes the first route instead, which keeps the measurement whatever ownership the agent picks. A prompt edit changes what the agent sees, and so what every recorded build replays against, so it would be its own change. The section's sentence \"loads a seed row as owned … only when the row names that person\" stays true, but it does not mention objects without an owner.\n- **The gallery screenshot boot is not covered.** `src/export/screenshots.ts`, which is outside this PR's file surface, calls `seedApp` without the new set. It passes no persona accounts, so the only `owner_id` it still sends is the admin's, on a row with a user-handle field. Such a row of an object the build declares with no owner would still be refused there. Not reproduced at a public door; noted here, not filed.\n- **The helper sits in `orchestrate.ts`.** `ownerlessObjects` would naturally sit in `src/runner/seed.ts` next to `rollupFields`, but that file is outside this PR's surface. It is placed in `orchestrate.ts`, a file over 1,000 lines, as part of the fix to the existing `seedRowBody` and its callers.\n- **The scorecard does not render `seed.unowned` yet.** It is recorded only.\n\n## Verification\n\nTwo-minute check: `cd packages/qa/scenarios && pnpm exec vitest run test/runner/orchestrate.test.ts -t 'no record owner'`. Expect 4 passed. Then change `if (owner && !ownerless)` back to `if (owner)` in `seedRowBody` and expect 2 of the 4 to fail.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwxC8K3w2tU6TmYucp)_\n"
+}

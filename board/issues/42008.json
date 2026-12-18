@@ -1,0 +1,36 @@
+{
+  "number": 42008,
+  "kind": "pull_request",
+  "title": "docs(package): sweep #39769 — four prose rows",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T13:09:57Z",
+  "updated_at": "2026-12-18T14:10:17Z",
+  "closed_at": "2026-12-18T14:10:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T14:10:15Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42008",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoJW6ZzsDoNd9JJaDTAmj4QC)_\n\nPart of #39769 (four prose rows of the package sweep; the card's other rows stay open)\nRefs #40315 (item 1 only; the `protocol.zod.ts` note stays on that card)\nRefs #32916 (half 1, `tools.mdx`; the spec jsdoc half stays on that card)\nRefs #34260 (item 2, the API page; the ADR-0150 addendum stays on that card)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：文档站的工具页与元数据接口页、以及两段代码注释改为说明代码的实际行为；运行时行为不变。\n- 为什么做：软件包本周扫尾卡，修正会把错误规则教给 AI 代理的四处说法。\n- 出错会怎样：只影响说明文字，读者可能读到不准确的句子；可直接撤回，不影响任何数据。\n- 要你做什么：无。\n\n## What changes\n\nProse and comments only; no behaviour changes, no governed file, nothing under `packages/spec/src`.\n\n| Row | Location | Before | After |\n|:--|:--|:--|:--|\n| 1 (sweep row C) | `packages/objectql/src/registry-items.ts`, comment above `isOwnRow` | \"...still answer first, and with no composite of the named package every tier reads as it did\" | States the one order both branches implement: bare slot, the named package's own stored rows, its composite, every other stored row (holders' order), any other composite; a read naming no package, or a package with no composite of the name, has no composite between the two stored-row tiers |\n| 2 (#40315 item 1) | `packages/metadata-protocol/src/protocol.ts`, `packagedBaseRefusal` TSDoc | \"the `/meta` door never removes a packaged base on any topology\" | The removal side is not topology-independent, as the step-18 entry `package-less-row-exact-address-by-type-class` declares; `refusesPackagelessRemoval` is its one copy. Environment kernel: refused `403 NOT_OVERRIDABLE`. Host-config kernel: repository delete gate, except `job`, `queue`, `sharing_rule`, `assignment_rule`, `agent`, `api`, whose raw-engine path removes the stored row |\n| 3 (#32916 half 1) | `content/docs/ai/tools.mdx`, `name` row | \"Machine name, `snake_case`, globally unique\" | A tool is addressed by (package, name) per ADR-0150; packages of two namespaces may hold one name; the bare `/meta/tool/NAME` read refuses a name two packages hold `409 RESOURCE_CONFLICT` naming both; `?package=` reads each package's own |\n| 4 (#34260 item 2) | `content/docs/api/metadata-api.mdx`, `PATCH /packages/:id/disable` | Silent on what a disabled package does to its names | A disabled package holds no name: reads and lists leave its items out (`404`, draft read `404 NO_DRAFT`), a package-less customization hides with it; a save, draft save, delete, draft discard, per-item publish or rollback naming no package is refused `409 RESOURCE_CONFLICT` and writes nothing (enable first, or `?package=` where no hidden row is stored; the `403 NOT_OVERRIDABLE` close answers first where it applies); enable serves the customization unchanged |\n\nOne patch changeset for `@objectstack/metadata-protocol`: the TSDoc of row 2 ships in its `dist` declarations. Row 1 is a method-body comment and rows 3 and 4 are docs pages, so they publish nothing.\n\nVerified against code before writing:\n- Row 2: `protocol-packageless-removal-verdict.ts` (`runsPackagedBaseRemovalDoor`, `deleteTakesRepositoryPath`, `refusesPackagelessRemoval`) and the raw-engine branch of `deleteMetaItemUnaudited` in `protocol-diff-delete-load.ts`, which deletes the `sys_metadata` row and heals the registry view to the artifact.\n- Row 3: `tool` is in `PACKAGE_SCOPED_READ_TYPES` (`packages/objectql/src/package-scoped-read.ts`); `PackageScopedNameRefusedError` is `409 RESOURCE_CONFLICT` naming every candidate; the booted pin is `packages/qa/dogfood/test/bare-name-one-holder-ai-family.dogfood.test.ts` (\"the bare by-name read refuses 409 naming both holders; `?package=` serves each package's own\").\n- Row 4: `disabledHoldersOnlyRefusal` and `disabledHoldersCustomizationRefusal` in `packages/metadata-protocol/src/protocol-save.ts` (verbs save, delete, publish, rollback; both `409 RESOURCE_CONFLICT`), `disabledHolderListing` in `protocol-meta-list-reads.ts`.\n\n## Tests\n\nNo test pins any of the changed text; nothing executable changed, so no test or typecheck was run for the touched packages (declared narrowing; CI runs them).\n\n<details><summary>Gates at 7f0e68cc (local subset)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 103 families for this diff; `--ran` reconciliation: 103 derived, 93 run exit 0, 10 NOT MEASURED, 0 unrun. The 93 doc-and-source families ran at fbb1747e (the four prose commits); the changeset commit 7f0e68cc adds only `.changeset/39769-sweep-prose-rows.md`, and its ten added families ran at 7f0e68cc.\n\nNOT MEASURED (left to CI): `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`, spec `check:skill-examples` (exit 3, build prerequisite not met), `check-plugin-teardown-shape --self-test` (exit 3, shallow clone), `check-comment-mask-corpus`, `check:slot-lookup`, `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests` (no verdict within a 200 s per-command cap).\n\nAlso exit 0: `check-changeset-no-major`, `check-empty-changeset`, `check-changeset-fixed`, `check-nul-bytes`, `check:issue-citations`, `check:doc-authoring`, spec `check:docs`, lint `check:doc-formula-expressions` and `check:doc-security-posture`, `check:docs-transcript-drift` (after building `@objectstack/lint` and `@objectstack/formula`).\n</details>\n\n## Acceptance notes\n\n- Out of this PR by the claim: rows A and B of the sweep comment (unmeasured leads), the `protocol.zod.ts` note on #40315, the spec jsdoc half of #32916, and the ADR-0150 addendum of #34260 (governed).\n- Commit messages carry no card number: the pre-push `check:commit-card-trailers` refuses one; this body is the only carrier of the relations.\n\n## Verification\n\nRead first, by risk: `content/docs/api/metadata-api.mdx` (the new disable paragraphs: every claim maps to a refusal in `protocol-save.ts`), then the `packagedBaseRefusal` TSDoc hunk in `protocol.ts`, then `tools.mdx`.\n\nTwo minutes: `git diff origin/main...HEAD --stat` lists four source files plus one changeset, and `git diff origin/main...HEAD -- '*.ts'` shows only comment lines.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvdvatdXFXe1sSbmiv\n"
+}

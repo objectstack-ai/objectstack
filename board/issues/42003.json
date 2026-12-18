@@ -1,0 +1,31 @@
+{
+  "number": 42003,
+  "kind": "issue",
+  "title": "Studio: extension types (object_extension, picklist_extension, position_extension) never appear in the menu or All types — the diagnostics sweep skips types with no type schema",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T11:44:37Z",
+  "updated_at": "2026-12-18T12:18:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42003",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (fleet follow-up) · Source: dev report 7839295750 on #41796 (PR #41919, round 4), out-of-scope finding · Parent: #41276\n\n## 维护者速读\n- **问题**：Studio 菜单里已经给 `position_extension` 排了位置（访问 → 高级），但打开配对的 `.custom` 包时那一行根本不出来，「所有类型」卡片显示「暂无」。`object_extension` 和 `picklist_extension` 也一样。这是这三个类型共有的老问题，不是 #41796 引入的。\n- **不用你定**：修显示问题，不改规则。\n\n## What is measured (showcase, fresh boot, after #41919's head cb673fb2)\n- With one published and one drafted `position_extension`, `/studio/com.example.showcase.custom` shows no row under 访问 高级, and All types reads \"None yet\".\n- `GET /api/v1/meta/diagnostics` (unscoped, `package=` the base, `package=` the pair) has no stats entry for `position_extension`, `object_extension` or `picklist_extension`.\n- Cause 1: `packages/metadata-protocol/src/protocol-meta-diagnostics.ts` (around L88–92) filters target types by `getMetadataTypeSchema`, which is undefined for all three extension types.\n- Cause 2: pair items are bound to the `.custom` package, while `useStudioMenuTypes` scopes `packagesByType` to the base.\n\n## Scope\n- The diagnostics sweep counts the extension types.\n- The Studio menu shows their rows for the pair.\n- One enumeration pin over every registered extension type, so the next one cannot drop out silently.\n\n## Done when\nOn a fresh showcase with one item of each extension type in the pair, each row appears in the Studio menu and All types, pinned by the enumeration.\n\nIf-never-done: ux — admins can't find the access and field adjustments they made in Studio's menu; they reach them only through Setup or a direct link."
+}

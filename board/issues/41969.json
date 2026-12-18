@@ -2,9 +2,9 @@
   "number": 41969,
   "kind": "pull_request",
   "title": "fix(lint)!: os build refuses arithmetic and previous. reads on created_at / updated_at at every flow and hook condition, as the publish gate does",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -12,6 +12,7 @@
   },
   "labels": [
     "documentation",
+    "pm:awaiting-merge",
     "size/m",
     "tests",
     "tooling"
@@ -22,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T08:14:09Z",
-  "updated_at": "2026-12-18T08:17:02Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-18T11:44:54Z",
+  "closed_at": "2026-12-18T11:44:53Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-18T11:44:53Z",
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41969",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgPpxfbLy8rm9q63LqKY3X2c)_\nFixes #41856\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — no skills/** text teaches a null guard on `created_at` / `updated_at`; the two docs pages that do (`content/docs/automation/hooks.mdx`, `content/docs/automation/flows.mdx`) are updated here, and the build finding names its own repair\n\n## 维护者速读\n\n- 应用作者在构建时:在\"新建后、更新后、删除后、更新前、删除前\"钩子和记录触发流程的条件里,对创建时间、更新时间做加减运算,或读上一版的创建时间而不先判空,以前构建通过、发布才被拒,现在构建就报错,和发布结果一致。\n- 属于空值守卫系列(注入系统列的判空校验)的构建与发布对齐收尾,替写这类钩子和流程的应用作者提前发现问题。\n- 只让构建更早报出发布本来就会拒的条件,发布结果不变;万一判断错,作者会在构建时看到多余的报错,撤回本次合并即恢复。\n- 无\n\n## What changes\n\n- `packages/lint/src/validate-expressions.ts`: the null-guard option `insertStamp` (a hook whose events include `beforeInsert` also judges the two stamped columns the object as read does not carry) is renamed `stampedColumns` and is now passed by every hook condition site, whatever the events, and by every record-triggered flow condition site (start, edge, decision branch). The ordering exception the door applies (`isStampedComparisonFinding`, #33246) is applied at the build over the same provisioned objects (`preStampProvisionedIndex`, #34194), so the only verdicts that move are those the door already gives: arithmetic on `record.created_at` / `record.updated_at`, and any read of `previous.created_at` / `previous.updated_at`, with no `!= null` guard. A hook on a read event and a write event (`afterFind` + `afterUpdate`) also gets the door's ordering verdict now, since not every event reads a stamped row.\n- The flow's bare spelling (`created_at`) is not added to the flattened bare-name set: the door's per-write snapshot judges no bare name, so adding it would make the build stricter than the door.\n- `validate-null-guards.ts` (named as likely in the dispatch order) needed no edit.\n- ADR-0087 semantic entry `flow-hook-condition-stamped-column-null-guard-at-build` (notice of the build-side narrowing, `relevantWhen: hooks, flows`), pinned in the two relevance tables.\n- `content/docs/automation/hooks.mdx` and `flows.mdx`: \"still need the guard at the publish gate\" becomes \"at `os build` and the publish gate alike\".\n- One changeset: `@objectstack/lint` minor, `@objectstack/spec` minor.\n\n## Tests\n\n- Premise re-measured on origin/main c7b91ab1 before the change (scratch test, deleted, never committed), build over the authored object and door (`runRuntimeAuthoringRules`) over the served one: `record.updated_at - record.created_at > duration('1h')` 0 findings at build against 3 at the door on `afterInsert`, `afterUpdate`, `afterDelete` and `beforeUpdate` hooks and on record-triggered flows (after-create, after-update, before-create, after-delete); `previous.created_at > timestamp(...)` 0 against 1 at the same sites.\n- New describe `#41856` in `packages/lint/src/validate-expressions.flow-null-guards.test.ts` (6 cases), each asserting the build's null-guard findings EQUAL the door's and are not empty: arithmetic on every after-stamp hook event (`afterInsert`, `afterUpdate`, `afterDelete`, `beforeUpdate`, `beforeDelete`, `afterInsert` + `afterUpdate`), single object and list; `previous.created_at` on the same; both conditions at the start, edge and branch of after-create, after-update and after-delete flows; the ordering on an `afterFind` + `afterUpdate` hook. CONTROL: the ordering over the current row and a guarded `previous.` read stay accepted at both; on an `external` object the ordering is refused at the build as at the door.\n- Ablation (source, lint tests read `src/`): the hook site back to `hookListsBeforeInsert(hook.events)` and the flow site without `stampedColumns`: `-t 41856` 5 failed / 1 passed (the accept-both CONTROL); restored (blob identical to the commit), 6 passed.\n\n<details><summary>Run readings (head 0d050641 unless stated)</summary>\n\n- lint: `vitest run --maxWorkers=2`: 278 files, 11037 passed / 5 skipped (VERDICT command-exit 0); `typecheck` VERDICT command-exit 0.\n- spec: `gen:migration-registry` + `vitest run --project local src/migrations`: 7 files, 272 passed / 14 todo; the two relevance tables: 66 passed / 14 todo.\n- Derived gate list (`dispatch-gates.mjs --commands`, 117 commands): 110 exit 0, at head 0d050641. NOT MEASURED, CI reads (7): `check-plugin-teardown-shape.mjs --self-test` (exit 3, shallow clone cannot reach its pinned fixture commit); `check:dual-build-cjs-loads` and `check:lean-entry-closure` (exit 3, PREREQUISITE NOT MET: packages outside the lint closure have no dist); `spec check:skill-examples` (exit 3, declarations not built); `cli test/migrate-meta-engine-guidance.test.ts` (exit 1 in the oclif manifest global setup: the cli closure is not built here); `check:query-options-erasure` and `check:type-check-debt` (exit 124, my 280 s per-command cap). None reads a file this diff changes beyond the generic build.\n\n</details>\n\n## Acceptance notes\n\n- Build and door now give the same verdict (refused) on both named expressions at every after-stamp hook and record-triggered flow site, with the same null-guard findings. The door also gives a date-arithmetic TYPE finding on `record.updated_at - record.created_at` (and on the flow's bare `updated_at - created_at`) that the build does not, because the build's field-type index reads the object as authored, without the injected columns. For the `record.` spelling the verdict already matches through the null guard; the bare flow spelling is still accepted at build and refused at the door by that type finding. Reported to the seat as a same-family finding, not fixed here (a different index, read by every expression site).\n- `overlap-check.mjs` at 0d050641: merges cleanly with origin/main, #41959 and #41779; textual conflict with #41631 (os-yushun, #41007, open since 12-16) in `validate-expressions.ts`. Whoever lands second merges main.\n\n## Verification\n\nRead first: `packages/lint/src/validate-expressions.ts` — the `stampedColumns` option of `checkNullGuards` (the risk hunk: which columns join the index and which findings the exception drops), then its two callers (`checkFlowNullGuards`, `hookNullGuards`).\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-expressions.flow-null-guards.test.ts -t 41856` should show 6 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY15Jx6NEkCTGrGrP8\n"

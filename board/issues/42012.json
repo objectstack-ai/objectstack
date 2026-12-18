@@ -1,0 +1,32 @@
+{
+  "number": 42012,
+  "kind": "issue",
+  "title": "metadata-protocol: a dashboard, report or email_template read or delete naming no package serves or removes by registration order when a package ships the same name another package holds as its own row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T13:32:18Z",
+  "updated_at": "2026-12-18T14:15:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42012",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet — out-of-scope finding from the #41357 dev report 7841808606 (PR #42011), filed by the seat.\n\n## What happens\nOn `dashboard`, `report` and `email_template`, package crm ships item X and package hr holds its own row X. A bare read or bare delete (no package named) answers by registration order:\n- crm registered first: the bare read serves crm's X, and the bare delete removes hr's row (200 reset).\n- crm registered last: both answer 409 RESOURCE_CONFLICT.\n\nThe same state gives two different answers depending only on load order. Ruling 7666203447 (#34402, 「一:各归各的应用」) makes an item (package, name), so a bare call over two holders should answer the same way (409 naming both) whatever the order.\n\n## Evidence\nMeasured in-process (protocol getMetaItem / deleteMetaItem, which GET/DELETE /api/v1/meta/TYPE/NAME delegate to; HTTP not measured) at main 8ad74a96. Dashboard: env kernel store-laid first served/200, last 409/409; no-env saved through the door, same shape. Report and email_template store-laid, same shape. Details in report 7841808606.\n\n## Relation\nSibling of #41357 (the page delete, fixed for 9 own-item types in #42011). The read half is new: #41357 covers delete only.\n\nRe-check: on main, run the #42011 integration test's pattern for type=dashboard with crm registered first; a 200 on bare delete means the premise holds."
+}

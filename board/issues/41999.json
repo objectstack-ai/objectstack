@@ -1,0 +1,31 @@
+{
+  "number": 41999,
+  "kind": "issue",
+  "title": "lint: a name bound by optMap / optFlatMap or the second variable of a two-variable comprehension is refused as an unbound root in a hook condition",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-18T11:27:08Z",
+  "updated_at": "2026-12-18T12:18:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41999",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (contract-review follow-up) · Source: fleet\nType: Task · area:build · Grade: p3 — nit N3 of contract review 7838902115 on PR #41991 (#33529). Sweep row.\nIf-never-done: customer-visible — a hook condition whose `optMap` / `optFlatMap` binder, or the second variable of a two-variable comprehension, is named like a root (`user`, `ctx`, …) would be refused at build and publish though it is bound.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open hook condition scope optMap comprehension bound variable` — none.\n\n## Work\n- Measure first whether cel-js accepts those forms in a hook condition. If it does, teach `packages/lint/src/validate-hook-condition-scope.ts` to treat those names as bound; pin build == door with a CONTROL.\n\n## Acceptance\nEither a pin showing cel-js refuses the form (no change), or the forms stay accepted at both doors."
+}
