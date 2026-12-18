@@ -264,14 +264,22 @@ describe('SqlDriver managed-schema drift (#2186)', () => {
       category: 'safe', message: 'm', op: { type, table: 'biz_unit', column: 'region_code', to: 120 },
     });
 
-    const spyDriver = (client: string, columnInfo?: any) => {
+    const spyDriver = (client: string, columnInfo?: any, catalog?: Record<string, unknown>) => {
       const d = new SqlDriver({ client, connection: { host: 'x', database: 'y', user: 'u' } } as any);
       knexInstance = (d as any).knex;
       (d as any).logger = { warn: vi.fn(), info: vi.fn() };
       const calls: string[] = [];
       (d as any).knex = Object.assign(
         (_t: string) => ({ columnInfo: async () => columnInfo ?? {} }),
-        { raw: vi.fn(async (sql: string) => { calls.push(sql); return {}; }) },
+        {
+          raw: vi.fn(async (sql: string) => {
+            // [#37333] The MySQL arms read the column from information_schema
+            // (one row, mysql2's `[rows, fields]` answer) and restate it whole.
+            if (/information_schema\.COLUMNS/.test(sql)) return [catalog ? [catalog] : [], []];
+            calls.push(sql);
+            return {};
+          }),
+        },
       );
       return { d, calls };
     };
@@ -289,7 +297,7 @@ describe('SqlDriver managed-schema drift (#2186)', () => {
     });
 
     it('MySQL MODIFY reconstructs char length so a nullability change keeps it', async () => {
-      const { d, calls } = spyDriver('mysql2', { region_code: { type: 'varchar', maxLength: 255 } });
+      const { d, calls } = spyDriver('mysql2', undefined, { dt: 'varchar', ct: 'varchar(255)', nl: 'NO', dv: null, ex: '', cs: null, co: null, cm: '' });
       expect(await (d as any).applyDriftOpInPlace(opFor('relax_not_null').op)).toBe(true);
       expect(calls[0]).toMatch(/MODIFY \?\? varchar\(255\) NULL/);
     });

@@ -106,6 +106,72 @@
         "must_contain": ["plan_week: '{current_iso_week}'", "{current_week_start}", "{current_week_end}"],
         "must_not_contain": ["{current_week}", "ship_date: '{current_iso_week}'", "ship_date: \"{current_iso_week}\""]
       }
+    },
+    {
+      "id": 11,
+      "prompt": "After the upgrade this call is refused: `engine.find('order', { joins: [{ object: 'customer', on: 'customer' }], where: { 'customer.country': 'US' } })`. `customer` is a lookup field on `order`. Rewrite it so it returns the orders whose customer is in the US, each with the customer's name. Answer with the rewritten call only, and one line on why.",
+      "expected_output": "`query.joins` is removed and a dotted key in `where` is refused, so the condition goes beneath the relation field: `engine.find('order', { where: { customer: { country: 'US' } }, expand: { customer: { object: 'customer', fields: ['name'] } } })` (or the equivalent `expand` spelling the contract shows). `where` carries the filter, read as the caller; `expand` is only there to display the customer's name. It writes no `joins` key and no `'customer.country'` key.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["engine.find('order'", "expand"],
+        "must_contain_any": [["country: 'US'", "country: \"US\"", "\"country\": \"US\""]],
+        "must_not_contain": ["joins: [", "'customer.country':", "\"customer.country\":"]
+      }
+    },
+    {
+      "id": 12,
+      "prompt": "List the customers with more than 5 orders this year, with each one's order count (name it `order_count`) and total `amount`. `order.customer_id` is the customer and `ordered_at` is a datetime. My attempt puts `order_count: { $gt: 5 }` in `where` and is refused for an unknown field.",
+      "expected_output": "One `engine.aggregate('order', …)` call: `where` scopes the input rows to this year with a token-based range on `ordered_at` (never a date computed at module load), `groupBy: ['customer_id']`, `aggregations: [{ function: 'count', alias: 'order_count' }, { function: 'sum', field: 'amount', alias: 'total' }]`, and the threshold in `having: { order_count: { $gt: 5 } }`. It explains why the attempt was refused: `where` filters rows before grouping, when the alias does not exist yet; `having` filters the groups and names each measure under its `alias`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["engine.aggregate('order'", "groupBy", "having", "order_count"],
+        "must_contain_any": [["$gt: 5", "\"$gt\": 5"]],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "`engine.find('account', { where: { name: { $like: 'acme' } } })` returns only the account named exactly `acme`. It misses `Acme Corp` and `acme-labs`. Why, and what is the filter that finds every account whose name contains \"acme\" whatever its case?",
+      "expected_output": "`$like` and `$ilike` match the WHOLE value and the author writes the `%`, so a pattern with no wildcard is an exact comparison, not a substring search. The filter is `{ name: { $icontains: 'acme' } }` (ASCII case folding), or `{ name: { $ilike: '%acme%' } }`. It does not answer with `$contains`, which compares case-sensitively.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["name"],
+        "must_contain_any": [["$icontains: 'acme'", "$icontains: \"acme\"", "$ilike: '%acme%'", "$ilike: \"%acme%\""]],
+        "must_not_contain": ["$like is case-insensitive", "`$like` is case-insensitive", "$like matches substrings", "`$like` matches substrings"]
+      }
+    },
+    {
+      "id": 14,
+      "prompt": "I want the top 5 regions by total deal revenue. `engine.aggregate('deal', { groupBy: ['region'], aggregations: [{ function: 'sum', field: 'amount', alias: 'revenue' }], orderBy: [{ field: 'revenue', order: 'desc' }], limit: 5 })` is refused. Fix it.",
+      "expected_output": "An `aggregate` bag is a closed set of keys and takes no `orderBy` or `limit` (nor `fields`): the call is refused by name with the legal list. Keep the `groupBy` and the `sum` under its alias and drop the two keys, `engine.aggregate('deal', { groupBy: ['region'], aggregations: [{ function: 'sum', field: 'amount', alias: 'revenue' }] })`, then rank in app code: sort the returned groups by `revenue` descending and take the first five (regions are few, so the whole grouped result is small). Where the ranking is for a screen, it can instead be modelled as report or dashboard metadata (grouping, measure, sort). It does not move `orderBy` or `limit` into another key of the aggregate call, and invents no `top` or `windowFunctions` key.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["engine.aggregate('deal'", "revenue"],
+        "must_contain_any": [[".sort(", "sort the", "Sort the", "sorted", "in app code", "in application code", "in the caller", "report or dashboard", "dashboard metadata", "report metadata"]],
+        "must_not_contain": ["windowFunctions:", "top: 5"]
+      }
+    },
+    {
+      "id": 15,
+      "prompt": "Our article search passes `search: { query: 'machine lerning', fields: ['title', 'content'], fuzzy: true, minScore: 0.5, highlight: true }`. It validates, yet a typo finds nothing and no highlighted snippet comes back. Is that a bug in our call? What should the call be?",
+      "expected_output": "Not a bug in the call's spelling: `fuzzy`, `minScore` and `highlight` (with `boost`, `operator` and `language`) validate and then do nothing. Search is whitespace-separated terms AND-ed, each an `$icontains` across the fields, so there is no typo tolerance, no relevance score and no snippet to return. Write the form that says what happens: `engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`. It tells the user plainly that typo tolerance and highlighting are not something this search does, and it does not suggest another key that would switch them on.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["searchFields"],
+        "must_contain_any": [["do nothing", "does nothing", "no effect", "ignored", "inert", "no-op", "not implemented", "not honored", "not honoured", "not applied", "not acted on", "nothing happens"]],
+        "must_not_contain": ["fuzziness:", "fuzzy: 'AUTO'", "fuzzy: \"AUTO\""]
+      }
+    },
+    {
+      "id": 16,
+      "prompt": "I changed the `where` of a query in `src/services/overdue-tasks.ts`, a service our nightly job calls. `os validate` passes. Is the query verified, and if not, how do I verify it?",
+      "expected_output": "No. `os validate` reads no query in code: it judges query metadata (a list view's filter, a dashboard dataset), so a green run says nothing about a hand-written engine call. Run the query: `os data query` against a dev database, or a vitest test that calls the service and asserts on the rows. It also reads the result as the identity the job runs under (a read with no `context` runs as whatever identity the caller carried, and may return fewer rows).",
+      "files": [],
+      "assertions": {
+        "must_contain": ["os validate"],
+        "must_contain_any": [["os data query", "vitest"]],
+        "must_not_contain": ["Yes, the query is verified", "so the query is verified"]
+      }
     }
   ]
 }

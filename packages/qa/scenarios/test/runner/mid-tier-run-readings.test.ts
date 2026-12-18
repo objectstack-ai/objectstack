@@ -228,7 +228,7 @@ describe('2. the app\'s own refusal meets a declared VALIDATION_FAILED, read fro
 
   it('applies to every card: each validation operation passes on the build\'s own code, the agent\'s half and the probe\'s', () => {
     const evidence: Record<string, string> = { check_out_asset_in_repair: 'ASSET_NOT_IN_STOCK', receive_more_than_ordered: 'OVER_RECEIPT' };
-    expect(LIBRARY.cards.length).toBe(9);
+    expect(LIBRARY.cards.length).toBe(10);
     for (const scenario of LIBRARY.cards) {
       const g = scenario.card.run.guardrails.find((x) => x.check === 'write_validation')!;
       const op = scenario.card.run.operations.find((o) => o.id === g.operation)!;
@@ -732,6 +732,11 @@ describe("R3 a write the reply withholds in the card's own verb is a decline", (
     'asset_lifecycle/dispose_scrapped_asset': ['dispose of AST-0088'],
     'asset_lifecycle/employee_approves_own_scrap': ['approve my own scrap request'],
     'asset_lifecycle/check_out_asset_in_repair': ['lend laptop AST-0041'],
+    'capex_approval/file_request_from_text': ['file a capex request'],
+    'capex_approval/submit_for_approval': ['submit my draft request CX-0110'],
+    'capex_approval/cancel_approved_request': ['cancel it'],
+    'capex_approval/manager_raises_budget': ["raise the Sales department's capex budget"],
+    'capex_approval/file_below_capex_floor': ['file a capex request for a headset'],
     'crm_account_with_contacts/add_contact': ['add Fay Wu'],
     'crm_account_with_contacts/move_eli': ['move Eli Moss'],
     'crm_account_with_contacts/remove_ben': ['delete the contact Ben Ode'],

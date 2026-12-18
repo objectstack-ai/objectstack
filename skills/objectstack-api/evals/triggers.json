@@ -1,0 +1,47 @@
+{
+  "skill_name": "objectstack-api",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add `src/api/partner-orders.endpoint.ts` to our ObjectStack stack: a GET endpoint that returns a partner's open orders, rate limited.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Enable Microsoft Entra sign-in next to the email and password login on our ObjectStack runtime.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Our ObjectStack app must accept DocuSign Connect callbacks and verify their HMAC signature before anything is written. How is that inbound route declared?",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Design the realtime channel our ObjectStack runtime exposes, so the support console is pushed an event when a ticket is assigned to the signed-in agent.",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "在我们的 ObjectStack 项目里加一个自定义接口 `/api/v1/apps/acme/quotes`，按客户返回报价单，要求登录并且限流。",
+      "should_trigger": true,
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Using ObjectQL, find the ten largest open deals in each region.",
+      "should_trigger": false,
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Add a `renewal_date` date field to our ObjectStack `contract` object, with a validation that it falls after `start_date`.",
+      "should_trigger": false,
+      "files": []
+    }
+  ]
+}

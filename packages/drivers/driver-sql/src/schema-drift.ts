@@ -44,6 +44,7 @@ import type { SchemaDiffEntry } from '@objectstack/spec/shared';
 import { SystemFieldName } from '@objectstack/spec/system';
 
 import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
+import { mysqlTextColumnDefault } from './mysql-column-restatement.js';
 
 // ───────────────────────────────────────────────────────────────────────
 // Unique-scope vocabulary (ADR-0120)
@@ -1534,9 +1535,17 @@ export function diffManagedTable(args: {
     // since #37320 a fresh one carries the EXPRESSION form, read as an
     // expression by `physicalDefaultLiteral`, and one an earlier release
     // created carries no DEFAULT at all).
+    //
+    // [#37333] Except on a MySQL TEXT column, whose only DEFAULT is that
+    // expression form: `mysqlTextColumnDefault` reads `_utf8mb4\'d\'` as the
+    // literal `d` it carries, so a changed or removed declared default is
+    // judged there like any other, and a column with no DEFAULT under a
+    // declared literal is reported too (the arm after the literal one). The
+    // apply arms restate a TEXT column by MODIFY, the one form MySQL takes.
     {
       const dv = field.defaultValue;
-      const physical = physicalDefaultLiteral(col.defaultValue);
+      const mysqlText = dialect === 'mysql' && isTextFamilyColumn(col.type);
+      const physical = (mysqlText ? mysqlTextColumnDefault(col.defaultValue) : undefined) ?? physicalDefaultLiteral(col.defaultValue);
       const multiValue = isMultiValueField({ type: String(field.type ?? ''), multiple: field.multiple === true });
       if (physical.kind === 'literal' && !multiValue) {
         if ((dv === undefined || dv === null) && col.nullable) {
@@ -1613,6 +1622,32 @@ export function diffManagedTable(args: {
             });
           }
         }
+      }
+      // [#37333] A MySQL TEXT column with no DEFAULT under a declared
+      // literal: one an earlier release created (before #37320 no DEFAULT
+      // reached a TEXT column). An insert that omits the field stores NULL
+      // there, or is refused under NOT NULL, where a new database stores the
+      // declared value. Restating it rewrites no stored row: `safe`.
+      if (
+        mysqlText && physical.kind === 'none' && !multiValue
+        && (typeof dv === 'string' || typeof dv === 'number' || typeof dv === 'boolean') && !isRuntimeDefaultValue(dv)
+      ) {
+        out.push({
+          kind: 'default_mismatch',
+          remoteName: table,
+          table,
+          column: fieldName,
+          expected: `DEFAULT ${quoteDefaultForMessage(String(dv))}`,
+          actual: '(no column default)',
+          severity: 'warning',
+          category: 'safe',
+          op: { type: 'set_column_default', table, column: fieldName },
+          message:
+            `${table}.${fieldName}: the field declares the default ${quoteDefaultForMessage(String(dv))}, but the TEXT ` +
+            `column carries no DEFAULT — every insert that omits the field stores NULL here (or is refused, on a NOT ` +
+            `NULL column), where a new database stores the declared value. Restating the default is non-destructive ` +
+            `and rewrites no stored row. ${SAFE_COLUMN_REMEDY}`,
+        });
       }
     }
 

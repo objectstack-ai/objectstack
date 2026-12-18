@@ -24,18 +24,29 @@
  *
  * - §1, no server: the MySQL DDL `createColumn` compiles, through knex's own
  *   compiler on a driver that never connects.
- * - §2, SQLite and live MySQL: the stored value, fresh and on `ADD COLUMN` to a
- *   populated table. PostgreSQL is not a cell here: it stores the
- *   `timestamptz` text in the server's zone, a separate finding this file does
- *   not change.
+ * - §2, SQLite, live MySQL and live PostgreSQL: the stored value, fresh and on
+ *   `ADD COLUMN` to a populated table.
+ * - §3, no server: the PostgreSQL DDL.
+ *
+ * ## PostgreSQL
+ *
+ * `nowColumnDefault` answered `CURRENT_TIMESTAMP` for a non-temporal type on
+ * PostgreSQL too, which a `text` / `varchar(n)` column takes by casting the
+ * `timestamptz` to text in the SERVER's zone. Measured on PostgreSQL 16 with
+ * an `Asia/Shanghai` server at 2a745661: an omitting insert stored
+ * `'2026-12-17 06:42:53.747569+08'`, where SQLite and MySQL store the
+ * canonical UTC instant. It now stores the same canonical instant, through
+ * `PG_NOW_TEXT_COLUMN_DEFAULT_SQL`.
  *
  *   OS_TEST_MYSQL_URL=mysql://root:root@127.0.0.1:3306/conformance \
+ *   OS_TEST_POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/conformance \
  *     pnpm --filter @objectstack/driver-sql exec vitest run sql-driver-37333-mysql-now-text-default
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqlDriver } from './index.js';
 import { MYSQL_NOW_TEXT_COLUMN_DEFAULT_SQL } from './sql-driver-column-creation.js';
+import { PG_NOW_TEXT_COLUMN_DEFAULT_SQL } from './sql-driver-schema-sync.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 /** The canonical instant, as SQLite's `NOW()` default writes it in a non-temporal column. */
@@ -127,9 +138,9 @@ function measure(cell: DialectCell): void {
       expect(await driver.detectManagedDrift([obj as any])).toEqual([]);
     }, 60_000);
 
-    // MySQL only: SQLite refuses a non-constant DEFAULT on this ADD COLUMN and
+    // MySQL and PostgreSQL: SQLite refuses a non-constant DEFAULT on this ADD COLUMN and
     // takes its own road (#37413: backfill, then `set_column_default` drift).
-    if (cell.id === 'mysql') it('on ADD COLUMN to a populated table, under storage.notNull: the existing rows take the instant', async () => {
+    if (cell.id !== 'sqlite') it('on ADD COLUMN to a populated table, under storage.notNull: the existing rows take the instant', async () => {
       const before = { name: TABLE, fields: { title: { type: 'string' } } };
       const driver = await boot(before);
       await insertOmitting(driver, 'old');
@@ -145,7 +156,31 @@ function measure(cell: DialectCell): void {
   });
 }
 
+describe('#37333 §3 — the PostgreSQL DDL of a NOW() default on a textual column', () => {
+  const driver = new SqlDriver({ client: 'pg', connection: 'postgres://u:p@127.0.0.1:1/never_connected' } as any);
+  const columnDdl = (field: Record<string, unknown>): string => {
+    const sql: string = (driver as any).knex.schema
+      .createTable('t', (t: any) => (driver as any).createColumn(t, 'c', field))
+      .toString();
+    return sql.slice(sql.indexOf('"c"'), sql.lastIndexOf(')'));
+  };
+
+  it.each([
+    ['text', { type: 'text', defaultValue: 'NOW()' }, '"c" text'],
+    ['string, maxLength 50', { type: 'string', maxLength: 50, defaultValue: 'NOW()' }, '"c" varchar(50)'],
+  ])('%s: the canonical-instant expression, never the server-zone cast', (_label, field, head) => {
+    expect(columnDdl(field)).toBe(`${head} default ${PG_NOW_TEXT_COLUMN_DEFAULT_SQL}`);
+  });
+
+  it.each([
+    ['NOW() on datetime', { type: 'datetime', defaultValue: 'NOW()' }, '"c" timestamptz default CURRENT_TIMESTAMP'],
+    ['NOW() on date', { type: 'date', defaultValue: 'NOW()' }, `"c" date default (timezone('utc', now())::date)`],
+    ['a literal on text', { type: 'text', defaultValue: 'd' }, `"c" text default 'd'`],
+  ])('%s: unchanged', (_label, field, ddl) => {
+    expect(columnDdl(field)).toBe(ddl);
+  });
+});
+
 for (const cell of DIALECT_CELLS) {
-  if (cell.id === 'pg') continue;
   declareDialectCell(cell, 'NOW() on a textual column (#37333)', measure);
 }
