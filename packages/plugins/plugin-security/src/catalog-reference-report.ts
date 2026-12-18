@@ -115,7 +115,9 @@ import {
   catalogEntryAddress,
   describeCallerlessPermissionSetUses,
   findCallerlessPermissionSetDoubleHolders,
+  positionGrantedSets,
   type CallerlessPermissionSetDoubleHolder,
+  type PositionAdjustmentSkip,
   resolveCatalogReference,
   staleGrantBesideBoundGrant,
   storedPermissionSetScope,
@@ -248,6 +250,18 @@ export interface PositionNamingUnresolvedSets {
   refusals?: PositionSetRefusal[];
 }
 
+/** [ADR-0168 D3, D4.7] One `position_extension` row of a position that is not served as its difference. */
+export interface PositionExtensionFinding {
+  /** The position the row is filed under. */
+  position: string;
+  /** `unreadable`: the pair's row does not parse; `skipped`: not the pair's difference. */
+  status: 'unreadable' | 'skipped';
+  /** The package that wrote the row (`null`: none). */
+  packageId: string | null;
+  /** For `unreadable`, what the parse said; for `skipped`, why it is not the difference. */
+  reason: string;
+}
+
 /** [ADR-0150 D3] One permission-set name a position cannot resolve, and why: every candidate named, none picked. */
 export interface PositionSetRefusal {
   permissionSet: string;
@@ -269,6 +283,14 @@ export interface CatalogReferenceReport {
   organizations: OrganizationCatalogReferences[];
   /** Position definitions naming a permission set the catalog does not resolve, by position name. */
   positions: PositionNamingUnresolvedSets[];
+  /**
+   * [ADR-0168 D3, D4.7] `position_extension` rows that are not served as the
+   * customer's difference: the pair's own row that cannot be read (the
+   * position distributes no set until it is repaired or deleted), and rows
+   * skipped — another package's, or one aimed at a position no difference may
+   * target. Absent when none.
+   */
+  positionExtensions?: PositionExtensionFinding[];
   /** [ADR-0150 D3, ruling 2026-12-11] Names resolved with no package that two or more packages hold — absent when none. */
   callerlessDoubleHolders?: CallerlessPermissionSetDoubleHolder[];
   /** The objects this composition does not provision; their part of the report was not read. */
@@ -552,19 +574,46 @@ export async function collectCatalogReferences(
       }
     }
 
+    const extensionFindings: PositionExtensionFinding[] = [];
+    const skippedFinding = (position: string, skip: PositionAdjustmentSkip): PositionExtensionFinding => ({
+      position,
+      status: 'skipped',
+      packageId: skip.packageId,
+      reason: skip.reason === 'not-the-pair'
+        ? 'written by a package that is not the paired `.custom` package of the position\'s app (ADR-0168 D3)'
+        : 'aimed at a position no difference may target: a built-in, platform or environment position (ADR-0168 D5 row 2)',
+    });
     for (const entry of await listPositions(deps.catalog)) {
-      const declared = entry?.definition?.permissionSets;
-      if (!Array.isArray(declared)) continue;
+      if (!entry || typeof entry.name !== 'string') continue;
+      // [ADR-0168 D3.2] The EFFECTIVE sets, each in the scope the one function
+      // answers: the app's sets from the position's package (ADR-0150 D7), an
+      // added set from the package written on it — so an added set whose
+      // package was uninstalled is named here as resolving to nothing.
+      let granted: Awaited<ReturnType<typeof positionGrantedSets>>;
+      try {
+        granted = await positionGrantedSets(deps.catalog, entry);
+      } catch (e) {
+        throw new ReportStop('catalog-unreadable', 'the security catalog', e);
+      }
+      for (const skip of granted.skipped) extensionFindings.push(skippedFinding(entry.name, skip));
+      if (granted.adjustment === 'unreadable') {
+        extensionFindings.push({
+          position: entry.name,
+          status: 'unreadable',
+          packageId: granted.adjustmentPackageId ?? null,
+          reason: 'the row does not parse as a position extension, so the position distributes no permission set (ADR-0168 D4.7)',
+        });
+      }
       const unresolved: string[] = [];
       const refusals: PositionSetRefusal[] = [];
-      for (const value of declared) {
-        const name = nameOf(value);
-        if (name === undefined || unresolved.includes(name)) continue;
-        // [ADR-0150 D7] Resolved from the position, as the authorization
+      for (const set of granted.sets) {
+        const name = set.name;
+        if (unresolved.includes(name)) continue;
+        // [ADR-0150 D7] Resolved in the set's own scope, as the authorization
         // resolver grants it — never by the bare name alone.
         let answer: Awaited<ReturnType<typeof resolveCatalogReference>>;
         try {
-          answer = await resolveCatalogReference(deps.catalog, 'permission', name, { position: entry });
+          answer = await resolveCatalogReference(deps.catalog, 'permission', name, set.scope);
         } catch (e) {
           throw new ReportStop('catalog-unreadable', 'the security catalog', e);
         }
@@ -582,6 +631,7 @@ export async function collectCatalogReferences(
         ...(refusals.length > 0 ? { refusals } : {}),
       });
     }
+    if (extensionFindings.length > 0) report.positionExtensions = extensionFindings;
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
     report.stopped = e.stop;
@@ -589,6 +639,7 @@ export async function collectCatalogReferences(
     report.stoppedError = errorText(e.reason);
     report.organizations = [];
     report.positions = [];
+    delete report.positionExtensions;
     return report;
   }
 
@@ -764,6 +815,23 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
     );
   }
 
+  const extensionFindings = report.positionExtensions ?? [];
+  if (extensionFindings.length > 0) {
+    logError(
+      logger,
+      `[security] ${extensionFindings.length} position adjustment(s) (\`position_extension\`) are not served as the ` +
+        "customer's difference. An unreadable row of a position's paired `.custom` package makes the position " +
+        'distribute no permission set — not even the app\'s own — until the row is repaired or deleted (ADR-0168 ' +
+        'D4.7); who holds the position is unchanged. A skipped row was written by another package, or aims at a ' +
+        "position no adjustment may target, and changes nothing (ADR-0168 D3). Fix: correct or delete each row in " +
+        'Setup, or delete it from the package that wrote it.',
+      {
+        count: extensionFindings.length,
+        positionExtensions: listed(extensionFindings.map((f) => ({ ...f }))),
+      },
+    );
+  }
+
   const doubles = report.callerlessDoubleHolders ?? [];
   if (doubles.length > 0) {
     logError(
@@ -782,7 +850,8 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
     );
   }
 
-  const clean = report.organizations.length === 0 && report.positions.length === 0 && doubles.length === 0;
+  const clean = report.organizations.length === 0 && report.positions.length === 0 && doubles.length === 0
+    && extensionFindings.length === 0;
   // A composition with neither object has no assignment or grant to report on.
   if (clean && report.absent.length < 2) {
     logger?.info?.(
