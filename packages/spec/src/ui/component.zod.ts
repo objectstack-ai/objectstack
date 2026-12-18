@@ -2587,7 +2587,7 @@ function totalFieldWithoutAmountFieldRefusal(surface: string, keptColumn: string
       + '`amountField`, the child column that sum is taken from, and no column is summed for its name. Add '
       + `\`amountField\` naming the numeric child column to sum (${keptColumn}), or delete \`totalField\` to save `
       + 'the lines without a parent total. '
-      + 'Since @objectstack/spec 19.0.0 a `totalField` without `amountField` is refused. '
+      + 'Since @objectstack/spec 19.1.0 a `totalField` without `amountField` is refused. '
       + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
   };
 }
