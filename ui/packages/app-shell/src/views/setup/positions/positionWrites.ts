@@ -28,6 +28,15 @@
  *    (`publishDetailSave`); none was pending before it, so a refused change
  *    leaves nothing pending.
  *  - A delete is the item's delete door, at the package that holds it.
+ *  - objectstack#41800, ADR-0168 D3.2 — an installed app's position is
+ *    adjusted through the app pair's `position_extension` row
+ *    ({@link adjustPosition}) with the same pins: the row as authored (none on
+ *    a first write, which is the create pin), never over a foreign draft, an
+ *    edit's publish pinned to the row read; a change that leaves the row
+ *    empty, and 「恢复应用默认」, delete it. ⛔ The app's `position` item is
+ *    never written, and the pair's id is the ensure door's answer. S11's
+ *    single permission is two writes in order — the supplemental set, then
+ *    the row's entry ({@link addSinglePermission}).
  *
  * Every refusal reaches the caller with the server's error, never a guess.
  */
