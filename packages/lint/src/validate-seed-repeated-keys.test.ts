@@ -17,7 +17,7 @@ const TASK = {
   name: 'pr_task',
   label: 'Task',
   sharingModel: 'private',
-  fields: { name: { type: 'text', label: 'Name' }, code: { type: 'text', label: 'Code' }, n: { type: 'number', label: 'N' } },
+  fields: { name: { type: 'text', label: 'Name' }, sku: { type: 'text', label: 'Sku' }, n: { type: 'number', label: 'N' } },
 };
 
 const seed = (records: Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
@@ -49,10 +49,10 @@ describe('validateSeedRepeatedKeys (#41938)', () => {
 
   it('judges a composite key on every component, and every live mode', () => {
     expect(judge(seed(
-      [{ name: 'y', code: 'c1' }, { name: 'y', code: 'c2' }, { name: 'y', code: 'c1' }],
-      { externalId: ['name', 'code'], mode: 'update' },
+      [{ name: 'y', sku: 'c1' }, { name: 'y', sku: 'c2' }, { name: 'y', sku: 'c1' }],
+      { externalId: ['name', 'sku'], mode: 'update' },
     ))).toEqual([
-      [SEED_RECORD_KEY_REPEATED, 'data[0].records[2].name', 'seed record 2 repeats the externalId \'name+code\' key of record 0 '],
+      [SEED_RECORD_KEY_REPEATED, 'data[0].records[2].name', 'seed record 2 repeats the externalId \'name+sku\' key of record 0 '],
     ]);
     expect(judge(seed([{ name: 'x' }, { name: 'x' }], { mode: 'ignore' }))).toHaveLength(1);
   });
@@ -75,7 +75,7 @@ describe('validateSeedRepeatedKeys (#41938)', () => {
   });
 
   it('control: distinct keys pass', () => {
-    expect(judge(seed([{ name: 'e' }, { name: 'f' }]), seed([{ name: 'y', code: 'c1' }, { name: 'y', code: 'c2' }], { externalId: ['name', 'code'] }))).toEqual([]);
+    expect(judge(seed([{ name: 'e' }, { name: 'f' }]), seed([{ name: 'y', sku: 'c1' }, { name: 'y', sku: 'c2' }], { externalId: ['name', 'sku'] }))).toEqual([]);
   });
 
   it('is registered as a gating rule on all three commands', () => {

@@ -81,7 +81,7 @@ function createMetadata(): IMetadataService {
   const objects: Record<string, any> = {
     probe_obj: {
       name: 'probe_obj',
-      fields: { name: { type: 'text' }, code: { type: 'text' }, n: { type: 'number' } },
+      fields: { name: { type: 'text' }, sku: { type: 'text' }, n: { type: 'number' } },
     },
   };
   return {
@@ -172,15 +172,15 @@ describe('[#41938] a seed record that repeats a key of its dataset', () => {
 
   it('judges a composite key on every component, and refuses in `update` mode too', async () => {
     const { engine, store } = createEngine({
-      probe_obj: [{ id: 'row-1', name: 'x', code: 'c1', n: 0 }],
+      probe_obj: [{ id: 'row-1', name: 'x', sku: 'c1', n: 0 }],
     });
     const composite = await load(engine, [dataset(
-      [{ name: 'y', code: 'c1', n: 1 }, { name: 'y', code: 'c2', n: 2 }, { name: 'y', code: 'c1', n: 3 }],
-      { externalId: ['name', 'code'] },
+      [{ name: 'y', sku: 'c1', n: 1 }, { name: 'y', sku: 'c2', n: 2 }, { name: 'y', sku: 'c1', n: 3 }],
+      { externalId: ['name', 'sku'] },
     )]);
     expect(composite.errors.map((e) => e.recordIndex)).toEqual([2]);
-    expect(composite.errors[0].field).toBe('name, code');
-    expect(composite.errors[0].message).toContain('(name = "y", code = "c1")');
+    expect(composite.errors[0].field).toBe('name, sku');
+    expect(composite.errors[0].message).toContain('(name = "y", sku = "c1")');
     expect(store.probe_obj.filter((r) => r.name === 'y')).toHaveLength(2);
 
     const update = await load(engine, [dataset([{ name: 'x', n: 7 }, { name: 'x', n: 8 }], { mode: 'update' })]);
