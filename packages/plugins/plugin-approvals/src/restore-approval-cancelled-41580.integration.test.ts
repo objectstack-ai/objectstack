@@ -36,6 +36,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RECYCLE_BIN_ENTRY_FIELDS, RECYCLE_BIN_RESTORE_REFUSAL_CODES, RECYCLE_BIN_RESTORE_REFUSAL_STATUS } from '@objectstack/spec/data';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -133,11 +134,11 @@ async function submit(rig: Rig, object: string, recordId: string): Promise<void>
 }
 
 const rowOf = async (engine: ObjectQL, object: string, id: string) =>
-  ((await engine.find(object, { where: { id }, context: SYSTEM } as any)) as any[])[0];
+  ((await engine.find(object, { where: { id }, context: SYSTEM } satisfies EngineQueryOptions)) as any[])[0];
 const entryOf = async (engine: ObjectQL, recordId: string) =>
-  ((await engine.find('sys_recycle_bin', { where: { record_id: recordId }, context: SYSTEM } as any)) as any[])[0];
+  ((await engine.find('sys_recycle_bin', { where: { record_id: recordId }, context: SYSTEM } satisfies EngineQueryOptions)) as any[])[0];
 const requestsOf = async (engine: ObjectQL, recordId: string) =>
-  (await engine.find('sys_approval_request', { where: { record_id: recordId }, context: SYSTEM } as any)) as any[];
+  (await engine.find('sys_approval_request', { where: { record_id: recordId }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
 
 /** The refusal a restore throws, as the code and status a reader branches on and the row it names. */
 async function refusalOf(engine: ObjectQL, entryId: string) {

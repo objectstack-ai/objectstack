@@ -829,8 +829,11 @@ empty: restore, purge and empty stay per object.
 
 A restore that cannot write the entry back answers `409` with the reason and writes
 nothing: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
-`RESTORE_PACKAGE_UNINSTALLED`, or `RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
-the parent's entry (`parentEntryId`) so it can be restored first.
+`RESTORE_PACKAGE_UNINSTALLED`, `RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
+the parent's entry (`parentEntryId`) so it can be restored first, or
+`RESTORE_APPROVAL_CANCELLED`, when the row was deleted mid-approval and the delete cancelled
+that approval, so it would come back pending with nothing left to decide it: create the
+record again and submit it for approval.
 
 **Constraint Violations:**
 Database constraint failures are surfaced as structured errors. For example, a
