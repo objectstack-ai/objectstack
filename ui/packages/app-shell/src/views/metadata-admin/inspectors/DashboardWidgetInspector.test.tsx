@@ -45,6 +45,8 @@ vi.mock('../previews/useDatasetCatalog', () => ({
 // Pay the dynamic `@objectstack/formula` / `@objectstack/lint` load at collection, never inside a case's
 // clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
 import { DashboardWidgetInspector, datasetSwitchPatch, filterBindingFieldOptions } from './DashboardWidgetInspector';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
