@@ -173,6 +173,16 @@ const SITES: ReadonlyArray<Site & {
         viewOnlyBy: 'const bound = row.canonicalType === \'view\' ? boundPackageOf(row.options.packageId) : undefined;',
     },
     {
+        file: 'protocol-lent-envelope-heal.ts', member: 'layHandedBackExpansions', args: 'row.type, stateTenantAuthorship(item), \'name\'',
+        disposition: 'yes, view only: skips a name another package ships',
+        path: '[#41033] the uninstall heal (healLentEnvelopes, from the registry\'s onPackageUninstalled), for a handed-back view container row, just before the row is handed back to hydrateOverlayIntoRegistry, whose reconcile registers the same names again',
+        why: 'an expansion of the stored container, as the reconcile expands it, stated tenant-authored, only where the bare '
+            + 'entry still wears the uninstalled package\'s envelope; a name another installed package ships is skipped, as '
+            + 'the reconcile skips it (the uninstalled package asked as the name\'s own, so the entry it lent is no other '
+            + 'package\'s artifact)',
+        viewOnlyBy: 'if (row.canonicalType !== \'view\' || typeof row.host.expandRuntimeViewContainer !== \'function\') return;',
+    },
+    {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.
         // [#30147] The reconcile's body moved to its facet module by the codemod's members pass; the disposition is unchanged.
         file: 'protocol-registry-hydration.ts', member: 'reconcileViewExpansions', args: 'type, item, \'name\' as any',
