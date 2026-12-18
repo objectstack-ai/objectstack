@@ -4773,7 +4773,7 @@ export class ObjectQLPlugin implements Plugin {
    * bundle at boot — a published `action` row was stored + listed but never
    * executable, before OR after a restart.
    *
-   * Sources, unioned by `<object>:<name>` (fresher DB row wins):
+   * Sources, unioned by `<package>|<object>:<name>` (fresher DB row wins):
    *   1. `metadataService.loadMany('action')` — FS-scanned action items;
    *   2. authored `sys_metadata` rows (standalone AND object-embedded) via
    *      {@link readAuthoredActionRows}.
@@ -4821,12 +4821,22 @@ export class ObjectQLPlugin implements Plugin {
     const authoredActions = await this.readAuthoredActionRows(ctx);
     if (serviceActions === null && authoredActions === null) return; // nothing readable — keep current registrations
 
+    // [ADR-0150 D4, #41815] The package a row is stamped with is the
+    // coordinate its body binds at: a real `_packageId`, never the
+    // `sys_metadata` sentinel a package-less row carries. It is part of the
+    // union key too, so two packages' rows of one name on one object each
+    // bind their own body.
+    const packageOf = (a: any): string | undefined => {
+      const id = a?._packageId;
+      return typeof id === 'string' && id !== '' && id !== 'sys_metadata' ? id : undefined;
+    };
+    const unionKey = (a: any): string => `${packageOf(a) ?? ''}|${standaloneActionOwnerKey(a)}:${a.name}`;
     const byKey = new Map<string, any>();
     for (const a of serviceActions ?? []) {
-      if (a && typeof a.name === 'string') byKey.set(`${standaloneActionOwnerKey(a)}:${a.name}`, a);
+      if (a && typeof a.name === 'string') byKey.set(unionKey(a), a);
     }
     for (const a of authoredActions ?? []) {
-      if (a && typeof a.name === 'string') byKey.set(`${standaloneActionOwnerKey(a)}:${a.name}`, a);
+      if (a && typeof a.name === 'string') byKey.set(unionKey(a), a);
     }
 
     // [#30065, ADR-0146 D9 `action`] …save a declared `.custom` override of
@@ -4872,7 +4882,16 @@ export class ObjectQLPlugin implements Plugin {
       if (this.declaredActionOverrides.has(action) && typeof ql.registerActionOverride === 'function') {
         ql.registerActionOverride(standaloneActionOwnerKey(action), action.name, handler, 'metadata-service', action.overrides?.package);
       } else {
-        ql.registerAction(standaloneActionOwnerKey(action), action.name, handler, 'metadata-service');
+        // [ADR-0150 D4, #41815] A package-stamped body binds at its package's
+        // coordinate, where a call naming that package reaches it, under the
+        // same `metadata-service` label (the teardown above prunes every
+        // slot); a package-less one stays in the environment's slot.
+        const coordinate = packageOf(action);
+        if (coordinate !== undefined) {
+          ql.registerAction(standaloneActionOwnerKey(action), action.name, handler, 'metadata-service', coordinate);
+        } else {
+          ql.registerAction(standaloneActionOwnerKey(action), action.name, handler, 'metadata-service');
+        }
       }
       registered++;
     }

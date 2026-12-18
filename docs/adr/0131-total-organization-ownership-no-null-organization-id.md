@@ -166,6 +166,11 @@ in the database at all. Read from the seeders' own docblocks:
   boot re-seeds package rows from the declaration. The maintainer's 2026-08-24 ruling — lock the base,
   clone to customize — closed the last edit path. Customization is a **new org-owned row**, never an
   edit of the mirror.
+  **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) (2026-12-17):**
+  the lock on whole-item saves stands, and so does the clone. A clone is no longer the only way to
+  customize: an administrator also adjusts an installed app's permission set or position in place, as a
+  difference stored in the app's paired `.custom` package and composed at read. The packaged item itself
+  is still never edited.
 - **For permission sets the mirror is not even the authority**: [ADR-0094](./0094-sys-permission-set-pure-projection.md)
   D1 makes the metadata layer the only authoritative store; the evaluator resolves registry-first;
   the row is a derived read-model.
@@ -374,6 +379,10 @@ the ruling 「单库多租户我可以禁止他们创建。但是你要支持我
   no Studio capability is required *(withdrawn 2026-10-10 by #22621, record `6094985249`: Setup
   authoring under `single` requires `manage_metadata` — D14's execution-plan note, item 4)*.
   Managed-package items stay locked as they have been since 2026-08-24 (clone to customize).
+  **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) (2026-12-17):**
+  the lock on whole-item saves stays. "Clone to customize" is no longer the only way: an installed app's
+  permission set or position is also adjusted in place, through a difference item of the app's paired
+  `.custom` package (ADR-0168 D3).
 - **Shared-DB multi-tenant** (`group` / `isolated`): tenant admins **cannot create or edit catalog
   items**; the operator defines the catalog for every tenant (managed packages, Studio). Creation
   through Setup or the API is refused with a message naming the posture and the capability.
