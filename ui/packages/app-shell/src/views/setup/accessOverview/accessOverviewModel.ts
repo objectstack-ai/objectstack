@@ -300,7 +300,7 @@ export function unavailabilityCopyKey(reason: ObjectDefaultVisibilityUnavailabil
     case 'no_owner_field':
       return 'owd.reason.no_owner_field';
     default:
-      return 'owd.reason.platform_object';
+      return 'owd.platform';
   }
 }
 

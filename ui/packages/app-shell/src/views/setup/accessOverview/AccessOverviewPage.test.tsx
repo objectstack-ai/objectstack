@@ -30,8 +30,19 @@ import { explainPickerGroups, isShownSystemRow as isShownSystemRowOf, type Acces
 const held = vi.hoisted(() => {
   const describe = vi.fn();
   const adapter = { getClient: () => ({ security: { describeAccessOverview: describe } }) };
-  return { describe, adapter, canWrite: true, permissions: ['studio.access', 'setup.access'] as string[], extraPositions: [] as Array<Record<string, unknown>> };
+  // The default visibility door (#41795), answered by a fake in each test.
+  const door = vi.fn(async (_url: string, _init?: RequestInit) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ success: true, data: { objects: [] } }),
+  }));
+  return { describe, adapter, door, canWrite: true, permissions: ['studio.access', 'setup.access'] as string[], extraPositions: [] as Array<Record<string, unknown>> };
 });
+
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createAuthenticatedFetch: () => held.door,
+}));
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -44,6 +55,17 @@ const OBJECT_ITEMS = vi.hoisted(() => [
   { name: 'crm_target', label: '销售目标', _packageId: 'com.hotcrm' },
   { name: 'sys_attachment', label: '附件' },
   { name: 'sys_notification', label: '通知' },
+  // #41795 — the default visibility scenarios (ADR-0168 S3 to S7).
+  { name: 'crm_opportunity', label: '商机', sharingModel: 'public_read_write', _packageId: 'com.hotcrm' },
+  {
+    name: 'crm_opportunity_line_item',
+    label: '商机明细',
+    sharingModel: 'controlled_by_parent',
+    _packageId: 'com.hotcrm',
+    fields: { opportunity: { type: 'master_detail', reference: 'crm_opportunity' } },
+  },
+  { name: 'crm_price_book', label: '价目表', sharingModel: 'public_read_write', _packageId: 'com.hotcrm' },
+  { name: 'showcase_contact', label: '联系人（Showcase）', sharingModel: 'private', _packageId: 'com.hotcrm' },
 ]);
 vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: OBJECT_ITEMS }) }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -125,6 +147,8 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  held.door.mockReset();
+  held.door.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: { objects: [] } }) }));
   held.extraPositions = [];
   held.describe.mockReset();
   held.canWrite = true;
@@ -376,5 +400,236 @@ describe('[#41687] the explain picker groups as the table classifies', () => {
     expect(accessOverviewCopy('zh-CN')['app.otherSystem']).toBe('其他系统对象（{n}）');
     expect(accessOverviewCopy('en')['app.otherSystem']).toBe('Other system objects ({n})');
     expect(accessOverviewCopy('en')['app.platform']).toBe('Platform');
+  });
+});
+
+describe('[#41795] who sees records by default, set through the default visibility door', () => {
+  type Entry = {
+    object: string;
+    effective: string;
+    appDefault: string;
+    adjusted: boolean;
+    adjustable: boolean;
+    reason?: string;
+  };
+  const WIDTH = ['private', 'public_read', 'public_read_write'];
+  const DOOR = '/api/v1/security/object-default-visibility';
+
+  /** The door as #41794 answers it: the app's value judges a widening; `null` restores it with no confirmation. */
+  function fakeDoor(seed: Entry[], opts: { appDefaults?: Record<string, string>; failGet?: number; failPut?: number } = {}) {
+    const entries = new Map(seed.map((e) => [e.object, { ...e }]));
+    const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+    held.door.mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (method === 'GET') {
+        if (opts.failGet) {
+          return reply(opts.failGet, {
+            success: false,
+            error: { code: 'PERMISSION_DENIED', message: 'Creating, changing or deleting an object extension requires the platform operator' },
+          });
+        }
+        return reply(200, { success: true, data: { objects: [...entries.values()] } });
+      }
+      const object = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1));
+      const body = JSON.parse(String(init?.body)) as { sharingModel: string | null; confirmWidening?: boolean };
+      if (opts.failPut) return reply(opts.failPut, { success: false, error: { code: 'INTERNAL_ERROR', message: 'store down' } });
+      const entry = entries.get(object)!;
+      const app = opts.appDefaults?.[object] ?? entry.appDefault;
+      const value = body.sharingModel === app ? null : body.sharingModel;
+      if (value !== null && WIDTH.indexOf(value) > WIDTH.indexOf(app) && body.confirmWidening !== true) {
+        return reply(400, {
+          success: false,
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: `Setting object '${object}' to '${value}' is wider than the app's default visibility. Send the request again with \`confirmWidening: true\`.`,
+            details: { fields: [{ field: 'confirmWidening', code: 'required', message: 'a wider default visibility needs confirmation' }] },
+          },
+        });
+      }
+      const next = { ...entry, appDefault: app, effective: value ?? app, adjusted: value !== null };
+      entries.set(object, next);
+      return reply(200, { success: true, data: { ...next, reconciledRules: 0 } });
+    });
+  }
+
+  const SEED: Entry[] = [
+    { object: 'crm_opportunity', effective: 'public_read_write', appDefault: 'public_read_write', adjusted: false, adjustable: true },
+    { object: 'crm_account', effective: 'public_read_write', appDefault: 'public_read_write', adjusted: false, adjustable: true },
+    { object: 'showcase_contact', effective: 'private', appDefault: 'private', adjusted: false, adjustable: true },
+    { object: 'crm_opportunity_line_item', effective: 'controlled_by_parent', appDefault: 'controlled_by_parent', adjusted: false, adjustable: false, reason: 'controlled_by_parent' },
+    { object: 'crm_price_book', effective: 'public_read_write', appDefault: 'public_read_write', adjusted: false, adjustable: false, reason: 'no_owner_field' },
+    { object: 'sys_attachment', effective: 'public_read_write', appDefault: 'public_read_write', adjusted: false, adjustable: false, reason: 'platform_object' },
+  ];
+  const phase2 = () => answer({
+    objects: [
+      { object: 'crm_opportunity', positions: ['sales_rep'], exceptionHolderCount: 0 },
+      { object: 'crm_account', positions: ['sales_rep'], exceptionHolderCount: 0 },
+      { object: 'showcase_contact', positions: ['everyone'], exceptionHolderCount: 0 },
+      { object: 'crm_opportunity_line_item', positions: ['sales_rep'], exceptionHolderCount: 0 },
+      { object: 'crm_price_book', positions: ['everyone'], exceptionHolderCount: 0 },
+      { object: 'sys_attachment', positions: ['everyone', 'sales_rep'], exceptionHolderCount: 0 },
+    ],
+  });
+  const cell = (object: string) => within(row(object)).getByTestId('access-overview-default');
+  const puts = () =>
+    held.door.mock.calls
+      .filter(([, init]) => (init?.method ?? 'GET') === 'PUT')
+      .map(([url, init]) => ({ url, body: JSON.parse(String(init?.body)) }));
+  async function openPage() {
+    held.describe.mockResolvedValue(phase2());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    await waitFor(() => expect(within(row('crm_opportunity')).getByTestId('access-overview-owd-edit')).toBeInTheDocument());
+  }
+  async function change(object: string, to: string) {
+    fireEvent.click(within(row(object)).getByTestId('access-overview-owd-edit'));
+    const dialog = await screen.findByTestId('owd-dialog');
+    const choice = within(dialog).getAllByTestId('owd-choice').find((el) => el.getAttribute('data-value') === to)!;
+    fireEvent.click(within(choice).getByRole('radio'));
+    return dialog;
+  }
+
+  it('S3: 商机 → 只有负责人能看 is a tightening: no confirm, the detail tightens with it; marked 已调整 with the app default, no reload', async () => {
+    fakeDoor(SEED);
+    await openPage();
+    const dialog = await change('crm_opportunity', 'private');
+    const said = within(dialog).getByTestId('owd-consequence');
+    expect(said.getAttribute('data-widening')).toBe('false');
+    expect(said).toHaveTextContent('改成「只有负责人能看」后，成员只能看到自己负责的商机，以及共享给自己的。');
+    expect(said).toHaveTextContent('商机明细跟随商机，一起收紧。');
+    expect(said).not.toHaveTextContent(ZH['owd.change.external']);
+    expect(within(dialog).queryByTestId('owd-confirm')).toBeNull();
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
+    expect(puts()).toEqual([{ url: `${DOOR}/crm_opportunity`, body: { sharingModel: 'private' } }]);
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('只有负责人能看');
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-adjusted')).toHaveTextContent('已调整');
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-app-default')).toHaveTextContent('应用默认：所有人都能看和改');
+    // The describe read was asked once: the mark came from the door's answer, not a reload.
+    expect(held.describe).toHaveBeenCalledTimes(1);
+  });
+
+  it('S3 (g): restoring a tighter value widens, says so on its face, asks no confirm, and the mark goes away', async () => {
+    fakeDoor([{ ...SEED[0]!, effective: 'private', adjusted: true }, ...SEED.slice(1)]);
+    await openPage();
+    const restore = within(cell('crm_opportunity')).getByTestId('access-overview-owd-restore');
+    expect(restore.getAttribute('data-widens')).toBe('true');
+    expect(restore).toHaveTextContent('恢复应用默认（成员会看到更多记录）');
+    fireEvent.click(restore);
+    await waitFor(() => expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-adjusted')).toBeNull());
+    expect(screen.queryByTestId('owd-dialog')).toBeNull();
+    expect(puts()).toEqual([{ url: `${DOOR}/crm_opportunity`, body: { sharingModel: null } }]);
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('所有人都能看和改');
+    expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-restore')).toBeNull();
+  });
+
+  it('S4: 客户 → 所有人能看 is a tightening and saves without a confirm', async () => {
+    fakeDoor(SEED);
+    await openPage();
+    const dialog = await change('crm_account', 'public_read');
+    expect(within(dialog).getByTestId('owd-consequence')).toHaveTextContent(
+      '改成「所有人能看」后，成员仍能看到全部客户，但只能修改自己负责的，以及共享给自己可以修改的。',
+    );
+    expect(within(dialog).queryByTestId('owd-confirm')).toBeNull();
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    await waitFor(() => expect(within(cell('crm_account')).getByTestId('access-overview-owd-adjusted')).toBeInTheDocument());
+    expect(puts()).toEqual([{ url: `${DOOR}/crm_account`, body: { sharingModel: 'public_read' } }]);
+  });
+
+  it('S5: 联系人 → 所有人能看 is a widening: the dialog says so, says external members and guests are unaffected, and saves only once confirmed', async () => {
+    fakeDoor(SEED);
+    await openPage();
+    const dialog = await change('showcase_contact', 'public_read');
+    const said = within(dialog).getByTestId('owd-consequence');
+    expect(said.getAttribute('data-widening')).toBe('true');
+    expect(said).toHaveTextContent('这是放宽。');
+    expect(said).toHaveTextContent('放宽后，所有有「联系人（Showcase）」查看权限的成员都能看到全部联系人（Showcase），现在只有负责人和被共享的人能看到。');
+    expect(said).toHaveTextContent('外部成员和访客不受这次放宽影响。');
+    const save = within(dialog).getByTestId('owd-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
+    expect(puts()).toEqual([{ url: `${DOOR}/showcase_contact`, body: { sharingModel: 'public_read', confirmWidening: true } }]);
+    // After S5, restoring tightens: no widening said on it.
+    const restore = within(cell('showcase_contact')).getByTestId('access-overview-owd-restore');
+    expect(restore.getAttribute('data-widens')).toBe('false');
+    expect(restore).toHaveTextContent(/^恢复应用默认$/);
+  });
+
+  it('the door\'s "confirmation required" answer becomes the confirm step; its sentence is never shown', async () => {
+    // The app moved to private since the page read it: the door now judges public_read a widening.
+    fakeDoor(SEED, { appDefaults: { crm_account: 'private' } });
+    await openPage();
+    const dialog = await change('crm_account', 'public_read');
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    const confirm = await within(dialog).findByTestId('owd-confirm');
+    expect(within(dialog).getByTestId('owd-confirm-needed')).toHaveTextContent(ZH['owd.confirmNeeded']);
+    expect(dialog).not.toHaveTextContent('confirmWidening');
+    expect(dialog).not.toHaveTextContent('wider than the app');
+    expect(within(dialog).queryByTestId('owd-failed')).toBeNull();
+    fireEvent.click(within(confirm).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
+    expect(puts().map((p) => p.body)).toEqual([{ sharingModel: 'public_read' }, { sharingModel: 'public_read', confirmWidening: true }]);
+  });
+
+  it('S6, S7 and a platform object take no picker and say why; 跟随「商机」 moves to the 商机 row', async () => {
+    fakeDoor(SEED);
+    await openPage();
+    const reasonOf = (object: string) => within(cell(object)).getByTestId('access-overview-owd-reason');
+    expect(reasonOf('crm_opportunity_line_item')).toHaveTextContent('跟随「商机」');
+    expect(reasonOf('crm_price_book')).toHaveTextContent('这个对象的记录不按负责人区分，用权限集控制谁能用它');
+    expect(reasonOf('sys_attachment')).toHaveTextContent('平台对象，不能修改');
+    for (const object of ['crm_opportunity_line_item', 'crm_price_book', 'sys_attachment']) {
+      expect(within(row(object)).queryByTestId('access-overview-owd-edit')).toBeNull();
+    }
+    fireEvent.change(screen.getByTestId('access-overview-search'), { target: { value: '明细' } });
+    fireEvent.click(within(cell('crm_opportunity_line_item')).getByTestId('access-overview-owd-reason'));
+    await waitFor(() => expect(row('crm_opportunity').getAttribute('data-focused')).toBe('true'));
+    expect((screen.getByTestId('access-overview-search') as HTMLInputElement).value).toBe('');
+  });
+
+  it('a caller without metadata management sees the values and no picker, and the door is not asked', async () => {
+    fakeDoor(SEED);
+    held.canWrite = false;
+    held.describe.mockResolvedValue(phase2());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    expect(screen.getByTestId('access-overview-read-only')).toBeInTheDocument();
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('所有人都能看和改');
+    expect(within(cell('showcase_contact')).getByTestId('access-overview-owd-value')).toHaveTextContent('只有负责人能看');
+    expect(screen.queryAllByTestId('access-overview-owd-edit')).toHaveLength(0);
+    expect(screen.queryAllByTestId('access-overview-owd-restore')).toHaveLength(0);
+    expect(held.door).not.toHaveBeenCalled();
+  });
+
+  it('a walled catalog refuses the read: one plain sentence, no picker, no error', async () => {
+    fakeDoor(SEED, { failGet: 403 });
+    held.describe.mockResolvedValue(phase2());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    expect(await screen.findByTestId('access-overview-owd-walled')).toHaveTextContent(ZH['owd.walled']);
+    expect(screen.queryAllByTestId('access-overview-owd-edit')).toHaveLength(0);
+    expect(screen.getByTestId('access-overview-page')).not.toHaveTextContent('platform operator');
+    expect(screen.queryByTestId('access-overview-failed')).toBeNull();
+  });
+
+  it('R10: the page writes only the one key through the door, and a failed save sends nothing else', async () => {
+    fakeDoor(SEED, { failPut: 500 });
+    await openPage();
+    const dialog = await change('crm_opportunity', 'private');
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    expect(await within(dialog).findByTestId('owd-failed')).toHaveTextContent('保存没有成功：store down');
+    for (const [url, init] of held.door.mock.calls) {
+      expect(url.startsWith(DOOR)).toBe(true);
+      expect(['GET', 'PUT']).toContain(init?.method ?? 'GET');
+      if (init?.method === 'PUT') {
+        expect(Object.keys(JSON.parse(String(init.body))).every((k) => k === 'sharingModel' || k === 'confirmWidening')).toBe(true);
+      }
+    }
+    expect(puts()).toHaveLength(1);
+    expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-adjusted')).toBeNull();
   });
 });

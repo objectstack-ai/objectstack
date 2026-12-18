@@ -369,6 +369,7 @@ function AccessOverview(): React.ReactElement {
                 className={cn('border-t align-top', focus === row.object && 'bg-primary/5 ring-1 ring-inset ring-primary/40')}
                 data-testid="access-overview-row"
                 data-object={row.object}
+                data-focused={focus === row.object ? 'true' : undefined}
               >
                 <td className="px-3 py-2.5">
                   <div className="font-medium">{row.label}</div>
