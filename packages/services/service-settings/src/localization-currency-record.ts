@@ -46,10 +46,10 @@
  *    D9). So adding a second organization can change it with no change of
  *    configuration, and the refusal says so; a pin holds it fixed.
  *
- *  - **A boot that repairs nothing.** The CLI's one-shot boot (every `os
- *    migrate …` run, dry run and `--apply` alike) declares
- *    `runPlatformMigrations: false`: it writes only the change its operator
- *    confirmed. There the check still judges, and still refuses a mismatch
+ *  - **A boot that repairs nothing.** The CLI's one-shot boot that starts
+ *    the settings service declares `runPlatformMigrations: false`: it writes
+ *    only the change its operator confirmed (`os migrate plan` / `apply`
+ *    compose the service without starting it, and are not judged). There the check still judges, and still refuses a mismatch
  *    against a record that exists, but it records nothing
  *    ({@link HomeCurrencyJudgeOptions.write}), and the first-use hooks are not
  *    bound: the next serving boot records.

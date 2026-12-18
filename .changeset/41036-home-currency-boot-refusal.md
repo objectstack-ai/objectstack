@@ -18,11 +18,11 @@ Now the platform records, per organization, the home currency in force the first
 
 - The check runs before the boot's own writers: a pin that differs from the record stops the boot when the settings service starts, and a write of an exchange rate or a home amount made earlier in the boot is refused.
 - A fresh database, where nothing uses the currency, starts under any value, as before.
-- A boot never drops a record, including a boot that composes fewer packages: their tables still hold the converted amounts. A record is dropped when the change is made on purpose with nothing using the currency: the organization's last exchange rate deleted, or a new home currency saved in Settings, which the lock allows only then. The boot log names each record dropped.
+- A boot never drops a record, including a boot that composes fewer packages: their tables still hold the converted amounts. A record is dropped when the change is made on purpose with nothing using the currency: the organization's last exchange rate deleted, or a new home currency saved in Settings, which the lock allows only then. The server log names each record dropped.
 - A host that replaced the built-in settings manifests, and so has no `localization.currency`, is not checked.
-- A data engine that offers no `find`, `count` or `aggregate` now stops the boot instead of a warning, because the check cannot read the record through it.
+- A data engine that offers no `find`, `count` or `aggregate` now stops the boot, where before the server started: the check cannot read the record through it.
 - No setting or option lets a mismatched boot go ahead.
-- A one-shot CLI command (`os migrate …`, dry run and `--apply` alike) checks the same way and refuses a mismatch, but writes no record: those commands change only what their operator confirmed, so recording is left to the next server boot.
+- A one-shot CLI command that starts the settings service checks the same way and refuses a mismatch, but writes no record: those commands change only what their operator confirmed, so recording is left to the next server boot. `os migrate plan` and `os migrate apply` compose the settings service without starting it, and do not judge.
 
 Upgrading: on a database already in use, the first server boot after this release records the currency in force at that boot. If the currency was changed before that boot, the change cannot be detected, and the amounts stay as they are.
 
