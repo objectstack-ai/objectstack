@@ -6668,6 +6668,8 @@ export class ObjectStackProtocolImplementation implements
      * it: `deletable` is true while there is such a row to remove, false once
      * there is none. Every other removal verdict ignores it. The diagnostics
      * tile passes none (it counts `lock !== 'none'`, which both answers are).
+     * [#41347] A second store fact: an `addressRow` at `readPackageId` that is
+     * not its package's own item keeps `deletable` the name's verdict.
      */
     private servedLockState(
         type: string,
@@ -6677,12 +6679,14 @@ export class ObjectStackProtocolImplementation implements
         itemLock: ItemLock,
         storedRowServed = false,
         readPackageId?: string | null,
+        addressRow?: { package_id?: unknown; metadata?: unknown } | null,
     ): ReturnType<typeof resolveLockState> {
         // [#25467 cut 10] The body moved to `protocol-lock-state.ts` (see `LockStateHost`).
         const host: ThisParameterType<typeof servedLockState> = {
+            engine: this.engine,
             packagedBaseRefusal: (...a) => this.packagedBaseRefusal(...a),
         };
-        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed, readPackageId);
+        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed, readPackageId, addressRow);
     }
 
     /**

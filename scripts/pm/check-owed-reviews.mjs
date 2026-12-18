@@ -34,7 +34,7 @@
  *   face       why a review is owed: `schema` / `rules` (the path hits of
  *              `reviewFace`, the one function the queue guard decides the face
  *              with), `narrowing` / `declaration` (the PR body's `Clause-②:`
- *              line, read by `readClause2Line`), `clause2-unreadable` (a line
+ *              lines, each read by `readClause2Line`), `clause2-unreadable` (a line
  *              nobody can grade, listed rather than dropped), `label` (the
  *              `needs:contract-review` waiting label). Drafts are IN: a Tier H
  *              pull request stays draft until its review is on file.
@@ -247,7 +247,7 @@ export function parseArgs(argv) {
  *
  * ⭐ Composed from the fleet's readers, ⛔ never a second classification: the
  * path limbs are `reviewFace`'s `hits` (the queue guard's own reading), the
- * declaration limbs are `readClause2Line` on the PR body, and the face named
+ * declaration limbs are `readClause2Line` on each line of the PR body, and the face named
  * beside them is `reviewFace`'s answer for the same inputs.
  *
  * ⭐ A narrowing is found the way the queue's narrowed leg finds one (`narrowingDeclarationsIn`, imported): a
@@ -266,10 +266,13 @@ export function owedFace(pull, repo = DEFAULT_REPO) {
   const limbs = [];
   if (face.hits.schema.length > 0) limbs.push('schema');
   if (face.hits.rules.length > 0) limbs.push('rules');
-  const declared = readClause2Line(body);
+  // #42042: EVERY declaring line, each read alone by the one reader — a body folding two cards carries one line per
+  // card, and the whole-body reader stops on the first. Taken at the strictest: an unreadable line anywhere, then a
+  // `yes` anywhere; with one line or none this is the first-line reading it replaces.
+  const declared = body.split(/\r?\n/).map((line) => readClause2Line(line));
   if (narrowing) limbs.push('narrowing');
-  else if (declared?.kind === 'declared' && declared.value === 'yes') limbs.push('declaration');
-  else if (declared?.kind === 'malformed') limbs.push('clause2-unreadable');
+  else if (declared.some((r) => r?.kind === 'malformed')) limbs.push('clause2-unreadable');
+  else if (declared.some((r) => r?.kind === 'declared' && r.value === 'yes')) limbs.push('declaration');
   if (labelNames(pull).includes(WAITING_LABEL)) limbs.push('label');
   return { limbs, face: face.face, tierName: face.tierName };
 }
@@ -887,7 +890,8 @@ const RELEASE_BOT_BATTERY = 'the release bot\'s Version Packages PR: skipped and
 const SELF_TEST_BATTERIES = Object.freeze({
   'arguments: modes and every refusal': 6,
   // 9 → 11 (N4 of #35610): a narrowing on the `Metadata-protocol:` line alone owes the narrowing face; its control.
-  'the owed face: paths, the Clause-② line, the label — drafts included, nothing else owes': 11,
+  // 11 → 15 (#42042): every declaring line is read — a mixed body in both orders, the one-line control, an unreadable line below a `yes`.
+  'the owed face: paths, the Clause-② line, the label — drafts included, nothing else owes': 15,
   // 8 → 13 (#33705): the queue guard's author binding (an untrusted PASS unread, unable to shadow a trusted FAIL, an
   // approver's read) and its counted verdict reading (two lines `ambiguous`, an inline word alone `unstated`).
   'the record: on this head (by whom, as stated), on an earlier head, none, unjudged': 13,
@@ -979,6 +983,11 @@ export function selfTest() {
   t('⭐ a narrowing declared on `Metadata-protocol: narrowed` alone, beside a bare `Clause-②: no`, owes the narrowing face — as the queue leg reads it', ((r, q) => r.limbs.join() === 'narrowing' && r.face === q.face && r.tierName === q.tierName && r.face !== null)(owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no\nMetadata-protocol: narrowed' })), owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no (narrowing)\nMetadata-protocol: narrowed' }))));
   t('…the control: the same body with `Metadata-protocol: none` owes nothing, and the unfilled template menu declares nothing', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no\nMetadata-protocol: none' })).limbs.length === 0 && owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no\nMetadata-protocol: added | narrowed | semantic | none' })).limbs.length === 0);
   t('a malformed `Clause-②:` line is listed, never dropped', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: maybe' })).limbs.join() === 'clause2-unreadable');
+  // #42042: a body folding two cards carries one `Clause-②:` line per card, and every line is read.
+  t('⭐ #42042: `no (narrowing)` first and `yes (widening)` second owes at the narrowing face, and a bare `no` first no longer hides the `yes` below it', [owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no (narrowing) — card A\nClause-②: yes (widening) — card B\nMetadata-protocol: narrowed' })).limbs.join(), owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no — card A\nClause-②: yes (widening) — card B\nMetadata-protocol: added' })).limbs.join()].join(' / ') === 'narrowing / declaration');
+  t('#42042, reverse order: `yes (widening)` first and a bare `no` second still owes the declaration face', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: yes (widening) — card B\nClause-②: no — card A\nMetadata-protocol: added' })).limbs.join() === 'declaration');
+  t('⛔ CONTROL (#42042): ONE `Clause-②: yes (widening)` line owes the declaration face exactly as the first-line reading did, and one `no (narrowing)` the narrowing face', [owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: yes (widening)\nMetadata-protocol: added' })).limbs.join(), owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no (narrowing)\nMetadata-protocol: narrowed' })).limbs.join()].join(' / ') === 'declaration / narrowing');
+  t('#42042: an unreadable line BELOW a readable `yes` is listed, never hidden behind it — the stricter reading', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: yes\nClause-②: maybe\nMetadata-protocol: added' })).limbs.join() === 'clause2-unreadable');
   t('⭐ the waiting label alone owes', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no', labels: [{ name: WAITING_LABEL }] })).limbs.join() === 'label');
   t('⛔ an ordinary runtime diff declaring `Clause-②: no` owes NOTHING — no row', row({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no' }) === null);
   t('test files under the spec are no schema face (the suspect surface excepts them)', owedFace(pull({ files: ['packages/spec/src/data/field.test.ts'], body: '' })).limbs.length === 0);

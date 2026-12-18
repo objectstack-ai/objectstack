@@ -120,6 +120,7 @@ const FAMILY_SITES: Site[] = [
     { method: 'DELETE', path: '/packages/pkg_x', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
     { method: 'POST', path: '/security/_activation/permission_set/ps_x', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
     { method: 'POST', path: '/security/permission-sets/ps_x/clone', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
+    { method: 'PUT', path: '/security/object-default-visibility/obj_x', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
 ];
 
 function fakeServicesPlugin(): Plugin {
