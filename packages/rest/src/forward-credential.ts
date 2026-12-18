@@ -144,6 +144,36 @@ function routeOf(url: string): string | undefined {
 }
 
 /**
+ * The slot whose credential `presented` names: the forward this request runs
+ * in, its credential not yet spent, and `presented` its own handle. Spends
+ * nothing; `undefined` when any of those fails.
+ */
+function presentedSlot(presented: unknown): ForwardCredentialSlot | undefined {
+    if (typeof presented !== 'string' || presented.length === 0) return undefined;
+    const slot = store.getStore();
+    if (!slot || slot.spent) return undefined;
+    let given: Buffer;
+    try {
+        given = Buffer.from(presented, 'base64url');
+    } catch {
+        return undefined;
+    }
+    if (given.length !== slot.handle.length || !timingSafeEqual(given, slot.handle)) return undefined;
+    return slot;
+}
+
+/**
+ * Whether the request a slot's handle was presented on is the one the
+ * credential is bound to: not expired, same method, same route. Spends nothing.
+ */
+function bindingHolds(slot: ForwardCredentialSlot, method: string, url: string): boolean {
+    if (Date.now() > slot.expiresAt) return false;
+    if (String(method).toUpperCase() !== slot.method) return false;
+    const route = routeOf(url);
+    return route !== undefined && route === routeOf(slot.path);
+}
+
+/**
  * Redeem the handle a request presented. Answers the agent's provenance when
  * the handle names the credential of the forward this request IS — same
  * async chain, not spent, not expired, same method, same path — and
@@ -158,23 +188,28 @@ export function redeemForwardCredential(
     method: string,
     url: string,
 ): ForwardAgentProvenance | undefined {
-    if (typeof presented !== 'string' || presented.length === 0) return undefined;
-    const slot = store.getStore();
-    if (!slot || slot.spent) return undefined;
-    let given: Buffer;
-    try {
-        given = Buffer.from(presented, 'base64url');
-    } catch {
-        return undefined;
-    }
-    if (given.length !== slot.handle.length || !timingSafeEqual(given, slot.handle)) return undefined;
+    const slot = presentedSlot(presented);
+    if (!slot) return undefined;
     // From here the handle is this forward's own, so this presentation spends it.
     slot.spent = true;
-    if (Date.now() > slot.expiresAt) return undefined;
-    if (String(method).toUpperCase() !== slot.method) return undefined;
-    const route = routeOf(url);
-    if (route === undefined || route !== routeOf(slot.path)) return undefined;
+    if (!bindingHolds(slot, method, url)) return undefined;
     return { ...slot.agent, scopes: [...slot.agent.scopes] };
+}
+
+/**
+ * Whether {@link redeemForwardCredential} would accept this presentation now,
+ * without spending the credential: the same conditions (the forward's own
+ * handle in this async chain, not spent, not expired, same method, same
+ * route), read through the same predicates, and nothing changed. For host
+ * middleware that runs ahead of a forward's target and must know whether the
+ * request is the agent forward in flight while leaving the target its redeem.
+ * A request that arrives over the network runs in another async chain, so it
+ * always answers `false`. ⛔ It answers a yes/no, never the agent: only the
+ * redeem establishes a principal.
+ */
+export function forwardCredentialInFlight(presented: unknown, method: string, url: string): boolean {
+    const slot = presentedSlot(presented);
+    return slot !== undefined && bindingHolds(slot, method, url);
 }
 
 /**
