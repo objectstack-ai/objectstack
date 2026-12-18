@@ -3548,6 +3548,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  position_extension: {
+    label: "Position Extension",
+    description: "Permission sets a customer adds to or removes from an installed app's position"
+  },
   capability: {
     label: "Capability",
     description: "A permission a package defines; you grant it through permission sets"
