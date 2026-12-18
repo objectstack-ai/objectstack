@@ -55,7 +55,7 @@ export const SuggestFromSchema = strictObject({
     "How the source value becomes the suggestion. Closed set: `'slugify'` — a machine name: Chinese "
     + 'characters romanised as pinyin first, accents dropped, lowercased, every run of other characters '
     + 'one `_`, no leading or trailing `_`, a leading digit prefixed `n_`, at most 64 characters '
-    + "(「售后服务」 → `shou_hou_fu_wu`, `Sales Order` → `sales_order`).",
+    + '(`Sales Order` → `sales_order`); a source whose slug comes out empty suggests nothing.',
   ),
 });
 
