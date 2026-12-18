@@ -247,7 +247,7 @@ export function positionExtensionItemRefusal(
             return;
         }
         seen.add(key);
-        if (declared.includes(setName) && (pkg === undefined || pkg === base)) {
+        if (declared.includes(setName)) {
             issues.push({ path: at, message: `'${setName}' is already a set the app's position declares — it needs no adding` });
             return;
         }

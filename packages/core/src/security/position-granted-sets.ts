@@ -25,7 +25,8 @@
  *
  * A `removeSets` name the app no longer declares is ignored. An `addSets`
  * entry naming a set the app now declares (a later version added it) is listed
- * once, in the app's place. A set the app adds later arrives on its own: the
+ * once, in the app's place — whatever package the entry names, since a
+ * position names each set once. A set the app adds later arrives on its own: the
  * stored row is never rewritten (D4 decision 2).
  *
  * ## The constraint it exists to keep (difference D, risk R6)
@@ -318,9 +319,10 @@ export async function positionGrantedSets(
   for (const entry of adjustment.addSets) {
     // Listed once: a set the app now declares stays in the app's place, and a
     // name the customer wrote twice is one set.
-    const appOwn = declared.includes(entry.name) && (entry.package === undefined || entry.package === position.packageId);
-    if (appOwn) continue;
-    if (sets.some((s) => s.name === entry.name && s.origin === 'added')) continue;
+    // A set is named once per position (the readers key a position's sets by
+    // name): a name the app declares — kept or removed — stays the app's.
+    if (declared.includes(entry.name)) continue;
+    if (sets.some((s) => s.name === entry.name)) continue;
     sets.push({
       name: entry.name,
       scope: addedSetScope(entry),

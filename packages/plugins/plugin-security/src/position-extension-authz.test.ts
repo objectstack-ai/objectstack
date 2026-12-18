@@ -65,12 +65,12 @@ const NO_METADATA = { get: () => undefined, list: () => [] };
 /** The engine's ql as the resolver reads it: its registry, and no stored rows. */
 const ql = () => engine as unknown as { registry: unknown; find: (...a: unknown[]) => Promise<unknown[]> };
 
-function boot(pair?: Record<string, unknown>, crmPositions = CRM_POSITIONS): void {
+function boot(pair?: Record<string, unknown>, crmPositions = CRM_POSITIONS, namesake = true): void {
   engine = new ObjectQL();
   (engine.registry as { logLevel?: string }).logLevel = 'silent';
   engine.registerApp(crmApp(crmPositions));
   engine.registerApp(manifest(SHOWCASE, 'showcase', { permissions: [SHOWCASE_CONTRIBUTOR] }));
-  engine.registerApp(manifest(NAMESAKE, 'sales', { permissions: [{ name: 'crm_sales_user', label: 'namesake', objects: {} }] }));
+  if (namesake) engine.registerApp(manifest(NAMESAKE, 'sales', { permissions: [{ name: 'crm_sales_user', label: 'namesake', objects: {} }] }));
   if (pair) engine.registerApp(manifest(PAIR, 'crm_custom', { dependencies: { [CRM]: '^4.0.0' }, ...pair }));
   catalog = createSecurityCatalogReader({ registry: engine.registry as never, metadata: NO_METADATA });
   bindSecurityCatalogReader(engine, catalog);
@@ -180,7 +180,8 @@ describe('[ADR-0168 D4.7] an unreadable row of the pair', () => {
 
 describe('[ADR-0168 D3.2] acceptance 8 — an added set whose package was uninstalled', () => {
   it('grants nothing, never another holder of the name, and the boot reference report names it', async () => {
-    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'crm_sales_user', package: 'com.gone.app' }, { name: 'showcase_contributor', package: 'com.gone.app' }] }] });
+    // `showcase_contributor` is held — by Showcase — but the row names a package that is gone.
+    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: 'com.gone.app' }] }] });
     expect(await granted('crm_sales_rep')).toEqual([`crm_sales_user@${CRM}`]);
     const report = await collectCatalogReferences({ getObject: () => undefined, find: async () => [] }, { catalog });
     expect(report.positions).toEqual([expect.objectContaining({ position: 'crm_sales_rep', packageId: CRM, permissionSets: ['showcase_contributor'] })]);
@@ -215,7 +216,8 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
   });
 
   it('S37 = A: an off-allowlist ADDED set takes the position out of reach — 403 DELEGATION_SCOPE_VIOLATION', async () => {
-    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] }] });
+    // No namesake here: the delegate's allowlist names `crm_sales_user` with no package.
+    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] }] }, CRM_POSITIONS, false);
     await expect(assign('crm_sales_manager')).resolves.toBeUndefined();
     const err: any = await assign('crm_sales_rep').then(() => null, (e) => e);
     expect(err).toMatchObject({ code: 'DELEGATION_SCOPE_VIOLATION', statusCode: 403 });
@@ -223,13 +225,14 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
   });
 
   it('D4.7: an unreadable adjustment is not "nothing outside the allowlist" — the delegate\'s assignment is refused', async () => {
-    boot();
+    boot(undefined, CRM_POSITIONS, false);
     storeRow('crm_sales_rep', { extend: 'crm_sales_rep', addSets: 'not-a-list' });
     const err: any = await assign('crm_sales_rep').then(() => null, (e) => e);
     expect(err).not.toBeNull();
-    expect(err).toMatchObject({ code: 'AUTHZ_STORE_UNAVAILABLE' });
+    expect(err).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(String(err.message)).toContain("position_extension 'crm_sales_rep'");
     // Control: the same position with no row is in reach.
-    boot();
+    boot(undefined, CRM_POSITIONS, false);
     await expect(assign('crm_sales_rep')).resolves.toBeUndefined();
   });
 });
