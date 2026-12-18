@@ -197,11 +197,13 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
     }
     const value = body.sharingModel;
     if (value !== null && !isCustomSharingModel(value)) {
-        throw validationFailure(
-            `\`sharingModel\` is one of ${CUSTOM_SHARING_MODELS.map((m) => `'${m}'`).join(', ')}, or null to restore the `
-            + 'app\'s default visibility. `controlled_by_parent` is not a default visibility an adjustment sets.',
-            [{ field: 'sharingModel', code: value === undefined ? 'required' : 'invalid_value', message: 'expected one of the three values, or null' }],
-        );
+        const message = `\`sharingModel\` is one of ${CUSTOM_SHARING_MODELS.map((m) => `'${m}'`).join(', ')}, or null to `
+            + 'restore the app\'s default visibility. `controlled_by_parent` is not a default visibility an adjustment sets.';
+        // ADR-0114 D2 `FieldErrorCode` members in `details.fields[]`; `error.code` is the envelope's VALIDATION_FAILED.
+        if (value === undefined) {
+            throw validationFailure(message, [{ field: 'sharingModel', code: 'required', message: 'expected one of the three values, or null' }]);
+        }
+        throw validationFailure(message, [{ field: 'sharingModel', code: 'invalid_format', message: 'expected one of the three values, or null' }]);
     }
     const confirm = body.confirmWidening;
     if (confirm !== undefined && typeof confirm !== 'boolean') {
