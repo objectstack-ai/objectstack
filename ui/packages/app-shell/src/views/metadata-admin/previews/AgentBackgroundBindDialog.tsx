@@ -9,9 +9,11 @@
  * object's row scope already holds to the caller's organization. A person's
  * row is never offered, and the route refuses one anyway
  * (`account_not_agent`). A suspended account is listed, greyed, with why: the
- * route refuses to bind it. Registering a new account happens in Setup, where
- * the users list carries "Register AI Service Account"; the link opens it in a
- * new tab so the administrator comes back here to bind it.
+ * route refuses to bind it. Registering a new account happens in Setup: the
+ * link opens the users list with its declared `register_service_account`
+ * action already asking for the account's name (the list's `runAction` deep
+ * link), in a new tab. When the administrator comes back to this tab the
+ * account choices are read again, so the new account is there to bind.
  *
  * Binding grants nothing (D4, "The platform adds no grant"), and the dialog
  * says so before the button is pressed.
@@ -32,6 +34,8 @@ import {
 } from '@object-ui/components';
 import { useAdapter } from '@object-ui/react';
 import { t as tr, tFormat } from '../i18n.js';
+import { NAV_RUN_ACTION_PARAM } from '../../../urlParams.js';
+import { useReloadOnReturn } from './agent-run-api.js';
 
 /** One AI service account the dialog offers. */
 export interface AgentAccountOption {
@@ -49,6 +53,17 @@ export type ListAgentAccounts = () => Promise<AgentAccountOption[]>;
 
 /** Setup's users list: where "Register AI Service Account" is offered. */
 export const SETUP_USERS_PATH = '/apps/setup/sys_user';
+
+/** The `sys_user` list action that registers an AI service account (ADR-0151 D1). */
+export const REGISTER_SERVICE_ACCOUNT_ACTION = 'register_service_account';
+
+/**
+ * Setup's users list with {@link REGISTER_SERVICE_ACCOUNT_ACTION} requested
+ * through the list's declared deep link: the list opens the action's own
+ * param dialog, and its `visible` gate and the route's judgement still apply.
+ */
+export const REGISTER_SERVICE_ACCOUNT_PATH =
+  `${SETUP_USERS_PATH}?${NAV_RUN_ACTION_PARAM}=${encodeURIComponent(REGISTER_SERVICE_ACCOUNT_ACTION)}`;
 
 /** An account's own page in Setup, where its permission sets are assigned. */
 export function setupUserRecordPath(userId: string): string {
@@ -176,11 +191,15 @@ export function AgentBackgroundBindDialog({
   const [load, setLoad] = React.useState<Load>({ status: 'loading' });
   const [picked, setPicked] = React.useState<string | undefined>(currentAccountId);
   const [binding, setBinding] = React.useState(false);
+  // Each open is one read generation: an answer from an earlier one (or from after a close) is dropped.
+  const generation = React.useRef(0);
+  const readList = (): ListAgentAccounts | null =>
+    listAccounts ?? (adapter && typeof adapter.find === 'function' ? listAgentAccountsFrom(adapter) : null);
 
   React.useEffect(() => {
     if (!open) return;
     const list = listAccounts ?? (adapter && typeof adapter.find === 'function' ? listAgentAccountsFrom(adapter) : null);
-    let alive = true;
+    const mine = ++generation.current;
     setPicked(currentAccountId);
     if (!list) {
       setLoad({ status: 'failed' });
@@ -188,13 +207,26 @@ export function AgentBackgroundBindDialog({
     }
     setLoad({ status: 'loading' });
     list().then(
-      (accounts) => alive && setLoad({ status: 'ready', accounts }),
-      () => alive && setLoad({ status: 'failed' }),
+      (accounts) => generation.current === mine && setLoad({ status: 'ready', accounts }),
+      () => generation.current === mine && setLoad({ status: 'failed' }),
     );
     return () => {
-      alive = false;
+      generation.current++;
     };
   }, [open, listAccounts, currentAccountId, adapter]);
+
+  // Back from registering an account in the tab the link opened: read the
+  // accounts again. The pick and the list stay on screen until the answer
+  // arrives, and a failed read leaves the last answer in place.
+  useReloadOnReturn(open, () => {
+    const list = readList();
+    if (!list) return;
+    const mine = generation.current;
+    list().then(
+      (accounts) => generation.current === mine && setLoad({ status: 'ready', accounts }),
+      () => undefined,
+    );
+  });
 
   const choosable = load.status === 'ready' ? load.accounts.find((a) => a.id === picked && !a.suspended) : undefined;
 
@@ -209,7 +241,12 @@ export function AgentBackgroundBindDialog({
   };
 
   const registerLink = inRouter ? (
-    <Link to={SETUP_USERS_PATH} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">
+    <Link
+      to={REGISTER_SERVICE_ACCOUNT_PATH}
+      target="_blank"
+      rel="noreferrer"
+      className="font-medium text-primary hover:underline"
+    >
       {tr('engine.agentBackground.bind.register', locale)}
     </Link>
   ) : (
