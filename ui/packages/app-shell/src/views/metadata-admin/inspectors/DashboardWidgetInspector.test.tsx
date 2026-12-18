@@ -22,6 +22,12 @@ const catalogStub = vi.hoisted(() => {
   const initial = [{ name: 'sales_pipeline', label: 'Sales Pipeline', dimensions: [], measures: [] }];
   return { initial, datasets: initial as Array<Record<string, unknown>> };
 });
+// The bound dataset's dimensions; a case that needs others swaps the list and
+// restores `initial` after.
+const semanticsStub = vi.hoisted(() => {
+  const initial: Array<Record<string, unknown>> = [{ name: 'stage', type: 'string' }];
+  return { initial, dimensions: initial };
+});
 vi.mock('../previews/useDatasetCatalog', () => ({
   useDatasetCatalog: () => ({
     datasets: catalogStub.datasets,
@@ -29,7 +35,7 @@ vi.mock('../previews/useDatasetCatalog', () => ({
     error: null,
   }),
   useDatasetSemantics: () => ({
-    dimensions: [{ name: 'stage', type: 'string' }],
+    dimensions: semanticsStub.dimensions,
     measures: [{ name: 'revenue', aggregate: 'sum' }],
     loading: false,
     error: null,
@@ -40,7 +46,7 @@ vi.mock('../previews/useDatasetCatalog', () => ({
 // clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
 import { validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
-import { DashboardWidgetInspector, datasetSwitchPatch } from './DashboardWidgetInspector';
+import { DashboardWidgetInspector, datasetSwitchPatch, filterBindingFieldOptions } from './DashboardWidgetInspector';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
@@ -574,5 +580,48 @@ describe('DashboardWidgetInspector — map-valued title write-back (#5428)', () 
     // `layout` (objectui#11388): re-entering the shown value fires no change.
     fireEvent.change(screen.getByLabelText('Height'), { target: { value: '2' } });
     expect(patchedTitle(onPatch)).toBe(MAP_TITLE);
+  });
+});
+
+describe('DashboardWidgetInspector — a date filter offers date fields only', () => {
+  const dims = [
+    { name: 'industry', label: 'Industry', type: 'string' },
+    { name: 'employees', label: 'Employees', type: 'number' },
+    { name: 'untyped' },
+    { name: 'signed_on', label: 'Customer Since', type: 'date' },
+  ];
+
+  it('the date range and a date-typed global filter get the date dimensions; any other filter gets every dimension', () => {
+    expect(filterBindingFieldOptions(dims, { type: 'dateRange' })).toEqual([{ value: 'signed_on', label: 'Customer Since' }]);
+    expect(filterBindingFieldOptions(dims, { type: 'date' })).toEqual([{ value: 'signed_on', label: 'Customer Since' }]);
+    expect(filterBindingFieldOptions(dims, { type: 'select' }).map((o) => o.value)).toEqual(['industry', 'employees', 'untyped', 'signed_on']);
+  });
+
+  beforeEach(() => { semanticsStub.dimensions = dims; });
+  afterEach(() => { semanticsStub.dimensions = semanticsStub.initial; });
+
+  it('the Date row picker lists Customer Since and not Industry; the Region row lists both', async () => {
+    const user = userEvent.setup();
+    render(
+      <DashboardWidgetInspector
+        {...baseProps}
+        draft={{
+          dateRange: { field: 'signed_on', defaultRange: 'last_90_days' },
+          globalFilters: [{ name: 'region', field: 'industry', label: 'Region', type: 'select' }],
+          widgets: [widget({ dataset: 'sales_pipeline' })],
+        }}
+        selection={{ kind: 'widget', id: 'w1' }}
+        onPatch={vi.fn()}
+      />,
+    );
+    await user.click(within(screen.getByTestId('widget-filter-binding-dateRange')).getByRole('combobox'));
+    let options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.some((t) => t.includes('Customer Since'))).toBe(true);
+    expect(options.some((t) => t.includes('Industry'))).toBe(false);
+    await user.keyboard('{Escape}');
+    await user.click(within(screen.getByTestId('widget-filter-binding-region')).getByRole('combobox'));
+    options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.some((t) => t.includes('Industry'))).toBe(true);
+    expect(options.some((t) => t.includes('Customer Since'))).toBe(true);
   });
 });
