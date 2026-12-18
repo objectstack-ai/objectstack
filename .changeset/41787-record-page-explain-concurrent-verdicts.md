@@ -9,7 +9,7 @@ feat(rest): the record page asks its access verdicts together, and can answer th
 
 Clause-②: yes
 Metadata-protocol: added
-Skills-docs: none — a request option of the record page REST route (`POST /data/{object}/{id}/page`), which no skill teaches (`git grep` over `skills/` finds the route nowhere); its generated reference page carries the new key and schema
+Skills-docs: none — `skills/objectstack-automation` (references/state-machines-and-approvals.md, evals/flows-triggers-approvals.json) teaches `client.data.recordPage` only for its `dataLock` part; `explainForm` is optional and the default answer is unchanged, so nothing taught there changes; the generated reference page carries the new key and schema
 
 The `explain` part of the record page payload asked its operations (`update`, `delete`, `transfer`) one after another, so the part took the sum of three explains, the slowest part of the page. It now asks them together; each operation keeps its own answer and its own refusal.
 

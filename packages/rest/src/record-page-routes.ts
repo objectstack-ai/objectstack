@@ -200,7 +200,7 @@ function refusalOf(error: unknown, object: string): PartRefusal {
  * the trace a record page acts on. An answer that is not a decision (a service
  * answering nothing) is passed on as it came, as the whole form passes it.
  */
-function explainVerdictOf(decision: unknown): unknown {
+function explainVerdictOf(decision: unknown, asked: RecordPageExplainOperation): unknown {
     if (!decision || typeof decision !== 'object') return decision;
     const d = decision as {
         allowed: boolean;
@@ -214,7 +214,8 @@ function explainVerdictOf(decision: unknown): unknown {
         const { recordId, visible, decidedBy } = d.record;
         verdict.record = { recordId, visible, ...(decidedBy !== undefined ? { decidedBy } : {}) };
     }
-    if (d.operation === 'transfer') {
+    // Keyed on the operation the page asked, not the one the decision echoes.
+    if (asked === 'transfer') {
         verdict.queueClaim = (d.layers ?? []).some((layer) =>
             (layer?.record?.rules ?? []).some((rule) => rule?.kind === 'queue_claim' && rule.effect === 'admits'));
     }
@@ -651,7 +652,7 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                                 return { error: { code: 'NOT_IMPLEMENTED', status: 501, message: 'Access explanation is not available on this deployment.' } };
                             }
                             const decision = await security.explain({ object, operation, recordId: id } as any, context);
-                            return verdictOnly ? explainVerdictOf(decision) : decision;
+                            return verdictOnly ? explainVerdictOf(decision, operation) : decision;
                         } catch (error) {
                             return { error: refusalOf(error, object) };
                         }
