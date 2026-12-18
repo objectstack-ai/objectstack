@@ -90,6 +90,23 @@
  * ⛔ Do not move it into a hook, and do not answer a recurrence by raising a
  * timeout: vitest clocks a hook exactly as it clocks a test body, and a wider
  * window only moves the cliff to a heavier shard.
+ *
+ * ## [#41669] Why each live case's rig is built during collection too
+ *
+ * With the cold start gone, ① to ③ still paid their own `arrange()` inside
+ * their clock, and it was nearly all of it: idle on 4 vCPU, 224 of ② b's
+ * 255 ms (the schema sync and the sign-up are most of that), and under the
+ * twenty-four busy loops 2.1 of 2.4 s, the same share for every case. On the
+ * `Test Core` shard of PR #41631, ② b took 5092 ms against the 5000 ms
+ * `testTimeout` while the cases beside it took 1049-1703 ms: a stall in a
+ * window that was mostly arrangement. So `RIGS` builds each case's rig, one
+ * per case and in case order, during collection, and a case's clock now
+ * holds the calls it asserts on and nothing else.
+ *
+ * ⛔ A rig is still never shared: each is a fresh engine, `AuthManager`,
+ * owner, organization and team, and one case takes exactly one of them. A
+ * new live case adds its own key to `RIGS`; it does not call `arrange()`
+ * in its body.
  */
 
 import { describe, it, expect, expectTypeOf, vi, beforeAll, afterAll } from 'vitest';
@@ -100,6 +117,9 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { AuthManager } from '@objectstack/plugin-auth';
 import * as identityObjects from '@objectstack/platform-objects/identity';
 import { ObjectStackClient } from './index';
+// Pays the source's first dynamic load at collection, never inside a clocked case
+// (`check:test-source-alias`, the source reach).
+import '@objectstack/spec/api';
 
 const SECRET = 'test-secret-at-least-32-chars-long!!';
 const ORIGIN = 'http://localhost:3000';
@@ -199,6 +219,15 @@ async function arrange(): Promise<Rig> {
 process.env.OS_TENANCY_POSTURE = 'isolated';
 await arrange().finally(restorePosture);
 
+/** [#41669] One fresh rig per live case, built in case order during collection (header, last section). */
+const arrangeEach = async <K extends string>(cases: readonly K[]): Promise<Record<K, Rig>> => {
+  const rigs = {} as Record<K, Rig>;
+  for (const name of cases) rigs[name] = await arrange();
+  return rigs;
+};
+process.env.OS_TENANCY_POSTURE = 'isolated';
+const RIGS = await arrangeEach(['①', '① b', '②', '② b', '③'] as const).finally(restorePosture);
+
 /** What `invitations.list` answers for one invitation — the round-trip shape. */
 type ListedInvitation = Awaited<
   ReturnType<ObjectStackClient['organizations']['invitations']['list']>
@@ -210,7 +239,7 @@ type ListedInvitation = Awaited<
 
 describe('#17274 organizations.invitations.resend forwards teamId', () => {
   it('① a resent team invitation lands WITH its team', async () => {
-    const { client, organizationId, teamId } = await arrange();
+    const { client, organizationId, teamId } = RIGS['①'];
 
     const resent = await client.organizations.invitations.resend({
       email: nextEmail('team-invitee'),
@@ -226,7 +255,7 @@ describe('#17274 organizations.invitations.resend forwards teamId', () => {
   });
 
   it('① b the placement is readable back out of list(), not just off the echo', async () => {
-    const { client, organizationId, teamId } = await arrange();
+    const { client, organizationId, teamId } = RIGS['① b'];
 
     const email = nextEmail('team-listed');
     await client.organizations.invitations.resend({ email, organizationId, teamId });
@@ -242,7 +271,7 @@ describe('#17274 organizations.invitations.resend forwards teamId', () => {
   // ───────────────────────────────────────────────────────────────────────
 
   it('② an unknown team is refused TEAM_NOT_FOUND instead of being dropped', async () => {
-    const { client, organizationId } = await arrange();
+    const { client, organizationId } = RIGS['②'];
 
     // On the defect this RESOLVED: the bad id never left the SDK, the vendor
     // never saw it, and the caller got a pending invitation with no team.
@@ -256,7 +285,7 @@ describe('#17274 organizations.invitations.resend forwards teamId', () => {
   });
 
   it('② b invite and resend agree on the placement — one family, one behaviour', async () => {
-    const { client, organizationId, teamId } = await arrange();
+    const { client, organizationId, teamId } = RIGS['② b'];
 
     const invited = await client.organizations.invite({
       email: nextEmail('family-invite'),
@@ -278,7 +307,7 @@ describe('#17274 organizations.invitations.resend forwards teamId', () => {
   // ───────────────────────────────────────────────────────────────────────
 
   it('③ a null teamId is "no team", not a 400 — the list() round trip still works', async () => {
-    const { client, organizationId } = await arrange();
+    const { client, organizationId } = RIGS['③'];
 
     const email = nextEmail('no-team');
     await client.organizations.invite({ email, organizationId });
