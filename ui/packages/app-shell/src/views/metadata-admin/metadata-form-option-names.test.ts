@@ -24,6 +24,11 @@
  *  4. CONTROL: under en the same option keeps the spec's English.
  */
 
+// The column inspector's SchemaForm reaches these dynamic imports; their first
+// load is paid at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
 import type { TranslationData } from '@objectstack/spec/system';
 import type { FormViewSpec } from './SchemaForm.js';
