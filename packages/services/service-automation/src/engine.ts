@@ -200,7 +200,6 @@ import {
 
 // [#38905 item 9] The flow slots own their state; the engine delegates to them.
 import { FlowSlotsModule } from './engine-flow-slots.js';
-import { PackageScopedNameRefusedError } from '@objectstack/core';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
@@ -237,8 +236,6 @@ export {
 } from './engine-registration.js';
 
 // ─── Core Automation Engine ─────────────────────────────────────────
-
-
 
 export class AutomationEngine implements IAutomationService {
     /**
@@ -397,7 +394,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.refuseUnderReachingCallers(...a),
             (...a) => this.enablement.rejudgeSubflowCallers(...a),
             (...a) => this.enablement.describeUnboundReason(...a),
-            (...a) => this.flowSlotPlacementRefusal(...a),
+            () => this.slots,
         );
         this.enablement = new EnablementModule(
             this.collaborators,
@@ -1246,60 +1243,21 @@ export class AutomationEngine implements IAutomationService {
      *   comes from: the automation plugin's arming steps hand the precedence
      *   winner's classification (`resolveFlowPrecedence`) — `package` for the
      *   loader's own body, `override` for the shipping package's declared
-     *   `.custom` override, `runtime` for an environment-authored row. Absent,
-     *   the body is the caller's own — a write door's request body — and arms
-     *   as `runtime`, unless it IS the parsed body this engine armed (a door
-     *   putting back the definition it held), which keeps the arm it had.
-     *   {@link armedFlowPackage} reads it.
-     * @param options [#39282] `posture`, `strict` when omitted: the definition
-     *   is refused for every rule, as at a write door. The automation plugin's
-     *   arming steps pass `at-rest` for a body already published or stored, which
-     *   arms past the rules of `AT_REST_TOLERATED_RULES` with findings, warned
-     *   once and served on {@link getFlowRegistration}.
+     *   `.custom` override, `runtime` for an environment-authored row. Absent, the body is the
+     *   caller's own — a write door's request body — and arms as `runtime`, unless it IS the parsed
+     *   body this engine armed (a door putting back the definition it held), which keeps the arm it
+     *   had. {@link armedFlowPackage} reads it.
+     * @param options [#39282] `posture`, `strict` when omitted: the definition is refused for every rule,
+     *   as at a write door. The automation plugin's arming steps pass `at-rest` for a body already
+     *   published or stored, which arms past the rules of `AT_REST_TOLERATED_RULES` with findings,
+     *   warned once and served on {@link getFlowRegistration}.
      */
     registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
         return this.catalog.registerFlow(name, definition, armedFrom, options);
     }
 
-    /**
-     * [#41942] Judge a write door's `definition` under `name` exactly as
-     * {@link registerFlow} would judge it — same arm, same parse posture, every
-     * registration check, then the slot refusal — and REGISTER NOTHING: no
-     * version history row, no held body, no trigger armed or re-armed, no
-     * subflow caller re-judged and no unknown-node-type WARN. Returns the
-     * parsed flow; throws the first refusal `registerFlow` would throw for it.
-     *
-     * For a door that must hear the engine's verdict before a save it cannot
-     * undo, and hand the definition to the engine only once that save has
-     * succeeded: the `/automation` update and clone doors judge, save, then
-     * register (ruling 7853930438 on #41942), so a definition the metadata
-     * store's publish gate refuses was never live. Engine-local, not on the
-     * service contract — a door asks for it as it asks for {@link getHeldFlow}.
-     */
-    judgeFlowWrite(name: string, definition: unknown): FlowParsed {
-        return this.catalog.judgeFlowWrite(name, definition);
-    }
-
-    /**
-     * [#41942] What `FlowSlotsModule.placeFlowSlot` throws for `(name, arm)`,
-     * read without placing anything — the mirror of that method's refusal
-     * half, so {@link judgeFlowWrite} refuses every body `registerFlow` would
-     * refuse at placement: E1, a name the resolver refuses for a caller with
-     * no package (when the arm names no slot); and a body no package holds
-     * over a name two slots hold (`PackageScopedNameRefusedError`, 409). The
-     * placement's other steps refuse nothing. ⛔ Change the two together:
-     * `engine-judge-flow-write.test.ts` pins their parity.
-     */
-    private flowSlotPlacementRefusal(name: string, arm: FlowContender): Error | undefined {
-        if (arm.holder === undefined) {
-            const refusal = this.slots.flowNameRefusal(name, null);
-            if (refusal) return new Error(refusal.message);
-        }
-        if (this.slots.flowArmHolder(name, arm) === undefined && this.slots.readFlowSlots().keysOf(name).length > 1) {
-            return new PackageScopedNameRefusedError(this.slots.sharedFlowNameRefusal(name, null));
-        }
-        return undefined;
-    }
+    /** [#41942] {@link registerFlow}'s verdict on a write door's body, registering nothing; contract: `FlowCatalogModule.judgeFlowWrite`. */
+    judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }
 
     /**
      * Unregister a flow — the `IAutomationService` removal door, which the
