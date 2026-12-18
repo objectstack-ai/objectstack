@@ -75,8 +75,15 @@ export function withRenderableLabel<T extends { label?: unknown }>(
  * the label is a string or absent; an empty collapse leaves no label, so the
  * container keeps its default trigger text.
  */
-export function withLocalizedTriggerLabel<T extends { label?: unknown }>(subject: T, language: string): T {
+export function withLocalizedTriggerLabel<T extends { label?: unknown }>(
+  subject: T,
+  language: string,
+): T & { label?: string } {
   const { label } = subject;
-  if (label == null || typeof label === 'string' || typeof label !== 'object' || Array.isArray(label)) return subject;
+  if (label == null || typeof label === 'string') return subject as T & { label?: string };
+  if (typeof label !== 'object' || Array.isArray(label)) {
+    // Not a locale map: left for `renderableLabel`, which renders no text for it.
+    return subject as T & { label?: string };
+  }
   return { ...subject, label: pickLocalized(label, language) || undefined };
 }

@@ -19,7 +19,7 @@ import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
 import { useAction, useActionTextLocalizer } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
-import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
+import { useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
 import { Button } from '../../ui';
 import {
