@@ -643,6 +643,32 @@ describe('validation rule — a refusing rule on an object the card names, every
   });
 });
 
+describe('time-relative sweep — a date field of a build object, and one sweep over an object the card names', () => {
+  const sweep = (a: Bag, card: ScenarioArtifactCard = CARD) => grade(a, 'automation.time-relative-trigger', card);
+  const sweepOver = (dateField: string) => richArtifact((stack) => { stack.flows[3].nodes[0].config.timeRelative.dateField = dateField; });
+
+  it('passes a sweep over a column the platform injects (`created_at`), as the platform lint does', () => {
+    expect(pairs(sweep(sweepOver('created_at')))).toEqual([
+      ['time-relative:task_due_sweep->sweeps', true],
+      ['time-relative-sweeps-expected-object', true],
+    ]);
+  });
+
+  it('fails a sweep over an injected column that is not a date (`created_by`)', () => {
+    expect(pairs(sweep(sweepOver('created_by')))).toEqual([
+      ['time-relative:task_due_sweep->sweeps', false],
+      ['time-relative-sweeps-expected-object', false],
+    ]);
+  });
+
+  it('fails only the binding when the one valid sweep is over an object the card does not name', () => {
+    expect(pairs(sweep(richArtifact(), { ...CARD, expect: { ...CARD.expect, objects: ['project'] } }))).toEqual([
+      ['time-relative:task_due_sweep->sweeps', true],
+      ['time-relative-sweeps-expected-object', false],
+    ]);
+  });
+});
+
 describe('multi-step approval — a second Approval node after the first approves', () => {
   const steps = (a: Bag) => grade(a, 'approvals.multi-step-approval');
 

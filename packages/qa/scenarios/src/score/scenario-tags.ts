@@ -510,7 +510,12 @@ function timeTriggeredFlowGap(flow: Bag): string | undefined {
   return undefined;
 }
 
-/** Why a time-relative sweep sweeps nothing of the build, or `undefined`: its descriptor parses, and names an object of the build and a date field of it. */
+/**
+ * Why a time-relative sweep sweeps nothing of the build, or `undefined`: its
+ * descriptor parses, and names an object of the build and a date field of it,
+ * declared or a column the platform injects (`created_at`, `updated_at`), as
+ * the platform lint reads one (`validate-flow-trigger-readiness.ts`).
+ */
 function sweepGap(f: ArtifactFacts, flow: Bag): string | undefined {
   const parsed = TimeRelativeTriggerSchema.safeParse(flowStartConfig(flow).timeRelative);
   if (!parsed.success) {
@@ -520,7 +525,8 @@ function sweepGap(f: ArtifactFacts, flow: Bag): string | undefined {
   const { object, dateField } = parsed.data;
   const def = rawObject(f, object);
   if (!def) return `the build has no object ${object}`;
-  const type = isBag(def.fields) && isBag(def.fields[dateField]) ? def.fields[dateField].type : undefined;
+  const declared = isBag(def.fields) && isBag(def.fields[dateField]) ? def.fields[dateField] : undefined;
+  const type = (declared ?? injectedSystemColumnDefs(def)[dateField])?.type;
   return type === 'date' || type === 'datetime' ? undefined : `${object}.${dateField} is not a date or datetime field`;
 }
 
