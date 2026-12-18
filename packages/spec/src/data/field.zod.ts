@@ -1693,8 +1693,10 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
   ),
 }).superRefine(refuseMalformedLookupFilterEntry));
 
-/** One `lookupFilters` entry. */
-export type LookupFilterEntry = z.infer<typeof LookupFilterEntrySchema>;
+/** One `lookupFilters` entry, as authored (ADR-0122: the bare name is the author state). */
+export type LookupFilterEntry = z.input<typeof LookupFilterEntrySchema>;
+/** One `lookupFilters` entry, as parsed. */
+export type LookupFilterEntryParsed = z.infer<typeof LookupFilterEntrySchema>;
 
 /**
  * The prescription a boolean `inlineEdit` meets (protocol 19, ADR-0049
