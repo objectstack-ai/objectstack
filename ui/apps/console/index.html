@@ -298,6 +298,12 @@
       console's own request is the same question, and only within a minute of
       it being asked; any difference costs a request, never a wrong answer.
 
+      It also asks the auth client's boot reads (objectstack#41808), header for
+      header as its bearer fetch sends them (the Bearer alone): the
+      organization list; the member row, only with a stored active
+      organization, and dropped unless the session names that one; and, on
+      the shell's routes, the auth config.
+
       It asks the shell's reads only on the routes that read them (an app
       route, `/` and `/home`), and everything only with a stored Bearer and a kept boot language, and never across a
       session: when `get-session` answers signed out or fails, every read is
@@ -367,12 +373,13 @@
         globalThis[Symbol.for('objectui.earlyBootReads')] = slot;
         const ctrl = new AbortController();
         let userId;
-        function ask(path) {
+        function ask(path, sent) {
+          sent = sent || headers;
           const url = new URL(base + path, location.href).href;
-          const response = fetch(url, { credentials: 'include', headers: headers, signal: ctrl.signal });
+          const response = fetch(url, { credentials: 'include', headers: sent, signal: ctrl.signal });
           // Taken later, or dropped: a failure is never unhandled.
           response.catch(function () {});
-          const entry = { url: url, headers: headers, response: response, userId: userId, startedAt: performance.now() };
+          const entry = { url: url, headers: sent, response: response, userId: userId, startedAt: performance.now() };
           slot.reads.push(entry);
           return entry;
         }
@@ -392,11 +399,23 @@
         // locale list that `loadLanguage` and the globe menu share.
         ask('/api/v1/i18n/translations/' + lang);
         ask('/api/v1/i18n/locales');
+        // The auth client's boot reads (objectstack#41808), as its bearer fetch
+        // sends them: the Bearer, no language, no tenant. The member row is
+        // asked only for the organization the session names (checked below).
+        const AUTH = '/api/v1/auth';
+        const authHeaders = { Accept: 'application/json', Authorization: headers.Authorization };
+        ask(AUTH + '/organization/list', authHeaders);
+        const memberRead = org ? ask(AUTH + '/organization/get-active-member', authHeaders) : null;
+        if (shell) ask(AUTH + '/config', authHeaders);
 
         session.body.then(function (answer) {
           const id = answer && answer.user && typeof answer.user.id === 'string' ? answer.user.id : '';
           if (!id) return drop(); // signed out: nothing may be adopted
           userId = id;
+          const named = answer.session ? answer.session.activeOrganizationId : undefined;
+          if (memberRead && named !== org) {
+            slot.reads = slot.reads.filter(function (entry) { return entry !== memberRead; });
+          }
           slot.reads.forEach(function (entry) { entry.userId = id; });
         }, drop);
         discovery.body.then(function (doc) {
@@ -427,11 +446,17 @@
       the pending response for the seed, which takes it once, as its one
       request. The seed's 500 ms race and its fallback are unchanged.
 
-      It asks only when the seed would: no explicit language choice
+      It asks when the seed would: no explicit language choice
       (`objectui-locale`) and no cached seed (`objectui-locale-seed`). Blocked
       storage reads as neither, as it does in the seed. Like the seed it does
       not wait for the session: signed out, the server answers
       `{ authenticated: false }` and the seed caches nothing.
+
+      With a choice or a cached seed and a stored Bearer it asks too
+      (objectstack#41808): that request is `LocalizationFetchProvider`'s boot
+      read, which takes it on its first attempt by the same in-flight key. A
+      choice states the language the console boots in (`os:boot:lang`) and
+      leaves at once; a cached seed waits for discovery, as above.
 
       The request is the seed's byte for byte: the same URL (the server origin
       through the same Vite HTML env substitution as the scripts above),
@@ -456,10 +481,20 @@
     -->
     <script>
       (function startEarlyLanguageSeed() {
+        let choice = null;
+        let seeded = null;
+        let lang = null;
+        let token = '';
         try {
-          if (localStorage.getItem('objectui-locale')) return; // the user's choice outranks a seed
-          if (localStorage.getItem('objectui-locale-seed')) return; // a cached seed applies at once
+          choice = localStorage.getItem('objectui-locale');
+          seeded = localStorage.getItem('objectui-locale-seed');
+          lang = localStorage.getItem('os:boot:lang');
+          token = localStorage.getItem('auth-session-token') || '';
         } catch (_) { /* storage blocked: the seed reads neither, and asks */ }
+        // A choice or a cached seed: no seed to wait for. The provider's boot
+        // read takes this request instead (objectstack#41808), signed in only.
+        if ((choice || seeded) && !token) return;
+        if (choice && !lang) return; // the provider states the language the console boots in
         const discovery = globalThis[Symbol.for('objectui.earlyDiscovery')];
         if (!discovery) return;
 
@@ -498,6 +533,17 @@
             || available.find(function (code) { return fold(code).split('-')[0] === lang; });
         }
 
+        function send(preferred) {
+          const headers = { Accept: 'application/json' };
+          if (preferred) headers['Accept-Language'] = preferred;
+          if (token) headers.Authorization = 'Bearer ' + token;
+          slot.init = { credentials: 'include', headers: headers };
+          slot.response = fetch(slot.url, slot.init);
+          // The seed reads a failure as its own request's; it is never unhandled.
+          slot.response.catch(function () {});
+        }
+        if (choice) return send(lang);
+
         discovery.body.then(function (doc) {
           if (slot.taken) return;
           // `early-discovery.ts` unwraps the envelope; `languageSeed.ts` reads the list.
@@ -508,18 +554,7 @@
             : [];
           const browser = typeof navigator === 'undefined' || typeof navigator.language !== 'string'
             ? '' : navigator.language.trim();
-          const preferred = browser ? resolveAmong(browser, supported) : undefined;
-          const headers = { Accept: 'application/json' };
-          if (preferred) headers['Accept-Language'] = preferred;
-          let token = '';
-          try {
-            token = localStorage.getItem('auth-session-token') || '';
-          } catch (_) { /* storage blocked: no Bearer, as in the seed */ }
-          if (token) headers.Authorization = 'Bearer ' + token;
-          slot.init = { credentials: 'include', headers: headers };
-          slot.response = fetch(slot.url, slot.init);
-          // The seed reads a failure as its own request's; it is never unhandled.
-          slot.response.catch(function () {});
+          send(browser ? resolveAmong(browser, supported) : undefined);
         }, function () { /* discovery failed: the seed asks for it, then the server, itself */ });
       })();
     </script>

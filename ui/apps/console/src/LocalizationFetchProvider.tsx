@@ -111,7 +111,7 @@ import {
   type LocalizationValue,
 } from '@object-ui/i18n';
 import { getSessionOwnerChangeCount, useAuth } from '@object-ui/auth';
-import { meLocalizationInit, startedPreferredLocale, takeSettledSeedAnswer } from './languageSeed';
+import { meLocalizationInit, startedPreferredLocale, takeEarlySeedRequest, takeSettledSeedAnswer } from './languageSeed';
 import { useDataInvalidation } from '@object-ui/react';
 import {
   HttpFetchError,
@@ -197,7 +197,16 @@ export function LocalizationFetchProvider({
           const handed = !reread && attempt === 0
             ? (takeSettledSeedAnswer(endpoint, init) as MeLocalizationResponse | null)
             : null;
-          const json = handed !== null ? handed : await sharedGetJson<MeLocalizationResponse>(endpoint, init);
+          // Else, on a boot with no seed to wait for, `index.html` asked this
+          // very request at parse time (objectstack#41808): taken once, and a
+          // request that failed outright is asked again at once.
+          const early = !reread && attempt === 0 && handed === null ? takeEarlySeedRequest(endpoint, init) : null;
+          const transport = early
+            ? (input: RequestInfo | URL, sent?: RequestInit) => early.catch(() => fetch(input, sent))
+            : undefined;
+          const json = handed !== null
+            ? handed
+            : await sharedGetJson<MeLocalizationResponse>(endpoint, init, transport);
           // Refresh the UI-language seed cache (objectui#4035) — the
           // "revalidate" half of stale-while-revalidate. This boot has already
           // committed to a language; what this write buys is the NEXT one, so a
