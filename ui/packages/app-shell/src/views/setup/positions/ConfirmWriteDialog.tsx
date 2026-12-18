@@ -78,7 +78,7 @@ export function DelegateReachWarning({ losses }: { losses: readonly DelegateReac
   const { c } = usePositionsCopy();
   if (losses.length === 0) return null;
   return (
-    <Alert className="border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="position-delegate-warning">
+    <Alert className="border-warning/30 bg-warning-subtle text-warning-subtle-foreground" data-testid="position-delegate-warning">
       <AlertTriangle className="h-4 w-4" />
       <AlertDescription className="space-y-1 text-sm">
         {losses.map((loss) => (

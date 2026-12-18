@@ -253,7 +253,7 @@ export function AdjustedBadge({ className, testId = 'position-adjusted' }: { cla
     <Badge
       variant="outline"
       className={cn(
-        'whitespace-nowrap border-transparent bg-violet-50 text-[11px] font-normal text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+        'whitespace-nowrap border-transparent bg-violet-50 text-2xs font-normal text-violet-700 dark:bg-violet-950 dark:text-violet-300',
         className,
       )}
       data-testid={testId}
@@ -279,7 +279,7 @@ export function CompareWithAppDefaultDialog({
   const { data } = usePositionsContext();
   const rows = appDefaultDifferences(adjustment);
   const mark = (on: boolean) =>
-    on ? <Check className="mx-auto h-4 w-4 text-emerald-600" aria-label="✓" /> : <Minus className="mx-auto h-3.5 w-3.5 text-muted-foreground" aria-label="—" />;
+    on ? <Check className="mx-auto h-4 w-4 text-success" aria-label="✓" /> : <Minus className="mx-auto h-3.5 w-3.5 text-muted-foreground" aria-label="—" />;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-compare-dialog">
