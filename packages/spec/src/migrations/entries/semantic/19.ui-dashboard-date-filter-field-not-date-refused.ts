@@ -24,13 +24,14 @@ export const entry: SemanticMigration = {
     + 'only that the field exists. A `text` field is the exception: when it holds fixed-width ISO date text '
     + '(`2026-09-19`), the window compares it as text, which orders like the calendar, so such a widget counts '
     + 'the right rows today. The same rule now also refuses a date filter whose effective field has a declared '
-    + 'type other than `date` or `datetime`, at `os validate`, `os build` and the metadata save and publish door '
-    + '(`422 INVALID_METADATA`); the rule reads the declared type, not the stored values, so that working `text` '
-    + 'binding is refused too, and its finding\'s "reads zero" is not true of it. A field with no declared type '
+    + 'type other than `date` or `datetime`: `os validate` and `os build` report it, and publish answers '
+    + '`422 INVALID_METADATA` (a draft still saves and its `_diagnostics` report the same verdict); the rule reads '
+    + 'the declared type, not the stored values, so that working `text` binding is refused too, and its finding '
+    + 'says so and names the re-type. A field with no declared type '
     + 'is not judged. There is no mechanical rewrite: a '
     + 'conversion cannot know which date field the author meant, and opting the widget out on their behalf '
-    + 'would silently widen what it counts. A stored dashboard still loads and renders as before; its next '
-    + 'save or publish is refused until the binding is fixed.',
+    + 'would silently widen what it counts. A stored dashboard still loads and renders as before; a draft '
+    + 'of it still saves, and its next publish is refused until the binding is fixed.',
   acceptanceCriteria:
     'Every date filter lands, at each widget it scopes, on a `date` or `datetime` field (or the widget opts '
     + 'out). `os validate` reports no `dashboard-filter-field-unknown` finding, and each affected dashboard '

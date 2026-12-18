@@ -2442,6 +2442,12 @@ describe('dashboard-filter-field-unknown — a date filter bound to a field that
     const findings = only(validateWidgetBindings(stack({ dateRange: { field: 'name' } })));
     expect(findings).toHaveLength(1);
     expect(findings[0].message).toContain('inherits dashboard filter `dateRange(name)`');
+    // A `text` field may hold ISO date text that the window matches by text
+    // order, so its finding does not claim the widget reads zero, and the
+    // hint offers the re-type the migration entry names.
+    expect(findings[0].message).toContain('`text`');
+    expect(findings[0].message).not.toContain('reads zero');
+    expect(findings[0].hint).toContain('Re-type `name` to date');
   });
 
   it.each([['employees'], ['owner'], ['opens_at'], ['owner.name']])('refuses a dateRange bound to %s', (field) => {

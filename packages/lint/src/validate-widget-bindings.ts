@@ -68,9 +68,12 @@ import type { UserTextParams } from './finding-user-text.js';
  *   below for why each half was a hole rather than a nicety. The same id
  *   refuses a DATE filter (the built-in `dateRange`, or a `globalFilters` entry
  *   of `type: 'date'`) whose effective field resolves to a column of a declared
- *   type that holds no date (text, number, relationship, …): the runtime
- *   compares it against ISO dates, no row matches, and the widget reads zero
- *   with no error. Judged only on a declared type; date and datetime pass.
+ *   type other than date or datetime: the runtime compares it against a window
+ *   of ISO dates, so a field holding no date (select, number, relationship, …)
+ *   matches no row and the widget reads zero with no error, and a `text` field
+ *   holding ISO date text counts right only by its text order, so it is
+ *   refused too and re-typed to `date`. Judged only on a declared type; date
+ *   and datetime pass.
  * - `dashboard-filter-field-not-included` (#14275) — the effective field
  *   RESOLVES, but its relationship prefix is not declared in the bound
  *   dataset's `include`, so ADR-0021 compiles no join for it and the column is
@@ -691,9 +694,11 @@ interface DashFilterDef {
 /**
  * The field types a date filter can be bound to: a calendar day or an instant
  * (ADR-0053), read from the spec's own value classes rather than a local list.
- * Any other declared type compares a text, number or relationship column
- * against ISO dates, which matches no row: the widget answers zero with no
- * error. `time` is a wall-clock value, not a date, so it is not one of them.
+ * Any other declared type is compared against ISO dates as whatever it holds:
+ * a select, number or relationship column matches no row (the widget answers
+ * zero with no error), and a `text` column matches by text order, right only
+ * while every value is fixed-width ISO date text. `time` is a wall-clock
+ * value, not a date, so it is not one of them.
  */
 function isDateFilterFieldType(type: string): boolean {
   return CALENDAR_DATE_TYPES.has(type) || INSTANT_TYPES.has(type);
@@ -1527,9 +1532,11 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
 
             // The field RESOLVES. A date filter (the built-in `dateRange`, or a
             // `globalFilters` entry of `type: 'date'`) compares it against a
-            // date window, so a leaf whose declared type holds no date (a text,
+            // date window, so a leaf whose declared type holds no date (a select,
             // number or relationship column) matches no row and the widget
-            // reads zero with no error. Same rule id: the binding names a field
+            // reads zero with no error; a `text` leaf holding ISO date text
+            // counts by text order, and is refused on its declared type all
+            // the same (re-type it to `date`). Same rule id: the binding names a field
             // the filter cannot use, and the fix is the same edit (point the
             // binding elsewhere, or opt out). A leaf of no declared type is not
             // judged.
@@ -1539,13 +1546,20 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
                 severity: 'error',
                 rule: DASHBOARD_FILTER_FIELD_UNKNOWN,
                 message:
-                  `${provenance}\`${field}\` is a \`${leafType}\` field: a date filter matches no row ` +
-                  `on it, so the widget reads zero`,
-                hint: eff.explicit
-                  ? `Point filterBindings: { ${def.name}: '<field>' } at a date or datetime field of ` +
-                    `\`${datasetObject}\`, or opt out with filterBindings: { ${def.name}: false }.`
-                  : `Set filterBindings: { ${def.name}: false } on this widget to opt out, or re-target ` +
-                    `to a date or datetime field with filterBindings: { ${def.name}: '<field>' }.`,
+                  `${provenance}\`${field}\` is a \`${leafType}\` field: ` +
+                  (leafType === 'text'
+                    ? `a date filter needs a date or datetime field, and matches ISO date text only by text order`
+                    : `a date filter matches no row on it, so the widget reads zero`),
+                hint:
+                  leafType === 'text'
+                    ? `Re-type \`${field}\` to date if it holds ISO date text, point ` +
+                      `filterBindings: { ${def.name}: '<field>' } at a date field, or opt out with ` +
+                      `filterBindings: { ${def.name}: false }.`
+                    : eff.explicit
+                      ? `Point filterBindings: { ${def.name}: '<field>' } at a date or datetime field of ` +
+                        `\`${datasetObject}\`, or opt out with filterBindings: { ${def.name}: false }.`
+                      : `Set filterBindings: { ${def.name}: false } on this widget to opt out, or re-target ` +
+                        `to a date or datetime field with filterBindings: { ${def.name}: '<field>' }.`,
               });
               continue;
             }

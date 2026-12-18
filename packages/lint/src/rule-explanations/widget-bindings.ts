@@ -101,10 +101,15 @@ export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'nearest field of the object the miss landed on.',
     'A date filter — the built-in `dateRange`, or a `globalFilters` entry of `type: \'date\'` — ' +
       'compares its effective field against a window of ISO dates. A field that exists but holds no ' +
-      'date (text, select, number, a relationship) matches no row, so the widget reads zero with no ' +
-      'error; the same rule refuses it, and the fix is the same edit: point the binding (or ' +
-      '`dateRange.field`) at a `date` or `datetime` field, or opt the widget out. A field with no ' +
-      'declared type is not judged.',
+      'date (select, number, a relationship) matches no row, so the widget reads zero with no error. A ' +
+      '`text` field that holds fixed-width ISO date text (`2026-09-19`) counts the right rows today, ' +
+      'because that text orders like the calendar; the rule reads the declared type, not the stored ' +
+      'values, so it is refused from this release as well. The same rule refuses every declared type ' +
+      'other than `date` or `datetime`: publish answers `422 INVALID_METADATA`, while a draft still ' +
+      'saves and its `_diagnostics` report the same verdict. The fix: point the binding (or ' +
+      '`dateRange.field`) at a `date` or `datetime` field; or, for a `text` field holding ISO date ' +
+      'text, re-type it to `date` (or `datetime`), whose column change `os migrate plan` reports; or ' +
+      'opt the widget out. A field with no declared type is not judged.',
   ],
 };
 
