@@ -42,7 +42,10 @@
  * them.
  *
  * Two bodies read a field, `engine` (the registry the customization pair
- * lookup and the own-item predicate read), each handed over as a getter.
+ * lookup and the own-item predicate read). `declinesStoredRow` gets it as a
+ * getter; `servedLockState`, which reads it at most once inside its call,
+ * gets the value the call starts with. The field is assigned only in the
+ * constructor, so the two hand-overs read the same engine.
  *
  * The one module-level declaration of `protocol.ts` the bodies read,
  * `canonicalMetaType`, stays there, where code that did not move reads it too,
