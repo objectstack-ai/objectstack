@@ -18,8 +18,7 @@
  * model, width and endpoint host, and a failure's text has the key cut out.
  */
 
-import { createOpenAIEmbedder, documentedMaxBatchSize, OPENAI_COMPATIBLE_PRESETS } from '@objectstack/embedder-openai';
-import type { OpenAICompatiblePreset } from '@objectstack/embedder-openai';
+import { createEmbedderFromSettings, OLLAMA_STAND_IN_API_KEY } from '@objectstack/embedder-openai';
 import type { IEmbedder, ISegmenterService, SegmenterStatus } from '@objectstack/spec/contracts';
 import { createSegmenterService } from '@objectstack/service-segmenter';
 import { loadCorpus, type BenchCorpus } from './corpus.js';
@@ -28,25 +27,21 @@ import { measuredRecord, notMeasuredRecord, type BenchRecord } from './record.js
 import { recordHits } from './run.js';
 
 /**
- * The embedder the platform builds from the same settings: the preset
- * endpoint unless the provider takes a base URL, and a batch size held to the
- * model's documented cap (`embedderFromSettings` in service-knowledge).
+ * The embedder the platform builds from the same settings: the knowledge
+ * service's boot builds it with this same builder from the same resolver's
+ * output (`@objectstack/embedder-openai`).
  */
 export function buildEmbedder(config: EmbedderConfig): IEmbedder {
-  const preset = Object.prototype.hasOwnProperty.call(OPENAI_COMPATIBLE_PRESETS, config.provider)
-    ? (config.provider as OpenAICompatiblePreset)
-    : undefined;
-  const cap = config.model ? documentedMaxBatchSize(config.model) : undefined;
-  const batch = config.batchSize !== undefined && cap !== undefined ? Math.min(config.batchSize, cap) : config.batchSize;
-  return createOpenAIEmbedder({
-    preset,
-    baseUrl: config.baseUrl ?? (preset ? OPENAI_COMPATIBLE_PRESETS[preset] : undefined),
-    apiKey: config.apiKey,
-    ...(config.model === undefined ? {} : { model: config.model }),
-    ...(config.dimensions === undefined ? {} : { dimensions: config.dimensions }),
-    ...(batch === undefined ? {} : { maxBatchSize: batch }),
-    id: config.provider,
-  });
+  return createEmbedderFromSettings(config);
+}
+
+/**
+ * Cut the key out of text bound for a reading. The Ollama stand-in key is no
+ * secret, and cutting it would blank the word "ollama" in every error.
+ */
+export function redactKey(apiKey: string, text: string): string {
+  if (apiKey === OLLAMA_STAND_IN_API_KEY || apiKey.length < 4) return text;
+  return text.split(apiKey).join('[redacted]');
 }
 
 function segmenterLabel(status: SegmenterStatus): string {
@@ -80,7 +75,7 @@ export async function runBench(opts: RunBenchOptions): Promise<{ record: BenchRe
     };
   }
   const { config } = resolved;
-  const redact = (text: string) => (config.apiKey.length >= 4 ? text.split(config.apiKey).join('[redacted]') : text);
+  const redact = (text: string) => redactKey(config.apiKey, text);
   const started = Date.now();
   try {
     const segmenter = await (opts.makeSegmenter ?? (() => createSegmenterService()))();
