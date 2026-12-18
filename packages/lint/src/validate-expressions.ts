@@ -2786,14 +2786,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `null` there too ({@link buildInjectedNullableIndex}).
   const ruleSiteNullableIndex = flowHookNullableIndex;
   const preStampIndex = buildPreStampIndex(servedObjects);
-  // [#34194] The same columns where a stamp writes them, for a `beforeInsert`
-  // hook that runs after it ({@link buildPreStampIndex}).
-  const preStampProvisionedIndex = buildPreStampIndex(servedObjects, true);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
   const platformStampedIndex = options.runtimeWriteType !== undefined
     ? buildPlatformStampedIndex(typedObjects)
     : new Map<string, Set<string>>();
+  // [#34194] The same columns where a stamp writes them, for a `beforeInsert`
+  // hook that runs after it ({@link buildPreStampIndex}).
+  const preStampProvisionedIndex = buildPreStampIndex(servedObjects, true);
   // [#24316] object name → its references into a stored-metadata-body table,
   // read the first time a site of that object serves a hop, or (#24677) when
   // the walk reaches the object's fields, whichever comes first — never before
