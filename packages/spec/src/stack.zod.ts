@@ -88,10 +88,12 @@ import { JobSchema } from './system/job.zod';
 
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
+import { PositionExtensionSchema } from './identity/position-extension.zod';
 import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-from';
 import { PermissionSetSchema, findHierarchyScopeGrants } from './security/permission.zod';
 import { judgePermissionSetOwnerBinding } from './security/permission-set-owner-binding';
 import { judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from './kernel/collection-item-owner-stamp';
+import { isCustomizationPackage } from './kernel/customization-package';
 import { refuseAuthoredToolPlatformStamp } from './ai/tool-platform-stamp';
 import { CapabilityDeclarationSchema } from './security/capabilities';
 import { SharingRuleSchema } from './security/sharing.zod';
@@ -466,6 +468,47 @@ interface VisibleObjectExtension {
   /** `ext.priority ?? 200`, the registry's own default (`engine.ts`, the `objectExtensions` loop). */
   readonly priority: number;
   readonly fields: Record<string, unknown>;
+}
+
+/**
+ * [ADR-0168 D3] Who writes a position extension: only an app's paired
+ * `.custom` package. A package that is not a pair (`<base>.custom`, ADR-0146
+ * D3) carrying `positionExtensions` is refused here, at the build — the same
+ * refusal the install and the item doors give — so `os validate` / `os build`
+ * say it before anything is published. Whether the pair's base declares the
+ * targeted position is the install's question: the build sees one package.
+ *
+ * Judged per package: the stack's own `manifest.id` for its top level, and
+ * each `packages[i].manifest.id` for that body.
+ */
+function applyPositionExtensionPairGate(
+  config: { manifest?: unknown; positionExtensions?: unknown; packages?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const judge = (body: Record<string, unknown> | undefined, id: unknown, path: (string | number)[]): void => {
+    const entries = body?.positionExtensions;
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    if (isCustomizationPackage(id)) return;
+    const named = typeof id === 'string' && id !== '' ? `package '${id}'` : 'a package with no `manifest.id`';
+    ctx.addIssue({
+      code: 'custom',
+      path,
+      message: `\`positionExtensions\` are written only by an app's paired \`.custom\` package (ADR-0168 D3), and ${named} `
+        + 'is not one. Move these entries into the pair of the app that declares each position '
+        + '(`<app id>.custom`), or delete them.',
+    });
+  };
+  judge(config as Record<string, unknown>, asRecord(config.manifest)?.id, ['positionExtensions']);
+  if (Array.isArray(config.packages)) {
+    config.packages.forEach((entry: unknown, i: number) => {
+      const body = asRecord(asRecord(entry)?.manifest);
+      judge(body, body?.id, ['packages', i, 'manifest', 'positionExtensions']);
+    });
+  }
 }
 
 /**
@@ -988,6 +1031,24 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
     .superRefine(refuseDishonestPositionRenamedFrom)
     .optional()
     .describe('Positions — flat capability-distribution groups (ADR-0090 D3)'),
+  /**
+   * [ADR-0168 D3.2] Position Extensions: the permission sets a customer adds to
+   * or removes from an installed app's position, carried by the app's paired
+   * `.custom` package (one entry per position, keyed by `extend`). Only the
+   * pair declares them; any other package is refused at the build and at the
+   * install.
+   *
+   * @example
+   * ```ts
+   * positionExtensions: [{
+   *   extend: 'crm_sales_rep',
+   *   addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }],
+   * }]
+   * ```
+   */
+  positionExtensions: z.array(PositionExtensionSchema).optional().describe(
+    'Permission sets added to or removed from installed apps\' positions (the app\'s paired `.custom` package only)',
+  ),
   /**
    * Permission Sets — the ADR-0090 app-category collection.
    *
@@ -1723,6 +1784,7 @@ export const COMPOSE_KEY_DISPOSITIONS = Object.freeze({
   docs: 'concat',
   books: 'concat',
   positions: 'concat',
+  positionExtensions: 'concat',
   permissions: 'concat',
   capabilities: 'concat',
   sharingRules: 'concat',
@@ -2438,7 +2500,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(applyPermissionSetOwnerBindingGate)
   .superRefine(applyCollectionItemOwnerStampGate)
   .superRefine(refuseAuthoredToolPlatformStamp)
-  .superRefine(applyControlledByParentExtensionGate));
+  .superRefine(applyControlledByParentExtensionGate)
+  .superRefine(applyPositionExtensionPairGate));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
@@ -3357,7 +3420,7 @@ function collectDuplicateFunctionNameErrors(config: ObjectStackDefinition): stri
  * The identity is the string the registrars key an entry by: `name` for 26
  * collections, the `(name, locale)` pair for `emailTemplates` (an i18n bundle
  * is one name across several locales), the extended object (`extend`) for
- * `objectExtensions`, and for `views` the slot every registrar files the entry
+ * `objectExtensions`, the adjusted position (`extend`) for `positionExtensions`, and for `views` the slot every registrar files the entry
  * under — an aggregated container under the object it binds to
  * ({@link deriveViewContainerObject}), any other entry under its own `name`,
  * falling back to the same derivation.
@@ -3533,6 +3596,18 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
       'The runtime applies one extension of a target object per package, so only the last of these ' +
       "entries' fields register and the others' are silently dropped.",
     remedy: (object) => `Merge them into a single \`objectExtensions\` entry for '${object}'.`,
+  },
+  positionExtensions: {
+    identity: (entry) => {
+      if (!entry || typeof entry !== 'object') return undefined;
+      const extend = (entry as { extend?: unknown }).extend;
+      return typeof extend === 'string' && extend ? extend : undefined;
+    },
+    subject: (position) => `Position extension of '${position}'`,
+    consequence: () =>
+      'The runtime keeps one adjustment of a position per package, so only the last of these entries '
+      + 'is applied and the others are silently dropped.',
+    remedy: (position) => `Merge them into a single \`positionExtensions\` entry for '${position}'.`,
   },
 } satisfies Partial<Record<keyof ObjectStackDefinition, SameStackEntryIdentity>>);
 
