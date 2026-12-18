@@ -345,7 +345,7 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // await. Wearing an envelope, the hydrator recorded it itself; wearing
         // none, or declined and answered by another package's artifact, it is
         // kept here for the install or enable that serves a holder again.
-        const rebuilt = registry.getItem(row.type, row.name, undefined, row.member);
+        const rebuilt = registry.getItem?.(row.type, row.name, undefined, row.member);
         if (!records.rows.has(key) && rebuilt !== undefined) {
             // The package the kept entry names: the artifact a declined row's
             // name is left to, or, where the hydrator did not get to record an
