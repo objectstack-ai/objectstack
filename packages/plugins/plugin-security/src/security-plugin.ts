@@ -1,6 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { AdjustedBaselineBodies } from './everyone-baseline-adjustment.js';
+import type { AdjustedBaselineBodies } from './adjusted-permission-set-reads.js';
+import { permissionSetHoldersByName } from './adjusted-permission-set-reads.js';
+import { describePermissionSetAdjustment } from '@objectstack/core';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { declaredHttpStatus } from '@objectstack/types';
 import { Plugin, PluginContext, POSTURE_LADDER, buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled } from '@objectstack/core';
@@ -4390,12 +4392,20 @@ export class SecurityPlugin implements Plugin {
       && await this.canReadObject('sys_user_position', context)
       && await this.canReadObject('sys_user_permission_set', context);
     const reach = await describePermissionSetReach(this.ql, mayCount ? tenantId : undefined);
-    return names.map((name) => ({
-      permissionSet: name,
-      positions: [...(reach.positionsBySet.get(name) ?? [])],
-      holderCount: reach.holders ? reach.holders.get(name) ?? 0 : null,
-      directHolderCount: reach.directHolders ? reach.directHolders.get(name) ?? 0 : null,
-    }));
+    // [ADR-0168 D3.3 scope 5] The set in force beside the app's original, cell
+    // by cell — read off the catalog's own composed entry. A name with no one
+    // holder is not described (the list is name-keyed, as the reach is).
+    const holders = await permissionSetHoldersByName(this.ql, names);
+    return names.map((name) => {
+      const entries = holders.get(name) ?? [];
+      return {
+        permissionSet: name,
+        positions: [...(reach.positionsBySet.get(name) ?? [])],
+        holderCount: reach.holders ? reach.holders.get(name) ?? 0 : null,
+        directHolderCount: reach.directHolders ? reach.directHolders.get(name) ?? 0 : null,
+        ...(entries.length === 1 ? { adjustment: describePermissionSetAdjustment(entries[0]) } : {}),
+      };
+    });
   }
 
   /**

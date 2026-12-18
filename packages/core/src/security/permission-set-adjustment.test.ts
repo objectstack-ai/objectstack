@@ -8,7 +8,7 @@ import {
   type SecurityCatalogRegistry,
 } from './security-catalog.js';
 import { isAuthzStoreUnavailableError } from './authz-store-unavailable.js';
-import { isGuestDoorRequestedPermissionSet } from './permission-set-adjustment.js';
+import { describePermissionSetAdjustment, isGuestDoorRequestedPermissionSet } from './permission-set-adjustment.js';
 
 /**
  * [ADR-0168 D3.3, D4.7] The composition of an app's permission set with the
@@ -246,5 +246,48 @@ describe('[#41797 S38] the guest-door predicate exported for the floor check', (
     for (const other of ['crm_sales_user', 'member_default', 'crm_guest_portal', '', undefined, 3]) {
       expect(isGuestDoorRequestedPermissionSet(other), String(other)).toBe(false);
     }
+  });
+});
+
+describe('[ADR-0168 D3.3 scope 5] the set described for Setup — the set in force, each cell with its source and the app value', () => {
+  it('none: the app\'s set, no cells', async () => {
+    const { entry } = await read({ sets: [salesUser()] });
+    expect(describePermissionSetAdjustment(entry)).toEqual({ status: 'none', adjusted: false, cells: [] });
+  });
+
+  it('adjusted: app / adjusted / added per cell, the app value beside each adjusted one', async () => {
+    const { entry } = await read({
+      sets: [salesUser()],
+      extensions: [row({
+        objects: { crm_account: { allowExport: false }, showcase_project: { allowRead: true } },
+        fields: { 'crm_account.revenue': { editable: false } },
+        systemPermissions: { add: ['crm.mass_email'], remove: ['setup.access'] },
+        tabPermissions: { crm_admin: 'visible', crm_reports: 'default_on' },
+      })],
+    });
+    const d = describePermissionSetAdjustment(entry);
+    expect([d.status, d.adjusted, d.packageId]).toEqual(['adjusted', true, PAIR]);
+    const cell = (kind: string, target: string, c?: string) => d.cells.find((x) => x.kind === kind && x.target === target && x.cell === c);
+    expect(cell('object', 'crm_account', 'allowExport')).toEqual({ kind: 'object', target: 'crm_account', cell: 'allowExport', value: false, source: 'adjusted', appValue: true });
+    expect(cell('object', 'crm_account', 'allowEdit')).toEqual({ kind: 'object', target: 'crm_account', cell: 'allowEdit', value: true, source: 'app' });
+    expect(cell('object', 'showcase_project', 'allowRead')).toMatchObject({ value: true, source: 'added' });
+    expect(cell('object', 'showcase_project', 'allowRead')).not.toHaveProperty('appValue');
+    expect(cell('field', 'crm_account.revenue', 'editable')).toMatchObject({ value: false, source: 'adjusted', appValue: true });
+    expect(cell('field', 'crm_account.revenue', 'readable')).toMatchObject({ value: true, source: 'app' });
+    expect(cell('systemPermission', 'setup.access')).toMatchObject({ value: false, source: 'adjusted', appValue: true });
+    expect(cell('systemPermission', 'crm.export_data')).toMatchObject({ value: true, source: 'app' });
+    expect(cell('systemPermission', 'crm.mass_email')).toMatchObject({ value: true, source: 'added' });
+    expect(cell('tab', 'crm_admin')).toMatchObject({ value: 'visible', source: 'adjusted', appValue: 'hidden' });
+    expect(cell('tab', 'crm_reports')).toMatchObject({ value: 'default_on', source: 'added' });
+    expect(cell('tab', 'crm_app')).toMatchObject({ value: 'visible', source: 'app' });
+    expect(d.composed!.systemPermissions).toEqual(['crm.export_data', 'crm.mass_email']);
+    expect(d.composed!.objects.crm_account.allowExport).toBe(false);
+  });
+
+  it('unreadable: the reason and pair named, nothing composed, no cells', async () => {
+    const { entry } = await read({ sets: [salesUser()], extensions: [row({ objects: { crm_account: { allowTeleport: true } } })] });
+    const d = describePermissionSetAdjustment(entry);
+    expect(d).toMatchObject({ status: 'unreadable', adjusted: true, packageId: PAIR, composed: { objects: {} }, cells: [] });
+    expect(d.reason).toContain('allowTeleport');
   });
 });

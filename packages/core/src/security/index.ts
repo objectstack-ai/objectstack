@@ -608,6 +608,7 @@ export {
 export {
   adjustablePermissionSetOwner,
   isGuestDoorRequestedPermissionSet,
+  describePermissionSetAdjustment,
   closedPermissionSet,
   composePermissionSetDefinition,
   createPermissionSetComposer,

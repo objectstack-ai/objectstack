@@ -59,7 +59,7 @@ import { declareEveryoneBaseline, registerBuiltinPositions } from './builtin-pos
 import { readDeclaredCapabilityContext } from './declared-capability-context.js';
 import { SECURITY_PLUGIN_ID } from './manifest.js';
 import { readAcceptedEveryoneSets } from './suggested-audience-bindings.js';
-import { readAdjustedBaselineBodies } from './everyone-baseline-adjustment.js';
+import { readAdjustedBaselineBodies } from './adjusted-permission-set-reads.js';
 
 /**
  * The `SecurityPlugin` members the functions below read — every one of them,
@@ -86,7 +86,7 @@ export async function declareEveryone(
   try {
     const anchorContext = await readDeclaredCapabilityContext(ql, this.metadata);
     // [ADR-0168 D3.3] An app set in the baseline is judged on its COMPOSED
-    // body when its pair adjusted it (`everyone-baseline-adjustment.ts`).
+    // body when its pair adjusted it (`adjusted-permission-set-reads.ts`).
     const adjusted = await readAdjustedBaselineBodies(ql, this.everyoneBaseline(anchorContext));
     const sets = this.everyoneBaseline(anchorContext, (set, offending) => {
       logger.warn('[security] the everyone anchor does not name a baseline set — high-privilege bits', { set, offending });

@@ -367,6 +367,17 @@ describe('[ADR-0168 D3.3, design §6.2 row 8] the everyone baseline judges an ad
   });
 });
 
+describe('[ADR-0168 D3.3] scope 5 — Setup\'s description of the set in force, through the registered service', () => {
+  it('describePermissionSetUsage carries the composed set and each cell\'s source; an unadjusted set says none', async () => {
+    const node = await boot({ crmPair: { permissionExtensions: [S15] } });
+    const [sales, contributor] = await node.security.describePermissionSetUsage(['crm_sales_user', 'showcase_contributor'], SYSTEM_CALLER);
+    expect(sales.adjustment).toMatchObject({ status: 'adjusted', adjusted: true, packageId: CRM_PAIR });
+    expect(sales.adjustment.composed.objects.crm_account.allowExport).toBe(false);
+    expect(sales.adjustment.cells).toContainEqual({ kind: 'object', target: 'crm_account', cell: 'allowExport', value: false, source: 'adjusted', appValue: true });
+    expect(contributor.adjustment).toEqual({ status: 'none', adjusted: false, cells: [] });
+  });
+});
+
 describe('[ADR-0168 D3.3] acceptance 6 — S40: a personal exception grants the composed set', () => {
   it('the person holding crm_sales_user until a date is refused the export and keeps the edit', async () => {
     const node = await boot({ crmPair: { permissionExtensions: [S15] } });

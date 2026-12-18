@@ -77,6 +77,7 @@ import {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
 } from '@objectstack/spec/kernel';
 import { KERNEL_NAMESPACE, isPlatformRequestedBareName } from '@objectstack/metadata-core';
+import type { PermissionSetAdjustmentSummary, PermissionSetCellSummary } from '@objectstack/spec/contracts';
 import { AuthzStoreUnavailableError } from './authz-store-unavailable.js';
 
 /** The metadata type of a permission extension (ADR-0168 D3.3). */
@@ -253,6 +254,75 @@ export function composePermissionSetDefinition(
     composed.tabPermissions = { ...(isRecord(app.tabPermissions) ? app.tabPermissions : {}), ...extension.tabPermissions };
   }
   return { ok: true, definition: composed };
+}
+
+/**
+ * [ADR-0168 D3.3, scope 5] A composed catalog entry described for Setup: the
+ * set in force and, per cell, its source — `app`, `adjusted` (the customer
+ * changed the app's value, which is given) or `added` (the app has no such
+ * cell). Read off the entry the catalog composed, never composed again.
+ */
+export function describePermissionSetAdjustment(
+  entry: { readonly definition: Readonly<Definition>; readonly adjustment?: PermissionSetAdjustment } | undefined,
+): PermissionSetAdjustmentSummary {
+  const adjustment = entry?.adjustment;
+  if (!entry || !adjustment) return { status: 'none', adjusted: false, cells: [] };
+  if (adjustment.status === 'unreadable') {
+    return {
+      status: 'unreadable', adjusted: true, packageId: adjustment.packageId,
+      ...(adjustment.reason ? { reason: adjustment.reason } : {}),
+      composed: { objects: {} }, cells: [],
+    };
+  }
+  const app = adjustment.original;
+  const ext = adjustment.extension;
+  const composed = entry.definition;
+  const cells: PermissionSetCellSummary[] = [];
+  const entries = (kind: 'object' | 'field', key: 'objects' | 'fields') => {
+    const named = (isRecord(ext?.[key]) ? ext![key] : {}) as Record<string, Definition>;
+    const appMap = (isRecord(app[key]) ? app[key] : {}) as Record<string, Definition>;
+    for (const [target, cellsOf] of Object.entries(isRecord(composed[key]) ? composed[key] as Record<string, unknown> : {})) {
+      if (!isRecord(cellsOf)) continue;
+      for (const [cell, value] of Object.entries(cellsOf)) {
+        const appEntry = isRecord(appMap[target]) ? appMap[target] : undefined;
+        const inApp = appEntry !== undefined && Object.prototype.hasOwnProperty.call(appEntry, cell);
+        const changed = isRecord(named[target]) && named[target][cell] !== undefined;
+        cells.push({
+          kind, target, cell, value,
+          source: !changed ? 'app' : inApp ? 'adjusted' : 'added',
+          ...(changed && inApp ? { appValue: appEntry![cell] } : {}),
+        });
+      }
+    }
+  };
+  entries('object', 'objects');
+  entries('field', 'fields');
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string') : []);
+  const appSystem = strings(app.systemPermissions);
+  const inForce = strings(composed.systemPermissions);
+  for (const name of appSystem) {
+    const kept = inForce.includes(name);
+    cells.push({ kind: 'systemPermission', target: name, value: kept, source: kept ? 'app' : 'adjusted', ...(kept ? {} : { appValue: true }) });
+  }
+  for (const name of inForce) if (!appSystem.includes(name)) cells.push({ kind: 'systemPermission', target: name, value: true, source: 'added' });
+  const appTabs = (isRecord(app.tabPermissions) ? app.tabPermissions : {}) as Definition;
+  const namedTabs = (isRecord(ext?.tabPermissions) ? ext!.tabPermissions : {}) as Definition;
+  for (const [target, value] of Object.entries(isRecord(composed.tabPermissions) ? composed.tabPermissions as Definition : {})) {
+    const inApp = Object.prototype.hasOwnProperty.call(appTabs, target);
+    const changed = namedTabs[target] !== undefined;
+    cells.push({
+      kind: 'tab', target, value,
+      source: !changed ? 'app' : inApp ? 'adjusted' : 'added',
+      ...(changed && inApp ? { appValue: appTabs[target] } : {}),
+    });
+  }
+  const granting: NonNullable<PermissionSetAdjustmentSummary['composed']> = {
+    objects: (isRecord(composed.objects) ? composed.objects : {}) as Record<string, Record<string, unknown>>,
+  };
+  if (isRecord(composed.fields)) granting.fields = composed.fields as Record<string, Record<string, unknown>>;
+  if (Array.isArray(composed.systemPermissions)) granting.systemPermissions = inForce;
+  if (isRecord(composed.tabPermissions)) granting.tabPermissions = composed.tabPermissions as Record<string, string>;
+  return { status: 'adjusted', adjusted: true, packageId: adjustment.packageId, composed: granting, cells };
 }
 
 /** The cells a difference names with a value (an explicit `undefined` is no cell). */
