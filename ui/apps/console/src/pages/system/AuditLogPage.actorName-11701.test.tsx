@@ -72,9 +72,9 @@ import { AuditLogPage } from './AuditLogPage';
 
 /** The stored ledger: user ids, as `sys_audit_log` holds them. */
 const LEDGER = [
-  { id: 'log_admin', created_at: '2026-10-06T10:00:00.000Z', action: 'update', object_name: 'account', record_id: 'acc_1', user_id: ADMIN.id, actor: ADMIN.id },
-  { id: 'log_gone', created_at: '2026-10-06T09:00:00.000Z', action: 'delete', object_name: 'contact', record_id: 'con_1', user_id: 'usr_gone_0009', actor: 'usr_gone_0009' },
-  { id: 'log_system', created_at: '2026-10-06T08:00:00.000Z', action: 'create', object_name: 'invoice', record_id: 'inv_1', user_id: null, actor: 'svc:nightly_sync' },
+  { id: 'log_admin', created_at: '2026-10-06T10:00:00.000Z', action: 'update', object_name: 'account', record_id: 'acc_1', user_id: ADMIN.id, actor: ADMIN.id, old_value: null, new_value: null },
+  { id: 'log_gone', created_at: '2026-10-06T09:00:00.000Z', action: 'delete', object_name: 'contact', record_id: 'con_1', user_id: 'usr_gone_0009', actor: 'usr_gone_0009', old_value: null, new_value: null },
+  { id: 'log_system', created_at: '2026-10-06T08:00:00.000Z', action: 'create', object_name: 'invoice', record_id: 'inv_1', user_id: null, actor: 'svc:nightly_sync', old_value: null, new_value: null },
 ];
 
 /** What the engine can resolve: the gone user's record no longer exists. */

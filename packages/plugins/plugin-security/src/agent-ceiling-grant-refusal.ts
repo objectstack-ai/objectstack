@@ -121,7 +121,7 @@
  * reasoning `objects/reserved-identity-names.ts` gives for its own refusal.
  */
 
-import { securityCatalogReaderOf } from '@objectstack/core';
+import { positionGrantedSets, securityCatalogReaderOf } from '@objectstack/core';
 import { MCP_AGENT_PERMISSION_SETS } from '@objectstack/spec/ai';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { isPlainRecord } from '@objectstack/spec/data';
@@ -281,9 +281,10 @@ function onUpdate(ctx: any): void {
 }
 
 /**
- * Refuse an assignment of `position` when its definition — read from the
+ * Refuse an assignment of `position` when the sets it grants — read from the
  * security catalog bound to `engine`, the one source the authorization resolver
- * grants a held position through — names an agent ceiling set. A position the
+ * grants a held position through, with its pair's adjustment — name an agent
+ * ceiling set. A position the
  * catalog does not hold names nothing (the catalog refusal answers it), and an
  * engine with no catalog bound judges nothing.
  */
@@ -292,7 +293,11 @@ async function assertPositionGivesNoAgentCeiling(engine: unknown, position: unkn
   const catalog = securityCatalogReaderOf(engine);
   if (!catalog) return;
   const entry = await catalog.resolve('position', position);
-  const set = agentCeilingSetOfPosition(entry?.definition);
+  if (!entry) return;
+  // [#41796, ADR-0168 D3.2] The sets the position GRANTS — its definition's,
+  // adjusted by its app pair's `position_extension` — not the declaration alone.
+  const { sets } = await positionGrantedSets(catalog, entry);
+  const set = sets.map((s) => s.name).find((name) => isAgentCeilingPermissionSet(name));
   if (set !== undefined) throw agentCeilingGrantError(set, agentCeilingPositionAssignment(position));
 }
 

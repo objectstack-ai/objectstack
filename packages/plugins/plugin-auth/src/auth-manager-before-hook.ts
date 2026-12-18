@@ -104,6 +104,7 @@ import { refuseVisitorResendWithoutLiveTransport } from './visitor-verification-
 import { refuseBlankInvitationRoleAtTheDoor } from './invite-role-not-found-code.js';
 import { refuseChangeEmailLinkForLockedAccount } from './change-email-link-lockout.js';
 import { refuseSessionlessChangeEmailLinkForSecondFactor } from './change-email-link-second-factor.js';
+import { DEVICE_TOKEN_PATH, stageDeviceGrantSignIn } from './sso-session-provider.js';
 
 /**
  * Every client an `/oauth2/authorize` request names, for the ADR-0069 D5.1
@@ -688,6 +689,12 @@ export async function globalBeforeHook(
     await this.assertSsoProviderDeletable(ctx);
     // fall through — the vendor's own provider-access check still runs
   }
+
+  // A device's session inherits how the session that approved its code was
+  // signed in: read off the code's row before the vendor consumes it, for the
+  // session the door mints (`sso-session-provider.ts`, "Sessions derived from
+  // a session"). Refuses nothing.
+  if (ctx?.path === DEVICE_TOKEN_PATH) await stageDeviceGrantSignIn(ctx, this.getDataEngine());
 
   // ── ADR-0135 D6 + ADR-0068 D4: registering an identity provider is ──
   // a PLATFORM-OPERATOR action.

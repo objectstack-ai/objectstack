@@ -372,6 +372,7 @@ const VALIDATION = [
 ];
 const SEED = [
   'seed-key-blank-record-refused',
+  'seed-key-repeated-record-refused',
   'seed-mode-insert-replace-retired',
   'seed-record-refused-before-load',
   'seed-summary-value-not-stored',
@@ -435,6 +436,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-regexp-pattern-refused',
+      'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
       'hook-and-action-bodies-calling-an-ungranted-gate-refused',
       'lowered-hook-and-action-bodies-capabilities-judged',
@@ -443,6 +445,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-job-body-does-not-compile-refused',
       'hook-read-event-condition-record-read-refused',
       'hook-condition-reference-traversal-refused',
+      'hook-condition-unbound-root-and-insert-previous-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
@@ -462,6 +465,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-mixed-or-index-spelling-date-text-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
+      'flow-hook-condition-stamped-column-null-guard-at-build',
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'publish-refuses-flows-that-save-and-do-not-run',

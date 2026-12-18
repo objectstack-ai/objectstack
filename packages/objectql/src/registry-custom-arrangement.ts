@@ -65,7 +65,10 @@
 
 import {
   OBJECT_ACTION_LAYOUT_SCOPES,
+  extensionAccessKeys,
   extensionArrangementKeys,
+  isCustomSharingModel,
+  objectDefaultVisibilityUnavailability,
   relatedListEntryHidden,
   isRelatedListsRemainder,
   relatedListEntryName,
@@ -340,3 +343,114 @@ export function applyCustomArrangement(
   if (!changed) return { object, notes, relatedLists: undefined };
   return { object: out as unknown as ServiceObject, notes, relatedLists };
 }
+
+/**
+ * [ADR-0168 D3.1, D4.7, D5] The object's default visibility as the customer
+ * sets it: the `sharingModel` of the object extension of the object's pair,
+ * applied by role, beside the arrangement keys and for the same reason: it is
+ * never a scalar of the priority merge, where any extending package would win
+ * by priority (ADR-0168 R9).
+ *
+ *  - Only the object's own pair is served, the App's first ({@link
+ *    CustomArrangementContext.customizationPairs}). A writer that is not a
+ *    `.custom` package, or a `.custom` package that is not the object's pair,
+ *    is skipped and named; it is not the customer's difference, so leaving it
+ *    out serves the app's value (ADR-0168 D3).
+ *  - On an object that takes no default visibility from an adjustment
+ *    (`objectDefaultVisibilityUnavailability` of `@objectstack/spec/data`: a
+ *    platform object, a `controlled_by_parent` detail, an object with no owner
+ *    field) the key is not applied, whatever it holds, and is named: the
+ *    object is served as declared (ADR-0168 D4.7, "Which targets").
+ *  - The pair's value that is not one of the key's three values (a row
+ *    another version wrote, corrupt data) is an unreadable difference: the
+ *    object is served `private` until the row is repaired or deleted, and the
+ *    line names it (ADR-0168 D2's third consequence, D4.7). Never the app's
+ *    value, which could widen.
+ *
+ * A disabled pair is already left out of the fold's contributors
+ * (`withholdDisabledExtensions`), so disabling it serves the app's value.
+ * Pure: the caller names the notes.
+ */
+export function applyCustomSharingModel(
+  object: ServiceObject,
+  contributors: readonly ObjectContributor[],
+  context: CustomArrangementContext,
+): { readonly object: ServiceObject; readonly notes: ExtensionPlacementNote[] } {
+  const notes: ExtensionPlacementNote[] = [];
+  const writers: ArrangementWriter[] = [];
+  for (const contributor of contributors) {
+    if (contributor.ownership !== 'extend') continue;
+    const body = contributor.definition as unknown;
+    if (!isRecord(body) || extensionAccessKeys(body).length === 0) continue;
+    writers.push({ packageId: contributor.packageId, body });
+  }
+  if (writers.length === 0) return { object, notes };
+
+  const objectName = context.objectName;
+  const note = (writer: ArrangementWriter, message: string): void => {
+    const from = writer.packageId ? ` from package "${writer.packageId}"` : '';
+    const text = `[Registry] An extension of object "${objectName}"${from} ${message}`;
+    notes.push({ key: `access|sharingModel|${text}`, packageId: writer.packageId, message: text });
+  };
+
+  const pairs = context.customizationPairs();
+  const admitted: Array<ArrangementWriter & { readonly packageId: string }> = [];
+  for (const writer of writers) {
+    const packageId = writer.packageId;
+    if (typeof packageId !== 'string' || !isCustomizationPackage(packageId)) {
+      note(writer,
+        'declares `sharingModel`, which is not applied: only the object extension of the object\'s paired ' +
+        '`.custom` package sets an installed object\'s default visibility (ADR-0168 D3). Remove the key; the ' +
+        'administrator sets it in Setup.');
+      continue;
+    }
+    if (!pairs.includes(packageId)) {
+      note(writer,
+        'declares `sharingModel`, which is not applied: it is not the customization package of this object' +
+        (pairs.length > 0 ? ` (that is "${pairs[0]}")` : ', which has none') +
+        '. Only the paired `.custom` package of the App an object belongs to sets its default visibility.');
+      continue;
+    }
+    admitted.push({ ...writer, packageId });
+  }
+  if (admitted.length === 0) return { object, notes };
+  // Every admitted writer is one of `pairs`; the one listed first there is served.
+  const served = admitted.reduce((best, writer) =>
+    (pairs.indexOf(writer.packageId) < pairs.indexOf(best.packageId) ? writer : best));
+  for (const writer of admitted) {
+    if (writer === served) continue;
+    note(writer,
+      `declares \`sharingModel\`, which is not applied: package "${served.packageId}" declares it for this object ` +
+      'too, and one default visibility is served. Keep it in one package.');
+  }
+
+  // [ADR-0168 D4.7, "Which targets"] Judged on the object as served before
+  // this key: what the app declares, never what the key would make it.
+  const unavailable = objectDefaultVisibilityUnavailability(object);
+  if (unavailable !== undefined) {
+    note(served,
+      `declares \`sharingModel\`, which is not applied: ${UNAVAILABLE_PHRASE[unavailable]}, so it takes no ` +
+      'default visibility from an adjustment and is served as the app declares it. Remove the key.');
+    return { object, notes };
+  }
+
+  const value = served.body.sharingModel;
+  if (!isCustomSharingModel(value)) {
+    note(served,
+      `declares \`sharingModel\` ${JSON.stringify(value)}, which is not one of 'private', 'public_read', ` +
+      '\'public_read_write\': the object is served `private` (owner-only) until the row is repaired or deleted, ' +
+      'never the app\'s value, which could widen (ADR-0168 D4.7). Members read only the records they own or that ' +
+      'are shared to them. Set the default visibility again in Setup, or delete the key from the row.');
+    return { object: { ...(object as unknown as AnyRecord), sharingModel: 'private' } as unknown as ServiceObject, notes };
+  }
+  if ((object as unknown as AnyRecord).sharingModel === value) return { object, notes };
+  return { object: { ...(object as unknown as AnyRecord), sharingModel: value } as unknown as ServiceObject, notes };
+}
+
+/** How the note names each refusal of ADR-0168 D5 rows 2–4. */
+const UNAVAILABLE_PHRASE: Readonly<Record<NonNullable<ReturnType<typeof objectDefaultVisibilityUnavailability>>, string>> = Object.freeze({
+  platform_object: 'the object is a platform object',
+  controlled_by_parent: 'the app declares the object `controlled_by_parent`, whose access follows its master',
+  no_owner_field: 'the object has no owner field, so no record has an owner to restrict to',
+});
+

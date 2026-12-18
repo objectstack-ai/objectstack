@@ -4,7 +4,7 @@
  * Who may restore an API key revoked with a `revoked_reason`, and the one place
  * `sys_api_key.revoked_reason` is kept in step with `revoked`.
  *
- * The column carries five reasons, and each decides a different restorer: a
+ * The column carries six reasons, and each decides a different restorer: a
  * key an administrator's forced password reset revoked (`admin_password_reset`),
  * a key the boot-time retirement of a development-seed credential revoked
  * (`dev_seed_retired`, `dev-seed-credential-retirement.ts`) and a key a
@@ -13,7 +13,10 @@
  * key revoked because its owner's membership in the organization ended
  * (`organization_membership_ended`), and a key revoked because the
  * organization's directory deactivated or deleted its owner through SCIM
- * (`scim_deactivated`), are restored by no one from a user context.
+ * (`scim_deactivated`), are restored by no one from a user context; a key
+ * suspended because the SSO provider its owner signed in through was deleted
+ * and left the owner with no other sign-in method (`sso_provider_deleted`) is
+ * restored by its owner, once signed in again, or by a platform administrator.
  *
  * ## Why the owner may not restore a key a forced reset revoked
  *
@@ -58,6 +61,19 @@
  * re-activated user. The reason is never stamped here: the deactivation writes
  * it in the system context, beside `revoked: true`.
  *
+ * ## Why the owner restores a key a deleted SSO provider suspended
+ *
+ * Deleting an SSO provider suspends the keys of every user it leaves with no
+ * other sign-in method, and ends every session of that user
+ * (`sso-provider-lifecycle.ts`, `suspendStrandedUsers`): a key that outlives
+ * the only way its owner signs in is access nobody can sign in to account
+ * for. Nothing says the owner did anything wrong, so the stop is a
+ * suspension, not a closure: the owner restores the key after signing in
+ * again (a new provider, a password an administrator set), since a
+ * user-context write is one only a signed-in owner makes, and a platform
+ * administrator may restore it too. No one else may: a key that carries this
+ * reason is restored by its owner or a platform administrator only.
+ *
  * ## Why an administrator's revoke of someone else's key holds against its owner
  *
  * A revoke is reversible: the Restore API Key action clears `revoked` and the
@@ -97,6 +113,9 @@
  *     `403 PERMISSION_DENIED` unless the caller has platform-admin standing
  *     (`hasPlatformAdminStanding`, the ADR-0068 D2 rung; fail-closed). The
  *     refusal names the reason and both roads.
+ *  2b. A user-context un-revoke of a row whose stored `revoked_reason` is
+ *     `sso_provider_deleted` is refused `403 PERMISSION_DENIED` unless the
+ *     caller is the row's `user_id` or has platform-admin standing.
  *  3. Every un-revoke this hook admits clears `revoked_reason`, the platform
  *     administrator's included, so a restored key carries no stale reason.
  *  4. A user-context revoke of a row that carries no reason, by a caller with
@@ -112,9 +131,10 @@
  *     the `last_used_at` stamp, the forced reset itself and a host's own
  *     revocation pass untouched, with the reason the host wrote.
  *
- * In this repository a reason is stamped in three places: the forced reset's
- * own write, the directory deactivation's (`scim_deactivated`), and rule 4
- * here. `organization_membership_ended` is the host's to write, and so is
+ * In this repository a reason is stamped in four places: the forced reset's
+ * own write, the directory deactivation's (`scim_deactivated`), a deleted SSO
+ * provider's suspension (`sso_provider_deleted`, through the forced reset's
+ * revocation), and rule 4 here. `organization_membership_ended` is the host's to write, and so is
  * `administrator_suspended` when a host stops a key itself.
  *
  * ## Order and shape
@@ -139,7 +159,11 @@
 
 import { hasPlatformAdminStanding } from '@objectstack/core';
 import { SystemObjectName } from '@objectstack/spec/system';
-import { DEV_SEED_RETIRED_REVOKE_REASON, FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
+import {
+  DEV_SEED_RETIRED_REVOKE_REASON,
+  FORCED_RESET_REVOKE_REASON,
+  SSO_PROVIDER_DELETED_REVOKE_REASON,
+} from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation.js';
 
@@ -207,6 +231,19 @@ function restoreRefused(reason: unknown): Error {
     `PERMISSION_DENIED: This API key ${why}, so only a platform administrator can restore it. Ask a `
       + 'platform administrator to restore it (the Restore API Key action on the API Keys list), or create a '
       + 'new key (POST /api/v1/keys, or the API Keys page) and replace this one wherever it is configured.',
+  ) as Error & { code?: string; status?: number; object?: string };
+  err.code = 'PERMISSION_DENIED';
+  err.status = 403;
+  err.object = SystemObjectName.API_KEY;
+  return err;
+}
+
+/** Rule 2b's refusal: a key a deleted SSO provider suspended is restored by its owner or a platform administrator. */
+function ownerOrAdministratorRefused(): Error {
+  const err = new Error(
+    'PERMISSION_DENIED: This API key was suspended because the SSO provider its owner signed in through was deleted, '
+      + 'so only its owner, once signed in again, or a platform administrator can restore it. Ask the owner to sign in '
+      + 'and restore it (the Restore API Key action on the API Keys list), or ask a platform administrator.',
   ) as Error & { code?: string; status?: number; object?: string };
   err.code = 'PERMISSION_DENIED';
   err.status = 403;
@@ -314,6 +351,14 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
       if (adminOnly && !(await hasPlatformAdminStanding(engine, String(ctx.session.userId)))) {
         throw restoreRefused(previous?.revoked_reason);
       }
+      // Rule 2b: the owner, signed in again, or a platform administrator.
+      if (
+        previous?.revoked_reason === SSO_PROVIDER_DELETED_REVOKE_REASON
+        && previous.user_id !== String(ctx.session.userId)
+        && !(await hasPlatformAdminStanding(engine, String(ctx.session.userId)))
+      ) {
+        throw ownerOrAdministratorRefused();
+      }
     }
 
     data.revoked_reason = null;
@@ -327,6 +372,7 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
   opts.logger?.info(
     '[ApiKeyRestoreGuard] sys_api_key restore guard registered: a key a forced password reset or the '
       + 'development-seed retirement revoked, or a platform administrator suspended, is restored by a platform administrator only, and a key revoked '
-      + 'because its owner\'s membership ended, or because the directory deactivated its owner, by no one',
+      + 'because its owner\'s membership ended, or because the directory deactivated its owner, by no one, and a key '
+      + 'a deleted SSO provider suspended by its owner or a platform administrator',
   );
 }

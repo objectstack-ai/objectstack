@@ -52,7 +52,7 @@ import {
 import {
   isVerifiedPlatformOwnerRow,
 } from './platform-owner-wall-bypass.js';
-import { isConfiguredPlatformAdminEmail, createSecurityCatalogReader, bindSecurityCatalogReader, securityCatalogReaderOf, readPositionGrantsInForce, countPositionHolders, describePermissionSetReach, resolveCatalogReference } from '@objectstack/core';
+import { isConfiguredPlatformAdminEmail, createSecurityCatalogReader, bindSecurityCatalogReader, securityCatalogReaderOf, readPositionGrantsInForce, countPositionHolders, describePermissionSetReach, resolveCatalogReference, positionGrantedSetsByName } from '@objectstack/core';
 // [#25223 cut 1] The leaf readers (policy collection, unresolved-posture
 // probes, field masks, field-name tables); the methods of the same names below
 // hand each body the members it reads (`ObjectInputsHost`).
@@ -4338,7 +4338,20 @@ export class SecurityPlugin implements Plugin {
           permissionSets.push({ name, via: 'definition' });
         }
       }
-      summaries.push({ position, holderCount: holders.get(position) ?? null, permissionSets });
+      // [ADR-0168 D3.2] The customer's difference beside the app's own list,
+      // read by the one function the resolver reads the sets through.
+      const catalog = securityCatalogReaderOf(this.ql);
+      const read = catalog ? await positionGrantedSetsByName(catalog, position) : undefined;
+      const adjustment: PositionGrantSummary['adjustment'] = read
+        ? {
+          status: read.granted.adjustment,
+          adjusted: read.granted.adjustment !== 'none',
+          addedSets: read.granted.added.map((entry) => ({ ...entry })),
+          removedSets: [...read.granted.removed],
+          appPermissionSets: [...read.granted.declared],
+        }
+        : undefined;
+      summaries.push({ position, holderCount: holders.get(position) ?? null, permissionSets, ...(adjustment ? { adjustment } : {}) });
     }
     return summaries;
   }

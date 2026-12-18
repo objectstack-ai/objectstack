@@ -48,7 +48,7 @@
  */
 
 import { z } from 'zod';
-import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, isExtensionFieldName } from '@objectstack/spec/data';
+import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, extensionAccessKeys, isExtensionFieldName, objectDefaultVisibilityUnavailability, objectDefaultVisibilityUnavailableMessage } from '@objectstack/spec/data';
 import { MetadataProtectionFields, customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { closureDependencyRemedy, narrowObjectsToPackageClosure } from '@objectstack/lint/runtime';
 import type { RuntimePackageScope } from '@objectstack/lint/runtime';
@@ -109,6 +109,9 @@ export function listSlotNameOf(canonicalType: string, item: unknown): unknown {
     // list it extends (`PICKLIST_EXTENSION_TYPE`, spelled here to keep this
     // module free of an import cycle with `protocol-picklist-extension-item.ts`).
     if (canonicalType === 'picklist_extension' && typeof item.extend === 'string') return item.extend;
+    // [#41796] …and a `position_extension` body, slotted under the position it
+    // adjusts (`POSITION_EXTENSION_TYPE`, spelled here for the same reason).
+    if (canonicalType === 'position_extension' && typeof item.extend === 'string') return item.extend;
     return undefined;
 }
 
@@ -229,6 +232,15 @@ export interface ObjectExtensionItemSubject {
  *     target's pairs (`pairsOf` of the owner `getObjectOwner` answers, over
  *     the registry's installed manifests), it is refused naming the pair. A
  *     registry without `getObjectOwner` leaves the pair unasked.
+ *  8a. [ADR-0168 D3, D5 rows 2–4] The access key `sharingModel` is judged by
+ *     step 8's rule (only the target's pair writes it). Written by the pair,
+ *     it is refused on an object that takes no default visibility from an
+ *     adjustment (`objectDefaultVisibilityUnavailability`, asked of the
+ *     owner's own declaration and of the object as served): a platform
+ *     object, an object the app declares `controlled_by_parent` (the refusal
+ *     names its master), an object with no owner field. The registry fold
+ *     would leave it unapplied; refused here so nothing is stored that the
+ *     runtime does not serve.
  *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
  *     extension adds may not carry the name of a rule another package ships
  *     for the target (the owner's and every other contributor's, as
@@ -345,6 +357,22 @@ export function objectExtensionItemRefusal(
     })
         .map((r) => ({ ...r, path: r.path.slice('objectExtensions[0].'.length) }));
     if (arrangement.length > 0) return extensionArrangementRefusalError(arrangement);
+
+    // 8a.
+    if (extensionAccessKeys(item).length > 0) {
+        const served = registry?.getObject?.(target);
+        const unavailable = objectDefaultVisibilityUnavailability(ownerContributor?.definition)
+            ?? objectDefaultVisibilityUnavailability(served);
+        if (unavailable !== undefined) {
+            return refusal(objectDefaultVisibilityUnavailableMessage(
+                target, unavailable, ownerContributor?.definition ?? served,
+                (master) => {
+                    const label = (registry?.getObject?.(master) as { label?: unknown } | undefined)?.label;
+                    return typeof label === 'string' && label !== '' ? label : undefined;
+                },
+            ), 'sharingModel');
+        }
+    }
 
     // 9.
     const ruleNames = judgePairValidationRuleNames({

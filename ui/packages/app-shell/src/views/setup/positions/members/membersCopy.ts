@@ -8,7 +8,10 @@
  * The `zh` values are the approved mockup's copy, word for word
  * (`mockups/positions-v6.html` at the evidence commit the epic names), except
  * where the mockup states something phase 1 does not do — the PR's acceptance
- * notes name each such sentence. The states the mockup does not draw (loading,
+ * notes name each such sentence. The phase-2 row actions (objectstack#41805)
+ * are `mockups/positions-v8.html`'s words (「修改」, 「重新添加」, the `editMem`
+ * dialog); the move, which the mockup describes and does not draw, follows the
+ * design text of its scenario. The states the mockup does not draw (loading,
  * a refused read, a failed save, a concurrent edit) are said the way the other
  * Setup pages say them.
  *
@@ -92,6 +95,35 @@ const EN = {
   'remove.done': '{name} was removed',
   'remove.doneDelegation': '{name}’s delegation has ended',
 
+  edit: 'Edit',
+  reAdd: 'Add again',
+  move: 'Move to another position…',
+  'edit.title': 'Change {name}’s settings in “{position}”',
+  'edit.titleReAdd': 'Add {name} to “{position}” again',
+  'edit.save': 'Save',
+  'edit.done': 'Saved',
+  'edit.reAddDone': '{name} was added again, effective now',
+  'edit.unchanged': 'Nothing was changed.',
+  'edit.reAddWhere': 'The ended record is replaced by a new one in the same request: either both happen or nothing changes.',
+  'move.title': 'Move {name} to another position',
+  'move.from': 'Now holds “{position}”.',
+  'move.to': 'Move to',
+  'move.search': 'Search positions',
+  'move.loading': 'Loading this person’s positions…',
+  'move.loadFailed': 'Could not read this person’s positions: {reason}',
+  'move.none': 'No other position to move to.',
+  'move.holds': 'already holds it',
+  'move.outsideScope': 'outside what you may assign',
+  'move.where':
+    'One request: {name} leaves “{position}” and joins the new position. If either step is refused, nothing changes.',
+  'move.confirm': 'Move',
+  'move.done': '{name} was moved to “{position}”',
+  'step.removal': 'removing them from “{position}”',
+  'step.endedRemoval': 'clearing their ended record in “{position}”',
+  'step.assignment': 'the new assignment to “{position}”',
+  'batch.failed': 'Nothing was changed: {step} was refused. {reason}',
+  'batch.failedWhole': 'Nothing was changed. {reason}',
+
   cancel: 'Cancel',
   'write.failed': 'The change was not saved: {reason}',
   'write.refused': 'The server refused the change.',
@@ -172,6 +204,34 @@ const ZH: Record<MembersCopyKey, string> = {
   'remove.body': '{name} 将立即失去这个岗位带来的权限。',
   'remove.done': '{name} 已移除',
   'remove.doneDelegation': '{name} 已结束代理',
+
+  edit: '修改',
+  reAdd: '重新添加',
+  move: '调到其他岗位…',
+  'edit.title': '修改 {name} 在「{position}」中的设置',
+  'edit.titleReAdd': '重新添加 {name} 到「{position}」',
+  'edit.save': '保存',
+  'edit.done': '已保存',
+  'edit.reAddDone': '已重新添加 {name}，立即生效',
+  'edit.unchanged': '没有任何修改。',
+  'edit.reAddWhere': '已结束的记录会在同一次请求里换成新记录：要么都完成，要么什么都不变。',
+  'move.title': '把 {name} 调到其他岗位',
+  'move.from': '目前担任「{position}」。',
+  'move.to': '调到',
+  'move.search': '搜索岗位',
+  'move.loading': '正在读取这个人担任的岗位…',
+  'move.loadFailed': '没有读到这个人担任的岗位：{reason}',
+  'move.none': '没有其他可以调到的岗位。',
+  'move.holds': '已担任',
+  'move.outsideScope': '不在你可以分配的范围内',
+  'move.where': '一次完成：{name} 离开「{position}」并加入新岗位；任何一步被拒绝，什么都不会改变。',
+  'move.confirm': '调岗',
+  'move.done': '已把 {name} 调到「{position}」',
+  'step.removal': '从「{position}」移除',
+  'step.endedRemoval': '清除「{position}」中已结束的记录',
+  'step.assignment': '加入「{position}」',
+  'batch.failed': '什么都没有改变：{step}这一步被拒绝。{reason}',
+  'batch.failedWhole': '什么都没有改变。{reason}',
 
   cancel: '取消',
   'write.failed': '保存没有成功：{reason}',

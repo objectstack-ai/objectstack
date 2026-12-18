@@ -1180,6 +1180,10 @@ const DISPATCHER_DOMAINS = {
   // [#40333] Not a domain: the organization customization package's helpers
   // for `packages.ts` (ADR-0146 D3) — its `409` per refused act and its ensure
   // door's body refusal, both through `deps.error`.
+  // The `/security` domain's object default visibility door (ADR-0168 D3.1),
+  // beside the clone door. Every answer goes through `deps.success` /
+  // `deps.error` / `deps.errorFromThrown`.
+  'object-default-visibility.ts': { handBuilt: 0 },
   'package-organization-customization.ts': { handBuilt: 0 },
   'packages.ts': { handBuilt: 0 },
   // The `/security` domain's permission-set clone door (ADR-0126 §7.1), beside

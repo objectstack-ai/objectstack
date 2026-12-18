@@ -100,6 +100,8 @@ interface LedgerRow {
   object_name: string;
   record_id: string;
   user_id: string | null;
+  old_value: string | null;
+  new_value: string | null;
 }
 
 /**
@@ -108,8 +110,10 @@ interface LedgerRow {
  * more than one page of 50.
  */
 const LEDGER: LedgerRow[] = [
-  { id: 'log_con_1', created_at: '2026-10-20T12:00:00.000Z', action: 'update', object_name: 'crm_contact', record_id: 'con_1', user_id: null },
-  { id: 'log_con_2', created_at: '2026-10-20T11:59:00.000Z', action: 'create', object_name: 'crm_contact', record_id: 'con_2', user_id: null },
+  // A record write's columns as the REST door serves a value stored empty: `null`, never
+  // absent (an absent pair is a row served without its values, which reads a notice).
+  { id: 'log_con_1', created_at: '2026-10-20T12:00:00.000Z', action: 'update', object_name: 'crm_contact', record_id: 'con_1', user_id: null, old_value: null, new_value: null },
+  { id: 'log_con_2', created_at: '2026-10-20T11:59:00.000Z', action: 'create', object_name: 'crm_contact', record_id: 'con_2', user_id: null, old_value: null, new_value: null },
   ...Array.from({ length: 55 }, (_, i): LedgerRow => ({
     id: `log_acc_${i}`,
     created_at: new Date(Date.UTC(2026, 9, 20, 11, 0) - i * 60_000).toISOString(),
@@ -117,6 +121,8 @@ const LEDGER: LedgerRow[] = [
     object_name: 'crm_account',
     record_id: `acc_${i}`,
     user_id: i < 3 ? ADMIN.id : null,
+    old_value: null,
+    new_value: null,
   })),
 ];
 

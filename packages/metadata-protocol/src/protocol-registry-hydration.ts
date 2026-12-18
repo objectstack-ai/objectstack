@@ -43,6 +43,7 @@ import { shippingPackageIds } from './protocol-environment-rows.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE, registerStoredPicklistExtension, resyncStoredPicklistExtensions } from './protocol-picklist-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
+import { POSITION_EXTENSION_TYPE, registerStoredPositionExtension, resyncStoredPositionExtensions, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import {
@@ -934,6 +935,15 @@ export class ProtocolRegistryHydrationFacet {
                 (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry, data, options.packageId,
             );
         }
+        // [ADR-0168 D3.2] A `position_extension` row registers as an item of
+        // its type under the position it adjusts (its body carries `extend`,
+        // not `name`), stamped with its pair — an unreadable body included,
+        // which the security catalog reads as such (D4.7).
+        if (canonicalType === POSITION_EXTENSION_TYPE) {
+            return registerStoredPositionExtension(
+                (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry, data, options.packageId,
+            );
+        }
         if (!data || typeof data !== 'object' || !('name' in data)) return false;
         const registry: any = (host.engine as any)?.registry;
         if (!registry || typeof registry.registerItem !== 'function') return false;
@@ -1790,9 +1800,16 @@ export class ProtocolRegistryHydrationFacet {
         // like every branch here: the row is already persisted.
         // [#39536] …and its twin, a `picklist_extension` row: its package's
         // contribution to an env-wide list, served on every field bound to it.
-        if (request.type === OBJECT_EXTENSION_TYPE || request.type === PICKLIST_EXTENSION_TYPE) {
+        // [ADR-0168 D3.2] …and `position_extension`: an env-wide adjustment of
+        // an app's position, read by every authorization resolution.
+        if (request.type === OBJECT_EXTENSION_TYPE || request.type === PICKLIST_EXTENSION_TYPE || request.type === POSITION_EXTENSION_TYPE) {
             try {
-                if (request.type === PICKLIST_EXTENSION_TYPE) {
+                if (request.type === POSITION_EXTENSION_TYPE) {
+                    registerStoredPositionExtension(
+                        (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
+                        request.item, request.packageId, request.name,
+                    );
+                } else if (request.type === PICKLIST_EXTENSION_TYPE) {
                     registerStoredPicklistExtension(
                         (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
                         request.item, request.packageId,
@@ -2084,6 +2101,24 @@ export class ProtocolRegistryHydrationFacet {
                             context: { isSystem: true },
                         }),
                         bodyOf: (row) => host.convertStoredItem(PICKLIST_EXTENSION_TYPE, storedRowDocument(row)),
+                    },
+                );
+            } catch (error) {
+                host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+            }
+            return;
+        }
+        // [ADR-0168 D3.2] Nor has `position_extension`: its rows are items of
+        // their writing packages, and the rows that remain say which stay.
+        if (pluralToSingular(type) === POSITION_EXTENSION_TYPE) {
+            try {
+                await resyncStoredPositionExtensions(
+                    (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry, name, {
+                        activeRows: () => host.findEnvironmentRows('sys_metadata', {
+                            where: { type: POSITION_EXTENSION_TYPE, name, state: 'active' },
+                            context: { isSystem: true },
+                        }),
+                        bodyOf: (row) => host.convertStoredItem(POSITION_EXTENSION_TYPE, storedRowDocument(row)),
                     },
                 );
             } catch (error) {

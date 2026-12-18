@@ -142,7 +142,7 @@ export function objectExtensionContribution(ext: any): {
   definition: {
     name: string; fields: unknown; fieldPatches: unknown; label: unknown; pluralLabel: unknown;
     description: unknown; validations: unknown; indexes: unknown; place: unknown;
-    fieldGroups: unknown; relatedLists: unknown; actionLayout: unknown;
+    fieldGroups: unknown; relatedLists: unknown; actionLayout: unknown; sharingModel: unknown;
   };
   priority: number;
 } {
@@ -173,6 +173,11 @@ export function objectExtensionContribution(ext: any): {
       // [objectstack#36366] …and the arrangement of its actions, the
       // same rule's third key, applied there arm by arm.
       actionLayout: ext.actionLayout,
+      // [ADR-0168 D3.1] …and the object's default visibility as the
+      // customer sets it, applied by the same fold, by role
+      // (`applyCustomSharingModel`): only the object's pair's value is
+      // served, never as a scalar of the priority merge.
+      sharingModel: ext.sharingModel,
     },
     priority: ext.priority ?? 200,
   };

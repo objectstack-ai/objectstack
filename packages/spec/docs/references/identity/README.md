@@ -12,4 +12,5 @@ stay there).
 - [Identity](identity.md) — `packages/spec/src/identity/identity.zod.ts`
 - [Organization](organization.md) — `packages/spec/src/identity/organization.zod.ts`
 - [Position](position.md) — `packages/spec/src/identity/position.zod.ts`
+- [Position Extension](position-extension.md) — `packages/spec/src/identity/position-extension.zod.ts`
 - [Scim](scim.md) — `packages/spec/src/identity/scim.zod.ts`

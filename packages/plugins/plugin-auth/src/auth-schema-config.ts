@@ -91,6 +91,21 @@ export const AUTH_SESSION_CONFIG = {
       returned: false,
       fieldName: 'sso_provider_recorded',
     },
+    /**
+     * `sys_session.sso_provider_id`: the SSO provider the session was signed
+     * in through. Declared so a session derived from another one (an
+     * impersonation, a device's session) records its parent's provider in the
+     * same insert (`sso-session-provider.ts`, "Sessions derived from a
+     * session"); an SSO sign-in's own session has it written once the row
+     * exists. Never client input and never in a session answer.
+     */
+    ssoProviderId: {
+      type: 'string',
+      required: false,
+      input: false,
+      returned: false,
+      fieldName: 'sso_provider_id',
+    },
   },
 } as const;
 

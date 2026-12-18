@@ -353,6 +353,10 @@ export const OVERRIDE_TYPE_CLASSIFICATION = {
   // extended, never replaced, by an item of the writing package stored under
   // the list's name (#39536, ruling 7406020670).
   picklist_extension: { disposition: 'excluded', basis: 'adr_0146_d10_extended' },
+  // A position extension is the same mechanism for an app's position: the
+  // position is adjusted, never replaced, by an item of the pair stored under
+  // the position's name (ADR-0168 D3.2). `position` itself stays below.
+  position_extension: { disposition: 'excluded', basis: 'adr_0146_d10_extended' },
   // ── D6: the security catalog's one-name-per-deployment types ──────
   permission: securityCatalog,
   position: securityCatalog,

@@ -34,13 +34,17 @@ export const createSafeTranslationHook = createSafeTranslation;
  * `DESIGNER_DEFAULT_TRANSLATIONS` key by key against the pack.
  */
 export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
-  // objectstack#5733 — RecordDetailDrawer's drag-resize handle. The only
-  // `common.*` key in this map, deliberately: it is the SAME key objectstack#5506 gave
+  // objectstack#5733 — RecordDetailDrawer's drag-resize handle. A
+  // `common.*` key, deliberately: it is the SAME key objectstack#5506 gave
   // NavigationOverlay's identical handle (`common.resizeDrawer`, already in
   // all ten packs), and one control should not get two spellings just because
   // it is rendered from two packages. Adding a `detail.resizeDrawer` twin
   // would fork the translation and drift the two handles apart.
   'common.resizeDrawer': 'Resize drawer',
+  // An audit or activity entry served without its recorded details. The
+  // shared key the console's audit log and the organization feed read too: one
+  // notice, one sentence on every surface. Byte-identical to the `en` pack.
+  'common.detailsNotShown': 'Details not shown for now',
   // objectstack#30334 — a stage write the object's external datasource does not
   // admit (`stageRefusalLines`). The record form's key, not a `detail.*` twin:
   // one refusal, one sentence on every surface. Byte-identical to the `en` pack.

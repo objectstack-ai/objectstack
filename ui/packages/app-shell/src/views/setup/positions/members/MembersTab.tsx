@@ -30,16 +30,22 @@
  *    Remove and no line, and one who may author but not manage members gets
  *    this line and no claim that they cannot edit the position.
  *
- * Phase 1 boundary: a member row is never edited in place. Remove deletes the
- * row, as Setup did before; a delegation row (`delegated_from`) is labelled a
- * delegate and offers only End early, which ends it the same way. Adding a
- * person whose row has ended removes that ended row first and writes a fresh
- * one (`planAdditions`), so the unique index on `(user_id, position,
- * organization_id)` never reaches the admin as a duplicate-key error. Ended
- * rows are the rows whose `valid_until` has passed; a removed row is gone
- * (its history is the audit log's).
+ * Phase 2 (objectstack#41805, mockup v8 `pos:NAME:members` and its `editMem`
+ * dialog) lifts the phase-1 boundary that a member row is never edited in
+ * place. A current row that is not a delegation offers Edit (its end date,
+ * department anchor and note: ONE update of that row, so its id and history
+ * stay), Move to another position and Remove; an ended one offers Add again.
+ * A move, and a re-add of a person whose row has ended — from the row or from
+ * Add members — is ONE atomic batch (`planMove`, `planReAdd`): the old row is
+ * removed and the new one written, or nothing changes, and a refusal names
+ * the step the server refused. The server's delegated-administration gate
+ * judges every op on its own; Edit is offered only to a caller whose report
+ * says the gate admits an update (`editsInPlace`: an organization
+ * administrator creates and removes rows, never edits one). A delegation row
+ * (`delegated_from`) is labelled a delegate and offers only End early, which
+ * deletes it. A removed row is gone (its history is the audit log's).
  *
- * After every write (add, remove, end early) the tab re-reads its own rows
+ * After every write (add, edit, move, re-add, remove, end early) the tab re-reads its own rows
  * and the page's positions together (objectstack#41587): the page header's
  * people count and this tab's label are the served holder count in the
  * page's data, so both must be read again with the rows. The page's refresh
@@ -77,8 +83,10 @@ import { AlertCircle, Info, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
+import { isAudienceAnchor } from '../positionsModel.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
+import { MemberSettingsDialog, MoveMemberDialog } from './MemberSettingsDialogs.js';
 import { useMembersCopy, type MembersCopy } from './membersCopy.js';
 import {
   MEMBER_FILTERS,
@@ -87,21 +95,30 @@ import {
   calendarZone,
   dayOf,
   daysLeft,
+  editsInPlace,
   endDayOf,
+  failedStepOf,
   filterCounts,
   inFilter,
   isHolding,
   isRowAlreadyGone,
   isRowAlreadyThere,
   matchesSearch,
+  memberRowsOf,
   newRowPayload,
   outsideDelegatedPositionScope,
   planAdditions,
+  planEdit,
+  planMove,
+  planReAdd,
   statusOf,
   validUntilForEndDay,
   ENDING_SOON_DAYS,
+  type MemberBatchOp,
+  type MemberBatchPlan,
   type MemberFilter,
   type MemberRow,
+  type MemberSettingsChoice,
 } from './membersModel.js';
 import {
   UNIT_OBJECT,
@@ -126,7 +143,10 @@ export interface MembersTabProps {
 type DataSource = {
   find: (object: string, query?: Record<string, unknown>) => Promise<unknown>;
   create: (object: string, body: Record<string, unknown>) => Promise<unknown>;
+  update: (object: string, id: string, body: Record<string, unknown>) => Promise<unknown>;
   delete: (object: string, id: string) => Promise<unknown>;
+  /** The cross-object `POST /batch`: every op commits, or none does. */
+  batchTransaction: (operations: MemberBatchOp[]) => Promise<unknown>;
 };
 
 const isRegistered = (objects: readonly unknown[] | null | undefined, name: string) =>
@@ -227,6 +247,8 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const [query, setQuery] = React.useState('');
   const [adding, setAdding] = React.useState(false);
   const [pendingRemove, setPendingRemove] = React.useState<RowView | null>(null);
+  const [editing, setEditing] = React.useState<RowView | null>(null);
+  const [moving, setMoving] = React.useState<RowView | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
   const unitsRegistered = isRegistered(objects, UNIT_OBJECT);
@@ -243,6 +265,11 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   };
   const canAdd = !!adapter && !outsideScope && resolveAffordance('relatedNew', holdingSource).allowed;
   const canRemove = !!adapter && !outsideScope && resolveAffordance('relatedRowDelete', holdingSource).allowed;
+  /** An edit is one update of the row, and only for a caller the gate admits one from (`editsInPlace`). */
+  const canEdit =
+    !!adapter && !outsideScope && editsInPlace(delegable) && resolveAffordance('relatedRowEdit', holdingSource).allowed;
+  /** A move and a re-add remove a row and write one, in one batch. */
+  const canReplace = canAdd && canRemove;
   /** A delegated administrator anchors only inside their own subtree. */
   const placeable =
     delegable && !delegable.isTenantAdmin && delegable.scopes.length > 0 ? delegable.placeableBusinessUnitIds : null;
@@ -300,19 +327,19 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         const who = members?.people.get(step.userId)?.label ?? step.userId;
         try {
           if (step.replaces) {
-            try {
-              await adapter.delete(MEMBER_OBJECT, step.replaces);
-            } catch (err) {
-              if (!isRowAlreadyGone(err)) throw err;
-            }
+            // One request: the ended row goes and the fresh one lands, or neither.
+            await adapter.batchTransaction(
+              planReAdd(name, step.userId, step.replaces, choice, zone).operations,
+            );
+          } else {
+            await adapter.create(
+              MEMBER_OBJECT,
+              newRowPayload(name, step.userId, { validUntil, businessUnitId: choice.businessUnitId, reason: choice.reason }),
+            );
           }
-          await adapter.create(
-            MEMBER_OBJECT,
-            newRowPayload(name, step.userId, { validUntil, businessUnitId: choice.businessUnitId, reason: choice.reason }),
-          );
           added += 1;
         } catch (err) {
-          if (isRowAlreadyThere(err)) conflict = true;
+          if (isRowAlreadyThere(err) || isRowAlreadyGone(err)) conflict = true;
           else failures.push(c('add.failedLine', { name: who, reason: said(err) || c('write.refused') }));
         }
       }
@@ -352,11 +379,107 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     [adapter, c, reloadAfterWrite],
   );
 
+  /** A refused write, in words: a concurrent change, or the server's sentence naming the refused step. */
+  const refusalOf = React.useCallback(
+    async (err: unknown, plan: MemberBatchPlan | null, positions: { from: string; to: string }): Promise<string | null> => {
+      if (isRowAlreadyGone(err) || isRowAlreadyThere(err)) {
+        await reloadAfterWrite();
+        setNotice(c('write.conflict'));
+        return null;
+      }
+      const reason = said(err) || c('write.refused');
+      const step = plan ? failedStepOf(err, plan) : null;
+      if (!plan) return c('write.failed', { reason });
+      if (!step) return c('batch.failedWhole', { reason });
+      return c('batch.failed', {
+        step: c(`step.${step}`, { position: step === 'removal' ? positions.from : positions.to }),
+        reason,
+      });
+    },
+    [c, reloadAfterWrite],
+  );
+
+  /** Edit a current row in place, or add a person whose row has ended again (module doc). */
+  const saveSettings = React.useCallback(
+    async (view: RowView, choice: MemberSettingsChoice): Promise<string | null> => {
+      if (!adapter) return c('write.refused');
+      setNotice(null);
+      const reAdd = statusOf(view.row, Date.now()) === 'ended';
+      const plan = reAdd ? planReAdd(name, view.row.userId, view.row.id, choice, zone) : null;
+      const patch = reAdd ? null : planEdit(view.row, choice, zone);
+      if (!reAdd && patch === null) return c('edit.unchanged');
+      try {
+        if (plan) await adapter.batchTransaction(plan.operations);
+        else await adapter.update(MEMBER_OBJECT, view.row.id, patch!);
+      } catch (err) {
+        return refusalOf(err, plan, { from: label, to: label });
+      }
+      await reloadAfterWrite();
+      toast.success(reAdd ? c('edit.reAddDone', { name: view.personLabel }) : c('edit.done'));
+      return null;
+    },
+    [adapter, c, name, zone, label, refusalOf, reloadAfterWrite],
+  );
+
+  /** Move the person of a row to another position: one batch (module doc). */
+  const move = React.useCallback(
+    async (view: RowView, target: { name: string; label: string }, targetRows: MemberRow[], choice: MemberSettingsChoice) => {
+      if (!adapter) return c('write.refused');
+      setNotice(null);
+      const plan = planMove(view.row, name, target.name, targetRows, choice, Date.now(), zone);
+      if (plan === 'samePosition') return c('move.none');
+      if (plan === 'alreadyHolds') return c('write.failed', { reason: c('move.holds') });
+      try {
+        await adapter.batchTransaction(plan.operations);
+      } catch (err) {
+        return refusalOf(err, plan, { from: label, to: target.label });
+      }
+      await reloadAfterWrite();
+      toast.success(c('move.done', { name: view.personLabel, position: target.label }));
+      return null;
+    },
+    [adapter, c, name, zone, label, refusalOf, reloadAfterWrite],
+  );
+
+  /** The positions a person may be moved to: every other position but the audience anchors. */
+  const moveTargets = React.useMemo(
+    () =>
+      positions.positions
+        .filter((p) => p.name !== name && !isAudienceAnchor(p.name))
+        .map((p) => ({
+          name: p.name,
+          label: typeof p.label === 'string' && p.label.trim() ? p.label : p.name,
+          outsideScope: outsideDelegatedPositionScope(delegable, p.name),
+        })),
+    [positions.positions, name, delegable],
+  );
+
   const holding = React.useMemo(
     () => new Set(rows.filter((r) => isHolding(r, nowMs)).map((r) => r.userId)),
     [rows, nowMs],
   );
   const readOnly = !canAdd && !canRemove;
+
+  /** What a row offers, by its kind (current, ended, delegation) and the caller's grants. */
+  const rowActions = (v: RowView): RowActionsProps => {
+    const ended = statusOf(v.row, nowMs) === 'ended';
+    const delegation = v.row.delegatedFrom !== null;
+    const open = (set: (view: RowView) => void) => () => {
+      // The dialog's day arithmetic reads the clock as of opening it, never during a render.
+      setNowMs(Date.now());
+      set(v);
+    };
+    return {
+      view: v,
+      c,
+      onEdit: !delegation && !ended && canEdit ? open(setEditing) : null,
+      onReAdd: !delegation && ended && canReplace ? open(setEditing) : null,
+      onMove: !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
+      onRemove: !ended && canRemove ? () => setPendingRemove(v) : null,
+    };
+  };
+  /** The departments an edit or a move may anchor at, or `undefined` where the composition has none. */
+  const loadUnits = unitsRegistered && adapter ? () => readAnchorUnits(adapter, placeable) : undefined;
 
   return (
     <div className="space-y-3" data-testid="position-members-tab" data-position={name}>
@@ -454,7 +577,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
               <TableHeader>
                 <TableRow>
                   <TableHead>{c('col.member')}</TableHead>
-                  <TableHead>{c('col.department')}</TableHead>
+                  <TableHead className="whitespace-nowrap">{c('col.department')}</TableHead>
                   <TableHead>{c('col.validity')}</TableHead>
                   <TableHead>{c('col.note')}</TableHead>
                   <TableHead>{c('col.addedBy')}</TableHead>
@@ -471,7 +594,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       )}
                     </TableCell>
                     <TableCell
-                      className={cn('align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
+                      className={cn('whitespace-nowrap align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
                       data-testid="position-members-department"
                     >
                       {v.department}
@@ -487,9 +610,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       {v.addedOn && <div className="whitespace-nowrap">{v.addedOn}</div>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap align-top text-right">
-                      {canRemove && statusOf(v.row, nowMs) !== 'ended' && (
-                        <RemoveButton view={v} c={c} onClick={() => setPendingRemove(v)} />
-                      )}
+                      <RowActions {...rowActions(v)} wrap={false} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -506,9 +627,6 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       <div className="truncate text-xs text-muted-foreground">{v.person.email}</div>
                     )}
                   </div>
-                  {canRemove && statusOf(v.row, nowMs) !== 'ended' && (
-                    <RemoveButton view={v} c={c} onClick={() => setPendingRemove(v)} />
-                  )}
                 </div>
                 <div className="text-sm">{v.validity}</div>
                 <div className={cn('text-xs', !v.row.businessUnitId && 'text-muted-foreground')}>
@@ -520,6 +638,9 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                 <div className="text-xs text-muted-foreground">
                   {c('col.addedBy')}: {v.grantedBy ?? c('none')}
                   {v.addedOn ? ` · ${v.addedOn}` : ''}
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-1 empty:hidden">
+                  <RowActions {...rowActions(v)} />
                 </div>
               </li>
             ))}
@@ -547,6 +668,38 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           said={said}
           onAdd={add}
           onClose={() => setAdding(false)}
+        />
+      )}
+      {editing && (
+        <MemberSettingsDialog
+          view={editing}
+          positionLabel={label}
+          zone={zone}
+          nowMs={nowMs}
+          units={members?.units ?? new Map()}
+          loadUnits={loadUnits}
+          said={said}
+          onSave={(choice) => saveSettings(editing, choice)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {moving && adapter && (
+        <MoveMemberDialog
+          view={moving}
+          positionLabel={label}
+          targets={moveTargets}
+          zone={zone}
+          nowMs={nowMs}
+          units={members?.units ?? new Map()}
+          loadUnits={loadUnits}
+          loadPersonRows={async () =>
+            memberRowsOf(
+              await adapter.find(MEMBER_OBJECT, { $filter: { user_id: moving.row.userId }, $top: MEMBER_PAGE_SIZE }),
+            )
+          }
+          said={said}
+          onMove={(target, rowsOfPerson, choice) => move(moving, target, rowsOfPerson, choice)}
+          onClose={() => setMoving(null)}
         />
       )}
       {pendingRemove && (
@@ -578,19 +731,37 @@ function MemberNote({ view, c }: { view: RowView; c: MembersCopy }): React.React
   return <span className="text-muted-foreground">{c('none')}</span>;
 }
 
-/** Remove, or End early on a delegation row: the only write a member row offers in phase 1. */
-function RemoveButton({ view, c, onClick }: { view: RowView; c: MembersCopy; onClick: () => void }): React.ReactElement {
+interface RowActionsProps {
+  view: RowView;
+  c: MembersCopy;
+  onEdit: (() => void) | null;
+  onReAdd: (() => void) | null;
+  onMove: (() => void) | null;
+  onRemove: (() => void) | null;
+  /** Cards wrap their actions; a table row keeps them on one line. */
+  wrap?: boolean;
+}
+
+/** A row's writes: Edit, Move and Remove on a current row, Add again on an ended one, End early on a delegation. */
+function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove, wrap = true }: RowActionsProps): React.ReactElement {
   const delegation = view.row.delegatedFrom !== null;
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      className="h-7 shrink-0"
-      onClick={onClick}
-      data-testid={delegation ? 'position-members-end-early' : 'position-members-remove'}
-    >
-      {delegation ? c('endEarly') : c('remove')}
+  const button = (testId: string, text: string, onClick: () => void) => (
+    <Button key={testId} size="sm" variant="outline" className="h-7 shrink-0" onClick={onClick} data-testid={testId}>
+      {text}
     </Button>
+  );
+  return (
+    <span className={cn('inline-flex justify-end gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap')}>
+      {onEdit && button('position-members-edit', c('edit'), onEdit)}
+      {onReAdd && button('position-members-re-add', c('reAdd'), onReAdd)}
+      {onMove && button('position-members-move', c('move'), onMove)}
+      {onRemove &&
+        button(
+          delegation ? 'position-members-end-early' : 'position-members-remove',
+          delegation ? c('endEarly') : c('remove'),
+          onRemove,
+        )}
+    </span>
   );
 }
 

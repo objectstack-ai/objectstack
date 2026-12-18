@@ -6560,10 +6560,20 @@ export class ObjectStackProtocolImplementation implements
      * packaged item's in-place write on every topology. A caller whose write
      * never reaches the repository has no such second layer, so it is
      * answered here on every topology. The removal side
-     * agrees: the `/meta` door never removes a packaged base on any topology
-     * (on a host-config kernel with no overlay row its delete is a no-op that
-     * leaves the artifact standing, and with one the repository's delete gate
-     * refuses).
+     * is NOT topology-independent, as the step-18 migration entry
+     * `package-less-row-exact-address-by-type-class` declares, and
+     * `refusesPackagelessRemoval` (`./protocol-packageless-removal-verdict.ts`)
+     * is the one copy of that split. On an environment kernel `deleteMetaItem`
+     * asks this verdict for a delete naming no package, so a packaged base's
+     * stored row of every sealed type whose overlay does not merge at read is
+     * refused `403 NOT_OVERRIDABLE` (an origin-gated type's repair excepted).
+     * A host-config kernel (no `environmentId`) skips this door: a removal
+     * that takes the repository path meets the repository's delete gate,
+     * which mirrors the same seal, while a type that allows neither an
+     * overlay nor runtime creation (`job`, `queue`, `sharing_rule`,
+     * `assignment_rule`, `agent`, `api`) takes the legacy raw-engine path,
+     * which removes the stored row. The shipped artifact itself stands on
+     * both topologies.
      *
      * ## What it deliberately does NOT answer
      *
