@@ -696,8 +696,10 @@ export async function getMetaItem(host: Pick<ProtocolHost, 'engine' | 'getServic
     // A host's read advisor ({@link withServedItemReadAdvisories}), asked per
     // call and outside the compiled-answer cache, for the served face only:
     // its advisories ride `item._diagnostics.warnings`, the draft read's
-    // included. The execution face ({@link getMetaItemForExecution}) never
-    // reaches here.
+    // included. Every caller of this face asks it, the in-process ones (a
+    // seed publish's object lookups, the build probes, MCP) as much as REST;
+    // none of their verdicts reads it. The execution face
+    // ({@link getMetaItemForExecution}) never reaches here.
     return withServedItemReadAdvisories(host.getServicesRegistry?.(), canonical, served);
 }
 

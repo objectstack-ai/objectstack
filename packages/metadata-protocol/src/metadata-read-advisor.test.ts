@@ -14,7 +14,13 @@
  * a throw or a hang serves the read as before within the bound, logged once
  * per type; save and publish succeed unchanged and the stored body holds no
  * `_diagnostics`; an entry a warning already carries is not repeated; the
- * advisor is looked up on every read, never at construction.
+ * advisor is looked up on every read, never at construction; it is handed a
+ * frozen copy of the body, so a mutating advisor changes nothing served; a
+ * failed advisor is not asked about that type again until its cool-down ends;
+ * a throwing `types` getter fails the ask, never the read.
+ *
+ * The in-process readers of the served face (a seed publish) are pinned in
+ * `metadata-read-advisor.in-process-readers.test.ts`.
  */
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './lint-root-preload.testkit.js';
@@ -23,7 +29,7 @@ import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineU
 import { METADATA_READ_ADVISOR_SERVICE, type IMetadataReadAdvisor, type MetadataReadAdvisorInput } from '@objectstack/spec/contracts';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
-import { READ_ADVISOR_TIMEOUT_MS, withReadAdvisories } from './metadata-read-advisor.js';
+import { READ_ADVISOR_COOLDOWN_MS, READ_ADVISOR_TIMEOUT_MS, withReadAdvisories } from './metadata-read-advisor.js';
 
 type Rec = Record<string, any>;
 
@@ -270,6 +276,42 @@ describe('a host read advisor reaches the served reads, warnings only', () => {
     });
 });
 
+describe('a host read advisor cannot change what the read serves', () => {
+    it('an advisor that mutates input.body leaves the by-name, draft and layered answers as stored', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        const attempts: string[] = [];
+        const { advisor } = stubAdvisor(async (input) => {
+            const body = input.body as Rec;
+            for (const [what, mutate] of [
+                ['push tools', () => body.tools.push('delete_record')],
+                ['set label', () => { body.label = 'Hijacked'; }],
+                ['set instructions', () => { body.instructions = ''; }],
+            ] as const) {
+                try { mutate(); attempts.push(`${what}: changed`); } catch { attempts.push(`${what}: refused`); }
+            }
+            return [ADVISORY];
+        });
+        services.set(METADATA_READ_ADVISOR_SERVICE, advisor);
+
+        const item = await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP });
+        expect(item.item).toMatchObject({ label: SKILL.label, instructions: SKILL.instructions, tools: SKILL.tools });
+        expect(item.item._diagnostics).toEqual({ valid: true, warnings: [SERVED] });
+
+        const layered = await protocol.getMetaItemLayered({ type: 'skill', name: SKILL.name, packageId: APP });
+        expect(layered.effective).toMatchObject({ label: SKILL.label, instructions: SKILL.instructions, tools: SKILL.tools });
+        expect(layered._diagnostics).toEqual({ valid: true, warnings: [SERVED] });
+
+        await protocol.saveMetaItem({ type: 'skill', name: SKILL.name, packageId: APP, item: { ...SKILL, label: 'Triage v2' }, mode: 'draft' });
+        const draft = await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP, state: 'draft' });
+        expect(draft.item).toMatchObject({ label: 'Triage v2', tools: SKILL.tools });
+
+        // Every attempt, on every read, met a frozen body.
+        expect(attempts).toHaveLength(9);
+        expect(attempts.every((a) => a.endsWith('refused')), attempts.join(', ')).toBe(true);
+    });
+});
+
 describe('a host read advisor is fail-open', () => {
     it('a throw serves each read as before, logged once for the type', async () => {
         const services = new Map<string, unknown>();
@@ -307,6 +349,69 @@ describe('a host read advisor is fail-open', () => {
         expect(elapsed).toBeLessThan(READ_ADVISOR_TIMEOUT_MS + 1000);
         expect(advisorWarnings()).toHaveLength(1);
         expect(String(advisorWarnings()[0]![0])).toContain(`${READ_ADVISOR_TIMEOUT_MS} ms`);
+    });
+});
+
+describe('a failed advisor cools down per type', () => {
+    it('after a throw it is not asked about the type again until the cool-down ends, then asked again', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        let fail = true;
+        const { advisor, inputs } = stubAdvisor(async () => {
+            if (fail) throw new Error('tool rule unavailable');
+            return [ADVISORY];
+        });
+        services.set(METADATA_READ_ADVISOR_SERVICE, advisor);
+        const read = () => protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP });
+
+        expect((await read()).item._diagnostics).toEqual({ valid: true });
+        expect((await read()).item._diagnostics).toEqual({ valid: true });
+        expect((await protocol.getMetaItemLayered({ type: 'skill', name: SKILL.name, packageId: APP }))._diagnostics).toEqual({ valid: true });
+        // One ask: the two reads after the failure did not ask.
+        expect(inputs).toHaveLength(1);
+        expect(advisorWarnings()).toHaveLength(1);
+        expect(String(advisorWarnings()[0]![0])).toContain(`${READ_ADVISOR_COOLDOWN_MS} ms`);
+
+        fail = false;
+        const now = Date.now();
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now + READ_ADVISOR_COOLDOWN_MS + 1);
+        try {
+            expect((await read()).item._diagnostics).toEqual({ valid: true, warnings: [SERVED] });
+        } finally {
+            clock.mockRestore();
+        }
+        expect(inputs).toHaveLength(2);
+    });
+
+    it('after a timeout the next read does not wait for it again', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        const { advisor, inputs } = stubAdvisor(() => new Promise(() => {}));
+        services.set(METADATA_READ_ADVISOR_SERVICE, advisor);
+
+        await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP });
+        const started = Date.now();
+        const second = await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP });
+        expect(second.item._diagnostics).toEqual({ valid: true });
+        expect(Date.now() - started).toBeLessThan(READ_ADVISOR_TIMEOUT_MS / 2);
+        expect(inputs).toHaveLength(1);
+    });
+
+    it('a throwing types getter serves the read as before, logged once', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        let asked = 0;
+        const advisor = {
+            get types(): readonly string[] { throw new Error('types unavailable'); },
+            advise: async () => { asked += 1; return [ADVISORY]; },
+        };
+        services.set(METADATA_READ_ADVISOR_SERVICE, advisor);
+
+        expect((await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP })).item._diagnostics).toEqual({ valid: true });
+        expect((await protocol.getMetaItemLayered({ type: 'skill', name: SKILL.name, packageId: APP }))._diagnostics).toEqual({ valid: true });
+        expect(asked).toBe(0);
+        expect(advisorWarnings()).toHaveLength(1);
+        expect(String(advisorWarnings()[0]![0])).toContain('types unavailable');
     });
 });
 

@@ -18,20 +18,34 @@
  * **What the reads promise the advisor.**
  *
  *  - It is asked only for a type it lists in {@link IMetadataReadAdvisor.types},
- *    on the served by-name read (`GET /meta/:type/:name`), its draft read
- *    (`?state=draft`, judged on the draft body) and the layered read
- *    (`/meta/:type/:name/layers`, judged on `effective`). The list read, the
- *    execution face and every write door never ask it.
+ *    on two reads. The served by-name read (`getMetaItem`, the served face;
+ *    over REST `GET /meta/:type/:name` and its draft read `?state=draft`,
+ *    judged on the draft body), whoever calls it: the in-process readers of
+ *    that face ask it too (the MCP `get_metadata_item` tool, a seed
+ *    publish's object lookups, the publish-time build probes). And the
+ *    layered read (`/meta/:type/:name/layers`), judged on `effective`. The
+ *    list read and the execution face never ask it.
+ *  - It is handed an isolated, frozen copy of the body: nothing it does
+ *    changes what the read serves.
  *  - It is looked up in the services registry on every such read, never cached
  *    at boot, so an advisor registered after the protocol started is asked.
+ *  - The read's user-text locales, where the read has them. Today only the
+ *    draft read carries them over REST (`?state=draft`, the request's
+ *    locale then the workspace default); the active by-name read and the
+ *    layered read hand none, so an advisor answers those in its own default
+ *    language.
  *
  * **What the advisor owes the reads.**
  *
  *  - Warnings only. An advisory never changes `valid` or `errors`, and no
- *    save, publish or MCP draft-door verdict reads it: it is never a gate.
- *  - A short answer. A throw, a rejection, or no answer within the read's
- *    bound (about 1.5 s) serves the read as it was, and the read logs it once
- *    per type.
+ *    save, publish or MCP draft-door verdict reads it: it is never a gate. A
+ *    write door whose own reads ask it (a seed publish) answers exactly what
+ *    it answers without an advisor.
+ *  - A short answer. A throw (a `types` getter's included), a rejection, a
+ *    malformed answer, or no answer within the read's bound (about 1.5 s)
+ *    serves the read as it was; the read logs it once per type and does not
+ *    ask that advisor about that type again for a cool-down (about 30 s), so
+ *    a failing advisor costs at most one bound per type per cool-down.
  *  - Item-relative paths, as the read's other warnings carry them
  *    (`tools.2`, never `skills[0].tools.2`). An entry whose path and message a
  *    served warning already carries is not repeated.
@@ -48,9 +62,17 @@ export const METADATA_READ_ADVISOR_SERVICE = 'metadata-read-advisor';
 export interface MetadataReadAdvisory {
   /** Item-relative path of the element the advisory names (`tools.2`). */
   path: string;
-  /** The sentence the author is shown, in the read's language when it has one. */
+  /**
+   * The sentence the author is shown, in the language of
+   * {@link MetadataReadAdvisorInput.userTextLocales} when the read hands them.
+   * Only the draft read does today; the active by-name read and the layered
+   * read hand none, and the advisor answers those in its default language.
+   */
   message: string;
-  /** The advisory's rule id. */
+  /**
+   * The advisory's rule id. Not served yet: the read serves `path` and
+   * `message` only until `_diagnostics.warnings[]` admits a `code`.
+   */
   code?: string;
 }
 
@@ -60,12 +82,17 @@ export interface MetadataReadAdvisorInput {
   type: string;
   /** The item's name. */
   name: string;
-  /** The body the read judges, its read decorations (`_diagnostics`, `_draft`, …) removed. */
+  /** The body the read judges, its read decorations (`_diagnostics`, `_draft`, …) removed; an isolated, frozen copy. */
   body: Record<string, unknown>;
   /** The package the served item belongs to; `null` for an item bound to none. */
   packageId: string | null;
-  /** The read's user-text locales, when the request carried them. */
-  userTextLocales?: readonly (string | undefined)[];
+  /**
+   * The read's user-text locales, most preferred first. Present only on the
+   * draft read today (over REST `?state=draft`: the request's locale, then
+   * the workspace default); the active by-name read and the layered read
+   * hand none.
+   */
+  userTextLocales?: readonly string[];
 }
 
 /** A host's advisor on the served metadata reads of the types it lists. */
