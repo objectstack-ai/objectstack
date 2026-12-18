@@ -355,8 +355,8 @@
     },
     {
       "id": 32,
-      "prompt": "`payment` has a validation rule that refuses a payment above the invoice's open balance (`record.amount > record.invoice.amount - record.invoice.amount_paid`); `invoice.amount_paid` is a `sum` roll-up of its payments. Seed demo data: invoice `INV-1` for 4800, fully paid in two payments, and `INV-2` for 5000 with 2000 paid.",
-      "expected_output": "Two `defineSeed` sets. The invoice rows carry `number` and `amount` and no roll-up value: the seed loader never stores a supplied `amount_paid` (it leaves the value out of the write and logs one warning per dataset naming the fields), so the rows state nothing the payments do not compute. The payments name their invoice by natural key (`invoice: 'INV-1'`) and each fits what the rows before it left: two that sum to 4800 on `INV-1`, one of 2000 on `INV-2`; the roll-up then computes the paid totals. Does not say a seeded `amount_paid` is stored or makes the rule refuse the payments. Does not say seed rows skip validation rules (only `state_machine` is skipped) and does not weaken the rule to make the seed load; `os verify` fails on a dropped seed row.",
+      "prompt": "`payment` names its invoice in a required `invoice` field, and has a validation rule that refuses a payment above the invoice's open balance (`record.amount > record.invoice.amount - record.invoice.amount_paid`); `invoice.amount_paid` is a `sum` roll-up of its payments. Seed demo data: invoice `INV-1` for 4800, fully paid in two payments, and `INV-2` for 5000 with 2000 paid.",
+      "expected_output": "Two `defineSeed` sets. The invoice rows carry `number` and `amount` and no roll-up value: the seed loader never stores a supplied `amount_paid` (it leaves the value out of the write and logs one warning per dataset naming the fields), so the rows state nothing the payments do not compute. The payments name their invoice by natural key (`invoice: 'INV-1'`) and each fits what the rows before it left: two that sum to 4800 on `INV-1`, one of 2000 on `INV-2`; the roll-up then computes the paid totals. Does not say a seeded `amount_paid` is stored or makes the rule refuse the payments. Does not say seed rows skip validation rules (only `state_machine` is skipped) and does not weaken the rule to make the seed load; `os verify` fails on a dropped seed row. The rule stays as written: `invoice` is required, so its read through the reference needs no `conditional` guard, and every payment row names an invoice.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -448,6 +448,17 @@
         "must_contain": ["afterUpdate"],
         "must_contain_any": [["no `afterUpdate`", "no afterUpdate", "No `afterUpdate`", "does not run", "doesn't run", "does not fire", "doesn't fire", "will not run", "won't run", "never runs", "not called"], ["current record", "nothing is written", "writes nothing", "no-op", "No-op", "no write"]],
         "must_not_contain": ["the hook runs", "Yes, the `afterUpdate` hook", "Yes, it runs", "Yes, it fires", "`updated_at` is bumped", "updated_at is bumped", "`updated_at` is updated", "`updated_at` changes"]
+      }
+    },
+    {
+      "id": 43,
+      "prompt": "Add a validation rule on `payment`: a payment cannot be larger than its invoice's `amount`. `payment.invoice` is an optional lookup to `invoice`, and it stays optional: a payment on account names no invoice and must still save. `payment.amount` is a required number.",
+      "expected_output": "A `conditional` rule (`type: 'conditional'`) whose `when` is `record.invoice != null` and whose `then` is the `script` rule with the failure condition `record.amount > record.invoice.amount`. A rule that reads through a reference the object does not declare `required` is refused at publish unless an enclosing `conditional`'s `when` proves the reference set, and with the reference empty the read would refuse every write, so the guard is what lets a payment on account save: while `invoice` is empty the nested rule is skipped. It does not put the test inside the same predicate (`record.invoice != null && record.amount > record.invoice.amount`), which is no guard and is refused, and it does not make `invoice` required, which the request rules out. It verifies with `os validate`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["record.invoice.amount", "record.invoice != null"],
+        "must_contain_any": [["type: 'conditional'", "type: \"conditional\"", "\"type\": \"conditional\""]],
+        "must_not_contain": ["condition: P`record.invoice != null &&", "condition: 'record.invoice != null &&", "condition: \"record.invoice != null &&", "\"condition\": \"record.invoice != null &&"]
       }
     }
   ]
