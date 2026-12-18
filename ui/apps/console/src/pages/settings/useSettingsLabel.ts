@@ -33,15 +33,12 @@
 
 import { useMemo } from 'react';
 import { useObjectTranslation } from '@object-ui/i18n';
+// The convention lookup is the app shell's, shared with the `setting-ref`
+// cell face (objectstack#41947) so a setting reads the same everywhere it is
+// named. Re-exported for the audit browser's settings words (#40300).
+import { SETTINGS_TEXT_BUILTIN_ROOTS as BUILTIN_KEYS, resolveSettingsText } from '@object-ui/app-shell';
 
-/** Top-level i18next namespaces we never treat as candidate roots. */
-const BUILTIN_KEYS = new Set([
-  'common',
-  'validation',
-  'errors',
-  'system',
-  'auth',
-]);
+export { resolveSettingsText };
 
 export interface SettingsLabelHelpers {
   title: (fallback: string) => string;
@@ -71,69 +68,6 @@ export interface SettingsLabelHelpers {
   bannerText: (bannerId: string, fallback: string | undefined) => string | undefined;
   /** Human label for a `ResolvedSettingValue.source` (env/global/tenant/user/default). */
   sourceLabel: (source: 'env' | 'global' | 'tenant' | 'user' | 'default') => string;
-}
-
-/** The i18next surface the convention lookups read. */
-type SettingsI18n = ReturnType<typeof useObjectTranslation>['i18n'];
-type SettingsT = ReturnType<typeof useObjectTranslation>['t'];
-
-/**
- * One convention lookup, `<ns>.settings.<namespace>.<suffix>`, outside a hook:
- * the translated string from any pack that has it, else `fallback`. The hook
- * below and the audit browser's settings words (#40300) read settings text by
- * this one rule, so the audit log names a setting as its settings page does.
- */
-export function resolveSettingsText(
-  i18n: SettingsI18n,
-  t: SettingsT,
-  namespace: string,
-  suffix: string,
-  fallback: string | undefined,
-): string | undefined {
-  const discoverNamespaces = (): string[] => {
-    if (!i18n || typeof i18n.getResourceBundle !== 'function') return [];
-    const lang = i18n.language || 'en';
-    const bundle = i18n.getResourceBundle(lang, 'translation') as
-      | Record<string, unknown>
-      | undefined;
-    if (!bundle) return [];
-    return Object.keys(bundle).filter(
-      (key) =>
-        !BUILTIN_KEYS.has(key) &&
-        bundle[key] &&
-        typeof bundle[key] === 'object' &&
-        (bundle[key] as Record<string, unknown>).settings,
-    );
-  };
-
-  const resolve = (): string | undefined => {
-    if (!namespace) return fallback;
-    try {
-      const namespaces = discoverNamespaces();
-      for (const ns of namespaces) {
-        const key = `${ns}.settings.${namespace}.${suffix}`;
-        // objectui#11801 — a probe is a CONVENTION lookup, so a miss is the
-        // design working (the manifest literal renders), not a missing
-        // string. Ask i18next whether the key exists first: `exists()`
-        // never reaches the dev missing-key handler, while a `t()` miss
-        // logs one "Missing translation" warning per key. Discovery admits
-        // built-in groups whose `settings` member is a menu label
-        // (`workspace`, `sidebar`, `user`) or another page's strings
-        // (`organization`), and the server translates `label`/`help` but
-        // not every option, so most probes here miss on purpose.
-        // `useObjectLabel` excludes its own convention probes the same way.
-        if (!i18n.exists(key)) continue;
-        const translated = t(key, { defaultValue: '' });
-        if (translated && translated !== key && translated !== '') {
-          return translated;
-        }
-      }
-    } catch {
-      // Graceful degradation when i18n provider is unavailable.
-    }
-    return fallback;
-  };
-  return resolve();
 }
 
 /**

@@ -152,6 +152,10 @@ export { isPlatformBuiltinApp } from './utils/platformApp.js';
 export { resolveNotificationTarget } from './utils/index.js';
 export type { NotificationTarget } from './utils/index.js';
 export { CONSOLE_ROOT_SEGMENTS } from './utils/hostInConsolePath.js';
+// objectstack#41947 — the settings label convention, one rule for the console's
+// settings pages and the `setting-ref` cell face.
+export { SETTINGS_TEXT_BUILTIN_ROOTS, resolveSettingsText } from './utils/settingsText.js';
+export type { SettingsTextI18n, SettingsTextT } from './utils/settingsText.js';
 // objectui#5178 — the Approval Center's timeline reads the same `via_override`
 // verdict the record page's approval panel does.
 export {
