@@ -217,6 +217,12 @@ discrimination test; ⛔ never match by area prefix.
 | `ai.ask-data` | — never: always `unscored`, with the reason that the Run half grades an answer; what a build owes a question is judged by `expect`, the persona grants and the dataset checks |
 | `ai.agent-actions` | carries every action in `run.agentActions` on its object, AI-exposed and confirm-gated where the card says `confirm`, and only there (the agent-action checks) |
 
+The three `approvals.*` rows judge the platform approval engine's Approval node, so only a card that asks for an
+approval process declares them: `capex_approval` (the requester's manager, then the finance director above 50,000).
+The cards that keep approval history as rows carry none (`docs/qa/scenarios/README.md`, Approvals). No row judges
+the amount threshold between the two steps: the multi-step row reads the second step through any node on the
+first one's `approve` branch, the decision included.
+
 ## Running the cards in a Claude Code cloud session
 
 The runner below also runs in a Claude Code cloud session, under these settings:
