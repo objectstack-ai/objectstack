@@ -100,6 +100,11 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 // `ConsoleLayout` → `DraftPreviewBar`, statically): pay its load at collection,
 // never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 
@@ -230,7 +235,8 @@ afterEach(() => {
 });
 
 describe('an object route in an app whose package holds none of its objects reads them by name (objectui#13046)', () => {
-  it('(a) asks the empty package list, then by name the route object, its lookup targets and the requiresObject entries; never the whole registry', async () => {
+  // objectstack#41809 — and no package list either: the list was empty here.
+  it('(a) asks by name the route object, its lookup targets and the requiresObject entries; no package list, never the whole registry', async () => {
     boot('/apps/cloud/sys_environment');
     await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('sys_environment'));
     // Before the first paint: the route rendered on by-name reads only.
@@ -238,13 +244,12 @@ describe('an object route in an app whose package holds none of its objects read
     await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('sys_user'));
     await settle();
 
-    expect(objectCalls()[0]).toBe(`object?package=${CLOUD}`);
+    expect(objectCalls().some((c) => c.startsWith('object?package='))).toBe(false);
     // objectstack#34244 — the requiresObject entry and the lookup targets are
     // asked in `?names=` presence reads, whose served answers are their
     // definitions (objectstack#35306): no by-name read of any of them.
     expect(sorted(objectCalls())).toEqual(
       sorted([
-        `object?package=${CLOUD}`,
         'object?names=sys_member',
         'object?names=sys_organization,sys_user',
         'object/sys_environment',
@@ -256,14 +261,16 @@ describe('an object route in an app whose package holds none of its objects read
 });
 
 describe('a record route reads the objects its declared record page binds (objectui#13046)', () => {
-  it('(b) in an app whose package holds its objects: the package list and, by name, the bound objects outside it', async () => {
+  // objectstack#41809 — the package list is no longer read: the record object
+  // and the page's bound objects by name, its lookup target in a presence read.
+  it('(b) in an app whose package holds its objects: by name the record object and the bound objects, no package list', async () => {
     server.pages = [OPPORTUNITY_PAGE];
     boot('/apps/crm/crm_opportunity/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_quote'));
     await settle();
 
     expect(objectCalls()).not.toContain('object');
-    expect(sorted(objectCalls())).toEqual(sorted([`object?package=${CRM}`, 'object/crm_quote']));
+    expect(sorted(objectCalls())).toEqual(sorted(['object/crm_opportunity', 'object/crm_quote', 'object?names=crm_account']));
     expect(screen.getByTestId('record-view')).toHaveTextContent('crm_opportunity');
   });
 
@@ -277,7 +284,6 @@ describe('a record route reads the objects its declared record page binds (objec
     expect(objectCalls()).not.toContain('object');
     expect(sorted(objectCalls())).toEqual(
       sorted([
-        `object?package=${CLOUD}`,
         'object?names=sys_member',
         'object?names=sys_organization,sys_user',
         'object/sys_environment',
@@ -297,27 +303,29 @@ describe('a record route reads the objects its declared record page binds (objec
 });
 
 describe('the root of an app whose package holds none of its objects reads by name too (objectstack#34211)', () => {
-  it("Setup's open (the root of an app whose package holds no objects of its own): the package list, then its entries' required objects in one presence read, never the whole registry (objectstack#34211)", async () => {
+  it("Setup's open (the root of an app whose package holds no objects of its own): its entries' required objects in one presence read, no package list (objectstack#41809), never the whole registry (objectstack#34211)", async () => {
     boot('/apps/setup');
     await waitFor(() => expect(objectCalls()).toContain('object?names=sys_member'));
     await settle();
 
     // Then it lands on its first entry, an object's route, which reads its own
     // names by name; the whole registry is read at no point.
-    expect(objectCalls().slice(0, 2)).toEqual([`object?package=${SETUP}`, 'object?names=sys_member']);
+    expect(objectCalls().slice(0, 2)).toEqual(['object?names=sys_member', 'object/sys_environment']);
+    expect(objectCalls().some((c) => c.startsWith('object?package='))).toBe(false);
     expect(objectCalls()).not.toContain('object');
   });
 });
 
 describe('CONTROLs: the shapes this card does not change ask what they asked before (objectui#13046)', () => {
-  it('an app whose package holds its objects: the package list and the lookup target outside it', async () => {
+  // objectstack#41809 changes this one: the route object by name, no package list.
+  it('an app whose package holds its objects: the route object by name and the lookup target outside it', async () => {
     boot('/apps/crm/crm_account');
     await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('sys_user'));
     await settle();
 
     // objectstack#34244 — the target outside the package in one presence read,
     // whose served answer is its definition (objectstack#35306).
-    expect(objectCalls()).toEqual([`object?package=${CRM}`, 'object?names=sys_user']);
+    expect(objectCalls()).toEqual(['object/crm_account', 'object?names=sys_user']);
   });
 
   it('a record route with no declared record page reads the whole registry, and nothing by name', async () => {

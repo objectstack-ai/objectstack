@@ -502,20 +502,23 @@ export function useNavMemberGates(forApp?: Record<string, unknown>): NavMemberGa
   // presence read the route asks them in (`readObjectPresence`, the same
   // names, so one request): the gate hides an entry that read left out, and the
   // route asks by name only the ones it answered served.
+  //
+  // objectstack#41809 — in a packaged app the gate reads no package list: the
+  // app's required names, those the entered app's bundle holds answered from
+  // it, are all asked in that presence read, which no longer waits for a
+  // 314 KB list (HotCRM) before it leaves.
   const metadata = useMetadata();
   const packageId = typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
   const readObjectScope = metadata.getTypeStatus?.('object') === 'idle' ? metadata.readObjectScope : undefined;
   const unionNames = readObjectScope && !packageId ? requiredObjectUnion(metadata.apps, app) : NO_MISSING;
   const scope: { objects: readonly unknown[]; missing: readonly string[] } | null = !readObjectScope
     ? null
-    : packageId
-      ? (readObjectScope as ReadNamesWithoutViews)({ packageId, views: false })
-      : unionNames.length === 0
-        ? NO_REQUIRED_OBJECTS
-        : (readObjectScope as ReadNamesInOneRequest)({ names: unionNames, views: false, batch: true });
+    : packageId || unionNames.length === 0
+      ? NO_REQUIRED_OBJECTS
+      : (readObjectScope as ReadNamesInOneRequest)({ names: unionNames, views: false, batch: true });
   const presence =
     readObjectScope && packageId
-      ? readObjectPresence(readObjectScope, packageId, appRequiredObjectNames(app)).presence
+      ? readObjectPresence(readObjectScope, undefined, appRequiredObjectNames(app)).presence
       : NO_REQUIRED_OBJECTS;
   const metadataObjects = scope ? scope.objects : metadata.objects;
   const missingObjects = scope ? scope.missing : NO_MISSING;

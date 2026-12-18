@@ -337,7 +337,10 @@ export function FlowEdgeInspector({
       {(() => {
         // ADR-0032 — flag a malformed edge guard (e.g. `{record.x}` brace-in-CEL)
         // inline, with the same corrective message as build/agent validation.
+        // A CEL parse refusal is the server's own sentence, so a held draft's
+        // verdict that already quotes it is not drawn twice.
         const issue = isDefault ? null : validateExpressionClient('predicate', edge.condition, locale);
+        if (issue && conditionVerdict.some((e) => e.message.includes(issue.message))) return null;
         if (issue) {
           return (
             <p className="text-[11px] leading-snug text-destructive" role="alert">

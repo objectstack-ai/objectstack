@@ -123,14 +123,14 @@ const NOTHING_READ: ServedViewReads = Object.freeze({ views: NONE_SERVED, object
  */
 export function useServedViewItems(read = true): ServedViewReads {
   const metadata = useMetadata();
-  // objectui#12811 — inside an app whose served item names its package, and
-  // while nothing has asked for the whole registry, the served object
-  // documents are the app's object scope's, as served (the route's object is
-  // in it: `AppContent` names it). Reading `getItemsByType('object')` here
-  // loaded the whole registry on every open of an object list.
+  // objectui#12811 — inside an app, while nothing has asked for the whole
+  // registry, the served object documents are the app's object scope's, as
+  // served. Reading `getItemsByType('object')` here loaded the whole registry
+  // on every open of an object list.
   //
-  // objectui#12980 — inside an app whose served item names NO package, on the
-  // same condition, the served object documents are the names-only scope's:
+  // objectui#12980 — that scope is the names-only scope's (objectstack#41809:
+  // whatever package the app names; its package list held the objects the
+  // bundle already holds, 314 KB on HotCRM):
   // the objects the app's route asked for by name (`AppContent` names the
   // objects the app's entries require, an object route its object and that
   // object's lookup targets, and a page route the objects its page binds).
@@ -145,7 +145,6 @@ export function useServedViewItems(read = true): ServedViewReads {
   // nothing for a page that binds no object.
   const { app } = useExpressionContext();
   if (!read) return NOTHING_READ;
-  const packageId = typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
   const scoped = !!metadata.readObjectScope && metadata.getTypeStatus?.('object') === 'idle';
   //
   // objectstack#28645 — a scope's view documents are the ones it composed its
@@ -153,12 +152,8 @@ export function useServedViewItems(read = true): ServedViewReads {
   // else the `/meta/view` list (`views`, beside the scope's published shape).
   let objects: unknown;
   let views: unknown;
-  if (scoped && packageId) {
-    const scope = metadata.readObjectScope!({ packageId }) as { served: unknown; views?: unknown };
-    objects = scope.served;
-    views = scope.views;
-  } else if (scoped && isPackagelessApp(app)) {
-    const names = packagelessAppObjectNames(app, metadata.readObjectScope!);
+  if (scoped && isNamedApp(app)) {
+    const names = appObjectNames(app, metadata.readObjectScope!);
     if (names.length > 0) {
       const scope = metadata.readObjectScope!({ names }) as { served: unknown; views?: unknown };
       objects = scope.served;
@@ -175,14 +170,14 @@ export function useServedViewItems(read = true): ServedViewReads {
 }
 
 /**
- * The objects a package-less app's entries open or require, in its
- * `navigation` and every `areas[].navigation`, once each (objectstack#29416).
+ * The objects an app's entries open or require, in its `navigation` and every
+ * `areas[].navigation`, once each (objectstack#29416).
  * objectstack#34244 — a required object (an entry that opens the object it
  * requires among them) only once the presence read has answered it registered
  * (`servedRequiredObjectNames`, the route's own ask): one the host does not
  * register is never asked by name.
  */
-function packagelessAppObjectNames(
+function appObjectNames(
   app: Record<string, unknown>,
   readObjectScope: Parameters<typeof servedRequiredObjectNames>[0],
 ): string[] {
@@ -194,12 +189,11 @@ function packagelessAppObjectNames(
 }
 
 /**
- * An app item the console renders that names no package (an app created in
- * the console is stored bound to none, and served without `_packageId`).
- * Outside an app the expression context's `app` is empty: no name.
+ * An app item the console renders, whatever package it names. Outside an app
+ * the expression context's `app` is empty: no name.
  */
-function isPackagelessApp(app: Record<string, unknown> | undefined): app is Record<string, unknown> {
-  return typeof app?.name === 'string' && app.name !== '' && !(typeof app._packageId === 'string' && app._packageId);
+function isNamedApp(app: Record<string, unknown> | undefined): app is Record<string, unknown> {
+  return typeof app?.name === 'string' && app.name !== '';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -37,7 +37,9 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { recordLentEnvelope } from './protocol-lent-envelope-heal.js';
+import type { LentEnvelopeRow } from './protocol-lent-envelope-heal.js';
 
 const SOURCE = readFileSync(fileURLToPath(new URL('./protocol.ts', import.meta.url)), 'utf8');
 const CALLEE = 'registerItem(';
@@ -173,6 +175,19 @@ const SITES: ReadonlyArray<Site & {
         viewOnlyBy: 'const bound = row.canonicalType === \'view\' ? boundPackageOf(row.options.packageId) : undefined;',
     },
     {
+        file: 'protocol-lent-envelope-heal.ts', member: 'layHandedBackExpansions', args: 'row.type, stateTenantAuthorship(item), \'name\'',
+        disposition: 'yes, view only: skips a name another package ships',
+        path: '[#41033] the uninstall heal (healLentEnvelopes, from the registry\'s onPackageUninstalled), for a handed-back view container row, just before the row is handed back to hydrateOverlayIntoRegistry, whose reconcile registers the same names again',
+        why: 'an expansion of the stored container, as the reconcile expands it, stated tenant-authored, only where the bare '
+            + 'entry still wears the uninstalled package\'s envelope; a name another installed package ships is skipped, as '
+            + 'the reconcile skips it (the uninstalled package asked as the name\'s own, so the entry it lent is no other '
+            + 'package\'s artifact); a name whose slot another lent-envelope record still holds (a view item stored '
+            + 'under the list\'s own name) is skipped too, left to that record\'s own hand-back (contract review 7845757790, S2); '
+            + 'a record the heal left to another package\'s artifact holds no entry of its own row and does not count '
+            + '(contract review 7848699482, S3)',
+        viewOnlyBy: 'if (row.canonicalType !== \'view\') return;',
+    },
+    {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.
         // [#30147] The reconcile's body moved to its facet module by the codemod's members pass; the disposition is unchanged.
         file: 'protocol-registry-hydration.ts', member: 'reconcileViewExpansions', args: 'type, item, \'name\' as any',
@@ -304,5 +319,62 @@ describe('[#22057] every registerItem( in protocol.ts has a recorded disposition
         expect(hydration).toMatch(
             /\n {4}static anotherPackageShips\(host: Pick<ProtocolHost, 'shippedArtifactsOf'>, type: string, name: string, own: unknown, shipping\?: ShippingPackages\): boolean \{\n {8}return host\.shippedArtifactsOf\(type, name, shipping\)\n/,
         );
+    });
+});
+
+/**
+ * [#41033, zone ruling on 7840130497 (A)] `layHandedBackExpansions` above
+ * reads `expandRuntimeViewContainer` off the host the hydrator handed
+ * `recordLentEnvelope`, where it is optional: a host without it is loud at
+ * the uninstall, never a silent skip of the container's views. That the
+ * protocol's own host carries it is pinned through the real protocol in
+ * `objectql`'s `package-uninstall-lent-envelope-heal.test.ts`.
+ */
+describe('[#41033] the uninstall heal, a handed-back view container and the host\'s expandRuntimeViewContainer', () => {
+    const LEFT = 'com.acme.alpha';
+    const container = { name: 'account', object: 'account', list: { type: 'grid', columns: ['name'] } };
+
+    function uninstallWith(expand: LentEnvelopeRow['host']['expandRuntimeViewContainer']) {
+        const listeners: Array<(packageId: string) => void> = [];
+        const registered = { ...container, _packageId: LEFT, _provenance: 'package' };
+        const entries = new Map<string, unknown>([['account', registered]]);
+        const registry = {
+            getItem: (_type: string, name: string) => entries.get(name),
+            registerItem: vi.fn((_type: string, item: { name: string }) => { entries.set(item.name, item); }),
+            onPackageUninstalled: (listener: (packageId: string) => void) => { listeners.push(listener); return () => {}; },
+        };
+        const host = {
+            anotherPackageShips: () => false,
+            hydrateOverlayIntoRegistry: vi.fn(async () => true),
+            ...(expand ? { expandRuntimeViewContainer: expand } : {}),
+        } as unknown as LentEnvelopeRow['host'];
+        recordLentEnvelope(registry, 'view', 'account', undefined, {
+            host, type: 'view', canonicalType: 'view', name: 'account', member: undefined, data: container,
+            options: { packageId: null, organizationId: null }, lender: LEFT, registered,
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            expect(listeners, 'the record subscribed the heal to the uninstall notice').toHaveLength(1);
+            listeners[0]!(LEFT);
+            return { warned: warn.mock.calls.map((call) => String(call[0])), host };
+        } finally {
+            warn.mockRestore();
+        }
+    }
+
+    it('a host without it: the heal warns, naming the type and the container, and still hands the row back', () => {
+        const { warned, host } = uninstallWith(undefined);
+        const loud = warned.filter((line) => line.includes('expandRuntimeViewContainer'));
+        expect(loud, warned.join('\n')).toHaveLength(1);
+        expect(loud[0]).toContain('view');
+        expect(loud[0]).toContain('\'account\'');
+        expect(host.hydrateOverlayIntoRegistry).toHaveBeenCalledTimes(1);
+    });
+
+    it('CONTROL: a host with it is asked for the expansion, tenant-authored, and nothing is warned', () => {
+        const expand = vi.fn(() => []);
+        const { warned } = uninstallWith(expand as never);
+        expect(warned).toEqual([]);
+        expect(expand).toHaveBeenCalledWith('view', expect.objectContaining({ name: 'account' }), expect.objectContaining({ tenantAuthored: true }));
     });
 });
