@@ -15,10 +15,9 @@ import type {
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE, SEGMENTER_SERVICE, type ISegmenterService } from '@objectstack/spec/contracts';
 import {
-  OPENAI_COMPATIBLE_PRESETS,
-  createOpenAIEmbedder,
-  documentedMaxBatchSize,
-  type OpenAICompatiblePreset,
+  createEmbedderFromSettings,
+  embedderSettingsHost,
+  resolveEmbedderSettings,
 } from '@objectstack/embedder-openai';
 import { aiTestEmbedderActionHandler } from '@objectstack/service-settings';
 import { RECORD_RESTORED_EVENT } from '@objectstack/spec/data';
@@ -182,29 +181,6 @@ function savedValue(values: Record<string, ResolvedEmbedderSetting | undefined>,
   return value;
 }
 
-/** The providers whose form offers the Base URL field (`embedder_base_url`'s `visible` rule). */
-const BASE_URL_PROVIDERS: ReadonlySet<string> = new Set(['custom', 'azure']);
-
-/**
- * A saved number key read as a positive integer: the value (a number, or its
- * decimal text, as an `OS_*` override hands it over), `undefined` when nothing
- * is saved, `null` when what is saved is not one.
- */
-function positiveIntegerSetting(value: unknown): number | undefined | null {
-  if (value === undefined) return undefined;
-  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : NaN;
-  return Number.isInteger(n) && n > 0 ? n : null;
-}
-
-/** The host of an endpoint URL, or the URL itself when it does not parse. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-}
-
 /**
  * Build the embedder the saved `ai.embedder_*` settings describe, or say why
  * there is none. Completeness is judged by the settings page's own
@@ -282,75 +258,44 @@ async function embedderFromSettings(ctx: PluginContext): Promise<EmbedderFromSet
     };
   }
 
-  const providerId = String(provider);
-  const preset = Object.prototype.hasOwnProperty.call(OPENAI_COMPATIBLE_PRESETS, providerId)
-    ? (providerId as OpenAICompatiblePreset)
-    : undefined;
-  // The saved Base URL applies only to the providers whose form offers the
-  // field (`custom`, `azure`, the manifest's `visible` rule); every other
-  // provider uses its preset endpoint.
-  const baseUrl =
-    BASE_URL_PROVIDERS.has(providerId) && typeof saved.embedder_base_url === 'string'
-      ? saved.embedder_base_url.trim()
-      : undefined;
-  const model = typeof saved.embedder_model === 'string' ? saved.embedder_model.trim() : undefined;
-  // The two number keys can arrive as text: an `OS_AI_EMBEDDER_*` override of a
-  // key with no numeric default is handed over as the env string. A positive
-  // integer, as a number or as its decimal text, is the value; anything else
-  // is refused below rather than dropped.
-  const dimensions = positiveIntegerSetting(saved.embedder_dimensions);
-  const savedBatch = positiveIntegerSetting(saved.embedder_batch_size);
-  if (dimensions === null || savedBatch === null) {
-    const key = dimensions === null ? 'embedder_dimensions' : 'embedder_batch_size';
+  // The one resolver the retrieval benchmark shares (`@objectstack/embedder-openai`):
+  // the base URL only for `custom` / `azure`, number keys as positive integers
+  // (an `OS_AI_EMBEDDER_*` override hands them over as text), only a SAVED batch
+  // size as the cap, held to the model's documented cap, and the Ollama
+  // stand-in key.
+  const resolution = resolveEmbedderSettings(saved);
+  if (resolution.kind === 'disabled') {
+    return {
+      kind: 'unconfigured',
+      quiet: true,
+      reason: `no embedder provider is saved — save ${EMBEDDER_REQUIRED_KEYS} ${EMBEDDER_SETTINGS_REMEDY}`,
+    };
+  }
+  if (resolution.kind === 'invalid') {
+    const { key, problem, provider: providerId } = resolution;
     return {
       kind: 'unconfigured',
       quiet: false,
       reason:
-        `ai.${key} is saved as '${String(saved[key])}', which is not a positive integer — correct it ` +
-        EMBEDDER_SETTINGS_REMEDY,
+        problem === 'not_positive_integer'
+          ? `ai.${key} is saved as '${String(resolution.value)}', which is not a positive integer — correct it ` +
+            EMBEDDER_SETTINGS_REMEDY
+          : problem === 'no_endpoint'
+            ? `ai.embedder_provider '${providerId}' names no known endpoint and no ai.embedder_base_url is saved — save one ${EMBEDDER_SETTINGS_REMEDY}`
+            : `the saved embedder settings are incomplete (ai.${key} is not saved) — complete them ${EMBEDDER_SETTINGS_REMEDY}`,
     };
   }
-  // Only a SAVED batch size is a batch cap; unsaved, the embedder batches at the
-  // model's own documented cap (some providers accept 10, not the default 64).
-  // A saved size is held to that documented cap when the saved model has one:
-  // an explicit `maxBatchSize` would otherwise override it. A model the table
-  // does not know, or no saved model, keeps the saved size as saved.
-  const documentedCap = model ? documentedMaxBatchSize(model) : undefined;
-  const batchSize =
-    savedBatch !== undefined && documentedCap !== undefined ? Math.min(savedBatch, documentedCap) : savedBatch;
-  // Ollama ignores the key, and the embedder requires a non-empty one.
-  const apiKey =
-    typeof saved.embedder_api_key === 'string' && saved.embedder_api_key !== ''
-      ? saved.embedder_api_key
-      : providerId === 'ollama'
-        ? 'ollama'
-        : '';
-  const endpoint = baseUrl || (preset ? OPENAI_COMPATIBLE_PRESETS[preset] : '');
-  if (!endpoint) {
-    return {
-      kind: 'unconfigured',
-      quiet: false,
-      reason: `ai.embedder_provider '${providerId}' names no known endpoint and no ai.embedder_base_url is saved — save one ${EMBEDDER_SETTINGS_REMEDY}`,
-    };
-  }
+  const resolved = resolution.settings;
   try {
-    const embedder = createOpenAIEmbedder({
-      preset,
-      baseUrl: endpoint,
-      apiKey,
-      model,
-      dimensions,
-      maxBatchSize: batchSize,
-      id: providerId,
-    });
+    const embedder = createEmbedderFromSettings(resolved);
     return {
       kind: 'configured',
       embedder,
-      provider: providerId,
-      model,
-      batchSize,
-      savedBatchSize: batchSize !== savedBatch ? savedBatch : undefined,
-      endpointHost: hostOf(endpoint),
+      provider: resolved.provider,
+      model: resolved.model,
+      batchSize: resolved.batchSize,
+      savedBatchSize: resolved.savedBatchSize,
+      endpointHost: embedderSettingsHost(resolved),
     };
   } catch (err) {
     // The embedder's own refusals name the option, never the key's value.

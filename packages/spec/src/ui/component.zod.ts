@@ -2558,6 +2558,18 @@ const RECORD_LINE_ITEMS_HISTORY =
   + 'clean, and the grid drew its cells empty.';
 
 /**
+ * [#41948] An empty `amountField` names no column: both renderers read the key
+ * only when it is a non-empty string, so `amountField: ''` beside `totalField`
+ * passed the presence rule above and then saved no parent total, and alone it
+ * drew no running total. Refused as a string of at least one character, which
+ * the published JSON Schema carries too (`minLength`), on both entries.
+ */
+const AMOUNT_FIELD_EMPTY =
+  '`amountField` is empty, so it names no child column and nothing is summed: the renderer reads it only '
+  + 'when it names a column. Set it to the numeric child column to sum, or delete it (and `totalField`, '
+  + 'which needs it) to draw no total.';
+
+/**
  * [#41466] A child-collection entry that saves a sum to the parent names the
  * child column it sums. `totalField` is the PARENT field the sum is written
  * to on save; `amountField` is the CHILD column summed. Both
@@ -2701,8 +2713,8 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
     .describe('Parent record id the rows belong to (default: the record on the page). Wins over `recordId`'),
   recordId: z.string().optional()
     .describe('Alternate spelling of `parentId` the renderer also reads; `parentId` wins when both are set'),
-  amountField: z.string().optional()
-    .describe("Numeric child column summed for the running total and for the `totalField` rollup. Required with `totalField`: no column is summed for its name, so a panel with no `amountField` draws no running total and saves no parent total"),
+  amountField: z.string().min(1, { error: () => AMOUNT_FIELD_EMPTY }).optional()
+    .describe("Numeric child column summed for the running total and for the `totalField` rollup; an empty string is refused. Required with `totalField`: no column is summed for its name, so a panel with no `amountField` draws no running total and saves no parent total"),
   totalField: z.string().optional()
     .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused'),
   title: z.string().optional()
@@ -7578,7 +7590,7 @@ function masterDetailDetailEntry() {
     columns: z.array(InlineGridColumnSchema).optional().describe("Editable grid columns (derived from the child object when omitted). Each entry is the strict, name-keyed inline grid column a relationship field's `inlineColumns` takes ({ name, label?, type?, … } — objectui GridColumn); identity-only entries ({ name }) hydrate everything else from the child object's fields. Unknown keys and the retired `field` spelling are refused at parse."),
     formFields: z.array(z.string()).optional().describe("Child field names for the per-row expand form. When omitted they are derived from the child object's fields — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is derived, and the per-row form is offered only when `inlineMode` is 'form', where it draws the child object's full field list"),
     inlineMode: z.enum(['grid', 'form']).optional().describe("Inline-edit form factor: 'grid' = editable cells; 'form' = read-only list + per-row full form. When omitted it is resolved from the relationship field's `inlineEdit`, else `'grid'` — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is resolved, the collection renders as a grid, and the per-row form is offered only when `formFields` names a field that `columns` lacks, compared by field name"),
-    amountField: z.string().optional().describe("Numeric child column summed for the running total and the `totalField` rollup. A running total is drawn only where one is declared; nothing is derived from the grid's columns — not by a column's name, not by a computed column, not by the last currency or numeric column. When omitted, the renderer reads the `inlineAmountField` the child's relationship field declares — except on an entry that names `relationshipField` and at least one column and gives every column a `type`, which the renderer keeps exactly as authored and reads no declaration for. With neither declared, no running total and no tax stack is drawn. Required with `totalField`: an entry that saves a parent total sums the column it names here, never one chosen by its name, and the child's `inlineAmountField` does not stand in for it"),
+    amountField: z.string().min(1, { error: () => AMOUNT_FIELD_EMPTY }).optional().describe("Numeric child column summed for the running total and the `totalField` rollup; an empty string is refused. A running total is drawn only where one is declared; nothing is derived from the grid's columns — not by a column's name, not by a computed column, not by the last currency or numeric column. When omitted, the renderer reads the `inlineAmountField` the child's relationship field declares — except on an entry that names `relationshipField` and at least one column and gives every column a `type`, which the renderer keeps exactly as authored and reads no declaration for. With neither declared, no running total and no tax stack is drawn. Required with `totalField`: an entry that saves a parent total sums the column it names here, never one chosen by its name, and the child's `inlineAmountField` does not stand in for it"),
     // A tombstone: the line-position field is derived from the child object,
     // never authored — see MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED above.
     sortField: retiredKey(MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED),
