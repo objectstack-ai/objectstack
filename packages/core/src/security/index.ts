@@ -602,6 +602,21 @@ export {
   type PositionAdjustmentSkip,
 } from './position-granted-sets.js';
 
+// ADR-0168 D3.3 — an app's permission set composed with the customer's
+// `permission_extension` difference, at the catalog read (and nowhere else);
+// an unreadable difference closes the set (D4.7).
+export {
+  adjustablePermissionSetOwner,
+  closedPermissionSet,
+  composePermissionSetDefinition,
+  createPermissionSetComposer,
+  PERMISSION_EXTENSION_TYPE,
+  type PermissionExtensionFinding,
+  type PermissionSetAdjustment,
+  type PermissionSetAdjustmentRegistry,
+  type PermissionSetComposer,
+} from './permission-set-adjustment.js';
+
 // ADR-0150 D8 — a grant whose package no longer serves its set confers nothing
 // beside a grant of the same user, set and organization bound to the holder it
 // reads: the authorization resolver and the boot report ask the one rule.
