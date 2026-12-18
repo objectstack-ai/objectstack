@@ -16,7 +16,8 @@ import { defineStack } from '../stack.zod';
 //
 //  - field half (`FieldSchema`): a closed shape — a snake_case source and a
 //    transform from the closed enum (`slugify` only); the declaring field is
-//    written by a person: not `readonly`, not computed;
+//    a `text` field written by a person: not `readonly`, not `uiReadonly`,
+//    not computed;
 //  - sibling half (`ObjectSchema`): the source is a declared field of the
 //    same object, and not the field itself.
 //
@@ -96,6 +97,41 @@ describe('`suggestFrom` — field half (FieldSchema)', () => {
     expect([issue.code, issue.path]).toEqual(['custom', ['suggestFrom']]);
     expect(issue.message).toContain(subject.replace(/^an? /, ''));
   });
+
+  // L2 S1 on PR #41877: `uiReadonly: true` leaves the field off the create
+  // dialog and out of its payload, so a create-time suggestion is never shown
+  // or saved. Its conditional twins (`readonlyWhen`, `uiReadonlyWhen`) are
+  // per-record predicates parse cannot judge on a create, and stay accepted.
+  it('refuses the key on a `uiReadonly` field: no create dialog offers it', () => {
+    const issue = refusedOnce(
+      FieldSchema.safeParse({ type: 'text', label: 'API Name', uiReadonly: true, suggestFrom: SLUG }) as never,
+    );
+    expect([issue.code, issue.path]).toEqual(['custom', ['suggestFrom']]);
+    expect(issue.message).toContain('`suggestFrom` is not valid on a `uiReadonly` field');
+  });
+
+  it('keeps the conditional read-only predicates (control: `readonlyWhen`, `uiReadonlyWhen`)', () => {
+    for (const key of ['readonlyWhen', 'uiReadonlyWhen']) {
+      expect(
+        FieldSchema.safeParse({ type: 'text', [key]: "record.status != 'draft'", suggestFrom: SLUG }).success,
+        key,
+      ).toBe(true);
+    }
+  });
+
+  // L2 S2 on PR #41877: the slug a transform produces is a machine-name
+  // string; a control that cannot hold it (a number box, a checkbox, a date
+  // picker, a multi-line box) would make each create surface invent its own
+  // rule. Opened on `text` only, widened when an object asks.
+  it.each(['number', 'boolean', 'date', 'textarea', 'email'])(
+    'refuses the key on a target whose type is not `text`: %s',
+    (type) => {
+      const issue = refusedOnce(FieldSchema.safeParse({ type, label: 'API Name', suggestFrom: SLUG }) as never);
+      expect([issue.code, issue.path]).toEqual(['custom', ['suggestFrom']]);
+      expect(issue.message).toContain(`\`suggestFrom\` is not valid on a \`${type}\` field`);
+      expect(issue.message).toContain('only a `text` field');
+    },
+  );
 
   it('a field without the key is untouched by the field half (control: a `readonly` field still parses)', () => {
     expect(FieldSchema.safeParse({ type: 'text', readonly: true }).success).toBe(true);

@@ -18,7 +18,9 @@ import { strictObject } from '../shared/strict-object';
 //      it, not before;
 //  (2) the parse refuses an unknown transform, a source that is not a field
 //      of the object, a target that is read-only or computed, and a field
-//      that names itself;
+//      that names itself; the contract review of PR #41877 (L2 S1, S2) reads
+//      "read-only" as `uiReadonly: true` too, and refuses a target that is
+//      not a `text` field, the one type a slug suggestion fits;
 //  (3) a create-time suggestion only: it stops once the person edits the
 //      target, never runs on edit, and no server door reads it;
 //  (4) the description claims exactly the create surfaces that honour it —
@@ -62,23 +64,38 @@ export const SuggestFromSchema = strictObject({
 /** Field types whose stored value the engine computes, so a suggested value never stands. */
 const SUGGEST_FROM_COMPUTED_TYPES: ReadonlySet<string> = new Set(['formula', 'summary', 'autonumber']);
 
+/**
+ * Target types a suggestion fits. Opens with `text` alone, as the transform
+ * set opens with `slugify` alone: the slug is a machine-name string, and a
+ * control that cannot hold it (a number box, a checkbox, a picker) would leave
+ * each create surface to invent its own rule. Widened when an object asks.
+ */
+const SUGGEST_FROM_TARGET_TYPES: ReadonlySet<string> = new Set(['text']);
+
 /** The slice of a parsed field the field half reads. */
 interface SuggestFromTargetField {
   readonly type?: unknown;
   readonly readonly?: unknown;
+  readonly uiReadonly?: unknown;
   readonly expression?: unknown;
   readonly suggestFrom?: unknown;
 }
 
 /**
  * The FIELD half, called once from `FieldSchema`'s superRefine: the declaring
- * field is the target, so it must be a field a person writes on a create form.
- * Refused, one issue at `['suggestFrom']`, when the field:
+ * field is the target, so it must be a `text` field a person writes on a
+ * create form. Refused, one issue at `['suggestFrom']`, when the field:
  *
  *  - is computed — `formula`, `summary`, `autonumber`, or a stored field with
  *    an `expression` (the engine writes it, so a suggested value never stands);
+ *  - is of any other type than `text` (the slug is a machine-name string, and
+ *    only a `text` field takes one);
  *  - is `readonly: true` (a non-system write drops it, so the suggestion is
- *    never saved).
+ *    never saved);
+ *  - is `uiReadonly: true` (the create dialog leaves it off and out of its
+ *    payload, so the suggestion is never shown). Its conditional twins,
+ *    `readonlyWhen` and `uiReadonlyWhen`, are per-record predicates that parse
+ *    cannot judge on a create, and stay accepted.
  *
  * The sibling half — the source is a declared field of the same object, and
  * not the field itself — needs the object's field map and lives in
@@ -100,12 +117,20 @@ export function refuseSuggestFromOnUnwritableField(field: SuggestFromTargetField
     refuse(`a \`${field.type}\` field: the engine computes its value, so a suggested value never stands.`);
     return;
   }
+  if (typeof field.type === 'string' && !SUGGEST_FROM_TARGET_TYPES.has(field.type)) {
+    refuse(`a \`${field.type}\` field: the suggestion is a machine-name string, and only a \`text\` field takes one.`);
+    return;
+  }
   if (field.expression !== undefined) {
     refuse('a field computed from its `expression` on every write: a suggested value never stands.');
     return;
   }
   if (field.readonly === true) {
     refuse('a `readonly` field: a non-system write drops it from the payload, so a suggested value is never saved.');
+    return;
+  }
+  if (field.uiReadonly === true) {
+    refuse('a `uiReadonly` field: the create dialog leaves it off and out of its payload, so a suggested value is never shown.');
   }
 }
 

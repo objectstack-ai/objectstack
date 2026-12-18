@@ -1900,7 +1900,7 @@ export const FieldSchema = lazySchema(() => {
   suggestFrom: SuggestFromSchema.optional().describe(
     "Suggests this field's value on a record create form from another field of the same object, through a closed transform — e.g. `suggestFrom: { field: 'label', transform: 'slugify' }` on a `name` field, so typing the label fills the machine name. "
     + 'A suggestion, not a rule: the form stops suggesting once the person edits this field, it never runs when a record is edited, and no server door reads it — an import, an API write or a flow that omits the field gets nothing, and the object\'s own validations still judge the value saved. '
-    + 'Valid only on a field a person writes: not `readonly`, not computed (`formula`, `summary`, `autonumber`, or an `expression`). `field` must name another declared field of the same object. '
+    + 'Valid only on a `text` field a person writes: not `readonly`, not `uiReadonly`, not computed (`formula`, `summary`, `autonumber`, or an `expression`). `field` must name another declared field of the same object. '
     + 'Not yet honoured by any create surface: declaring it today changes nothing a person sees until the record create form reads it.',
   ),
   /** Text/String Constraints */
