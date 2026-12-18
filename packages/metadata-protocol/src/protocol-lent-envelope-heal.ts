@@ -333,6 +333,12 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
  * answers that item there. Stated here it was overwritten by the container's
  * member, and its record, no longer holding the slot, was dropped.
  *
+ * Not reached (contract review 7845757790 M1, follow-up #42032): a container
+ * row bound to `left` by its own column under a container name another
+ * installed package ships. The hydrator keeps no record of it (#22057), or
+ * the heal takes the `declined` arm, so its expansions under names only
+ * `left` shipped keep `left`'s envelope until the next restart.
+ *
  * ⛔ A host that carries no `expandRuntimeViewContainer` does not skip a
  * container silently: the heal says which container kept the gone package's
  * envelope on its views, and hands the row back as it would otherwise.
