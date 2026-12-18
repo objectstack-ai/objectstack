@@ -607,6 +607,7 @@ export {
 // an unreadable difference closes the set (D4.7).
 export {
   adjustablePermissionSetOwner,
+  isGuestDoorRequestedPermissionSet,
   closedPermissionSet,
   composePermissionSetDefinition,
   createPermissionSetComposer,

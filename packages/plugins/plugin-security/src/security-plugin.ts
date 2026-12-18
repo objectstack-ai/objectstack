@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { AdjustedBaselineBodies } from './everyone-baseline-adjustment.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { declaredHttpStatus } from '@objectstack/types';
 import { Plugin, PluginContext, POSTURE_LADDER, buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled } from '@objectstack/core';
@@ -2544,10 +2545,16 @@ export class SecurityPlugin implements Plugin {
   private everyoneBaseline(
     context: AnchorBindingContext | undefined,
     onWithheld?: (set: string, offending: string) => void,
+    adjusted?: AdjustedBaselineBodies,
   ): string[] {
     return this.baselinePermissionSets.filter((name) => {
-      const boot = this.bootstrapPermissionSets.find((p) => p.name === name) ?? this.platformBaselineSets.body(name);
-      const offending = boot ? describeHighPrivilegeBits(boot, context) : null;
+      // [ADR-0168 D3.3] A platform body first (never adjustable); else the
+      // composed body of a set its app pair adjusted (`null`: unreadable).
+      const boot = this.bootstrapPermissionSets.find((p) => p.name === name) ?? this.platformBaselineSets.body(name)
+        ?? adjusted?.get(name);
+      const offending = boot === null
+        ? 'an adjustment the security catalog could not read (ADR-0168 D4.7)'
+        : boot ? describeHighPrivilegeBits(boot, context) : null;
       if (offending) onWithheld?.(name, offending);
       return !offending;
     });

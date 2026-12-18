@@ -300,9 +300,18 @@ export async function resyncStoredPermissionExtensions(
         try {
             registerStoredPermissionExtension(registry, reads.bodyOf(row), pkg, name);
         } catch (err: any) {
+            // [ADR-0168 D4.7] Never served as no difference (the app's value):
+            // the pair's row stands as unreadable, so the set grants nothing.
+            let closed = false;
+            try {
+                registerStoredPermissionExtension(registry, 0, pkg, name);
+                closed = true;
+            } catch { /* the registry itself refuses: said below */ }
             console.error(
                 `[Protocol] permission extension '${name}' of package '${pkg}' could not be registered again: ${err?.message ?? err}. `
-                + 'The set is served as if the row were absent until it is repaired or deleted.',
+                + (closed
+                    ? 'It stands as unreadable, so the set grants nothing until the row is repaired or deleted (ADR-0168 D4.7).'
+                    : 'The registry refused it; the next boot reads the row again.'),
             );
         }
     }

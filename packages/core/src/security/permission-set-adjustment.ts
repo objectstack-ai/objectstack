@@ -76,7 +76,7 @@ import {
   isCustomizationPackage,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
 } from '@objectstack/spec/kernel';
-import { KERNEL_NAMESPACE } from '@objectstack/metadata-core';
+import { KERNEL_NAMESPACE, isPlatformRequestedBareName } from '@objectstack/metadata-core';
 import { AuthzStoreUnavailableError } from './authz-store-unavailable.js';
 
 /** The metadata type of a permission extension (ADR-0168 D3.3). */
@@ -133,6 +133,24 @@ const ownerOf = (definition: Readonly<Definition>): string | undefined => {
   const owner = definition._packageId;
   return typeof owner === 'string' && owner !== '' && owner !== OVERLAY_PROVENANCE_SENTINEL ? owner : undefined;
 };
+
+/**
+ * [#41797 S38, for #41798's floor check] Is `name` a permission set a GUEST
+ * door requests by its spelling? The public form doors' submit context
+ * carries `permissions: ['guest_portal']` (`packages/rest/src/form-routes.ts`)
+ * and reads that set's `fields`, with no caller package: the set an
+ * anonymous visitor's write is judged by. It is recognised by the platform's
+ * own list of names it requests bare (`PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE`,
+ * `@objectstack/metadata-core`), never by a second spelling here, so a new
+ * guest-requested name joins both at once.
+ *
+ * An app may ship a set of that name, so its pair may adjust it; whether an
+ * adjustment of it may widen what a guest reaches is the floor check's
+ * question (ADR-0168 D5), not this read's.
+ */
+export function isGuestDoorRequestedPermissionSet(name: unknown): boolean {
+  return typeof name === 'string' && isPlatformRequestedBareName('permission', name);
+}
 
 /**
  * The package whose pair may adjust a permission set held by `packageId`, or

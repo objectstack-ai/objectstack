@@ -8,6 +8,7 @@ import {
   type SecurityCatalogRegistry,
 } from './security-catalog.js';
 import { isAuthzStoreUnavailableError } from './authz-store-unavailable.js';
+import { isGuestDoorRequestedPermissionSet } from './permission-set-adjustment.js';
 
 /**
  * [ADR-0168 D3.3, D4.7] The composition of an app's permission set with the
@@ -236,5 +237,14 @@ describe('[ADR-0168 D4.7] an unreadable row — the set grants NOTHING, never th
     const catalog = createSecurityCatalogReader({ registry, metadata });
     const failure = await catalog.resolve('permission', 'crm_sales_user').catch((e: unknown) => e);
     expect(isAuthzStoreUnavailableError(failure)).toBe(true);
+  });
+});
+
+describe('[#41797 S38] the guest-door predicate exported for the floor check', () => {
+  it('recognises the set the public form doors request by name, and nothing else', () => {
+    expect(isGuestDoorRequestedPermissionSet('guest_portal')).toBe(true);
+    for (const other of ['crm_sales_user', 'member_default', 'crm_guest_portal', '', undefined, 3]) {
+      expect(isGuestDoorRequestedPermissionSet(other), String(other)).toBe(false);
+    }
   });
 });
