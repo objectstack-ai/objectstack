@@ -6650,8 +6650,9 @@ describe('field-level predicates refuse a read THROUGH a reference (#20078)', ()
     });
 
     it('the SAME traversal inside a `validations[]` `script` rule passes — that seam hydrates one hop', () => {
+      // `account` required: an optional one is refused for the hop itself (#41833).
       expect(errorsOf(order(
-        { po_number: { type: 'text', label: 'PO' } },
+        { po_number: { type: 'text', label: 'PO' }, account: { type: 'lookup', label: 'Account', reference: 'trav_account', required: true } },
         {
           validations: [{
             name: 'enterprise_needs_po',
