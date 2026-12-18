@@ -92,6 +92,17 @@ blocked / not-run,⛔ 不进标题计数;与 blocked 的分界是 fixture 债 vs
 实测这份清单:约四成的项带 pin,手工驱动的量只有条目总数的三分之一左右 —— 先把
 Tier 1 批量清掉,剩下的预算才对得起 Tier 2。
 
+**发版候选的全量重跑:`automated.kind` 为 `unit` 的项,pin 腿引 CI,⛔ 不在本地重跑。**
+
+- **subject 取 `ci.yml` 最近一轮绿的全量 run 的 `head_sha`**(event 为 `schedule` 或
+  `workflow_dispatch`;`gh api 'repos/OWNER/REPO/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=5'`),
+  活的应用也起在这个 sha 上。维护者点名的 sha 上没有这样的 run ⇒ 这一腿照 Tier 1 本地跑,记录写明。
+- 该 run 的分片 job 日志各落盘一次(`gh api repos/OWNER/REPO/actions/jobs/JOB_ID/logs`,去掉 ANSI
+  色码再 grep),逐 pin 文件找它自己的通过行。证据怎么写、哪三种读数不算数,照 RUNNER 规则 6
+  的发版候选段,⛔ 这里不复述。
+- **省下的时间全花在这些项的活条款上**:pin 够不到其 oracle 所在层的每条 acceptance / negative,
+  在同一 sha 的活应用上驱动,或记 `blocked` 带 fixture。其余 kind 的 pin 照 Tier 1 跑。
+
 ## 2. 先隔离,再执行(照 dogfood §0)
 
 - **每个并发运行的测试项**自有的空闲非默认端口 + 自有的文件 DB
