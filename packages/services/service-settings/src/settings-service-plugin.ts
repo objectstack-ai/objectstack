@@ -298,6 +298,12 @@ export class SettingsServicePlugin implements Plugin {
       logger: ctx.logger,
     });
     this.armHomeCurrency(ctx);
+    // A boot that suppresses `start()` (the CLI's declaration boot) never
+    // judges, and the guard armed here leaves the engine at
+    // `kernel:bootstrapped` all the same.
+    ctx.hook('kernel:bootstrapped', async () => {
+      this.homeCurrency?.standDownUnjudged();
+    });
     ctx.logger?.info?.(
       `SettingsServicePlugin: registered (manifests=${this.opts.manifests?.length ?? 0})`,
     );

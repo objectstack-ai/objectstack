@@ -106,6 +106,8 @@ export class HomeCurrencyBoot {
   private bound = false;
   /** `kernel:bootstrapped` has judged and found nothing: the guard stands down. */
   private settled = false;
+  /** `start()` asked for its refusal: this boot is judged at `kernel:bootstrapped`. */
+  private started = false;
   private refusal: Error | undefined;
   private early: { bound: boolean; verdict: Promise<Error | undefined> } | undefined;
   private unsubscribe: (() => void) | undefined;
@@ -145,7 +147,19 @@ export class HomeCurrencyBoot {
    * `kernel:bootstrapped` throws it again; `undefined` when none does.
    */
   async refusalBeforeBind(): Promise<Error | undefined> {
+    this.started = true;
     return this.earlyVerdict();
+  }
+
+  /**
+   * `kernel:bootstrapped` of a boot whose `start()` never ran (the CLI's
+   * declaration boot suppresses it): nothing judges there, so the guard
+   * leaves the engine as it does after a judgement.
+   */
+  standDownUnjudged(): void {
+    if (this.started) return;
+    this.settled = true;
+    this.engine?.unregisterHooksByPackage?.(HOME_CURRENCY_GUARD_HOOK_PACKAGE);
   }
 
   /**

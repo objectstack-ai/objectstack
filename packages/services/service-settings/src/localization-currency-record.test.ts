@@ -998,3 +998,24 @@ describe('SettingsServicePlugin — the refusal on every kernel, and the hooks i
     await kernel.shutdown();
   });
 });
+
+describe('SettingsServicePlugin — a boot that suppresses its start()', () => {
+  it('leaves no guard on the engine: a predicate update afterwards reads no row set for a hook', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    db.engine.registry.registerObject(NOTE as any, 'com.objectstack.test.home-currency');
+    db.rowsOf('note').set('n1', { id: 'n1', body: 'a' });
+    // The CLI's declaration boot: the plugin composed, its `start()` replaced by a no-op.
+    const settings = settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'USD' });
+    const declarationsOnly = new Proxy(settings, {
+      get: (target, prop, receiver) => (prop === 'start' ? async () => {} : Reflect.get(target, prop, receiver)),
+    });
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(declarationsOnly);
+    await kernel.bootstrap();
+    db.calls.splice(0);
+    await db.engine.update('note', { body: 'b' }, { where: { body: 'a' }, multi: true, context: { isSystem: true } } as never);
+    expect(db.calls.filter((c) => c.endsWith(' note'))).toEqual(['updateMany note']);
+    await kernel.shutdown();
+  });
+});
