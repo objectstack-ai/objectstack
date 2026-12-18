@@ -21,7 +21,9 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  * (cloud#5687 for the run, cloud#5688 for the write-back and the run store).
  * Every success body is the platform envelope `{ success: true, data }`, and
  * each response schema here is the `data` payload. A failure body is
- * `{ success: false, error }` with `error` an {@link AiAgentRunErrorSchema}.
+ * `{ success: false, error }` with `error` an {@link AiAgentRunErrorSchema}, or,
+ * on a host that meters AI by a weekly allowance, its allowance refusal
+ * ({@link makeAiAgentRunErrorSchema}: 429, the host's registered code).
  *
  * The framework door answers ahead of any handler, with no `details`
  * (`packages/runtime` `domains/ai.ts`): 401 UNAUTHENTICATED for a caller with
@@ -358,7 +360,8 @@ export const AiAgentRunsResponseSchema = lazySchema(() => z.object({
  * `details.reason`. A limiter or gateway in front of the service can still
  * answer a code outside this set (RATE_LIMIT_EXCEEDED, TIMEOUT); a client
  * shows any code it does not know as a generic failure rather than refusing
- * the body.
+ * the body. A host's allowance refusal carries a code from the host's own
+ * ledger, outside this set: {@link makeAiAgentRunErrorSchema} reads it.
  */
 export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardErrorCode.extract([
   'UNAUTHENTICATED',
@@ -436,6 +439,69 @@ export const AiAgentRunErrorSchema = lazySchema(() => ApiErrorSchema.extend({
   }).optional().describe('Present on a refusal with a named reason'),
 }));
 
+/**
+ * `error.details` of a run refused because the caller's AI allowance for the
+ * week is spent (objectstack#41765): the same details the host's chat answers
+ * for the same reading, so a person hears one refusal for one spent week
+ * whether they asked in chat or ran an agent from the test panel. The answer is
+ * 429 with a code the host registers in its own error-code ledger
+ * ({@link makeAiAgentRunErrorSchema}), and `error.message` is the host's
+ * sentence in the host's language.
+ *
+ * - `messageEn`: the same sentence in English.
+ * - `upgrade`: the next step is upgrading the plan.
+ * - `topUp`: a credit pack lifts the week, so buying one continues now.
+ * - `resetsTonight`: whether the allowance resets at tonight's calendar
+ *   boundary. Kept for chat's readers; a weekly window says when in `resetsAt`.
+ * - `resetsAt`: when the allowance starts freeing up again (ISO 8601). A client
+ *   offers no new run before it.
+ *
+ * No `reason`: the code names the refusal, and a `details` that carries neither
+ * a named reason nor these fields is refused by every run error schema.
+ */
+export const AiAgentRunAllowanceDetailsSchema = lazySchema(() => z.object({
+  messageEn: z.string().min(1).describe('The refusal sentence in English (error.message is the host\'s own language)'),
+  upgrade: z.boolean().optional().describe('true: the next step is upgrading the plan'),
+  topUp: z.boolean().optional().describe('true: a credit pack lifts the week, so buying one continues now'),
+  resetsTonight: z.boolean().optional().describe(
+    'Whether the allowance resets at tonight\'s calendar boundary; a weekly window says when in resetsAt',
+  ),
+  resetsAt: z.string().datetime().describe('When the allowance starts freeing up again (ISO 8601); no new run before it'),
+}));
+
+/**
+ * The run routes' `error` with a host's allowance refusal beside the named
+ * ones: {@link AiAgentRunErrorSchema}, or a failure whose `code` is one of
+ * `allowanceCodes` and whose `details` is {@link AiAgentRunAllowanceDetailsSchema}.
+ *
+ * ```ts
+ * const HostRunError = makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED'] as const);
+ * HostRunError.safeParse(body.error);   // the run contract plus the host's allowance refusal, one verdict
+ * ```
+ *
+ * Why a factory and not the host's codes written here: the allowance codes are
+ * the host's, registered in the host's own ledger (`makeApiErrorSchema`'s
+ * federated ledger, ADR-0112), and the host's commercial vocabulary does not
+ * belong in this contract. The set stays closed: the caller names its codes, a
+ * code neither in {@link AiAgentRunErrorCodeSchema} nor named here still fails
+ * the parse, and a named code is accepted only with the allowance details. The
+ * allowance codes are not synonyms of `QUOTA_EXCEEDED`, whose next step is to
+ * try later (ADR-0112); pass only codes the host's ledger registers.
+ *
+ * `AiAgentRunErrorSchema` itself is unchanged: this is additive.
+ */
+export function makeAiAgentRunErrorSchema<const TCodes extends readonly [string, ...string[]]>(allowanceCodes: TCodes) {
+  const codes = [...allowanceCodes] as [string, ...string[]];
+  return z.union([
+    AiAgentRunErrorSchema,
+    ApiErrorSchema.extend({
+      code: (z.enum(codes) as unknown as z.ZodType<TCodes[number], TCodes[number]>)
+        .describe('The host\'s allowance code, as its error-code ledger registers it'),
+      details: AiAgentRunAllowanceDetailsSchema.describe('The allowance refusal: the host\'s chat details for a spent week'),
+    }),
+  ]);
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────
 
 export type AiAgentRunVersion = z.input<typeof AiAgentRunVersionSchema>;
@@ -453,3 +519,7 @@ export type AiAgentRunsResponse = z.input<typeof AiAgentRunsResponseSchema>;
 export type AiAgentRunErrorCode = z.input<typeof AiAgentRunErrorCodeSchema>;
 export type AiAgentRunRefusalReason = z.input<typeof AiAgentRunRefusalReasonSchema>;
 export type AiAgentRunError = z.input<typeof AiAgentRunErrorSchema>;
+export type AiAgentRunAllowanceDetails = z.input<typeof AiAgentRunAllowanceDetailsSchema>;
+/** A host's allowance refusal of a run: the allowance arm of {@link makeAiAgentRunErrorSchema}. */
+export type AiAgentRunAllowanceError<TCode extends string = string> =
+  Omit<z.input<typeof ApiErrorSchema>, 'code' | 'details'> & { code: TCode; details: AiAgentRunAllowanceDetails };
