@@ -22,6 +22,9 @@
 //                           basename / containing dir) — "test whatever covers this file"
 //   touched:<sha>           items whose `source[]` paths or `automated.ref` files changed
 //                           in <sha>..HEAD — "test whatever the last N commits moved"
+//   unpinned                every active item no automation pins (no `automated.ref`) —
+//                           the population only a live run proves
+//   unpinned:<area>         the same, inside one area — one wave of that live run
 //   all                     every active item
 //
 // Prefix-less conveniences (paste a filename/path, no prefix to remember):
@@ -109,6 +112,7 @@ export function selectItems(selector, items, coverage = { metadataKinds: {} }, o
   const byId = (id) => active.filter((it) => it.id === id);
 
   if (selector === 'all') return active;
+  if (selector === 'unpinned') return active.filter((it) => !isPinned(it));
 
   const [rawKey, ...rest] = selector.includes(':') ? selector.split(':') : [null, selector];
   const key = rawKey; // null when the selector had no prefix
@@ -120,6 +124,7 @@ export function selectItems(selector, items, coverage = { metadataKinds: {} }, o
     const mapped = new Set((coverage.metadataKinds?.[val]?.items) || []);
     return active.filter((it) => mapped.has(it.id));
   }
+  if (key === 'unpinned') return active.filter((it) => !isPinned(it) && it.id.startsWith(`${val}.`));
   if (key === 'priority') return active.filter((it) => it.priority === val);
   if (key === 'surface') return active.filter((it) => it.surface === val);
   if (key === 'since') return active.filter((it) => it.since === val || (it.since || '').startsWith(`${val}.`));
@@ -242,6 +247,20 @@ export function isTouched(item, changed) {
   return changed.some((c) => paths.some((p) => holdsSegments(c, p)) || basenames.includes(basename(c)));
 }
 
+/**
+ * Whether automation pins the item: an `automated.ref` naming the test that proves
+ * it (RUNNER.md: a runner runs that test instead of re-proving the item by hand).
+ * An `automated` block with an empty or missing `ref` names nothing to run, so it
+ * pins nothing. Pure.
+ *
+ * @param {object} item
+ * @returns {boolean}
+ */
+export function isPinned(item) {
+  const ref = item.automated?.ref;
+  return typeof ref === 'string' && ref.trim() !== '';
+}
+
 function isBlocked(it) {
   return it.blocked !== undefined;
 }
@@ -280,8 +299,10 @@ function isBlocked(it) {
 // every selector, reported as `planned`".
 // 31 → 45: the `touched:<sha>` selector — each matching rule driven from its own
 // side, the refusal without a changed set, and the planned pool kept apart.
+// 45 → 53: the `unpinned` selector — what pins an item, the area wave, and the
+// planned / retired / blocked items each kept in their own place.
 const SELF_TEST_BATTERIES = Object.freeze({
-  'checklist-select self-test': 45,
+  'checklist-select self-test': 53,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -401,6 +422,29 @@ function selfTest() {
   try { selectItems('touched:abc1234', TFIX, COV); } catch (e) { refused = e; }
   eq(refused instanceof TypeError, true, 'touched: no changed set is a refusal, never an empty answer');
   eq(citedPaths(TFIX[1]).paths, ['packages/x/src/b.ts'], 'citedPaths: the anchor is cut off the path');
+  // ── unpinned — active items no automation pins ────────────────────────────
+  // What a release run must drive live: nothing else proves these. An item is
+  // pinned only by a non-empty `automated.ref`; an `automated` block without one
+  // names no test, so it pins nothing.
+  const UFIX = [
+    { id: 'u.ref', status: 'active', priority: 'P1', surface: 'api', automated: { kind: 'unit', ref: 'packages/x/a.test.ts' } },
+    { id: 'u.none', status: 'active', priority: 'P0', surface: 'browser' },
+    { id: 'u.empty', status: 'active', priority: 'P2', surface: 'api', automated: { kind: 'unit', ref: '  ' } },
+    { id: 'u.blocked', status: 'active', priority: 'P1', surface: 'api', blocked: { by: 'fixture', ref: '#1' } },
+    { id: 'v.none', status: 'active', priority: 'P1', surface: 'cli' },
+    { id: 'v.ref', status: 'active', priority: 'P1', surface: 'cli', automated: { kind: 'e2e', ref: 'ui/e2e/v.spec.ts' } },
+    { id: 'u.planned', status: 'planned', priority: 'P1', surface: 'api' },
+    { id: 'u.retired', status: 'retired', priority: 'P1', surface: 'api', retiredReason: 'x' },
+  ];
+  const uIds = (sel) => selectItems(sel, UFIX, COV).map((i) => i.id).sort();
+  eq(uIds('unpinned'), ['u.blocked', 'u.empty', 'u.none', 'v.none'], 'unpinned: every active item with no automated.ref (blocked rides along for the CLI to hide)');
+  eq(uIds('unpinned:u'), ['u.blocked', 'u.empty', 'u.none'], 'unpinned:<area>: one wave, the same rule inside one area');
+  eq(uIds('unpinned:v'), ['v.none'], 'unpinned:<area>: a pinned item in the area stays out');
+  eq(uIds('unpinned:nope'), [], 'unpinned:<area>: an unknown area selects nothing, never the whole population');
+  eq(selectPlanned('unpinned', UFIX, COV).map((i) => i.id), ['u.planned'], 'unpinned: a planned item is reported from its own pool, never run');
+  eq(isPinned(UFIX[0]), true, 'isPinned: a non-empty automated.ref pins');
+  eq(isPinned(UFIX[2]), false, 'isPinned: a blank ref names no test and pins nothing');
+  eq(uIds('unpinned').length + uIds('all').filter((id) => isPinned(UFIX.find((u) => u.id === id))).length, uIds('all').length, 'unpinned and pinned partition the runnable pool');
   // ── The floor: every declared battery RAN, and ran its cases (#13489) ────
   //
   // Evaluated after every battery has had its chance and BEFORE the verdict, so
@@ -462,7 +506,7 @@ function main() {
 
   if (!selector) {
     console.error('usage: node scripts/checklist-select.mjs <selector> [--json] [--include-blocked]');
-    console.error('       selectors: <id> | area:<a> | capability:<k> | priority:P0 | surface:api | since:vN | file:<path> | touched:<sha> | all');
+    console.error('       selectors: <id> | area:<a> | capability:<k> | priority:P0 | surface:api | since:vN | file:<path> | touched:<sha> | unpinned[:<area>] | all');
     process.exit(2);
   }
   if (!existsSync(AREAS_DIR)) {
