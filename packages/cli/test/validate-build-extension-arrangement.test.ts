@@ -31,6 +31,7 @@ import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 import '@objectstack/objectql/core';
 import '@objectstack/plugin-security';
 import '@objectstack/runtime';
+import '@objectstack/spec/migrations';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const BASE = 'com.acme.crm';
