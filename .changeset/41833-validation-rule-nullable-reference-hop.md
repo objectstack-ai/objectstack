@@ -7,7 +7,7 @@ fix(lint)!: refuse a validation rule that reads through a nullable reference wit
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: none — the dev reports a skill that teaches the affected shape and the seat files it
+Skills-docs: follow-up #41888
 
 <!-- adr-0087: registered validation-rule-nullable-reference-hop-refused -->
 
