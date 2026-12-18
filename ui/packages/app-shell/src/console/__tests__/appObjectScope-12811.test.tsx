@@ -794,3 +794,60 @@ describe("objectstack#41809 — an object's create, edit and data routes start t
     await waitFor(() => expect(calls).toContain('page'));
   });
 });
+
+describe("objectstack#41809 — an object's routes read the child objects its field groups place", () => {
+  // `invoice`'s field group places `invoice_line` (`fieldGroups[].relatedList`):
+  // its create and edit forms draw the lines as a grid (`groupSubforms`,
+  // derived from the child's definition beside the parent's).
+  const OBJECTS_WITH_LINES = [
+    { name: 'invoice', _packageId: CRM, fields: { name: { type: 'text' } }, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'invoice_line' }] },
+    { name: 'invoice_line', _packageId: CRM, fields: { invoice: { type: 'master_detail', reference: 'invoice' }, qty: { type: 'number' } } },
+    { name: 'sys_user', _packageId: 'plugin.auth', fields: {} },
+  ];
+
+  /** Each render's `ready`, and the child collections the route's object carries then. */
+  function SubformsProbe({ seen }: { seen: Array<{ ready: boolean; subforms: string }> }) {
+    useAppObjectScopePrefetch();
+    const { apps, readObjectScope } = useMetadata();
+    const { pathname, search } = useLocation();
+    const app = apps.find((a: any) => a?.name === 'crm');
+    const read = app && readObjectScope ? readAppObjectScope(readObjectScope, app, pathname.split('/').slice(3).join('/'), search) : undefined;
+    const invoice: any = read?.scope?.objects.find((o: any) => o?.name === 'invoice');
+    const subforms = ((invoice?.groupSubforms ?? []) as Array<{ childObject: string }>).map((s) => s.childObject).join(',');
+    if (read) seen.push({ ready: read.ready, subforms });
+    return null;
+  }
+
+  function mountLines(url: string) {
+    sessionStorage.clear();
+    const calls: string[] = [];
+    const seen: Array<{ ready: boolean; subforms: string }> = [];
+    render(
+      <MetadataProvider adapter={makeAdapter(calls, APPS, OBJECTS_WITH_LINES)}>
+        <MemoryRouter initialEntries={[url]}>
+          <SubformsProbe seen={seen} />
+        </MemoryRouter>
+      </MetadataProvider>,
+    );
+    return { calls, seen };
+  }
+
+  it.each(['/apps/crm/invoice/record/r1/edit', '/apps/crm/invoice/new'])(
+    '%s is ready only with the placed child in its scope, so the form draws its line grid',
+    async (url) => {
+      const { calls, seen } = mountLines(url);
+      await waitFor(() => expect(seen.some((s) => s.ready)).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(seen.filter((s) => s.ready).every((s) => s.subforms === 'invoice_line')).toBe(true);
+      expect(objectCalls(calls)).toContain('object/invoice_line');
+      expect(objectCalls(calls).some((c) => c.startsWith('object?package=') || c === 'object')).toBe(false);
+    },
+  );
+
+  it('CONTROL: an object whose field groups place no child asks no child', async () => {
+    const { calls, seen } = mountLines('/apps/crm/invoice_line/record/r1/edit');
+    await waitFor(() => expect(seen.some((s) => s.ready)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(objectCalls(calls)).toEqual(['object/invoice_line', 'object?names=invoice']);
+  });
+});
