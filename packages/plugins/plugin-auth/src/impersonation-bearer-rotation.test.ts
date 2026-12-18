@@ -644,4 +644,61 @@ if (isEntry) {
       });
     }
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  describe.concurrent('a session derived from an SSO session records its provider at mint', () => {
+    /** The session the admin's bearer resolves to. */
+    const adminSession = (engine: any, adminBearer: string) => {
+      const row = sessionRows(engine).find((r) => r.token === adminBearer.split('.')[0]);
+      expect(row, 'no admin session behind the bearer').toBeTruthy();
+      return row;
+    };
+    /** The admin's own session, as an SSO sign-in through `provider` records it. */
+    const signedInThrough = (engine: any, adminBearer: string, provider: string) => {
+      const row = adminSession(engine, adminBearer);
+      row.sso_provider_id = provider;
+      row.sso_provider_recorded = true;
+    };
+    /** The marker as the store holds it (the driver may keep a boolean as 1/0). */
+    const marker = (row: any): boolean | undefined =>
+      row?.sso_provider_recorded === undefined || row?.sso_provider_recorded === null ? undefined : Boolean(row.sso_provider_recorded);
+
+    it('the impersonation session and the rotated admin session both name the provider the admin signed in through', async () => {
+      const { engine, manager, adminId, targetId, adminBearer } = await arrangeAdminAndTarget();
+      signedInThrough(engine, adminBearer, 'acme-okta');
+
+      const response = await impersonate(manager, adminBearer, targetId);
+      expect(response.status).toBe(200);
+
+      const opened = sessionRows(engine).find((r) => r.user_id === targetId && r.impersonated_by === adminId);
+      expect(opened?.sso_provider_id).toBe('acme-okta');
+      expect(marker(opened)).toBe(true);
+      // The rotated session is the admin's newest; the admin's sign-up session predates the sign-in.
+      const rotated = sessionRows(engine).filter((r) => r.user_id === adminId && !r.revoked_at).at(-1);
+      expect(rotated?.token).not.toBe(adminBearer.split('.')[0]);
+      expect(rotated?.sso_provider_id).toBe('acme-okta');
+      expect(marker(rotated)).toBe(true);
+    });
+
+    it('CONTROL: an admin signed in with a password hands down no provider, and the derived sessions stay marked', async () => {
+      const { engine, manager, adminId, targetId, adminBearer } = await arrangeAdminAndTarget();
+
+      expect((await impersonate(manager, adminBearer, targetId)).status).toBe(200);
+
+      const opened = sessionRows(engine).find((r) => r.user_id === targetId && r.impersonated_by === adminId);
+      expect(opened?.sso_provider_id ?? null).toBeNull();
+      expect(marker(opened)).toBe(true);
+    });
+
+    it('an admin session that records nothing hands down nothing it can vouch for', async () => {
+      const { engine, manager, adminId, targetId, adminBearer } = await arrangeAdminAndTarget();
+      delete adminSession(engine, adminBearer).sso_provider_recorded;
+
+      expect((await impersonate(manager, adminBearer, targetId)).status).toBe(200);
+
+      const opened = sessionRows(engine).find((r) => r.user_id === targetId && r.impersonated_by === adminId);
+      expect(opened?.sso_provider_id ?? null).toBeNull();
+      expect(marker(opened)).toBe(false);
+    });
+  });
 }

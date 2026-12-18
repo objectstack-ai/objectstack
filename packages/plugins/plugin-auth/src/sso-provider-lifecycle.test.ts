@@ -398,11 +398,17 @@ describe('deleting an SSO provider names what it removes, and removes what the p
         providerId: PROVIDER,
         linkedUsers: 2,
         usersWithoutOtherSignIn: 1,
+        apiKeysSuspended: 0,
+        authorizedAppsSuspended: 0,
         groupMappings: 2,
         projectedGrants: 2,
         summary:
           "Deleting SSO provider 'acme-okta' unlinks 2 users from it; 1 of them has no other sign-in method linked (no password, no other provider). "
-          + 'It also removes 2 IdP group mappings and the 2 permission-set grants they gave.',
+          + 'It also removes 2 IdP group mappings and the 2 permission-set grants they gave. '
+          + 'Every live session signed in through it ends, your own included if you signed in through it, as does every live '
+          + 'session that records no sign-in provider. For that user, every session ends, 0 API keys are suspended (its owner '
+          + 'restores it after signing in again, or a platform administrator does), and the access of 0 authorized apps ends '
+          + '(the next connect asks again). SCIM credentials and OAuth applications they registered are left as they are.',
       },
     });
     // A read: nothing moved.
@@ -438,10 +444,15 @@ describe('deleting an SSO provider names what it removes, and removes what the p
         revokedSessions: 0,
         removedGroupMappings: 2,
         removedGrants: 2,
+        suspendedUsers: 1,
+        suspendedApiKeys: 0,
+        endedAuthorizedApps: 0,
         dependentsRemoved: true,
         message:
           "Deleting SSO provider 'acme-okta' unlinked 2 users from it; 1 of them had no other sign-in method linked (no password, no other provider). "
-          + 'It removed 2 IdP group mappings and the 2 permission-set grants they gave. It ended 0 live sessions signed in through it.',
+          + 'It removed 2 IdP group mappings and the 2 permission-set grants they gave. It ended 0 live sessions signed in through it. '
+          + 'For the 1 user left with no sign-in method, it ended 0 sessions, suspended 0 API keys (restored by the owner after '
+          + 'signing in again, or by a platform administrator) and ended the access of 0 authorized apps.',
       },
     });
 
@@ -514,8 +525,11 @@ describe('deleting an SSO provider ends the live sessions signed in through it',
     const s = await stage();
     await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
     await storeProvider(s, { providerId: OTHER, domain: 'globex.example' });
+    // Mia keeps another sign-in method (a link to the other provider), so only
+    // the sessions signed in through the deleted provider end.
     const mia = await ssoOnlyUser(s, 'mia@acme.example');
     await link(s, mia, PROVIDER, 'idp-sub-mia');
+    await link(s, mia, OTHER, 'idp-sub-mia-globex');
     const later = new Date(Date.now() + 3_600_000);
     const session = (id: string, provider: string | null, extra: Record<string, unknown> = {}) =>
       // Rows as this version writes them: each records how it was signed in (the marker).
@@ -538,6 +552,113 @@ describe('deleting an SSO provider ends the live sessions signed in through it',
     expect(byId.get('ses_acme_ended')?.revoke_reason).toBe('user_revoked');
     for (const id of ['ses_globex', 'ses_password', 'ses_acme_expired']) expect(byId.get(id)?.revoked_at ?? null, id).toBeNull();
   });
+});
+
+describe('deleting an SSO provider suspends the access of every user it leaves with no other sign-in method', () => {
+  /**
+   * `acme-okta` with Mia, who signs in only through it, and Ann, who also has
+   * a password. Each holds an API key, an authorized app (a consent and its
+   * refresh token) and a live session signed in with something else; Mia
+   * also registered an OAuth application and minted a SCIM credential, and
+   * holds a key revoked earlier for another reason.
+   */
+  async function arrange() {
+    const s = await stage();
+    await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
+    const mia = await ssoOnlyUser(s, 'mia@acme.example');
+    await s.signUp('ann@acme.example');
+    const ann = await s.userIdOf('ann@acme.example');
+    await link(s, mia, PROVIDER, 'idp-sub-mia');
+    await link(s, ann, PROVIDER, 'idp-sub-ann');
+    const later = new Date(Date.now() + 3_600_000);
+    for (const [who, id] of [[mia, 'mia'], [ann, 'ann']] as const) {
+      await residue(s.engine, 'sys_api_key', { id: `key_${id}`, name: `${id} key`, user_id: who, key: `hash_${id}`, revoked: false });
+      await residue(s.engine, 'sys_oauth_consent', { id: `consent_${id}`, client_id: 'cli_reports', user_id: who, scopes: 'openid offline_access' });
+      await residue(s.engine, 'sys_oauth_refresh_token', {
+        id: `rt_${id}`, token: `rt_tok_${id}`, client_id: 'cli_reports', user_id: who, scopes: 'openid offline_access', expires_at: later,
+      });
+      // A live session signed in some other way (it records no provider, and records that it records none).
+      await residue(s.engine, 'sys_session', {
+        id: `ses_${id}_other`, user_id: who, token: `tok_${id}_other`, expires_at: later, sso_provider_id: null, sso_provider_recorded: true,
+      });
+    }
+    await residue(s.engine, 'sys_api_key', {
+      id: 'key_mia_reset', name: 'mia reset key', user_id: mia, key: 'hash_mia_reset', revoked: true, revoked_reason: 'admin_password_reset',
+    });
+    await residue(s.engine, 'sys_oauth_application', { id: 'app_mia', client_id: 'cli_mia_app', redirect_uris: 'https://mia.example/cb', user_id: mia, disabled: false });
+    await residue(s.engine, 'sys_scim_connection_credential', { id: 'cred_mia', token_digest: 'digest_mia', active: true, connection_id: 'scim_conn_1', user_id: mia, organization_id: ORG });
+    return { s, mia, ann };
+  }
+
+  const byId = async (s: Stage, object: string, id: string) => (await rows(s, object, { id }))[0];
+
+  it('the preflight counts the keys and the authorized apps the delete suspends, and says what ends and what is left', async () => {
+    const { s } = await arrange();
+    const res = await bridge(s, 'GET', `/admin/sso/delete-impact?providerId=${PROVIDER}`);
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.data).toMatchObject({ linkedUsers: 2, usersWithoutOtherSignIn: 1, apiKeysSuspended: 1, authorizedAppsSuspended: 1 });
+    expect(body.data.summary).toContain('your own included if you signed in through it');
+    expect(body.data.summary).toContain('For that user, every session ends, 1 API key is suspended');
+    expect(body.data.summary).toContain('the access of 1 authorized app ends');
+    expect(body.data.summary).toContain('SCIM credentials and OAuth applications they registered are left as they are');
+  }, 30_000);
+
+  it("the delete ends every session of the stranded user, suspends its keys and ends its apps' grants; what it registered stays", async () => {
+    const { s, mia } = await arrange();
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.data).toMatchObject({ suspendedUsers: 1, suspendedApiKeys: 1, endedAuthorizedApps: 1, dependentsRemoved: true });
+
+    const key = await byId(s, 'sys_api_key', 'key_mia');
+    expect(Boolean(key.revoked)).toBe(true);
+    expect(key.revoked_reason).toBe('sso_provider_deleted');
+    // A key revoked earlier for another reason keeps that reason.
+    expect((await byId(s, 'sys_api_key', 'key_mia_reset')).revoked_reason).toBe('admin_password_reset');
+    expect(await rows(s, 'sys_oauth_consent', { user_id: mia })).toHaveLength(0);
+    expect(await rows(s, 'sys_oauth_refresh_token', { user_id: mia })).toHaveLength(0);
+    const session = await byId(s, 'sys_session', 'ses_mia_other');
+    expect(session.revoke_reason).toBe('sso_provider_deleted');
+    expect(session.revoked_at).toBeTruthy();
+
+    // What Mia set up for others is left as it is.
+    expect(Boolean((await byId(s, 'sys_oauth_application', 'app_mia')).disabled)).toBe(false);
+    expect(Boolean((await byId(s, 'sys_scim_connection_credential', 'cred_mia')).active)).toBe(true);
+    expect(s.error).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('CONTROL: a user with a password beside the provider keeps its keys, its authorized apps and its sessions', async () => {
+    const { s, ann } = await arrange();
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    expect(res.status).toBe(200);
+    const key = await byId(s, 'sys_api_key', 'key_ann');
+    expect(Boolean(key.revoked)).toBe(false);
+    expect(key.revoked_reason ?? null).toBeNull();
+    expect(await rows(s, 'sys_oauth_consent', { user_id: ann })).toHaveLength(1);
+    expect(await rows(s, 'sys_oauth_refresh_token', { user_id: ann })).toHaveLength(1);
+    expect((await byId(s, 'sys_session', 'ses_ann_other')).revoked_at ?? null).toBeNull();
+  }, 30_000);
+
+  it('a user who holds a sign-in method again by the time the delete settles is left untouched', async () => {
+    const { s, mia } = await arrange();
+    // Between the count and the settle, Mia gets a password (as an administrator's set-user-password writes one).
+    const del = s.engine.delete.bind(s.engine);
+    let passwordSet = false;
+    vi.spyOn(s.engine, 'delete').mockImplementation(async (object: string, ...rest: unknown[]) => {
+      const out = await (del as any)(object, ...rest);
+      if (object === 'sys_account' && !passwordSet) {
+        passwordSet = true;
+        await residue(s.engine, 'sys_account', { id: 'acc_mia_pw', user_id: mia, provider_id: 'credential', account_id: mia });
+      }
+      return out;
+    });
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    expect(res.status).toBe(200);
+    vi.restoreAllMocks();
+    expect(Boolean((await byId(s, 'sys_api_key', 'key_mia')).revoked)).toBe(false);
+    expect((await byId(s, 'sys_session', 'ses_mia_other')).revoked_at ?? null).toBeNull();
+  }, 30_000);
 });
 
 // ── 1b. A projected grant whose provider no longer exists ──────────────────
@@ -1623,7 +1744,13 @@ describe('a registered provider is edited in place, without unlinking anyone', (
 
     const del = actions.find((a) => a.name === 'delete_sso_provider')!;
     expect(del.preflight.read.url).toBe('/api/v1/auth/admin/sso/delete-impact?providerId=${ctx.record.provider_id}');
-    expect(del.preflight.fields.map((f: any) => f.path)).toEqual(['summary', 'linkedUsers', 'usersWithoutOtherSignIn']);
+    expect(del.preflight.fields.map((f: any) => f.path)).toEqual([
+      'summary',
+      'linkedUsers',
+      'usersWithoutOtherSignIn',
+      'apiKeysSuspended',
+      'authorizedAppsSuspended',
+    ]);
   });
 });
 
