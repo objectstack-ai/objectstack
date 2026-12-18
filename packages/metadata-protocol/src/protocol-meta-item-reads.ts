@@ -1213,6 +1213,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // [#21899] Whether a stored row was found — the fact the origin-gated
     // repair's `deletable` reads ({@link servedLockState}).
     let storedRowServed = false;
+    // [#41347] The stored row found, served or declined: the row a delete at
+    // this read's address removes, when it stands there ({@link servedLockState}).
+    let storedRow: { package_id?: unknown; metadata?: unknown } | undefined;
     // [#24395] The served draft row's per-key provenance — read off the
     // row this read serves, so it can never describe another body.
     let draftChanges: ReturnType<typeof storedDraftChanges>;
@@ -1259,6 +1262,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             }))?.row;
         }
         storedRowServed = record !== undefined && record !== null;
+        storedRow = storedRowServed ? record : undefined;
         // [#20946, #21922] The stored-row half — see `storedRowDeclined` above.
         // [#28412, ADR-0146 D9 item 1] Judged again on the row itself when
         // the name declines: a shipped flow name's declared override, the
@@ -1738,7 +1742,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     const artifactBacked = host.isArtifactBacked(request.type, request.name);
     // [#34402] …at the address this read names ({@link servedLockState}).
     const lockState = host.servedLockState(
-        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed, request.packageId,
+        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed, request.packageId, storedRow,
     );
     // [#23316] Beside `lock`, never inside `item`: the automation engine's
     // verdict on this flow ({@link resolveFlowRegistrationReader}), for an
