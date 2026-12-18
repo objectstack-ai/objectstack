@@ -48,6 +48,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { hashApiKey, isApiKeyLifecycleRefusalError, isAuthzStoreUnavailableError } from '@objectstack/core';
 
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 
 import { deferRequestBody } from '../deferred-request-body.js';
 import { HttpDispatcher, type HttpProtocolContext } from '../http-dispatcher.js';
@@ -266,7 +268,10 @@ describe('POST /keys — the admitting session is asked again once the row is wr
                 if (object === 'sys_user') return [{ id: q?.where?.id }];
                 if (object !== 'sys_api_key') return [];
                 const where = q?.where ?? {};
-                return rows.filter((r) => Object.entries(where).every(([k, v]) => r[k] === v)).map((r) => ({ ...r }));
+                return rows.filter((r) => Object.entries(where).every(([k, v]) => {
+                    if (k.startsWith('$')) throw new Error(`stored engine double: unsupported operator ${k}`);
+                    return r[k] === v;
+                })).map((r) => ({ ...r }));
             }),
             insert: vi.fn(async (object: string, row: Record<string, unknown>) => {
                 store.events.push(`insert:${object}`);

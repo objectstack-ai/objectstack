@@ -30,6 +30,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hashApiKey, isApiKeyLifecycleRefusalError, isAuthzStoreUnavailableError } from '@objectstack/core';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { ApiErrorSchema } from '@objectstack/spec/api';
 import type { ApiKeyLifecyclePolicy } from '@objectstack/spec/contracts';
 
