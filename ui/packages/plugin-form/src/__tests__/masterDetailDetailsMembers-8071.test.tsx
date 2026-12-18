@@ -591,3 +591,28 @@ const authoredDetail: MasterDetailDetailConfig = { childObject: 'po_step', amoun
 // @ts-expect-error objectui#11070 round 9: `sortField` is retired as a detail member; the sort field is derived from the child object. This face leaves it off on purpose (objectui#11396), and the spec retired it too in 17.7.0 (objectstack-ai/objectstack#21589).
 const retiredSortField: MasterDetailDetailConfig = { childObject: 'po_step', sortField: 'line_no' };
 void [derivedFromSpec, columnsAreTheGridColumn, memberList, authoredDetail, retiredSortField];
+
+// objectstack#41466 — the spec refuses `totalField` without `amountField`, and
+// the form no longer fills the gap with the child column named `amount`. Such
+// off-spec input (or a JSX `subforms` prop no parse judged) saves the lines,
+// writes no parent total, says so, and hands the grid no footer column.
+describe('`object-master-detail-form` — `totalField` without `amountField` sums no column by name (objectstack#41466)', () => {
+  it('writes no parent total, warns, and hands the grid no `totalField`', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { container, dataSource } = await mount({
+      details: [{ childObject: 'po_line', relationshipField: 'po', title: 'Lines', columns: [QTY], totalField: 'total_qty' }],
+    });
+    await waitFor(() => expect(gridOf('Lines').totalField).toBeUndefined());
+    fireEvent.change(container.querySelector('input[name="ref"]')!, { target: { value: 'PO-1' } });
+    await fillQty(0, '5');
+
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    const ops = dataSource.batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    expect(ops[0]).toMatchObject({ object: 'po', action: 'create' });
+    expect(ops[0].data).toEqual({ ref: 'PO-1' });
+    expect(ops.slice(1)).toEqual([{ object: 'po_line', action: 'create', data: { qty: 5, po: { $ref: 0 } } }]);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('no amountField'))).toBe(true);
+    warn.mockRestore();
+  });
+});
