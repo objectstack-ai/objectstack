@@ -157,7 +157,8 @@ are stamped on every stored row, so comparing them with `<`, `>` and the rest ne
 guard, except in a `beforeInsert` hook with a `priority` below 10 (the default is
 100): it runs before the stamp and reads them as `null`, so `os build` and the publish
 gate ask for the guard there. Arithmetic on either column, and any `previous.` read
-(`previous` is `null` on an insert), still need the guard at the publish gate.
+(`previous` is `null` on an insert), still need the guard, at `os build` and the publish
+gate alike.
 
 **On `beforeFind` / `afterFind` the condition reads the request, not a record.** A
 read event carries no row: `record` is the read's request, of which `record.ast` (the
