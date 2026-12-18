@@ -13,12 +13,17 @@
  * into four answers to the same off-contract value.
  */
 
+import { pickLocalized } from '@object-ui/i18n';
+
 /** Components already warned about a non-string label, so each warns once. */
 const warnedNonStringLabel = new Set<string>();
 
 /**
- * The label a renderer may print: the contract's `label` is `z.string()`, and
- * a string is returned as it came. Anything else — typically an inline locale
+ * The label a renderer may print: `action:button` / `action:icon`'s contract
+ * `label` is `z.string()`, and a string is returned as it came. (`action:menu` /
+ * `action:group` take an `I18nLabel` and collapse it to the reader's language
+ * BEFORE this guard — `withLocalizedTriggerLabel`, `useActionTextLocalizer` —
+ * so a locale map never reaches it from them.) Anything else — typically an inline locale
  * map from metadata that never passed `validateComponentProps` — is returned as
  * `undefined`, so the renderer renders no text instead of throwing "Objects are
  * not valid as a React child" or printing `[object Object]`. The value is never
@@ -61,4 +66,17 @@ export function withRenderableLabel<T extends { label?: unknown }>(
 ): T {
   const label = renderableLabel(subject.label, componentKey, componentType);
   return label === subject.label ? subject : { ...subject, label };
+}
+
+/**
+ * `subject` with an inline locale-map `label` collapsed to `language` through
+ * `pickLocalized` — the trigger label of an `action:menu` / `action:group`,
+ * which the spec types `I18nLabel` (objectstack#41390). The SAME object when
+ * the label is a string or absent; an empty collapse leaves no label, so the
+ * container keeps its default trigger text.
+ */
+export function withLocalizedTriggerLabel<T extends { label?: unknown }>(subject: T, language: string): T {
+  const { label } = subject;
+  if (label == null || typeof label === 'string' || typeof label !== 'object' || Array.isArray(label)) return subject;
+  return { ...subject, label: pickLocalized(label, language) || undefined };
 }
