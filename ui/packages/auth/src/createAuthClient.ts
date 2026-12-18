@@ -16,6 +16,7 @@ import type {
 import { AUTH_INVITATION_STATUSES, isAuthInvitationStatus } from './invitation-status.js';
 import { markSignOutRoundTrip } from './signOutRoundTrip.js';
 import { linkedAccountsMethods } from './linkedAccounts.js';
+import { takeEarlyBootRead } from './earlyBootReads.js';
 
 const TOKEN_STORAGE_KEY = 'auth-session-token';
 
@@ -537,15 +538,17 @@ function createBearerFetch(baseFetch?: typeof fetch): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const headers = new Headers(init?.headers);
     const token = TokenStorage.get();
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     // Only inject Bearer token for API paths to avoid triggering CORS preflight
     // on public endpoints like /.well-known/objectstack
-    if (token) {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (/\/api\//i.test(url)) {
-        headers.set('Authorization', `Bearer ${token}`);
-      }
+    if (token && /\/api\//i.test(url)) {
+      headers.set('Authorization', `Bearer ${token}`);
     }
-    const response = await fetchImpl(input, { ...init, headers });
+    // A boot read `index.html` already asked, the same question to the header,
+    // is adopted instead of asked again (objectstack#41808); `earlyBootReads.ts`
+    // holds the rules, and the rotation capture below still reads it.
+    const early = typeof Request !== 'undefined' && input instanceof Request ? null : takeEarlyBootRead(url, init, headers);
+    const response = (early && (await early)) || (await fetchImpl(input, { ...init, headers }));
     // Capture rotated tokens from the bearer plugin's response header
     const newToken = response.headers.get('set-auth-token');
     if (newToken) {

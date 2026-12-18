@@ -19,10 +19,12 @@
  * `Symbol.for('objectui.earlyBootReads')`.
  *
  * {@link takeEarlyBootRead} is the ONE adoption seam: `createAuthenticatedFetch`
- * calls it with the request it is about to send, after every header is on it,
- * and sends nothing when a read matches. Every reader that goes through that
- * wrapper (the data adapter's metadata reads, the permissions provider) adopts
- * without knowing a slot exists.
+ * and the auth client's bearer fetch (`createAuthClient.ts`) call it with the
+ * request they are about to send, after every header is on it, and send nothing
+ * when a read matches. Every reader that goes through either wrapper (the data
+ * adapter's metadata reads, the permissions provider, the auth client's
+ * organization list, member row and config, objectstack#41808) adopts without
+ * knowing a slot exists.
  *
  * ## The rules, each of them a reason the answer could differ
  *

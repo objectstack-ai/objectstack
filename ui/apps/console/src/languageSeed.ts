@@ -213,9 +213,10 @@ interface EarlySeedSlot {
  * credentials and headers, `Accept-Language` included. The first look spends
  * the slot whatever it finds, and the script sends nothing after it, so a
  * mismatch or a script that has not asked yet leaves exactly one request: the
- * seed's own.
+ * seed's own. On a boot with no seed to wait for, `LocalizationFetchProvider`'s
+ * boot read is the first look (objectstack#41808).
  */
-function takeEarlySeedRequest(url: string, init: RequestInit): Promise<Response> | null {
+export function takeEarlySeedRequest(url: string, init: RequestInit): Promise<Response> | null {
   const slot = (globalThis as unknown as Record<symbol, EarlySeedSlot | undefined>)[EARLY_SEED_KEY];
   if (!slot || slot.taken) return null;
   slot.taken = true;
