@@ -43,7 +43,7 @@ import { RecordFormPage } from './RecordFormPage';
 
 const { toastSuccess, served } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
-  served: { objects: [] as Array<Record<string, unknown>> },
+  served: { objects: [] as Array<Record<string, unknown>>, registryReads: 0 },
 }));
 
 vi.mock('sonner', () => ({
@@ -78,7 +78,15 @@ vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
 }));
 
 vi.mock('../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ objects: served.objects, loading: false }),
+  // objectstack#41809 — the registry getter counts its reads: reading it
+  // loads the whole object registry.
+  useMetadata: () => ({
+    get objects() {
+      served.registryReads += 1;
+      return served.objects;
+    },
+    loading: false,
+  }),
 }));
 vi.mock('../providers/AdapterProvider', () => ({
   useAdapter: () => null,
@@ -211,5 +219,37 @@ describe('RecordFormPage — a served object is named as served (objectstack#303
       title: '新建项目',
       toast: '项目创建成功',
     });
+  });
+});
+
+describe('objectstack#41809 — a form handed its route\'s objects never reads the whole registry', () => {
+  function mountForm(mode: 'create' | 'edit', objects?: Array<Record<string, unknown>>) {
+    served.registryReads = 0;
+    const path = mode === 'create' ? '/apps/demo/showcase_project/new' : '/apps/demo/showcase_project/record/r1/edit';
+    const route = mode === 'create' ? '/apps/:appName/:objectName/new' : '/apps/:appName/:objectName/record/:recordId/edit';
+    render(
+      <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path={route} element={<RecordFormPage mode={mode} objects={objects} />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+  }
+
+  it.each(['create', 'edit'] as const)('the %s form draws the object the route handed it, and reads no registry', async (mode) => {
+    // The registry holds nothing: only the handed objects can name the form.
+    served.objects = [];
+    mountForm(mode, OBJECTS.en);
+    expect(await screen.findByTestId('record-form-page-title')).toHaveTextContent('Project');
+    expect(served.registryReads).toBe(0);
+  });
+
+  it('CONTROL: a host that hands no objects reads the registry, as before', async () => {
+    served.objects = OBJECTS.en;
+    mountForm('create');
+    expect(await screen.findByTestId('record-form-page-title')).toHaveTextContent('Project');
+    expect(served.registryReads).toBeGreaterThan(0);
   });
 });

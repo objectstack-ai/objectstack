@@ -66,6 +66,17 @@ vi.mock('../../views/ObjectView', () => ({
     <div data-testid="object-view">{objects.map((o) => o.name).join(',')}</div>
   ),
 }));
+// objectstack#41809 — the form and data-list routes' elements, showing the objects they are handed.
+vi.mock('../../views/RecordFormPage', () => ({
+  RecordFormPage: ({ objects }: { objects?: Array<{ name: string }> }) => (
+    <div data-testid="record-form-page">{objects ? objects.map((o) => o.name).join(',') : 'no objects handed'}</div>
+  ),
+}));
+vi.mock('../../views/ObjectDataPage', () => ({
+  ObjectDataPage: ({ objects }: { objects: Array<{ name: string }> }) => (
+    <div data-testid="object-data-page">{objects.map((o) => o.name).join(',')}</div>
+  ),
+}));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useObjectTranslation: () => ({
@@ -341,5 +352,28 @@ describe('an object outside the package is read by name, behind the skeleton (ob
     await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_case'));
     expect(screen.queryByTestId('route-metadata-skeleton')).not.toBeInTheDocument();
     expect(objectCalls()).not.toContain('object');
+  });
+});
+
+describe("objectstack#41809 — an object's create, edit and data routes read the app's objects, not the whole registry", () => {
+  it.each([
+    ['/apps/crm/crm_account/new', 'record-form-page'],
+    ['/apps/crm/crm_account/record/r1/edit', 'record-form-page'],
+    ['/apps/crm/crm_account/data', 'object-data-page'],
+  ])('%s hands its element the scope its list reads', async (url, testId) => {
+    boot(url);
+    await waitFor(() => expect(screen.getByTestId(testId)).toHaveTextContent('sys_user'));
+    await waitFor(() => expect(screen.getByTestId('cloud-only-entry')).toHaveTextContent('false'));
+
+    expect(objectCalls()).not.toContain('object');
+    expect([...objectCalls()].sort()).toEqual(
+      [`object?package=${CRM}`, 'object?names=cloud_only', 'object?names=sys_user'].sort(),
+    );
+    expect(screen.getByTestId(testId)).toHaveTextContent('crm_account,crm_contact,sys_user');
+  });
+
+  it('CONTROL: the record form overlay (?form=) still reads the whole registry', async () => {
+    boot('/apps/crm/crm_account?form=new');
+    await waitFor(() => expect(objectCalls()).toContain('object'));
   });
 });
