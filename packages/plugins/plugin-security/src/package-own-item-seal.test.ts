@@ -623,11 +623,11 @@ describe('[#34402] the item\'s own lock binds its delete beside another namespac
  * read answered the delete `NOT_OVERRIDABLE` / 403 and kept the row. TO: the
  * face's `deletable` is the delete's verdict in every cell.
  *
- * `editable` stays `true`, the address's verdict: a save at str's address of
- * a body that carries no `overrides` lands as str's own item (measured
- * below), while a save of the stored body, `overrides` included, is refused
- * by the override write gate. Which save the face describes is the card's
- * open question; this block pins what the doors answer today.
+ * `editable` stays `true` (ruling A, record 7845658580): a save at str's
+ * address succeeds and replaces the leftover row with str's own same-named
+ * item, a body that carries no `overrides` (measured below). A save of the
+ * stored body, `overrides` included, is still refused by the override write
+ * gate; the save door is unchanged.
  */
 describe('[#41347] the face at an unrelated package\'s row declaring overrides reports the delete door\'s verdict on that row', () => {
   const strBody = (type: string, caption = 'str'): Row => ({ ...bodyOf(type, X, caption), overrides: { package: CRM, basedOn: '1.0.0' } });
@@ -654,7 +654,7 @@ describe('[#41347] the face at an unrelated package\'s row declaring overrides r
       }, 30_000);
 
       if (removable) continue;
-      it(`${order} · ${type}: at str's address a save of a body without overrides lands as str's own item, a save of the stored body is refused (the open question on editable)`, async () => {
+      it(`${order} · ${type}: at str's address a save of a body without overrides lands as str's own item, a save of the stored body is refused (editable true, ruling A)`, async () => {
         const plain = await withStrRow(type, order);
         expect(await settle(plain.protocol.saveMetaItem({ type, name: X, packageId: STR, item: bodyOf(type, X, 'str v2') }))).toBeNull();
         expect(stored(plain.engine).map((r) => `${String(r.package_id)}:${String(r.caption)}`)).toEqual([`${STR}:str v2`]);
