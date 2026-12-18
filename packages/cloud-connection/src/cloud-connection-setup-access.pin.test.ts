@@ -70,6 +70,8 @@ const ORG_OPERATOR = 'u_org_operator';
 const MEMBER = 'u_member';
 /** Holds `manage_platform_settings` (the platform-admin shape, as {@link ADMIN}), but the ADR-0069 policy holds the session. */
 const HELD_ADMIN = 'u_held_admin';
+/** Holds `manage_metadata` through a grant scoped to the organization its session is active in, and nothing else. */
+const ORG_AUTHOR = 'u_org_author';
 
 const ORG = 'org_a';
 /** The Default Organization — the owner of the one `admin_full_access` grant that anchors platform standing. */
@@ -80,6 +82,7 @@ const SESSIONS: Record<string, { activeOrganizationId?: string; authGate?: { cod
     [ORG_OPERATOR]: { activeOrganizationId: ORG },
     [MEMBER]: { activeOrganizationId: ORG },
     [HELD_ADMIN]: { authGate: { code: 'PASSWORD_EXPIRED', message: 'You must change your password before continuing.' } },
+    [ORG_AUTHOR]: { activeOrganizationId: ORG },
 };
 
 /** A key whose OWNER holds `manage_platform_settings`, presented beside someone else's session. */
@@ -98,6 +101,7 @@ function grantRows(): Record<string, any[]> {
         sys_member: [
             { id: 'mem_1', user_id: ORG_ADMIN, organization_id: ORG, role: 'admin' },
             { id: 'mem_2', user_id: ORG_OPERATOR, organization_id: ORG, role: 'member' },
+            { id: 'mem_3', user_id: ORG_AUTHOR, organization_id: ORG, role: 'member' },
         ],
         sys_user_position: [],
         sys_position: [],
@@ -109,12 +113,14 @@ function grantRows(): Record<string, any[]> {
             { id: 'ups_org_operator', user_id: ORG_OPERATOR, permission_set_id: 'ps_operator', permission_set: 'platform_operator', organization_id: ORG },
             { id: 'ups_held', user_id: HELD_ADMIN, permission_set_id: 'ps_full', permission_set: 'admin_full_access', organization_id: DEFAULT_ORG },
             { id: 'ups_member', user_id: MEMBER, permission_set_id: 'ps_member', permission_set: 'member_basic', organization_id: ORG },
+            { id: 'ups_org_author', user_id: ORG_AUTHOR, permission_set_id: 'ps_author', permission_set: 'metadata_author', organization_id: ORG },
         ],
         sys_permission_set: [
             { id: 'ps_full', name: 'admin_full_access', system_permissions: ['manage_metadata', 'studio.access', 'setup.access', CAPABILITY] },
             { id: 'ps_org_admin', name: 'organization_admin', system_permissions: ['manage_org_users', 'setup.access', 'setup.write', 'manage_mailboxes'] },
             { id: 'ps_operator', name: 'platform_operator', system_permissions: [CAPABILITY] },
             { id: 'ps_member', name: 'member_basic', system_permissions: ['export_data'] },
+            { id: 'ps_author', name: 'metadata_author', system_permissions: ['manage_metadata'] },
         ],
         sys_api_key: [{ id: 'key_1', key: hashApiKey(ADMIN_KEY), user_id: ADMIN }],
     };
@@ -229,6 +235,10 @@ async function mount(
         serviceKey?: string;
         /** [#31898] The trust rule's answer, and where the key's use stamps land. */
         probe?: { establish: (transport: { headers?: Record<string, unknown>; remoteAddress?: string }) => string | undefined; stamps: unknown[] };
+        /** The deployment's `tenancy` service, read where the grants are (the host single-environment, the environment's kernel multi-tenant). */
+        tenancy?: { posture: string; isolationActive: boolean };
+        /** No device token stored (with `serviceKey: ''`, a runtime with no control-plane credential at all). */
+        noStoredToken?: boolean;
     } = {},
 ) {
     const rawApp = makeRawApp();
@@ -236,8 +246,8 @@ async function mount(
     const auth = { ...sessionAuth(), ...(opts.probe ? { resolveClientAddress: opts.probe.establish } : {}) };
     const objectql = grantsEngine({ outage: opts.outage, stamps: opts.probe?.stamps });
     const credentialPath = join(dir, 'cloud-connection.json');
-    new ConnectionCredentialStore(credentialPath).write({ runtimeToken: 'oscc_pin', runtimeId: 'rt_1', environmentId: 'env-1' });
-    const envKernelServices: Record<string, unknown> = { auth, objectql };
+    if (!opts.noStoredToken) new ConnectionCredentialStore(credentialPath).write({ runtimeToken: 'oscc_pin', runtimeId: 'rt_1', environmentId: 'env-1' });
+    const envKernelServices: Record<string, unknown> = { auth, objectql, ...(opts.tenancy ? { tenancy: opts.tenancy } : {}) };
     const services: Record<string, unknown> = mode === 'single'
         ? { auth, objectql }
         : {
@@ -252,6 +262,9 @@ async function mount(
             throw new Error(`service ${name} not registered`);
         },
         logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+        ...(mode === 'single' && opts.tenancy
+            ? { getKernel: () => ({ getServiceAsync: async (name: string) => (name === 'tenancy' ? opts.tenancy : undefined) }) }
+            : {}),
     };
     const fetchCalls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -485,3 +498,131 @@ describe('[#31898] the platform-settings check hands its client facts to the key
         expect(probe.stamps).toEqual([{ ipAddress: '203.0.113.7', userAgent: 'ci-agent/3.1' }]);
     });
 });
+
+/**
+ * `POST /install` admits the callers the install-local doors admit for a
+ * package install: a session that holds `manage_metadata`, read through the
+ * shared resolver over the grant rows above, and under a walled tenancy
+ * posture only the platform operator. A caller it refuses gets
+ * `403 PERMISSION_DENIED` naming the capability, before the connection is
+ * consulted, before the body is read (an empty body would be a `400`) and with
+ * nothing sent to the control plane — under both resolution modes and both
+ * credentials (the service key, and the stored device token).
+ */
+const INSTALL = { route: `POST ${CC}/install`, path: `${CC}/install`, body: { package_id: 'pkg_crm' } } as const;
+
+/** The callers the install door refuses for want of `manage_metadata` — the platform-settings holder among them. */
+const NOT_METADATA_MANAGERS = [
+    ...UNPERMITTED,
+    { user: ORG_OPERATOR, label: 'a manage_platform_settings holder without manage_metadata' },
+] as const;
+
+/** The control-plane calls the install door makes: the install action, and nothing else on a refusal. */
+const installCalls = (fetchCalls: string[]) => fetchCalls.filter((url) => new URL(url).pathname.endsWith('/install_package'));
+
+function expectInstallRefusal(res: { status: number; payload: any }, label: string, says: string) {
+    const shown = `${label}: ${JSON.stringify(res.payload)}`;
+    expect(res.status, shown).toBe(403);
+    expect(res.payload?.error?.code, shown).toBe('PERMISSION_DENIED');
+    expect(BaseResponseSchema.safeParse(res.payload).success, shown).toBe(true);
+    expect(envelopeViolations(res.payload), shown).toEqual([]);
+    expect(ApiErrorSchema.safeParse(res.payload.error).success, shown).toBe(true);
+    expect(res.payload?.error?.message, shown).toContain(says);
+}
+
+const WALL = { posture: 'isolated', isolationActive: true } as const;
+
+for (const mode of ['single', 'multi'] as const) {
+    describe(`POST /install admits manage_metadata holders only (${mode}-environment)`, () => {
+        for (const credential of ['service key', 'device token'] as const) {
+            const shape = credential === 'device token' ? { serviceKey: '' } : {};
+            for (const { user, label } of NOT_METADATA_MANAGERS) {
+                it(`refuses ${label} with 403 and sends nothing to the control plane (${credential})`, async () => {
+                    const { drive, fetchCalls } = await mount(mode, shape);
+                    expectInstallRefusal(await drive(INSTALL.route, INSTALL.path, { user, body: INSTALL.body }), `install as ${user}`, '`manage_metadata`');
+                    expect(fetchCalls, 'a refused install reached the control plane').toEqual([]);
+                });
+
+                it(`refuses ${label} before the body is read (${credential})`, async () => {
+                    const { drive, fetchCalls } = await mount(mode, shape);
+                    expectInstallRefusal(await drive(INSTALL.route, INSTALL.path, { user, body: {} }), `install as ${user}, no package_id`, '`manage_metadata`');
+                    expect(fetchCalls).toEqual([]);
+                });
+            }
+
+            for (const user of [ADMIN, ORG_AUTHOR]) {
+                it(`CONTROL — a manage_metadata holder installs through the control plane (${user}, ${credential})`, async () => {
+                    const { drive, fetchCalls } = await mount(mode, shape);
+                    const res = await drive(INSTALL.route, INSTALL.path, { user, body: INSTALL.body });
+                    expect(res.status, JSON.stringify(res.payload)).toBe(200);
+                    expect(res.payload.success).toBe(true);
+                    expect(installCalls(fetchCalls)).toEqual(['http://cloud.test/api/v1/actions/sys_package/install_package']);
+                });
+            }
+        }
+
+        it('refuses a caller without the capability before the connection is consulted (no credential at all)', async () => {
+            const { drive, fetchCalls } = await mount(mode, { serviceKey: '', noStoredToken: true });
+            expectInstallRefusal(await drive(INSTALL.route, INSTALL.path, { user: MEMBER, body: INSTALL.body }), 'install as a member, unconnected', '`manage_metadata`');
+            expect(fetchCalls).toEqual([]);
+        });
+
+        it('CONTROL — with no credential at all, a holder is told the runtime is not connected', async () => {
+            const { drive, fetchCalls } = await mount(mode, { serviceKey: '', noStoredToken: true });
+            const res = await drive(INSTALL.route, INSTALL.path, { user: ADMIN, body: INSTALL.body });
+            expect(res.status, JSON.stringify(res.payload)).toBe(503);
+            expect(res.payload.error.code).toBe('CLOUD_UNCONFIGURED');
+            expect(fetchCalls).toEqual([]);
+        });
+
+        for (const { user, label } of UNPERMITTED) {
+            it(`refuses ${label} even when the request also carries a key whose owner holds the capability`, async () => {
+                const { drive, fetchCalls } = await mount(mode);
+                expectInstallRefusal(
+                    await drive(INSTALL.route, INSTALL.path, { user, apiKey: ADMIN_KEY, body: INSTALL.body }),
+                    `install as ${user} with a key beside the session`,
+                    '`manage_metadata`',
+                );
+                expect(fetchCalls).toEqual([]);
+            });
+        }
+
+        it('a permission store that cannot be read is an outage, not a 403, and nothing is sent', async () => {
+            const { rawApp, fetchCalls } = await mount(mode, { outage: true });
+            const outcome = await rawApp.routes.get(INSTALL.route)!(makeC(INSTALL.path, { user: ADMIN, body: INSTALL.body })).then(
+                (res: any) => ({ answered: res }),
+                (err: unknown) => ({ thrown: err }),
+            );
+            expect('thrown' in outcome && isAuthzStoreUnavailableError(outcome.thrown), JSON.stringify(outcome)).toBe(true);
+            expect(fetchCalls).toEqual([]);
+        });
+
+        describe('under a walled tenancy posture', () => {
+            for (const credential of ['service key', 'device token'] as const) {
+                const shape = credential === 'device token' ? { serviceKey: '' } : {};
+                it(`refuses an organization's manage_metadata holder as the install-local doors do, sending nothing (${credential})`, async () => {
+                    const { drive, fetchCalls } = await mount(mode, { ...shape, tenancy: WALL });
+                    expectInstallRefusal(
+                        await drive(INSTALL.route, INSTALL.path, { user: ORG_AUTHOR, body: INSTALL.body }),
+                        'install as an organization author under the wall',
+                        'requires the platform operator',
+                    );
+                    expect(fetchCalls).toEqual([]);
+                });
+
+                it(`still refuses a caller without the capability on the capability (${credential})`, async () => {
+                    const { drive, fetchCalls } = await mount(mode, { ...shape, tenancy: WALL });
+                    expectInstallRefusal(await drive(INSTALL.route, INSTALL.path, { user: MEMBER, body: INSTALL.body }), 'install as a member under the wall', '`manage_metadata`');
+                    expect(fetchCalls).toEqual([]);
+                });
+
+                it(`CONTROL — the platform operator installs (${credential})`, async () => {
+                    const { drive, fetchCalls } = await mount(mode, { ...shape, tenancy: WALL });
+                    const res = await drive(INSTALL.route, INSTALL.path, { user: ADMIN, body: INSTALL.body });
+                    expect(res.status, JSON.stringify(res.payload)).toBe(200);
+                    expect(installCalls(fetchCalls)).toHaveLength(1);
+                });
+            }
+        });
+    });
+}
