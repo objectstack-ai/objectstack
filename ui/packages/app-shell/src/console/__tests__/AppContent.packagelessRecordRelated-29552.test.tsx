@@ -55,6 +55,9 @@ import { deriveRelatedLists } from '../../utils/deriveRelatedLists';
 import '@objectstack/lint';
 // The metadata admin's tool-binding fields load it lazily too: same reason.
 import '@objectstack/metadata-core';
+// The expression scope and the metadata admin's CEL authoring load these lazily: same reason.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-designer')>()),
