@@ -379,11 +379,10 @@ function RunOutcome({
   if (result.kind === 'offline') {
     return <Notice testId="agent-run-offline" icon={XCircle} title={tr('engine.agentRun.offline', locale)} />;
   }
-  if (result.kind === 'refused' && isAllowanceRefusal(result.error)) {
-    return <AllowanceRefusedNotice error={result.error} locale={locale} />;
-  }
   if (result.kind === 'refused') {
-    return <RefusedNotice status={result.status} error={result.error} writeBack={writeBack} locale={locale} />;
+    const { error } = result;
+    if (isAllowanceRefusal(error)) return <AllowanceRefusedNotice error={error} locale={locale} />;
+    return <RefusedNotice status={result.status} error={error} writeBack={writeBack} locale={locale} />;
   }
   if (result.kind === 'unknown') {
     return <OutcomeUnknownNotice status={result.status} message={result.message} onShowRuns={onShowRuns} locale={locale} />;
