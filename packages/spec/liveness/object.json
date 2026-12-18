@@ -275,8 +275,8 @@
           "status": "live",
           "verifiedAt": "2026-12-18",
           "evidenceScope": "in-repo",
-          "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms (the placing group's formColumns become the form collection's columns, over the FK's inlineColumns); ui/packages/plugin-form/src/MasterDetailForm.tsx (draws the entry grid from the collection's columns)",
-          "note": "#41414 (ruling 7732150933 Q4). The entry grid's columns on the parent's create and edit forms, strict InlineGridColumnSchema entries. Win over the FK's inlineColumns; absent, that key, else derived columns. Refused on a group without `relatedList`."
+          "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms (the placing group's formColumns become the form collection's columns, over the FK's inlineColumns; the form draws them exactly as it draws inlineColumns, hydrated by plugin-form/deriveMasterDetail.ts#hydrateColumns)",
+          "note": "#41414 (ruling 7732150933 Q4). The entry grid's columns on the parent's create and edit forms, strict InlineGridColumnSchema entries. Win over the FK's inlineColumns; absent, that key, else derived columns. Refused on a group without `relatedList`. The element is the FK inlineColumns' InlineGridColumnSchema, read by the same renderer path: its child keys are deferred to field/inlineColumns (undrilled-containers.baseline.json)."
         },
         "inlineEdit": {
           "status": "live",

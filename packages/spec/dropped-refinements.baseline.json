@@ -1353,6 +1353,21 @@
         "actionLayout.record", "actionLayout.selection"
       ]
     },
+    "data/ObjectExtensionGroupPlacement": {
+      "sites": [
+        "group.in.formColumns.element"
+      ]
+    },
+    "data/ObjectExtensionPlacement": {
+      "sites": [
+        "options[2].group.in.formColumns.element"
+      ]
+    },
+    "data/ObjectFieldGroup": {
+      "sites": [
+        "in.formColumns.element"
+      ]
+    },
     "data/OracleConfig": {
       "sites": [
         "",
