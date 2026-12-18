@@ -28,6 +28,11 @@ export const entry: SemanticMigration = {
     'Each dashboard parses without a `custom` issue at `widgets[i].id` of the form "This dashboard declares the '
     + 'widget id X twice in widgets: widgets[i] and widgets[j]", and saves. After renaming, check that every '
     + '`targetWidgets` entry and every `dashboards.NAME.widgets.ID` translation key names the widget it meant. '
+    + 'A stored `sys_metadata` dashboard that still repeats a widget id still loads, with `_diagnostics` reading '
+    + '`valid: false` and carrying this refusal, and both widgets keep rendering; its next save (draft or publish) '
+    + 'is refused until an id is renamed, and nothing rewrites it. An installed or built artifact whose dashboard '
+    + 'repeats a widget id is refused at load (`INVALID_ARTIFACT_PACKAGE_ENTRY`), which refuses the whole '
+    + 'artifact, so install, upgrade and boot stop on it until the package is rebuilt with the id renamed. '
     + 'Measured before the change: no authored dashboard in this repository\'s examples, platform objects, docs or '
     + 'skills, and none in HotCRM, repeats a widget id.',
   relevantWhen: { kind: 'stack-declares', keys: ['dashboards'] },
