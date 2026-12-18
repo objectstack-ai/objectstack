@@ -324,7 +324,7 @@ describe('[#41033] the uninstall heal, a handed-back view container and the host
         } as unknown as LentEnvelopeRow['host'];
         recordLentEnvelope(registry, 'view', 'account', undefined, {
             host, type: 'view', canonicalType: 'view', name: 'account', member: undefined, data: container,
-            options: { packageId: null }, lender: LEFT, registered,
+            options: { packageId: null, organizationId: null }, lender: LEFT, registered,
         });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         try {
