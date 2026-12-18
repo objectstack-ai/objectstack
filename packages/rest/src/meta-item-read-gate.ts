@@ -97,6 +97,7 @@ import { metaRepresentationCaching } from './meta-representation-validator.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
+import { metaItemStateValueRefusalMessage } from './meta-item-state-value.js';
 import { readSingleQueryValue, repeatedQueryParamMessage } from './query-multiplicity.js';
 import {
     metaListFilterNotServedRefusal,
@@ -2776,7 +2777,7 @@ export interface MetaItemQueryRefusal {
     readonly code: 'VALIDATION_ERROR';
     readonly message: string;
     readonly rule: 'unknown-parameter' | 'repeated-parameter' | 'layered-member' | 'bracketed-parameter' | 'names-on-package'
-        | 'caller-package' | 'filter-not-served';
+        | 'caller-package' | 'filter-not-served' | 'state-value';
 }
 
 /**
@@ -2810,6 +2811,13 @@ export interface MetaItemQueryRefusal {
  *     that does not serve it; an unnamed type fails closed). `all` names no
  *     package, as it does for `?package=`. Answered at the entry, with rules 1
  *     and 2, and asked before rule 3, which the transports answer later.
+ *  5. **`item` only: the value of `?state=`** ([#41943],
+ *     `metaItemStateValueRefusalMessage` in `./meta-item-state-value.ts`) —
+ *     a value outside the lifecycle vocabulary `GetMetaItemRequestSchema.state`
+ *     declares (`active`, `draft`, in any case), blank included, is refused
+ *     rather than read as an absent switch and answered with the active item.
+ *     Answered at the entry, with rules 1, 2 and 4; asked after rule 4 and
+ *     before rule 3.
  *
  * `undefined` — go on, nothing sent — otherwise. A query that is not an object
  * carries no name, so it is judged by rule 3 alone (and passes it).
@@ -2850,6 +2858,11 @@ export function metaItemQueryRefusal(
     if (door === 'item' && query && typeof query === 'object') {
         const message = metaItemCallerPackageRefusalMessage(query as Readonly<Record<string, unknown>>, target?.type);
         if (message !== undefined) return { status: 400, code: 'VALIDATION_ERROR', message, rule: 'caller-package' };
+        // [#41943] Rule 5: a `?state=` value the read does not understand.
+        const stateMessage = metaItemStateValueRefusalMessage(query as Readonly<Record<string, unknown>>);
+        if (stateMessage !== undefined) {
+            return { status: 400, code: 'VALIDATION_ERROR', message: stateMessage, rule: 'state-value' };
+        }
     }
     if (door === 'item'
         && wantsMetaItemLayers(query as Readonly<Record<string, unknown>> | undefined)
