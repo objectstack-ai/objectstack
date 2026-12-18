@@ -9,8 +9,9 @@
  * `AppContent` (for the route, the chrome and the recent-items tracker),
  * `useActionModal` (mounted at the console root) and `useNavMemberGates` (the
  * sidebar's capability prune). The open path now reads the app's object scope:
- * `?package=` with the app's package id, and by name the route's object and
- * its lookup targets when the package does not hold them.
+ * the route's object by name, and its lookup targets and the chrome's named
+ * objects in `?names=` presence reads; since objectstack#41809 it asks no
+ * `?package=` list (that stays with page and dashboard routes).
  *
  * The harness is the REAL `MetadataProvider`, with a client double that records
  * each call as its URL would read, under the real `AppContent`. The chrome is a
@@ -250,25 +251,28 @@ afterEach(() => {
 });
 
 describe('one console open asks for the app\'s objects, not the whole registry (objectui#12811)', () => {
-  it('asks `meta/object` with the app\'s package, and by name only the objects outside it the open reads', async () => {
+  // objectstack#41809 — a list route asks no package list: its object by name,
+  // and in `?names=` presence reads the objects it and the chrome name.
+  it('asks no package list: its object by name, and in presence reads only the objects the open names', async () => {
     boot('/apps/crm/crm_account');
     await waitFor(() => expect(screen.getByTestId('object-view')).toBeInTheDocument());
     await waitFor(() => expect(screen.getByTestId('cloud-only-entry')).toHaveTextContent('false'));
     await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('sys_user'));
 
     expect(objectCalls()).not.toContain('object');
-    expect(objectCalls()[0]).toBe(`object?package=${CRM}`);
-    // The route's lookup target outside the package, and the object the app's
+    expect(objectCalls().some((c) => c.startsWith('object?package='))).toBe(false);
+    // The route's lookup target, and the object the app's
     // `requiresObject` entry names, each in a `?names=` presence read
     // (objectstack#34244): the unregistered `cloud_only` is never asked by
     // name, and the gate still hides its entry; the served `sys_user` is
     // answered by its presence read and not asked again (objectstack#35306).
     expect([...objectCalls()].sort()).toEqual(
-      [`object?package=${CRM}`, 'object?names=cloud_only', 'object?names=sys_user'].sort(),
+      ['object/crm_account', 'object?names=cloud_only', 'object?names=sys_user'].sort(),
     );
-    // The route element and the chrome are handed the scope.
-    expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account,crm_contact,sys_user');
-    expect(screen.getByTestId('console-layout').getAttribute('data-chrome-objects')).toBe('crm_account,crm_contact,sys_user');
+    // The route element and the chrome are handed the scope: the objects the
+    // route names, not the rest of its package (`crm_contact`).
+    expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account,sys_user');
+    expect(screen.getByTestId('console-layout').getAttribute('data-chrome-objects')).toBe('crm_account,sys_user');
   });
 
   it('an app item with no package id asks the route object and its lookup target by name, never the whole registry (objectstack#29416)', async () => {
@@ -297,7 +301,9 @@ describe('one console open asks for the app\'s objects, not the whole registry (
 
     // Then it lands on its first entry, which reads its own names by name; the
     // whole registry is read at no point.
-    expect(objectCalls().slice(0, 2)).toEqual(['object?package=app.platform', 'object?names=cloud_only']);
+    // objectstack#41809 — and asks no package list on the way.
+    expect(objectCalls().slice(0, 2)).toEqual(['object?names=cloud_only', 'object/crm_account']);
+    expect(objectCalls().some((c) => c.startsWith('object?package='))).toBe(false);
     expect(objectCalls()).not.toContain('object');
   });
 
@@ -325,14 +331,14 @@ describe('an object outside the package is read by name, behind the skeleton (ob
   it('does not hold the route for its lookup targets: they are asked beside it, and the list renders meanwhile', async () => {
     server.holdNames = true;
     boot('/apps/crm/crm_account');
-    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account,crm_contact'));
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
     // The lookup target is asked in a `?names=` presence read (objectstack#34188),
     // whose served answer is its definition (objectstack#35306): wait for that
     // read, never assume it went out in the same render as the list's first
     // paint. It is held, so the list drawn without it is still the route not
     // waiting for it.
     await waitFor(() => expect(server.calls).toContain('object?names=sys_user'));
-    expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account,crm_contact');
+    expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account');
     expect(screen.getByTestId('object-view')).not.toHaveTextContent('sys_user');
 
     act(() => server.release());
@@ -372,9 +378,9 @@ describe("objectstack#41809 — an object's create, edit and data routes read th
 
     expect(objectCalls()).not.toContain('object');
     expect([...objectCalls()].sort()).toEqual(
-      [`object?package=${CRM}`, 'object?names=cloud_only', 'object?names=sys_user'].sort(),
+      ['object/crm_account', 'object?names=cloud_only', 'object?names=sys_user'].sort(),
     );
-    expect(screen.getByTestId(testId)).toHaveTextContent('crm_account,crm_contact,sys_user');
+    expect(screen.getByTestId(testId)).toHaveTextContent('crm_account,sys_user');
   });
 
   it('CONTROL: the record form overlay (?form=) still reads the whole registry', async () => {
