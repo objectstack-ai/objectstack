@@ -323,6 +323,28 @@ else.
   keep. See [#4706](https://github.com/objectstack-ai/objectstack/issues/4706).
 </Callout>
 
+**Equality and membership on text** (`$eq`, implicit equality, `$ne`, `$in`, `$nin`,
+and `?field=value` on a list URL) are exact too: `{ status: 'ACTIVE' }` does not
+match `active`, and `{ name: { $ne: 'northwind' } }` keeps `Northwind`. On SQLite and
+PostgreSQL that is the database's own comparison. On MySQL and MariaDB it holds for
+every table the platform creates on a `utf8mb4` database: those tables take a binary
+collation (`utf8mb4_0900_bin` on MySQL 8.0.17 and later, `utf8mb4_nopad_bin` on
+MariaDB), so a unique text field accepts `Acme` beside `acme`, a grouped count keeps
+them apart, and sorting on a text column is code-point order (`Z` before `a`).
+
+<Callout type="warn">
+  **Where text equality still follows the database's collation.** A MySQL or
+  MariaDB table created before this behaviour shipped keeps the collation it was
+  created with (the default folds case and accents) until it is converted; a
+  database that is not `utf8mb4` and a MySQL older than 8.0.17 keep their default,
+  and the driver logs a warning the first time it creates a table there; an [external
+  datasource](/docs/data-modeling/external-datasources) follows the remote
+  database's collation. On a database that holds both old and new tables, a
+  relation filter from an old table into a new one still answers the right rows but
+  cannot use the index of the old table's column, so it is slower until the old
+  table is converted.
+</Callout>
+
 The comparand is always matched **literally**. `%` and `_` are ordinary characters,
 not `LIKE` wildcards, and `.` / `*` / `+` are ordinary characters, not regex
 metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`.
