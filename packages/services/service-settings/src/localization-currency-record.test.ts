@@ -255,8 +255,15 @@ describe('home currency record — the boot check', () => {
     const db = database({ objects: [NOTE] });
     db.addRate(ORG);
     db.addRate(ORG, 'JPY');
-    await expect(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'GBP' }), db.engine)).resolves.toBeUndefined();
+    const lines: string[] = [];
+    const logger = { warn: (m: string) => lines.push(m), info: (m: string) => lines.push(m) };
+    await expect(enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'GBP' }), db.engine, { logger })).resolves.toBeUndefined();
     expect(db.recordOf(ORG)).toBe('GBP');
+    // The boot names what it recorded, and for whom.
+    expect(lines).toEqual([expect.stringContaining(`recorded the home currency (GBP) of organization ${ORG}`)]);
+    lines.splice(0);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'GBP' }), db.engine, { logger });
+    expect(lines).toEqual([]);
   });
 
   it('a boot never drops a record: one that sees the currency unused still refuses another pin', async () => {
