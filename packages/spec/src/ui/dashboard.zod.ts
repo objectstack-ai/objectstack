@@ -16,6 +16,7 @@ import { ChartTypeSchema, ChartConfigSchema, type ChartType } from './chart.zod'
 import { ActionType } from './action.zod';
 import { navigationTargetRefusal } from './navigation-target';
 import { duplicateGlobalFilterNames, reservedDateRangeGlobalFilters } from './duplicate-global-filter-names';
+import { duplicateWidgetIds } from './duplicate-widget-ids';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 // `AriaPropsSchema` is no longer imported here: `widgets[].aria` was retired
 // (#5010). The shape itself is NOT removed — it stays live on `page.aria` /
@@ -1711,6 +1712,26 @@ function refuseDuplicateGlobalFilterNames(globalFilters: readonly unknown[], ctx
 }
 
 /**
+ * A dashboard's `widgets` declares each widget id once. One located issue per
+ * repeated id, at the SECOND declaration's `id`, naming the id and every index.
+ * Before this, `id` was described as unique and only its snake_case shape was
+ * checked: the dashboard save door saved and published two widgets under one
+ * id, and every reader that names a widget by its id (`targetWidgets`, the
+ * translation keys, the designer's selection) met two widgets behind one name.
+ *
+ * Attached to the array, not to the dashboard object, so the rule travels with
+ * `DashboardSchema.shape.widgets` into any mirror that takes the slot by
+ * reference, as {@link refuseDuplicateGlobalFilterNames} does. Predicate and
+ * message: `duplicate-widget-ids.ts` ({@link duplicateWidgetIds}). Not
+ * exported: the schema is the door.
+ */
+function refuseDuplicateWidgetIds(widgets: readonly unknown[], ctx: z.RefinementCtx): void {
+  for (const duplicate of duplicateWidgetIds(widgets)) {
+    ctx.addIssue({ code: 'custom', path: [duplicate.indexes[1]!, 'id'], message: duplicate.message });
+  }
+}
+
+/**
  * A dashboard that declares the built-in `dateRange` declares a filter under
  * the reserved key `dateRange`, so a `globalFilters` entry keyed `dateRange`
  * (its `name`, else its `field`) is refused, located at that entry's key.
@@ -1798,8 +1819,13 @@ export const DashboardSchema = lazySchema(() => strictObject({
   /** Structured header configuration */
   header: DashboardHeaderSchema.optional().describe('Dashboard header configuration'),
   
-  /** Collection of widgets */
-  widgets: z.array(DashboardWidgetSchema).describe('Widgets to display'),
+  /**
+   * Collection of widgets. Each widget's `id` is declared once per dashboard:
+   * refused by {@link refuseDuplicateWidgetIds}.
+   */
+  widgets: z.array(DashboardWidgetSchema)
+    .superRefine(refuseDuplicateWidgetIds)
+    .describe('Widgets to display'),
 
   /**
    * Grid column count. Absent, the renderer infers it from the widgets: 12 when
