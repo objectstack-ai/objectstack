@@ -96,6 +96,18 @@ export const RecordPageExplainOperationSchema = z.enum(['update', 'delete', 'tra
 export type RecordPageExplainOperation = z.input<typeof RecordPageExplainOperationSchema>;
 export type RecordPageExplainOperationParsed = z.infer<typeof RecordPageExplainOperationSchema>;
 
+/**
+ * [#41787] How much of each access decision the `explain` part answers.
+ * `decision` (the default) is the whole `ExplainDecisionSchema` report, as
+ * `POST /security/explain` answers it — the principal, every layer's trace and
+ * the composed read filter. `verdict` is the bottom line alone
+ * (`RecordPageExplainVerdictSchema`): what a record page gates its header
+ * actions on, a fraction of the report's size.
+ */
+export const RecordPageExplainFormSchema = z.enum(['decision', 'verdict']);
+export type RecordPageExplainForm = z.input<typeof RecordPageExplainFormSchema>;
+export type RecordPageExplainFormParsed = z.infer<typeof RecordPageExplainFormSchema>;
+
 /** One related list a record page draws. */
 export const RecordPageRelatedRequestSchema = lazySchema(() => z.object({
   object: z.string().min(1).describe('The child object whose records the list shows.'),
@@ -215,6 +227,10 @@ export const RecordPageRequestSchema = lazySchema(() => z.object({
   explain: z.array(RecordPageExplainOperationSchema).optional().describe(
     'The operations to answer a record-grained access verdict for, as `POST /security/explain` answers them '
     + 'with this record id.',
+  ),
+  explainForm: RecordPageExplainFormSchema.optional().describe(
+    'How much of each access decision the `explain` part answers: `decision` (the default) is the whole report '
+    + '`POST /security/explain` answers; `verdict` is its bottom line alone (`RecordPageExplainVerdictSchema`).',
   ),
   fieldAccess: z.boolean().optional().describe(
     'Return the caller\'s field projection of the record, as `GET /data/{object}/{id}/field-access` does.',
@@ -367,8 +383,34 @@ export const RecordPageDiscussionSchema = lazySchema(() => z.object({
 export type RecordPageDiscussion = z.input<typeof RecordPageDiscussionSchema>;
 export type RecordPageDiscussionParsed = z.infer<typeof RecordPageDiscussionSchema>;
 
-/** One requested operation's access decision, or the refusal of the explain read. */
-export const RecordPageExplainAnswerSchema = lazySchema(() => z.union([ExplainDecisionSchema, RecordPagePartErrorSchema]));
+/**
+ * [#41787] One operation's access verdict, the `explain` part's answer when the
+ * request asks `explainForm: 'verdict'`: the decision's bottom line (`allowed`),
+ * what it is about (`object`, `operation`) and its record-grained verdict
+ * (`record`: `visible` and the deciding layer), each exactly as the whole
+ * decision carries it, without the principal, the per-layer trace or the read
+ * filter. `queueClaim` carries the one fact of the trace a page acts on: on a
+ * `transfer` verdict, whether the engine reports the transfer as a queue claim
+ * (a layer's record attribution carries the `queue_claim` rule with effect
+ * `admits`, ADR-0142 D4), which a caller with no transfer grant may still make.
+ */
+export const RecordPageExplainVerdictSchema = lazySchema(() => ExplainDecisionSchema
+  .pick({ allowed: true, object: true, operation: true, record: true })
+  .extend({
+    queueClaim: z.boolean().optional().describe(
+      'On a `transfer` verdict only: whether the transfer is a queue claim — a layer\'s record attribution carries the '
+      + '`queue_claim` rule with effect `admits` (ADR-0142 D4). Omitted for every other operation.',
+    ),
+  })
+  .strict());
+export type RecordPageExplainVerdict = z.input<typeof RecordPageExplainVerdictSchema>;
+export type RecordPageExplainVerdictParsed = z.infer<typeof RecordPageExplainVerdictSchema>;
+
+/**
+ * One requested operation's access decision — the whole report, or its verdict
+ * when the request asked `explainForm: 'verdict'` — or the refusal of the explain read.
+ */
+export const RecordPageExplainAnswerSchema = lazySchema(() => z.union([ExplainDecisionSchema, RecordPageExplainVerdictSchema, RecordPagePartErrorSchema]));
 export type RecordPageExplainAnswer = z.input<typeof RecordPageExplainAnswerSchema>;
 export type RecordPageExplainAnswerParsed = z.infer<typeof RecordPageExplainAnswerSchema>;
 
@@ -389,7 +431,10 @@ export const RecordPageResponseSchema = lazySchema(() => z.object({
   fieldAccess: z.union([GetRecordFieldAccessResponseSchema, RecordPagePartErrorSchema]).optional().describe(
     'The field projection, when the request asked for it.',
   ),
-  explain: z.object(explainAnswerShape()).optional().describe('One access decision per requested operation, keyed by operation, when the request asked for any.'),
+  explain: z.object(explainAnswerShape()).optional().describe(
+    'One access decision per requested operation, keyed by operation, when the request asked for any: the whole '
+    + 'decision, or its verdict when the request asked `explainForm: \'verdict\'`.',
+  ),
   approvals: z.union([RecordPageApprovalsSchema, RecordPagePartErrorSchema]).optional().describe(
     'The approval part, when the request asked for it.',
   ),

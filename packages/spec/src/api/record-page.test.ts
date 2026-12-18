@@ -11,6 +11,7 @@ import {
   RecordPageApprovalsSchema,
   RecordPageDiscussionSchema,
   RecordPageExplainOperationSchema,
+  RecordPageExplainVerdictSchema,
   RecordPageRelatedAnswerSchema,
   RecordPageRequestSchema,
   RecordPageResponseSchema,
@@ -47,6 +48,31 @@ describe('[#27627] the explain part carries exactly the operations the request a
       const answer = { ...base, explain: { [operation]: { error: refusal } } };
       expect(RecordPageResponseSchema.safeParse(answer).success, operation).toBe(true);
     }
+  });
+});
+
+describe('[#41787] the explain part answers a verdict when the request asks for one', () => {
+  const verdict = { allowed: false, object: 'account', operation: 'update', record: { recordId: 'a1', visible: false, decidedBy: 'sharing' } };
+
+  it('the request names the form, and only the two forms', () => {
+    for (const explainForm of ['decision', 'verdict']) {
+      expect(RecordPageRequestSchema.safeParse({ explain: ['update'], explainForm }).success, explainForm).toBe(true);
+    }
+    expect(RecordPageRequestSchema.safeParse({ explain: ['update'], explainForm: 'summary' }).success).toBe(false);
+  });
+
+  it('a verdict is the bottom line and the record verdict, and nothing of the trace', () => {
+    expect(RecordPageExplainVerdictSchema.safeParse(verdict).success).toBe(true);
+    expect(RecordPageExplainVerdictSchema.safeParse({ ...verdict, operation: 'transfer', queueClaim: true }).success).toBe(true);
+    for (const extra of [{ layers: [] }, { principal: { userId: 'u1' } }, { readFilter: null }]) {
+      expect(RecordPageExplainVerdictSchema.safeParse({ ...verdict, ...extra }).success, JSON.stringify(extra)).toBe(false);
+    }
+  });
+
+  it('the response carries a verdict under each operation', () => {
+    const base = { object: 'account', id: 'a1', record: { id: 'a1' }, related: [] };
+    const parsed = RecordPageResponseSchema.parse({ ...base, explain: { update: verdict } });
+    expect(parsed.explain?.update).toEqual(verdict);
   });
 });
 

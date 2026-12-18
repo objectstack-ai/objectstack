@@ -216,6 +216,85 @@ describe('#40917 AgentBackgroundPanel — why it is not running', () => {
   });
 });
 
+// #41839 — under `free_plan` the panel offers no step the free plan refuses or does not draw: the trigger card
+// has no "Change in the form" (the cloud free plan refuses the agent save), and the unbound empty state does
+// not point at a Bind button the strip does not draw. Every other reason keeps both as they were.
+describe('#41839 AgentBackgroundPanel — free plan offers no step it cannot take', () => {
+  const freePlan = (over: Partial<AiAgentBackground> = {}) =>
+    ready(
+      background({
+        account: null,
+        switch: { enabled: false },
+        notRunningReason: 'free_plan',
+        links: { plan: 'https://cloud.test/billing/plans' },
+        ...over,
+      }),
+    );
+
+  it.each([
+    ['en', 'Background runs use an AI service account’s identity, never a person’s. Bind one after upgrading to a paid plan.', /Bind account|Change in the form/],
+    ['zh-CN', '后台运行只用 AI 服务账号的身份，不会用任何人的身份。升级到付费套餐后再绑定账号。', /「绑定账号」|在表单里修改/],
+  ])('%s: no trigger edit link, and the unbound hint names the upgrade, not a missing button', (locale, hint, dangling) => {
+    renderPanel(freePlan(), { locale });
+    expect(screen.queryByTestId('agent-background-edit-trigger')).toBeNull();
+    expect(screen.queryByTestId('agent-background-bind')).toBeNull();
+    expect(screen.getByTestId('agent-background-unbound-hint').textContent).toBe(hint);
+    expect(screen.getByTestId('agent-background-panel').textContent).not.toMatch(dangling);
+    // The strip's one next step is still the plans link.
+    expect(screen.getByTestId('agent-background-plan').getAttribute('href')).toBe('https://cloud.test/billing/plans');
+  });
+
+  it('free plan with no published trigger: the card says there is none and offers no edit', () => {
+    renderPanel(freePlan(), { publishedTrigger: undefined, draftTrigger: undefined });
+    expect(screen.getByTestId('agent-background-no-trigger')).toBeTruthy();
+    expect(screen.queryByTestId('agent-background-edit-trigger')).toBeNull();
+  });
+
+  it('free plan, read only: the identity sentence alone, with no upgrade step', () => {
+    renderPanel(freePlan({ canChange: false }));
+    expect(screen.getByTestId('agent-background-unbound-hint').textContent).toBe(
+      'Background runs use an AI service account’s identity, never a person’s.',
+    );
+    expect(screen.queryByTestId('agent-background-edit-trigger')).toBeNull();
+  });
+
+  it('no account (the strip draws Bind): the trigger edit link and the hint that points at Bind stay', () => {
+    renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason: 'no_account' })));
+    expect(screen.getByTestId('agent-background-bind')).toBeTruthy();
+    expect(screen.getByTestId('agent-background-edit-trigger').textContent).toBe('Change in the form');
+    expect(screen.getByTestId('agent-background-unbound-hint').textContent).toContain('Use “Bind account” above');
+  });
+
+  it.each(['agent_disabled', 'agent_inactive', 'no_trigger'] as const)(
+    '%s and unbound: the strip draws no Bind, so the hint does not point at one; the edit link stays',
+    (notRunningReason) => {
+      renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason })));
+      expect(screen.queryByTestId('agent-background-bind')).toBeNull();
+      expect(screen.getByTestId('agent-background-unbound-hint').textContent).not.toContain('Bind account');
+      expect(screen.getByTestId('agent-background-edit-trigger')).toBeTruthy();
+    },
+  );
+
+  it.each(['paused', 'no_seat', 'account_suspended'] as const)('%s: the trigger edit link stays', (notRunningReason) => {
+    renderPanel(
+      ready(
+        background({
+          account: { ...ACCOUNT, state: notRunningReason === 'no_seat' ? 'no_seat' : notRunningReason === 'account_suspended' ? 'suspended' : 'ok' },
+          switch: { enabled: false },
+          notRunningReason,
+        }),
+      ),
+    );
+    expect(screen.getByTestId('agent-background-edit-trigger')).toBeTruthy();
+  });
+
+  it('running: the trigger edit link stays', () => {
+    renderPanel(ready(background()));
+    expect(screen.getByTestId('agent-background-running')).toBeTruthy();
+    expect(screen.getByTestId('agent-background-edit-trigger')).toBeTruthy();
+  });
+});
+
 describe('#40917 AgentBackgroundPanel — running', () => {
   it('says it runs, on which save, as whom and into which field, with the latest run and the last day', () => {
     renderPanel(

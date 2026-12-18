@@ -1788,7 +1788,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                   <ObjectView dataSource={dataSource} objects={allObjects} onEdit={handleEdit} externalRefreshKey={refreshKey} />
                 } />
                 <Route path=":objectName/new" element={
-                  <RecordFormPage mode="create" />
+                  <RecordFormPage mode="create" objects={allObjects} />
                 } />
                 <Route path=":objectName/view/:viewId" element={
                   <ObjectView dataSource={dataSource} objects={allObjects} onEdit={handleEdit} externalRefreshKey={refreshKey} />
@@ -1804,7 +1804,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                   <RecordDetailView dataSource={dataSource} objects={allObjects} onEdit={handleEdit} />
                 } />
                 <Route path=":objectName/record/:recordId/edit" element={
-                  <RecordFormPage mode="edit" />
+                  <RecordFormPage mode="edit" objects={allObjects} />
                 } />
                 <Route path={RECORD_NAMED_PAGE_ROUTE} element={
                   <RecordDetailView dataSource={dataSource} objects={allObjects} onEdit={handleEdit} />

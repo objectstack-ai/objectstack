@@ -3528,6 +3528,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBackground.account.none': 'No account bound',
   'engine.agentBackground.account.noneHint': 'Background runs use an AI service account’s identity, never a person’s. Use “Bind account” above to pick one or register a new one.',
   'engine.agentBackground.account.noneHintReadOnly': 'Background runs use an AI service account’s identity, never a person’s.',
+  'engine.agentBackground.account.noneHintFreePlan': 'Background runs use an AI service account’s identity, never a person’s. Bind one after upgrading to a paid plan.',
   'engine.agentBackground.switch.title': 'Background runs',
   'engine.agentBackground.switch.on': 'On',
   'engine.agentBackground.switch.off': 'Off',

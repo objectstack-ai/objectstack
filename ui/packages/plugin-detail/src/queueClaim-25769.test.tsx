@@ -97,8 +97,17 @@ describe('queueClaimAdmitted — reads the server’s claim attribution, nothing
     })).toBe(false);
   });
 
+  it('reads the record page verdict form\'s queueClaim as the same fact (objectstack#41787)', () => {
+    const verdict = { allowed: true, object: 'case', operation: 'transfer', record: { recordId: 'r1', visible: true } };
+    expect(queueClaimAdmitted({ ...verdict, queueClaim: true })).toBe(true);
+    expect(queueClaimAdmitted({ ...verdict, queueClaim: false })).toBe(false);
+    // The form's own fact wins over any trace beside it.
+    expect(queueClaimAdmitted({ ...decision('admits'), queueClaim: false })).toBe(false);
+  });
+
   it('is false on a malformed answer', () => {
     expect(queueClaimAdmitted(null)).toBe(false);
+    expect(queueClaimAdmitted({ queueClaim: 'yes' })).toBe(false);
     expect(queueClaimAdmitted({ layers: 'x' })).toBe(false);
     expect(queueClaimAdmitted({ layers: [null, { record: null }] })).toBe(false);
   });

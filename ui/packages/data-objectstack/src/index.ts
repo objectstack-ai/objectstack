@@ -124,6 +124,7 @@ import {
 // widen this package's published face.
 import { readErrorEnvelope } from './error-envelope';
 import { createObjectStackUploadAdapter } from './upload-adapter';
+import { recordPageNamedObjects, writeStalesRecordPage } from './recordPageStaleness';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -3747,11 +3748,14 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // objectstack#27627 — record page payloads (`getRecordPage`) on the wire,
   // keyed by resource + record id + serialized request, shared the same way;
   // and the ones a stepper asked for ahead of the open (`prefetchRecordPage`),
-  // each taken once by the open it was asked for. A write to ANY resource
-  // drops both (see `dropInflightReads`): a payload carries the counts and
-  // rows of other objects' records, so no write leaves it current.
+  // each taken once by the open it was asked for. A write drops both (see
+  // `dropInflightReads`): a payload carries the counts and rows of other
+  // objects' records, so almost no write leaves it current — the rule, and
+  // its one exception, live in `./recordPageStaleness`. `recordPageNames`
+  // holds the objects each held key's request names, for that rule.
   private inflightRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
   private prefetchedRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
+  private recordPageNames = new Map<string, readonly string[]>();
   // objectstack#27626 — `getRecordFieldAccess` asks, keyed by resource + id.
   // One record open asked the same projection four times in the same
   // millisecond (`record:details`, `record:highlights`, the form and the
@@ -4443,8 +4447,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     for (const key of Array.from(this.inflightFindOnes.keys())) {
       if (key.startsWith(prefix)) this.inflightFindOnes.delete(key);
     }
-    this.inflightRecordPages.clear();
-    this.prefetchedRecordPages.clear();
+    this.dropStaleRecordPages(resource);
     // objectstack#27626 — the record field projection's shared asks and its
     // remembered 404s, by the same rule.
     for (const key of Array.from(this.inflightFieldAccess.keys())) {
@@ -4452,6 +4455,22 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     }
     for (const key of Array.from(this.unansweredFieldAccess)) {
       if (key.startsWith(prefix)) this.unansweredFieldAccess.delete(key);
+    }
+  }
+
+  /**
+   * Drop the record page payloads a write to `resource` stales (objectstack#41789,
+   * `./recordPageStaleness`), on the wire and prefetched alike, and forget the
+   * names of keys neither map holds any more.
+   */
+  private dropStaleRecordPages(resource: string): void {
+    for (const held of [this.inflightRecordPages, this.prefetchedRecordPages]) {
+      for (const key of Array.from(held.keys())) {
+        if (writeStalesRecordPage(resource, this.recordPageNames.get(key))) held.delete(key);
+      }
+    }
+    for (const key of Array.from(this.recordPageNames.keys())) {
+      if (!this.inflightRecordPages.has(key) && !this.prefetchedRecordPages.has(key)) this.recordPageNames.delete(key);
     }
   }
 
@@ -8490,6 +8509,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   async getRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
     const key = recordPageKey(resource, id, request);
+    this.recordPageNames.set(key, recordPageNamedObjects(resource, request));
     const prefetched = this.prefetchedRecordPages.get(key);
     if (prefetched) {
       // Taken once, and shared like a read of its own while it is out, so a
@@ -8503,11 +8523,13 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   /**
    * Ask {@link getRecordPage} ahead of the open it serves — the previous and
    * next record of a stepper. Holds at most {@link PREFETCHED_RECORD_PAGES}
-   * answers, the newest; a write to any resource drops them all.
+   * answers, the newest; a write drops the ones it stales
+   * (`./recordPageStaleness`).
    */
   prefetchRecordPage(resource: string, id: string, request: RecordPageRequest): void {
     const key = recordPageKey(resource, id, request);
     if (this.prefetchedRecordPages.has(key) || this.inflightRecordPages.has(key)) return;
+    this.recordPageNames.set(key, recordPageNamedObjects(resource, request));
     const read = this.readRecordPage(resource, id, request);
     // Nobody may be waiting on it; a failure is the open's to see, when it asks.
     read.catch(() => undefined);
