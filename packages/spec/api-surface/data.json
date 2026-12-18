@@ -499,6 +499,7 @@
     "LocationValue (type)",
     "LocationValueSchema (const)",
     "LogicalOperatorKey (type)",
+    "LookupFilterEntrySchema (const)",
     "LookupFilterRecordReference (type)",
     "LookupFilterRecordReferenceParsed (type)",
     "LookupFilterRecordReferenceSchema (const)",

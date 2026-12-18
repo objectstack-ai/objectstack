@@ -187,6 +187,7 @@
     "LocationCoordinatesSchema": "data/LocationCoordinates",
     "LocationValue": "data/LocationValue",
     "LocationValueSchema": "data/LocationValue",
+    "LookupFilterEntrySchema": "data/LookupFilterEntry",
     "LookupFilterRecordReference": "data/LookupFilterRecordReference",
     "LookupFilterRecordReferenceSchema": "data/LookupFilterRecordReference",
     "Mapping": "data/Mapping",
