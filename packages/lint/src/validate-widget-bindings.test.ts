@@ -2389,3 +2389,87 @@ describe('[#35143] a dashboard with no widgets', () => {
     for (const fact of ['`widgets: []`', 'Studio', 'os generate dashboard']) expect(text, fact).toContain(fact);
   });
 });
+
+describe('dashboard-filter-field-unknown — a date filter bound to a field that holds no date', () => {
+  const only = (findings: ReturnType<typeof validateWidgetBindings>) =>
+    findings.filter((f) => f.rule === DASHBOARD_FILTER_FIELD_UNKNOWN);
+
+  /**
+   * The card's reproduction, shrunk: an account object with a text, a select,
+   * a number, a lookup and two date-typed fields, one widget over it, and a
+   * dashboard `dateRange` on a date field. `dash` overrides the dashboard tail,
+   * `widget` the widget.
+   */
+  function stack(dash: Record<string, unknown> = {}, widget: Record<string, unknown> = {}) {
+    return {
+      objects: [
+        { name: 'crm_owner', fields: [{ name: 'name', type: 'text' }, { name: 'hired_on', type: 'date' }] },
+        { name: 'crm_account', fields: [
+          { name: 'name', type: 'text' },
+          { name: 'industry', type: 'select' },
+          { name: 'employees', type: 'number' },
+          { name: 'owner', type: 'lookup', reference: 'crm_owner' },
+          { name: 'signed_on', type: 'date' },
+          { name: 'last_contact_at', type: 'datetime' },
+          { name: 'opens_at', type: 'time' },
+        ] },
+      ],
+      datasets: [
+        { name: 'account_metrics', object: 'crm_account', include: ['owner'],
+          dimensions: [{ name: 'industry', field: 'industry' }],
+          measures: [{ name: 'account_count', aggregate: 'count' }] },
+      ],
+      dashboards: [{
+        name: 'qadash_filters',
+        dateRange: { field: 'signed_on', defaultRange: 'last_90_days' },
+        widgets: [{ id: 'q_accounts', type: 'metric', dataset: 'account_metrics', values: ['account_count'], ...widget }],
+        ...dash,
+      }],
+    };
+  }
+
+  it('refuses a dateRange re-target onto a select field, naming the field, its type and the fix', () => {
+    const findings = only(validateWidgetBindings(stack({}, { filterBindings: { dateRange: 'industry' } })));
+    expect(findings.map((f) => [f.severity, f.path])).toEqual([['error', 'dashboards[0].widgets[0]']]);
+    expect(findings[0].message).toContain('`industry`');
+    expect(findings[0].message).toContain('`select`');
+    expect(findings[0].hint).toContain('filterBindings: { dateRange: false }');
+  });
+
+  it('refuses the dashboard-level dateRange.field on a field that holds no date (inherited binding)', () => {
+    const findings = only(validateWidgetBindings(stack({ dateRange: { field: 'name' } })));
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain('inherits dashboard filter `dateRange(name)`');
+  });
+
+  it.each([['employees'], ['owner'], ['opens_at'], ['owner.name']])('refuses a dateRange bound to %s', (field) => {
+    expect(only(validateWidgetBindings(stack({}, { filterBindings: { dateRange: field } })))).toHaveLength(1);
+  });
+
+  it.each([['signed_on'], ['last_contact_at'], ['owner.hired_on'], ['created_at']])('accepts a dateRange bound to %s', (field) => {
+    expect(only(validateWidgetBindings(stack({}, { filterBindings: { dateRange: field } })))).toEqual([]);
+  });
+
+  it('accepts the bare dateRange default (created_at is an injected datetime)', () => {
+    expect(only(validateWidgetBindings(stack({ dateRange: { defaultRange: 'this_month' } })))).toEqual([]);
+  });
+
+  it('judges a globalFilters entry of type date the same way, and leaves other filter types alone', () => {
+    const date = only(validateWidgetBindings(stack({
+      dateRange: undefined,
+      globalFilters: [{ name: 'signed', field: 'industry', type: 'date' }],
+    })));
+    expect(date).toHaveLength(1);
+    expect(date[0].message).toContain('`signed(industry)`');
+    expect(only(validateWidgetBindings(stack({
+      dateRange: undefined,
+      globalFilters: [{ name: 'signed', field: 'signed_on', type: 'date' }, { field: 'industry', type: 'select' }],
+    })))).toEqual([]);
+  });
+
+  it('does not judge a leaf of no declared type', () => {
+    const s = stack({}, { filterBindings: { dateRange: 'untyped' } });
+    (s.objects[1].fields as Array<Record<string, unknown>>).push({ name: 'untyped' });
+    expect(only(validateWidgetBindings(s))).toEqual([]);
+  });
+});
