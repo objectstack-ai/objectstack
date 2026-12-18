@@ -77,6 +77,8 @@ export const PLURAL_TO_SINGULAR: Record<string, string> = {
   positions: 'position',
   // [ADR-0168 D3.2] A pair's adjustments of an app's positions, filed as items of their own type.
   positionExtensions: 'position_extension',
+  // [ADR-0168 D3.3] A pair's adjustments of an app's permission sets, filed as items of their own type.
+  permissionExtensions: 'permission_extension',
   permissions: 'permission',
   // [ADR-0066 D1, #5870] Package-declared authorization capabilities. The
   // singular form is what the registry and the security catalog read back

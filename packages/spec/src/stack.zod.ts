@@ -89,6 +89,8 @@ import { JobSchema } from './system/job.zod';
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
 import { PositionExtensionSchema } from './identity/position-extension.zod';
+import { PermissionExtensionSchema } from './security/permission-extension.zod';
+import { applyPermissionExtensionPairGate } from './security/permission-extension-stack-gate';
 import { AUDIENCE_ANCHOR_POSITIONS } from './identity/position.zod';
 import { BUILTIN_IDENTITY_NAMES } from './identity/builtin-identity-names';
 import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-from';
@@ -1135,6 +1137,24 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    */
   permissions: z.array(PermissionSetSchema).optional().describe('Permission Sets — the ADR-0090 collection half of `permissions`; at the manifest/authoring stage the same key is the ADR-0025 capability grant instead (`ManifestSchema.permissions`)'),
   /**
+   * [ADR-0168 D3.3] Permission Extensions: the cells a customer changed on an
+   * installed app's permission set, carried by the app's paired `.custom`
+   * package (one entry per set, keyed by `extend`). Only the pair declares
+   * them; any other package is refused at the build and at the install.
+   *
+   * @example
+   * ```ts
+   * permissionExtensions: [{
+   *   extend: 'crm_sales_user',
+   *   package: 'com.example.crm',
+   *   objects: { crm_account: { allowExport: false } },
+   * }]
+   * ```
+   */
+  permissionExtensions: z.array(PermissionExtensionSchema).optional().describe(
+    'Cells changed on installed apps\' permission sets (the app\'s paired `.custom` package only)',
+  ),
+  /**
    * [ADR-0066 D1] Authorization capabilities this package DEFINES.
    *
    * The formal, EXPLICIT declaration entry point (`defineCapability`) — the
@@ -1850,6 +1870,7 @@ export const COMPOSE_KEY_DISPOSITIONS = Object.freeze({
   books: 'concat',
   positions: 'concat',
   positionExtensions: 'concat',
+  permissionExtensions: 'concat',
   permissions: 'concat',
   capabilities: 'concat',
   sharingRules: 'concat',
@@ -2566,7 +2587,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(applyCollectionItemOwnerStampGate)
   .superRefine(refuseAuthoredToolPlatformStamp)
   .superRefine(applyControlledByParentExtensionGate)
-  .superRefine(applyPositionExtensionPairGate));
+  .superRefine(applyPositionExtensionPairGate)
+  .superRefine(applyPermissionExtensionPairGate));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
@@ -3485,7 +3507,8 @@ function collectDuplicateFunctionNameErrors(config: ObjectStackDefinition): stri
  * The identity is the string the registrars key an entry by: `name` for 26
  * collections, the `(name, locale)` pair for `emailTemplates` (an i18n bundle
  * is one name across several locales), the extended object (`extend`) for
- * `objectExtensions`, the adjusted position (`extend`) for `positionExtensions`, and for `views` the slot every registrar files the entry
+ * `objectExtensions`, the adjusted position (`extend`) for `positionExtensions`, the adjusted
+ * permission set (`extend`) for `permissionExtensions`, and for `views` the slot every registrar files the entry
  * under — an aggregated container under the object it binds to
  * ({@link deriveViewContainerObject}), any other entry under its own `name`,
  * falling back to the same derivation.
@@ -3673,6 +3696,18 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
       'The runtime keeps one adjustment of a position per package, so only the last of these entries '
       + 'is applied and the others are silently dropped.',
     remedy: (position) => `Merge them into a single \`positionExtensions\` entry for '${position}'.`,
+  },
+  permissionExtensions: {
+    identity: (entry) => {
+      if (!entry || typeof entry !== 'object') return undefined;
+      const extend = (entry as { extend?: unknown }).extend;
+      return typeof extend === 'string' && extend ? extend : undefined;
+    },
+    subject: (set) => `Permission extension of '${set}'`,
+    consequence: () =>
+      'The runtime keeps one adjustment of a permission set per package, so only the last of these entries '
+      + 'is applied and the others are silently dropped.',
+    remedy: (set) => `Merge them into a single \`permissionExtensions\` entry for '${set}'.`,
   },
 } satisfies Partial<Record<keyof ObjectStackDefinition, SameStackEntryIdentity>>);
 
