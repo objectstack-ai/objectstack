@@ -321,6 +321,95 @@ describe('[#27627] POST /data/:object/:id/page', () => {
         expect(explain).not.toHaveBeenCalled();
     });
 
+    describe('[#41787] the explain part asks its operations together, and answers verdicts when asked to', () => {
+        const FULL = (operation: string, rules: unknown[] = []) => ({
+            ...DECISION(operation),
+            layers: [
+                { layer: 'object_crud', verdict: 'allow', detail: 'granted by member_default' },
+                { layer: 'sharing', verdict: 'allow', detail: 'shared', record: { outcome: 'admitted', rules } },
+            ],
+            readFilter: { owner: 'u1' },
+        });
+
+        it('every operation is on the wire before any answers: the part takes the slowest, not the sum', async () => {
+            const asked: string[] = [];
+            const release: Array<() => void> = [];
+            const explain = vi.fn((req: any) => {
+                asked.push(req.operation);
+                return new Promise((resolve) => { release.push(() => resolve(DECISION(req.operation))); });
+            });
+            const pending = boot({ security: { explain } }).call({ explain: ['update', 'delete', 'transfer'] });
+            // Resolve nothing until all three are asked: a serial loop would
+            // stop at the first and never ask the others.
+            await vi.waitFor(() => expect(asked).toEqual(['update', 'delete', 'transfer']));
+            release.reverse().forEach((go) => go());
+            const answer = await pending;
+            expect(answer.status).toBe(200);
+            const data = RecordPageResponseSchema.parse(answer.body.data);
+            expect(data.explain).toEqual({ update: DECISION('update'), delete: DECISION('delete'), transfer: DECISION('transfer') });
+        });
+
+        it('one operation\'s refusal is its own key; the others answer', async () => {
+            const explain = vi.fn(async (req: any) => {
+                if (req.operation === 'delete') throw permissionDenied();
+                return DECISION(req.operation);
+            });
+            const answer = await boot({ security: { explain } }).call({ explain: ['update', 'delete'] });
+            const data = RecordPageResponseSchema.parse(answer.body.data);
+            expect(data.explain?.update).toEqual(DECISION('update'));
+            expect(data.explain?.delete).toMatchObject({ error: { code: 'PERMISSION_DENIED', status: 403 } });
+        });
+
+        it('explainForm verdict answers the bottom line and the record verdict alone, in the schema\'s shape', async () => {
+            const explain = vi.fn(async (req: any) => FULL(req.operation));
+            const answer = await boot({ security: { explain } }).call({ explain: ['update', 'delete'], explainForm: 'verdict' });
+            expect(answer.status).toBe(200);
+            const data = RecordPageResponseSchema.parse(answer.body.data);
+            expect(explain.mock.calls.map(([req]) => req)).toEqual([
+                { object: 'account', operation: 'update', recordId: 'a1' },
+                { object: 'account', operation: 'delete', recordId: 'a1' },
+            ]);
+            const verdict = (operation: string) => ({
+                allowed: true,
+                object: 'account',
+                operation,
+                record: { recordId: 'a1', visible: true, decidedBy: 'rls' },
+            });
+            expect(answer.body.data.explain).toEqual({ update: verdict('update'), delete: verdict('delete') });
+            expect(data.explain).toEqual({ update: verdict('update'), delete: verdict('delete') });
+        });
+
+        it('a transfer verdict carries whether the trace reports a queue claim, and only an admitting one', async () => {
+            const claim = (effect: string) => [{ kind: 'queue_claim', name: 'support', effect }];
+            for (const [rules, queueClaim] of [
+                [claim('admits'), true],
+                [claim('neutral'), false],
+                [[{ kind: 'queue_membership', name: 'support', effect: 'admits' }], false],
+                [[], false],
+            ] as const) {
+                const explain = vi.fn(async (req: any) => FULL(req.operation, [...rules]));
+                const answer = await boot({ security: { explain } }).call({ explain: ['transfer', 'update'], explainForm: 'verdict' });
+                const data = RecordPageResponseSchema.parse(answer.body.data);
+                expect(data.explain?.transfer, JSON.stringify(rules)).toMatchObject({ operation: 'transfer', queueClaim });
+                expect(data.explain?.update).not.toHaveProperty('queueClaim');
+            }
+        });
+
+        it('a refusal under the verdict form is the same refusal, and the whole form is the default', async () => {
+            const explain = vi.fn(async (req: any) => {
+                if (req.operation === 'delete') throw permissionDenied();
+                return FULL(req.operation);
+            });
+            const { call } = boot({ security: { explain } });
+            const verdicts = await call({ explain: ['delete'], explainForm: 'verdict' });
+            expect(verdicts.body.data.explain.delete).toMatchObject({ error: { code: 'PERMISSION_DENIED', status: 403 } });
+            for (const body of [{ explain: ['update'] }, { explain: ['update'], explainForm: 'decision' }]) {
+                const answer = await call(body);
+                expect(answer.body.data.explain.update, JSON.stringify(body)).toEqual(FULL('update'));
+            }
+        });
+    });
+
     it('an entry that is not a relationship of the child to this object is a located 400 before anything is read', async () => {
         const { call, getData, findData } = boot();
         for (const field of ['title', 'owner', 'nope']) {
@@ -419,6 +508,7 @@ describe('[#27627] POST /data/:object/:id/page', () => {
             { related: [{ object: 'note', field: 'account', top: 51 }] },
             { related: [{ object: 'note', field: 'account', top: 3, sort: [{ field: 'title', order: 'up' }] }] },
             { explain: ['read'] },
+            { explain: ['update'], explainForm: 'summary' },
         ]) {
             const answer = await call(body);
             expect(answer.status, JSON.stringify(body)).toBe(400);
