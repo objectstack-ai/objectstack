@@ -112,6 +112,8 @@ const fr = {
     selectAll: "Tout sélectionner",
     clearAll: "Tout effacer",
     noData: "Aucune donnée",
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: "Détails non affichés pour le moment",
     noResults: "Aucun résultat trouvé",
     required: "Obligatoire",
     optional: "Facultatif",
@@ -3264,7 +3266,7 @@ const fr = {
         changePayload: 'Contenu de la modification',
         before: 'Avant',
         after: 'Après',
-        valuesNotShown: 'L’objet « {{object}} » n’est pas disponible dans cet environnement : les valeurs enregistrées sur cette ligne ne sont donc pas affichées. Elles restent conservées dans le journal d’audit.',
+        valuesNotShown: 'Les valeurs enregistrées sur cette ligne ne sont pas affichées pour le moment. Elles restent conservées dans le journal d’audit.',
         metadata: 'Métadonnées',
         system: 'Système',
       },

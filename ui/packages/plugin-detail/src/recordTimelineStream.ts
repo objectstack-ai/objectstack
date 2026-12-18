@@ -101,6 +101,8 @@ export interface AuditEntryLike {
   /** Who wrote the entry, as `sys_audit_log.user_id`: the same id `sys_activity.actor_id` holds. */
   user_id?: string | number | null;
   changes?: Array<{ field: string; label?: string; from?: unknown; to?: unknown }>;
+  /** The ledger served the entry without its recorded values (`auditRowDetailsWithheld`, `@object-ui/core`). */
+  detailsWithheld?: boolean;
 }
 
 /**
@@ -132,7 +134,9 @@ const displayOf = (value: unknown): string | undefined =>
 
 /**
  * Audit entries as `field_change` feed items. Only an entry that changed a
- * field becomes one. The record's creation is the activity stream's own
+ * field becomes one, or one whose values were not served
+ * ({@link AuditEntryLike.detailsWithheld}): it carries no changes and reads
+ * "Details not shown for now", so the write is not dropped from the stream. The record's creation is the activity stream's own
  * `created` row, so it is not said twice: its audit entry (the values the
  * record was created with) pairs onto that row ({@link mergeTimelineStream}),
  * and where it stands alone (the 变更 chip, or no activity row to pair with)
@@ -145,7 +149,8 @@ export function auditEntriesToFeedItems(
   const out: FeedItem[] = [];
   for (const entry of entries ?? []) {
     const changes = Array.isArray(entry?.changes) ? entry.changes : [];
-    if (changes.length === 0) continue;
+    const withheld = entry?.detailsWithheld === true;
+    if (changes.length === 0 && !withheld) continue;
     const at = entry.created_at instanceof Date ? entry.created_at.toISOString() : entry.created_at;
     out.push({
       id: `audit:${entry.id ?? out.length}`,
@@ -163,6 +168,7 @@ export function auditEntriesToFeedItems(
         ...(displayOf(change.to) !== undefined ? { newDisplayValue: displayOf(change.to) } : {}),
       })),
       source: 'sys_audit_log',
+      ...(withheld && changes.length === 0 ? { detailsWithheld: true } : {}),
       ...(entry.action ? { auditAction: entry.action } : {}),
       auditUserId: entry.user_id ?? null,
     } as FeedItem & AuditFeedFacts);

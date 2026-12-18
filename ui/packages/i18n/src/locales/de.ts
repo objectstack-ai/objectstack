@@ -111,6 +111,8 @@ const de = {
     selectAll: "Alle auswählen",
     clearAll: "Alle löschen",
     noData: "Keine Daten",
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: "Details werden derzeit nicht angezeigt",
     noResults: "Keine Ergebnisse gefunden",
     required: "Erforderlich",
     optional: "Optional",
@@ -3188,7 +3190,7 @@ const de = {
         changePayload: 'Änderungsdaten',
         before: 'Vorher',
         after: 'Nachher',
-        valuesNotShown: 'Das Objekt „{{object}}“ ist in dieser Umgebung nicht verfügbar, daher werden die in diesem Eintrag aufgezeichneten Werte nicht angezeigt. Sie bleiben im Audit-Protokoll gespeichert.',
+        valuesNotShown: 'Die in diesem Eintrag aufgezeichneten Werte werden derzeit nicht angezeigt. Sie bleiben im Audit-Protokoll gespeichert.',
         metadata: 'Metadaten',
         system: 'System',
       },

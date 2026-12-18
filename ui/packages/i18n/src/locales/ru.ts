@@ -113,6 +113,8 @@ const ru = {
     selectAll: "Выбрать все",
     clearAll: "Очистить все",
     noData: "Нет данных",
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: "Подробности пока не показываются",
     noResults: "Результаты не найдены",
     required: "Обязательно",
     optional: "Необязательно",
@@ -3353,7 +3355,7 @@ const ru = {
         changePayload: 'Содержимое изменения',
         before: 'До',
         after: 'После',
-        valuesNotShown: 'Объект «{{object}}» недоступен в этой среде, поэтому значения, записанные в этой строке, не показываются. Они по-прежнему хранятся в журнале аудита.',
+        valuesNotShown: 'Значения, записанные в этой строке, пока не показываются. Они по-прежнему хранятся в журнале аудита.',
         metadata: 'Метаданные',
         system: 'Система',
       },

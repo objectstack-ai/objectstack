@@ -27,9 +27,9 @@
  *    drawer: see `objectLabelOf` below
  *  - Paginated table (50/page)
  *  - Row click opens a side drawer with full event details + JSON
- *    diff of old_value → new_value when present; a record write about an
- *    object the console is not served, whose values were not served either,
- *    says so instead (`unavailableObjectOf` below)
+ *    diff of old_value → new_value when present; a record write whose
+ *    values were not served says so instead, on its table row and in the
+ *    drawer (`auditRowDetailsWithheld`, `@object-ui/core`), without naming why
  *  - The drawer opens the row's own record page (`entryPageHref` below),
  *    which lists the other ledger rows about the same `record_id`
  *
@@ -42,7 +42,7 @@
 
 import { Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { formatDateTimeStamp, mergeFilterNodes, toFilterNodeSafely } from '@object-ui/core';
+import { auditRowDetailsWithheld, formatDateTimeStamp, mergeFilterNodes, toFilterNodeSafely } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import {
   Button,
@@ -280,24 +280,6 @@ function servedObjectOf(raw: unknown): { name: string; label?: string } | undefi
   return { name: object.name, label };
 }
 
-/** The ledger's record-write actions: the rows whose `old_value` / `new_value` copy a record's fields. */
-const RECORD_WRITE_ACTIONS: ReadonlySet<string> = new Set(['create', 'update', 'delete']);
-
-/**
- * objectstack#41284 — the object whose values a row does not show, when the
- * page can say so from what it already holds; `undefined` otherwise. All three:
- * the row is a record write; the ledger served neither value column (its field
- * redaction deletes both for an object the security service has no field
- * answer for, and keeps both, emptied, for a reader narrowed to no field); and
- * the served objects, read to the end (`objectsReady`), do not include the
- * row's object. The notice states only that, never why the object is missing.
- */
-function unavailableObjectOf(row: AuditRow, objects: readonly unknown[], objectsReady: boolean): string | undefined {
-  if (!objectsReady || !RECORD_WRITE_ACTIONS.has(row.action ?? '')) return undefined;
-  if (row.old_value !== undefined || row.new_value !== undefined || !row.object_name) return undefined;
-  return objects.some((o) => servedObjectOf(o)?.name === row.object_name) ? undefined : row.object_name;
-}
-
 /**
  * `locale` is REQUIRED: the log's timestamp column used to format with no
  * tag, i.e. in the MACHINE's locale (objectui#9909). The page passes
@@ -465,9 +447,10 @@ export function AuditLogPage() {
 
   // Selection
   const [selected, setSelected] = useState<AuditRow | null>(null);
-  // An absent `getTypeStatus` means the served objects are always read to the end.
-  const objectsReady = getTypeStatus ? getTypeStatus('object') === 'ready' : true;
-  const selectedUnavailableObject = selected ? unavailableObjectOf(selected, objects, objectsReady) : undefined;
+  // A record write served without its values: the drawer says so in place of
+  // the Change payload. The sentence names no cause: the object may be gone,
+  // or the reader's field answer may have failed, and the row cannot tell.
+  const selectedDetailsWithheld = selected ? auditRowDetailsWithheld(selected) : false;
 
   // objectstack#40300 — the Record column's words for settings, grants and
   // members (`auditRecordWords.ts`); every other row keeps the pointer cell.
@@ -814,7 +797,14 @@ export function AuditLogPage() {
                     >
                       <TableCell className="font-mono text-xs">{formatDate(r.created_at, displayLocale)}</TableCell>
                       <TableCell><Badge variant={variant}>{actionLabelOf(actionOptions, r.action) ?? '—'}</Badge></TableCell>
-                      <TableCell>{objectLabelOf(objects, r.object_name) ?? '—'}</TableCell>
+                      <TableCell>
+                        {objectLabelOf(objects, r.object_name) ?? '—'}
+                        {auditRowDetailsWithheld(r) && (
+                          <span className="mt-0.5 block text-xs text-muted-foreground" data-testid="audit-row-details-not-shown">
+                            {t('common.detailsNotShown', { defaultValue: 'Details not shown for now' })}
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="max-w-[16rem] text-xs">
                         {/* The record by its display name, through the batched
                             pointer resolver the grid's `referenceVia` columns
@@ -931,7 +921,7 @@ export function AuditLogPage() {
                 )}
               </div>
 
-              {selectedUnavailableObject ? (
+              {selectedDetailsWithheld ? (
                 <>
                   <Separator />
                   <div className="space-y-3">
@@ -940,9 +930,7 @@ export function AuditLogPage() {
                       <Info className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
                       <span>
                         {t('console.system.auditLog.valuesNotShown', {
-                          defaultValue:
-                            'The object “{{object}}” is not available in this environment, so the values recorded on this row are not shown. They remain stored in the audit log.',
-                          object: selectedUnavailableObject,
+                          defaultValue: 'The values recorded on this row are not shown for now. They remain stored in the audit log.',
                         })}
                       </span>
                     </p>

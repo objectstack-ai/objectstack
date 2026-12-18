@@ -23,6 +23,7 @@ import { useRecordContext } from '@object-ui/react';
 import { HistoryTimeline, type HistoryActionField, type HistoryEntry } from '../HistoryTimeline';
 import { activityActorName, activityImpersonatorName, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK } from './recordActivityFeed';
 import { useSafeTranslate } from '@object-ui/i18n';
+import { activityRowDetailsWithheld } from '@object-ui/core';
 
 const splitDesigner = (props: Record<string, any>) => {
   const { 'data-obj-id': id, 'data-obj-type': type, style, ...rest } = props || {};
@@ -241,6 +242,8 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
               })(),
               user_avatar: r.actor_avatar_url ?? null,
               summary: r.summary ?? null,
+              // A row served without its recorded details says so.
+              ...(activityRowDetailsWithheld(r) ? { detailsWithheld: true } : {}),
             } as HistoryEntry;
           });
         setFetched(mapped);

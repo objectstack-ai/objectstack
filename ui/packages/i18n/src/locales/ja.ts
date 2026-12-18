@@ -111,6 +111,8 @@ const ja = {
     selectAll: "すべて選択",
     clearAll: "すべてクリア",
     noData: "データがありません",
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: "詳細は現在表示できません",
     noResults: "結果が見つかりません",
     required: "必須",
     optional: "任意",
@@ -3190,7 +3192,7 @@ const ja = {
         changePayload: '変更内容',
         before: '変更前',
         after: '変更後',
-        valuesNotShown: 'オブジェクト「{{object}}」はこの環境では利用できないため、この行に記録された値は表示されません。値は監査ログに保存されたままです。',
+        valuesNotShown: 'この行に記録された値は現在表示できません。値は監査ログに保存されたままです。',
         metadata: 'メタデータ',
         system: 'システム',
       },
