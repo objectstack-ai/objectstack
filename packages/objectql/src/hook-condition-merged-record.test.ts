@@ -429,6 +429,33 @@ describe('a hook condition reading through a reference field aborts the write th
       const { engine } = await engineWith(condition);
       await expect(engine.insert('crm_deal', { title: 't' }, SYSTEM)).resolves.toBeTruthy();
     });
+
+    // The update half of "refused every create and update that set the
+    // reference": the row is inserted with the reference empty (accepted
+    // above), then an update sets it. The condition reads the MERGED record
+    // (stored ⊕ payload), so the reference it traverses comes from this
+    // write's payload; a gate that read the stored row alone would see an
+    // empty reference and let the write through.
+    it(`${title}: an update that sets the reference is refused the same way`, async () => {
+      const { engine, ran, accountId } = await engineWith(condition);
+      const row: any = await engine.insert('crm_deal', { title: 't' }, SYSTEM);
+      ran.length = 0;
+      const { title: _t, ...setReference } = withReference(accountId);
+      const err = await engine
+        .update('crm_deal', setReference, { where: { id: row.id } } as any)
+        .then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(HookConditionError);
+      expect(err).toMatchObject({ hook: 'deal_gate', reason: 'unevaluable', missingKey: 'name' });
+      expect(ran).toEqual([]);
+    });
+
+    it(`${title}: an update leaving the reference empty is accepted`, async () => {
+      const { engine } = await engineWith(condition);
+      const row: any = await engine.insert('crm_deal', { title: 't' }, SYSTEM);
+      await expect(
+        engine.update('crm_deal', { title: 't2' }, { where: { id: row.id } } as any),
+      ).resolves.toBeTruthy();
+    });
   }
 
   it('CONTROL: a condition comparing the reference itself evaluates', async () => {
