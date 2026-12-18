@@ -15,7 +15,7 @@
  */
 export const FIELD_DECLARED_KEYS: readonly string[] = Object.freeze([
   'name', 'label', 'type', 'description', 'format', 'required', 'storage', 'searchable',
-  'multiple', 'unique', 'defaultValue', 'maxLength', 'minLength', 'valueDomain', 'rows',
+  'multiple', 'unique', 'defaultValue', 'suggestFrom', 'maxLength', 'minLength', 'valueDomain', 'rows',
   'precision', 'scale', 'min', 'max', 'useGrouping', 'percentDisplay', 'accept', 'maxSize',
   'options', 'picklist', 'reference', 'referenceVia', 'referenceDeletedWhen',
   'referenceNameVisible', 'mailAssociation', 'deleteBehavior', 'transferBehavior', 'inlineEdit',

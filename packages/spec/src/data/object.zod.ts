@@ -32,6 +32,7 @@ import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemain
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
+import { refuseDishonestSuggestFrom } from './field-suggest-from';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -5761,6 +5762,9 @@ const ObjectSchemaBase = strictObject(
   // [#27945] Each `lookupAutofill` target is a writable field of this object,
   // named once — the same door: only the object holds the field map.
   refuseDishonestLookupAutofill(object.name, object.fields, ctx);
+  // [ruling A on #39156] Each `suggestFrom.field` names another declared field
+  // of this object — the same door: only the object holds the field map.
+  refuseDishonestSuggestFrom(object.name, object.fields, ctx);
   // [#23809] Every option of the field `stageField` names declares its
   // lifecycle `kind` — the same door: only the object knows which field is
   // its stage.
