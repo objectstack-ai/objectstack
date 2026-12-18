@@ -3381,7 +3381,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.result.calledModel': 'Run {id} · the model was called and counts toward usage',
   'engine.agentRun.refused.title': 'Not run: {reason}',
   'engine.agentRun.refused.noCost': 'The model was not called; no usage.',
-  'engine.agentRun.allowance.resetsAt': 'Runs are possible again from {date}.',
+  'engine.agentRun.allowance.resetsAt': 'Your AI allowance frees up by itself from {date}.',
   'engine.agentRun.reason.agentDisabled': 'this agent is switched off',
   'engine.agentRun.reason.agentDisabledHint': 'Switch it back on in the agent list, then try again.',
   'engine.agentRun.reason.draftNotFound': 'there is no saved draft',

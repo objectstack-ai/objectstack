@@ -34,8 +34,12 @@
  * and details, which this panel cannot list in advance, so it is recognised by
  * its details (`readAllowanceRefusal` in `agent-run-api.ts`). The panel shows
  * the host's sentence (`message` in a Chinese UI, `details.messageEn`
- * otherwise, as chat picks between the two) and when runs are possible again
- * (`details.resetsAt`), and keeps the run button off until then.
+ * otherwise, as chat picks between the two) and when the allowance frees up by
+ * itself (`details.resetsAt`). It follows chat's composer rule: only a refusal
+ * with neither `topUp` nor `upgrade` (waiting is the only exit) keeps the run
+ * button off until `resetsAt`; with either, a credit pack or an upgrade can free
+ * the week sooner, so Run stays available (a retry against a still-spent week
+ * is refused before the model, at no cost).
  */
 
 import * as React from 'react';
@@ -100,7 +104,7 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [running, setRunning] = React.useState(false);
   const [outcome, setOutcome] = React.useState<{ result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>; recordId: string } | null>(null);
-  // While the week's AI allowance is spent, no new run is offered: until `resetsAt` (epoch ms).
+  // While the week's AI allowance is spent and waiting is the only exit, no new run is offered: until `resetsAt` (epoch ms).
   const [spentUntil, setSpentUntil] = React.useState<number | null>(null);
   const [spentRearm, setSpentRearm] = React.useState(0);
 
@@ -592,10 +596,12 @@ function RefusedNotice({
 
 /**
  * Until when the week's allowance keeps the run button off (epoch ms), or
- * `null`: not an allowance refusal, or a `resetsAt` already past.
+ * `null`: not an allowance refusal, a refusal that names a way out now
+ * (`topUp` or `upgrade`, chat's composer rule), or a `resetsAt` already past.
  */
 export function allowanceSpentUntil(error: AgentRunRefusal, now = Date.now()): number | null {
   if (!isAllowanceRefusal(error)) return null;
+  if (error.details.topUp || error.details.upgrade) return null;
   const at = Date.parse(error.details.resetsAt);
   return Number.isFinite(at) && at > now ? at : null;
 }
@@ -613,9 +619,10 @@ export function formatAllowanceResetsAt(resetsAt: string, locale?: string): stri
 
 /**
  * A run refused because the week's AI allowance is spent: the host's own
- * sentence (the same words chat answers), when runs are possible again, and
- * that the refusal cost nothing. No retry is offered: the run button stays off
- * until `resetsAt`.
+ * sentence (the same words chat answers, which name the credit pack or the
+ * upgrade when there is one), when the allowance frees up by itself, and that
+ * the refusal cost nothing. The run button stays off until `resetsAt` only when
+ * the refusal names neither `topUp` nor `upgrade` ({@link allowanceSpentUntil}).
  */
 function AllowanceRefusedNotice({ error, locale }: { error: AiAgentRunAllowanceError; locale?: string }) {
   const sentence = isZhLocale(locale) ? error.message || error.details.messageEn : error.details.messageEn || error.message;

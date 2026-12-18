@@ -269,6 +269,13 @@ describe('makeAiAgentRunErrorSchema: a host\'s allowance refusal (objectstack#41
     expect(AiAgentRunErrorSchema.safeParse({ ...spentWeek, code: 'QUOTA_EXCEEDED' }).success).toBe(false);
   });
 
+  it('refuses, at construction, a caller code that is not the host\'s own: empty, mis-spelled, a run-contract or a standard code', () => {
+    for (const code of ['', 'acme_allowance_exhausted', 'Acme-Allowance', 'QUOTA_EXCEEDED', 'ROUTE_NOT_FOUND', 'RATE_LIMIT_EXCEEDED']) {
+      expect(() => makeAiAgentRunErrorSchema([code]), JSON.stringify(code)).toThrow(TypeError);
+    }
+    expect(() => makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED'])).not.toThrow();
+  });
+
   it('declares the allowance details on their own schema', () => {
     expect(AiAgentRunAllowanceDetailsSchema.safeParse(spentWeek.details).success).toBe(true);
     expect(AiAgentRunAllowanceDetailsSchema.safeParse({ reason: 'agent_disabled' }).success).toBe(false);

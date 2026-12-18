@@ -453,8 +453,9 @@ export const AiAgentRunErrorSchema = lazySchema(() => ApiErrorSchema.extend({
  * - `topUp`: a credit pack lifts the week, so buying one continues now.
  * - `resetsTonight`: whether the allowance resets at tonight's calendar
  *   boundary. Kept for chat's readers; a weekly window says when in `resetsAt`.
- * - `resetsAt`: when the allowance starts freeing up again (ISO 8601). A client
- *   offers no new run before it.
+ * - `resetsAt`: the moment the allowance frees up by itself (ISO 8601, UTC,
+ *   `Z`). Buying a credit pack (`topUp`) or upgrading (`upgrade`) can free it
+ *   sooner; a refusal with neither has waiting as its only exit.
  *
  * No `reason`: the code names the refusal, and a `details` that carries neither
  * a named reason nor these fields is refused by every run error schema.
@@ -466,7 +467,9 @@ export const AiAgentRunAllowanceDetailsSchema = lazySchema(() => z.object({
   resetsTonight: z.boolean().optional().describe(
     'Whether the allowance resets at tonight\'s calendar boundary; a weekly window says when in resetsAt',
   ),
-  resetsAt: z.string().datetime().describe('When the allowance starts freeing up again (ISO 8601); no new run before it'),
+  resetsAt: z.string().datetime().describe(
+    'The moment the allowance frees up by itself (ISO 8601, UTC, Z); topUp or upgrade can free it sooner',
+  ),
 }));
 
 /**
@@ -488,10 +491,25 @@ export const AiAgentRunAllowanceDetailsSchema = lazySchema(() => z.object({
  * allowance codes are not synonyms of `QUOTA_EXCEEDED`, whose next step is to
  * try later (ADR-0112); pass only codes the host's ledger registers.
  *
+ * A caller code that is empty, not SCREAMING_SNAKE_CASE, already a run-contract
+ * code ({@link AiAgentRunErrorCodeSchema}) or a `StandardErrorCode` throws here,
+ * at construction: such a code would let the allowance details ride on a code
+ * that already means something else (`QUOTA_EXCEEDED`, ADR-0112).
+ *
  * `AiAgentRunErrorSchema` itself is unchanged: this is additive.
  */
 export function makeAiAgentRunErrorSchema<const TCodes extends readonly [string, ...string[]]>(allowanceCodes: TCodes) {
   const codes = [...allowanceCodes] as [string, ...string[]];
+  for (const code of codes) {
+    if (!/^[A-Z][A-Z0-9_]*$/.test(code)) {
+      throw new TypeError(`makeAiAgentRunErrorSchema: allowance code ${JSON.stringify(code)} is not SCREAMING_SNAKE_CASE`);
+    }
+    if (AiAgentRunErrorCodeSchema.safeParse(code).success || StandardErrorCode.safeParse(code).success) {
+      throw new TypeError(
+        `makeAiAgentRunErrorSchema: allowance code ${code} is already a run-contract or standard error code; pass the host's own ledger code`,
+      );
+    }
+  }
   return z.union([
     AiAgentRunErrorSchema,
     ApiErrorSchema.extend({

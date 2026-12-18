@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import {
   ApiErrorSchema,
   AiAgentRunErrorSchema,
@@ -21,6 +21,7 @@ import {
   makeAiAgentRunErrorSchema,
   type AiAgentRun,
 } from '@objectstack/spec/api';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { AgentTestPanel, allowanceSpentUntil, buildRunRequest, formatAllowanceResetsAt } from './AgentTestPanel';
 import type { AgentRunsState } from './agent-run-api';
 
@@ -379,21 +380,27 @@ describe('#40905 AgentTestPanel — no write-back field (ruling F6)', () => {
 describe('#41765 AgentTestPanel — the week\'s AI allowance is spent (a host\'s allowance refusal)', () => {
   // A host's own ledger code: the panel cannot list it, it reads the details.
   const HostRunError = makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED'] as const);
-  const spentWeek = (resetsAt: string) => HostRunError.parse({
+  // A paid plan's refusal (topUp: true) unless the flags are overridden.
+  const spentWeek = (resetsAt: string, flags: { upgrade?: boolean; topUp?: boolean } = { upgrade: false, topUp: true }) => HostRunError.parse({
     code: 'ACME_ALLOWANCE_EXHAUSTED',
     message: '本周的 AI 额度已用完，将于 2026-12-21 重置；如需立即继续可购买额度包。',
     category: 'rate_limit',
     details: {
       messageEn: 'Your AI allowance for this week is used up. It resets on 2026-12-21, or buy a credit pack to continue now.',
-      upgrade: false,
-      topUp: true,
+      ...flags,
       resetsTonight: false,
       resetsAt,
     },
   });
+  // Developer Edition's refusal: neither a credit pack nor an upgrade, waiting is the only exit.
+  const waitOnly = (resetsAt: string) => spentWeek(resetsAt, {});
   const inTwoDays = () => new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString();
 
-  it('is "Not run" with the host\'s English sentence and the reset date, at no cost, and offers no retry', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is "Not run" with the host\'s English sentence and the reset date, at no cost; with topUp, Run stays available', async () => {
     const resetsAt = inTwoDays();
     fakeRunEndpoint(429, { success: false, error: spentWeek(resetsAt) });
     const { onRunEnded } = renderPanel();
@@ -403,28 +410,62 @@ describe('#41765 AgentTestPanel — the week\'s AI allowance is spent (a host\'s
     expect(box.textContent).toContain('Not run: Your AI allowance for this week is used up.');
     expect(box.textContent).not.toContain('本周');
     expect(screen.getByTestId('agent-run-allowance-resets').textContent).toBe(
-      `Runs are possible again from ${formatAllowanceResetsAt(resetsAt)}.`,
+      `Your AI allowance frees up by itself from ${formatAllowanceResetsAt(resetsAt)}.`,
     );
     expect(box.textContent).toMatch(/model was not called/i);
     expect(screen.queryByTestId('agent-run-unknown')).toBeNull();
     expect(onRunEnded).toHaveBeenCalledTimes(1);
-    // The record is still given, and the button stays off while the week is spent.
+    // A credit pack can free the week now: a retry is refused before the model at no cost, so it is offered.
     await waitFor(() => expect(screen.queryByText(/running/i)).toBeNull());
-    expect(runButton().disabled).toBe(true);
+    expect(runButton().disabled).toBe(false);
   });
 
-  it('shows the host\'s own sentence (message) in a Chinese UI', async () => {
-    fakeRunEndpoint(429, { success: false, error: spentWeek(inTwoDays()) });
+  it('with upgrade only (no topUp), Run stays available too', async () => {
+    fakeRunEndpoint(429, { success: false, error: spentWeek(inTwoDays(), { upgrade: true }) });
+    renderPanel();
+    typeRecord('T-0990');
+    fireEvent.click(runButton());
+    await screen.findByTestId('agent-run-allowance-refused');
+    await waitFor(() => expect(screen.queryByText(/running/i)).toBeNull());
+    expect(runButton().disabled).toBe(false);
+  });
+
+  it('with neither topUp nor upgrade, Run stays off until resetsAt, and the timer turns it back on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const resetsAt = new Date(Date.now() + 60_000).toISOString();
+    fakeRunEndpoint(429, { success: false, error: waitOnly(resetsAt) });
+    renderPanel();
+    typeRecord('T-0990');
+    fireEvent.click(runButton());
+    expect((await screen.findByTestId('agent-run-allowance-resets')).textContent).toBe(
+      `Your AI allowance frees up by itself from ${formatAllowanceResetsAt(resetsAt)}.`,
+    );
+    await waitFor(() => expect(screen.queryByText(/running/i)).toBeNull());
+    expect(runButton().disabled).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(runButton().disabled).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(31_000); });
+    expect(runButton().disabled).toBe(false);
+  });
+
+  it('shows the host\'s own sentence (message) and the reset line in Chinese in a Chinese UI', async () => {
+    // The studio namespace fetches its zh catalogue on demand; a Chinese Studio session has it loaded.
+    await loadStudioCatalogue('zh');
+    const resetsAt = inTwoDays();
+    fakeRunEndpoint(429, { success: false, error: spentWeek(resetsAt) });
     renderPanel({ locale: 'zh-CN' });
     fireEvent.change(screen.getByLabelText(/support_ticket/i), { target: { value: 'T-0990' } });
     fireEvent.click(runButton());
     const box = await screen.findByTestId('agent-run-allowance-refused');
-    expect(box.textContent).toContain('本周的 AI 额度已用完');
+    expect(box.textContent).toContain('没有运行：本周的 AI 额度已用完');
     expect(box.textContent).not.toContain('Your AI allowance');
+    expect(screen.getByTestId('agent-run-allowance-resets').textContent).toBe(
+      `AI 额度将于 ${formatAllowanceResetsAt(resetsAt, 'zh-CN')} 起自动恢复。`,
+    );
   });
 
   it('offers a run again once resetsAt has passed', async () => {
-    fakeRunEndpoint(429, { success: false, error: spentWeek(new Date(Date.now() - 1000).toISOString()) });
+    fakeRunEndpoint(429, { success: false, error: waitOnly(new Date(Date.now() - 1000).toISOString()) });
     renderPanel();
     typeRecord('T-0990');
     fireEvent.click(runButton());
@@ -432,11 +473,13 @@ describe('#41765 AgentTestPanel — the week\'s AI allowance is spent (a host\'s
     await waitFor(() => expect(runButton().disabled).toBe(false));
   });
 
-  it('keeps the button off until resetsAt, and only that long', () => {
+  it('keeps the button off until resetsAt only when waiting is the only exit', () => {
     const now = Date.parse('2026-12-18T10:00:00.000Z');
-    const error = spentWeek('2026-12-21T09:30:00.000Z');
-    expect(allowanceSpentUntil(error, now)).toBe(Date.parse('2026-12-21T09:30:00.000Z'));
-    expect(allowanceSpentUntil(error, Date.parse('2026-12-22T00:00:00.000Z'))).toBeNull();
+    const at = '2026-12-21T09:30:00.000Z';
+    expect(allowanceSpentUntil(waitOnly(at), now)).toBe(Date.parse(at));
+    expect(allowanceSpentUntil(waitOnly(at), Date.parse('2026-12-22T00:00:00.000Z'))).toBeNull();
+    expect(allowanceSpentUntil(spentWeek(at), now)).toBeNull();
+    expect(allowanceSpentUntil(spentWeek(at, { upgrade: true }), now)).toBeNull();
     expect(allowanceSpentUntil(fail({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_disabled' } }).error, now)).toBeNull();
   });
 
