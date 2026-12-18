@@ -2,7 +2,8 @@
 
 /**
  * objectstack#37607 — the curated page, report and dashboard inspectors render
- * the bundled spec form through this console's `metadataForms` overlay, and
+ * the bundled spec form through this console's `metadataForms` overlay (and
+ * the view column inspector the `columns` row of the view form, #41738), and
  * that overlay named a select's rows but not its options: under zh-CN the page
  * Type, the page Record action and the report and dashboard Default Period
  * selects listed English choices beside Chinese labels.
@@ -14,10 +15,10 @@
  *
  *  1. the copies cannot drift from the pack: each option map in
  *     `ZH_CN_SPEC_FORMS` equals the pack's map byte for byte, and every option
- *     each of the four selects renders under zh-CN reads the pack's name (the
+ *     each of the five selects renders under zh-CN reads the pack's name (the
  *     dashboard's map lives in `./metadata-form-i18n.ts`, so it is pinned
  *     through the form it renders);
- *  2. the pack names options on no fifth row of these forms, so a new one is
+ *  2. the pack names options on no sixth row of these forms, so a new one is
  *     copied here rather than missed;
  *  3. per form, one zh-CN option name reaches the form the inspector renders;
  *  4. CONTROL: under en the same option keeps the spec's English.
@@ -29,7 +30,7 @@ import type { FormViewSpec } from './SchemaForm.js';
 import { getPageForm } from './page-schema.js';
 import { getReportForm } from './report-schema.js';
 import { getDashboardForm } from './dashboard-schema.js';
-import { getViewForm } from './view-schema.js';
+import { getListColumnForm } from './inspectors/ViewColumnInspector.js';
 import { ZH_CN_SPEC_FORMS } from './metadata-form-zh-cn.js';
 
 type FormsTable = NonNullable<TranslationData['metadataForms']>;
@@ -57,7 +58,7 @@ function optionRows(table: FormsTable): Array<[string, string, Record<string, un
   return rows;
 }
 
-/** The option list of the field at `path` (dot path from the form root). */
+/** The option list of the field at `path` (dot path from the root of `form`). */
 function optionsAt(form: FormViewSpec | undefined, path: string): Array<{ value: unknown; label?: unknown }> {
   const [head, ...rest] = path.split('.');
   for (const section of form?.sections ?? []) {
@@ -74,19 +75,25 @@ function optionsAt(form: FormViewSpec | undefined, path: string): Array<{ value:
 const labelOf = (form: FormViewSpec | undefined, path: string, value: string) =>
   optionsAt(form, path).find((o) => o.value === value)?.label;
 
-/** The four selects the platform pack names options for, on these forms. */
-const ROWS: Array<[type: string, path: string, form: (locale: string) => FormViewSpec | undefined]> = [
-  ['page', 'type', getPageForm],
-  ['page', 'interfaceConfig.recordAction', getPageForm],
-  ['report', 'dateRange.defaultRange', getReportForm],
-  ['dashboard', 'dateRange.defaultRange', getDashboardForm],
+/**
+ * The five selects the platform pack names options for, on these forms: the
+ * pack's path, the form the console renders it in, and the path in that form
+ * (the column inspector's form is the `columns` row's children, so its path
+ * drops the `columns.` head).
+ */
+const ROWS: Array<[type: string, path: string, form: (locale: string) => FormViewSpec | undefined, formPath: string]> = [
+  ['page', 'type', getPageForm, 'type'],
+  ['page', 'interfaceConfig.recordAction', getPageForm, 'interfaceConfig.recordAction'],
+  ['report', 'dateRange.defaultRange', getReportForm, 'dateRange.defaultRange'],
+  ['dashboard', 'dateRange.defaultRange', getDashboardForm, 'dateRange.defaultRange'],
+  ['view', 'columns.prefix.type', getListColumnForm, 'prefix.type'],
 ];
 
 describe('#37607 — curated inspectors name a select’s options under zh-CN', () => {
   it('the spec-forms table copies exactly the platform pack’s option maps, byte for byte', () => {
     const rows = optionRows(ZH_CN_SPEC_FORMS);
     expect(rows.map(([type, path]) => `${type}:${path}`).sort()).toEqual(
-      ['page:type', 'page:interfaceConfig.recordAction', 'report:dateRange.defaultRange'].sort(),
+      ['page:type', 'page:interfaceConfig.recordAction', 'report:dateRange.defaultRange', 'view:columns.prefix.type'].sort(),
     );
     for (const [type, path, options] of rows) {
       const source = (platform as any)[type]?.fields?.[path]?.options;
@@ -99,31 +106,12 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     const named = ['page', 'report', 'dashboard', 'view'].flatMap((type) =>
       optionRows({ [type]: (platform as any)[type] } as FormsTable).map(([t, path]) => `${t}:${path}`),
     );
-    // The pack also names the `view` list column's prefix Display select
-    // (`columns.prefix.type`). The console never renders it through this overlay:
-    // `bundledViewForm` prunes `columns` (the column canvas + per-column
-    // inspector own it, and they read the column's JSON schema, not the form),
-    // so a copy here would be a dead row. Pinned by name, with the pruning
-    // asserted below, so any other new row still goes red and un-pruning
-    // `columns` turns this exemption red too. The row also becomes visible the
-    // other way: `ViewColumnInspector` adopting the declared `columns` children
-    // (not through `getViewForm` sections), which this guard does not see. That
-    // follow-up (the #41738 carrier) must remove this exemption.
-    const UNRENDERED = ['view:columns.prefix.type'];
-    expect(named.sort()).toEqual([...ROWS.map(([type, path]) => `${type}:${path}`), ...UNRENDERED].sort());
+    expect(named.sort()).toEqual(ROWS.map(([type, path]) => `${type}:${path}`).sort());
   });
 
-  it('the one exempt row sits under a `columns` field the console’s view form prunes', () => {
-    const fieldNames = (getViewForm('zh-CN')?.sections ?? []).flatMap((section) =>
-      ((section.fields ?? []) as any[]).map((f) => (typeof f === 'string' ? f : f?.field)),
-    );
-    expect(fieldNames.length).toBeGreaterThan(0);
-    expect(fieldNames).not.toContain('columns');
-  });
-
-  it.each(ROWS)('%s %s: every zh-CN option reads the platform pack’s name', (type, path, form) => {
+  it.each(ROWS)('%s %s: every zh-CN option reads the platform pack’s name', (type, path, form, formPath) => {
     const source = (platform as any)[type].fields[path].options as Record<string, string>;
-    const offered = optionsAt(form('zh-CN'), path);
+    const offered = optionsAt(form('zh-CN'), formPath);
     expect(offered.length).toBeGreaterThan(0);
     for (const option of offered) {
       expect(source[String(option.value)], `${type}.${path} option ${String(option.value)}`).toBeDefined();
@@ -136,11 +124,13 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     expect(labelOf(getPageForm('zh-CN'), 'interfaceConfig.recordAction', 'drawer')).toBe('抽屉（右侧预览）');
     expect(labelOf(getReportForm('zh-CN'), 'dateRange.defaultRange', 'this_quarter')).toBe('本季度');
     expect(labelOf(getDashboardForm('zh-CN'), 'dateRange.defaultRange', 'last_30_days')).toBe('近 30 天');
+    expect(labelOf(getListColumnForm('zh-CN'), 'prefix.type', 'badge')).toBe('徽标');
   });
 
   it('CONTROL — under en the same options keep the spec’s English', () => {
     expect(labelOf(getPageForm('en-US'), 'type', 'record')).toBe('Record page');
     expect(labelOf(getReportForm('en-US'), 'dateRange.defaultRange', 'this_quarter')).toBe('This quarter');
     expect(labelOf(getDashboardForm('en-US'), 'dateRange.defaultRange', 'last_30_days')).toBe('Last 30 days');
+    expect(labelOf(getListColumnForm('en-US'), 'prefix.type', 'badge')).toBe('Badge');
   });
 });
