@@ -7,10 +7,17 @@
  * `u-<random token>@placeholder.invalid`. That string is a storage artefact,
  * not an address: nobody can write to it, and it tells a reader nothing.
  *
- * So the email faces of this package (the read cell, the form widget, the
- * display-name fallback) draw no placeholder address. They draw what they draw
- * for no address at all. The rule is keyed on the reserved domain alone, never
- * on an object or a column, so it holds for any field of type `email`.
+ * So no face draws a placeholder address, in its text or in an attribute (a
+ * hover `title`, an `aria-*` label). The email faces of `@object-ui/fields`
+ * (the read cell, the form widget, the display-name fallback) draw what they
+ * draw for no address at all; the grid's cell tooltip (`data-table`) and the
+ * record header's highlight tooltip (`HeaderHighlight` in plugin-detail) carry
+ * none. The rule is keyed on the reserved domain alone, never on an object or
+ * a column, so it holds for any field of type `email`.
+ *
+ * It lives here, not in `@object-ui/fields`, because the grid is in this
+ * package and this package cannot import fields (fields depends on it, so the
+ * import would close a cycle). Every reader imports this one module.
  *
  * Display only. The stored value is never touched: a form that does not edit
  * the field saves what it loaded.
@@ -22,7 +29,7 @@
  * under `.invalid`, an RFC 2606 reserved name, so no address on it can ever be
  * delivered.
  *
- * A copy, not an import: this package cannot depend on plugin-auth, and no
+ * A copy, not an import: the UI cannot depend on plugin-auth, and no
  * package both sides read exports the domain. `importCoercionContract.ts` in
  * plugin-grid holds the same copy for the import preview.
  */

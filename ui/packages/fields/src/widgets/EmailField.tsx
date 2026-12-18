@@ -1,10 +1,9 @@
 import React from 'react';
-import { Input, EmptyValue, cn } from '@object-ui/components';
+import { Input, EmptyValue, cn, isPlaceholderEmail } from '@object-ui/components';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { InCellTextInput } from './InCellTextInput.js';
-import { isPlaceholderEmail } from '../placeholderEmail.js';
 
 /**
  * EmailField - Email address input with mailto link in readonly mode
@@ -12,9 +11,10 @@ import { isPlaceholderEmail } from '../placeholderEmail.js';
  */
 export function EmailField({ value, onChange, field, readonly, error, inCell, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<string>) {
   const config = field;
-  // A placeholder address is never shown (`placeholderEmail.ts`). The box
-  // draws as empty, and only what the user types reaches `onChange`, so a
-  // form that leaves the field alone saves the stored value unchanged.
+  // A placeholder address is never shown (`placeholder-email.ts` in
+  // components). The box draws as empty, and only what the user types
+  // reaches `onChange`, so a form that leaves the field alone saves the
+  // stored value unchanged.
   const shown = isPlaceholderEmail(value) ? '' : value;
   if (readonly) {
     if (!shown) return <EmptyValue />;

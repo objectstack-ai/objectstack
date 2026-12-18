@@ -11,10 +11,10 @@
  *
  * plugin-auth stores `u-<token>@placeholder.invalid` for a user with no real
  * address: a phone-only person, or an AI service account. The rule is one
- * generic test on the reserved domain (`placeholderEmail.ts`), applied by the
- * email faces of this package: the read cell (lists, the record page, its
- * highlights), the form widget (read-only and editable), and the display-name
- * fallback. Each face is pinned on a placeholder AND on a real address, so a
+ * generic test on the reserved domain (`placeholder-email.ts` in
+ * `@object-ui/components`), applied by the email faces of this package: the
+ * read cell (lists, the record page, its highlights), the form widget
+ * (read-only and editable), and the display-name fallback. Each face is pinned on a placeholder AND on a real address, so a
  * face that drew nothing at all would fail the control.
  */
 
@@ -23,7 +23,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { getCellRenderer, resolveCellRendererType, pickRecordDisplayName, EmailField } from '../index';
-import { isPlaceholderEmail, PLACEHOLDER_EMAIL_DOMAIN } from '../placeholderEmail';
+import { isPlaceholderEmail, PLACEHOLDER_EMAIL_DOMAIN } from '@object-ui/components';
 
 afterEach(() => cleanup());
 
