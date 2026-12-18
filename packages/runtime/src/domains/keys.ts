@@ -20,6 +20,14 @@
  *    right after the anonymous decision, before the body is read. A key acts
  *    as its owner for data and automation; managing credentials stays with
  *    the owner's own sign-in.
+ *  - The admitting session is asked AGAIN once the key row is written
+ *    (`recheckAdmittingSession`), from the session store, not from what this
+ *    request read when it arrived. A session that no longer admits the caller
+ *    (signed out, revoked, expired, or now another user) gets `401` with the
+ *    signed-in-session refusal, and the row just written is revoked so it can
+ *    never authenticate; a store that cannot be read is the `503` outage, with
+ *    the row revoked the same way. Either way the raw key is never returned.
+ *    Every check ahead of the insert is unchanged.
  *  - [#32281] The body is `{ name?, expires_at? }` and nothing else. Any other
  *    key (`key` / `id` / `user_id` / `userId` / `revoked` / `scopes` / an
  *    organization, or a typo) is REFUSED `400 VALIDATION_FAILED` with one
@@ -57,8 +65,9 @@ import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
     apiKeyLifecyclePolicySourceOf, readRequestedApiKeyExpiry, signApiKeyExpiry,
 } from '@objectstack/core';
-import type { ApiKeyLifecyclePolicy } from '@objectstack/spec/contracts';
+import type { ApiKeyLifecyclePolicy, AuthSessionApi } from '@objectstack/spec/contracts';
 import { postureEnforcesWall } from '@objectstack/spec/security';
+import { inProcessSessionReadInput } from '@objectstack/types';
 
 import { generateApiKey } from '../security/api-key.js';
 import { buildApiError } from '../error-envelope.js';
@@ -128,6 +137,107 @@ function refuseUnreadKeysBody(deps: DomainHandlerDeps, body: unknown): HttpDispa
 const KEYS_SESSION_REQUIRED_MESSAGE =
     'Creating an API key requires a signed-in session. Sign in and create the key from the API Keys '
     + 'page or the Connect an AI Assistant page; a request authenticated with an API key cannot create keys.';
+
+/** The post-insert re-check's answer: see {@link recheckAdmittingSession}. */
+type AdmittingSessionRecheck =
+    | { verdict: 'admits' }
+    | { verdict: 'refused' }
+    | { verdict: 'unreadable'; cause: unknown };
+
+/**
+ * Does the signed-in session that admitted this request still admit the
+ * caller, now that the key row has been written?
+ *
+ * The admission was decided when the request arrived; the mint writes a
+ * credential that outlives the request. So once the row exists the door asks
+ * the session store again, through the same `auth` service the identity step
+ * read the session with, and hands out the key only when the answer is still
+ * this caller's live session:
+ *
+ *  - **Read from the store, never from this request.** The auth service's own
+ *    `getSession` is called directly, not through the request's session-read
+ *    carrier (`readRequestSession`, `@objectstack/core`), which may answer
+ *    with the read the identity step made when the request arrived.
+ *  - `admits`: the read answers a session for `userId` that has not expired.
+ *  - `refused`: it answers no session (ended, revoked, expired), another
+ *    user, or the auth service offers no session read at all, although a
+ *    session admitted the caller through it.
+ *  - `unreadable`: the read threw. Not evidence of a session either: the door
+ *    answers it as the store outage it is.
+ *  - No `auth` service registered at all: there is no session store to ask,
+ *    so there is nothing to re-check, and the answer is `admits`. That is the
+ *    class this door already treats as "no auth configuration" for the
+ *    lifecycle policy above. A registered `auth` that failed to build never
+ *    reaches here: the policy read above already answered it as the outage.
+ */
+async function recheckAdmittingSession(
+    authService: unknown,
+    context: HttpProtocolContext,
+    userId: string,
+): Promise<AdmittingSessionRecheck> {
+    if (authService === undefined || authService === null) return { verdict: 'admits' };
+    let read: Awaited<ReturnType<NonNullable<AuthSessionApi['getSession']>>> | null | undefined;
+    try {
+        const auth = authService as { api?: AuthSessionApi; getApi?: () => Promise<AuthSessionApi | undefined> };
+        const api = auth.api ?? (typeof auth.getApi === 'function' ? await auth.getApi() : undefined);
+        if (typeof api?.getSession !== 'function') return { verdict: 'refused' };
+        read = await api.getSession(inProcessSessionReadInput(sessionHeadersOf(context.request?.headers)));
+    } catch (cause) {
+        return { verdict: 'unreadable', cause };
+    }
+    const readUserId = read?.user?.id ?? read?.session?.userId;
+    if (typeof readUserId !== 'string' || readUserId !== userId) return { verdict: 'refused' };
+    const sessionUserId = read?.session?.userId;
+    if (sessionUserId !== undefined && sessionUserId !== userId) return { verdict: 'refused' };
+    if (sessionHasExpired(read?.session)) return { verdict: 'refused' };
+    return { verdict: 'admits' };
+}
+
+/** Has the session read's `expiresAt` passed? A missing or unreadable expiry is left to the read that answered it. */
+function sessionHasExpired(session: unknown): boolean {
+    const expiresAt: unknown = (session as { expiresAt?: unknown } | undefined)?.expiresAt;
+    if (expiresAt === undefined || expiresAt === null) return false;
+    const at = expiresAt instanceof Date ? expiresAt.getTime() : new Date(expiresAt as string | number).getTime();
+    return Number.isFinite(at) && at <= Date.now();
+}
+
+/**
+ * The request's headers as the Web `Headers` the session read takes: the
+ * shape the identity step hands the same read (adapters deliver a `Headers`
+ * or a plain record whose values may be arrays).
+ */
+function sessionHeadersOf(input: unknown): Headers {
+    if (input instanceof Headers) return input;
+    const headers = new Headers();
+    if (!input || typeof input !== 'object') return headers;
+    const entries = typeof (input as { entries?: unknown }).entries === 'function'
+        ? [...(input as { entries(): Iterable<[unknown, unknown]> }).entries()]
+        : Object.entries(input as Record<string, unknown>);
+    for (const [name, value] of entries) {
+        if (value === undefined || value === null) continue;
+        headers.set(String(name), Array.isArray(value) ? value.join(',') : String(value));
+    }
+    return headers;
+}
+
+/**
+ * Revoke the row this request just wrote, in the system context the insert
+ * used, so it can never authenticate. The raw key was never handed out; the
+ * revocation keeps the row inert as well. `false` when it could not be
+ * written (or the insert reported no id to address it by): the caller then
+ * answers the insert-failure 500, and still hands out no key.
+ */
+async function revokeMintedKey(ql: any, id: unknown): Promise<boolean> {
+    if ((typeof id !== 'string' && typeof id !== 'number') || id === '' || typeof ql?.update !== 'function') return false;
+    try {
+        await ql.update('sys_api_key', { id, revoked: true }, { context: { isSystem: true } });
+        return true;
+    } catch {
+        // Never surface the underlying error (could echo row contents). The
+        // caller is answered 500 and handed no key.
+        return false;
+    }
+}
 
 /**
  * The legacy branch matched `=== '/keys' || startsWith('/keys/') ||
@@ -298,13 +408,16 @@ export async function handleKeysRequest(
     // the #15900 reasoning above, for the same kind of input: the policy
     // decides the life of the credential being minted, and an input never
     // read decides nothing.
+    //
+    // The `auth` read here is kept: it is also the session store the
+    // post-insert re-check below asks.
     let policy: ApiKeyLifecyclePolicy | undefined;
+    let identityAuth: unknown;
     try {
-        const source = apiKeyLifecyclePolicySourceOf(
-            deps.resolveIdentityAuth
-                ? await deps.resolveIdentityAuth(context, { faultIsOutage: true })
-                : await deps.resolveServiceOrLoud(context, 'auth', context.environmentId),
-        );
+        identityAuth = deps.resolveIdentityAuth
+            ? await deps.resolveIdentityAuth(context, { faultIsOutage: true })
+            : await deps.resolveServiceOrLoud(context, 'auth', context.environmentId);
+        const source = apiKeyLifecyclePolicySourceOf(identityAuth as any);
         policy = source ? await source() : undefined;
     } catch (err) {
         throw new AuthzStoreUnavailableError('api_key_policy', err);
@@ -447,6 +560,18 @@ export async function handleKeysRequest(
         return { handled: true, response: deps.error('Failed to create API key', 500) };
     }
     const id = inserted?.id ?? (Array.isArray(inserted) ? inserted[0]?.id : undefined);
+
+    // ── The admitting session, asked again now that the row exists. ──
+    // See {@link recheckAdmittingSession}: a session that no longer admits
+    // the caller gets no key, and the row just written is revoked.
+    const recheck = await recheckAdmittingSession(identityAuth, context, ec.userId);
+    if (recheck.verdict !== 'admits') {
+        if (!(await revokeMintedKey(ql, id))) {
+            return { handled: true, response: deps.error('Failed to create API key', 500) };
+        }
+        if (recheck.verdict === 'unreadable') throw new AuthzStoreUnavailableError('sys_session', recheck.cause);
+        return { handled: true, response: deps.error(KEYS_SESSION_REQUIRED_MESSAGE, 401) };
+    }
 
     // Raw key returned ONCE. Do not log it.
     return {
