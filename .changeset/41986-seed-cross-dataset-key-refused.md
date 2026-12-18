@@ -8,7 +8,7 @@ fix(metadata-protocol,lint)!: a seed record whose key another upsert or update d
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: already-registered seed-key-repeated-record-refused -->
+<!-- adr-0087: not-required (already-registered seed-key-repeated-record-refused) the upgrade-guide entry for a refused repeated seed key already names this refusal and its fix; this change widens which records of upsert and update datasets it reaches -->
 
 Two `upsert` or `update` seed datasets of one object that both named a record with the same key never settled when the two records set a column both name to different values. The load reads the object's rows once per dataset, so each dataset found the row and wrote it: every boot, install, upgrade and publish wrote the row twice, once with each value, the later dataset's value won, and nothing said so.
 
