@@ -262,7 +262,7 @@ describe('ErrorCode (standard ∪ registered)', () => {
     }
   });
 
-  it('accepts the recycle bin\'s four restore refusal codes, registered ahead of their objectql producer', () => {
+  it('accepts the recycle bin\'s restore refusal codes, registered ahead of their objectql producer', () => {
     // ADR-0148 D2: #30235 is the spec half; the engine's restore (#30237)
     // stamps them and asserts these exact strings by value — pinned here too,
     // and held equal to the spec's one spelling of them.
@@ -272,6 +272,7 @@ describe('ErrorCode (standard ∪ registered)', () => {
       'RESTORE_PARENT_PURGED',
       'RESTORE_PACKAGE_UNINSTALLED',
       'RESTORE_PARENT_IN_RECYCLE_BIN',
+      'RESTORE_APPROVAL_CANCELLED',
     ]);
     for (const code of codes) {
       expect(ErrorCode.parse(code)).toBe(code);

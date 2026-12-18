@@ -34,11 +34,17 @@
  *
  * Every row of the entry comes back, the master first and its details after it
  * in the order the snapshot lists them, or none does. A restore that would
- * write something it should not refuses BEFORE it writes, with one of the four
- * 409 codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`), and the entry stays:
+ * write something it should not refuses BEFORE it writes, with one of the 409
+ * codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`), and the entry stays:
  *
  *   - `RESTORE_PACKAGE_UNINSTALLED`: an object of the entry is no longer
  *     registered;
+ *   - `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was
+ *     pending, that delete cancelled the approval, and the row would come back
+ *     still reading the pending status with no request left to decide it. The
+ *     approvals plugin judges it, through the internal engine slot
+ *     {@link APPROVAL_CANCELLED_RESTORE_JUDGE}; with no judge bound there is
+ *     no such refusal;
  *   - `RESTORE_PARENT_PURGED`: a row's master-detail parent is neither live, nor
  *     a row of this entry, nor held by another entry (as its master or as a row
  *     of its cascade), or its object is no longer registered;
@@ -87,10 +93,48 @@ import type { ValidationMessageContext } from '../validation/record-validator.js
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
 
+/**
+ * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] The engine slot
+ * the approvals plugin fills with its restore judge
+ * (`@objectstack/plugin-approvals` `restore-judge-producer.ts`), read at use
+ * and never cached. Internal to the two packages: not exported from this
+ * package's entry, and spelled there by the same `Symbol.for` key, as
+ * `APPROVAL_RECORD_LOCK_PRODUCER` is (`record-lock-read.ts`). `Symbol.for`
+ * because the package ships an ESM and a CJS build and a process may load
+ * both.
+ */
+export const APPROVAL_CANCELLED_RESTORE_JUDGE: unique symbol = Symbol.for('objectstack.objectql.approvalCancelledRestoreJudge');
+
+/** A row the approvals judge says would come back reading a cancelled approval's pending status, and the status field. */
+export interface ApprovalCancelledRow {
+  readonly object: string;
+  readonly id: string;
+  readonly field: string;
+}
+
+/**
+ * The approvals plugin's judgement over an entry's rows: the rows whose
+ * approval was pending when the delete at `deletedAt` removed them, was
+ * cancelled by that delete, and whose snapshot still reads the pending status
+ * in that approval's status field. A row absent from the answer is not
+ * refused. The judge reads its own bookkeeping; a read it cannot make is
+ * thrown, never answered as "nothing to refuse".
+ */
+export type ApprovalCancelledRestoreJudge = (
+  rows: ReadonlyArray<{ readonly object: string; readonly id: string; readonly values: Readonly<Record<string, unknown>> }>,
+  deletedAt: string | undefined,
+) => Promise<ReadonlyArray<ApprovalCancelledRow>>;
+
 /** What {@link restoreRecycleBinEntry} reads off the engine. */
 export interface RecycleBinRestoreHost {
   readonly _registry: { getObject(name: string): unknown };
   readonly logger: Pick<Logger, 'warn' | 'error'>;
+  /**
+   * The approvals plugin's restore judge, read off the engine's
+   * {@link APPROVAL_CANCELLED_RESTORE_JUDGE} slot at use; `undefined` when no
+   * approvals plugin bound one.
+   */
+  readonly approvalCancelledRestoreJudge: ApprovalCancelledRestoreJudge | undefined;
   /**
    * The registered effective object-permission resolver
    * (`ObjectQL.registerEffectiveObjectPermissionsResolver`), the map
@@ -178,6 +222,27 @@ function packageUninstalledRefusal(entryId: string, object: string): Error {
     `Recycle-bin entry '${entryId}' holds rows of '${object}', which the registry no longer has. ` +
       'A restore writes nothing for an object that does not exist; reinstall its package to restore the entry, or purge it.',
     { object, entryId },
+  );
+}
+
+/**
+ * `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was
+ * pending, the delete cancelled that approval, and the row would come back
+ * reading the pending status in `field`, which no request will ever decide.
+ * Permanent: ADR-0148 D2 writes a row back as it stood, so the restore cannot
+ * put the record back as not submitted.
+ */
+function approvalCancelledRefusal(entryId: string, row: ApprovalCancelledRow): Error {
+  const err: any = new Error();
+  err.code = 'RESTORE_APPROVAL_CANCELLED';
+  return stampRefusal(
+    err,
+    'This record cannot be restored: it was deleted while its approval was in progress, and that approval was cancelled. ' +
+      'Create the record again and submit it for approval.',
+    `Recycle-bin entry '${entryId}' holds '${row.object}' '${row.id}', whose '${row.field}' reads the pending status of an ` +
+      "approval that this entry's delete cancelled (cancel reason 'record_deleted'). A restore writes a row back as it " +
+      'stood, so the record would come back in approval with no request left to decide it.',
+    { object: row.object, recordId: row.id, field: row.field, entryId },
   );
 }
 
@@ -436,7 +501,7 @@ export async function restoreRecycleBinEntry(
   const binDriver = this.getDriver(RECYCLE_BIN_OBJECT);
   const found = ((await binDriver.find(
     RECYCLE_BIN_OBJECT,
-    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields: ['id', 'object_name', 'record_id', 'snapshot', 'deleted_by'], limit: 1 },
+    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields: ['id', 'object_name', 'record_id', 'snapshot', 'deleted_by', 'deleted_at'], limit: 1 },
     this.buildDriverOptions(RECYCLE_BIN_OBJECT, context),
   )) ?? []) as Array<Record<string, unknown>>;
   const entry = found[0];
@@ -448,7 +513,7 @@ export async function restoreRecycleBinEntry(
   return await this.executeWithMiddleware(opCtx, async () => {
     if (recycleBinWallDenies.call(this, opCtx.context, opCtx.tenantLayer0Verdict)) return null;
     await assertCallerMayRestoreEntry.call(this, { id, object: entry.object_name as string, deletedBy: entry.deleted_by }, opCtx.context);
-    await judgeRestore.call(this, id, snapshot.rows, opCtx.context);
+    await judgeRestore.call(this, id, snapshot.rows, instantOf(entry.deleted_at), opCtx.context);
     const relinked = await writeBack.call(this, id, snapshot.rows, snapshot.clearedReferences, opCtx.context);
 
     // Roll-ups recompute from the rows that are back (ADR-0148 D2), one call
@@ -483,12 +548,19 @@ export async function restoreRecycleBinEntry(
   });
 }
 
+/** A stored instant as ISO text: a driver may hand a timestamp back as text or as a `Date`. */
+function instantOf(value: unknown): string | undefined {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
 /**
  * Refuse, before anything is written, a restore that would write what it
- * should not. Reads only, as the caller.
+ * should not. Reads only, as the caller; the approvals judge reads its own
+ * bookkeeping by its own rules.
  *
  * Every row is judged for the PERMANENT refusals first (package uninstalled,
- * parent purged, id or unique value taken), and only then is a parent that is
+ * approval cancelled, parent purged, id or unique value taken), and only then is a parent that is
  * in the bin answered: `RESTORE_PARENT_IN_RECYCLE_BIN` tells the caller that
  * restoring another entry first lets this one through, which is false while a
  * permanent reason stands, so it never hides one.
@@ -502,11 +574,26 @@ async function judgeRestore(
   this: RecycleBinRestoreHost,
   entryId: string,
   rows: RecycleBinSnapshotRow[],
+  deletedAt: string | undefined,
   context: ExecutionContext | undefined,
 ): Promise<void> {
   // 1. Every object of the entry still exists.
   for (const row of rows) {
     if (!this._registry.getObject(row.object)) throw packageUninstalledRefusal(entryId, row.object);
+  }
+  // 1b. No row comes back reading the pending status of an approval its own
+  //     delete cancelled. Asked of the approvals plugin once for every row (a
+  //     detail row can carry its own approval); the first refused row in
+  //     snapshot order is named. No judge bound: no approvals, nothing to refuse.
+  const judge = this.approvalCancelledRestoreJudge;
+  if (typeof judge === 'function') {
+    const refused = await judge(rows, deletedAt);
+    if (refused.length > 0) {
+      const named = rows
+        .map((r) => refused.find((x) => x.object === r.object && x.id === r.id))
+        .find((x): x is ApprovalCancelledRow => x !== undefined) ?? refused[0];
+      throw approvalCancelledRefusal(entryId, named);
+    }
   }
   const keyOf = (object: string, id: string) => `${object}\u0000${id}`;
   const inEntry = new Set(rows.map((r) => keyOf(r.object, r.id)));

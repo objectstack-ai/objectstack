@@ -235,11 +235,11 @@ export const RecycleBinEntrySchema = z.object({
 export type RecycleBinEntry = z.input<typeof RecycleBinEntrySchema>;
 
 /**
- * The four reasons a restore refuses (ADR-0148 D2), each a code in the
- * ADR-0112 envelope, registered under `@objectstack/objectql` in the
- * error-code ledger. A restore refuses with the reason and never forces a
- * write. The first three are permanent for that entry; the fourth clears once
- * the parent's own entry is restored.
+ * The reasons a restore refuses (ADR-0148 D2), each a code in the ADR-0112
+ * envelope, registered under `@objectstack/objectql` in the error-code
+ * ledger. A restore refuses with the reason and never forces a write. Every
+ * reason but `RESTORE_PARENT_IN_RECYCLE_BIN` is permanent for that entry;
+ * that one clears once the parent's own entry is restored.
  *
  * - `RESTORE_UNIQUE_VALUE_TAKEN`: a unique value of a snapshotted row is held
  *   by a live row now.
@@ -251,18 +251,25 @@ export type RecycleBinEntry = z.input<typeof RecycleBinEntrySchema>;
  *   but is the record of another bin entry; the refusal names that entry
  *   (`parentEntryId`, beside `parentObject` and `parentId`), and restoring it
  *   first lets this one through.
+ * - `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was
+ *   pending, the delete cancelled that approval, and the row would come back
+ *   still reading the pending status in the approval's status field
+ *   (`field`), with no request left to decide it (ADR-0148's "approvals
+ *   pending on the record"). The approvals plugin supplies the judgement; a
+ *   composition without it never answers this code.
  *
- * All four answer HTTP 409: the entry is intact, and the live state conflicts
- * with writing it back.
+ * Every one answers HTTP 409: the entry is intact, and the live state
+ * conflicts with writing it back.
  */
 export const RECYCLE_BIN_RESTORE_REFUSAL_CODES = Object.freeze({
   uniqueValueTaken: 'RESTORE_UNIQUE_VALUE_TAKEN',
   parentPurged: 'RESTORE_PARENT_PURGED',
   packageUninstalled: 'RESTORE_PACKAGE_UNINSTALLED',
   parentInRecycleBin: 'RESTORE_PARENT_IN_RECYCLE_BIN',
+  approvalCancelled: 'RESTORE_APPROVAL_CANCELLED',
 } as const);
 
-/** One of the four restore refusal codes. */
+/** One of the restore refusal codes. */
 export type RecycleBinRestoreRefusalCode =
   (typeof RECYCLE_BIN_RESTORE_REFUSAL_CODES)[keyof typeof RECYCLE_BIN_RESTORE_REFUSAL_CODES];
 

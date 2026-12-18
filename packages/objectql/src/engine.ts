@@ -84,7 +84,13 @@ import {
 import { openRecycleBinCapture, type RecycleBinCapture } from './recycle-bin/capture.js';
 import { emptyRecycleBin, purgeRecycleBinEntry, type RecycleBinRemovalOptions } from './recycle-bin/purge.js';
 import type { RecycleBinRetentionSettings } from './recycle-bin/retention.js';
-import { restoreRecycleBinEntry, type RecycleBinRestoreOptions, type RecycleBinRestoreResult } from './recycle-bin/restore.js';
+import {
+  APPROVAL_CANCELLED_RESTORE_JUDGE,
+  restoreRecycleBinEntry,
+  type ApprovalCancelledRestoreJudge,
+  type RecycleBinRestoreOptions,
+  type RecycleBinRestoreResult,
+} from './recycle-bin/restore.js';
 import { listRecycleBin, listRecycleBinOverview, type RecycleBinDeleteObservability, type RecycleBinListOptions, type RecycleBinListResult, type RecycleBinOverviewOptions, type RecycleBinOverviewResult } from './recycle-bin/list.js';
 // [#25522 cut 6] The predicate-write hook dispatch bodies; the methods of the
 // same names below hand each body the members it reads (`HookDispatchHost`).
@@ -5027,10 +5033,11 @@ export class ObjectQL implements IObjectQLEngine {
    * caller's organization, or the composition registers no bin.
    *
    * The entry is the unit: a restore that would write over a live row, under
-   * a parent that is not there, or into an object that no longer exists is
+   * a parent that is not there, into an object that no longer exists, or a row
+   * still reading the pending status of an approval its delete cancelled is
    * refused `409` (`RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
-   * `RESTORE_PARENT_IN_RECYCLE_BIN`, `RESTORE_PACKAGE_UNINSTALLED`) and writes
-   * nothing.
+   * `RESTORE_PARENT_IN_RECYCLE_BIN`, `RESTORE_PACKAGE_UNINSTALLED`,
+   * `RESTORE_APPROVAL_CANCELLED`) and writes nothing.
    *
    * Authorized as the `restore` operation on the object of the entry's master
    * row (`@objectstack/plugin-security` maps it to `allowRestoreOwnDeleted`);
@@ -5043,10 +5050,17 @@ export class ObjectQL implements IObjectQLEngine {
     const readRegistry = () => this._registry;
     const readLogger = () => this.logger;
     const readResolver = () => this._effectiveObjectPermissionsResolver;
+    const readRestoreJudge = () => {
+      const slot = (this as unknown as Record<symbol, unknown>)[APPROVAL_CANCELLED_RESTORE_JUDGE];
+      return typeof slot === 'function' ? (slot as ApprovalCancelledRestoreJudge) : undefined;
+    };
     const host: ThisParameterType<typeof restoreRecycleBinEntry> = {
       get _registry() { return readRegistry(); },
       get logger() { return readLogger(); },
       get effectiveObjectPermissionsResolver() { return readResolver(); },
+      // The approvals plugin's restore judge, read off this engine's internal
+      // slot at use, as the lock read reads its producer (`record-lock-read.ts`).
+      get approvalCancelledRestoreJudge() { return readRestoreJudge(); },
       getDriver: (...a) => this.getDriver(...a),
       buildDriverOptions: (...a) => this.buildDriverOptions(...a),
       executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
