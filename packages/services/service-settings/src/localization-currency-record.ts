@@ -34,6 +34,15 @@
  *    last rate row is deleted) has its record dropped, so its next first use
  *    records afresh. A fresh database, unused, is never refused.
  *
+ *  - **A boot that repairs nothing.** The CLI's one-shot boot (every `os
+ *    migrate …` run, dry run and `--apply` alike) declares
+ *    `runPlatformMigrations: false`, the signal the platform's boot repairs
+ *    and the activation-ledger backfill already key on: it writes only the
+ *    change its operator confirmed. There the check still judges, and still
+ *    refuses a mismatch against a record that exists, but it records and
+ *    drops nothing ({@link HomeCurrencyBootOptions.write}), and the first-use
+ *    hooks are not bound: the next serving boot records and lifts as above.
+ *
  *  - **A table not there yet.** A boot that defers its DDL (the CLI's
  *    read-only commands) meets a database whose `sys_platform_setting`,
  *    `sys_organization` or `sys_exchange_rate` table does not exist. Such a
@@ -213,6 +222,18 @@ async function forgetRecord(engine: HomeCurrencyRecordEngine, key: string): Prom
   await engine.delete(PLATFORM_SETTING_OBJECT, { where: { id: row.id }, context: SYSTEM_CONTEXT });
 }
 
+/** How one boot judges the home currency. */
+export interface HomeCurrencyBootOptions {
+  /**
+   * May this boot write the record? Default `true`. `false` on a boot that
+   * repairs nothing behind its operator's back (the CLI's one-shot boot,
+   * `runPlatformMigrations: false`): every organization is still judged
+   * against the record that exists, and a mismatch still refuses the boot,
+   * but nothing is recorded where nothing is, and no record is dropped.
+   */
+  write?: boolean;
+}
+
 /**
  * Judge every organization at boot: record the code in force where the
  * currency is used and nothing is recorded, drop the record where nothing uses
@@ -222,13 +243,15 @@ async function forgetRecord(engine: HomeCurrencyRecordEngine, key: string): Prom
 export async function judgeHomeCurrencyAtBoot(
   host: HomeCurrencyRecordHost,
   engine: HomeCurrencyRecordEngine,
+  options: HomeCurrencyBootOptions = {},
 ): Promise<HomeCurrencyMismatch[]> {
+  const write = options.write !== false;
   const mismatches: HomeCurrencyMismatch[] = [];
   for (const organizationId of await organizationsOf(engine)) {
     const key = homeCurrencyRecordKey(organizationId);
     const usage = await usageOf(engine, organizationId);
     if (!isCurrencyUsed(usage)) {
-      await forgetRecord(engine, key);
+      if (write) await forgetRecord(engine, key);
       continue;
     }
     // The settings cascade reads the table the record lives in: absent, nothing
@@ -236,9 +259,11 @@ export async function judgeHomeCurrencyAtBoot(
     const inForce = await absentReadsAs(PLATFORM_SETTING_OBJECT, { value: null } as Awaited<ReturnType<typeof inForceOf>>, () =>
       inForceOf(host, organizationId));
     let recorded: unknown;
-    if (inForce.value === null) {
+    if (inForce.value === null || !write) {
+      // Nothing to record (no code in force), or a boot that writes no record:
+      // judge against the record that exists, if any.
       recorded = (await recordRowOf(engine, key))?.value;
-      if (recorded === undefined || recorded === null) continue;
+      if (recorded === undefined || recorded === null || recorded === inForce.value) continue;
     } else {
       // No record table yet: nothing is recorded, so nothing disagrees.
       recorded = await absentReadsAs<unknown>(PLATFORM_SETTING_OBJECT, inForce.value, () =>
@@ -297,8 +322,9 @@ export class HomeCurrencyChangedError extends Error {
 export async function enforceHomeCurrencyAtBoot(
   host: HomeCurrencyRecordHost,
   engine: HomeCurrencyRecordEngine,
+  options: HomeCurrencyBootOptions = {},
 ): Promise<void> {
-  const mismatches = await judgeHomeCurrencyAtBoot(host, engine);
+  const mismatches = await judgeHomeCurrencyAtBoot(host, engine, options);
   if (mismatches.length > 0) throw new HomeCurrencyChangedError(mismatches);
 }
 

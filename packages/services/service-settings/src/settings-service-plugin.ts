@@ -157,6 +157,17 @@ export interface SettingsServicePluginOptions {
   /** Override the env source. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /**
+   * Does this boot repair platform rows behind its operator's back? Default
+   * `true`. The same declaration `ObjectQLPlugin` and the metadata protocol
+   * take (`runPlatformMigrations`), set `false` by the CLI's one-shot boot,
+   * which writes only the change its operator confirmed. `false` here: the
+   * home-currency check (`localization-currency-record.ts`) still judges at
+   * `kernel:bootstrapped` and still refuses a mismatch against the record
+   * that exists, but records and drops nothing, and its first-use hooks are
+   * not bound.
+   */
+  runPlatformMigrations?: boolean;
+  /**
    * Action handlers to register at boot, keyed by namespace and action
    * id. When omitted, the bundled handler of every `action_button` the
    * builtin manifests declare is registered (`mail.test`, `sms.test`,
@@ -331,7 +342,9 @@ export class SettingsServicePlugin implements Plugin {
       // boot when an organization's home currency in force is not the one its
       // stored amounts were converted into (`HomeCurrencyChangedError`).
       if (this.service && this.homeCurrencyEngine) {
-        await enforceHomeCurrencyAtBoot(this.service, this.homeCurrencyEngine);
+        await enforceHomeCurrencyAtBoot(this.service, this.homeCurrencyEngine, {
+          write: this.opts.runPlatformMigrations !== false,
+        });
       }
     });
 
@@ -451,7 +464,11 @@ export class SettingsServicePlugin implements Plugin {
         if (typeof recordEngine.find === 'function' && typeof recordEngine.count === 'function'
           && typeof recordEngine.delete === 'function') {
           this.homeCurrencyEngine = recordEngine as HomeCurrencyRecordEngine;
-          bindHomeCurrencyRecordHooks(this.homeCurrencyEngine, this.service!, ctx.logger);
+          // A boot that repairs nothing records nothing either: the next
+          // serving boot records what this one's writes first used.
+          if (this.opts.runPlatformMigrations !== false) {
+            bindHomeCurrencyRecordHooks(this.homeCurrencyEngine, this.service!, ctx.logger);
+          }
         } else {
           ctx.logger?.warn?.(
             'SettingsServicePlugin: the objectql engine offers no find / count / delete, so the home currency ' +

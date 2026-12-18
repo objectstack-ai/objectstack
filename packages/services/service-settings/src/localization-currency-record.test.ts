@@ -277,6 +277,52 @@ function withoutTable(db: ReturnType<typeof database>, absent: string, refusal?:
   }
 }
 
+describe('home currency record — a boot that repairs nothing (write: false)', () => {
+  const NO_WRITE = { write: false } as const;
+
+  it('a used database with nothing recorded boots, and nothing is written', async () => {
+    const db = database({ objects: [INVOICE] });
+    db.addRate(ORG);
+    await expect(
+      enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine, NO_WRITE),
+    ).resolves.toBeUndefined();
+    expect(db.table('sys_platform_setting')).toHaveLength(0);
+  });
+
+  it('a changed pin is still refused against the record that exists, and the record is untouched', async () => {
+    const db = database({ objects: [INVOICE] });
+    db.addRate(ORG);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    const before = db.table('sys_platform_setting').map((r) => ({ ...r }));
+
+    const err = await refusalOf(
+      enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine, NO_WRITE),
+    );
+    expect(err.mismatches).toEqual([{ organizationId: ORG, recorded: 'USD', inForce: 'EUR', source: 'env' }]);
+    const removed = await refusalOf(enforceHomeCurrencyAtBoot(boot(db), db.engine, NO_WRITE));
+    expect(removed.mismatches).toMatchObject([{ organizationId: ORG, recorded: 'USD', inForce: null }]);
+    expect(db.table('sys_platform_setting')).toEqual(before);
+  });
+
+  it('CONTROL: the recorded pin boots', async () => {
+    const db = database({ objects: [INVOICE] });
+    db.addRate(ORG);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    await expect(
+      enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine, NO_WRITE),
+    ).resolves.toBeUndefined();
+  });
+
+  it('an unused currency keeps its record: the lift is left to a boot that writes', async () => {
+    const db = database({ objects: [NOTE] });
+    db.addRate(ORG);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }), db.engine);
+    db.table(EXCHANGE_RATE_OBJECT).splice(0);
+    await enforceHomeCurrencyAtBoot(boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }), db.engine, NO_WRITE);
+    expect(db.recordOf(ORG)).toBe('USD');
+  });
+});
+
 describe('home currency record — a boot over tables not created yet', () => {
   it('no sys_platform_setting table: nothing is recorded, so the boot goes ahead', async () => {
     const db = database({ objects: [INVOICE] });
