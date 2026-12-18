@@ -21,12 +21,13 @@
  * engine for this purpose (`findPackageHeldSecurityCatalogNames`), with the
  * rows read directly, on a boot that hydrated nothing, and judges each row by
  * the boot's own per-row predicate (`findStoredSecurityCatalogRowHolders`) —
- * so it lists what the cold boot would refuse, and it holds no second reading
- * of "who holds a name" nor of "which row the boot refuses". One corner, by
- * reading (#42026 contract review N4): a permission set bound to a holder's
- * customization pair is judged by its base in either registration order; the
- * boot, where two namespaces' packages ship the name and the base registered
- * second, does not refuse that row, and the step still lists it.
+ * so it lists what the cold boot would refuse (but for the corner below), and
+ * it holds no second reading of "who holds a name" nor of "which row the boot
+ * refuses". One corner, measured (#42026 contract review N4): a permission set
+ * bound to a holder's customization pair is judged by its base in either
+ * registration order; the boot, where two namespaces' packages ship the name
+ * and the base registered second, does not refuse that row, and the step
+ * still lists it.
  *
  * [#42026] A permission set bound to a package that declares a namespace of
  * its own — not the holder's, not a shared one (`base`, `system`, `sys`), and
@@ -53,18 +54,21 @@
  * goes first; a row bound to no package names none, as the step always did.
  * Which row went is read back by id rather than assumed.
  *
- * [#42026, #41357] ONE cell leaves that door: a row bound to no package, of a
- * name the door's delete naming no package counts two holders of beside a
- * package's OWN stored item (a permission set another namespace's package
- * keeps of the name, which the step never lists). That delete is refused `409`
- * naming both packages and removes no row, and the door has no other address
- * for the environment's unbound row. The cell is judged UP FRONT, before any
- * row is deleted, by the door's own count ({@link packagelessDeleteRefused}),
- * never by trying the door and falling back on its refusal. Such a row goes
- * through the repository beneath, addressed by its stored spelling, its name
- * and `package_id` NULL, as the `os migrate packageless-overlays` ceremony
- * removes the unbound row it moves (step 4): the same transaction and history
- * tombstone, without the audit row.
+ * [#42026, #41357] ONE refusal sends a row on from that door: a row bound to
+ * no package whose delete naming no package the door refuses `409`
+ * `RESOURCE_CONFLICT` over two holders or more
+ * ({@link isPackagelessDeleteAmbiguity}) — the environment's fork of a name
+ * whose shipper sits beside another namespace's package's OWN stored set,
+ * which the step never lists. That refusal removes no row, and the door has
+ * no other address for the environment's unbound row. The door is asked
+ * first, for every such row, and the row leaves it only on that refusal:
+ * it then goes through the repository beneath, addressed by its stored
+ * spelling, its name and `package_id` NULL, as the `os migrate
+ * packageless-overlays` ceremony removes the unbound row it moves (step 4):
+ * the same transaction and history tombstone, without the audit row, and its
+ * outcome carries the door's refusal. Every other refusal (a name only
+ * disabled packages hold, a permission refusal, any failure) is the row's
+ * `failed` outcome.
  *
  * A row stored under a legacy plural is out of that door's reach too: it folds the
  * type it is given to the canonical one before reading, and the audit trail
@@ -121,6 +125,12 @@ export type SecurityCatalogOverlayOutcome =
       readonly outcome: 'deleted';
       /** The write path the deletion took (module header). */
       readonly door: 'protocol.deleteMetaItem' | 'sys-metadata-repository';
+      /**
+       * [#42026, #41357] Set when the row went to the repository AFTER the
+       * protocol's door refused its delete naming no package over two holders
+       * (module header): that refusal's text, as the door answered it.
+       */
+      readonly doorRefusal?: string;
     }
   | { readonly row: SecurityCatalogOverlayRow; readonly outcome: 'failed'; readonly error: string };
 
@@ -238,52 +248,33 @@ function doorSpelling(row: SecurityCatalogOverlayRow): boolean {
 }
 
 /**
- * [#42026, #41357] Does the protocol's delete naming no package refuse the
- * unbound `row` — the one cell that leaves the door (module header)? The
- * door's own count (`ownItemHoldersRefusal`, metadata-protocol, asked by the
- * delete for an active row naming no package), over the same inputs, read
- * before any row is deleted:
- *
- *  - the shippers: the enabled packages whose registered item of the name the
- *    registry lists (`listItems`, which hides a disabled package's), as the
- *    door's `shippedArtifactsOf` reads them, minus the disabled ones;
- *  - the owners: the environment's active rows of the canonical type and the
- *    name, bound to an enabled package, that are that package's OWN item
- *    ({@link isOwnPackageItem}, the very verdict the door asks of each row,
- *    exported by `@objectstack/metadata-protocol`). A row this call deletes
- *    first (a listed row bound to a package) is gone when the unbound row's
- *    turn comes, so it is not counted;
- *  - refused when there is an owner and the two together are two packages or
- *    more. A type whose items are never a package's own (a position, a
- *    capability) has no owner, so it is never refused here.
+ * [#42026, #41357] Is `error` the door's refusal of THIS row's delete naming
+ * no package over two holders or more — the one refusal after which the row
+ * leaves the door (module header)? The metadata protocol builds that refusal
+ * in one place (`packagelessAddressAmbiguityRefusal`, metadata-protocol), for
+ * every count the delete naming no package refuses as ambiguous (the
+ * registry's holders, the enabled holders beside a disabled one, the rows'
+ * bindings, a package's own stored item beside its shipper): `409`
+ * `RESOURCE_CONFLICT`, whose text names the type, the name and the number of
+ * packages, `Nothing was deleted. TYPE 'NAME' belongs to N packages (…), and a
+ * delete that names none has no single row to remove.` The error carries no
+ * structured candidates, and the other `409 RESOURCE_CONFLICT` the same door
+ * answers a delete naming no package (a name only disabled packages hold, or
+ * their hidden customization) carries the same code and status, so that
+ * sentence, for this row's type and name and two packages or more, is the
+ * discriminator. Anything else — those refusals, a permission refusal, a
+ * failure — is the row's `failed` outcome, never a repository delete.
  */
-function packagelessDeleteRefused(
-  engine: EngineLike,
-  isOwnPackageItem: (engine: unknown, type: string, name: string, packageId: string | null | undefined, body?: unknown) => boolean,
-  row: SecurityCatalogOverlayRow,
-  activeRows: readonly any[],
-  deleting: ReadonlySet<string>,
-): boolean {
-  const registry = engine.registry as {
-    listItems?: (type: string) => unknown[];
-    isPackageDisabled?: (packageId?: string) => boolean;
-  };
-  const disabled = (id: string) => registry.isPackageDisabled?.(id) === true;
-  const owners = new Set<string>();
-  for (const stored of activeRows) {
-    if (deleting.has(String(stored.id)) || stored.type !== row.catalogType) continue;
-    const packageId = typeof stored.package_id === 'string' && stored.package_id !== '' ? stored.package_id : null;
-    if (packageId === null || disabled(packageId)) continue;
-    if (isOwnPackageItem(engine, row.catalogType, row.name, packageId, stored.metadata ?? {})) owners.add(packageId);
-  }
-  if (owners.size === 0) return false;
-  const shippers = new Set<string>();
-  for (const item of registry.listItems?.(row.catalogType) ?? []) {
-    const { name, _packageId: id } = (item ?? {}) as { name?: unknown; _packageId?: unknown };
-    if (name !== row.name || typeof id !== 'string' || id === '' || id === 'sys_metadata' || disabled(id)) continue;
-    shippers.add(id);
-  }
-  return shippers.size > 0 && new Set([...shippers, ...owners]).size >= 2;
+function isPackagelessDeleteAmbiguity(error: unknown, row: SecurityCatalogOverlayRow): boolean {
+  if (row.packageId !== null || typeof error !== 'object' || error === null) return false;
+  const { code, status, message } = error as { code?: unknown; status?: unknown; message?: unknown };
+  if (code !== 'RESOURCE_CONFLICT' || status !== 409 || typeof message !== 'string') return false;
+  if (!message.startsWith('Name the package this delete is for, then send it again:')) return false;
+  const lead = `Nothing was deleted. ${row.catalogType} '${row.name}' belongs to `;
+  const at = message.indexOf(lead);
+  if (at < 0 || !message.endsWith(', and a delete that names none has no single row to remove.')) return false;
+  const count = /^(\d+) packages \(/.exec(message.slice(at + lead.length));
+  return count !== null && Number(count[1]) >= 2;
 }
 
 function messageOf(error: unknown): string {
@@ -293,10 +284,10 @@ function messageOf(error: unknown): string {
 /**
  * Delete `rows` (module header, "The deletion"), one outcome per row, in the
  * order given: through the engine's audited write path, the protocol's
- * delete, but for the cell that door refuses and the spellings it cannot take,
- * which go through the repository beneath it without an audit row. Never
- * throws for a row: a refusal is that row's `failed` outcome, and the next row
- * is still tried.
+ * delete, but for the spellings it cannot take and the unbound row it refuses
+ * over two holders, which go through the repository beneath it without an
+ * audit row. Never throws for a row: any other refusal is that row's `failed`
+ * outcome, and the next row is still tried.
  */
 export async function deleteSecurityCatalogOverlayRows(
   kernel: { getService(name: string): unknown },
@@ -308,37 +299,55 @@ export async function deleteSecurityCatalogOverlayRows(
   } | undefined;
   const outcomes = new Map<string, SecurityCatalogOverlayOutcome>();
 
-  // [#42026] UP FRONT, before any row is deleted: which unbound rows the
-  // door's delete naming no package refuses. Those, and the spellings the door
-  // cannot take, go to the repository; every other row to the door.
-  const { isOwnPackageItem } = await import('@objectstack/metadata-protocol');
-  const { readLegacyOrganizationRows } = await import('@objectstack/metadata-core');
-  const deleting = new Set(rows.map((row) => row.id));
-  const repositoryPath = new Set<string>();
-  let legacy: ReadonlyMap<string, string> | undefined;
-  for (const row of rows) {
-    if (!doorSpelling(row)) {
-      repositoryPath.add(row.id);
-      continue;
+  let repository: { delete(ref: unknown, options: Record<string, unknown>): Promise<unknown> } | undefined;
+  /** The repository beneath the door, addressed by the row's own spelling and binding. */
+  const deleteBeneath = async (row: SecurityCatalogOverlayRow, doorRefusal?: string): Promise<void> => {
+    try {
+      if (repository === undefined) {
+        const { SysMetadataRepository } = await import('@objectstack/metadata-protocol');
+        repository = new SysMetadataRepository({ engine: engine as never, orgLabel: 'env' }) as never;
+      }
+      await repository!.delete(
+        { type: row.storedType, name: row.name, org: 'env' },
+        {
+          // The repository's own lock: the stored checksum, and a null one
+          // against a row that carries none (`lockAccepts`).
+          parentVersion: row.checksum as string,
+          actor: SECURITY_CATALOG_OVERLAYS_ACTOR,
+          source: SECURITY_CATALOG_OVERLAYS_ACTOR,
+          message: `Deleted the environment-wide ${row.storedType}/${row.name} row over a name `
+            + `${row.heldBy.join(', ')} holds (ADR-0048 N.3)`,
+          // [#35157] A capability row is the environment's own runtime-created
+          // item (its type takes no overlay), removed as one: the override
+          // intent reads the managed seal over the package's capability and
+          // refuses, as the protocol's door does.
+          intent: row.catalogType === 'capability' ? 'runtime-only' : 'override-artifact',
+          state: 'active',
+          packageId: row.packageId,
+        },
+      );
+      const remaining = await stillStored(engine, row.storedType, row.name, [row.id]);
+      outcomes.set(row.id, remaining.has(row.id)
+        ? { row, outcome: 'failed', error: 'the delete returned, and the row is still stored' }
+        : { row, outcome: 'deleted', door: 'sys-metadata-repository', ...(doorRefusal !== undefined ? { doorRefusal } : {}) });
+    } catch (error) {
+      outcomes.set(row.id, { row, outcome: 'failed', error: messageOf(error) });
     }
-    if (row.packageId !== null) continue;
-    // [ADR-0131 D6/D7] The door reads the environment's rows: a legacy
-    // organization's row is no holder.
-    legacy ??= await readLegacyOrganizationRows(engine.getDriverForObject?.('sys_metadata'));
-    const activeRows = (await engine.find('sys_metadata', { where: { type: row.catalogType, name: row.name, state: 'active' } }, SYSTEM))
-      .filter((stored: any) => !legacy!.has(String(stored.id)));
-    if (packagelessDeleteRefused(engine, isOwnPackageItem as never, row, activeRows, deleting)) repositoryPath.add(row.id);
-  }
+  };
 
-  // The protocol's door, one call per row: first every row bound to a package,
-  // naming that package; then every row bound to none, naming none.
-  const doorRows = rows.filter((row) => !repositoryPath.has(row.id));
+  // The protocol's door, one call per row of a spelling it takes: first every
+  // row bound to a package, naming that package; then every row bound to
+  // none, naming none. [#42026, #41357] An unbound row the door refuses over
+  // two holders ({@link isPackagelessDeleteAmbiguity}), and is still stored,
+  // goes to the repository at once; every other refusal is `failed`.
+  const doorRows = rows.filter(doorSpelling);
   for (const row of [...doorRows.filter((r) => r.packageId !== null), ...doorRows.filter((r) => r.packageId === null)]) {
     if (typeof protocol?.deleteMetaItem !== 'function') {
       outcomes.set(row.id, { row, outcome: 'failed', error: 'No metadata protocol on this stack, so the row cannot be deleted through it.' });
       continue;
     }
     let refusal: string | undefined;
+    let ambiguity = false;
     try {
       const receipt = await protocol.deleteMetaItem({
         type: row.catalogType,
@@ -350,49 +359,22 @@ export async function deleteSecurityCatalogOverlayRows(
       if (receipt?.reset !== true) refusal = receipt?.message ?? 'the delete removed no row';
     } catch (error) {
       refusal = messageOf(error);
+      ambiguity = isPackagelessDeleteAmbiguity(error, row);
     }
     const remaining = await stillStored(engine, row.catalogType, row.name, [row.id]);
-    outcomes.set(row.id, !remaining.has(row.id)
-      ? { row, outcome: 'deleted', door: 'protocol.deleteMetaItem' }
-      : { row, outcome: 'failed', error: refusal ?? 'the delete reported success, and the row is still stored' });
+    if (!remaining.has(row.id)) {
+      outcomes.set(row.id, { row, outcome: 'deleted', door: 'protocol.deleteMetaItem' });
+    } else if (ambiguity) {
+      await deleteBeneath(row, refusal);
+    } else {
+      outcomes.set(row.id, { row, outcome: 'failed', error: refusal ?? 'the delete reported success, and the row is still stored' });
+    }
   }
 
-  // The repository beneath that door, row by row, addressed by the row's own
-  // binding: a legacy plural spelling, a capability, and the unbound row the
-  // door's delete refuses.
-  const beneath = rows.filter((row) => repositoryPath.has(row.id));
-  if (beneath.length > 0) {
-    const { SysMetadataRepository } = await import('@objectstack/metadata-protocol');
-    const repository = new SysMetadataRepository({ engine: engine as never, orgLabel: 'env' });
-    for (const row of beneath) {
-      try {
-        await repository.delete(
-          { type: row.storedType, name: row.name, org: 'env' } as never,
-          {
-            // The repository's own lock: the stored checksum, and a null one
-            // against a row that carries none (`lockAccepts`).
-            parentVersion: row.checksum as string,
-            actor: SECURITY_CATALOG_OVERLAYS_ACTOR,
-            source: SECURITY_CATALOG_OVERLAYS_ACTOR,
-            message: `Deleted the environment-wide ${row.storedType}/${row.name} row over a name `
-              + `${row.heldBy.join(', ')} holds (ADR-0048 N.3)`,
-            // [#35157] A capability row is the environment's own runtime-created
-            // item (its type takes no overlay), removed as one: the override
-            // intent reads the managed seal over the package's capability and
-            // refuses, as the protocol's door does.
-            intent: row.catalogType === 'capability' ? 'runtime-only' : 'override-artifact',
-            state: 'active',
-            packageId: row.packageId,
-          },
-        );
-        const remaining = await stillStored(engine, row.storedType, row.name, [row.id]);
-        outcomes.set(row.id, remaining.has(row.id)
-          ? { row, outcome: 'failed', error: 'the delete returned, and the row is still stored' }
-          : { row, outcome: 'deleted', door: 'sys-metadata-repository' });
-      } catch (error) {
-        outcomes.set(row.id, { row, outcome: 'failed', error: messageOf(error) });
-      }
-    }
+  // The repository beneath that door, row by row, for the spellings it cannot
+  // take: a legacy plural spelling and a capability.
+  for (const row of rows) {
+    if (!doorSpelling(row)) await deleteBeneath(row);
   }
 
   return rows.map((row) => outcomes.get(row.id) ?? { row, outcome: 'failed', error: 'not attempted' });

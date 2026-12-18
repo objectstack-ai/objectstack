@@ -72,7 +72,7 @@ export function storedSecurityCatalogRowHeldAgainst(
  * stored permission set (`ownPermissionEnvelope`, metadata-protocol): its own
  * package's, or, for a row of a customization pair (ADR-0146) of a declarer
  * that ships an item of the name, the declarer's. Any other type, and an
- * unbound row, are judged without it. One corner, by reading (#42026
+ * unbound row, are judged without it. One corner, measured (#42026
  * contract review N4): the pair's row is judged by its base in either
  * registration order, while hydration grafts the base's envelope only where
  * the base answers the name first; where two namespaces' packages ship it and

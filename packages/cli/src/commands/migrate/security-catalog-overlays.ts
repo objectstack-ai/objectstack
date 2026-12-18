@@ -57,6 +57,8 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
     heldBy: row.heldBy,
     outcome: outcome?.outcome ?? 'listed',
     ...(outcome?.outcome === 'deleted' ? { door: outcome.door } : {}),
+    // [#42026] The door's refusal, where the row went to the repository after it.
+    ...(outcome?.outcome === 'deleted' && outcome.doorRefusal !== undefined ? { doorRefusal: outcome.doorRefusal } : {}),
     ...(outcome?.outcome === 'failed' ? { error: outcome.error } : {}),
   };
 }
@@ -124,8 +126,9 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  * Exit status: 0 when nothing is listed or everything listed was deleted; 1
  * when the preview lists a row (the boot would be refused), when a deletion
  * of a listed row failed (the boot is still refused over it), or when the
- * composition could not be read. A row the boot does not refuse is never
- * listed, so it never fails the run.
+ * composition could not be read. Another namespace's package's own
+ * permission set is never listed, so it never fails the run (one corner the
+ * boot does not refuse is still listed: the utility's header, N4).
  */
 export default class MigrateSecurityCatalogOverlays extends Command {
   static override description =
@@ -353,6 +356,10 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     for (const outcome of outcomes) {
       if (outcome.outcome === 'deleted') {
         console.log(`  ${chalk.green('✓')} deleted ${describeRow(outcome.row)} ${chalk.dim(`(via ${outcome.door}, actor 'os migrate security-catalog-overlays')`)}`);
+        // [#42026] …and why it left the metadata door: that door refused it over two holders, so no audit row was written.
+        if (outcome.doorRefusal !== undefined) {
+          console.log(`    ${chalk.dim(`the metadata door refused it (${outcome.doorRefusal}); deleted beneath that door, with a history entry and no audit row`)}`);
+        }
       } else {
         console.log(`  ${chalk.red('✗')} not deleted: ${describeRow(outcome.row)} — ${outcome.error}`);
       }
