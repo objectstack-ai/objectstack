@@ -7,7 +7,7 @@
 
 fix(fields): a placeholder email address is never shown; Setup's user list shows the principal kind
 
-Clause-②: no
+Clause-②: yes
 Metadata-protocol: none
 
 A user with no real email address (a phone-only person, or an AI service account) is stored with a placeholder address on the reserved domain `placeholder.invalid`. The email faces of `@object-ui/fields` no longer draw it, for any object and any field of type `email`:
