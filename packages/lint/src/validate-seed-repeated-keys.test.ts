@@ -47,14 +47,18 @@ describe('validateSeedRepeatedKeys (#41938)', () => {
     ]);
   });
 
-  it('judges a composite key on every component, and every live mode', () => {
+  it('judges a composite key on every component, and `update` as `upsert`', () => {
     expect(judge(seed(
       [{ name: 'y', sku: 'c1' }, { name: 'y', sku: 'c2' }, { name: 'y', sku: 'c1' }],
       { externalId: ['name', 'sku'], mode: 'update' },
     ))).toEqual([
       [SEED_RECORD_KEY_REPEATED, 'data[0].records[2].name', 'seed record 2 repeats the externalId \'name+sku\' key of record 0 '],
     ]);
-    expect(judge(seed([{ name: 'x' }, { name: 'x' }], { mode: 'ignore' }))).toHaveLength(1);
+  });
+
+  it('does not judge `ignore` (the default mode), which never writes a row it matched', () => {
+    expect(judge(seed([{ name: 'x' }, { name: 'x' }], { mode: 'ignore' }))).toEqual([]);
+    expect(judge({ object: 'pr_task', records: [{ name: 'x' }, { name: 'x' }] })).toEqual([]);
   });
 
   it('compares values as text, as the load does: `1` and `\'1\'` are one key', () => {

@@ -18,7 +18,8 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
  * Pinned: the first record of a key loads and each later one is refused with
  * one error naming both record indexes, the key and its value; one row per
  * key; an unchanged replay writes nothing; composite keys and `update` mode
- * alike; a dry run reports the refusal too. Controls: distinct keys load as
+ * alike; a dry run reports the refusal too. `ignore` (the default) never
+ * writes a matched row, so it is left as it was: two stable rows. Controls: distinct keys load as
  * before; rows an earlier load already duplicated settle after one replay.
  *
  * Harness: a faithful engine whose `find` filters `where` (as
@@ -186,6 +187,25 @@ describe('[#41938] a seed record that repeats a key of its dataset', () => {
     const update = await load(engine, [dataset([{ name: 'x', n: 7 }, { name: 'x', n: 8 }], { mode: 'update' })]);
     expect(update.errors.map((e) => e.recordIndex)).toEqual([1]);
     expect(store.probe_obj.find((r) => r.id === 'row-1')!.n).toBe(7);
+  });
+
+  it('leaves `ignore` (the default mode) as it was: both records land as two stable rows, and replays write nothing', async () => {
+    const { engine, store, writes } = createEngine();
+    const seeds = [dataset([{ name: 'e', n: 10 }, { name: 'e', n: 20 }], { mode: 'ignore' })];
+    const first = await load(engine, seeds);
+    expect(first.success).toBe(true);
+    expect(first.errors).toEqual([]);
+    expect(first.summary.totalInserted).toBe(2);
+    expect(store.probe_obj.map((r) => r.n).sort()).toEqual([10, 20]);
+    const afterFirst = writes.length;
+
+    for (let replay = 0; replay < 2; replay++) {
+      const result = await load(engine, seeds);
+      expect(result.success).toBe(true);
+      expect(result.errors).toEqual([]);
+    }
+    expect(writes.slice(afterFirst)).toEqual([]);
+    expect(store.probe_obj.map((r) => r.n).sort()).toEqual([10, 20]);
   });
 
   it('reports the refusal on a dry run, which writes nothing', async () => {

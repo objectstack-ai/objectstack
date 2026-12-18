@@ -6,18 +6,22 @@
  *
  * ## Why
  *
- * Every live seed mode (`ignore`, `upsert`, `update`) matches a record to the
- * row an earlier load wrote by the dataset's `externalId`. The load reads the
- * object's rows once, before the dataset's first record, so two records of one
- * dataset that share a key value both missed on the first load and both were
- * inserted, with a success receipt; every later load wrote both over the one
- * row the key finds, so the row flipped between the two records' values and
- * no replay was ever a no-op. The seed load now keeps the first record of a
- * key and refuses each later one (`repeatedSeedKeyRefusal`,
+ * `upsert` and `update` match a record to the row an earlier load wrote by the
+ * dataset's `externalId` and write that row. The load reads the object's rows
+ * once, before the dataset's first record, so under `upsert` two records of
+ * one dataset that share a key value both missed on the first load and both
+ * were inserted, with a success receipt; every later load (and every `update`
+ * load) wrote both over the one row the key finds, so the row flipped between
+ * the two records' values and no replay was ever a no-op. The seed load now
+ * keeps the first record of a key and refuses each later one in those two
+ * modes (`repeatedSeedKeyRefusal`,
  * `packages/metadata-protocol/src/seed-repeated-key.ts`). This rule asks the
  * same question before the load: at `os validate` / `os build` / `os lint`
- * and at the runtime `seed` save door, so the draft that would load a
- * duplicate is refused when it is written.
+ * and at the runtime publish gate for a `seed`.
+ *
+ * `ignore` (the default mode) is not judged: it never writes a row it matched,
+ * so two records with one key land as two rows and every replay leaves both
+ * alone, as the load still does.
  *
  * ## What is judged
  *
@@ -88,6 +92,8 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
   stack.data.forEach((dataset: unknown, di: number) => {
     if (!isRec(dataset) || typeof dataset.object !== 'string') return;
     const object = dataset.object;
+    // `ignore` (the parse's default when the dataset names no mode) never writes a matched row.
+    if (dataset.mode !== 'upsert' && dataset.mode !== 'update') return;
     const fields = keyFieldsOf(dataset);
     if (!fields) return;
     const keyLabel = fields.join('+');
@@ -109,8 +115,9 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
         path: `data[${di}].records[${ri}].${fields[0]}`,
         message:
           `seed record ${ri} repeats the externalId '${keyLabel}' key of record ${first} (${values}). The seed ` +
-          `load keeps record ${first} and refuses this one: a dataset holds one record per key, and two records ` +
-          'of one key would be inserted as two rows and rewrite each other on every load.',
+          `load keeps record ${first} and refuses this one: an '${dataset.mode}' dataset holds one record per key, ` +
+          'and two records of one key would rewrite the one row the key finds on every load' +
+          (dataset.mode === 'upsert' ? ', after the first load inserted both as two rows.' : '.'),
         hint:
           `Remove one of records ${first} and ${ri}, or give record ${ri} a key value of its own. When the records ` +
           `are meant to be different rows, key the dataset on a field (or a list of fields) whose values differ.`,

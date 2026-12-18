@@ -2369,12 +2369,13 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['seed'],
     run: (stack, ctx) => validateSeedRecordKeys(stack, objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects),
   },
-  // [#41938] A seed record that repeats the key of an earlier record of its
-  // dataset (`seed-record-key-repeated`). The load read the object's rows once,
-  // before the dataset, so both records were inserted as two rows for one key
-  // with a success receipt, and every replay wrote both over the one row the
-  // key finds. The load now keeps the first and refuses the rest; this rule
-  // refuses the dataset when it is written. GATING on all three commands and
+  // [#41938] A seed record of an `upsert` or `update` dataset that repeats the
+  // key of an earlier record (`seed-record-key-repeated`). The load read the
+  // object's rows once, before the dataset, so `upsert` inserted both records
+  // as two rows for one key with a success receipt, and every replay wrote
+  // both over the one row the key finds. The load now keeps the first and
+  // refuses the rest; this rule refuses the dataset when it is published.
+  // `ignore` (the default) never writes a matched row and is not judged. GATING on all three commands and
   // on the runtime `seed` door. Reads the dataset's own records alone, so it
   // judges a `seed` write at the door exactly as on the CLI.
   {

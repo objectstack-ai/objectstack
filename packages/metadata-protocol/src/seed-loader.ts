@@ -2491,16 +2491,22 @@ export class SeedLoaderService implements ISeedLoaderService {
           continue;
         }
         // [#41938] A record that repeats the key an earlier record of this
-        // dataset took. The load reads the object's rows once, before the
-        // dataset, so both records missed and both were inserted, and every
-        // replay wrote both over the one row the key finds. The first record
-        // of a key loads; each later one is REFUSED here, on the same key as
-        // the blank-key refusal above reads (as authored, references not yet
-        // resolved), before anything of it is written. See `seed-repeated-key.ts`.
-        const firstIndex = datasetKeys.claim(seedLandedKey(record, externalId), i);
+        // dataset took, in the modes that WRITE a matched row (`upsert`,
+        // `update`). The load reads the object's rows once, before the
+        // dataset, so under `upsert` both records missed and both were
+        // inserted, and every replay (every `update` load too) wrote both over
+        // the one row the key finds. The first record of a key loads; each
+        // later one is REFUSED here, on the same key as the blank-key refusal
+        // above reads (as authored, references not yet resolved), before
+        // anything of it is written. `ignore` never writes a matched row, so a
+        // repeated key there lands as stable rows and is left as it was. See
+        // `seed-repeated-key.ts`.
+        const firstIndex = mode === 'upsert' || mode === 'update'
+          ? datasetKeys.claim(seedLandedKey(record, externalId), i)
+          : undefined;
         if (firstIndex !== undefined) {
           errored++;
-          const error = repeatedSeedKeyRefusal(objectName, i, firstIndex, externalId, record);
+          const error = repeatedSeedKeyRefusal(objectName, i, firstIndex, externalId, record, mode as 'upsert' | 'update');
           errors.push(error);
           allErrors.push(error);
           // `error` (#4632): the record is dropped. Said once per dataset, as
