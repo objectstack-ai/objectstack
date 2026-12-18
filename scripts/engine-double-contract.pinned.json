@@ -292,6 +292,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.in-process-readers.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.in-process-readers.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.in-process-readers.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/metadata-read-advisor.test.ts",
       "verb": "delete",
       "pinned": 1
