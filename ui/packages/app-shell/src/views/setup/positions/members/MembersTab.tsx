@@ -577,7 +577,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
               <TableHeader>
                 <TableRow>
                   <TableHead>{c('col.member')}</TableHead>
-                  <TableHead>{c('col.department')}</TableHead>
+                  <TableHead className="whitespace-nowrap">{c('col.department')}</TableHead>
                   <TableHead>{c('col.validity')}</TableHead>
                   <TableHead>{c('col.note')}</TableHead>
                   <TableHead>{c('col.addedBy')}</TableHead>
@@ -594,7 +594,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       )}
                     </TableCell>
                     <TableCell
-                      className={cn('align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
+                      className={cn('whitespace-nowrap align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
                       data-testid="position-members-department"
                     >
                       {v.department}
@@ -610,7 +610,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       {v.addedOn && <div className="whitespace-nowrap">{v.addedOn}</div>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap align-top text-right">
-                      <RowActions {...rowActions(v)} />
+                      <RowActions {...rowActions(v)} wrap={false} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -738,10 +738,12 @@ interface RowActionsProps {
   onReAdd: (() => void) | null;
   onMove: (() => void) | null;
   onRemove: (() => void) | null;
+  /** Cards wrap their actions; a table row keeps them on one line. */
+  wrap?: boolean;
 }
 
 /** A row's writes: Edit, Move and Remove on a current row, Add again on an ended one, End early on a delegation. */
-function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove }: RowActionsProps): React.ReactElement {
+function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove, wrap = true }: RowActionsProps): React.ReactElement {
   const delegation = view.row.delegatedFrom !== null;
   const button = (testId: string, text: string, onClick: () => void) => (
     <Button key={testId} size="sm" variant="outline" className="h-7 shrink-0" onClick={onClick} data-testid={testId}>
@@ -749,7 +751,7 @@ function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove }: RowActionsPr
     </Button>
   );
   return (
-    <span className="inline-flex flex-wrap justify-end gap-1.5">
+    <span className={cn('inline-flex justify-end gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap')}>
       {onEdit && button('position-members-edit', c('edit'), onEdit)}
       {onReAdd && button('position-members-re-add', c('reAdd'), onReAdd)}
       {onMove && button('position-members-move', c('move'), onMove)}
