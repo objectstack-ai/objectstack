@@ -13,6 +13,8 @@
  * unit-testable and reusable by a future org-tree tier.
  */
 
+import { isPlaceholderEmail } from '@object-ui/components';
+
 /** Resolve a possibly-dotted path (e.g. `primary_business_unit_id.name`) against a record. */
 export function resolvePath(record: any, path: string): any {
   if (!record || !path) return undefined;
@@ -56,12 +58,19 @@ export function getPersonName(record: any, nameField: string | readonly string[]
  */
 export { getPersonInitials } from '@object-ui/types';
 
-/** Secondary line: resolve each field path, drop empties, join with " · ". */
+/**
+ * Secondary line: resolve each field path, drop empties, join with " · ".
+ *
+ * A placeholder address counts as empty (ruling 7828495574: placeholder emails
+ * are never shown, for any account), whichever subtitle field carries it, so a
+ * phone-only person's row reads its other fields rather than
+ * `u-…@placeholder.invalid`.
+ */
 export function getPersonSubtitle(record: any, fields?: string[]): string {
   if (!record || !fields || fields.length === 0) return '';
   return fields
     .map(f => resolvePath(record, f))
-    .filter(v => v != null && v !== '')
+    .filter(v => v != null && v !== '' && !isPlaceholderEmail(v))
     .map(v => String(v))
     .join(' · ');
 }
