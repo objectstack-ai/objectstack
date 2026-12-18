@@ -3548,6 +3548,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       }
     }
   },
+  position_extension: {
+    label: "職位擴充",
+    description: "客戶對已安裝應用程式的職位新增或移除的權限集"
+  },
   capability: {
     label: "能力",
     description: "套件定義的一項權限；透過權限集授予"

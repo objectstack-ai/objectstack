@@ -3548,6 +3548,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "Extensão de cargo",
+    description: "Conjuntos de permissões que um cliente adiciona ao cargo de um aplicativo instalado ou remove dele"
+  },
   capability: {
     label: "Capacidade",
     description: "Uma permissão que um pacote define; você a concede por meio de conjuntos de permissões"
