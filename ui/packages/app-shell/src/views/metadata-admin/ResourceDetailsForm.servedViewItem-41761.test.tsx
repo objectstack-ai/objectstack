@@ -34,6 +34,9 @@ import '../../services/builtinComponents';
 import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import '@objectstack/formula/formula-return';
+// Reached through the registration import above (the expression provider's
+// permission evaluator); paid at collection like the three above.
+import '@objectstack/formula/eval-permissions';
 
 afterEach(cleanup);
 
