@@ -314,6 +314,10 @@ describe('bundled template declared version surfaces', () => {
 describe('templates survive npm packing', () => {
   const templatesSrc = path.join(pkgRoot, 'src', 'templates');
   const blankSrc = path.join(templatesSrc, 'blank');
+  // The Starter template's app (starter-compose.ts), one source with the
+  // example package: tsup.config.ts copies its src/ and config beside
+  // dist/templates/, so it ships only if the `files` allowlist reaches there.
+  const starterAppSrc = path.join(repoRoot, 'examples', 'app-starter');
 
   const walkRel = (dir: string, rel = ''): string[] =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -333,6 +337,7 @@ describe('templates survive npm packing', () => {
 
   let tmp: string;
   let packed: string[];
+  let packedStarterApp: string[];
   let scaffolded: string[];
   let collected: string[];
 
@@ -345,12 +350,19 @@ describe('templates survive npm packing', () => {
     // test asserts that mirror below rather than assuming it.
     fs.cpSync(path.join(pkgRoot, 'package.json'), path.join(tmp, 'package.json'));
     fs.cpSync(templatesSrc, path.join(tmp, 'dist', 'templates'), { recursive: true });
+    fs.cpSync(path.join(starterAppSrc, 'src'), path.join(tmp, 'dist', 'starter-app', 'src'), { recursive: true });
+    fs.cpSync(
+      path.join(starterAppSrc, 'objectstack.config.ts'),
+      path.join(tmp, 'dist', 'starter-app', 'objectstack.config.ts'),
+    );
 
     execFileSync('npm', ['pack', '--ignore-scripts'], { cwd: tmp, stdio: 'pipe' });
     const tgz = fs.readdirSync(tmp).find((f) => f.endsWith('.tgz'));
     if (!tgz) throw new Error(`npm pack produced no tarball in ${tmp}`);
     execFileSync('tar', ['xzf', tgz], { cwd: tmp });
     packed = walkRel(path.join(tmp, 'package', 'dist', 'templates'));
+    const packedStarterDir = path.join(tmp, 'package', 'dist', 'starter-app');
+    packedStarterApp = fs.existsSync(packedStarterDir) ? walkRel(packedStarterDir) : [];
 
     // Scaffold from the *packed* template with the real copy logic.
     const out = path.join(tmp, 'scaffold');
@@ -371,6 +383,25 @@ describe('templates survive npm packing', () => {
         'built here; if the build stopped copying src/templates → dist/templates ' +
         'that mirror is now a fiction — update both together',
     ).toContain("cpSync('src/templates', 'dist/templates', { recursive: true })");
+    expect(tsupConfig.replace(/\s+/g, ' ')).toContain(
+      "cpSync('../../examples/app-starter/src', 'dist/starter-app/src', { recursive: true })",
+    );
+    expect(tsupConfig.replace(/\s+/g, ' ')).toContain(
+      "cpSync('../../examples/app-starter/objectstack.config.ts', 'dist/starter-app/objectstack.config.ts')",
+    );
+  });
+
+  // The default template's app: without dist/starter-app/ in the tarball,
+  // every `create-objectstack` run that names no template fails at scaffold.
+  it('carries the Starter app (dist/starter-app/) into the tarball', () => {
+    expect(
+      packedStarterApp.sort(),
+      'dist/starter-app/ did not survive `npm pack` whole — the Starter template ' +
+        '(the default) lays it over the Blank shell, so the published scaffolder ' +
+        'needs every file the build copies there',
+    ).toEqual(
+      [...walkRel(path.join(starterAppSrc, 'src')).map((rel) => `src/${rel}`), 'objectstack.config.ts'].sort(),
+    );
   });
 
   // Covers every bundled template, not just blank: the tarball must carry

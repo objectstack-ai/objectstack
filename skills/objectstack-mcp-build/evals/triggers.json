@@ -36,6 +36,12 @@
       "prompt": "In our ObjectStack project, which metadata key keeps an authored skill from being offered to MCP clients?",
       "should_trigger": false,
       "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "I'm connected to our ObjectStack environment over MCP. Can sales reps see contracts, and who can delete accounts?",
+      "should_trigger": true,
+      "files": []
     }
   ]
 }

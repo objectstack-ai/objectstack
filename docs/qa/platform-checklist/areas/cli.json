@@ -528,7 +528,7 @@
       "title": "The published first-run closes: create-objectstack scaffold → install → validate → build → boot → health, with the skills boundary holding",
       "since": "v15",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["new user (published-registry consumer)"],
@@ -548,7 +548,7 @@
         "in a scratch dir: `npx -y create-objectstack@latest qa-first-run -t blank --skip-skills; echo $?` (or the repo's bin against the local registry, for the pre-release variant in fixtures.requires) — the scaffolder runs the install ITSELF (pnpm when its probe finds pnpm, npm otherwise), so its install output is the install step's evidence — its exit code is not: an install that fails prints '⚠ Dependency installation failed. Run `PM install` manually.', then '✓ Environment created!', and exits 0 with no node_modules (deliberate, packages/create-objectstack/src/index.ts; QA run #26468 met it with an unreachable registry). Score the install on node_modules/@objectstack/cli being present and no 'Dependency installation failed' line. ⛔ Do not follow it with a second `npm install`: on a pnpm-installed scaffold that fails (17.6.0 and 17.7 alike) and the failure is the extra step's, not the product's",
         "cd qa-first-run && npm run validate; echo $? — then npm run build; echo $?",
         "boot from the artifact exactly as the workflow does: `npx os start --artifact ./dist/objectstack.json --port 8080 > server.log 2>&1 &`, poll /api/v1/health up to 60s, then `curl -fsS http://localhost:8080/api/v1/ready`",
-        "repeat scaffold + validate + build across the template matrix (variants — `blank` only since revision 2: create-objectstack's catalog, packages/create-objectstack/src/template-registry.ts, holds the one bundled template); run validate where the script exists",
+        "repeat scaffold + validate + build across the template matrix (variants — `starter` and `blank` since revision 9: create-objectstack's catalog, packages/create-objectstack/src/template-registry.ts, holds two bundled templates, `starter` the default and `blank` the empty app); run validate where the script exists",
         "skills: from the 18 line on (create-objectstack@next, and this checkout's bin for the pre-release variant) a scaffold WITHOUT --skip-skills installs the catalog from the @objectstack/skills package its own install put in node_modules, synced into .claude/skills/ as real files — compare that set (directories holding a SKILL.md, not symlinks) with the directories holding a SKILL.md under node_modules/@objectstack/skills/dist/skills by name and count — that directory also holds a README.md, so a bare `ls` count reads one higher — as scaffold-e2e.yml's 'Skills: the scaffolder installed exactly the @objectstack/skills catalog' step does, and assert no internal skill (dogfood-verification) is among them. The 17.x line (create-objectstack@latest while 17.7 is latest) depends on no @objectstack/skills package. The GitHub-path boundary probe stays as the guard for the channel the docs keep: in a fresh scaffold run `npx -y skills add <objectstack checkout>/skills --all --copy` and compare the installed set to the curated skills/ catalog; then list repo-root discovery (`npx skills add CHECKOUT --list` works as that listing) and assert no internal skill (dogfood-verification) surfaces",
         "capture server.log for any boot error"
       ],
@@ -562,7 +562,7 @@
         {
           "clause": "every published template validates and builds — per-variant, no template inferred from a sibling",
           "oracle": "build",
-          "verify": "validate (where present) and build exit 0 for each template in variants — one, `blank`: the five remote content templates were retired from the catalog (revision 2), and the published scaffolder offers only blank",
+          "verify": "validate (where present) and build exit 0 for each template in variants — two, `starter` (the default: the Blank shell with the platform's Starter app laid over it) and `blank` (an empty app); the five remote content templates were retired from the catalog (revision 2)",
           "evidence": "per-template exit codes"
         },
         {
@@ -588,7 +588,7 @@
         "an internal skill appearing in a scaffolded project is the exact leak the boundary step exists for — FAIL",
         "a template that builds only from the repo checkout but not from the registry is the #2908 class this whole item guards"
       ],
-      "variants": ["blank"],
+      "variants": ["starter", "blank"],
       "traps": ["stale-dist"],
       "automated": { "kind": "ci", "ref": ".github/workflows/scaffold-e2e.yml" },
       "source": [
@@ -615,6 +615,12 @@
           "date": "2026-11-08",
           "change": "fixtures.requires[1]'s pre-release recipe raises verdaccio's max_body_size (@objectstack/spec and @objectstack/console answer 413 otherwise) and adds a no-upstream rule for @object-ui/*; steps[4] names `npx skills add CHECKOUT --list` as the repo-root discovery listing. Checklist-accuracy finding of QA run #31486 (owed:weekly, at 0647dabb). Read at base 4894cfe1",
           "ref": "#31499"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-17",
+          "change": "variants widened to [starter, blank], and steps[3] and acceptance[1].verify name both templates. create-objectstack's catalog holds two bundled templates since #40513: `starter`, the default, lays the Starter app (examples/app-starter, shipped as dist/starter-app/) over the Blank shell, and `blank` is an empty app. The scaffold-e2e registry-canary matrix this item mirrors widened with it (#40516). Read at base bb3f4c3f; published create-objectstack@latest 19.0.0 lists both. No clause's assertion changed",
+          "ref": "#40516"
         }
       ]
     },
