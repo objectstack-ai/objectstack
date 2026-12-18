@@ -693,6 +693,40 @@ describe('PageHeaderRenderer — record dispatch shape (objectui#3391)', () => {
       target: '/api/v1/misc/ping',
     });
   });
+
+  it('opens the param dialog again on a second click outside a record context', async () => {
+    // The runner writes the collected values into `action.params` IN PLACE,
+    // so each click must dispatch its own copy: a def kept across renders
+    // would carry the first click's values map in place of the param-def
+    // ARRAY, and the second click would ask for nothing.
+    const paramDefs = [{ name: 'ping_note', type: 'text', required: true }];
+    let answered = 0;
+    const onParamCollection = vi.fn<ParamCollectionHandler>(async () => ({
+      ping_note: `answer ${++answered}`,
+    }));
+    const action = {
+      name: 'no_record_params_ask_twice',
+      type: 'api',
+      locations: ['record_page'],
+      label: 'Ask Twice',
+      target: '/api/v1/misc/ping',
+      params: paramDefs,
+    };
+    const { api } = renderWithApiHandler({ action, onParamCollection });
+    const button = screen.getByRole('button', { name: /Ask Twice/i });
+
+    fireEvent.click(button);
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button.hasAttribute('aria-busy')).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+
+    expect(onParamCollection).toHaveBeenCalledTimes(2);
+    expect(onParamCollection.mock.calls[1][0]).toEqual(paramDefs);
+    expect((api.mock.calls[0][0] as any).params).toEqual({ ping_note: 'answer 1' });
+    expect((api.mock.calls[1][0] as any).params).toEqual({ ping_note: 'answer 2' });
+    expect(action.params).toBe(paramDefs);
+  });
 });
 
 // #2358 — the three action-visibility traps. NOTE: the diagnostics warn ONCE

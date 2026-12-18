@@ -767,3 +767,22 @@ describe('objectstack#38170 — the console root enters the bundle as the app li
     expect(entered).toEqual(['crm']);
   });
 });
+
+describe("objectstack#41809 — an object's create, edit and data routes start the scope its list starts", () => {
+  it.each(['/apps/crm/crm_account/new', '/apps/crm/crm_account/record/r1/edit', '/apps/crm/crm_account/data'])(
+    '%s asks the package list and the lookup targets\' presence read, never the whole list',
+    async (url) => {
+      const calls = mount(url, APPS);
+      await waitFor(() => expect(calls).toContain('object?names=sys_user'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(objectCalls(calls)).toEqual([`object?package=${CRM}`, 'object?names=sys_user']);
+      // The edit form names a record but is no record route: no page list.
+      expect(calls).not.toContain('page');
+    },
+  );
+
+  it('CONTROL: the record route under the same object still asks its page list', async () => {
+    const calls = mount('/apps/crm/crm_account/record/r1', APPS);
+    await waitFor(() => expect(calls).toContain('page'));
+  });
+});

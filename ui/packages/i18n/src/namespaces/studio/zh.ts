@@ -3184,6 +3184,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBackground.account.none': '还没绑定账号',
   'engine.agentBackground.account.noneHint': '后台运行只用 AI 服务账号的身份，不会用任何人的身份。用上方「绑定账号」选一个或注册新的。',
   'engine.agentBackground.account.noneHintReadOnly': '后台运行只用 AI 服务账号的身份，不会用任何人的身份。',
+  'engine.agentBackground.account.noneHintFreePlan': '后台运行只用 AI 服务账号的身份，不会用任何人的身份。升级到付费套餐后再绑定账号。',
   'engine.agentBackground.switch.title': '后台运行',
   'engine.agentBackground.switch.on': '已开启',
   'engine.agentBackground.switch.off': '已关闭',

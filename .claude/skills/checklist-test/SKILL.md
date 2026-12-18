@@ -89,8 +89,8 @@ blocked / not-run,⛔ 不进标题计数;与 blocked 的分界是 fixture 债 vs
 - **Tier 2 —— 无 pin 的 P0/P1**:手工驱动。sweep 的真实价值集中在这里。
 - **Tier 3 —— 无 pin 的 P2**:除非有改动触达,否则押后。
 
-实测这份清单:约四成的项带 pin,手工驱动的量只有条目总数的三分之一左右 —— 先把
-Tier 1 批量清掉,剩下的预算才对得起 Tier 2。
+发版候选重跑:`automated.kind` 为 `unit` 的 pin 腿引 CI 全量 run 日志,⛔ 不重跑,省下的时间驱动活条款:
+照 RUNNER 规则 6 发版候选段。
 
 ## 2. 先隔离,再执行(照 dogfood §0)
 

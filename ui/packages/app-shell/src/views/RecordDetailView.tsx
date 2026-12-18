@@ -2671,6 +2671,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // neighbours since objectstack#27545): their payloads are asked once this
   // record's has answered, so a step either way opens from an answer already
   // on its way. Keyed on the ids' CONTENT (AGENTS.md #10).
+  //
+  // A neighbour's open asks the streams the page asks THEN, so its prefetch is
+  // keyed on the streams too (objectstack#41789): a stream part that changes
+  // after the open — the history source, known once the object list that
+  // names `sys_audit_log` has loaded — asks the neighbours again with the
+  // request their open will send. This record's own payload is not asked
+  // again (the ref above).
+  const recordPageStreamsKey = JSON.stringify(recordPageStreams);
   const upcoming = useContext(RecordDrawerUpcomingContext);
   const upcomingKey = upcoming.filter((u) => u.objectName === objectName).map((u) => u.recordId).join('\n');
   useEffect(() => {
@@ -2678,8 +2686,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (!opened || !recordPagePlan || !upcomingKey || !objectName) return;
     if (typeof dataSource?.prefetchRecordPage !== 'function') return;
     let cancelled = false;
-    // A neighbour's page asks the streams this one asked, so its prefetch does too.
-    const request = recordPageRequestOf({ ...JSON.parse(recordPagePlan), ...recordPageStreamsRef.current });
+    // A neighbour's page asks the streams this one asks, so its prefetch does too.
+    const request = recordPageRequestOf({ ...JSON.parse(recordPagePlan), ...JSON.parse(recordPageStreamsKey) });
     const prefetch = () => {
       if (cancelled) return;
       for (const upcomingId of upcomingKey.split('\n')) dataSource.prefetchRecordPage!(objectName, upcomingId, request);
@@ -2688,7 +2696,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     return () => {
       cancelled = true;
     };
-  }, [recordPagePlan, upcomingKey, objectName, dataSource]);
+  }, [recordPagePlan, recordPageStreamsKey, upcomingKey, objectName, dataSource]);
   const [claiming, setClaiming] = useState(false);
   const claimingRef = useRef(false);
   const handleClaim = useCallback(async () => {

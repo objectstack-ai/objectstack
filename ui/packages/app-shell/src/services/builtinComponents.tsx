@@ -508,6 +508,10 @@ registerMetadataResource({
   // Hide the bare aggregated container the framework keeps for runtime
   // dual-read — its views are already listed as expanded ViewItems.
   listFilter: (item) => !isAggregatedViewContainer(item),
+  // The served `view` form names the list BODY's keys, which a ViewItem keeps
+  // under `config`; its Details form edits name and label on the item and the
+  // rest in `config` (objectstack#41761).
+  detailsBody: { key: 'config', envelopeFields: ['name', 'label'] },
 });
 
 // objectstack#37087 (ADR-0159 D9) — the `form` type: its list's columns and

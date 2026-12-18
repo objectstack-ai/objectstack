@@ -25,6 +25,7 @@ import {
 } from 'react';
 import { ActiveOrganizationStorage, useAuth } from '@object-ui/auth';
 import type { UserDataAdapter, UserPreferenceFamily } from '@object-ui/data-objectstack';
+import { whenQuiet } from '../observability/settleSignal.js';
 
 // ---------------------------------------------------------------------------
 // Adapter contract
@@ -268,8 +269,23 @@ export function useStorageSync<T>(
 }
 
 /**
+ * How long the page's own requests must have been quiet before a debounced
+ * user-state write goes out, and the longest it waits for that
+ * (objectstack#41789; `whenQuiet`).
+ */
+export const USER_STATE_WRITE_QUIET_MS = 300;
+export const USER_STATE_WRITE_MAX_WAIT_MS = 8_000;
+
+/**
  * Tiny debounced flush helper. Returns `{ schedule, flush, cancel }`.
  * Designed for the "save full list to backend" pattern.
+ *
+ * A scheduled write is background work (the store already holds the value
+ * and the localStorage mirror has it), so once its delay is up it also waits
+ * until the page's own requests have gone quiet (objectstack#41789): a record
+ * open's recent-items write does not share the link with the page it records.
+ * The newest value is the one written; a `schedule` while it waits restarts
+ * the delay. An explicit `flush()` writes at once.
  */
 export function createDebouncedFlush<T>(
   fn: (value: T) => Promise<void> | void,
@@ -299,10 +315,15 @@ export function createDebouncedFlush<T>(
     pending = value;
     hasPending = true;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void flush();
+    const armed = setTimeout(() => {
+      void whenQuiet(USER_STATE_WRITE_QUIET_MS, USER_STATE_WRITE_MAX_WAIT_MS).then(() => {
+        // A `schedule` or `flush` since then owns the write.
+        if (timer !== armed) return;
+        timer = null;
+        void flush();
+      });
     }, delayMs);
+    timer = armed;
   };
 
   const cancel = () => {

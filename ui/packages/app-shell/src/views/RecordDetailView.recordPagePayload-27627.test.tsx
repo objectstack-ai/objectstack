@@ -66,6 +66,8 @@ import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { RecordDrawerUpcomingContext } from './recordDrawerStack';
 
 const BASE = 'http://test.local';
@@ -275,7 +277,9 @@ describe('objectstack#27627 — one request opens a record page', () => {
       expect.arrayContaining(CHILDREN.map((c) => [c, 'contact'])),
     );
     expect(page.body.related).toHaveLength(CHILDREN.length);
-    expect(page.body).toMatchObject({ explain: ['update', 'delete', 'transfer'], approvals: true, dataLock: true, expand: ['account'] });
+    // objectstack#41787 — the verdicts alone: the readers seeded from them
+    // read the bottom line, never the trace.
+    expect(page.body).toMatchObject({ explain: ['update', 'delete', 'transfer'], explainForm: 'verdict', approvals: true, dataLock: true, expand: ['account'] });
 
     // Every badge's total is the payload's.
     for (const c of CHILDREN) expect(RelatedCountStore.get(c, 'contact', 'c1')).toBe(TOTAL[c]);

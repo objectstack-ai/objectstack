@@ -10,7 +10,9 @@
  *   - `/apps/:appName/:objectName/record/:recordId/edit` — edit mode
  *
  * Behavior:
- *   - Resolves the object definition via `useMetadata()`. While metadata is
+ *   - Resolves the object definition from the objects the route hands it
+ *     (the app's object scope, objectstack#41809), else via `useMetadata()`.
+ *     While metadata is
  *     still loading the page renders a `SkeletonDetail` to avoid a flash of
  *     "Object Not Found".
  *   - Delegates form rendering and data fetching to `<ObjectForm>` from
@@ -68,6 +70,13 @@ import { useAuth } from '@object-ui/auth';
 export interface RecordFormPageProps {
   /** Form mode — `'create'` for the `/new` route, `'edit'` for the `/edit` route. */
   mode: 'create' | 'edit';
+  /**
+   * objectstack#41809 — the objects the route read, as `AppContent` hands its
+   * other object routes theirs (the app's object scope: the route's object
+   * and its lookup targets). Left out, the page reads the whole registry
+   * (`useMetadata().objects`), as it did before.
+   */
+  objects?: readonly any[];
 }
 
 /**
@@ -78,7 +87,7 @@ export interface RecordFormPageProps {
  * `formType: 'simple'` (i.e. a flat in-page form), wrapped in a page header
  * that mirrors the look of `RecordDetailView`.
  */
-export function RecordFormPage({ mode }: RecordFormPageProps) {
+export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPageProps) {
   const { appName, objectName, recordId } = useParams<{
     appName: string;
     objectName: string;
@@ -94,7 +103,11 @@ export function RecordFormPage({ mode }: RecordFormPageProps) {
   // Outside preview this is `dataSource` itself. The answer-warning claim below
   // keeps the raw adapter.
   const formDataSource = usePreviewFormDataSource(dataSource);
-  const { objects, loading: metadataLoading } = useMetadata();
+  // ⛔ `metadata.objects` is read only when the route handed none: reading it
+  // loads the whole registry (objectui#12811).
+  const metadata = useMetadata();
+  const metadataLoading = metadata.loading;
+  const objects = routeObjects ?? metadata.objects;
   const { t, language } = useObjectTranslation();
   const { objectLabel, objectPluralLabel } = useObjectLabel();
   const { user, getAuthConfig, activeOrganization } = useAuth();
