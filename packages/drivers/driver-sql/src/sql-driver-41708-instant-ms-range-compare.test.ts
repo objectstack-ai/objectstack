@@ -103,3 +103,114 @@ function measure(cell: DialectCell): void {
 }
 
 for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'instant ms-range compare', measure);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41733] The same property for an ORDINARY filter, with no range spelled by
+// the caller: an equality-family comparison on a `datetime` column compares at
+// the millisecond a read presents. `$eq` (and the bare `{ field: value }`
+// spelling, top level or nested) on an instant is that millisecond's half-open
+// range; `$in` is the union of its members' ranges; `$ne` / `$nin` are the
+// complements, NULL-safe as every negative operator of this driver is. The
+// lowering is `sql-driver-instant-grain.ts`; the invariant is the one
+// `driver-memory` answers by construction — the row set a filter on the value
+// a read presented gives is the row that read it.
+//
+// The `os41733_stamp` table is written by raw SQL on the live cells with a
+// sub-millisecond instant, the shape a database-side `NOW()` stamp takes: on
+// PostgreSQL the raw equality is asserted to MISS first, so the cell cannot
+// pass vacuously; MySQL's `DATETIME(3)` rounds the literal to the millisecond
+// it stores, so equality and range agree there by storage, as on SQLite.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const GRAIN_TABLE = 'os41733_stamp';
+
+const grainShape = {
+  name: GRAIN_TABLE,
+  fields: {
+    subject: { type: 'text' },
+    due_at: { type: 'datetime' },
+    updated_at: { type: 'datetime', system: true, readonly: true },
+  },
+} as any;
+
+function measureEqualityGrain(cell: DialectCell): void {
+  describe(`[#41733] an equality-family filter on an instant compares at the millisecond a read presents — ${cell.label}`, () => {
+    let driver: SqlDriver;
+    const ids = async (where: Record<string, unknown>) => {
+      const rows = await driver.find(GRAIN_TABLE, { object: GRAIN_TABLE, where: where as FilterCondition, orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST);
+      return rows.map((r: any) => r.id);
+    };
+
+    beforeAll(async () => {
+      driver = new SqlDriver(cell.config());
+      await driver.execute(`drop table if exists ${GRAIN_TABLE}`).catch(() => {});
+      await driver.initObjects([grainShape]);
+      await driver.create(GRAIN_TABLE, { id: 'g1', subject: 'first' });
+      await driver.create(GRAIN_TABLE, { id: 'g2', subject: 'second', due_at: '2026-02-01T10:00:00.124Z' });
+      await driver.create(GRAIN_TABLE, { id: 'g3', subject: 'third' });
+      if (cell.live) {
+        // A sub-millisecond instant, written the way a database-side stamp is.
+        // MySQL takes no zone suffix; its session is pinned to UTC (#3942).
+        const literal = cell.id === 'mysql' ? '2026-02-01 10:00:00.123456' : '2026-02-01 10:00:00.123456+00';
+        await driver.execute(`update ${GRAIN_TABLE} set due_at = '${literal}' where id = 'g1'`);
+      } else {
+        await driver.update(GRAIN_TABLE, 'g1', { due_at: '2026-02-01T10:00:00.123Z' });
+      }
+      await tick();
+      // An update stamps `updated_at` with the database's own clock on every dialect.
+      await driver.update(GRAIN_TABLE, 'g1', { subject: 'first, again' });
+    });
+
+    afterAll(async () => {
+      await driver.execute(`drop table if exists ${GRAIN_TABLE}`).catch(() => {});
+      await driver.disconnect();
+    });
+
+    it('a read presents the millisecond; on PostgreSQL the raw stored value is finer, so a plain `=` would miss', async () => {
+      const row = await driver.findOne(GRAIN_TABLE, { object: GRAIN_TABLE, where: { id: 'g1' } } as QueryAST);
+      expect(new Date(row?.due_at as any).toISOString()).toBe('2026-02-01T10:00:00.123Z');
+      if (cell.id === 'pg') {
+        const raw: any = await driver.execute(`select count(*) as n from ${GRAIN_TABLE} where due_at = '2026-02-01T10:00:00.123Z'`);
+        const n = Number((raw.rows ?? raw)[0].n);
+        expect(n, 'non-vacuity: PostgreSQL stores the microsecond, so equality on the presented ms matches nothing').toBe(0);
+      }
+    });
+
+    it('`where: { updated_at: <as read> }` matches the row — bare, `$eq`, nested, `$in`', async () => {
+      const asRead = (await driver.findOne(GRAIN_TABLE, { object: GRAIN_TABLE, where: { id: 'g1' } } as QueryAST))?.updated_at;
+      expect(asRead, 'an instant was read').toBeTruthy();
+      expect(await ids({ updated_at: asRead }), 'bare, top level').toEqual(['g1']);
+      expect(await ids({ updated_at: { $eq: asRead } }), '$eq').toEqual(['g1']);
+      expect(await ids({ $and: [{ updated_at: asRead }, { subject: { $ne: 'x' } }] }), 'bare, nested').toEqual(['g1']);
+      expect(await ids({ $or: [{ updated_at: { $eq: asRead } }, { id: 'g3' }] }), '$eq under $or').toEqual(['g1', 'g3']);
+      expect(await ids({ updated_at: { $in: [asRead, '2001-01-01T00:00:00.000Z'] } }), '$in').toEqual(['g1']);
+      expect(Number(await driver.count(GRAIN_TABLE, { object: GRAIN_TABLE, where: { updated_at: asRead } } as QueryAST)), 'count').toBe(1);
+    });
+
+    it('a declared datetime field read back at the millisecond: equality family matches exactly that row', async () => {
+      const asRead = (await driver.findOne(GRAIN_TABLE, { object: GRAIN_TABLE, where: { id: 'g1' } } as QueryAST))?.due_at;
+      expect(await ids({ due_at: asRead }), 'bare').toEqual(['g1']);
+      expect(await ids({ due_at: { $eq: '2026-02-01T10:00:00.123Z' } }), '$eq').toEqual(['g1']);
+      expect(await ids({ due_at: { $in: ['2026-02-01T10:00:00.123Z', '2026-02-01T10:00:00.124Z'] } }), '$in, two members').toEqual(['g1', 'g2']);
+      // The complements: NULL-safe (`g3` has no value, so it is not equal to one).
+      expect(await ids({ due_at: { $ne: '2026-02-01T10:00:00.123Z' } }), '$ne').toEqual(['g2', 'g3']);
+      expect(await ids({ due_at: { $nin: ['2026-02-01T10:00:00.123Z'] } }), '$nin').toEqual(['g2', 'g3']);
+      expect(await ids({ due_at: { $nin: ['2026-02-01T10:00:00.123Z', '2026-02-01T10:00:00.124Z'] } }), '$nin, two members').toEqual(['g3']);
+      // The neighbouring milliseconds stay distinct: the range is one millisecond wide.
+      expect(await ids({ due_at: { $eq: '2026-02-01T10:00:00.122Z' } }), 'the millisecond before').toEqual([]);
+      expect(await ids({ due_at: { $eq: '2026-02-01T10:00:00.124Z' } }), 'the millisecond after').toEqual(['g2']);
+      // A null comparand keeps its meaning.
+      expect(await ids({ due_at: { $eq: null } }), '$eq null').toEqual(['g3']);
+      expect(await ids({ due_at: { $ne: null } }), '$ne null').toEqual(['g1', 'g2']);
+    });
+
+    it('a conditional write on the presented stamp lands, and a by-id update finds the row', async () => {
+      const asRead = (await driver.findOne(GRAIN_TABLE, { object: GRAIN_TABLE, where: { id: 'g1' } } as QueryAST))?.due_at;
+      const n = Number(await driver.updateMany(GRAIN_TABLE, { object: GRAIN_TABLE, where: { due_at: asRead, id: 'g1' } } as QueryAST, { subject: 'matched' }));
+      expect(n).toBe(1);
+      expect((await driver.findOne(GRAIN_TABLE, { object: GRAIN_TABLE, where: { id: 'g1' } } as QueryAST))?.subject).toBe('matched');
+    });
+  });
+}
+
+for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'instant equality grain', measureEqualityGrain);
