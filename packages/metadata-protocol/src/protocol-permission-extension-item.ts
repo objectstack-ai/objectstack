@@ -189,7 +189,9 @@ export function permissionExtensionItemRefusal(
         const message = `Permission extension '${name}' changes no cell, so it adjusts nothing. To return the set to the `
             + `app's own, delete the row (\`DELETE /api/v1/meta/permission_extension/${name}?package=${binding}\`) instead `
             + 'of saving it empty.';
-        return refusal(message, [{ path: 'objects', message }]);
+        // A refusal of the whole body, not of one cell map: no issue path, as
+        // the stack gate's twin refusal sits at the root (`path: []`).
+        return refusal(message);
     }
 
     // 5.
