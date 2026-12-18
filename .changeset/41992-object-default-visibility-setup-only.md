@@ -10,6 +10,8 @@ Clause-②: no
 Metadata-protocol: narrowed
 Skills-docs: none — no skill under `skills/**` teaches the `sharingModel` of an object extension; the Setup door that sets it ships in this same release
 
+<!-- adr-0087: registered object-extension-sharing-model-setup-door-only -->
+
 The `sharingModel` of an `object_extension` row in an app's paired `.custom` package (the customer's default visibility of the app's object, new in this release) now moves only through the Setup door, `PUT /security/object-default-visibility/:object` (Setup → Access overview), which confirms a wider value, records the change and reconciles the object's sharing rules.
 
 Every other door that writes or removes such a row refuses, `400 VALIDATION_ERROR` with `issues[0].path` `sharingModel`, a body whose `sharingModel` differs from the one the published row of the same package holds, and writes nothing:
