@@ -435,6 +435,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-regexp-pattern-refused',
+      'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
       'hook-and-action-bodies-calling-an-ungranted-gate-refused',
       'lowered-hook-and-action-bodies-capabilities-judged',
@@ -462,6 +463,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-mixed-or-index-spelling-date-text-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
+      'flow-hook-condition-stamped-column-null-guard-at-build',
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'publish-refuses-flows-that-save-and-do-not-run',

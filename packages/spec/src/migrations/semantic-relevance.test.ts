@@ -110,6 +110,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:flow-condition-mixed-or-index-spelling-date-text-refused': ['flows'],
   '19:flow-condition-record-date-arithmetic-refused': ['flows'],
   '19:flow-dotted-write-read-by-run-expressions-only': ['flows'],
+  '19:flow-hook-condition-stamped-column-null-guard-at-build': ['hooks', 'flows'],
   '19:flow-sequential-branch-durable-pause-refused': ['flows'],
   '19:flow-value-envelope-macro-date-read-date-text-fault-refused': ['flows'],
   '19:form-page-predicates-option-label-refused': ['forms', 'pages'],
