@@ -13,12 +13,13 @@
  *     sits under a running strip; a refusal by bound 1 never does (D6).
  *   - **Whose identity it runs as**: the bound AI service account, its state,
  *     its owner and its permission sets, with Change and a link to assign
- *     permissions; or, unbound, an empty state that points at the strip's one
- *     primary button rather than repeating it.
+ *     permissions; or, unbound, an empty state that points at the strip's Bind
+ *     button when the strip draws it, rather than repeating it.
  *   - **The background switch** (D3, "Two switches"): it stops background runs
  *     only; the test panel runs either way.
  *   - **When it runs**: the PUBLISHED trigger, the only one a background run
- *     uses (D2), with a mark when the draft has changed it.
+ *     uses (D2), with a mark when the draft has changed it, and a link to the
+ *     form's trigger field except under `free_plan`.
  *
  * Who may change what is the host's answer, `canChange` (ADR-0165 D4: an
  * administrator of the agent's organization). With `false` the panel draws
@@ -327,6 +328,16 @@ export function AgentBackgroundPanel({
     reading && Object.prototype.hasOwnProperty.call(WRITE_BACK_ACCESS_KEY, reading) ? WRITE_BACK_ACCESS_KEY[reading] : undefined;
 
   const editTrigger = () => revealFormField('trigger');
+  // A host that answers `free_plan` may refuse saving the agent too (the cloud free plan does), so the
+  // trigger card offers no edit there; every other reason keeps the link (#41839).
+  const canEditTrigger = reason !== 'free_plan';
+  // The unbound empty state points at the strip's Bind button only when the strip draws it (#41839).
+  const bindDrawn = reason === 'no_account' && canChange;
+  const unboundHint = bindDrawn
+    ? 'engine.agentBackground.account.noneHint'
+    : canChange && reason === 'free_plan'
+      ? 'engine.agentBackground.account.noneHintFreePlan'
+      : 'engine.agentBackground.account.noneHintReadOnly';
   const openBind = () => {
     setWriteError(null);
     setBindOpen(true);
@@ -599,11 +610,8 @@ export function AgentBackgroundPanel({
                   <UserX aria-hidden className="h-5 w-5 text-muted-foreground" />
                 </span>
                 <span className="text-sm font-medium">{tr('engine.agentBackground.account.none', locale)}</span>
-                <span className="text-xs text-muted-foreground">
-                  {tr(
-                    canChange ? 'engine.agentBackground.account.noneHint' : 'engine.agentBackground.account.noneHintReadOnly',
-                    locale,
-                  )}
+                <span className="text-xs text-muted-foreground" data-testid="agent-background-unbound-hint">
+                  {tr(unboundHint, locale)}
                 </span>
               </div>
             )}
@@ -627,7 +635,7 @@ export function AgentBackgroundPanel({
         published={publishedTrigger}
         change={triggerDraftChange(publishedTrigger, draftTrigger)}
         writeBack={writeBack}
-        onEdit={editTrigger}
+        onEdit={canEditTrigger ? editTrigger : undefined}
         locale={locale}
       />
 
@@ -777,7 +785,8 @@ function TriggerCard({
   published?: AgentTriggerDef;
   change: TriggerDraftChange;
   writeBack?: AgentWriteBack;
-  onEdit: () => void;
+  /** Absent: the card offers no edit (the host would refuse the save). */
+  onEdit?: () => void;
   locale?: string;
 }) {
   const row = 'grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 border-t px-4 py-2.5 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:px-5';
@@ -799,9 +808,11 @@ function TriggerCard({
         </span>
       }
       aside={
-        <button type="button" onClick={onEdit} className="shrink-0 text-sm text-primary hover:underline" data-testid="agent-background-edit-trigger">
-          {tr('engine.agentBackground.trigger.edit', locale)}
-        </button>
+        onEdit && (
+          <button type="button" onClick={onEdit} className="shrink-0 text-sm text-primary hover:underline" data-testid="agent-background-edit-trigger">
+            {tr('engine.agentBackground.trigger.edit', locale)}
+          </button>
+        )
       }
     >
       {published ? (
