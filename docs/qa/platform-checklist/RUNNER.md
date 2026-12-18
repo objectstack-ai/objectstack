@@ -154,10 +154,14 @@ selector handed you has a verdict; planned ids are listed, not chased.
    **At a release-candidate rerun, a `unit` pin is cited from CI, not run again.** For an
    item whose `automated.kind` is `unit`, the pin's evidence is the log of the
    **full-battery** `ci.yml` run on the run's own subject sha: event `schedule` or
-   `workflow_dispatch`, `head_sha` equal to the subject, conclusion `success`. In that
-   run's shard logs, find the pass line of the pin file itself (its package or project
-   tag, the file's path, `N tests`) and write the run id, the job name and that count in
-   the clause's evidence. ⛔ Three readings do not count:
+   `workflow_dispatch`, `head_sha` equal to the subject, conclusion `success`. So the
+   subject is chosen first: the `head_sha` of the newest such run
+   (`gh api 'repos/OWNER/REPO/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=5'`),
+   and the live boot is built on that sha. Save each shard job's log once
+   (`gh api repos/OWNER/REPO/actions/jobs/JOB_ID/logs`), strip the ANSI colour codes, and
+   find the pass line of the pin file itself (its package or project tag, the file's
+   path, `N tests`). Write the run id, the job name and that count in the clause's
+   evidence. ⛔ Three readings do not count:
    - a `pull_request`, `merge_group` or `push` run: its Test Core tests the packages its
      diff reached, so its green says nothing about any other package;
    - a green job or aggregate with no line for the file: a file the job never collected
