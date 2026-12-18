@@ -14,6 +14,7 @@ import {
     FORWARD_CREDENTIAL_TTL_MS,
     withForwardCredential,
     redeemForwardCredential,
+    forwardCredentialInFlight,
     presentedForwardCredential,
     type ForwardCredentialBinding,
 } from './forward-credential.js';
@@ -137,5 +138,59 @@ describe('[ADR-0090 D10 rule 5] the agent forward credential', () => {
         expect(presentedForwardCredential({ [FORWARD_CREDENTIAL_HEADER]: ['h3'] })).toBe('h3');
         expect(presentedForwardCredential({ authorization: 'Bearer x' })).toBeUndefined();
         expect(presentedForwardCredential(undefined)).toBeUndefined();
+    });
+});
+
+describe('[ADR-0090 D10 rule 5] forwardCredentialInFlight, the non-spending check', () => {
+    const PATH = '/api/v1/auth/update-user';
+
+    it('answers true inside the forward\'s chain, and a redeem after it still succeeds', async () => {
+        const got = await withForwardCredential(binding(), async (h) => [
+            forwardCredentialInFlight(h, 'post', `http://localhost${PATH}?x=1`),
+            forwardCredentialInFlight(h, 'POST', PATH),
+            redeemForwardCredential(h, 'POST', PATH),
+        ]);
+        expect(got).toEqual([true, true, agent]);
+    });
+
+    it('answers false outside the forward\'s chain, and after the forward answered', async () => {
+        let kept = '';
+        await withForwardCredential(binding(), async (h) => { kept = h; });
+        expect(forwardCredentialInFlight(kept, 'POST', PATH)).toBe(false);
+        expect(forwardCredentialInFlight('A'.repeat(43), 'POST', PATH)).toBe(false);
+    });
+
+    it('answers false for a request that arrives over the network, even with the live handle, and spends nothing', async () => {
+        let deliver!: (handle: string) => void;
+        const networkSide = new Promise<string>((resolve) => { deliver = resolve; })
+            .then((handle) => forwardCredentialInFlight(handle, 'POST', PATH));
+        const inside = await withForwardCredential(binding(), async (h) => {
+            deliver(h);
+            expect(await networkSide).toBe(false);
+            return redeemForwardCredential(h, 'POST', PATH);
+        });
+        expect(inside).toEqual(agent);
+    });
+
+    it('applies the redeem\'s conditions: wrong handle, method or route, spent, or expired answers false', async () => {
+        const misses = await withForwardCredential(binding(), async (h) => [
+            forwardCredentialInFlight('A'.repeat(43), 'POST', PATH),
+            forwardCredentialInFlight('', 'POST', PATH),
+            forwardCredentialInFlight(42, 'POST', PATH),
+            forwardCredentialInFlight(h, 'GET', PATH),
+            forwardCredentialInFlight(h, 'POST', `${PATH}/extra`),
+            // None of the refusals above spent the credential.
+            redeemForwardCredential(h, 'POST', PATH),
+            // The redeem did.
+            forwardCredentialInFlight(h, 'POST', PATH),
+        ]);
+        expect(misses).toEqual([false, false, false, false, false, agent, false]);
+
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const expired = await withForwardCredential(binding(), async (h) => {
+            vi.setSystemTime(Date.now() + FORWARD_CREDENTIAL_TTL_MS + 1);
+            return forwardCredentialInFlight(h, 'POST', PATH);
+        });
+        expect(expired).toBe(false);
     });
 });
