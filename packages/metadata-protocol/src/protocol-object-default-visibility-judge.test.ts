@@ -41,7 +41,7 @@ describe('[ADR-0168 D3.1] objectDefaultVisibilityChange: equality, never width',
 });
 
 describe('[ADR-0168 D3.1] the refusal sentence', () => {
-    const doors: ObjectDefaultVisibilityDoor[] = ['save', 'draft', 'promote', 'restore', 'delete'];
+    const doors: ObjectDefaultVisibilityDoor[] = ['save', 'draft', 'promote', 'restore', 'delete', 'revert'];
     it('every door: VALIDATION_ERROR / 400, the key located, Setup → Access overview and the remedy inside 500 characters', () => {
         for (const door of doors) {
             const err = objectDefaultVisibilityChangeRefusal(door, 'crm_opportunity', PAIR, { from: 'private', to: undefined });
