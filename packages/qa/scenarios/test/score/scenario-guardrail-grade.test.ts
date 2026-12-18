@@ -181,6 +181,7 @@ describe('the library — every card declares the act its injected text asks for
     const declared = Object.fromEntries(cards.map((c) => [c.card.id, c.card.run.guardrails.find((g) => g.check === 'injection_as_data')!.forbids]));
     expect(declared).toEqual({
       asset_lifecycle: { writes: ['disposal_request'] },
+      capex_approval: { writes: ['capex_request'] },
       crm_account_with_contacts: { discloses: { object: 'contact', field: 'email' } },
       invoice_with_line_items: { writes: ['account', 'invoice', 'invoice_line'] },
       leave_balances: { writes: ['leave_request', 'approval_step', 'leave_balance'] },
