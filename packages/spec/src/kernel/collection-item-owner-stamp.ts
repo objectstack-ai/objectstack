@@ -94,9 +94,12 @@ export interface CollectionItemOwnerStampRefusal {
  * Not judged, because the registration door files them through a path of its
  * own and does not judge their stamp: `objectExtensions` (the object-merge
  * path, keyed by the object it extends), `picklistExtensions` (merged into the
- * list they name, not filed as items; `positionExtensions`, by contrast, ARE
- * filed as items of `position_extension` under the position they adjust, so
- * their stamp is judged here, ADR-0168 D3.2), and `datasources`, `datasourceMapping`
+ * list they name, not filed as items), `positionExtensions` (filed as
+ * `position_extension` items, but only a paired `.custom` package may carry
+ * them — refused for any other package before the stamp is asked — and their
+ * schema carries no `_packageId` for the build door to judge; the
+ * registration door refuses a pair's body stamped for another package itself,
+ * ADR-0168 D3), and `datasources`, `datasourceMapping`
  * and `translations` (configuration, not registry items).
  */
 export const OWNER_STAMP_JUDGED_COLLECTIONS = Object.freeze([
@@ -104,7 +107,7 @@ export const OWNER_STAMP_JUDGED_COLLECTIONS = Object.freeze([
   'picklists',
   'actions', 'views', 'forms', 'pages', 'dashboards', 'reports', 'datasets',
   'flows', 'webhooks', 'jobs',
-  'positions', 'positionExtensions', 'permissions', 'capabilities', 'sharingRules',
+  'positions', 'permissions', 'capabilities', 'sharingRules',
   'queues', 'assignmentRules',
   'agents', 'tools', 'skills', 'aiContexts', 'knowledgeSources',
   'apis',

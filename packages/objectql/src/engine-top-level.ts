@@ -5335,8 +5335,16 @@ export function packageBodyCollectionRefusal(
     // [ADR-0168 D3] Only an app's paired `.custom` package writes a position
     // extension: refused at the install as at the build
     // (`applyPositionExtensionPairGate`, `@objectstack/spec`) and the item doors.
-    if (key === 'positionExtensions' && !isCustomizationPackage(ownerId)) {
-      return positionExtensionNotPairRefusal(ownerId, sourceLabel);
+    if (key === 'positionExtensions') {
+      if (!isCustomizationPackage(ownerId)) return positionExtensionNotPairRefusal(ownerId, sourceLabel);
+      // The pair is read off the row's `_packageId`, so a body stamped for
+      // another package would speak for that package: refused, with the
+      // registration door's own words.
+      for (const item of items) {
+        const refusal = collectionItemOwnerStampRefusal(item, 'position_extension', resolveMetadataItemName(key, item) ?? '(unnamed)', ownerId);
+        if (refusal) return refusal;
+      }
+      continue;
     }
     for (const item of items) {
       const itemName = resolveMetadataItemName(key, item);
