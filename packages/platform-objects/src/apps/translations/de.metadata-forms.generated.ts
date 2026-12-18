@@ -3552,6 +3552,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Positionserweiterung",
     description: "Berechtigungssätze, die ein Kunde der Position einer installierten App hinzufügt oder daraus entfernt"
   },
+  permission_extension: {
+    label: "Berechtigungssatzerweiterung",
+    description: "Die Zellen, die ein Kunde am Berechtigungssatz einer installierten App geändert hat"
+  },
   capability: {
     label: "Systemberechtigung",
     description: "Eine Berechtigung, die ein Paket definiert; Sie gewähren sie über Berechtigungssätze"

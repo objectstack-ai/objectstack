@@ -3552,6 +3552,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     label: "Extensión de posición",
     description: "Conjuntos de permisos que un cliente añade a la posición de una aplicación instalada o quita de ella"
   },
+  permission_extension: {
+    label: "Extensión de conjunto de permisos",
+    description: "Las celdas que un cliente cambió en el conjunto de permisos de una aplicación instalada"
+  },
   capability: {
     label: "Capacidad",
     description: "Permiso que define un paquete; se concede mediante conjuntos de permisos"
