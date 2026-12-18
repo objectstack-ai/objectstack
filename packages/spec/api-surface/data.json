@@ -500,6 +500,7 @@
     "LocationValueSchema (const)",
     "LogicalOperatorKey (type)",
     "LookupFilterEntry (type)",
+    "LookupFilterEntryParsed (type)",
     "LookupFilterEntrySchema (const)",
     "LookupFilterRecordReference (type)",
     "LookupFilterRecordReferenceParsed (type)",
