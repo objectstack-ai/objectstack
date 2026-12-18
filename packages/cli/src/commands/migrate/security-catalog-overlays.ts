@@ -57,6 +57,8 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
     heldBy: row.heldBy,
     outcome: outcome?.outcome ?? 'listed',
     ...(outcome?.outcome === 'deleted' ? { door: outcome.door } : {}),
+    // [#42026] Why an unbound row went to the repository: a row of its name bound to a package is still stored.
+    ...(outcome?.outcome === 'deleted' && outcome.reason !== undefined ? { reason: outcome.reason } : {}),
     ...(outcome?.outcome === 'failed' ? { error: outcome.error } : {}),
   };
 }
@@ -65,7 +67,12 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  * `os migrate security-catalog-overlays` — list, and with `--apply` delete, the
  * environment-wide `sys_metadata` rows a v18 cold boot refuses: an active,
  * environment-wide `permission` / `position` / `capability` row (the plurals included)
- * whose name a configured package holds (ADR-0048 N.3).
+ * whose name a configured package holds, and which the boot holds against that
+ * package (ADR-0048 N.3). [#42026] A permission set bound to a package that
+ * declares a namespace of its own (not the holder's, not a shared one such as
+ * `base`, not the holder's customization pair), of a name the platform does
+ * not request by its spelling, is that package's own set: the boot does not
+ * refuse it, so it is neither listed nor deleted.
  *
  * ## Why an offline step
  *
@@ -87,7 +94,9 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  * only, and boots it WITHOUT `sys_metadata` hydration. The cold-boot check then
  * meets an empty environment half and the boot comes up. The package-held names
  * are read off the registry through the engine's own holder reading
- * (`findPackageHeldSecurityCatalogNames`), and met with the stored rows. See
+ * (`findPackageHeldSecurityCatalogNames`), and met with the stored rows, each
+ * judged by the boot's own per-row predicate
+ * (`findStoredSecurityCatalogRowHolders`). See
  * `../../utils/security-catalog-overlays.ts` for the population and the write
  * path. The security plugin's shipped sets join only when `serve` composes it,
  * so the step reads the environment `serve` reads — `OS_AUTH_SECRET` above all
@@ -116,13 +125,17 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  *
  * Exit status: 0 when nothing is listed or everything listed was deleted; 1
  * when the preview lists a row (the boot would be refused), when a deletion
- * failed, or when the composition could not be read.
+ * of a listed row failed (the boot is still refused over it), or when the
+ * composition could not be read. Another namespace's package's own
+ * permission set is never listed, so it never fails the run (one corner the
+ * boot does not refuse is still listed: the utility's header, N4).
  */
 export default class MigrateSecurityCatalogOverlays extends Command {
   static override description =
     'List, and with --apply delete, the environment-wide permission-set, position and capability rows (plurals '
-    + 'included) over a name a configured package holds — the rows a v18 cold boot refuses. Run before the first '
-    + 'v18 boot.';
+    + 'included) over a name a configured package holds — the rows a v18 cold boot refuses; a permission set '
+    + 'stored for a package with a namespace of its own (not the holder\'s, not a shared one) is left alone. Run '
+    + 'before the first v18 boot.';
 
   static override examples = [
     '$ os migrate security-catalog-overlays',
@@ -291,7 +304,7 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     // table that does not exist stores no row (the `meta --stored` reading).
     const reads = absentTableReads(stack);
     const rows = reads.absent('sys_metadata') ? [] : await listSecurityCatalogOverlayRows(stack.kernel, stack.driver);
-    const outcomes = apply && rows.length > 0 ? await deleteSecurityCatalogOverlayRows(stack.kernel, rows) : [];
+    const outcomes = apply && rows.length > 0 ? await deleteSecurityCatalogOverlayRows(stack.kernel, rows, stack.driver) : [];
     const deleted = outcomes.filter((o) => o.outcome === 'deleted').length;
     const failed = outcomes.filter((o) => o.outcome === 'failed').length;
     const exitCode = (apply ? failed > 0 : rows.length > 0) ? 1 : 0;
@@ -343,6 +356,10 @@ export default class MigrateSecurityCatalogOverlays extends Command {
     for (const outcome of outcomes) {
       if (outcome.outcome === 'deleted') {
         console.log(`  ${chalk.green('✓')} deleted ${describeRow(outcome.row)} ${chalk.dim(`(via ${outcome.door}, actor 'os migrate security-catalog-overlays')`)}`);
+        // [#42026] …and why it did not take the metadata door, so no audit row was written.
+        if (outcome.reason !== undefined) {
+          console.log(`    ${chalk.dim(`not through the metadata door: ${outcome.reason}; deleted beneath it, with a history entry and no audit row`)}`);
+        }
       } else {
         console.log(`  ${chalk.red('✗')} not deleted: ${describeRow(outcome.row)} — ${outcome.error}`);
       }
