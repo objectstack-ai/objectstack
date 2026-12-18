@@ -154,6 +154,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
   '19:seal-default-chain-column-refused': ['objects'],
   '19:seed-key-blank-record-refused': ['data'],
+  '19:seed-key-repeated-record-refused': ['data'],
   '19:seed-mode-insert-replace-retired': ['data'],
   '19:seed-record-refused-before-load': ['data'],
   '19:seed-summary-value-not-stored': ['data'],

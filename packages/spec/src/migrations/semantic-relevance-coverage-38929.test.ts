@@ -372,6 +372,7 @@ const VALIDATION = [
 ];
 const SEED = [
   'seed-key-blank-record-refused',
+  'seed-key-repeated-record-refused',
   'seed-mode-insert-replace-retired',
   'seed-record-refused-before-load',
   'seed-summary-value-not-stored',
