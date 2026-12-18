@@ -468,6 +468,17 @@ function usageConstraint(usage: CurrencyUsage): Record<string, unknown> {
 
 // ── The predicate and the statement ──────────────────────────────────────
 
+/** What else the lock tells its host. */
+export interface CurrencyLockOptions {
+  /**
+   * A change to a SET currency was admitted because nothing uses it, for
+   * `organizationId` (`undefined`: a change with no organization to name).
+   * The home-currency record (`localization-currency-boot.ts`) reads that
+   * organization's record again when the change lands.
+   */
+  onChangeAdmitted?(organizationId: string | null | undefined): void;
+}
+
 /**
  * `localization.currency`'s write predicate: a change to a SET currency is
  * refused while the currency is used. Setting it while unset passes.
@@ -475,11 +486,15 @@ function usageConstraint(usage: CurrencyUsage): Record<string, unknown> {
 export function localizationCurrencyWritePredicate(
   engine: CurrencyUsageEngine,
   objectLabel?: CurrencyLockObjectLabel,
+  options: CurrencyLockOptions = {},
 ): SettingsWritePredicate {
   return async ({ current, organizationId, locale }) => {
     if (isUnset(current)) return undefined;
     const usage = await readCurrencyUsage(engine, organizationId ?? null);
-    if (!isCurrencyUsed(usage)) return undefined;
+    if (!isCurrencyUsed(usage)) {
+      options.onChangeAdmitted?.(organizationId);
+      return undefined;
+    }
     const copy = currencyLockCopy(locale);
     return {
       message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), liftsFor(copy, usage)),
@@ -544,18 +559,21 @@ export interface CurrencyLockHost {
  *
  * `objectLabel` names the listed objects in the caller's language
  * (`./currency-lock-object-labels.ts`); without it they read as authored.
+ * `options.onChangeAdmitted` hears each change admitted while nothing uses
+ * the currency ({@link CurrencyLockOptions}).
  */
 export function registerLocalizationCurrencyLock(
   host: CurrencyLockHost,
   engine: CurrencyUsageEngine,
   objectLabel?: CurrencyLockObjectLabel,
+  options: CurrencyLockOptions = {},
 ): boolean {
   try {
     host.getManifest('localization');
   } catch {
     return false;
   }
-  host.registerWritePredicate('localization', 'currency', localizationCurrencyWritePredicate(engine, objectLabel));
+  host.registerWritePredicate('localization', 'currency', localizationCurrencyWritePredicate(engine, objectLabel, options));
   host.registerLiveStatus(
     'localization',
     localizationCurrencyLiveStatus(
