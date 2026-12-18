@@ -937,10 +937,15 @@ function readObjectRouteNames(
   // wait without the object, so the stream it feeds stays off and the page is
   // drawn; it is not the route's failure (`routeOutcome` reads the route's own
   // object only). objectstack#41809 — the wait is for the presence read's
-  // answer, then for the served names it answered (no request of their own).
+  // answer, then for the served names it answered (no request of their own)
+  // to be in the scope this route hands the view.
   const { presence, held } = readObjectPresence(readObjectScope, packageId, streamCandidates.filter((name) => !names.includes(name)));
   const decided = held !== null && routeReadDone(presence as unknown as AppObjectScope);
-  const streamDone = streamNames.length === 0 || routeReadDone(readNames(streamNames));
+  const streamRead = streamNames.length > 0 ? readNames(streamNames) : null;
+  const streamDone =
+    !streamRead ||
+    failedNamesOf(streamRead).length > 0 ||
+    (streamRead.settled && streamNames.every((name) => first.objects.some((o: any) => o?.name === name)));
   return { scope: first, ready: ready && decided && streamDone, ...routeOutcome };
 }
 

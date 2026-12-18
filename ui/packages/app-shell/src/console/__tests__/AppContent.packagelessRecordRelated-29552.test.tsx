@@ -358,7 +358,8 @@ describe('a package-less app’s record route with no declared record page reads
     expect(objectCalls()).not.toContain('object');
     // Every bundled object is answered from the bundle; the lookup target outside it by the
     // presence read that served it (objectstack#35306), with no by-name read.
-    expect(objectCalls()).toEqual(['object?names=sys_user']);
+    // objectstack#41809 — the discussion's reaction object rides the same presence read.
+    expect(objectCalls()).toEqual(['object?names=sys_user,sys_comment_reaction']);
     expect(sorted((screen.getByTestId('record-view').textContent ?? '').split(','))).toEqual(
       sorted(['crm_account', 'crm_activity', 'crm_contact', 'crm_lead', 'crm_opportunity', 'sys_user']),
     );
@@ -397,7 +398,8 @@ describe('a package-less app’s record route with no declared record page reads
     land();
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_activity'));
     await settle();
-    expect(objectCalls()).toEqual(['object?names=sys_user']);
+    // objectstack#41809 — the discussion's reaction object rides the same presence read.
+    expect(objectCalls()).toEqual(['object?names=sys_user,sys_comment_reaction']);
   });
 });
 
@@ -503,7 +505,8 @@ describe('a packaged app’s record route with no declared record page reads its
     // The object of another package is answered from the bundle, asked of no route.
     // objectstack#34244 — the lookup target outside the package in one presence read, which
     // answers it (objectstack#35306).
-    expect(objectCalls()).toEqual(['object?package=app.crm', 'object?names=sys_user']);
+    // objectstack#41809 — the discussion's reaction object rides the same presence read.
+    expect(objectCalls()).toEqual(['object?package=app.crm', 'object?names=sys_user,sys_comment_reaction']);
   });
 
   it('draws the registry’s related lists in the registry’s order, the object of another package in its place', async () => {
@@ -571,10 +574,13 @@ describe('a packaged app’s record route with no declared record page reads its
  * `enable.trackHistory`. The registry held it; the record route's scoped read
  * (#29552, #29681) did not, so a packaged or package-less app's record page
  * asked the page payload `fieldChanges: false` and never read the audit rows.
- * The route now asks `sys_audit_log` by name for a tracked object, through
- * the same scope, and waits for it, so the view's first render holds it.
+ * The route now asks `sys_audit_log` for a tracked object, through the same
+ * scope, and waits for it, so the view's first render holds it.
+ * objectstack#41809 — asked in the lookup targets' one presence read, which
+ * answers it served, never by name; one that read leaves out (refused or
+ * absent) keeps the history off.
  */
-describe('a tracked object’s record route asks sys_audit_log by name (objectstack#29878)', () => {
+describe('a tracked object’s record route asks sys_audit_log (objectstack#29878)', () => {
   const AUDIT: Doc = { name: 'sys_audit_log', _packageId: 'com.objectstack.audit', fields: { actor: { type: 'text' } } };
   const TRACKED: Doc[] = [
     ...OBJECTS.map((o) => (o.name === 'crm_account' ? { ...o, enable: { trackHistory: true } } : o)),
@@ -589,7 +595,7 @@ describe('a tracked object’s record route asks sys_audit_log by name (objectst
     server.peek = { status: 'ready', items: serverBundle(OPS_APP) };
   });
 
-  it('a packaged app: the view’s first render holds sys_audit_log, read by name through the package scope', async () => {
+  it('a packaged app: the view’s first render holds sys_audit_log, read through the package scope', async () => {
     server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
     boot('/apps/crm/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('sys_user'));
@@ -597,7 +603,7 @@ describe('a tracked object’s record route asks sys_audit_log by name (objectst
 
     expect(firstRender()).toContain('sys_audit_log');
     expect(objectCalls()).not.toContain('object');
-    expect(sorted(objectCalls())).toEqual(sorted(['object?package=app.crm', 'object?names=sys_user', 'object/sys_audit_log']));
+    expect(sorted(objectCalls())).toEqual(sorted(['object?package=app.crm', 'object?names=sys_user,sys_audit_log,sys_comment_reaction']));
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
   });
 
@@ -608,7 +614,7 @@ describe('a tracked object’s record route asks sys_audit_log by name (objectst
 
     expect(firstRender()).toContain('sys_audit_log');
     expect(objectCalls()).not.toContain('object');
-    expect(sorted(objectCalls())).toEqual(sorted(['object?names=sys_user', 'object/sys_audit_log']));
+    expect(sorted(objectCalls())).toEqual(sorted(['object?names=sys_user,sys_audit_log,sys_comment_reaction']));
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
   });
 
@@ -629,7 +635,7 @@ describe('a tracked object’s record route asks sys_audit_log by name (objectst
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('sys_user'));
     await settle();
 
-    expect(objectCalls()).toContain('object/sys_audit_log');
+    expect(objectCalls()).not.toContain('object/sys_audit_log');
     expect(objectCalls()).not.toContain('object');
     expect(drawnObjects()).not.toContain('sys_audit_log');
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
@@ -642,7 +648,7 @@ describe('a tracked object’s record route asks sys_audit_log by name (objectst
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('sys_user'));
     await settle();
 
-    expect(objectCalls()).toContain('object/sys_audit_log');
+    expect(objectCalls()).not.toContain('object/sys_audit_log');
     expect(objectCalls()).not.toContain('object');
     expect(drawnObjects()).not.toContain('sys_audit_log');
   });
