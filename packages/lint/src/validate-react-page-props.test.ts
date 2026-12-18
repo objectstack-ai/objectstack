@@ -1036,7 +1036,9 @@ describe('validateReactPageProps — <ObjectForm subforms> resolve per child obj
             `{ childObject: 'crm_invoice', totalField: 'total' }, ` +
             `{ childObject: 'crm_invoice', amountField: '', totalField: 'total' }, ` +
             `{ childObject: 'crm_invoice', amountField: 'total', totalField: 'total' }, ` +
-            `{ childObject: 'crm_invoice', amountField: 'total' }]}`,
+            `{ childObject: 'crm_invoice', amountField: 'total' }, ` +
+            // An empty totalField saves no parent total in the renderer (`if (!d.totalField) return`): not judged.
+            `{ childObject: 'crm_invoice', totalField: '' }]}`,
         ),
       ),
     ).filter((x) => x.rule === 'react-prop-missing-required');

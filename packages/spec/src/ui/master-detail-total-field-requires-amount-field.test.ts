@@ -190,14 +190,17 @@ describe('totalField requires amountField — the D2 conversion, past its fixtur
     });
   });
 
-  it('[#41948] an empty `amountField` on an entry that saves no parent total is deleted, and the result parses', () => {
+  it('[#41948] an empty `amountField` on an entry that saves no parent total is deleted where it reads as absent, and the result parses', () => {
+    // The child's FK declares no `inlineAmountField`: the detail entry's `''` blocked nothing.
+    const objects = [{ name: 'crm_invoice_line', fields: { invoice: { type: 'lookup', reference: 'crm_invoice' } } }];
     const lineItems = { ...LINE_ITEMS, amountField: '' };
-    const { out, notices, todos } = run({ pages: [page([
+    const { out, notices, todos } = run({ objects, pages: [page([
       { type: 'record:line_items', properties: lineItems },
       { type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [{ childObject: 'crm_invoice_line', amountField: '' }] } },
     ])] });
     const [items, form] = (out as { pages: Array<ReturnType<typeof page>> }).pages[0]!.regions[0]!.components as Array<{ properties: Record<string, unknown> }>;
     expect(items!.properties).toEqual(LINE_ITEMS);
+    expect(form!.properties.details).toEqual([{ childObject: 'crm_invoice_line' }]);
     expect(RecordLineItemsProps.safeParse(items!.properties).success).toBe(true);
     expect(ObjectMasterDetailFormPropsSchema.safeParse(form!.properties).success).toBe(true);
     expect(notices.map((n) => n.path)).toEqual([
@@ -207,9 +210,68 @@ describe('totalField requires amountField — the D2 conversion, past its fixtur
     expect(todos).toEqual([]);
   });
 
-  it('[#41948] an empty `amountField` beside `totalField` is converted as a missing one', () => {
+  it('[#41948] an empty `amountField` beside `totalField` on `record:line_items` is converted as a missing one', () => {
     const { out } = run({ pages: [page([{ type: 'record:line_items', properties: { ...LINE_ITEMS, amountField: '', totalField: 'total' } }])] });
     expect(JSON.stringify(out)).toContain('"amountField":"amount"');
+  });
+
+  describe('[#41948] a detail entry\'s empty `amountField` where the child declares `inlineAmountField`', () => {
+    // `MasterDetailForm` resolves `d.amountField ?? derived.amountField`: `''` is
+    // kept, so the declared `line_total` was never read, and the save summed
+    // `d.amountField || 'amount'`.
+    const objects = [{ name: 'crm_invoice_line', fields: { invoice: { type: 'master_detail', reference: 'crm_invoice', inlineAmountField: 'line_total' } } }];
+    const form = (entry: Record<string, unknown>) =>
+      [page([{ type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [entry] } }])];
+    const at = 'pages[0].regions[0].components[0].properties.details[0]';
+
+    it('beside `totalField`: writes `amount`, the column the save summed, never the declared `inlineAmountField`', () => {
+      const { out, notices, todos } = run({ objects, pages: form({ childObject: 'crm_invoice_line', amountField: '', totalField: 'total' }) });
+      const details = (out as { pages: Array<ReturnType<typeof page>> }).pages[0]!.regions[0]!.components[0] as { properties: { details: unknown[] } };
+      expect(details.properties.details).toEqual([{ childObject: 'crm_invoice_line', amountField: 'amount', totalField: 'total' }]);
+      expect(notices.map((n) => [n.path, n.to])).toEqual([[`${at}.amountField`, '"amount"']]);
+      expect(todos).toEqual([]);
+    });
+
+    it('beside `totalField`, with no child object in the stack: still `amount` — the empty string decided the column', () => {
+      const { out, todos } = run({ pages: form({ childObject: 'crm_invoice_line', amountField: '', totalField: 'total' }) });
+      expect(JSON.stringify(out)).toContain('"amountField":"amount"');
+      expect(todos).toEqual([]);
+    });
+
+    it('alone: NOT deleted (that would start a running total on `line_total`): a TODO at `amountField`, no notice', () => {
+      const stack = { objects, pages: form({ childObject: 'crm_invoice_line', amountField: '' }) };
+      const { out, notices, todos } = run(stack);
+      expect(out).toEqual(stack);
+      expect(notices).toEqual([]);
+      expect(todos.map((t) => t.path)).toEqual([`${at}.amountField`]);
+      expect(todos[0]!.reason).toContain('Delete `amountField`');
+    });
+
+    it('alone, with no child object in the stack, or an extension touching its FK: not proven, a TODO', () => {
+      const bare = run({ pages: form({ childObject: 'crm_invoice_line', amountField: '' }) });
+      expect(bare.notices).toEqual([]);
+      expect(bare.todos).toHaveLength(1);
+      const plain = [{ name: 'crm_invoice_line', fields: { invoice: { type: 'lookup', reference: 'crm_invoice' } } }];
+      const objectExtensions = [{ extend: 'crm_invoice_line', fields: { invoice: { type: 'lookup', reference: 'crm_invoice', inlineAmountField: 'line_total' } } }];
+      const extended = run({ objects: plain, objectExtensions, pages: form({ childObject: 'crm_invoice_line', amountField: '' }) });
+      expect(extended.notices).toEqual([]);
+      expect(extended.todos).toHaveLength(1);
+    });
+
+    it('alone, on an entry kept as authored (FK + every column typed): deleted — no child schema is read there', () => {
+      const entry = { childObject: 'crm_invoice_line', relationshipField: 'invoice', columns: [{ name: 'qty', type: 'number' }] };
+      const { out, notices, todos } = run({ objects, pages: form({ ...entry, amountField: '' }) });
+      const details = (out as { pages: Array<ReturnType<typeof page>> }).pages[0]!.regions[0]!.components[0] as { properties: { details: unknown[] } };
+      expect(details.properties.details).toEqual([entry]);
+      expect(notices.map((n) => n.path)).toEqual([`${at}.amountField`]);
+      expect(todos).toEqual([]);
+    });
+
+    it('beside `totalField`, on an entry kept as authored: `amount`, as for a missing one', () => {
+      const entry = { childObject: 'crm_invoice_line', relationshipField: 'invoice', columns: [{ name: 'qty', type: 'number' }], totalField: 'total' };
+      const { out } = run({ objects, pages: form({ ...entry, amountField: '' }) });
+      expect(JSON.stringify(out)).toContain('"amountField":"amount"');
+    });
   });
 
   it('is idempotent by construction: a second replay converts nothing', () => {

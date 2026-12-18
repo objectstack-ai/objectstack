@@ -2558,6 +2558,18 @@ const RECORD_LINE_ITEMS_HISTORY =
   + 'clean, and the grid drew its cells empty.';
 
 /**
+ * [#41948] An empty `amountField` names no column: both renderers read the key
+ * only when it is a non-empty string, so `amountField: ''` beside `totalField`
+ * passed the presence rule above and then saved no parent total, and alone it
+ * drew no running total. Refused as a string of at least one character, which
+ * the published JSON Schema carries too (`minLength`), on both entries.
+ */
+const AMOUNT_FIELD_EMPTY =
+  '`amountField` is empty, so it names no child column and nothing is summed: the renderer reads it only '
+  + 'when it names a column. Set it to the numeric child column to sum, or delete it (and `totalField`, '
+  + 'which needs it) to draw no total.';
+
+/**
  * [#41466] A child-collection entry that saves a sum to the parent names the
  * child column it sums. `totalField` is the PARENT field the sum is written
  * to on save; `amountField` is the CHILD column summed. Both
@@ -2580,18 +2592,6 @@ const RECORD_LINE_ITEMS_HISTORY =
  * `master-detail-amount-field-defaulted`, which writes the column the renderer
  * summed (`amount`, or the `inlineAmountField` it read) where it can prove it.
  */
-/**
- * [#41948] An empty `amountField` names no column: both renderers read the key
- * only when it is a non-empty string, so `amountField: ''` beside `totalField`
- * passed the presence rule above and then saved no parent total, and alone it
- * drew no running total. Refused as a string of at least one character, which
- * the published JSON Schema carries too (`minLength`), on both entries.
- */
-const AMOUNT_FIELD_EMPTY =
-  '`amountField` is empty, so it names no child column and nothing is summed: the renderer reads it only '
-  + 'when it names a column. Set it to the numeric child column to sum, or delete it (and `totalField`, '
-  + 'which needs it) to draw no total.';
-
 function totalFieldWithoutAmountFieldRefusal(surface: string, keptColumn: string): { path: string[]; message: string } {
   return {
     path: ['totalField'],

@@ -900,7 +900,8 @@ function subformTotalWithoutAmountFindings(
   if (!Array.isArray(value)) return [];
   const out: ReactPropFinding[] = [];
   value.forEach((sub, i) => {
-    if (!isRec(sub) || sub.totalField === undefined) return;
+    // The renderer writes no parent total for a falsy `totalField` (`if (!d.totalField) return`), `''` included.
+    if (!isRec(sub) || !sub.totalField) return;
     if (typeof sub.amountField === 'string' && sub.amountField.length > 0) return;
     out.push({
       severity: 'error',
