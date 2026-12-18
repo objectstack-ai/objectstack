@@ -72,6 +72,7 @@ import { resolveSetupAppPath } from './ConsoleShell.js';
 import { useSetupAliasApprovalsTarget } from './setupAliasApprovals.js';
 import { APP_ROUTE_METADATA_READS, collectRoutePaths, metadataReadsForAppRoute } from './appRouteMetadataReads.js';
 import { enterAppBundle, objectViewRouteObject, prefetchObjectViewRows, readAppObjectScope } from './appObjectScope.js';
+import { keepEarlyBootAppBundle } from './earlyBootAppBundle.js';
 import { preferLocal } from '../utils/preferLocal.js';
 import {
   packagedActionsStudioPath,
@@ -481,6 +482,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   useEffect(() => {
     enterAppBundle(dataSource, bundleAppName);
   }, [dataSource, bundleAppName]);
+  // objectstack#41786 — the next full load's parse-time bundle read asks under
+  // this name, not the URL's package id, so the console adopts it.
+  useEffect(() => {
+    keepEarlyBootAppBundle(appName, bundleAppName);
+  }, [appName, bundleAppName]);
 
   // objectstack-ai/objectstack#26183 — a URL that reached the app through its
   // NAME alias moves to the app's one address, path, search, hash and history
