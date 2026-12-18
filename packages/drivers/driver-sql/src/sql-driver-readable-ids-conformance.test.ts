@@ -186,6 +186,60 @@ function declareReadableIdsSweep(cell: DialectCell): void {
         );
       });
     });
+
+    /**
+     * A parent in the legacy `namespace__name` form is stored in the table its
+     * name drops the namespace from (`StorageNameMapping.resolveTableName`),
+     * the name the engine hands this driver for every other read of it. The
+     * leaf carries the object's NAME; its subquery addresses that table, as a
+     * CONTROL parent whose name is its table does. Before, the subquery named
+     * the object and the statement failed (`no such table`).
+     */
+    describe('a parent in the legacy namespace__name form', () => {
+      const LEGACY_TABLE = 'rid_legacy_parent';
+      const LEGACY_OBJECT = `rid_ns__${LEGACY_TABLE}`;
+      const PLAIN = 'rid_plain_parent';
+      const CHILD = 'rid_legacy_child';
+      const TABLES = [CHILD, LEGACY_TABLE, PLAIN];
+      const scoped = (parent: string) => seamed({ record_id: { $in: ReadableIds.compose(ReadableIds.of(parent), { owner: 'reader' }) } });
+
+      beforeAll(async () => {
+        for (const t of TABLES) await driver.execute(`drop table if exists ${t}`).catch(() => {});
+        // The tables as the engine syncs them: under the storage name.
+        await driver.initObjects([
+          { name: LEGACY_TABLE, fields: { ...PARENT_FIELDS } },
+          { name: PLAIN, fields: { ...PARENT_FIELDS } },
+          { name: CHILD, fields: { ...CHILD_FIELDS } },
+        ] as any);
+        for (const t of [LEGACY_TABLE, PLAIN]) {
+          await insertChunked(driver, t, [
+            { id: 'lp1', owner: 'reader', organization_id: 'org_a' },
+            { id: 'lp2', owner: 'someone_else', organization_id: 'org_a' },
+            { id: 'lp3', owner: 'reader', organization_id: 'org_b' },
+          ]);
+        }
+        await insertChunked(driver, CHILD, ['lp1', 'lp2', 'lp3'].map((p, i) => ({ id: `lc${i + 1}`, object_name: 'x', record_id: p, label: 'x', organization_id: 'org_a' })));
+      });
+
+      afterAll(async () => {
+        for (const t of TABLES) await driver?.execute(`drop table if exists ${t}`).catch(() => {});
+      });
+
+      it('find, count and aggregate answer the rows the CONTROL answers', async () => {
+        const control = sortedIds(await driver.find(CHILD, { where: scoped(PLAIN) }));
+        expect(control).toEqual(['lc1', 'lc3']);
+        expect(sortedIds(await driver.find(CHILD, { where: scoped(LEGACY_OBJECT) }))).toEqual(control);
+        expect(await driver.count(CHILD, { where: scoped(LEGACY_OBJECT) })).toBe(control.length);
+        const out = await driver.aggregate(CHILD, { where: scoped(LEGACY_OBJECT), aggregations: [{ function: 'count', alias: 'n' }] });
+        expect(Number((out[0] as any).n)).toBe(control.length);
+      });
+
+      it('the subquery is walled with the outer read\'s tenant on the parent\'s table', async () => {
+        const wall = { tenantId: 'org_a' };
+        expect(sortedIds(await driver.find(CHILD, { where: scoped(LEGACY_OBJECT) }, wall))).toEqual(['lc1']);
+        expect(sortedIds(await driver.find(CHILD, { where: scoped(PLAIN) }, wall))).toEqual(['lc1']);
+      });
+    });
   });
 }
 

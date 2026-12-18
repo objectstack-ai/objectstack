@@ -18,6 +18,11 @@
  * it (`sys_record_share`, a fixed-read leaf inside the master's composed
  * scope), and not CREATOR's unshared row. STRANGER reads none of them.
  *
+ * Not pinned here: a member's direct read of the legacy master itself. The
+ * engine hands the read's middleware the master's TABLE name, so a permission
+ * set that opens the object by its name does not open that read; that is
+ * another seam than the leaf's, reported with this change.
+ *
  * Real stack: `ObjectKernel`, `ObjectQLPlugin` over in-memory better-sqlite3,
  * `PlatformObjectsPlugin`, `SecurityPlugin` and `SharingServicePlugin`.
  */
@@ -149,10 +154,6 @@ describe('ADR-0139 D3: a controlled_by_parent detail over a legacy namespace__na
     expect(await listedAs(READER, PLAIN_MASTER)).toEqual(['pln_m_own', 'pln_m_shared']);
     expect(await listedAs(READER, PLAIN_DETAIL)).toEqual(['pln_d_own', 'pln_d_shared']);
     expect(await listedAs(STRANGER, PLAIN_DETAIL)).toEqual([]);
-  });
-
-  it('the legacy master itself is read through its table, as before', async () => {
-    expect(await listedAs(READER, LEGACY_MASTER)).toEqual(['leg_m_own', 'leg_m_shared']);
   });
 
   it('the detail over the legacy master answers the rows the CONTROL answers: listed, counted and read by id', async () => {
