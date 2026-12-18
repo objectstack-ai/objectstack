@@ -1430,7 +1430,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "開發種子已退役",
           organization_membership_ended: "組織成員資格已結束",
           administrator_suspended: "已被管理員暫停",
-          scim_deactivated: "已被目錄停用"
+          scim_deactivated: "已被目錄停用",
+          sso_provider_deleted: "SSO 提供者已刪除"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "範圍",
         help: "裝置請求的、以空格分隔的 OAuth scopes"
+      },
+      sso_provider_id: {
+        label: "SSO 提供者",
+        help: "核准此裝置的工作階段透過哪個 SSO 提供者登入（如有）。由系統管理，從不對外提供。"
+      },
+      sso_provider_recorded: {
+        label: "已記錄登入方式",
+        help: "核准此裝置的工作階段是否記錄了其登入方式。由系統管理，從不對外提供。"
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "此次刪除將移除的內容",
             linkedUsers: "被解除關聯的使用者",
-            usersWithoutOtherSignIn: "沒有關聯其他登入方式的使用者"
+            usersWithoutOtherSignIn: "沒有關聯其他登入方式的使用者",
+            apiKeysSuspended: "已暫停的 API 金鑰",
+            authorizedAppsSuspended: "存取將終止的已授權應用程式"
           }
         }
       },

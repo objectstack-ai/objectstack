@@ -1430,7 +1430,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "Отозван вместе с учётными данными для разработки",
           organization_membership_ended: "Прекращено членство в организации",
           administrator_suspended: "Приостановлен администратором",
-          scim_deactivated: "Деактивирован каталогом"
+          scim_deactivated: "Деактивирован каталогом",
+          sso_provider_deleted: "Поставщик SSO удалён"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Область доступа",
         help: "Области OAuth, запрошенные устройством, через пробел"
+      },
+      sso_provider_id: {
+        label: "Поставщик SSO",
+        help: "Поставщик SSO, через который вошёл сеанс, одобривший код (если есть). Управляется системой; никогда не выдаётся."
+      },
+      sso_provider_recorded: {
+        label: "Вход записан",
+        help: "Записал ли сеанс, одобривший код, способ входа. Управляется системой; никогда не выдаётся."
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "Что удалит это действие",
             linkedUsers: "Отвязанные пользователи",
-            usersWithoutOtherSignIn: "Пользователи без другого привязанного способа входа"
+            usersWithoutOtherSignIn: "Пользователи без другого привязанного способа входа",
+            apiKeysSuspended: "Приостановленные ключи API",
+            authorizedAppsSuspended: "Авторизованные приложения, доступ которых прекращается"
           }
         }
       },

@@ -1430,7 +1430,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "개발 시드 폐기",
           organization_membership_ended: "조직 멤버십 종료",
           administrator_suspended: "관리자에 의해 정지됨",
-          scim_deactivated: "디렉터리에 의해 비활성화됨"
+          scim_deactivated: "디렉터리에 의해 비활성화됨",
+          sso_provider_deleted: "SSO 공급자 삭제됨"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "범위",
         help: "기기가 요청한 공백 구분 OAuth 범위"
+      },
+      sso_provider_id: {
+        label: "SSO 공급자",
+        help: "승인한 세션이 로그인에 사용한 SSO 공급자(있는 경우). 시스템에서 관리하며 외부에 제공되지 않습니다."
+      },
+      sso_provider_recorded: {
+        label: "로그인 기록됨",
+        help: "승인한 세션이 로그인 방식을 기록했는지 여부. 시스템에서 관리하며 외부에 제공되지 않습니다."
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "이 삭제로 제거되는 항목",
             linkedUsers: "연결이 해제되는 사용자",
-            usersWithoutOtherSignIn: "다른 로그인 방법이 연결되지 않은 사용자"
+            usersWithoutOtherSignIn: "다른 로그인 방법이 연결되지 않은 사용자",
+            apiKeysSuspended: "일시 중지되는 API 키",
+            authorizedAppsSuspended: "접근이 종료되는 승인된 앱"
           }
         }
       },

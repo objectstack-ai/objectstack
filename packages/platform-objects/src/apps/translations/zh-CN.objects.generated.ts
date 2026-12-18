@@ -1430,7 +1430,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "开发种子已退役",
           organization_membership_ended: "组织成员资格已结束",
           administrator_suspended: "已被管理员暂停",
-          scim_deactivated: "已被目录停用"
+          scim_deactivated: "已被目录停用",
+          sso_provider_deleted: "SSO 提供方已删除"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "范围",
         help: "设备请求的、以空格分隔的 OAuth scopes"
+      },
+      sso_provider_id: {
+        label: "SSO 提供方",
+        help: "批准此设备的会话通过哪个 SSO 提供方登录（如有）。由系统管理，从不对外提供。"
+      },
+      sso_provider_recorded: {
+        label: "已记录登录方式",
+        help: "批准此设备的会话是否记录了其登录方式。由系统管理，从不对外提供。"
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "此次删除将移除的内容",
             linkedUsers: "被解除关联的用户",
-            usersWithoutOtherSignIn: "没有关联其他登录方式的用户"
+            usersWithoutOtherSignIn: "没有关联其他登录方式的用户",
+            apiKeysSuspended: "已暂停的 API 密钥",
+            authorizedAppsSuspended: "访问将终止的已授权应用"
           }
         }
       },

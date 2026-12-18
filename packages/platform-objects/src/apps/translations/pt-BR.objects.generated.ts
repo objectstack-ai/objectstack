@@ -1430,7 +1430,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "Seed de desenvolvimento retirado",
           organization_membership_ended: "Fim da associação à organização",
           administrator_suspended: "Suspensa por um administrador",
-          scim_deactivated: "Desativada pelo diretório"
+          scim_deactivated: "Desativada pelo diretório",
+          sso_provider_deleted: "Provedor SSO excluído"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Escopo",
         help: "Escopos OAuth solicitados pelo dispositivo, separados por espaço"
+      },
+      sso_provider_id: {
+        label: "Provedor SSO",
+        help: "O provedor SSO pelo qual a sessão que aprovou o código entrou, se houver. Gerenciado pelo sistema; nunca exposto."
+      },
+      sso_provider_recorded: {
+        label: "Login registrado",
+        help: "Se a sessão que aprovou o código registrou como entrou. Gerenciado pelo sistema; nunca exposto."
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "O que esta exclusão remove",
             linkedUsers: "Usuários desvinculados",
-            usersWithoutOtherSignIn: "Usuários sem outro método de entrada vinculado"
+            usersWithoutOtherSignIn: "Usuários sem outro método de entrada vinculado",
+            apiKeysSuspended: "Chaves de API suspensas",
+            authorizedAppsSuspended: "Apps autorizados cujo acesso termina"
           }
         }
       },

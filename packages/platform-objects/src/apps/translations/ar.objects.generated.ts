@@ -1430,7 +1430,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "سحب بيانات التطوير الأولية",
           organization_membership_ended: "انتهاء العضوية في المؤسسة",
           administrator_suspended: "معلّق من قِبل مسؤول",
-          scim_deactivated: "أُلغي تفعيله من قِبل الدليل"
+          scim_deactivated: "أُلغي تفعيله من قِبل الدليل",
+          sso_provider_deleted: "تم حذف موفّر SSO"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "النطاق",
         help: "نطاقات OAuth التي يطلبها الجهاز، مفصولة بمسافات"
+      },
+      sso_provider_id: {
+        label: "موفّر SSO",
+        help: "موفّر SSO الذي سجّلت الجلسة الموافِقة الدخول عبره، إن وُجد. يديره النظام؛ ولا يُعرض أبدًا."
+      },
+      sso_provider_recorded: {
+        label: "تم تسجيل طريقة الدخول",
+        help: "ما إذا كانت الجلسة الموافِقة قد سجّلت طريقة تسجيل دخولها. يديره النظام؛ ولا يُعرض أبدًا."
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "ما يزيله هذا الحذف",
             linkedUsers: "المستخدمون الذين يُلغى ربطهم",
-            usersWithoutOtherSignIn: "المستخدمون الذين ليست لديهم طريقة تسجيل دخول أخرى مرتبطة"
+            usersWithoutOtherSignIn: "المستخدمون الذين ليست لديهم طريقة تسجيل دخول أخرى مرتبطة",
+            apiKeysSuspended: "مفاتيح API الموقوفة",
+            authorizedAppsSuspended: "التطبيقات المصرّح لها التي ينتهي وصولها"
           }
         }
       },

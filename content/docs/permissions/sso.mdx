@@ -1153,12 +1153,40 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
   upgrading and whenever it deletes a provider;
 - **removes its group mappings and the permission-set grants they projected**
   (the grants whose `reason` is the provider's projection marker), never a grant
-  made by hand or by SCIM.
+  made by hand or by SCIM;
+- **suspends the access of every user it leaves with no other sign-in method**
+  (no password and no other linked provider when the delete settles). For each
+  such user, every live session ends, whatever it was signed in through; every
+  live API key is revoked with `revoke_reason` `sso_provider_deleted`; and every
+  authorized app's access ends (its refresh tokens and the user's consent, so
+  the next connect asks again). A key suspended this way is restorable: its
+  owner restores it after signing in again, or a platform administrator does
+  (**Restore API Key** on the API Keys list). A key revoked for any other
+  reason is not restored by this rule. The SCIM credentials and the OAuth
+  applications such a user registered are left as they are. A user who keeps a
+  password or another linked provider is not touched.
+
+Before the delete, the confirmation says that every session signed in through
+the provider ends, your own included if you signed in through it, and counts the
+API keys suspended (`apiKeysSuspended`) and the authorized apps whose access
+ends (`authorizedAppsSuspended`) for the users left with no other sign-in
+method.
 
 The answer names each count: `unlinkedUsers`, `usersWithoutOtherSignIn`,
-`revokedSessions`, `removedGroupMappings` and `removedGrants`. When the cleanup
-after the delete fails, the answer says so (`dependentsRemoved: false`) and the
-failure is logged once at `error`.
+`revokedSessions`, `removedGroupMappings`, `removedGrants`, and for the users
+left with no other sign-in method `suspendedUsers`, `suspendedApiKeys` and
+`endedAuthorizedApps`. When the cleanup after the delete fails, the answer says
+so (`dependentsRemoved: false`) and the failure is logged once at `error`.
+
+**Which sessions record the provider.** A session minted from another session
+records what that session records, so deleting the provider ends it too: the
+session an impersonation opens, the administrator's session rotated on the
+bearer lane after it, and the session a device obtains with a code approved
+from an SSO session. An SSO sign-in whose provider cannot be read records
+neither a provider nor the marker, so the next delete or boot ends it, and the
+failure is logged at `error`. A sign-in that completes while its provider is
+being deleted checks the provider again once its session records it, and ends
+that session (`revoke_reason` `sso_provider_deleted`) when the provider is gone.
 
 **At every boot**, the projected grants and live sessions of a provider that no
 longer exists are removed too: a projected grant whose `reason` names a

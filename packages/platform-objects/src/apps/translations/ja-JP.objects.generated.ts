@@ -1430,7 +1430,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "開発用シードの廃止",
           organization_membership_ended: "組織メンバーシップの終了",
           administrator_suspended: "管理者による一時停止",
-          scim_deactivated: "ディレクトリによる無効化"
+          scim_deactivated: "ディレクトリによる無効化",
+          sso_provider_deleted: "SSO プロバイダーの削除"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "スコープ",
         help: "デバイスがリクエストするスペース区切りの OAuth スコープ"
+      },
+      sso_provider_id: {
+        label: "SSO プロバイダー",
+        help: "承認したセッションがサインインに使用した SSO プロバイダー（ある場合）。システム管理項目で、外部には提供されません。"
+      },
+      sso_provider_recorded: {
+        label: "サインイン記録済み",
+        help: "承認したセッションがサインイン方法を記録していたかどうか。システム管理項目で、外部には提供されません。"
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "この削除で削除されるもの",
             linkedUsers: "リンクが解除されるユーザー",
-            usersWithoutOtherSignIn: "他のサインイン方法がリンクされていないユーザー"
+            usersWithoutOtherSignIn: "他のサインイン方法がリンクされていないユーザー",
+            apiKeysSuspended: "停止される API キー",
+            authorizedAppsSuspended: "アクセスが終了する承認済みアプリ"
           }
         }
       },

@@ -1430,7 +1430,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "Seed de développement retiré",
           organization_membership_ended: "Fin de l'appartenance à l'organisation",
           administrator_suspended: "Suspendue par un administrateur",
-          scim_deactivated: "Désactivée par l'annuaire"
+          scim_deactivated: "Désactivée par l'annuaire",
+          sso_provider_deleted: "Fournisseur SSO supprimé"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Portée",
         help: "Portées OAuth demandées par l’appareil, séparées par des espaces"
+      },
+      sso_provider_id: {
+        label: "Fournisseur SSO",
+        help: "Le fournisseur SSO par lequel la session qui a approuvé le code s'est connectée, le cas échéant. Géré par le système ; jamais exposé."
+      },
+      sso_provider_recorded: {
+        label: "Connexion enregistrée",
+        help: "Indique si la session qui a approuvé le code a enregistré son mode de connexion. Géré par le système ; jamais exposé."
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "Ce que cette suppression retire",
             linkedUsers: "Utilisateurs dissociés",
-            usersWithoutOtherSignIn: "Utilisateurs sans autre méthode de connexion liée"
+            usersWithoutOtherSignIn: "Utilisateurs sans autre méthode de connexion liée",
+            apiKeysSuspended: "Clés d'API suspendues",
+            authorizedAppsSuspended: "Applications autorisées dont l'accès prend fin"
           }
         }
       },

@@ -1430,7 +1430,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "Entwicklungs-Seed zurückgezogen",
           organization_membership_ended: "Mitgliedschaft in der Organisation beendet",
           administrator_suspended: "Von einem Administrator gesperrt",
-          scim_deactivated: "Durch das Verzeichnis deaktiviert"
+          scim_deactivated: "Durch das Verzeichnis deaktiviert",
+          sso_provider_deleted: "SSO-Anbieter gelöscht"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Bereich",
         help: "Durch Leerzeichen getrennte OAuth-Bereiche, die das Gerät anfordert"
+      },
+      sso_provider_id: {
+        label: "SSO-Anbieter",
+        help: "Der SSO-Anbieter, über den sich die genehmigende Sitzung angemeldet hat, falls vorhanden. Vom System verwaltet; wird nie ausgegeben."
+      },
+      sso_provider_recorded: {
+        label: "Anmeldung erfasst",
+        help: "Ob die genehmigende Sitzung erfasst hat, wie sie angemeldet wurde. Vom System verwaltet; wird nie ausgegeben."
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "Was dieses Löschen entfernt",
             linkedUsers: "Getrennte Benutzer",
-            usersWithoutOtherSignIn: "Benutzer ohne andere verknüpfte Anmeldemethode"
+            usersWithoutOtherSignIn: "Benutzer ohne andere verknüpfte Anmeldemethode",
+            apiKeysSuspended: "Gesperrte API-Schlüssel",
+            authorizedAppsSuspended: "Autorisierte Apps, deren Zugriff endet"
           }
         }
       },

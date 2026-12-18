@@ -1430,7 +1430,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           dev_seed_retired: "Semilla de desarrollo retirada",
           organization_membership_ended: "Fin de la pertenencia a la organización",
           administrator_suspended: "Suspendida por un administrador",
-          scim_deactivated: "Desactivada por el directorio"
+          scim_deactivated: "Desactivada por el directorio",
+          sso_provider_deleted: "Proveedor SSO eliminado"
         }
       },
       key: {
@@ -1654,6 +1655,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Ámbito",
         help: "Ámbitos OAuth solicitados por el dispositivo, separados por espacios."
+      },
+      sso_provider_id: {
+        label: "Proveedor SSO",
+        help: "El proveedor SSO con el que inició sesión la sesión que aprobó el código, si lo hay. Gestionado por el sistema; nunca se expone."
+      },
+      sso_provider_recorded: {
+        label: "Inicio de sesión registrado",
+        help: "Si la sesión que aprobó el código registró cómo inició sesión. Gestionado por el sistema; nunca se expone."
       }
     }
   },
@@ -2520,7 +2529,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "Qué elimina esta eliminación",
             linkedUsers: "Usuarios desvinculados",
-            usersWithoutOtherSignIn: "Usuarios sin otro método de inicio de sesión vinculado"
+            usersWithoutOtherSignIn: "Usuarios sin otro método de inicio de sesión vinculado",
+            apiKeysSuspended: "Claves de API suspendidas",
+            authorizedAppsSuspended: "Aplicaciones autorizadas cuyo acceso termina"
           }
         }
       },
