@@ -66,7 +66,7 @@ type AnyRecord = Record<string, unknown>;
 const isRecord = (v: unknown): v is AnyRecord => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Does any field of this object declare a home amount? */
-function declaresHomeAmount(schema: AnyRecord): boolean {
+export function declaresHomeAmount(schema: AnyRecord): boolean {
   const fields = isRecord(schema.fields) ? schema.fields : {};
   return Object.values(fields).some(
     (def) => isRecord(def) && isRecord(def.currencyConfig) && isRecord(def.currencyConfig.homeAmount),
@@ -105,9 +105,11 @@ export async function readCurrencyUsage(
   return { objects, exchangeRates };
 }
 
-const isUsed = (usage: CurrencyUsage): boolean => usage.objects.length > 0 || usage.exchangeRates > 0;
+/** Is the home currency used: an object declares a home amount, or a rate row exists? */
+export const isCurrencyUsed = (usage: CurrencyUsage): boolean => usage.objects.length > 0 || usage.exchangeRates > 0;
 
-const isUnset = (value: unknown): boolean => value === null || value === undefined || value === '';
+/** An unset currency: nothing, or the empty string. */
+export const isUnset = (value: unknown): boolean => value === null || value === undefined || value === '';
 
 // ── Copy ─────────────────────────────────────────────────────────────────
 
@@ -477,7 +479,7 @@ export function localizationCurrencyWritePredicate(
   return async ({ current, organizationId, locale }) => {
     if (isUnset(current)) return undefined;
     const usage = await readCurrencyUsage(engine, organizationId ?? null);
-    if (!isUsed(usage)) return undefined;
+    if (!isCurrencyUsed(usage)) return undefined;
     const copy = currencyLockCopy(locale);
     return {
       message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), liftsFor(copy, usage)),
@@ -515,7 +517,7 @@ export function localizationCurrencyLiveStatus(
     const organization = await organizationId();
     if (organization === undefined) return undefined;
     const usage = await readCurrencyUsage(engine, organization);
-    if (!isUsed(usage)) return undefined;
+    if (!isCurrencyUsed(usage)) return undefined;
     const copy = currencyLockCopy(locale);
     const described = describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale));
     const current = await currentCurrency(ctx);

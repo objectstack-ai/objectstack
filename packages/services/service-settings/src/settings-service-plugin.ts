@@ -40,6 +40,11 @@ import {
 import { buildConfigChangeAuditSink } from './config-change-audit.js';
 import { buildDeploymentNoticeDoor, DEPLOYMENT_NOTICE_SERVICE } from './deployment-notice.js';
 import { registerLocalizationCurrencyLock, type CurrencyUsageEngine } from './localization-currency-lock.js';
+import {
+  bindHomeCurrencyRecordHooks,
+  enforceHomeCurrencyAtBoot,
+  type HomeCurrencyRecordEngine,
+} from './localization-currency-record.js';
 import { currencyLockObjectLabels } from './currency-lock-object-labels.js';
 import { registerLocalizationLocaleOptions, type LocaleListService } from './localization-locale-options.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
@@ -200,6 +205,11 @@ export class SettingsServicePlugin implements Plugin {
    * the `kernel:ready` hook knows the posture in force.
    */
   private readonly heldUntilPostureKnown: SettingsManifest[] = [];
+  /**
+   * The engine the home-currency record reads (`localization-currency-record.ts`),
+   * bound at `kernel:ready` and judged at `kernel:bootstrapped`.
+   */
+  private homeCurrencyEngine: HomeCurrencyRecordEngine | null = null;
 
   constructor(opts: SettingsServicePluginOptions = {}) {
     this.opts = {
@@ -316,6 +326,13 @@ export class SettingsServicePlugin implements Plugin {
     // and its readers are told to read again (`sealOptionSources`).
     ctx.hook('kernel:bootstrapped', async () => {
       this.service?.sealOptionSources();
+      // [ADR-0144 D4, ruling record 7838036799] Every `kernel:ready` handler has
+      // run, so the objects declaring a home amount are registered: refuse the
+      // boot when an organization's home currency in force is not the one its
+      // stored amounts were converted into (`HomeCurrencyChangedError`).
+      if (this.service && this.homeCurrencyEngine) {
+        await enforceHomeCurrencyAtBoot(this.service, this.homeCurrencyEngine);
+      }
     });
 
     ctx.hook('kernel:ready', async () => {
@@ -427,6 +444,21 @@ export class SettingsServicePlugin implements Plugin {
             () => (engine as { registry?: unknown }).registry,
           ),
         );
+        // [ADR-0144 D4, ruling record 7838036799] The home currency the
+        // stored amounts are converted into, recorded at first use and judged
+        // at `kernel:bootstrapped` above (`localization-currency-record.ts`).
+        const recordEngine = engine as unknown as Partial<HomeCurrencyRecordEngine>;
+        if (typeof recordEngine.find === 'function' && typeof recordEngine.count === 'function'
+          && typeof recordEngine.delete === 'function') {
+          this.homeCurrencyEngine = recordEngine as HomeCurrencyRecordEngine;
+          bindHomeCurrencyRecordHooks(this.homeCurrencyEngine, this.service!, ctx.logger);
+        } else {
+          ctx.logger?.warn?.(
+            'SettingsServicePlugin: the objectql engine offers no find / count / delete, so the home currency ' +
+              'the stored amounts were converted into is NOT recorded, and a changed OS_LOCALIZATION_CURRENCY ' +
+              'is not refused at boot.',
+          );
+        }
         // Each namespace's `readPermission`, applied at the generic data
         // API's read of the settings stores too (see `settings-read-door.ts`).
         if (!registerSettingsReadDoor(engine, this.service!)) {
