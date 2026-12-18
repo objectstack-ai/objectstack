@@ -94,10 +94,10 @@ import { computeDraftChangeCount } from './DraftReviewPanel.js';
 import { DraftReviewSheet } from './DraftReviewSheet.js';
 import { useDraftReviewArrival } from './useDraftReviewArrival.js';
 import {
-  SchemaForm,
   DRAWER_METADATA_ID_SCOPE,
   type SchemaFormIssue,
 } from './SchemaForm.js';
+import { ResourceDetailsForm, readItemPath } from './ResourceDetailsForm.js';
 import {
   collectPageComponentIds,
   formDeclaresWidget,
@@ -1026,7 +1026,7 @@ function MetadataResourceEditPageImpl({
     const out: SchemaFormIssue[] = [];
     for (const field of requiredRowFields) {
       if (schemaRequired.includes(field) || props[field]?.default !== undefined) continue;
-      if (unset((draft as Record<string, unknown>)[field])) {
+      if (unset(readItemPath(draft as Record<string, unknown>, field))) {
         out.push({ path: field, message: t('engine.validation.fieldRequired', locale) });
       }
     }
@@ -4200,7 +4200,8 @@ function MetadataResourceEditPageImpl({
                           )
                         ) : (
                           withReadOnlyReason(
-                            <SchemaForm
+                            <ResourceDetailsForm
+                              body={config.detailsBody}
                               schema={schema}
                               idPath={formIdPath}
                               form={createMode && config.createSchema ? undefined : entry?.form}
@@ -4232,7 +4233,8 @@ function MetadataResourceEditPageImpl({
               toolTabBody
             ) : (
               withReadOnlyReason(
-                <SchemaForm
+                <ResourceDetailsForm
+                  body={config.detailsBody}
                   schema={schema}
                   idPath={formIdPath}
                   form={createMode && config.createSchema ? undefined : entry?.form}
