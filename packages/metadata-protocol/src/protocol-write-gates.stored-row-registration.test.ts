@@ -13,6 +13,8 @@
  * shipped artifact registered beside it.
  */
 
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { ProtocolWriteGatesFacet } from './protocol-write-gates.js';
 
