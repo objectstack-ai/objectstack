@@ -129,7 +129,7 @@ const result = AiAgentRunSchema.parse(data);
 | **upgrade** | `boolean` | optional | true: the next step is upgrading the plan |
 | **topUp** | `boolean` | optional | true: a credit pack lifts the week, so buying one continues now |
 | **resetsTonight** | `boolean` | optional | Whether the allowance resets at tonight's calendar boundary; a weekly window says when in resetsAt |
-| **resetsAt** | `string` | ✅ | When the allowance starts freeing up again (ISO 8601); no new run before it |
+| **resetsAt** | `string` | ✅ | The moment the allowance frees up by itself (ISO 8601, UTC, Z); topUp or upgrade can free it sooner |
 
 
 ---
