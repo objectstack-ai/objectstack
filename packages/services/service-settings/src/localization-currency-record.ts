@@ -47,7 +47,8 @@
  *
  *  - **A table not there yet.** A boot that defers its DDL (the CLI's
  *    read-only commands) meets a database whose `sys_platform_setting`,
- *    `sys_organization` or `sys_exchange_rate` table does not exist. Such a
+ *    `sys_setting`, `sys_organization` or `sys_exchange_rate` table does not
+ *    exist. Such a
  *    database holds no record and no rate, so nothing in it can disagree with
  *    the value in force: that table's own missing-table refusal
  *    (`isMissingTableError`, naming the table read) reads as empty, the way
@@ -185,14 +186,19 @@ export interface HomeCurrencyMismatch {
  * that deferred its DDL), answer `empty`. Only that table's own missing-table
  * refusal is read so; every other failure propagates.
  */
-async function absentReadsAs<T>(object: string, empty: T, read: () => Promise<T>): Promise<T> {
+async function absentReadsAs<T>(object: string | readonly string[], empty: T, read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    if (isMissingTableError(error, object)) return empty;
+    for (const table of typeof object === 'string' ? [object] : object) {
+      if (isMissingTableError(error, table)) return empty;
+    }
     throw error;
   }
 }
+
+/** The tables the settings cascade reads: the global rung, and the organization and user rungs. */
+const SETTINGS_TABLES = [PLATFORM_SETTING_OBJECT, 'sys_setting'] as const;
 
 /** A host whose settings carry no `localization.currency` (a host that replaced the built-in manifests). */
 export function isUnregisteredSetting(error: unknown): boolean {
@@ -204,8 +210,8 @@ type InForce = { value: string | null; source?: string };
 
 /** The home currency in force for one organization, the way the write-time projection reads it. */
 async function inForceOf(host: HomeCurrencyRecordHost, organizationId: string | null): Promise<InForce> {
-  // The settings cascade reads the table the records live in: absent, nothing is stored there.
-  return absentReadsAs(PLATFORM_SETTING_OBJECT, { value: null } as InForce, async () => {
+  // The settings cascade reads these tables: absent, nothing is stored there.
+  return absentReadsAs(SETTINGS_TABLES, { value: null } as InForce, async () => {
     const resolved = await host.get('localization', 'currency', organizationId !== null ? { tenantId: organizationId } : {});
     const value = isUnset(resolved?.value) ? null : String(resolved.value);
     return { value, ...(resolved?.source !== undefined ? { source: resolved.source } : {}) };
@@ -344,8 +350,8 @@ function listed(names: string[]): string {
  */
 async function pinOrNoSetting(host: HomeCurrencyRecordHost): Promise<string | null | undefined> {
   try {
-    // Unpinned, the cascade reads the table the records live in: absent, nothing is stored there.
-    return await absentReadsAs(PLATFORM_SETTING_OBJECT, null, () => pinnedHomeCurrency(host));
+    // Unpinned, the cascade reads its tables: absent, nothing is stored there.
+    return await absentReadsAs(SETTINGS_TABLES, null, () => pinnedHomeCurrency(host));
   } catch (error) {
     if (isUnregisteredSetting(error)) return undefined;
     throw error;
