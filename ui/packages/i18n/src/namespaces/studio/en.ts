@@ -1947,6 +1947,29 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.addPermissionSetPlain': 'Add permission set',
   'engine.form.addPermissionSet': 'Add permission set…',
   'engine.form.allPermissionSetsAdded': 'All permission sets added',
+  // cloud#5879 — the agent form's skill picker (`ref-multi:skill`): where an
+  // offered skill comes from, and why a stored name is not offered. The
+  // reasons are the shared rule's (`resolveAgentSkillName`), one key each.
+  'engine.form.addSkillPlain': 'Add skill',
+  'engine.form.addSkill': 'Add skill…',
+  'engine.form.allSkillsAdded': 'All skills added',
+  'engine.form.skillFromOwnPackage': "From this agent's app",
+  'engine.form.skillFromPackage': 'From {package}',
+  'engine.form.skillBuiltIn': 'Built-in skill',
+  'engine.form.skillFromEnvironment': 'Created in this environment',
+  'engine.form.skillRefused.not-found': '(not found)',
+  'engine.form.skillRefused.inactive': '(switched off)',
+  'engine.form.skillRefused.outside-closure': '(not available to this app)',
+  'engine.form.skillRefused.ambiguous-in-closure': '(several skills share this name)',
+  'engine.form.skillRefused.wrong-surface': '(not for agents)',
+  'engine.form.skillRefused.unreadable': '(could not be checked)',
+  'engine.form.skillFlagged': '{skill}: {hint}',
+  'engine.form.skillRefusedHint.not-found': 'No skill of this name exists here. Create or publish it first, or remove it.',
+  'engine.form.skillRefusedHint.inactive': "This skill is switched off in this app, so the agent's runs fail. Switch it back on, or remove it.",
+  'engine.form.skillRefusedHint.outside-closure': "This app cannot use this skill: it is not in this app, an app this app depends on, or the built-in skills. If another app ships it, add that app as a dependency of this app; otherwise pick a skill this app can use.",
+  'engine.form.skillRefusedHint.ambiguous-in-closure': "More than one skill of this name is within this app's reach, so a run cannot tell which to use. Keep one, or pick another skill.",
+  'engine.form.skillRefusedHint.wrong-surface': 'This skill is for building apps; an agent can use only question-answering skills. Pick another skill.',
+  'engine.form.skillRefusedHint.unreadable': 'The app list could not be read, so this skill could not be checked. Reload the page to try again.',
   // The `ref-multi:capability` picker of an audience gate (`requiredPermissions`
   // on a list view or a dashboard) and its position preview.
   'engine.form.addCapabilityPlain': 'Add capability',

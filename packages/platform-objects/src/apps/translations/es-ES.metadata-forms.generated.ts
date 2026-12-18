@@ -3695,7 +3695,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "Habilidades",
-        helpText: "Nombres de skill (arquitectura Agent→Skill→Tool)"
+        helpText: "Skills que usa este agente. Solo se ofrecen las que su app puede usar; una skill marcada con un motivo haría fallar sus ejecuciones."
       },
       webSearch: {
         label: "Búsqueda web",
