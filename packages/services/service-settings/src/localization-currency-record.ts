@@ -104,7 +104,15 @@ export interface HomeCurrencyRecordHost {
 /** Where the boot check and the hooks report what they cannot do. */
 export interface HomeCurrencyRecordLogger {
   error?(message: string): void;
-  warn?(message: string): void;
+  /** Guaranteed: what an `error` report falls back to on a sink without one. */
+  warn(message: string): void;
+}
+
+/** Report at `error`, or at `warn` on a sink that has no `error`. */
+function reportError(logger: HomeCurrencyRecordLogger | undefined, message: string): void {
+  if (!logger) return;
+  if (typeof logger.error === 'function') logger.error(message);
+  else logger.warn(message);
 }
 
 /** One organization whose home currency in force is not the one its amounts were converted into. */
@@ -307,13 +315,13 @@ export function bindHomeCurrencyRecordHooks(
       const recorded = await host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, key, inForce.value);
       recordedHere.add(key);
       if (recorded !== inForce.value) {
-        logger?.error?.(
+        reportError(logger, 
           `SettingsServicePlugin: ${mismatchLine({ organizationId, recorded: String(recorded), inForce: inForce.value, source: inForce.source })} ` +
             'The next boot will refuse to start until the two agree.',
         );
       }
     } catch (err: any) {
-      logger?.error?.(
+      reportError(logger, 
         `SettingsServicePlugin: the home currency of ${organizationId === null ? 'this deployment' : `organization ${organizationId}`} ` +
           `was not recorded (${err?.message ?? err}). Until the next boot records it, a change of ${HOME_CURRENCY_ENV} ` +
           'would not be refused at boot.',
@@ -328,7 +336,7 @@ export function bindHomeCurrencyRecordHooks(
       await forgetRecord(engine, key);
       recordedHere.delete(key);
     } catch (err: any) {
-      logger?.error?.(
+      reportError(logger, 
         `SettingsServicePlugin: the home-currency record of ${organizationId === null ? 'this deployment' : `organization ${organizationId}`} ` +
           `was not dropped after its last exchange rate was deleted (${err?.message ?? err}). The next boot drops it.`,
       );
