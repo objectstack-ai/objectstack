@@ -122,7 +122,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
 import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
-import { buildHookConditionReferenceIndex, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
+import { buildHookConditionReferenceIndex, HOOK_WILDCARD_TARGET, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
 import {
   ruleMessages,
@@ -5231,10 +5231,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const targets = Array.isArray(hook.object)
       ? (hook.object as unknown[]).filter((o): o is string => typeof o === 'string' && o !== '*')
       : [];
+    // [#41953] The wildcard, alone or listed, binds the hook to every object:
+    // its condition is judged against the injected reference columns.
+    const wildcard = hook.object === HOOK_WILDCARD_TARGET
+      || (Array.isArray(hook.object) && hook.object.includes(HOOK_WILDCARD_TARGET));
+    const wildcardTraversals = wildcard && guardNulls
+      ? hookConditionTraversalIssues(`hook '${hookName}' (${HOOK_WILDCARD_TARGET}) condition`, celSourceOf(hook.condition), HOOK_WILDCARD_TARGET, hookReferences)
+      : [];
     if (targets.length === 0) {
       // `'*'` (or an unusable shape) — no single field set to judge against;
       // syntax/shape is still validated.
       check(`hook '${hookName}' condition`, hook.condition, undefined, 'record', undefined, undefined, undefined, undefined, undefined, undefined, undefined, readEventHookEvents);
+      issues.push(...wildcardTraversals);
       continue;
     }
 
@@ -5267,7 +5275,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       }
     }
     issues.length = before;
-    issues.push(...kept);
+    issues.push(...kept, ...wildcardTraversals);
   }
 
   // [#33214] A hook refusal sentence over declared `params` is a template:
