@@ -32,8 +32,11 @@ const flowOn = (condition: string) => ({
     ],
     edges: [{ id: 'e1', source: 'start', target: 'done' }],
 });
-const hookOn = (condition: string) => ({
+// [#34194] Priority 5: below the audit stamp's 10, so the hook reads
+// `created_at` / `updated_at` as null (the default priority reads them stamped).
+const hookOn = (condition: string, priority: number | 'none' = 5) => ({
     name: 'stamp_probe', object: 'crm_account', events: ['beforeInsert'], condition,
+    ...(priority === 'none' ? {} : { priority }),
     body: { language: 'js', source: 'return;' },
 });
 
@@ -64,6 +67,49 @@ describe('[#33435] a publish-drafts batch holding the object\'s own draft judges
     it('CONTROL: the guarded spelling publishes with the object\'s draft in the batch', () => {
         const write: Write = { type: 'flow', body: flowOn("record.owner_id != null && record.owner_id > 'a'") };
         expect(judge(write, [structuredClone(account)])).toEqual([]);
+    });
+});
+
+/**
+ * [#34194] A `beforeInsert` hook is judged on `created_at` / `updated_at` by
+ * its priority: hooks run in ascending priority and the audit stamp
+ * (`sys_stamp_audit_insert`) sits at 10, so only a hook below 10 reads them
+ * null. Reading on the engine's insert path: priority 1, 5 and 9 read both
+ * null; 10, 11, 50, 100 and none read the stamped values. At 10 the tie keeps
+ * registration order and the stamp is registered before any package's hooks
+ * are bound, so a hook at 10 reads the stamp and publishes.
+ */
+describe('[#34194] the hook publish door judges a beforeInsert ordering over created_at by the hook\'s priority', () => {
+    const ordering = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+    const publish = (body: { name: string }, pendingObjects?: unknown[]) => evaluateRuntimeAuthoringGate({
+        type: 'hook', name: body.name, state: 'active', body, objects: [served],
+        ...(pendingObjects ? { pending: { objects: pendingObjects } } : {}),
+    }).error as (Error & { code?: string; status?: number; issues?: Array<{ message: string }> }) | null;
+
+    for (const priority of [5, 9]) {
+        it(`priority ${priority} runs before the stamp: refused with INVALID_METADATA / 422 naming the column`, () => {
+            for (const pending of [undefined, [structuredClone(account)]]) {
+                const err = publish(hookOn(ordering, priority), pending);
+                expect(err?.code).toBe('INVALID_METADATA');
+                expect(err?.status).toBe(422);
+                const nullGuard = (err?.issues ?? []).filter((i) => i.message.includes('declares as nullable'));
+                expect(nullGuard).toHaveLength(1);
+                expect(nullGuard[0]!.message).toContain('`record.created_at`');
+            }
+        });
+    }
+
+    for (const priority of ['none', 100, 10] as const) {
+        it(`priority ${priority === 'none' ? 'none declared (default 100)' : priority} runs after the stamp: publishes, with or without the object's draft in the batch`, () => {
+            expect(publish(hookOn(ordering, priority))).toBeNull();
+            expect(publish(hookOn(ordering, priority), [structuredClone(account)])).toBeNull();
+        });
+    }
+
+    it('CONTROL: after the stamp a `previous.` read is still refused: `previous` is null on an insert', () => {
+        const err = publish(hookOn('record.updated_at > previous.updated_at', 'none'));
+        expect(err?.code).toBe('INVALID_METADATA');
+        expect(err?.status).toBe(422);
     });
 });
 

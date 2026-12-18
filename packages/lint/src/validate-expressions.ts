@@ -729,18 +729,19 @@ function isStampedComparisonFinding(stamped: ReadonlySet<string> | undefined, fi
  * [#33246] The hook events on which a hook condition reads a STORED row the
  * platform has already stamped: `record` is the stored row (overlaid with the
  * write's payload) after the stamp on an `afterInsert`, and the prior row on
- * an update or a delete. Not here: `beforeInsert`, which a hook can run on
- * ahead of `sys_stamp_audit_insert` (priority 10) and read both columns as
- * `null`, at any priority; `beforeFind` / `afterFind`, which carry no record
- * at all. A hook keeps every stamped-column verdict unless each of its events
- * is listed.
+ * an update or a delete. Not here: `beforeInsert`, judged by the hook's
+ * priority ({@link hookRunsBeforeStamp}); `beforeFind` / `afterFind`, which
+ * carry no record at all. A hook keeps every stamped-column verdict unless
+ * each of its events reads a stamped row.
  */
 const STAMPED_ROW_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete',
 ]);
-function hookReadsStampedRow(hookEvents: unknown): boolean {
+function hookReadsStampedRow(hookEvents: unknown, hookPriority: unknown): boolean {
+  const afterStamp = !hookRunsBeforeStamp(['beforeInsert'], hookPriority);
   return Array.isArray(hookEvents) && hookEvents.length > 0
-    && hookEvents.every((e) => typeof e === 'string' && STAMPED_ROW_HOOK_EVENTS.has(e));
+    && hookEvents.every((e) => typeof e === 'string'
+      && (STAMPED_ROW_HOOK_EVENTS.has(e) || (e === 'beforeInsert' && afterStamp)));
 }
 
 /**
@@ -833,15 +834,23 @@ function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>>
 /**
  * [#33435] object name → the platform-stamped columns
  * ({@link PLATFORM_STAMPED_COLUMNS}) the object as read does not carry. Read
- * only for a hook that can run before the stamp ({@link hookRunsBeforeStamp}):
- * there `created_at` / `updated_at` are `null`, and the door judges them so
- * over the served objects.
+ * only for a hook whose events include `beforeInsert`
+ * ({@link hookListsBeforeInsert}): one that runs before the stamp
+ * ({@link hookRunsBeforeStamp}) reads `created_at` / `updated_at` as `null`,
+ * and the door judges them so over the served objects.
+ *
+ * [#34194] One that runs after it is judged as the door judges a stamped row:
+ * the columns stay in its index and only an ordering over the current row's
+ * column is left out ({@link isStampedComparisonFinding}), over the objects
+ * the platform provisions storage for (`provisionedOnly`), as
+ * {@link buildPlatformStampedIndex} reads them at the door. So arithmetic on
+ * either column and a `previous.` read keep the door's verdict at the build.
  */
-function buildPreStampIndex(objects: AnyRec[]): Map<string, Set<string>> {
+function buildPreStampIndex(objects: AnyRec[], provisionedOnly = false): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
-    if (!name) continue;
+    if (!name || (provisionedOnly && !platformProvisionsStorage(obj))) continue;
     const stamped = injectedColumnsNotCarried(obj).filter((fname) => PLATFORM_STAMPED_COLUMNS.has(fname));
     if (stamped.length > 0) idx.set(name, new Set(stamped));
   }
@@ -849,11 +858,35 @@ function buildPreStampIndex(objects: AnyRec[]): Map<string, Set<string>> {
 }
 
 /**
- * [#33435] Can this hook run before `sys_stamp_audit_insert` writes
- * `created_at` / `updated_at`? A `beforeInsert` hook can, at any priority
- * below the stamp's, and its condition then reads both as `null`.
+ * [#34194] The priority `sys_stamp_audit_insert` (`@objectstack/objectql`)
+ * runs at, and the one the hook binder gives a hook that declares none
+ * (`HookSchema.priority`'s default). This package may not import a runtime,
+ * so both are spelled here.
  */
-function hookRunsBeforeStamp(hookEvents: unknown): boolean {
+const AUDIT_STAMP_HOOK_PRIORITY = 10;
+const DEFAULT_HOOK_PRIORITY = 100;
+
+/**
+ * [#33435] Does this hook run before `sys_stamp_audit_insert` writes
+ * `created_at` / `updated_at`? A `beforeInsert` hook does when its priority is
+ * below the stamp's, and its condition then reads both as `null`.
+ *
+ * [#34194] Judged by the priority, as the binder reads it (a number, else
+ * {@link DEFAULT_HOOK_PRIORITY}). Measured on the engine's insert path through
+ * the real `ObjectQLPlugin` and the hook binder, for a member, a system and a
+ * context-less write alike: a `beforeInsert` hook condition at priority 1, 5
+ * or 9 read both columns `null`, and at 10, 11, 50, 100 or none read the
+ * stamped values. At 10 the tie keeps registration order (the engine's sort
+ * is stable), and `ObjectQLPlugin.start` registers the stamp before any
+ * package's hooks are bound, so a hook at 10 runs after it.
+ */
+function hookRunsBeforeStamp(hookEvents: unknown, hookPriority: unknown): boolean {
+  const priority = typeof hookPriority === 'number' ? hookPriority : DEFAULT_HOOK_PRIORITY;
+  return hookListsBeforeInsert(hookEvents) && priority < AUDIT_STAMP_HOOK_PRIORITY;
+}
+
+/** [#34194] Does this hook fire on `beforeInsert`, at any priority? */
+function hookListsBeforeInsert(hookEvents: unknown): boolean {
   return Array.isArray(hookEvents) && hookEvents.includes('beforeInsert');
 }
 
@@ -2753,6 +2786,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `null` there too ({@link buildInjectedNullableIndex}).
   const ruleSiteNullableIndex = flowHookNullableIndex;
   const preStampIndex = buildPreStampIndex(servedObjects);
+  // [#34194] The same columns where a stamp writes them, for a `beforeInsert`
+  // hook that runs after it ({@link buildPreStampIndex}).
+  const preStampProvisionedIndex = buildPreStampIndex(servedObjects, true);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
   const platformStampedIndex = options.runtimeWriteType !== undefined
@@ -3045,24 +3081,31 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // whose predicate can run before the stamp passes `false`.
     // [#33435] `nullable`: the index the site judges against; a flow or hook
     // condition passes `flowHookNullableIndex`, [#34196] a validation rule or
-    // `requiredWhen` passes `ruleSiteNullableIndex`. `beforeStamp`: a hook that can
-    // run before the stamp also judges the stamped columns the objects as read
-    // do not carry ({@link buildPreStampIndex}).
+    // `requiredWhen` passes `ruleSiteNullableIndex`. `insertStamp`: a hook whose
+    // events include `beforeInsert` also judges the stamped columns the objects
+    // as read do not carry ({@link buildPreStampIndex}); [#34194] when it runs
+    // after the stamp (`stampedComparisons`), an ordering over them is left
+    // out as the door leaves it out.
     {
       stampedComparisons = true,
       nullable = nullableIndex,
-      beforeStamp = false,
-    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; beforeStamp?: boolean } = {},
+      insertStamp = false,
+    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; insertStamp?: boolean } = {},
   ): void => {
     if (!objectName) return;
     const nullableFields = new Set([
       ...(nullable.get(objectName) ?? []),
-      ...(beforeStamp ? preStampIndex.get(objectName) ?? [] : []),
+      ...(insertStamp ? preStampIndex.get(objectName) ?? [] : []),
     ]);
     if (nullableFields.size === 0) return;
     const source = celSourceOf(raw);
     if (!source) return;
-    const stamped = stampedComparisons ? platformStampedIndex.get(objectName) : undefined;
+    const stamped = stampedComparisons
+      ? new Set([
+        ...(platformStampedIndex.get(objectName) ?? []),
+        ...(insertStamp ? preStampProvisionedIndex.get(objectName) ?? [] : []),
+      ])
+      : undefined;
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
       if (isStampedComparisonFinding(stamped, finding)) continue;
       issues.push({
@@ -5101,15 +5144,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const hookName = (hook.name as string) ?? '?';
     // [#33246] Only a hook whose every event reads a stamped stored row may
     // leave out an ordering over `created_at` / `updated_at`
-    // ({@link hookReadsStampedRow}): not on `beforeInsert`, `beforeFind` or
-    // `afterFind`.
-    const stampedComparisons = hookReadsStampedRow(hook.events);
+    // ({@link hookReadsStampedRow}): not on `beforeFind`, `afterFind` or,
+    // [#34194], a `beforeInsert` below the stamp's priority.
+    const stampedComparisons = hookReadsStampedRow(hook.events, hook.priority);
     // [#33435] …and every hook judges the injected columns a stored row can
     // hold `null` in, and a `beforeInsert` one the stamped timestamps too.
     const hookNullGuards = {
       stampedComparisons,
       nullable: flowHookNullableIndex,
-      beforeStamp: hookRunsBeforeStamp(hook.events),
+      insertStamp: hookListsBeforeInsert(hook.events),
     };
     // [#33529] On a read event the bare-reference finding is worded for it,
     // and on read events alone the read-event pass refuses every record read,
