@@ -868,6 +868,20 @@ describe('fieldPermissionVote (#25866)', () => {
     expect(fieldPermissionVote(lock, 'unjudged')).toEqual({ readable: true, editable: false });
   });
 
+  // Only a row the schema accepts takes its defaults: a row it refuses keeps
+  // the spelled-only reading, so an omitted bit there grants nothing.
+  it('a row the schema refuses votes only what it spells, an omitted bit granting nothing', () => {
+    const refused: unknown[] = [{ hidden: true }, { visible: false }, { read: false }, { editable: 'no' }, false, true, 'readable', 0, []];
+    for (const entry of refused) {
+      expect(FieldPermissionSchema.safeParse(entry).success).toBe(false);
+      for (const verdict of ['matched', 'unmatched', 'unjudged'] as const) {
+        expect(fieldPermissionVote(entry as never, verdict)).toEqual({ readable: false, editable: false });
+      }
+    }
+    // A refused row still votes a bit it spells `true`.
+    expect(fieldPermissionVote({ readable: true, hidden: true } as never, 'matched')).toEqual({ readable: true, editable: false });
+  });
+
   it('a conditioned entry votes as declared when matched, is ABSENT when unmatched, and is its lock when unjudged', () => {
     const grant = { readable: true, editable: true, when: "status == 'draft'" };
     expect(fieldPermissionVote(grant, 'matched')).toEqual({ readable: true, editable: true });
