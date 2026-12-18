@@ -498,6 +498,14 @@ describe('[#41608] the system-functions tab names a platform capability from the
     });
     expect(tab).toHaveTextContent(packLabel('zh-Hans', 'manage_users'));
     expect(tab).not.toHaveTextContent('REGISTRY');
+    // The second half: what each platform capability permits, from the same pack.
+    const packDescription = (key: string) =>
+      ((builtInLocales['zh-Hans'] as { capability: { description: Record<string, string> } }).capability.description)[key];
+    const row = (name: string) => tab.querySelector(`[data-capability="${name}"]`) as HTMLElement;
+    expect(row('manage_users')).toHaveTextContent(packDescription('manage_users'));
+    expect(row('setup.access')).toHaveTextContent(packDescription('setup_access'));
+    expect(tab).not.toHaveTextContent('Create and edit users.');
+    expect(tab).not.toHaveTextContent('Open Setup.');
   });
 
   it('with no locale provider, the English pack text, not the registry label', async () => {

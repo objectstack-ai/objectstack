@@ -327,3 +327,42 @@ describe('[#41608] every shipped locale pack translates every platform capabilit
     expect(copied, `${pack} carries the en text for`).toEqual([]);
   });
 });
+
+/**
+ * objectstack#41608, second half — what each platform capability permits, in
+ * every shipped pack. `en` restates the registry's description verbatim (so a
+ * spec rewording that the pack did not follow fails here, by name); every other
+ * pack carries its own text, never the English copied in.
+ */
+describe('[#41608] every shipped locale pack describes every platform capability', () => {
+  type Pack = keyof typeof builtInLocales;
+  const descriptionsOf = (pack: Pack): Record<string, unknown> => {
+    const node = ((builtInLocales[pack] as Record<string, unknown>).capability as { description?: unknown } | undefined)
+      ?.description;
+    if (!node || typeof node !== 'object') throw new Error(`${pack}.capability.description is missing`);
+    return node as Record<string, unknown>;
+  };
+  const PACKS = Object.keys(builtInLocales) as Pack[];
+
+  it('en restates the registry description of every platform capability', () => {
+    const en = descriptionsOf('en');
+    const drift = PLATFORM_CAPABILITIES.filter((c) => en[keyPart(c.name)] !== c.description).map((c) => c.name);
+    expect(drift, 'en capability.description differs from PLATFORM_CAPABILITIES for').toEqual([]);
+  });
+
+  it.each(PACKS)('%s describes every platform capability, and nothing else', (pack) => {
+    const descriptions = descriptionsOf(pack);
+    const missing = specKeyParts().filter(
+      (k) => typeof descriptions[k] !== 'string' || !(descriptions[k] as string).trim(),
+    );
+    expect(missing, `${pack} has no capability.description for`).toEqual([]);
+    expect(Object.keys(descriptions).sort()).toEqual(specKeyParts());
+  });
+
+  it.each(PACKS.filter((p) => p !== 'en'))('%s does not carry the English description as its translation', (pack) => {
+    const en = descriptionsOf('en');
+    const descriptions = descriptionsOf(pack);
+    const copied = specKeyParts().filter((k) => descriptions[k] === en[k]);
+    expect(copied, `${pack} carries the en text for`).toEqual([]);
+  });
+});
