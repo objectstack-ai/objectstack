@@ -331,13 +331,14 @@ describe('validate_expression answers the gate on relationship traversal (#32640
   const REQ = 'rtbw_leave_req';
   const BAL = 'rtbw_leave_bal';
   // Required, so the gate's null-guard pass has nothing to say and the two
-  // verdicts compare whole. (This bridge serves no definition, so the tool
+  // verdicts compare whole — `balance` too, so the gate's refusal of a hop
+  // through an optional reference (#41833) has nothing to say either. (This bridge serves no definition, so the tool
   // runs the shared validator alone: the gate's other passes are pinned in
   // the #32872 block below.)
   const reqFields = {
     leave_type: { type: 'text', label: 'Leave type', required: true },
     days: { type: 'number', label: 'Days', required: true },
-    balance: { type: 'lookup', label: 'Balance', reference: BAL },
+    balance: { type: 'lookup', label: 'Balance', reference: BAL, required: true },
   };
   const balFields = {
     remaining: { type: 'number', label: 'Remaining' },
@@ -465,11 +466,14 @@ describe("validate_expression answers the gate's own passes at validation and fo
       fields: {
         days: { type: 'number', label: 'Days' },
         title: { type: 'text', label: 'Title', required: true },
-        balance: { type: 'lookup', label: 'Balance', reference: 'gp_bal' },
+        // The three references a test below reads through are required: a hop
+        // through an optional one is refused for itself (#41833), a verdict
+        // the members here do not name.
+        balance: { type: 'lookup', label: 'Balance', reference: 'gp_bal', required: true },
         meta: { type: 'lookup', label: 'Meta', reference: 'sys_metadata' },
         header: { type: 'master_detail', label: 'Header', reference: 'gp_bal' },
-        approver: { type: 'lookup', label: 'Approver', reference: 'sys_user' },
-        gated: { type: 'lookup', label: 'Gated', reference: 'gp_gated' },
+        approver: { type: 'lookup', label: 'Approver', reference: 'sys_user', required: true },
+        gated: { type: 'lookup', label: 'Gated', reference: 'gp_gated', required: true },
       },
       // The object's own rule is the gate's business at its own door, never this call's.
       validations: [{ name: 'own', type: 'script', condition: 'record.days > 3', message: 'm' }],

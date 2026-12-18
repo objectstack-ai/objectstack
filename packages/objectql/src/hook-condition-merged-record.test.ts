@@ -24,7 +24,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
-import { wrapDeclarativeHook } from './hook-wrappers.js';
+import { wrapDeclarativeHook, HookConditionError } from './hook-wrappers.js';
 import type { Hook, HookContext } from '@objectstack/spec/data';
 
 /** Fields as an object declares them; `archived` is never written by any test,
@@ -372,5 +372,68 @@ describe('[#4770] showcase repro — showcase_audit_task_completion over a real 
 
     expect(audited).toEqual([]);
     expect(conditionWarnings()).toEqual([]);
+  });
+});
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * A condition reading THROUGH a reference field — the run-time half of the
+ * build refusal in `@objectstack/lint`'s `validate-hook-condition-traversals.ts`.
+ * The record bound here is the row as written, no related record is loaded
+ * for it, so the read faults and aborts every write that sets the reference
+ * (#4775), declared lookup and injected `owner_id` alike; a write leaving the
+ * reference empty, and a condition comparing the reference itself, pass. If
+ * hook conditions are ever hydrated, this goes red and the build refusal must
+ * go with it.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+async function engineWith(condition: string) {
+  const engine = new ObjectQL();
+  const { driver } = makeStubDriver();
+  engine.registerDriver(driver, true);
+  await engine.init();
+  engine.registry.registerObject({ name: 'crm_account', label: 'Account', fields: { name: { name: 'name', label: 'Name', type: 'text' } } } as any);
+  engine.registry.registerObject({
+    name: 'crm_deal', label: 'Deal',
+    fields: {
+      title: { name: 'title', label: 'Title', type: 'text' },
+      parent: { name: 'parent', label: 'Parent', type: 'lookup', reference: 'crm_account' },
+    },
+  } as any);
+  const ran: string[] = [];
+  bindHooksToEngine(
+    engine,
+    [{ name: 'deal_gate', object: 'crm_deal', events: ['beforeInsert', 'beforeUpdate'], priority: 100, condition, handler: () => { ran.push('ran'); } } as unknown as Hook],
+    { packageId: 'app:probe', logger: { debug() {}, info() {}, warn() {}, error() {} } as any },
+  );
+  const account: any = await engine.insert('crm_account', { name: 'Acme' }, { isSystem: true } as any);
+  return { engine, ran, accountId: String(account.id) };
+}
+
+const SYSTEM = { isSystem: true } as any;
+
+describe('a hook condition reading through a reference field aborts the write that sets the reference', () => {
+  const cases: Array<[string, string, (accountId: string) => Record<string, unknown>]> = [
+    ['a declared lookup', "record.parent != null && record.parent.name == 'Acme'", (accountId) => ({ title: 't', parent: accountId })],
+    ['the injected owner_id', "record.owner_id != null && record.owner_id.name == 'Ann'", () => ({ title: 't', owner_id: 'usr_1' })],
+  ];
+  for (const [title, condition, withReference] of cases) {
+    it(`${title}: refused with a HookConditionError naming the related column`, async () => {
+      const { engine, ran, accountId } = await engineWith(condition);
+      const err = await engine.insert('crm_deal', withReference(accountId), SYSTEM).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(HookConditionError);
+      expect(err).toMatchObject({ hook: 'deal_gate', reason: 'unevaluable', missingKey: 'name' });
+      expect(ran).toEqual([]);
+    });
+
+    it(`${title}: a write leaving the reference empty is accepted`, async () => {
+      const { engine } = await engineWith(condition);
+      await expect(engine.insert('crm_deal', { title: 't' }, SYSTEM)).resolves.toBeTruthy();
+    });
+  }
+
+  it('CONTROL: a condition comparing the reference itself evaluates', async () => {
+    const { engine, ran, accountId } = await engineWith('record.parent != null');
+    await engine.insert('crm_deal', { title: 't', parent: accountId }, SYSTEM);
+    expect(ran).toEqual(['ran']);
   });
 });

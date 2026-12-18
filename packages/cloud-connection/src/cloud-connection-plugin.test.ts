@@ -85,6 +85,21 @@ const platformSettingsEngine = (userId: string) => {
     return bindCatalogFromTables({ find: async (object: string) => rows[object] ?? [] }, rows);
 };
 
+/**
+ * A data engine under which `userId` holds `manage_metadata` (and nothing
+ * else) through a grant owned by {@link ORG} — what `POST /install` admits a
+ * caller behind. Real permission-set rows, read by the shared resolver.
+ */
+const metadataManagerEngine = (userId: string) => {
+    const rows: Record<string, any[]> = {
+        sys_user: [{ id: userId, email: `${userId}@example.test` }],
+        sys_member: [{ id: 'mem_1', user_id: userId, organization_id: ORG, role: 'member' }],
+        sys_user_permission_set: [{ id: 'ups_1', user_id: userId, permission_set_id: 'ps_1', permission_set: 'metadata_author', organization_id: ORG }],
+        sys_permission_set: [{ id: 'ps_1', name: 'metadata_author', system_permissions: ['manage_metadata'] }],
+    };
+    return bindCatalogFromTables({ find: async (object: string) => rows[object] ?? [] }, rows);
+};
+
 /** [#24148, #25119] What `/status` serves a caller without `manage_platform_settings`. */
 const narrowed = (data: { bound: boolean; runtimeId: string | null }) => ({ ...data, provider: 'objectstack-cloud' });
 
@@ -137,7 +152,12 @@ describe('multi-tenant mode (env-registry + per-env kernel auth)', () => {
     function mtServices(userId?: string) {
         return {
             'env-registry': { resolveByHostname: async () => ({ environmentId: ENV }) },
-            'kernel-manager': { getOrCreate: async () => ({ getServiceAsync: async () => sessionAuth(userId) }) },
+            // The environment's grants: `userId` holds `manage_metadata`, which `POST /install` admits on.
+            'kernel-manager': {
+                getOrCreate: async () => ({
+                    getServiceAsync: async (name: string) => (name === 'objectql' && userId ? metadataManagerEngine(userId) : sessionAuth(userId)),
+                }),
+            },
         };
     }
 
@@ -603,13 +623,16 @@ describe('[#30964] an unmanaged grant hands the copy to the environment\'s insta
         const envKernel = {
             getServiceAsync: async (name: string) => {
                 if (name === 'auth') return sessionAuth('user-1');
+                // The installer holds `manage_metadata`, which `POST /install` admits on; no `tenancy` service.
+                if (name === 'objectql') return metadataManagerEngine('user-1');
+                if (name === 'tenancy') return undefined;
                 if (name === 'marketplace-install-local' && door) return door;
                 if (name === 'audit') return audit;
                 throw new Error(`no ${name}`);
             },
         };
         const services: Record<string, any> = opts.singleEnvironment
-            ? { auth: sessionAuth('user-1'), audit, ...(door ? { 'marketplace-install-local': door } : {}) }
+            ? { auth: sessionAuth('user-1'), objectql: metadataManagerEngine('user-1'), audit, ...(door ? { 'marketplace-install-local': door } : {}) }
             : { 'env-registry': { resolveByHostname: async () => ({ environmentId: ENV }) }, 'kernel-manager': { getOrCreate: async () => envKernel } };
         const { ctx, fireKernelReady } = makeCtx({ rawApp, services });
         const answer = opts.answer ?? { json: { success: true, data: { install_mode: 'unmanaged', version_id: 'ver_9', version: '2.0.0' } } };

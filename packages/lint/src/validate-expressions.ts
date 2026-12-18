@@ -122,6 +122,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
 import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
+import { buildHookConditionReferenceIndex, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -177,6 +178,8 @@ import {
 import type { FlowCelEntrance } from './flow-cel-root-scope.js';
 import { injectedColumnDefsFor, injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import { findUnguardedNullableOperands, nullGuardMessage, provenNonNullKeys } from './validate-null-guards.js';
+import { enclosingGuardKeys, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
+import type { EnclosingWhen } from './validate-null-guards.js';
 import type { NullGuardFinding, NullGuardOptions, NullGuardOutcome } from './validate-null-guards.js';
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
 import { objectExtensionsByTarget, objectsAsServed, objectsWithoutTiedFields, recordsOf } from './object-graph.js';
@@ -981,6 +984,8 @@ interface RulePredicate {
    * `then.condition`, `otherwise.then.when`), for a finding's `path`.
    */
   key: string;
+  /** [#41833] The enclosing `conditional`s' `when` sources, outermost first, and the branch taken under each. */
+  enclosing: EnclosingWhen[];
 }
 
 /**
@@ -988,7 +993,9 @@ interface RulePredicate {
  * `conditional` rule's `then` / `otherwise` — the trap hides there just as
  * happily as at the top level.
  */
-function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): RulePredicate[] {
+function rulePredicates(
+  rule: AnyRec, path: string, depth = 0, keyPrefix = '', enclosing: RulePredicate['enclosing'] = [],
+): RulePredicate[] {
   const out: RulePredicate[] = [];
   const name = typeof rule.name === 'string' ? rule.name : '?';
   const here = path ? `${path} → '${name}'` : `'${name}'`;
@@ -1002,17 +1009,18 @@ function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): 
   // predicate short-circuited away and the alias validated instead (#5017).
   const main = rule.condition;
   if (main != null) {
-    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition` });
+    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition`, enclosing });
   }
   if (rule.when != null) {
     out.push({
-      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`,
+      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`, enclosing,
     });
   }
   for (const branch of ['then', 'otherwise'] as const) {
     const nested = rule[branch];
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`));
+      const guard = { whenSource: celSourceOf(rule.when), branch };
+      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`, [...enclosing, guard]));
     }
   }
   return out;
@@ -2786,6 +2794,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `null` there too ({@link buildInjectedNullableIndex}).
   const ruleSiteNullableIndex = flowHookNullableIndex;
   const preStampIndex = buildPreStampIndex(servedObjects);
+  // [#41833] object name → its single-valued references a rule-site write can
+  // hold empty, each mapped to whether the platform injects it.
+  const nullableReferencesFor = nullableReferenceReader(typedObjects, fieldEntries, ruleSiteNullableIndex, multiValueFieldIndex);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
   const platformStampedIndex = options.runtimeWriteType !== undefined
@@ -4304,6 +4315,22 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
       atSlot(p.key, first);
     }
+    // [#41833] A hop through a nullable reference, unless an enclosing
+    // `conditional`'s `when` proves it set on this branch: the engine refuses
+    // the write with the reference empty before the predicate is evaluated.
+    // Located where `check()` above located the same predicate.
+    const hopRefs = objectName !== undefined ? nullableReferencesFor(objectName) : undefined;
+    for (const p of hopRefs ? predicates : []) {
+      const source = celSourceOf(p.raw);
+      if (!source) continue;
+      const at = p.depth > 0 ? `${locus} · ${p.label}` : p.slot === 'when' ? `${where} when` : where;
+      first = issues.length;
+      for (const hop of findUnguardedNullableHops(source, { nullableReferences: hopRefs!, presumed: enclosingGuardKeys(p.enclosing) })) {
+        const message = nullableHopMessage(p.label, objectName, hop, ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed');
+        issues.push({ where: at, message, source, severity: 'error' });
+      }
+      atSlot(p.key, first);
+    }
     // [#37909, ruling P3] The rule's `message` — and each nested branch's —
     // is a `{{ }}` template over `record` / `previous`: a single-brace token,
     // a hole over another root, a hole that is not one of the object's own
@@ -5140,6 +5167,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // A lifecycle hook's `condition` skips the handler when false; it is
   // evaluated against the record, so a bare ref silently makes the hook
   // run on every record (or never) instead of the intended subset.
+  // A read THROUGH a reference field faults on every write that sets it
+  // ({@link hookConditionTraversalIssues}).
+  const hookReferences = buildHookConditionReferenceIndex(servedObjects, fieldTypeIndex);
   for (const hook of objectWrite ? [] : recordsOf(stack.hooks)) {
     const hookName = (hook.name as string) ?? '?';
     // [#33246] Only a hook whose every event reads a stamped stored row may
@@ -5161,6 +5191,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const guardNulls = !hookRunsOnReadEventsOnly(hook.events);
     if (typeof hook.object === 'string') {
       check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${hook.object}) condition`, celSourceOf(hook.condition), hook.object, hookReferences));
       // #4763 — the third instance the issue found lived on exactly this path.
       if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
@@ -5197,6 +5228,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const target of targets) {
       const mark = issues.length;
       check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${target}) condition`, celSourceOf(hook.condition), target, hookReferences));
       if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${target}) condition`,
         `hook '${hookName}' condition`,

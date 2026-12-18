@@ -55,7 +55,8 @@ function contactWith(extra: { validations?: unknown[]; fields?: Record<string, u
     label: 'Contact',
     fields: {
       name: { type: 'text', label: 'Name' },
-      account: { type: 'lookup', label: 'Account', reference: 'hop_account' },
+      // Required: an optional one is refused for the hop itself (#41833), a verdict of its own.
+      account: { type: 'lookup', label: 'Account', reference: 'hop_account', required: true },
       accounts: { type: 'lookup', label: 'Accounts', reference: 'hop_account', multiple: true },
       ...extra.fields,
     },

@@ -146,7 +146,8 @@ const RULE_OBJECTS = [
     label: `Rule contact (${fn})`,
     fields: {
       name: { type: 'text', label: 'Name' },
-      supplier: { type: 'lookup', label: 'Supplier', reference: RULE_SUPPLIER },
+      // [#41833] Required: the rule reads one hop through `supplier`.
+      supplier: { type: 'lookup', label: 'Supplier', reference: RULE_SUPPLIER, required: true },
       is_primary: { type: 'boolean', label: 'Primary' },
       score: { type: 'number', label: 'Score' },
     },
@@ -262,7 +263,8 @@ const FORMULA_OBJECTS = [
     label: 'Formula supplier contact',
     fields: {
       name: { type: 'text', label: 'Name' },
-      supplier: { type: 'lookup', label: 'Supplier', reference: FSUP },
+      // [#41833] Required: the rule reads one hop through `supplier`.
+      supplier: { type: 'lookup', label: 'Supplier', reference: FSUP, required: true },
       is_primary: { type: 'boolean', label: 'Primary' },
     },
     validations: [{ name: 'slots_left', type: 'script', severity: 'error', message: FSUP_TEXT, condition: 'record.is_primary == true && record.supplier.slots != null && record.supplier.slots < 1' }],

@@ -186,7 +186,9 @@ async function mountCloudConnection(opts: {
      * `manage_platform_settings`, which the connection-changing doors demand.
      * Default: yes, so the exits below that are about something else reach the
      * code they are about. `false` grants `setup.access` alone — the
-     * organization administrator's shape, which the doors refuse.
+     * organization administrator's shape, which the doors refuse. The default
+     * set also carries `manage_metadata`, which `POST /install` demands; the
+     * `false` one does not.
      */
     platformSettings?: boolean;
 } = {}) {
@@ -206,7 +208,7 @@ async function mountCloudConnection(opts: {
             sys_permission_set: [{
                 id: 'ps_1',
                 name: 'setup_admin',
-                system_permissions: opts.platformSettings === false ? ['setup.access'] : ['setup.access', 'manage_platform_settings'],
+                system_permissions: opts.platformSettings === false ? ['setup.access'] : ['setup.access', 'manage_platform_settings', 'manage_metadata'],
             }],
         }
         : {};
@@ -338,6 +340,16 @@ describe('plugin-route door — CloudConnectionPlugin error exits (#9267)', () =
         expectDeclaredErrorEnvelope(
             await driveCloudConnection(routes, `POST ${CC}/install`, { body: { package_id: 'pkg_1' } }),
             { status: 401, code: 'UNAUTHENTICATED' },
+        );
+    });
+
+    it('POST /install as a session without manage_metadata → 403 in the declared envelope', async () => {
+        const routes = await mountCloudConnection({
+            resolvesEnvironment: true, userId: 'usr_1', controlPlaneApiKey: 'svc-key', platformSettings: false,
+        });
+        expectDeclaredErrorEnvelope(
+            await driveCloudConnection(routes, `POST ${CC}/install`, { body: { package_id: 'pkg_1' } }),
+            { status: 403, code: 'PERMISSION_DENIED' },
         );
     });
 

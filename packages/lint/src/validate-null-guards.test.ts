@@ -9,7 +9,10 @@ import { describe, it, expect } from 'vitest';
 import { celEngine, parseCelToAst } from '@objectstack/formula';
 
 import {
+  enclosingGuardKeys,
+  findUnguardedNullableHops,
   findUnguardedNullableOperands,
+  nullableHopMessage,
   nullGuardMessage,
   NULL_GUARD_HINT,
   provenNonNullKeys,
@@ -321,5 +324,87 @@ describe('nullGuardMessage', () => {
       "Guard it with '!= null'" +
         " — 'has(x)' does NOT do that: a declared field holding null is still PRESENT, so has(x) is true.",
     );
+  });
+});
+
+/**
+ * [#41833] The decision procedure for a hop through a nullable reference: the
+ * engine resolves every one-hop read before it evaluates the predicate, and
+ * refuses the write with the reference empty ("no single related record")
+ * whichever operator reads it. Only an enclosing `conditional`'s `when` guards.
+ */
+describe('findUnguardedNullableHops — a hop through a nullable reference (#41833)', () => {
+  const nullableReferences = new Map([['parent', false], ['owner_id', true]]);
+  const hops = (source: string, presumed?: Set<string>) =>
+    findUnguardedNullableHops(source, { nullableReferences, ...(presumed ? { presumed } : {}) });
+
+  it('finds the hop whichever operator reads it — ordering, equality, `has()`', () => {
+    for (const source of ["record.parent.name > 'a'", "record.parent.name == 'x'", "record.parent.name != 'x'", 'has(record.parent.name)']) {
+      expect(hops(source), source).toEqual([{ field: 'parent', columns: ['name'], injected: false }]);
+    }
+  });
+
+  it('names every column read through the reference, and an injected one as injected', () => {
+    expect(hops("record.parent.name == 'x' && record.parent.kind == 'y'")).toEqual([{ field: 'parent', columns: ['kind', 'name'], injected: false }]);
+    expect(hops("record.owner_id.name > 'a'")).toEqual([{ field: 'owner_id', columns: ['name'], injected: true }]);
+  });
+
+  it('CONTROL — a reference the index does not carry (required, or no reference at all) is not judged', () => {
+    expect(hops("record.account.name > 'a'")).toEqual([]);
+  });
+
+  it('CONTROL — a guard the enclosing `when` proves on this branch', () => {
+    expect(hops("record.parent.name > 'a'", new Set(['record.parent']))).toEqual([]);
+    expect(hops("record.parent.name > 'a' && record.owner_id.name == 'x'", new Set(['record.parent']))).toEqual([
+      { field: 'owner_id', columns: ['name'], injected: true },
+    ]);
+  });
+
+  it('leaves a reference read as a value too, or more than one hop deep, to the traversal checks', () => {
+    expect(hops("record.parent != null && record.parent.name > 'a'")).toEqual([]);
+    expect(hops("record.parent.owner.email == 'x'")).toEqual([]);
+  });
+
+  it('answers nothing for a source that does not parse', () => {
+    expect(hops('record.parent.name >')).toEqual([]);
+  });
+});
+
+describe('enclosingGuardKeys — what an enclosing `conditional` proves on each branch (#41833)', () => {
+  it('`then` under `!= null`, `otherwise` under `== null`', () => {
+    expect([...enclosingGuardKeys([{ whenSource: 'record.parent != null', branch: 'then' }])]).toEqual(['record.parent']);
+    expect([...enclosingGuardKeys([{ whenSource: 'record.parent == null', branch: 'otherwise' }])]).toEqual(['record.parent']);
+  });
+
+  it('CONTROL — the other branch, `has()` and a hop test prove nothing', () => {
+    expect([...enclosingGuardKeys([{ whenSource: 'record.parent != null', branch: 'otherwise' }])]).toEqual([]);
+    expect([...enclosingGuardKeys([{ whenSource: 'has(record.parent)', branch: 'then' }])]).toEqual([]);
+    expect([...enclosingGuardKeys([{ whenSource: 'record.parent.id != null', branch: 'then' }])]).toEqual([]);
+  });
+
+  it('holds every level down the chain together', () => {
+    const keys = enclosingGuardKeys([
+      { whenSource: 'record.parent != null', branch: 'then' },
+      { whenSource: 'record.owner_id == null', branch: 'otherwise' },
+    ]);
+    expect([...keys].sort()).toEqual(['record.owner_id', 'record.parent']);
+  });
+});
+
+describe('nullableHopMessage (#41833)', () => {
+  const declared = { field: 'parent', columns: ['name'], injected: false };
+  it('names the reference, the refusal, and both repairs for a declared reference', () => {
+    const m = nullableHopMessage("validation rule 'r'", 'qa_order', declared, 'fail-closed');
+    expect(m).toContain("validation rule 'r' reads 'name' through `record.parent`");
+    expect(m).toContain('no single related record');
+    expect(m).toContain('make it the `then` of a `conditional` rule whose `when` is `record.parent != null`');
+    expect(m).toContain('make `parent` required (`required: true`)');
+  });
+
+  it('offers no `required` repair for an injected reference, and names the skip for an advisory rule', () => {
+    const m = nullableHopMessage("validation rule 'r'", 'qa_order', { field: 'owner_id', columns: ['name'], injected: true }, 'fail-open');
+    expect(m).toContain('a reference the platform injects');
+    expect(m).not.toContain('required: true`)');
+    expect(m).toContain('it is advisory, so the write proceeds');
   });
 });
