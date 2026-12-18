@@ -36,14 +36,19 @@
  * — because what is on trial is the operator's copy-paste, and a builder that is
  * right while the message interpolates the other one is the whole defect.
  *
- * ## The CREATE INDEX is deliberately proved to STAY refused
+ * ## The bare CREATE INDEX is proved refused — and MySQL's own one BUILDS (#41873)
  *
- * `buildSysSettingIdentityIndexSql` is NOT quoted by this card, and the module's
- * header says quoting would not change MySQL's verdict on it. That claim is
- * checked here rather than trusted: the statement is refused by this server for
- * reasons quoting does not touch (unparenthesized functional key parts). It
- * guards the reasoning in both directions — if MySQL ever accepts it, the
- * `unsupported` arm this whole card is about stops being the arm MySQL reaches.
+ * The SQLite/PostgreSQL `CREATE` is refused by this server whatever the quoting
+ * (no `IF NOT EXISTS`, unparenthesized functional key parts), which is why
+ * re-quoting it was never the fix. Since #41873 the builder has a MySQL form of
+ * its own, and the second `describe` below runs BOTH identity migrations end to
+ * end against tables spelled exactly as `driver-sql` builds them here (measured
+ * from a showcase boot on 8.0.46: the declared key carried by a hash-shadow
+ * column), through the real dialect arm: the index is built, the shadow column
+ * is retired, a NULL-`user_id` duplicate is refused, a database already holding
+ * duplicates is refused with a query that runs, and a healthy run provokes no
+ * statement the server refuses (each one is an `error` line in the driver's
+ * log).
  *
  * ## Non-vacuity
  *
@@ -73,9 +78,15 @@
  * takes no argument, so there is nothing for a copy-paste to carry over.
  */
 
-import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import { describe, expect, it, beforeAll, afterAll, vi } from 'vitest';
 import mysql from 'mysql2/promise';
 
+import {
+    buildNotificationPreferenceDuplicateProbeSql,
+    ensureNotificationPreferenceIdentityIndex,
+    NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
+    NOTIFICATION_PREFERENCE_TABLE,
+} from './notification-preference-identity-index.js';
 import {
     buildSysSettingDuplicateProbeSql,
     buildSysSettingDuplicateProbeSqlMysql,
@@ -212,10 +223,10 @@ describe.skipIf(!MYSQL_URL)('#9434 the sys_setting duplicate probe on a LIVE MyS
         expect((rows as unknown[]).length).toBe(1);
     });
 
-    it('the CREATE INDEX stays refused whatever the quoting — the header verdict this card did NOT touch', async () => {
+    it('CONTROL: the bare CREATE INDEX is refused whatever the quoting — re-quoting was never the fix (#41873)', async () => {
         // Quoting rescues the SELECT and nothing about the CREATE: MySQL refuses
-        // the unparenthesized functional key parts. Measured, so the reasoning
-        // left standing in the module header is not merely asserted.
+        // `IF NOT EXISTS` and the unparenthesized functional key parts. The
+        // statement MySQL builds is its own form, exercised in the next describe.
         await expect(
             conn.query(buildSysSettingIdentityIndexSql(SYS_SETTING_IDENTITY_INDEX_NAME)),
         ).rejects.toMatchObject({ code: 'ER_PARSE_ERROR' });
@@ -227,5 +238,179 @@ describe.skipIf(!MYSQL_URL)('#9434 the sys_setting duplicate probe on a LIVE MyS
             .replace(/\bkey\b(?=,)/, '`key`')
             .replace(new RegExp(`\\b${SYS_SETTING_TABLE}\\b(?= \\()`), `\`${SYS_SETTING_TABLE}\``);
         await expect(conn.query(quoted)).rejects.toMatchObject({ code: 'ER_PARSE_ERROR' });
+    });
+});
+
+/**
+ * #41873 — both identity indexes BUILD on a live MySQL 8.0.13+, from the
+ * physical shape `driver-sql` leaves there, through the dialect arm a boot takes.
+ */
+describe.skipIf(!MYSQL_URL)('#41873 the NULL-safe identity indexes on a LIVE MySQL 8.0.13+', () => {
+    let conn: mysql.Connection;
+    /** Every statement the migrations sent, and every one the server refused. */
+    const sent: string[] = [];
+    const refused: string[] = [];
+    const exec: IndexExec = async (sql: string) => {
+        sent.push(sql);
+        try {
+            return (await conn.query(sql)) as unknown;
+        } catch (err) {
+            refused.push(sql);
+            throw err;
+        }
+    };
+    const logger = () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() });
+    const SETTING_SHADOW = 'uniq_sys_setting_organization_id_namespace_key_sc_796b3cb8__hash';
+    const PREFERENCE_SHADOW = 'uniq_sys_notification_preference_a22d7d27__hash';
+
+    const insertSetting = (id: string, org: string, userId: string | null) =>
+        conn.query(
+            `INSERT INTO \`${SYS_SETTING_TABLE}\` (\`id\`, \`organization_id\`, \`namespace\`, \`key\`, \`scope\`, \`user_id\`) ` +
+                `VALUES (?, ?, 'lifecycle', 'retention_overrides', ?, ?)`,
+            [id, org, userId === null ? 'tenant' : 'user', userId],
+        );
+    const indexKey = async (table: string, index: string) => {
+        const [rows] = await conn.query(
+            'SELECT column_name AS c, expression AS e FROM information_schema.statistics ' +
+                'WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ? ORDER BY seq_in_index',
+            [table, index],
+        );
+        return (rows as Array<{ c: string | null; e: string | null }>).map((r) => r.c ?? r.e);
+    };
+    const hasColumn = async (table: string, column: string) => {
+        const [rows] = await conn.query(
+            'SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?',
+            [table, column],
+        );
+        return (rows as unknown[]).length === 1;
+    };
+
+    beforeAll(async () => {
+        const bootstrap = await mysql.createConnection(MYSQL_URL!);
+        await bootstrap.query(`CREATE DATABASE IF NOT EXISTS \`${DB}\``);
+        await bootstrap.end();
+        conn = await mysql.createConnection(`${MYSQL_URL}`);
+        await conn.query(`USE \`${DB}\``);
+        await conn.query(`SET time_zone = '+00:00'`);
+        // Both tables as a showcase boot on MySQL 8.0.46 left them (`SHOW CREATE
+        // TABLE`, key columns only): too wide for InnoDB to key directly, so
+        // `driver-sql` carries each declared UNIQUE on a STORED hash shadow
+        // whose digest is NULL whenever user_id is — the void this card fixes.
+        await conn.query(`DROP TABLE IF EXISTS \`${SYS_SETTING_TABLE}\`, \`${NOTIFICATION_PREFERENCE_TABLE}\``);
+        await conn.query(
+            `CREATE TABLE \`${SYS_SETTING_TABLE}\` (\`id\` varchar(255) NOT NULL PRIMARY KEY, ` +
+                '`organization_id` varchar(255) NOT NULL, `namespace` varchar(64), `key` varchar(128), ' +
+                "`scope` varchar(255) DEFAULT 'tenant', `user_id` varchar(255), " +
+                `\`${SETTING_SHADOW}\` varbinary(32) GENERATED ALWAYS AS ` +
+                '(unhex(sha2(concat(`organization_id`,0x1f,`namespace`,0x1f,`key`,0x1f,`scope`,0x1f,`user_id`),256))) STORED, ' +
+                `UNIQUE KEY \`${SYS_SETTING_IDENTITY_INDEX_NAME}\` (\`${SETTING_SHADOW}\`))`,
+        );
+        await conn.query(
+            `CREATE TABLE \`${NOTIFICATION_PREFERENCE_TABLE}\` (\`id\` varchar(255) NOT NULL PRIMARY KEY, ` +
+                "`organization_id` varchar(255) NOT NULL, `user_id` varchar(255), `topic` varchar(200) DEFAULT '*', " +
+                "`channel` varchar(64) DEFAULT '*', " +
+                `\`${PREFERENCE_SHADOW}\` varbinary(32) GENERATED ALWAYS AS ` +
+                '(unhex(sha2(concat(`organization_id`,0x1f,`user_id`,0x1f,`topic`,0x1f,`channel`),256))) STORED, ' +
+                `UNIQUE KEY \`${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}\` (\`${PREFERENCE_SHADOW}\`))`,
+        );
+    });
+
+    afterAll(async () => {
+        if (!conn) return;
+        await conn.query(`DROP DATABASE IF EXISTS \`${DB}\``);
+        await conn.end();
+    });
+
+    it('the server is MySQL 8.0.13 or later — without functional key parts this describe proves nothing', async () => {
+        const [rows] = await conn.query('SELECT VERSION() AS version');
+        const version = String((rows as Array<{ version: string }>)[0]!.version);
+        // eslint-disable-next-line no-console
+        console.log(`[#41873] live ${version}`);
+        expect(version).not.toMatch(/mariadb/i);
+        const [major, minor, patch] = version.split(/[.-]/).map(Number);
+        expect(major! * 10_000 + minor! * 100 + patch!).toBeGreaterThanOrEqual(80_013);
+    });
+
+    it('BEFORE: the shadow-carried key admits two tenant-scope rows of one key in one organization', async () => {
+        await insertSetting('d1', 'org_jia', null);
+        await expect(insertSetting('d2', 'org_jia', null)).resolves.toBeDefined();
+    });
+
+    it('those duplicates are a CONFLICT: nothing is deleted, the previous key stays, and the printed query runs', async () => {
+        const log = logger();
+        const result = await ensureSysSettingIdentityIndex(exec, log, { client: 'mysql2' });
+
+        expect(result.status).toBe('conflict');
+        const [count] = await conn.query(`SELECT COUNT(*) AS n FROM \`${SYS_SETTING_TABLE}\``);
+        expect((count as Array<{ n: number }>)[0]!.n).toBe(2);
+        expect(await indexKey(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME)).toEqual([SETTING_SHADOW]);
+        expect(await hasColumn(SYS_SETTING_TABLE, SETTING_SHADOW)).toBe(true);
+
+        expect(log.error).toHaveBeenCalledTimes(1);
+        const [message] = log.error.mock.calls[0]!;
+        expect(message).toContain('(1 duplicated key, held by 2 rows)');
+        const lead = 'List them with: ';
+        const copied = message.slice(message.indexOf(lead) + lead.length, message.indexOf(' — or run'));
+        expect(copied).toBe(buildSysSettingDuplicateProbeSqlMysql());
+        const [listed] = await conn.query(copied);
+        expect((listed as unknown[]).length).toBe(1);
+    });
+
+    it('once resolved, sys_setting BUILDS: the NULL-safe key is enforced and the shadow column is retired', async () => {
+        await conn.query(`DELETE FROM \`${SYS_SETTING_TABLE}\` WHERE \`id\` = 'd2'`);
+        refused.length = 0;
+        const log = logger();
+
+        const result = await ensureSysSettingIdentityIndex(exec, log, { client: 'mysql2' });
+
+        expect(result.status).toBe('created');
+        expect(log.error).not.toHaveBeenCalled();
+        // A healthy run sends no statement the server refuses — each one would be
+        // an `error` line in the driver's log on every boot.
+        expect(refused).toEqual([]);
+        const [part] = await indexKey(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME);
+        expect(part).toMatch(/coalesce\(`user_id`/i);
+        expect(await hasColumn(SYS_SETTING_TABLE, SETTING_SHADOW)).toBe(false);
+
+        // The guarantee, measured on the server: the second tenant-scope row of
+        // one key in one organization is refused …
+        await expect(insertSetting('d2', 'org_jia', null)).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
+        // … another organization may hold the key, and the user layer is as before.
+        await expect(insertSetting('d3', 'org_yi', null)).resolves.toBeDefined();
+        await expect(insertSetting('u1', 'org_jia', 'usr_1')).resolves.toBeDefined();
+        await expect(insertSetting('u2', 'org_jia', 'usr_1')).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
+    });
+
+    it('a second run on a built index sends no DDL to the real name and refuses nothing', async () => {
+        sent.length = 0;
+        refused.length = 0;
+        const result = await ensureSysSettingIdentityIndex(exec, logger(), { client: 'mysql2' });
+
+        expect(result.status).toBe('created');
+        expect(refused).toEqual([]);
+        expect(sent.filter((sql) => /^(DROP|CREATE|ALTER)/.test(sql) && sql.includes(`\`${SYS_SETTING_IDENTITY_INDEX_NAME}\``))).toEqual([]);
+    });
+
+    it('sys_notification_preference BUILDS too: two admin-global defaults for one key are refused', async () => {
+        refused.length = 0;
+        const log = logger();
+
+        const result = await ensureNotificationPreferenceIdentityIndex(exec, log, { client: 'mysql2' });
+
+        expect(result.status).toBe('created');
+        expect(log.error).not.toHaveBeenCalled();
+        expect(refused).toEqual([]);
+        expect(await hasColumn(NOTIFICATION_PREFERENCE_TABLE, PREFERENCE_SHADOW)).toBe(false);
+        const insert = (id: string, org: string) =>
+            conn.query(
+                `INSERT INTO \`${NOTIFICATION_PREFERENCE_TABLE}\` (\`id\`, \`organization_id\`, \`user_id\`, \`topic\`, \`channel\`) ` +
+                    "VALUES (?, ?, NULL, 'approval', 'email')",
+                [id, org],
+            );
+        await insert('g1', 'org_jia');
+        await expect(insert('g2', 'org_jia')).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
+        await expect(insert('g3', 'org_yi')).resolves.toBeDefined();
+        // Its duplicate listing runs here as written (no reserved identifier).
+        await expect(conn.query(buildNotificationPreferenceDuplicateProbeSql())).resolves.toBeDefined();
     });
 });

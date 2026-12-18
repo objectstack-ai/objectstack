@@ -26,26 +26,38 @@ type Rec = Record<string, any>;
 /** A customer's app package: writable, takes runtime writes. */
 const APP = 'com.acme.ops';
 const PLATFORM = 'com.objectstack.ai';
+/** [ADR-0150 D3] A package `APP` declares a dependency on, a second one, and one it does not declare. */
+const DEP = 'com.acme.cases';
+const DEP2 = 'com.acme.sla';
+const OTHER = 'com.acme.elsewhere';
 const MANIFESTS: Record<string, Rec> = {
-    [APP]: { type: 'app', dependencies: {}, version: '1.0.0', namespace: 'ops' },
+    [APP]: { type: 'app', dependencies: { [DEP]: '^1.0.0', [DEP2]: '^1.0.0' }, version: '1.0.0', namespace: 'ops' },
     [PLATFORM]: { type: 'plugin', dependencies: {}, version: '1.0.0', namespace: 'ai', scope: 'system' },
+    [DEP]: { type: 'module', dependencies: {}, version: '1.0.0', namespace: 'cases' },
+    [DEP2]: { type: 'module', dependencies: {}, version: '1.0.0', namespace: 'sla' },
+    [OTHER]: { type: 'app', dependencies: {}, version: '1.0.0', namespace: 'elsewhere' },
 };
 
-/** The platform's skills as the registry lists them: registered at runtime, never in a package body a build reads. */
+/**
+ * The platform's skills as the registry lists them: registered at runtime by
+ * the hosted AI runtime with the platform's origin (`_provenance: 'platform'`,
+ * the name's bare slot, no package), never in a package body a build reads.
+ */
 const PLATFORM_SKILLS: Rec[] = [
-    { name: 'record_summary', label: 'Summarize', surface: 'ask', tools: ['get_record'], _packageId: PLATFORM, _provenance: 'package' },
-    { name: 'metadata_authoring', label: 'Author', surface: 'build', tools: ['save_metadata_draft'], _packageId: PLATFORM, _provenance: 'package' },
+    { name: 'record_summary', label: 'Summarize', surface: 'ask', tools: ['get_record'], _provenance: 'platform' },
+    { name: 'metadata_authoring', label: 'Author', surface: 'build', tools: ['save_metadata_draft'], _provenance: 'platform' },
 ];
 
 interface Row { type: string; name: string; package_id: string | null; state: string; metadata: string; id?: string }
 
-function harness(options: { canList?: boolean } = {}) {
+function harness(options: { canList?: boolean; skills?: Rec[]; storedRows?: Row[] } = {}) {
     const rows = new Map<string, Row>();
     /** Every other table's rows, appended as written (history, commits, audit). */
     const side = new Map<string, Rec[]>();
     const sideOf = (table: string) => side.get(table) ?? (side.set(table, []), side.get(table)!);
     let nextId = 0;
     const keyOf = (w: Rec) => `${w.type}|${w.name}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+    for (const r of options.storedRows ?? []) rows.set(keyOf(r), r);
     const matches = (r: Row, where: Rec): boolean => Object.entries(where).every(([k, v]) => {
         if (v === undefined) return true;
         if (k === '$or') return (v as Rec[]).some((c) => matches(r, c));
@@ -73,7 +85,7 @@ function harness(options: { canList?: boolean } = {}) {
         getArtifactItem: () => undefined,
     };
     if (options.canList !== false) {
-        registry.listItems = (type: string) => (type === 'skill' ? PLATFORM_SKILLS : []);
+        registry.listItems = (type: string) => (type === 'skill' ? [...PLATFORM_SKILLS, ...(options.skills ?? [])] : []);
     }
     const engine: Rec = {
         manifests: new Map([[PLATFORM, {}]]),
@@ -150,7 +162,7 @@ describe('[ADR-0164 D1] a customer agent is judged at publish against the bounds
         ['a platform agent name', agent({ name: 'ask' }), 'platform agent name'],
         ["`surface: 'build'`", agent({ surface: 'build' }), "`surface: 'build'`"],
         ['a skill that exists nowhere', agent({ skills: ['no_such_skill'] }), 'skill "no_such_skill" does not exist here'],
-        ['a build-surface platform skill', agent({ skills: ['metadata_authoring'] }), 'skill "metadata_authoring" is a `build`-surface skill'],
+        ['a build-surface platform skill', agent({ skills: ['metadata_authoring'] }), 'skill "metadata_authoring" resolves to a skill of another surface'],
     ] as const) {
         it(`${what} is refused, and nothing is stored`, async () => {
             const { protocol, stored } = harness();
@@ -251,3 +263,101 @@ describe('[ADR-0164 D1] a customer agent is judged at publish against the bounds
         expect(errorsOf(e).map((i) => i.rule)).toEqual([RULE]);
     });
 });
+
+/**
+ * [ADR-0150 D3; cloud#5879] The publish door judges each skill an agent names
+ * by the rule the hosted run resolves it with (`resolveAgentSkillNames`,
+ * `@objectstack/metadata-core`), so an agent it admits never fails a run on a
+ * skill name. The four cases the card names, and ruling A (an own skill
+ * switched off still holds the name), through the real save door.
+ */
+describe('[ADR-0150 D3] the publish door resolves an agent\'s skills as the run does', () => {
+    const skill = (name: string, extra: Rec = {}): Rec => ({ name, label: name, instructions: 'x', tools: ['get_record'], ...extra });
+    const publish = async (skills: Rec[], names: string[]) => {
+        const { protocol, stored } = harness({ skills });
+        const item = agent({ skills: names });
+        const e = await thrown(protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item }));
+        return { e, stored: stored() };
+    };
+
+    it('admits a skill a declared dependency holds', async () => {
+        const { e, stored } = await publish([skill('triage', { _packageId: DEP })], ['triage']);
+        expect(e).toBeUndefined();
+        expect(stored).toEqual([{ type: 'agent', name: 'triage_helper', state: 'active' }]);
+    });
+
+    for (const [what, skills, fragment] of [
+        ['a skill only an undeclared package holds', [skill('triage', { _packageId: OTHER })], `held only by "${OTHER}", outside the dependencies`],
+        ['a skill two packages in reach hold', [skill('triage', { _packageId: DEP }), skill('triage', { _packageId: DEP2 })], `more than one holder the agent's package reaches ("${DEP}", "${DEP2}")`],
+        ['a platform skill beside a reachable package holder', [skill('record_summary', { _packageId: DEP })], `("${DEP}", the platform)`],
+        ['the agent\'s own skill switched off, a dependency holding the name too', [skill('triage', { _packageId: APP, active: false }), skill('triage', { _packageId: DEP })], 'is switched off in'],
+    ] as const) {
+        it(`refuses ${what}, naming the skill, and stores nothing`, async () => {
+            const names = [skills[0]!.name as string];
+            const { e, stored } = await publish([...skills], names);
+            expect(shape(e), String(e?.message)).toEqual(REFUSED);
+            const errors = errorsOf(e);
+            expect(errors.map((i) => [i.rule, i.path])).toEqual([[RULE, 'agents[0].skills[0]']]);
+            expect(errors[0]!.message).toContain(`skill "${names[0]}"`);
+            expect(errors[0]!.message).toContain(fragment);
+            expect(stored).toEqual([]);
+        });
+    }
+
+    it("admits the agent's own skill over a dependency's and the platform's of the same name", async () => {
+        const { e } = await publish([skill('record_summary', { _packageId: APP }), skill('record_summary', { _packageId: DEP })], ['record_summary']);
+        expect(e).toBeUndefined();
+    });
+
+    it('a skill drafted in the same batch is the written package\'s own, beside a dependency\'s of the name', async () => {
+        const { protocol } = harness({ skills: [skill('case_triage', { _packageId: DEP })] });
+        await protocol.saveMetaItem({ type: 'skill', name: 'case_triage', packageId: APP, item: skill('case_triage'), mode: 'draft' });
+        const item = agent({ skills: ['case_triage'] });
+        await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item, mode: 'draft' });
+        const result = await protocol.publishPackageDrafts({ packageId: APP });
+        expect(result.failed, JSON.stringify(result.failed)).toEqual([]);
+        expect(result.publishedCount).toBe(2);
+    });
+});
+
+/**
+ * [cloud#5879, M1 of the L2 on objectstack#41779] Through the REAL fold: the
+ * served skill list folds a package-less platform row stored in `sys_metadata`
+ * into the slot of a package that ships the name (or hides it behind that
+ * package's own stored row), where the run still reads the platform's skill
+ * from its catalog. The door reads the platform's rows beside the list, so it
+ * judges the name as the run does, in both directions.
+ */
+describe('[cloud#5879] a stored platform skill a package\'s skill of the same name folds away', () => {
+    const body = (extra: Rec): string => JSON.stringify({ name: 'record_summary', label: 'Summarize', instructions: 'x', surface: 'ask', tools: ['get_record'], ...extra });
+    const storedPlatform: Row = { type: 'skill', name: 'record_summary', package_id: null, state: 'active', metadata: body({ _provenance: 'platform' }) };
+    const shipped = (pkg: string): Rec => ({ name: 'record_summary', label: 'Theirs', instructions: 'x', surface: 'ask', tools: ['get_record'], _packageId: pkg });
+    const publish = async (opts: { skills: Rec[]; storedRows: Row[] }) => {
+        // The registry lists the package's skill only: the platform's lives in the store.
+        const { protocol, stored } = harness({ ...opts, canList: true });
+        const item = agent({ skills: ['record_summary'] });
+        const e = await thrown(protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item }));
+        return { e, stored: stored().filter((r) => r.type === 'agent') };
+    };
+
+    it('the platform\'s skill beside a declared dependency\'s is refused, as the run fails it', async () => {
+        const { e, stored } = await publish({ skills: [shipped(DEP)], storedRows: [storedPlatform] });
+        expect(shape(e), String(e?.message)).toEqual(REFUSED);
+        expect(errorsOf(e)[0]!.message).toContain(`("${DEP}", the platform)`);
+        expect(stored).toEqual([]);
+    });
+
+    it('…also when the dependency\'s own stored row hides the platform\'s row from the served list', async () => {
+        const depRow: Row = { type: 'skill', name: 'record_summary', package_id: DEP, state: 'active', metadata: body({ label: 'Theirs' }) };
+        const { e } = await publish({ skills: [shipped(DEP)], storedRows: [storedPlatform, depRow] });
+        expect(shape(e), String(e?.message)).toEqual(REFUSED);
+        expect(errorsOf(e)[0]!.message).toContain('the platform');
+    });
+
+    it('the platform\'s skill beside an undeclared package\'s is admitted, as the run resolves it to the platform\'s', async () => {
+        const { e, stored } = await publish({ skills: [shipped(OTHER)], storedRows: [storedPlatform] });
+        expect(e, String(e?.message)).toBeUndefined();
+        expect(stored).toEqual([{ type: 'agent', name: 'triage_helper', state: 'active' }]);
+    });
+});
+

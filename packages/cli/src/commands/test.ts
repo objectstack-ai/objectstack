@@ -486,7 +486,7 @@ export default class Test extends Command {
                        if (!step.passed) {
                            console.error(chalk.red(`     Step Failed: ${step.stepName}`));
                            if (step.output) console.error(`     Output:`, step.output);
-                           if (step.error) console.error(`     Error:`, step.error);
+                           if (step.error && step.error !== result.error) console.error(`     Error: ${step.error}`);
                        }
                    });
                    totalFailed++;

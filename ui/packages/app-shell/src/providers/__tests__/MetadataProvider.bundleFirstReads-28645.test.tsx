@@ -31,6 +31,9 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { MetadataProvider, useMetadata } from '../MetadataProvider';
 import { bundledFirst, useBundledItem, useBundledReads, type BundledRead, type BundledReads } from '../bundledReads';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { useServedViewItems } from '../../hooks/useServedViewItems';
 
 type Ctx = ReturnType<typeof useMetadata>;
@@ -414,11 +417,17 @@ describe('MetadataProvider — a presence read is answered from the entered app\
     expect(m.calls.filter((c) => c.startsWith('object'))).toEqual(['object?names=b28645_outside,b28645_absent']);
   });
 
-  it('CONTROL: with the bundle still on the wire, the names are asked as before', async () => {
+  // objectstack#41809 — a bundle on the wire is waited for: a name it holds
+  // is never asked, and one it lacks is asked once it lands.
+  it('with the bundle still on the wire, nothing is asked until it lands, then only what it lacks', async () => {
     const m = mount();
     act(() => m.bundle.enter());
     await waitFor(() => expect(m.calls).toContain('app'));
-    await waitFor(() => expect(presence(m, ['b28645_plan']).settled).toBe(true));
-    expect(m.calls.filter((c) => c.startsWith('object'))).toEqual(['object?names=b28645_plan']);
+    expect(presence(m, ['b28645_plan', 'b28645_outside']).settled).toBe(false);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(m.calls.filter((c) => c.startsWith('object'))).toEqual([]);
+    await act(async () => { await m.bundle.land(); });
+    await waitFor(() => expect(presence(m, ['b28645_plan', 'b28645_outside']).settled).toBe(true));
+    expect(m.calls.filter((c) => c.startsWith('object'))).toEqual(['object?names=b28645_outside']);
   });
 });

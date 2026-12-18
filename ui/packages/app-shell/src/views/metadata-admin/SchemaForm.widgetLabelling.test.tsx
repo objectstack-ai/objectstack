@@ -54,6 +54,8 @@
 // The source under test reaches these through dynamic imports: their first load is paid at collection.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 
@@ -167,6 +169,9 @@ const CASES: Case[] = [
   { key: 'ref-multi:capability', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, ctx: { capabilityAudience: loaded({ capabilities: [{ name: 'view_deal_sales', grantedBy: ['sales_rep_set'] }], positions: [] }) }, value: ['view_deal_sales'] },
   // No `ctx` at all: a closed list says the capabilities are not available here, inside the same named list (objectstack#34908).
   { key: 'ref-multi:capability', variant: 'no-catalog', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, value: ['view_deal_sales'] },
+  { key: 'ref-multi:skill', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, ctx: { agentSkills: loaded({ options: [{ name: 'triage' }, { name: 'summary' }], sources: new Map(), refused: new Map(), labels: new Map() }) }, value: ['triage'] },
+  // No `ctx` at all: the hosts that feed no catalog get the typed-name box inside the same named list (cloud#5879).
+  { key: 'ref-multi:skill', variant: 'no-catalog', schema: { type: 'array', title: TITLE, items: { type: 'string' } }, value: ['triage'] },
   { key: 'filter-mode', schema: { type: 'object', title: TITLE }, ctx: { objectFields: loaded([{ name: 'status' }]) }, value: { element: 'dropdown' } },
   { key: 'object-selector', schema: { type: 'string', title: TITLE }, ctx: { objectNames: loaded(['account']) }, value: 'account' },
   { key: 'object-selector', variant: 'multiple', schema: { type: 'array', title: TITLE }, spec: { multiple: true }, ctx: { objectNames: loaded(['account', 'contact']) }, value: ['account'] },

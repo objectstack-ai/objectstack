@@ -6,6 +6,10 @@ import {
   createOpenAIEmbedder,
   documentedMaxBatchSize,
   OPENAI_COMPATIBLE_PRESETS,
+  OLLAMA_STAND_IN_API_KEY,
+  createEmbedderFromSettings,
+  embedderSettingsHost,
+  resolveEmbedderSettings,
 } from '../index';
 import { estimateTokens } from '@objectstack/spec/shared';
 
@@ -452,5 +456,110 @@ describe('createOpenAIEmbedder presets', () => {
     expect(
       (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0],
     ).toBe('https://my-proxy.example/v1/embeddings');
+  });
+});
+
+describe('resolveEmbedderSettings — the ai.embedder_* settings to the embedder they describe', () => {
+  it('no provider, or none, is disabled', () => {
+    expect(resolveEmbedderSettings({})).toEqual({ kind: 'disabled' });
+    expect(resolveEmbedderSettings({ embedder_provider: 'none', embedder_api_key: 'k' })).toEqual({ kind: 'disabled' });
+  });
+
+  it('the settings page completeness rule: a key unless ollama, a base URL for custom and azure', () => {
+    expect(resolveEmbedderSettings({ embedder_provider: 'openai' })).toMatchObject({
+      kind: 'invalid',
+      key: 'embedder_api_key',
+      problem: 'missing',
+    });
+    for (const provider of ['custom', 'azure']) {
+      expect(resolveEmbedderSettings({ embedder_provider: provider, embedder_api_key: 'k' })).toMatchObject({
+        kind: 'invalid',
+        key: 'embedder_base_url',
+        problem: 'missing',
+      });
+    }
+  });
+
+  it('number keys are positive integers, as numbers or decimal text; anything else is refused with its value', () => {
+    const base = { embedder_provider: 'openai', embedder_api_key: 'k' };
+    expect(resolveEmbedderSettings({ ...base, embedder_dimensions: '256', embedder_batch_size: 8 })).toMatchObject({
+      kind: 'resolved',
+      settings: { dimensions: 256, batchSize: 8 },
+    });
+    expect(resolveEmbedderSettings({ ...base, embedder_dimensions: '1.5' })).toEqual({
+      kind: 'invalid',
+      key: 'embedder_dimensions',
+      problem: 'not_positive_integer',
+      provider: 'openai',
+      value: '1.5',
+    });
+    expect(resolveEmbedderSettings({ ...base, embedder_batch_size: 0 })).toMatchObject({
+      key: 'embedder_batch_size',
+      problem: 'not_positive_integer',
+    });
+  });
+
+  it('a base URL only for custom and azure; a provider with neither preset nor base URL is refused', () => {
+    expect(
+      resolveEmbedderSettings({ embedder_provider: 'openai', embedder_api_key: 'k', embedder_base_url: 'https://gw.example/v1' }),
+    ).toMatchObject({ kind: 'resolved', settings: { preset: 'openai', endpoint: OPENAI_COMPATIBLE_PRESETS.openai } });
+    expect(
+      resolveEmbedderSettings({ embedder_provider: 'custom', embedder_api_key: 'k', embedder_base_url: ' https://gw.example/v1 ' }),
+    ).toEqual({ kind: 'resolved', settings: { provider: 'custom', endpoint: 'https://gw.example/v1', apiKey: 'k' } });
+    expect(resolveEmbedderSettings({ embedder_provider: 'cohere', embedder_api_key: 'k' })).toEqual({
+      kind: 'invalid',
+      key: 'embedder_provider',
+      problem: 'no_endpoint',
+      provider: 'cohere',
+    });
+  });
+
+  it("only a saved batch size is a cap, held to the model's documented cap", () => {
+    const base = { embedder_provider: 'dashscope', embedder_api_key: 'k', embedder_model: 'text-embedding-v3' };
+    expect(resolveEmbedderSettings(base)).toMatchObject({ kind: 'resolved', settings: { model: 'text-embedding-v3' } });
+    expect(resolveEmbedderSettings(base)).not.toHaveProperty('settings.batchSize');
+    expect(resolveEmbedderSettings({ ...base, embedder_batch_size: 64 })).toMatchObject({
+      settings: { batchSize: 10, savedBatchSize: 64 },
+    });
+    expect(resolveEmbedderSettings({ ...base, embedder_batch_size: 4 })).toMatchObject({ settings: { batchSize: 4 } });
+    expect(resolveEmbedderSettings({ ...base, embedder_batch_size: 4 })).not.toHaveProperty('settings.savedBatchSize');
+  });
+
+  it('Ollama with no key gets the stand-in key', () => {
+    expect(resolveEmbedderSettings({ embedder_provider: 'ollama', embedder_model: 'bge-m3' })).toEqual({
+      kind: 'resolved',
+      settings: {
+        provider: 'ollama',
+        preset: 'ollama',
+        endpoint: OPENAI_COMPATIBLE_PRESETS.ollama,
+        apiKey: OLLAMA_STAND_IN_API_KEY,
+        model: 'bge-m3',
+      },
+    });
+  });
+
+  it('the builder builds what was resolved: endpoint, id, model, width and batch cap', async () => {
+    const resolution = resolveEmbedderSettings({
+      embedder_provider: 'dashscope',
+      embedder_api_key: 'k',
+      embedder_model: 'text-embedding-v3',
+      embedder_dimensions: '4',
+      embedder_batch_size: 64,
+    });
+    if (resolution.kind !== 'resolved') throw new Error(`expected resolved, got ${resolution.kind}`);
+    const calls: Array<{ url: string; inputs: number }> = [];
+    const fetchImpl = vi.fn(async (url: string, init: { body: string }) => {
+      const body = JSON.parse(init.body) as { input: string[] };
+      calls.push({ url, inputs: body.input.length });
+      return new Response(JSON.stringify({ data: body.input.map(() => ({ embedding: [1, 0, 0, 0] })) }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const embedder = createEmbedderFromSettings(resolution.settings, { fetch: fetchImpl });
+    expect([embedder.id, embedder.model, embedder.dimensions]).toEqual(['dashscope', 'text-embedding-v3', 4]);
+    await embedder.embed(Array.from({ length: 12 }, (_, i) => `t${i}`));
+    expect(calls).toEqual([
+      { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings', inputs: 10 },
+      { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings', inputs: 2 },
+    ]);
+    expect(embedderSettingsHost(resolution.settings)).toBe('dashscope.aliyuncs.com');
   });
 });

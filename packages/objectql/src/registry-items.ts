@@ -400,14 +400,18 @@ export class ItemsFacet {
     // all still answers its first member, as it always did. A named `member`
     // answers that member, in the same tier order, or nothing.
     const disc = ITEM_KEY_DISCRIMINATORS[type];
-    // [#41194] A stored row that is not the named package's own (another
-    // package's item, or a customization of another package's item) answers
-    // AFTER the named package's composite, never before it: ADR-0048 §3.3, a
-    // read carrying its package id cannot mis-resolve, and ruling 7666203447
-    // on #34402 (an unrelated package's row of the name is that package's own
-    // item). The named package's own stored rows (its customizations, a pair
-    // row bound to it, its own item) still answer first, and with no composite
-    // of the named package every tier reads as it did.
+    // [#41194] Both branches answer in one order: the bare slot; the named
+    // package's own stored rows (its customizations, a pair row bound to it,
+    // its own item: `isOwnRow`); the named package's composite; every other
+    // stored row, in the holders' order ({@link orderedOverlayTier}); then any
+    // other composite. So a stored row that is not the named package's own
+    // (another package's item, or a customization of another package's item)
+    // answers AFTER the named package's composite, never before it: ADR-0048
+    // §3.3, a read carrying its package id cannot mis-resolve, and ruling
+    // 7666203447 on #34402 (an unrelated package's row of the name is that
+    // package's own item). A read that names no package, or names one that
+    // holds no composite of the name, has no composite between the two
+    // stored-row tiers, so every stored row answers before any composite.
     const isOwnRow = (entry: { key: string; item: unknown }): boolean => currentPackageId !== undefined
       && (this.overlaySlotBinding(type, entry.item, name, collection) === currentPackageId
         || storedRowPackageOf(entry) === currentPackageId);

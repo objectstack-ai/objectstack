@@ -45,6 +45,7 @@ import { SystemFieldName } from '@objectstack/spec/system';
 
 import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
 import { mysqlTextColumnDefault } from './mysql-column-restatement.js';
+import { isPgPreCanonicalNowTextDefault, pgPreCanonicalNowTextDefaultMessage } from './pg-now-text-default.js';
 
 // ───────────────────────────────────────────────────────────────────────
 // Unique-scope vocabulary (ADR-0120)
@@ -876,7 +877,9 @@ export interface FieldDef {
    * when the declared literal differs — so a fresh database and one an earlier
    * release created store the same thing for an insert that omits the field
    * ({@link physicalDefaultLiteral} says which physical DEFAULTs are literals;
-   * an expression such as a `NOW()` default is never touched).
+   * an expression such as a `NOW()` default is never touched — [#41904] save
+   * the platform's own pre-canonical PostgreSQL `NOW()` default on a text
+   * column, `pg-now-text-default.ts`).
    */
   defaultValue?: unknown;
 }
@@ -896,7 +899,9 @@ export interface FieldDef {
  * removed; `none` is no DEFAULT (or an explicit NULL); `expression` is
  * anything else — a function call, a keyword, a cast over something that is
  * not a quoted literal — and is never acted on: this module cannot tell a
- * platform `NOW()` default from a DBA's sequence.
+ * platform `NOW()` default from a DBA's sequence. [#41904] The one exception
+ * is recognised by exact spelling under a `NOW()` declaration, in
+ * `pg-now-text-default.ts`, never through this reader.
  */
 export type PhysicalDefault =
   | { kind: 'none' }
@@ -1689,6 +1694,28 @@ export function diffManagedTable(args: {
           `DEFAULT there. On a local SQLite database the table rebuild that restates it rewrites no stored value: ` +
           `publishing the object applies it, or run "os migrate apply" for an object a package provides. A Turso ` +
           `remote database cannot apply it yet — that face does not run the table rebuild it needs.`,
+      });
+    }
+
+    // ── pre-canonical NOW() column DEFAULT on a PostgreSQL text column (#41904) ──
+    // The one expression DEFAULT the differ acts on: the platform's own old
+    // `CURRENT_TIMESTAMP` / `now()` on a character column under a `NOW()`
+    // declaration, which stores server-zone text where a new database stores
+    // the canonical instant. Restated, never the rows (ruling 7837987172, B).
+    // The recognition is exact — `pg-now-text-default.ts` says why.
+    if (isPgPreCanonicalNowTextDefault({ dialect, field, column: col })) {
+      const actual = `DEFAULT ${String(col.defaultValue).trim()}`;
+      out.push({
+        kind: 'default_mismatch',
+        remoteName: table,
+        table,
+        column: fieldName,
+        expected: 'DEFAULT NOW() (the UTC instant as text)',
+        actual,
+        severity: 'warning',
+        category: 'safe',
+        op: { type: 'set_column_default', table, column: fieldName },
+        message: pgPreCanonicalNowTextDefaultMessage(table, fieldName, String(col.defaultValue).trim(), SAFE_COLUMN_REMEDY),
       });
     }
 
