@@ -25,8 +25,18 @@ const view = (name: string): ListView =>
 describe('sys_user all_users — list columns (#27863, #28105)', () => {
   it('pins the default list columns: banned stays, role is not one of them', () => {
     expect(view('all_users').columns).toEqual([
-      'name', 'email', 'phone_number', 'email_verified', 'banned', 'source', 'created_at',
+      'name', 'email', 'phone_number', 'email_verified', 'banned', 'source', 'principal_kind', 'created_at',
     ]);
+  });
+
+  it('shows principal_kind, the column that tells an AI service account from a person (ADR-0151 D1)', () => {
+    expect(view('all_users').columns).toContain('principal_kind');
+    // An AI service account keeps source = env_native, so the source column
+    // alone reads "Local Account" for it and for a person alike.
+    expect(view('all_users').columns).toContain('source');
+    const kind = (SysUser.fields as Record<string, { type?: string; options?: { value: string }[] }>).principal_kind;
+    expect(kind?.type).toBe('select');
+    expect((kind?.options ?? []).map((o) => o.value)).toEqual(['human', 'agent']);
   });
 
   it('no list view of sys_user shows the legacy role scalar', () => {

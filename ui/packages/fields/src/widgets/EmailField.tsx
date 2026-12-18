@@ -1,5 +1,5 @@
 import React from 'react';
-import { Input, EmptyValue, cn } from '@object-ui/components';
+import { Input, EmptyValue, cn, isPlaceholderEmail } from '@object-ui/components';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -11,14 +11,19 @@ import { InCellTextInput } from './InCellTextInput.js';
  */
 export function EmailField({ value, onChange, field, readonly, error, inCell, onCommit: _onCommit, ...props }: FieldWidgetComponentProps<string>) {
   const config = field;
+  // A placeholder address is never shown (`placeholder-email.ts` in
+  // components). The box draws as empty, and only what the user types
+  // reaches `onChange`, so a form that leaves the field alone saves the
+  // stored value unchanged.
+  const shown = isPlaceholderEmail(value) ? '' : value;
   if (readonly) {
-    if (!value) return <EmptyValue />;
+    if (!shown) return <EmptyValue />;
     return (
       <a 
-        href={`mailto:${value}`}
+        href={`mailto:${shown}`}
         className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
       >
-        {value}
+        {shown}
       </a>
     );
   }
@@ -31,7 +36,7 @@ export function EmailField({ value, onChange, field, readonly, error, inCell, on
       <InCellTextInput
         {...domProps}
         type="email"
-        value={value}
+        value={shown}
         onChange={(e) => onChange(e.target.value)}
         placeholder={config?.placeholder || 'email@example.com'}
         disabled={domProps.disabled}
@@ -45,7 +50,7 @@ export function EmailField({ value, onChange, field, readonly, error, inCell, on
       {...domProps}
       type="email"
       className={cn(PHONE_TOUCH_HEIGHT, domProps.className)}
-      value={value || ''}
+      value={shown || ''}
       onChange={(e) => onChange(e.target.value)}
       placeholder={config?.placeholder || 'email@example.com'}
       disabled={readonly || domProps.disabled}
