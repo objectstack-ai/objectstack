@@ -255,6 +255,11 @@ export interface RowTableRowAction {
   values?: Record<string, string>;
   /** Asked before the action runs; with `params`, the question heading the input dialog. */
   confirmText?: I18nLabel;
+  /**
+   * `danger`: the menu entry is drawn destructive and the confirmation asks with a destructive confirm
+   * button (objectstack#41480). The object action's `variant` key, its one value a menu entry draws.
+   */
+  variant?: 'danger';
   /** For `type: 'api'`: inputs the person fills in first, sent beside `values`. */
   params?: RowTableRowActionParam[];
 }

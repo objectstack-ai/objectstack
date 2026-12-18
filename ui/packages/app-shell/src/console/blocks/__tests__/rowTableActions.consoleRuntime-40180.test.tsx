@@ -89,7 +89,7 @@ const FIRST = [
   { id: 'c2', name: 'Globex', type: 'prospect' },
 ];
 
-function renderPage(answer: { ok: boolean; status: number; body: unknown }) {
+function renderPage(answer: { ok: boolean; status: number; body: unknown }, rowActions: unknown[] = [COPY]) {
   // The table's binding: the first read answers two rows, every later one three.
   let reads = 0;
   const apiFetch = vi.fn(async () => {
@@ -108,7 +108,7 @@ function renderPage(answer: { ok: boolean; status: number; body: unknown }) {
   const schema = {
     type: 'row-table',
     dataSource: { provider: 'api', read: { url: '/api/v1/data/biz_company' } },
-    properties: { rows: '${data.records}', columns: [{ path: 'name', label: 'Company' }], rowActions: [COPY] },
+    properties: { rows: '${data.records}', columns: [{ path: 'name', label: 'Company' }], rowActions },
   } as unknown as DeclaredNode;
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
@@ -168,6 +168,34 @@ describe('row-table row actions through the console runtime (objectstack#40180)'
     expect(onRefresh).not.toHaveBeenCalled();
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('row-table-row-2')).toBeNull();
+  });
+});
+
+describe('row-table row action variant through the console runtime (objectstack#41480)', () => {
+  const ask = (extra: Record<string, unknown>) => ({ ...COPY, label: 'Remove', confirmText: 'Remove this company?', ...extra });
+
+  async function openConfirm() {
+    const trigger = await screen.findByTestId('row-table-actions-trigger-0');
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Remove' }));
+    return screen.findByRole('alertdialog');
+  }
+
+  it('draws a danger action\'s confirm button destructive, as the record delete does', async () => {
+    renderPage({ ok: true, status: 200, body: { success: true } }, [ask({ variant: 'danger' })]);
+    const dialog = await openConfirm();
+    const confirm = within(dialog).getByRole('button', { name: 'Remove' });
+    expect(confirm.className).toContain('bg-destructive');
+    fireEvent.click(confirm);
+    await waitFor(() => expect(authFetchSpy).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps a plain action\'s confirm button as it was', async () => {
+    renderPage({ ok: true, status: 200, body: { success: true } }, [ask({})]);
+    const dialog = await openConfirm();
+    expect(within(dialog).getByRole('button', { name: 'Remove' }).className).not.toContain('bg-destructive');
   });
 });
 
