@@ -767,7 +767,7 @@ describe('a synthesized record page’s stream objects ride the route’s one pr
     pageDiscussion.on = true;
   });
 
-  it('a packaged app: one presence read holds the lookup target, the audit log and the reaction object; nothing by name', async () => {
+  it('a packaged app: one presence read holds the lookup target, the audit log and the reaction object; nothing by name, no package list', async () => {
     server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
     boot('/apps/crm/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('sys_user'));
@@ -777,7 +777,9 @@ describe('a synthesized record page’s stream objects ride the route’s one pr
     expect(firstRender()).toContain('sys_audit_log');
     expect(byName()).toEqual([]);
     expect(namesReads()).toEqual(['sys_audit_log,sys_comment_reaction,sys_user']);
-    expect(sorted(objectCalls())).toEqual(sorted(['object?package=app.crm', objectCalls().find((c) => c.startsWith('object?names='))!]));
+    // objectstack#41809 — the reaction object's presence is asked by name too:
+    // the package list is not read for it.
+    expect(objectCalls()).toHaveLength(1);
     expect(drawnRelated()).toEqual(registryRelated('crm_account'));
   });
 
