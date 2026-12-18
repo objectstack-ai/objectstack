@@ -180,7 +180,7 @@ let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { warn.mockRestore(); });
 
-const advisorWarnings = () => warn.mock.calls.filter((c) => String(c[0]).includes('metadata read advisor'));
+const advisorWarnings = () => warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('metadata read advisor'));
 
 describe('a host read advisor reaches the served reads, warnings only', () => {
     it('the item read, the layered read and the draft read carry its entry with valid:true', async () => {
