@@ -1693,6 +1693,9 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
   ),
 }).superRefine(refuseMalformedLookupFilterEntry));
 
+/** One `lookupFilters` entry. */
+export type LookupFilterEntry = z.infer<typeof LookupFilterEntrySchema>;
+
 /**
  * The prescription a boolean `inlineEdit` meets (protocol 19, ADR-0049
  * enforce-or-remove; the field-group ruling of #35889, 「一律只看分组」).
