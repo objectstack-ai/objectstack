@@ -28,6 +28,12 @@
  *     suggestion read says why.
  *  5. The read-only admin: the same pages, every write control absent, one
  *     line saying they can view but not change, and no suggestion read.
+ *  6. objectstack#41800 — an app's position adjusted in place: the controls
+ *     by source kind (an app's position for a writer only; never the
+ *     anchors, a platform position or a read-only admin), the 「已调整」
+ *     mark, the comparison line, the added card, the grey removed line, and
+ *     a change saved through the save dialog — what it adds and which
+ *     delegates lose reach — into the pair's `position_extension` row.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -67,7 +73,13 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => env.client }));
 vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: env.ask, dialog: null }) }));
-vi.mock('../../studio-design/packages-io.js', () => ({ fetchPackages: async () => env.packages }));
+vi.mock('../../studio-design/packages-io.js', () => ({
+  fetchPackages: async () => env.packages,
+  // objectstack#41800 — the ensure door answers the pair; the listed manifests the app's version.
+  ensureCustomizationPackage: async (base: string) => ({ packageId: `${base}.custom` }),
+  fetchListedPackageManifests: async () => new Map(),
+  listedPackageVersion: () => '4.0.0',
+}));
 
 const api = vi.hoisted(() => ({
   confirmSuggestedBinding: vi.fn(async () => ({ bindingCreated: true })),
@@ -787,5 +799,118 @@ describe('[#41585] the sidebar expand button in the position page header', () =>
     expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
     expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
     expect(within(row).getByTestId('position-page-crumb')).toHaveTextContent(ZH['page.crumb']);
+  });
+});
+
+describe('[#41800] an app position adjusted in place', () => {
+  const DELEGATE: ServedPermissionSet = {
+    name: 'field_delegate',
+    label: '外勤委派管理员',
+    _packageId: CRM,
+    adminScope: { businessUnit: 'Field', manageAssignments: true, assignablePermissionSets: ['crm_sales_user'] },
+  };
+  const none = { status: 'none', adjusted: false, addedSets: [], removedSets: [], appPermissionSets: ['crm_sales_user'] };
+  const adjustedSalesRep = {
+    status: 'adjusted',
+    adjusted: true,
+    addedSets: [{ name: 'crm_export', package: CRM }],
+    removedSets: ['crm_sales_user'],
+    appPermissionSets: ['crm_sales_user'],
+  };
+  const withAdjustment = (adjustment: unknown) =>
+    POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _adjustment: adjustment } : p));
+
+  it('an app position offers add and remove to a writer; the anchors and a platform position offer none', async () => {
+    catalog.positions = withAdjustment(none);
+    await mount('/sales_rep/sets');
+    expect(screen.getByTestId('position-set-add')).toBeInTheDocument();
+    expect(screen.getAllByTestId('position-set-remove')).toHaveLength(1);
+    expect(screen.getByTestId('position-page-intro')).toHaveTextContent('使用哪些权限集、谁担任由你决定');
+    expect(screen.queryByTestId('position-adjusted')).toBeNull();
+    cleanup();
+    for (const anchor of ['/everyone/sets', '/guest/sets', '/org_admin/sets']) {
+      catalog.positions = POSITIONS.map((p) => ({ ...p, _adjustment: none }));
+      await mount(anchor);
+      expect(screen.queryByTestId('position-set-add')).toBeNull();
+      expect(screen.queryByTestId('position-removed-set-restore')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('CONTROL — the read-only admin sees the adjusted lists with no control', async () => {
+    held.canWrite = false;
+    catalog.positions = withAdjustment(adjustedSalesRep);
+    await mount('/sales_rep/sets');
+    expect(screen.getByTestId('position-adjusted')).toBeInTheDocument();
+    expect(screen.getByTestId('position-removed-set')).toBeInTheDocument();
+    expect(screen.queryByTestId('position-set-add')).toBeNull();
+    expect(screen.queryByTestId('position-set-remove')).toBeNull();
+    expect(screen.queryByTestId('position-removed-set-restore')).toBeNull();
+  });
+
+  it('an adjusted position is marked in the list and on its page, with the difference, the added card and the removed line', async () => {
+    catalog.positions = withAdjustment(adjustedSalesRep);
+    await mount();
+    expect(screen.getByTestId('setup-position-adjusted')).toBeInTheDocument();
+    cleanup();
+    await mount('/sales_rep/sets');
+    expect(screen.getByTestId('position-adjusted')).toHaveTextContent('已调整');
+    expect(screen.getByTestId('position-adjust-banner')).toHaveTextContent('加了「数据导出」');
+    expect(screen.getByTestId('position-adjust-banner')).toHaveTextContent('去了「CRM 销售用户」');
+    const cards = screen.getAllByTestId('position-set-card');
+    expect(cards.map((c) => c.getAttribute('data-set'))).toEqual(['crm_export']);
+    expect(within(cards[0]).getByTestId('position-set-state')).toHaveTextContent(ZH['sets.state.added']);
+    expect(screen.getByTestId('position-removed-set')).toHaveTextContent('CRM 销售用户 — 已从这个岗位移除');
+    expect(screen.getByTestId('position-removed-set-restore')).toBeInTheDocument();
+  });
+
+  it('adding a set goes through the save dialog, which names the delegates that lose reach, and writes the pair row', async () => {
+    catalog.positions = withAdjustment(none);
+    catalog.sets = [...SETS, DELEGATE];
+    await mount('/sales_rep/sets');
+    fireEvent.click(screen.getByTestId('position-set-add'));
+    const options = await screen.findAllByTestId('position-add-set-option');
+    // The app's own set is not offered: it is restored from its removed line.
+    expect(options.map((o) => o.getAttribute('data-set'))).not.toContain('crm_sales_user');
+    fireEvent.click(within(options.find((o) => o.getAttribute('data-set') === 'crm_export')!).getByRole('radio'));
+    fireEvent.click(screen.getByTestId('position-add-set-confirm'));
+    const dialog = await screen.findByTestId('position-save-confirm');
+    expect(within(dialog).getByTestId('position-save-added')).toHaveTextContent('添加：「数据导出」');
+    expect(within(dialog).getByTestId('position-delegate-loss')).toHaveTextContent('外勤委派管理员');
+    expect(within(dialog).getByTestId('position-delegate-loss')).toHaveTextContent('「数据导出」 不在他们可分配的权限集里');
+    // Nothing is written before the save.
+    expect(door.calls.filter(([d]) => d === 'save')).toEqual([]);
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(screen.queryByTestId('position-save-confirm')).toBeNull());
+    expect(door.liveOf('position_extension', 'sales_rep', `${CRM}.custom`)).toEqual({
+      extend: 'sales_rep',
+      addSets: [{ name: 'crm_export', package: CRM }],
+      basedOn: '4.0.0',
+    });
+    // ⛔ The app's position is never written.
+    expect(door.calls.some(([, type]) => type === 'position')).toBe(false);
+  });
+
+  it('a refused save stays open with the server\'s sentence', async () => {
+    catalog.positions = withAdjustment(none);
+    door.client.save = async () => {
+      throw Object.assign(new Error("'position_extension/sales_rep' is sealed"), { status: 403, code: 'NOT_OVERRIDABLE' });
+    };
+    await mount('/sales_rep/sets');
+    fireEvent.click(screen.getByTestId('position-set-remove'));
+    const dialog = await screen.findByTestId('position-save-confirm');
+    expect(within(dialog).getByTestId('position-save-removed')).toHaveTextContent('移除：「CRM 销售用户」');
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    expect(await within(dialog).findByTestId('position-confirm-error')).toHaveTextContent('is sealed');
+  });
+
+  it('the What tab offers 添加权限 on an adjustable position only', async () => {
+    catalog.positions = withAdjustment(none);
+    await mount('/sales_rep/what');
+    expect(screen.getByTestId('position-single-add')).toBeInTheDocument();
+    cleanup();
+    held.canWrite = false;
+    await mount('/sales_rep/what');
+    expect(screen.queryByTestId('position-single-add')).toBeNull();
   });
 });
