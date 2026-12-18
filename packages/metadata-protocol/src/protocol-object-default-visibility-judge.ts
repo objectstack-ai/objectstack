@@ -23,7 +23,11 @@
  *    (`restoredBodyWriter`, `protocol-authoring-gate.ts`); carrying the
  *    current value forward into the restored body is not done here;
  *  - the delete of the published row (`protocol-diff-delete-load.ts`): the
- *    row removed takes its value with it.
+ *    row removed takes its value with it;
+ *  - the revert of a package commit that created the row, `revertCommit` and
+ *    `rollbackToPackageCommit` alike (the removal limb in
+ *    `protocol-package-commits.ts`): the item goes into `failed[]` with this
+ *    sentence, the row stays, and the revert answers `success: false`.
  *
  * The question is equality, never width: a save replaces the row whole, so a
  * body that leaves the key out removes it, and a removal can widen as surely
@@ -50,7 +54,7 @@ import { storedRowDocument } from './item-lock.js';
 const OBJECT_EXTENSION_TYPE = 'object_extension';
 
 /** The door a body is judged at; each names its act and its remedy in the sentence. */
-export type ObjectDefaultVisibilityDoor = 'save' | 'draft' | 'promote' | 'restore' | 'delete';
+export type ObjectDefaultVisibilityDoor = 'save' | 'draft' | 'promote' | 'restore' | 'delete' | 'revert';
 
 /** The Setup door's requests: held by identity, read by nothing outside this module. */
 const SETUP_DOOR_WRITES = new WeakSet<object>();
@@ -99,6 +103,7 @@ const ACT: Readonly<Record<ObjectDefaultVisibilityDoor, string>> = Object.freeze
     promote: 'publishing this draft',
     restore: 'restoring this version',
     delete: 'deleting this row',
+    revert: 'reverting this commit, which removes this row,',
 });
 
 function remedy(door: ObjectDefaultVisibilityDoor, from: string): string {
@@ -106,6 +111,7 @@ function remedy(door: ObjectDefaultVisibilityDoor, from: string): string {
         case 'restore':
             return `Restore a version whose \`sharingModel\` is ${from}, or first set that version's value in Setup.`;
         case 'delete':
+        case 'revert':
             return 'To return the object to the app\'s default, use Setup; to remove the rest of the row, save it '
                 + 'with only `extend` and `sharingModel`.';
         default:
