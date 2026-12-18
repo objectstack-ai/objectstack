@@ -33,6 +33,18 @@ import { join, sep } from 'node:path';
 export const ARMS = ['with-skill', 'no-skill'] as const;
 export type Arm = (typeof ARMS)[number];
 
+/**
+ * The arms a round runs its behaviour cases on (`--arms`): `both` (the
+ * default, the with-skill arm against the no-skill baseline) or `with-skill`
+ * alone, for a routine round that measures the skills and pays for no
+ * baseline. A trigger case runs on the with-skill arm under either.
+ */
+export const ARM_SETS = ['both', 'with-skill'] as const;
+export type ArmSet = (typeof ARM_SETS)[number];
+
+/** The arms a behaviour case takes under `set`. Pure. */
+export const armsIn = (set: ArmSet): readonly Arm[] => (set === 'with-skill' ? ['with-skill'] : ARMS);
+
 /** The built-in tools both arms are given. */
 export const ARM_TOOLS = ['Read', 'Glob', 'Grep', 'Skill'] as const;
 
