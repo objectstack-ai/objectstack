@@ -65,7 +65,10 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  * `os migrate security-catalog-overlays` — list, and with `--apply` delete, the
  * environment-wide `sys_metadata` rows a v18 cold boot refuses: an active,
  * environment-wide `permission` / `position` / `capability` row (the plurals included)
- * whose name a configured package holds (ADR-0048 N.3).
+ * whose name a configured package holds, and which the boot holds against that
+ * package (ADR-0048 N.3). [#42026] A permission set bound to a package of
+ * another namespace is that package's own set: the boot does not refuse it,
+ * so it is neither listed nor deleted.
  *
  * ## Why an offline step
  *
@@ -87,7 +90,9 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  * only, and boots it WITHOUT `sys_metadata` hydration. The cold-boot check then
  * meets an empty environment half and the boot comes up. The package-held names
  * are read off the registry through the engine's own holder reading
- * (`findPackageHeldSecurityCatalogNames`), and met with the stored rows. See
+ * (`findPackageHeldSecurityCatalogNames`), and met with the stored rows, each
+ * judged by the boot's own per-row predicate
+ * (`findStoredSecurityCatalogRowHolders`). See
  * `../../utils/security-catalog-overlays.ts` for the population and the write
  * path. The security plugin's shipped sets join only when `serve` composes it,
  * so the step reads the environment `serve` reads — `OS_AUTH_SECRET` above all
@@ -116,13 +121,15 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  *
  * Exit status: 0 when nothing is listed or everything listed was deleted; 1
  * when the preview lists a row (the boot would be refused), when a deletion
- * failed, or when the composition could not be read.
+ * of a listed row failed (the boot is still refused over it), or when the
+ * composition could not be read. A row the boot does not refuse is never
+ * listed, so it never fails the run.
  */
 export default class MigrateSecurityCatalogOverlays extends Command {
   static override description =
     'List, and with --apply delete, the environment-wide permission-set, position and capability rows (plurals '
-    + 'included) over a name a configured package holds — the rows a v18 cold boot refuses. Run before the first '
-    + 'v18 boot.';
+    + 'included) over a name a configured package holds — the rows a v18 cold boot refuses; another namespace\'s '
+    + 'package\'s own permission set is left alone. Run before the first v18 boot.';
 
   static override examples = [
     '$ os migrate security-catalog-overlays',

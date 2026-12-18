@@ -95,6 +95,10 @@ export {
 // on #22371, record 6074838935). The environment half and the refusal itself
 // stay private to the engine.
 export { findPackageHeldSecurityCatalogNames } from './registry.js';
+// [#42026] …and the cold boot's per-row judgment of that list's names, so the
+// step lists (and deletes) only a stored row the boot refuses: never another
+// namespace's package's own permission set of a held name.
+export { findStoredSecurityCatalogRowHolders } from './security-catalog-stored-rows.js';
 
 // [#31575, ADR-0150 D3/D4] The ONE package-scoped resolver for behavioural
 // metadata: the caller package's own item, else the unique holder in its

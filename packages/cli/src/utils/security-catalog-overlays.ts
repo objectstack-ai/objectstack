@@ -13,14 +13,20 @@
  * left out, ADR-0131 D6/D7) of type `permission`, `position` or (#35157)
  * `capability` — the plurals `permissions` / `positions` / `capabilities`
  * included, which the boot's load folds to the same
- * types — whose name a configured package holds. That is exactly what the cold
- * boot's catalog check refuses (ADR-0048 N.3): the check meets the package-held
- * names with what `sys_metadata` hydration put in the registry's bare slot, and
- * hydration loads precisely these rows. This module meets the SAME package-held
- * reading, exported by the engine for this purpose
- * (`findPackageHeldSecurityCatalogNames`), with the rows read directly, on a boot
- * that hydrated nothing — so it lists what the cold boot would refuse, and it
- * holds no second reading of "who holds a name".
+ * types — whose name a configured package holds, and which the cold boot holds
+ * against that package. That is exactly what the cold boot's catalog check
+ * refuses (ADR-0048 N.3): the check meets the package-held names with what
+ * `sys_metadata` hydration put in the registry, and hydration loads precisely
+ * these rows. This module meets the SAME package-held reading, exported by the
+ * engine for this purpose (`findPackageHeldSecurityCatalogNames`), with the
+ * rows read directly, on a boot that hydrated nothing, and judges each row by
+ * the boot's own per-row predicate (`findStoredSecurityCatalogRowHolders`) —
+ * so it lists what the cold boot would refuse, and it holds no second reading
+ * of "who holds a name" nor of "which row the boot refuses".
+ *
+ * [#42026] A row bound to a package of another namespace than the holder's is
+ * that package's own permission set: the boot does not refuse it, so it is
+ * never listed and never deleted.
  *
  * ⛔ A draft row and an organization-scoped row are not loaded at boot and do
  * not refuse it, so they are never listed. ⛔ Nothing is adopted: `managed_by`
@@ -29,16 +35,27 @@
  *
  * ## The deletion: the engine's audited write path
  *
- * A row stored under the canonical type goes through the metadata protocol's
- * own delete, `deleteMetaItem` — the door `DELETE /api/v1/meta/:type/:name`
- * takes: one transaction that removes the row and appends a
- * `sys_metadata_history` tombstone, a `sys_metadata_audit` row, the mutation
- * projector and the watch event. That door addresses a row by `(type, name)`
- * and removes one row per call; where two rows share the name (one bound to no
- * package, one bound to the package), each call removes one, and which row went
- * is read back by id rather than assumed.
+ * Every listed row is deleted at an address that names it, never at the bare
+ * name: a delete naming no package, of a name a package of another namespace
+ * keeps its own stored set of, is refused `409` naming both packages, and
+ * removes no row (#41357).
  *
- * A row stored under a legacy plural is out of that door's reach: it folds the
+ * A row stored under the canonical type and bound to a package goes through
+ * the metadata protocol's own delete, `deleteMetaItem`, naming that package
+ * (`?package=` on the door `DELETE /api/v1/meta/:type/:name`): one transaction
+ * that removes the row and appends a `sys_metadata_history` tombstone, a
+ * `sys_metadata_audit` row, the mutation projector and the watch event. Which
+ * row went is read back by id rather than assumed.
+ *
+ * [#42026] A row bound to NO package has no address on that door: a delete
+ * naming no package names the name, not the row, and is refused wherever the
+ * name has two holders. It goes through the repository beneath, addressed by
+ * its stored spelling, its name and `package_id` NULL, as the
+ * `os migrate packageless-overlays` ceremony removes the unbound row it moves
+ * (step 4): the same transaction and history tombstone, without the audit
+ * row.
+ *
+ * A row stored under a legacy plural is out of that door's reach too: it folds the
  * type it is given to the canonical one before reading, and the audit trail
  * refuses a non-canonical type by design. So is a `capability` row (#35157):
  * the door reads the managed seal for a type that takes no overlay, and
@@ -80,7 +97,7 @@ export interface SecurityCatalogOverlayRow {
   readonly name: string;
   /** The row's own package binding (`package_id`), `null` when it has none. */
   readonly packageId: string | null;
-  /** The configured packages that hold the name — what the cold boot names as the incoming side. */
+  /** The configured packages that hold the name and that the cold boot holds this row against — what it names as the incoming side. */
   readonly heldBy: readonly string[];
   /** The stored checksum, the optimistic lock a repository delete is taken under. */
   readonly checksum: string | null;
@@ -140,7 +157,7 @@ export async function listSecurityCatalogOverlayRows(
   driver?: unknown,
 ): Promise<SecurityCatalogOverlayRow[]> {
   const engine = engineOf(kernel);
-  const { findPackageHeldSecurityCatalogNames } = await import('@objectstack/objectql');
+  const { findPackageHeldSecurityCatalogNames, findStoredSecurityCatalogRowHolders } = await import('@objectstack/objectql');
   const held = new Map<string, readonly string[]>();
   for (const entry of findPackageHeldSecurityCatalogNames(engine.registry as never)) {
     held.set(`${entry.catalogType}|${entry.name}`, entry.packageIds);
@@ -157,14 +174,20 @@ export async function listSecurityCatalogOverlayRows(
     for (const row of await storedRows(engine, storedType)) {
       if (legacy.has(String(row.id))) continue;
       const name = String(row.name);
-      const heldBy = held.get(`${catalogType}|${name}`);
-      if (!heldBy) continue;
+      const holders = held.get(`${catalogType}|${name}`);
+      if (!holders) continue;
+      const packageId = typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : null;
+      // [#42026] The cold boot's own per-row judgment: the holders it refuses
+      // this row against. None — another namespace's package's own set — and
+      // the boot does not refuse it, so it is not listed.
+      const heldBy = findStoredSecurityCatalogRowHolders(engine.registry as never, { catalogType, name, packageId }, holders);
+      if (heldBy.length === 0) continue;
       listed.push({
         id: String(row.id),
         storedType,
         catalogType,
         name,
-        packageId: typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : null,
+        packageId,
         heldBy,
         checksum: typeof row.checksum === 'string' ? row.checksum : null,
       });
@@ -191,7 +214,9 @@ async function stillStored(engine: EngineLike, storedType: string, name: string,
 
 /**
  * Whether a row goes through the protocol's delete (module header, "The
- * deletion"). [#35157] A `capability` row does not, in either spelling: its type
+ * deletion"): a canonical spelling, bound to a package, which the delete names.
+ * [#42026] A row bound to no package does not: that door has no address for
+ * it. [#35157] Nor does a `capability` row, in either spelling: its type
  * takes no overlay (`supportsOverlay: false`), so that door reads the managed
  * seal over the package's capability of the same name and refuses the removal
  * (`refusePackagedBaseRemoval`), where a position or permission set, whose
@@ -200,7 +225,7 @@ async function stillStored(engine: EngineLike, storedType: string, name: string,
  * own runtime-created item.
  */
 function throughProtocolDelete(row: SecurityCatalogOverlayRow): boolean {
-  return row.storedType === row.catalogType && row.catalogType !== 'capability';
+  return row.storedType === row.catalogType && row.catalogType !== 'capability' && row.packageId !== null;
 }
 
 function messageOf(error: unknown): string {
@@ -222,53 +247,36 @@ export async function deleteSecurityCatalogOverlayRows(
   } | undefined;
   const outcomes = new Map<string, SecurityCatalogOverlayOutcome>();
 
-  // Canonical spellings: the protocol's delete, one call per row of a name.
-  const canonical = new Map<string, SecurityCatalogOverlayRow[]>();
+  // A canonical spelling bound to a package: the protocol's delete, naming
+  // that package, one call per row.
   for (const row of rows) {
     if (!throughProtocolDelete(row)) continue;
-    const key = `${row.catalogType}|${row.name}`;
-    canonical.set(key, [...(canonical.get(key) ?? []), row]);
-  }
-  for (const group of canonical.values()) {
-    const { catalogType, name } = group[0]!;
-    const pending = new Map(group.map((r) => [r.id, r]));
     if (typeof protocol?.deleteMetaItem !== 'function') {
-      for (const row of group) {
-        outcomes.set(row.id, { row, outcome: 'failed', error: 'No metadata protocol on this stack, so the row cannot be deleted through it.' });
-      }
+      outcomes.set(row.id, { row, outcome: 'failed', error: 'No metadata protocol on this stack, so the row cannot be deleted through it.' });
       continue;
     }
-    for (let attempt = 0; attempt < group.length && pending.size > 0; attempt++) {
-      let refusal: string | undefined;
-      try {
-        const receipt = await protocol.deleteMetaItem({
-          type: catalogType,
-          name,
-          state: 'active',
-          actor: SECURITY_CATALOG_OVERLAYS_ACTOR,
-        });
-        if (receipt?.reset !== true) refusal = receipt?.message ?? 'the delete removed no row';
-      } catch (error) {
-        refusal = messageOf(error);
-      }
-      const remaining = await stillStored(engine, catalogType, name, [...pending.keys()]);
-      for (const [id, row] of [...pending]) {
-        if (remaining.has(id)) continue;
-        outcomes.set(id, { row, outcome: 'deleted', door: 'protocol.deleteMetaItem' });
-        pending.delete(id);
-      }
-      if (refusal !== undefined) {
-        for (const row of pending.values()) outcomes.set(row.id, { row, outcome: 'failed', error: refusal });
-        pending.clear();
-        break;
-      }
+    let refusal: string | undefined;
+    try {
+      const receipt = await protocol.deleteMetaItem({
+        type: row.catalogType,
+        name: row.name,
+        state: 'active',
+        packageId: row.packageId,
+        actor: SECURITY_CATALOG_OVERLAYS_ACTOR,
+      });
+      if (receipt?.reset !== true) refusal = receipt?.message ?? 'the delete removed no row';
+    } catch (error) {
+      refusal = messageOf(error);
     }
-    for (const row of pending.values()) {
-      outcomes.set(row.id, { row, outcome: 'failed', error: 'the delete reported success, and the row is still stored' });
-    }
+    const remaining = await stillStored(engine, row.catalogType, row.name, [row.id]);
+    outcomes.set(row.id, !remaining.has(row.id)
+      ? { row, outcome: 'deleted', door: 'protocol.deleteMetaItem' }
+      : { row, outcome: 'failed', error: refusal ?? 'the delete reported success, and the row is still stored' });
   }
 
-  // Legacy plural spellings: the repository beneath that door, row by row.
+  // Every other row — bound to no package, a legacy plural spelling or a
+  // capability: the repository beneath that door, row by row, addressed by
+  // its own binding.
   const plural = rows.filter((row) => !throughProtocolDelete(row));
   if (plural.length > 0) {
     const { SysMetadataRepository } = await import('@objectstack/metadata-protocol');
