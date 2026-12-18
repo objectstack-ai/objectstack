@@ -1,0 +1,249 @@
+{
+  "id": "knowledge-bench",
+  "version": 1,
+  "description": "A fixed Chinese and English help corpus for the knowledge retrieval benchmark. Fictional: an English product help centre and a Chinese company handbook. Every question names the articles that answer it. A 'lexical' question shares key words with its article; a 'paraphrase' question asks the same thing in other words. Changing any article or question is a new corpus version: readings of two versions are not compared.",
+  "articles": [
+    {
+      "id": "en-01",
+      "lang": "en",
+      "title": "Resetting a forgotten password",
+      "body": "If you forgot your password, open the sign-in page and choose 'Forgot password'. Enter the email address of your account and we send a reset link that stays valid for 30 minutes. Follow the link, choose a new password of at least 12 characters, and sign in again. Every other device you were signed in on is signed out when the password changes."
+    },
+    {
+      "id": "en-02",
+      "lang": "en",
+      "title": "Turning on two-step verification",
+      "body": "Two-step verification asks for a one-time code from an authenticator app after your password. Open Profile, then Security, and choose 'Enable two-step verification'. Scan the QR code with an authenticator app and type the six-digit code it shows. Download the ten recovery codes and keep them somewhere safe: each one replaces the app once if you lose your phone."
+    },
+    {
+      "id": "en-03",
+      "lang": "en",
+      "title": "Account locked after failed sign-ins",
+      "body": "After five failed sign-in attempts in a row, the account is locked for 15 minutes to stop password guessing. Wait for the lock to expire and try again, or ask a workspace administrator to unlock the account from the Members page. A locked account receives an email that says when the lock began and from which IP address the attempts came."
+    },
+    {
+      "id": "en-04",
+      "lang": "en",
+      "title": "Exporting records to CSV",
+      "body": "Any list view can be exported. Apply the filters you want, open the toolbar menu and choose 'Export to CSV'. The file contains the visible columns in their current order, and up to 50,000 rows per export. Larger exports are prepared in the background and the download link arrives by email within a few minutes."
+    },
+    {
+      "id": "en-05",
+      "lang": "en",
+      "title": "Importing contacts from a spreadsheet",
+      "body": "To bring contacts in from Excel or Google Sheets, save the sheet as a CSV file with a header row. Open Contacts, choose 'Import', upload the file and match each column to a contact field. Rows whose email address already exists update that contact instead of creating a duplicate. A summary lists every row that was skipped and why."
+    },
+    {
+      "id": "en-06",
+      "lang": "en",
+      "title": "Understanding your invoice",
+      "body": "Invoices are issued on the first day of each billing period and sent to the billing contact. Each invoice lists the plan, the number of paid seats, any prorated charges for seats added mid-period, and the tax applied for your billing country. Past invoices can be downloaded as PDF from Billing, then Invoice history."
+    },
+    {
+      "id": "en-07",
+      "lang": "en",
+      "title": "Requesting a refund",
+      "body": "Annual plans can be refunded in full within 14 days of purchase. After that, removing seats gives account credit for the unused part of the period rather than money back. To request a refund, contact support from the Billing page with the invoice number; approved refunds return to the original card within 5 to 10 business days."
+    },
+    {
+      "id": "en-08",
+      "lang": "en",
+      "title": "Cancelling a subscription",
+      "body": "Owners can cancel the subscription from Billing by choosing 'Cancel plan'. The workspace stays on the paid plan until the end of the current billing period and then moves to the free tier. Nothing is deleted when a plan is cancelled, and you can resubscribe at any time to restore the paid features."
+    },
+    {
+      "id": "en-09",
+      "lang": "en",
+      "title": "API rate limits",
+      "body": "Each API key may make 600 requests per minute. A request over the limit is answered with HTTP status 429 and a Retry-After header that says how many seconds to wait. Bulk endpoints count as one request per call, so sending records in batches of up to 200 keeps integrations well under the limit."
+    },
+    {
+      "id": "en-10",
+      "lang": "en",
+      "title": "Creating API keys",
+      "body": "Administrators create API keys under Settings, then Developer. Give the key a name, pick the scopes it needs, and copy the secret: it is shown only once. Keys do not expire on their own; revoke a key from the same page when an integration is retired, and every request using it is refused at once."
+    },
+    {
+      "id": "en-11",
+      "lang": "en",
+      "title": "Setting up single sign-on with SAML",
+      "body": "Enterprise workspaces can sign in through their own identity provider, such as Okta or Microsoft Entra ID, using SAML 2.0. Enter the provider's metadata URL under Settings, then Authentication, and verify your email domain with a DNS TXT record. Once single sign-on is enforced, members sign in through the provider and their passwords stop working."
+    },
+    {
+      "id": "en-12",
+      "lang": "en",
+      "title": "Inviting teammates and assigning roles",
+      "body": "Open Members and choose 'Invite' to add colleagues by email address. Each invitation names a role: Admin manages billing and settings, Member works with records, and Viewer can only read. Invitations expire after seven days and can be resent. Changing someone's role later takes effect at their next page load."
+    },
+    {
+      "id": "en-13",
+      "lang": "en",
+      "title": "Deleting a workspace permanently",
+      "body": "Only the owner can delete a workspace, from Settings, then Danger zone. Deletion starts a 30-day grace period in which the owner can still restore everything. After 30 days all records, files and audit history are erased and cannot be recovered, so export anything you need to keep first."
+    },
+    {
+      "id": "en-14",
+      "lang": "en",
+      "title": "Configuring email notifications",
+      "body": "Each member chooses which events send them email under Profile, then Notifications: mentions, assignments, comments on records they follow, and a daily digest. Turn off a category to stop those emails without leaving the workspace. Administrators can set the default for new members, but members can still change their own choices."
+    },
+    {
+      "id": "en-15",
+      "lang": "en",
+      "title": "Data retention and backups",
+      "body": "Workspace data is backed up every hour and backups are kept for 35 days in a second region. Deleted records go to the recycle bin for 30 days before they are purged. Point-in-time restore of a whole workspace is available on the Enterprise plan through a support request."
+    },
+    {
+      "id": "zh-01",
+      "lang": "zh",
+      "title": "年假申请流程",
+      "body": "员工入职满一年后享有带薪年假，工龄一至十年每年五天，十年以上每年十天。申请年假需至少提前三个工作日在人事系统提交，由直属主管审批。当年未休完的年假可顺延至次年三月底，逾期作废，不折算工资。"
+    },
+    {
+      "id": "zh-02",
+      "lang": "zh",
+      "title": "病假与医院证明",
+      "body": "因病无法上班的，应在当天上午十点前告知直属主管。连续病假超过两天，须在返岗后三个工作日内提交二级以上医院出具的诊断证明。病假期间按当地规定发放病假工资，全年累计病假超过三十天的需由人事部门复核。"
+    },
+    {
+      "id": "zh-03",
+      "lang": "zh",
+      "title": "差旅费用报销",
+      "body": "出差结束后十个工作日内，在财务系统提交差旅报销单，并上传机票行程单、火车票、酒店发票和出租车票据。住宿标准为一线城市每晚六百元、其他城市每晚四百元，超出部分自理。报销款经主管和财务审核后，于每周五统一打入工资卡。"
+    },
+    {
+      "id": "zh-04",
+      "lang": "zh",
+      "title": "加班与调休",
+      "body": "工作日加班须事先在系统中提交加班申请并经主管批准，未经批准的加班不予认定。周末加班优先安排调休，调休须在加班后三个月内使用完毕；无法安排调休的，按国家规定支付加班费。法定节假日加班一律按三倍工资计算。"
+    },
+    {
+      "id": "zh-05",
+      "lang": "zh",
+      "title": "办公电脑领用与归还",
+      "body": "新员工的笔记本电脑由信息技术部在入职当天发放，领用时须核对资产编号并签字确认。电脑出现故障请提交 IT 服务工单，不得自行拆机或送外部维修。员工离职或调岗时，须将电脑及充电器完整归还信息技术部，并由其清除数据。"
+    },
+    {
+      "id": "zh-06",
+      "lang": "zh",
+      "title": "VPN 远程访问",
+      "body": "在公司外访问内部系统必须先连接 VPN。安装公司提供的客户端后，使用工号和域账号密码登录，并通过手机令牌完成二次验证。VPN 连接空闲三十分钟会自动断开。禁止在网吧等公共电脑上连接公司 VPN。"
+    },
+    {
+      "id": "zh-07",
+      "lang": "zh",
+      "title": "邮箱密码重置",
+      "body": "公司邮箱密码每九十天须更换一次，新密码不少于十位，且须包含大小写字母和数字。忘记密码时，可在自助服务门户通过绑定的手机号接收验证码进行重置；手机号已更换的，请携带工牌到信息技术部服务台办理。"
+    },
+    {
+      "id": "zh-08",
+      "lang": "zh",
+      "title": "新员工入职手续",
+      "body": "新员工报到当天须携带身份证原件、学历证书、离职证明和一寸照片到人事部办理入职。人事部会当场签订劳动合同、录入考勤指纹并发放工牌。入职第一周安排公司制度培训和部门导师带教，试用期一般为三个月。"
+    },
+    {
+      "id": "zh-09",
+      "lang": "zh",
+      "title": "离职交接",
+      "body": "员工主动辞职须提前三十日书面通知，试用期内提前三日。离职前须与接手人完成工作交接，交接清单由部门主管签字确认，并归还工牌、电脑和门禁卡。人事部在最后工作日出具离职证明，工资和未休年假折算款随下一个发薪日结清。"
+    },
+    {
+      "id": "zh-10",
+      "lang": "zh",
+      "title": "合同续签提醒",
+      "body": "客户合同到期前六十天，系统会向客户经理发送续签提醒。客户经理应在到期前三十天内与客户确认续约意向，并在合同管理模块中更新续约状态。到期未续签的合同，系统将自动停止该客户的服务权限并通知财务部门。"
+    },
+    {
+      "id": "zh-11",
+      "lang": "zh",
+      "title": "发票开具",
+      "body": "客户需要开具增值税发票的，由客户经理在财务系统提交开票申请，填写公司名称、纳税人识别号、开户行和账号。专用发票在款项到账后五个工作日内开出，电子普通发票当天发送到客户邮箱。发票信息有误需作废重开的，须在当月内提出。"
+    },
+    {
+      "id": "zh-12",
+      "lang": "zh",
+      "title": "采购审批",
+      "body": "单笔金额五千元以下的办公用品采购，由部门主管审批即可；五千元至五万元的须增加财务总监审批；五万元以上须经总经理批准，并至少比较三家供应商的报价。所有采购须通过采购系统下单，禁止个人垫付后补流程。"
+    },
+    {
+      "id": "zh-13",
+      "lang": "zh",
+      "title": "会议室预订",
+      "body": "会议室通过办公系统的日历功能预订，单次最长四小时，最多可提前两周预订。会议开始十五分钟后仍无人签到的，预订自动释放给其他同事。需要视频会议设备或接待外部客户的，请在预订时备注，行政部会提前准备。"
+    },
+    {
+      "id": "zh-14",
+      "lang": "zh",
+      "title": "信息安全与数据分类",
+      "body": "公司数据分为公开、内部、机密和绝密四个等级。机密及以上数据禁止通过个人邮箱、网盘或即时通讯工具外发，确需对外提供的须经部门负责人和信息安全部双重审批。发现数据泄露或可疑邮件，应立即向信息安全部报告。"
+    },
+    {
+      "id": "zh-15",
+      "lang": "zh",
+      "title": "绩效考核周期",
+      "body": "公司实行半年度绩效考核，分别在六月和十二月进行。员工先完成自评，再由直属主管评分并进行一对一面谈，结果分为优秀、良好、合格和待改进四档。连续两次考核为待改进的，将进入绩效改进计划，考核结果与年终奖金和调薪挂钩。"
+    }
+  ],
+  "questions": [
+    { "id": "q-en-01a", "lang": "en", "kind": "lexical", "question": "How do I reset a forgotten password?", "expected": ["en-01"] },
+    { "id": "q-en-01b", "lang": "en", "kind": "paraphrase", "question": "I can't remember what I log in with, how do I get back into my account?", "expected": ["en-01"] },
+    { "id": "q-en-02a", "lang": "en", "kind": "lexical", "question": "How do I enable two-step verification with an authenticator app?", "expected": ["en-02"] },
+    { "id": "q-en-02b", "lang": "en", "kind": "paraphrase", "question": "Can I require a code from my phone in addition to my login?", "expected": ["en-02"] },
+    { "id": "q-en-03a", "lang": "en", "kind": "lexical", "question": "Why is my account locked after failed sign-in attempts?", "expected": ["en-03"] },
+    { "id": "q-en-03b", "lang": "en", "kind": "paraphrase", "question": "I typed the wrong credentials several times and now I'm blocked out, what happened?", "expected": ["en-03"] },
+    { "id": "q-en-04a", "lang": "en", "kind": "lexical", "question": "How can I export records to a CSV file?", "expected": ["en-04"] },
+    { "id": "q-en-04b", "lang": "en", "kind": "paraphrase", "question": "Is there a way to download my list as a spreadsheet?", "expected": ["en-04"] },
+    { "id": "q-en-05a", "lang": "en", "kind": "lexical", "question": "How do I import contacts from a spreadsheet?", "expected": ["en-05"] },
+    { "id": "q-en-05b", "lang": "en", "kind": "paraphrase", "question": "I have customer addresses in Excel, can I load them in bulk?", "expected": ["en-05"] },
+    { "id": "q-en-06a", "lang": "en", "kind": "lexical", "question": "What does my invoice list and where is the invoice history?", "expected": ["en-06"] },
+    { "id": "q-en-06b", "lang": "en", "kind": "paraphrase", "question": "Why was I charged extra this month after adding people mid-cycle?", "expected": ["en-06"] },
+    { "id": "q-en-07a", "lang": "en", "kind": "lexical", "question": "How do I request a refund for an annual plan?", "expected": ["en-07"] },
+    { "id": "q-en-07b", "lang": "en", "kind": "paraphrase", "question": "Can I get my money back if I bought the yearly plan by mistake?", "expected": ["en-07"] },
+    { "id": "q-en-08a", "lang": "en", "kind": "lexical", "question": "How do I cancel my subscription plan?", "expected": ["en-08"] },
+    { "id": "q-en-08b", "lang": "en", "kind": "paraphrase", "question": "We want to stop paying, what happens to our workspace when we downgrade to free?", "expected": ["en-08"] },
+    { "id": "q-en-09a", "lang": "en", "kind": "lexical", "question": "What is the API rate limit per minute?", "expected": ["en-09"] },
+    { "id": "q-en-09b", "lang": "en", "kind": "paraphrase", "question": "My integration keeps getting 429 Too Many Requests responses, how fast may it call?", "expected": ["en-09"] },
+    { "id": "q-en-10a", "lang": "en", "kind": "lexical", "question": "How do administrators create API keys?", "expected": ["en-10"] },
+    { "id": "q-en-10b", "lang": "en", "kind": "paraphrase", "question": "Where do I generate a token so a script can talk to the platform, and how do I withdraw it later?", "expected": ["en-10"] },
+    { "id": "q-en-11a", "lang": "en", "kind": "lexical", "question": "How do I set up single sign-on with SAML?", "expected": ["en-11"] },
+    { "id": "q-en-11b", "lang": "en", "kind": "paraphrase", "question": "Can our staff log in with their Okta company identity instead of a separate password?", "expected": ["en-11"] },
+    { "id": "q-en-12a", "lang": "en", "kind": "lexical", "question": "How do I invite teammates and assign roles?", "expected": ["en-12"] },
+    { "id": "q-en-12b", "lang": "en", "kind": "paraphrase", "question": "I want a colleague to only be able to read things, not edit them. What should I give them?", "expected": ["en-12"] },
+    { "id": "q-en-13a", "lang": "en", "kind": "lexical", "question": "How do I delete a workspace permanently?", "expected": ["en-13"] },
+    { "id": "q-en-13b", "lang": "en", "kind": "paraphrase", "question": "We are shutting the team account down for good. Is there a window to undo it?", "expected": ["en-13"] },
+    { "id": "q-en-14a", "lang": "en", "kind": "lexical", "question": "How do I configure email notifications?", "expected": ["en-14"] },
+    { "id": "q-en-14b", "lang": "en", "kind": "paraphrase", "question": "I'm getting too many messages in my inbox every time someone mentions me, can I make it stop?", "expected": ["en-14"] },
+    { "id": "q-en-15a", "lang": "en", "kind": "lexical", "question": "How long are backups kept and what is the data retention?", "expected": ["en-15"] },
+    { "id": "q-en-15b", "lang": "en", "kind": "paraphrase", "question": "If something gets wiped by accident, how far back can it be brought back?", "expected": ["en-15", "en-13"] },
+    { "id": "q-zh-01a", "lang": "zh", "kind": "lexical", "question": "年假怎么申请？", "expected": ["zh-01"] },
+    { "id": "q-zh-01b", "lang": "zh", "kind": "paraphrase", "question": "去年没休完的带薪假今年还能用吗？", "expected": ["zh-01"] },
+    { "id": "q-zh-02a", "lang": "zh", "kind": "lexical", "question": "病假需要提交医院证明吗？", "expected": ["zh-02"] },
+    { "id": "q-zh-02b", "lang": "zh", "kind": "paraphrase", "question": "身体不舒服在家休息了三天，回来要补什么材料？", "expected": ["zh-02"] },
+    { "id": "q-zh-03a", "lang": "zh", "kind": "lexical", "question": "差旅费用怎么报销？", "expected": ["zh-03"] },
+    { "id": "q-zh-03b", "lang": "zh", "kind": "paraphrase", "question": "出差住酒店一晚最多能花多少钱？", "expected": ["zh-03"] },
+    { "id": "q-zh-04a", "lang": "zh", "kind": "lexical", "question": "加班可以调休吗？", "expected": ["zh-04"] },
+    { "id": "q-zh-04b", "lang": "zh", "kind": "paraphrase", "question": "国庆节被叫回来干活，工资怎么算？", "expected": ["zh-04"] },
+    { "id": "q-zh-05a", "lang": "zh", "kind": "lexical", "question": "办公电脑怎么领用和归还？", "expected": ["zh-05"] },
+    { "id": "q-zh-05b", "lang": "zh", "kind": "paraphrase", "question": "笔记本坏了能拿到外面店里修吗？", "expected": ["zh-05"] },
+    { "id": "q-zh-06a", "lang": "zh", "kind": "lexical", "question": "如何连接 VPN 远程访问内部系统？", "expected": ["zh-06"] },
+    { "id": "q-zh-06b", "lang": "zh", "kind": "paraphrase", "question": "在家办公时怎样打开公司内网的页面？", "expected": ["zh-06"] },
+    { "id": "q-zh-07a", "lang": "zh", "kind": "lexical", "question": "邮箱密码忘记了怎么重置？", "expected": ["zh-07"] },
+    { "id": "q-zh-07b", "lang": "zh", "kind": "paraphrase", "question": "登录不了公司邮件，手机号也换了，该找谁？", "expected": ["zh-07"] },
+    { "id": "q-zh-08a", "lang": "zh", "kind": "lexical", "question": "新员工入职需要办理哪些手续？", "expected": ["zh-08"] },
+    { "id": "q-zh-08b", "lang": "zh", "kind": "paraphrase", "question": "第一天来公司报到要带什么东西？", "expected": ["zh-08"] },
+    { "id": "q-zh-09a", "lang": "zh", "kind": "lexical", "question": "离职交接有哪些要求？", "expected": ["zh-09"] },
+    { "id": "q-zh-09b", "lang": "zh", "kind": "paraphrase", "question": "我想辞职，需要提前多久说？", "expected": ["zh-09"] },
+    { "id": "q-zh-10a", "lang": "zh", "kind": "lexical", "question": "客户合同到期前多久会收到续签提醒？", "expected": ["zh-10"] },
+    { "id": "q-zh-10b", "lang": "zh", "kind": "paraphrase", "question": "客户的协议快结束了还没续约，系统会怎么处理？", "expected": ["zh-10"] },
+    { "id": "q-zh-11a", "lang": "zh", "kind": "lexical", "question": "怎么给客户开具增值税发票？", "expected": ["zh-11"] },
+    { "id": "q-zh-11b", "lang": "zh", "kind": "paraphrase", "question": "客户说票上的税号写错了，还能改吗？", "expected": ["zh-11"] },
+    { "id": "q-zh-12a", "lang": "zh", "kind": "lexical", "question": "采购审批流程是怎样的？", "expected": ["zh-12"] },
+    { "id": "q-zh-12b", "lang": "zh", "kind": "paraphrase", "question": "买一批八万块的设备需要谁签字？", "expected": ["zh-12"] },
+    { "id": "q-zh-13a", "lang": "zh", "kind": "lexical", "question": "会议室怎么预订？", "expected": ["zh-13"] },
+    { "id": "q-zh-13b", "lang": "zh", "kind": "paraphrase", "question": "订好的开会房间迟到了会不会被别人占用？", "expected": ["zh-13"] },
+    { "id": "q-zh-14a", "lang": "zh", "kind": "lexical", "question": "公司数据分为哪几个安全等级？", "expected": ["zh-14"] },
+    { "id": "q-zh-14b", "lang": "zh", "kind": "paraphrase", "question": "能不能用微信把机密文件发给外部合作方？", "expected": ["zh-14"] },
+    { "id": "q-zh-15a", "lang": "zh", "kind": "lexical", "question": "绩效考核多久进行一次？", "expected": ["zh-15"] },
+    { "id": "q-zh-15b", "lang": "zh", "kind": "paraphrase", "question": "年底的奖金跟什么挂钩？", "expected": ["zh-15"] }
+  ]
+}
