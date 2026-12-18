@@ -454,7 +454,7 @@ export const ToolSchema = lazySchema(() => strictObject({
    * read that names no package refuses a name two packages hold,
    * `409 RESOURCE_CONFLICT` naming both.
    */
-  name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Tool unique identifier (snake_case)'),
+  name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Tool identifier (snake_case), unique within its package namespace (ADR-0150)'),
 
   /** Human-readable display name */
   label: z.string().describe('Tool display name'),
