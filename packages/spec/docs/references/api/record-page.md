@@ -64,8 +64,8 @@ no part discloses a record the caller could not open.
 ## TypeScript Usage
 
 ```typescript
-import { RecordPageActivityRequestSchema, RecordPageApprovalsSchema, RecordPageAttachmentsRequestSchema, RecordPageDiscussionSchema, RecordPageDiscussionReactionsSchema, RecordPageExplainAnswerSchema, RecordPageExplainOperationSchema, RecordPagePartErrorSchema, RecordPagePartRefusalSchema, RecordPageRelatedAnswerSchema, RecordPageRelatedRefusalSchema, RecordPageRelatedRequestSchema, RecordPageRelatedRowsSchema, RecordPageRequestSchema, RecordPageResponseSchema, RecordPageStreamRefusalSchema, RecordPageStreamRowsSchema, RecordPageTimelineCountSchema, RecordPageTimelineRequestSchema } from '@objectstack/spec/api';
-import type { RecordPageActivityRequest, RecordPageApprovals, RecordPageAttachmentsRequest, RecordPageDiscussion, RecordPageDiscussionReactions, RecordPageExplainAnswer, RecordPageExplainOperation, RecordPagePartError, RecordPagePartRefusal, RecordPageRelatedAnswer, RecordPageRelatedRefusal, RecordPageRelatedRequest, RecordPageRelatedRows, RecordPageRequest, RecordPageResponse, RecordPageStreamRefusal, RecordPageStreamRows, RecordPageTimelineCount, RecordPageTimelineRequest } from '@objectstack/spec/api';
+import { RecordPageActivityRequestSchema, RecordPageApprovalsSchema, RecordPageAttachmentsRequestSchema, RecordPageDiscussionSchema, RecordPageDiscussionReactionsSchema, RecordPageExplainAnswerSchema, RecordPageExplainFormSchema, RecordPageExplainOperationSchema, RecordPageExplainVerdictSchema, RecordPagePartErrorSchema, RecordPagePartRefusalSchema, RecordPageRelatedAnswerSchema, RecordPageRelatedRefusalSchema, RecordPageRelatedRequestSchema, RecordPageRelatedRowsSchema, RecordPageRequestSchema, RecordPageResponseSchema, RecordPageStreamRefusalSchema, RecordPageStreamRowsSchema, RecordPageTimelineCountSchema, RecordPageTimelineRequestSchema } from '@objectstack/spec/api';
+import type { RecordPageActivityRequest, RecordPageApprovals, RecordPageAttachmentsRequest, RecordPageDiscussion, RecordPageDiscussionReactions, RecordPageExplainAnswer, RecordPageExplainForm, RecordPageExplainOperation, RecordPageExplainVerdict, RecordPagePartError, RecordPagePartRefusal, RecordPageRelatedAnswer, RecordPageRelatedRefusal, RecordPageRelatedRequest, RecordPageRelatedRows, RecordPageRequest, RecordPageResponse, RecordPageStreamRefusal, RecordPageStreamRows, RecordPageTimelineCount, RecordPageTimelineRequest } from '@objectstack/spec/api';
 
 // Validate data
 const result = RecordPageActivityRequestSchema.parse(data);
@@ -245,9 +245,31 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
+| **allowed** | `boolean` | ✅ |  |
+| **object** | `string` | ✅ |  |
+| **operation** | `Enum<'read' \| 'create' \| 'update' \| 'delete' \| 'transfer' \| 'restore' \| 'purge' \| 'export'>` | ✅ |  |
+| **record** | `{ recordId: string; visible: boolean; decidedBy?: Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …> }` | optional | Row-level verdict for the specific record; set only for singular record-grained requests. An id the asker (the caller of explain) cannot read answers as missing, like a filtered, deleted or never-existed id: visible false, decidedBy omitted. Explaining another principal, the asker cannot read an id its own by-id read finds no row for or refuses; a principal explaining itself cannot read an id its own read finds no row for. A principal explaining itself whose own read of the object is refused gets the same explanation for every id, stored or missing: visible false, decidedBy the layer that refused the read, omitted when no read layer names the refusal. The engine export explainAccess(deps, input), handed no asker, keeps its own read question for a refused read. |
+| **queueClaim** | `boolean` | optional | On a `transfer` verdict only: whether the transfer is a queue claim — a layer's record attribution carries the `queue_claim` rule with effect `admits` (ADR-0142 D4). Omitted for every other operation. |
+
+### Nested Shape: `RecordPageExplainAnswer[option 2].record`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **recordId** | `string` | ✅ | The concrete record id this verdict is about (echoes the request recordId or recordIds[i]). |
+| **visible** | `boolean` | ✅ | Whether the operation is permitted on this specific record after all layers. |
+| **decidedBy** | `Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …>` | optional | The pipeline layer that decided the record-level outcome (excluded it, or last admitted it); omitted for a missing record. For a principal explaining itself whose own read of the object is refused, the layer that refused that read, for every record id alike; omitted for every id when no read layer names the refusal. |
+
+---
+
+#### Option 3
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
 | **error** | `{ code: string; status: integer; message: string }` | ✅ | The refusal the replaced read answers, in place of this part's answer. |
 
-### Nested Shape: `RecordPageExplainAnswer[option 2].error`
+### Nested Shape: `RecordPageExplainAnswer[option 3].error`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
@@ -260,6 +282,16 @@ This schema accepts one of the following structures:
 
 ---
 
+## RecordPageExplainForm
+
+### Allowed Values
+
+* `decision`
+* `verdict`
+
+
+---
+
 ## RecordPageExplainOperation
 
 ### Allowed Values
@@ -267,6 +299,29 @@ This schema accepts one of the following structures:
 * `update`
 * `delete`
 * `transfer`
+
+
+---
+
+## RecordPageExplainVerdict
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **allowed** | `boolean` | ✅ |  |
+| **object** | `string` | ✅ |  |
+| **operation** | `Enum<'read' \| 'create' \| 'update' \| 'delete' \| 'transfer' \| 'restore' \| 'purge' \| 'export'>` | ✅ |  |
+| **record** | `{ recordId: string; visible: boolean; decidedBy?: Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …> }` | optional | Row-level verdict for the specific record; set only for singular record-grained requests. An id the asker (the caller of explain) cannot read answers as missing, like a filtered, deleted or never-existed id: visible false, decidedBy omitted. Explaining another principal, the asker cannot read an id its own by-id read finds no row for or refuses; a principal explaining itself cannot read an id its own read finds no row for. A principal explaining itself whose own read of the object is refused gets the same explanation for every id, stored or missing: visible false, decidedBy the layer that refused the read, omitted when no read layer names the refusal. The engine export explainAccess(deps, input), handed no asker, keeps its own read question for a refused read. |
+| **queueClaim** | `boolean` | optional | On a `transfer` verdict only: whether the transfer is a queue claim — a layer's record attribution carries the `queue_claim` rule with effect `admits` (ADR-0142 D4). Omitted for every other operation. |
+
+### Nested Shape: `RecordPageExplainVerdict.record`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **recordId** | `string` | ✅ | The concrete record id this verdict is about (echoes the request recordId or recordIds[i]). |
+| **visible** | `boolean` | ✅ | Whether the operation is permitted on this specific record after all layers. |
+| **decidedBy** | `Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …>` | optional | The pipeline layer that decided the record-level outcome (excluded it, or last admitted it); omitted for a missing record. For a principal explaining itself whose own read of the object is refused, the layer that refused that read, for every record id alike; omitted for every id when no read layer names the refusal. |
 
 
 ---
@@ -412,6 +467,7 @@ This schema accepts one of the following structures:
 | **expand** | `string[]` | optional | Lookup fields of the record to resolve, as `GET /data/{object}/{id}?expand=` resolves them. |
 | **related** | `{ object: string; field: string; filter?: any; top: integer; … }[]` | optional | The related lists the page draws, in the order it draws them. Each is answered with its count and first rows. |
 | **explain** | `Enum<'update' \| 'delete' \| 'transfer'>[]` | optional | The operations to answer a record-grained access verdict for, as `POST /security/explain` answers them with this record id. |
+| **explainForm** | `Enum<'decision' \| 'verdict'>` | optional | How much of each access decision the `explain` part answers: `decision` (the default) is the whole report `POST /security/explain` answers; `verdict` is its bottom line alone (`RecordPageExplainVerdictSchema`). |
 | **fieldAccess** | `boolean` | optional | Return the caller's field projection of the record, as `GET /data/{object}/{id}/field-access` does. |
 | **approvals** | `boolean` | optional | Return the record's approval requests and its approval lock. |
 | **dataLock** | `boolean` | optional | Return the record's data lock, as `GET /data/{object}/{id}/lock` answers it (`RecordLockSchema`): whether a closed state or an approval locks the record for this caller, and which. |
@@ -465,7 +521,7 @@ This schema accepts one of the following structures:
 | **record** | `Record<string, any>` | ✅ | The record, as `GET /data/{object}/{id}` answers it. |
 | **related** | `({ object: string; field: string; total: integer; records: Record<string, any>[] } \| { object: string; field: string; error: object })[]` | ✅ | One answer per requested related list, in request order. |
 | **fieldAccess** | `{ object: string; recordId: string; readable: string[]; editable: string[]; … } \| { error: object }` | optional | The field projection, when the request asked for it. |
-| **explain** | `{ update?: object \| object; delete?: object \| object; transfer?: object \| object }` | optional | One access decision per requested operation, keyed by operation, when the request asked for any. |
+| **explain** | `{ update?: object \| object \| object; delete?: object \| object \| object; transfer?: object \| object \| object }` | optional | One access decision per requested operation, keyed by operation, when the request asked for any: the whole decision, or its verdict when the request asked `explainForm: 'verdict'`. |
 | **approvals** | `{ requests: Record<string, any>[]; lock: object \| null } \| { error: object }` | optional | The approval part, when the request asked for it. |
 | **dataLock** | `{ locked: true; lockSource: Enum<'record' \| 'master'>; lockReason: Enum<'closed_state' \| 'approval'> } \| { locked: false } \| { error: object }` | optional | The data lock part, when the request asked for it: the record's lock exactly as `GET /data/{object}/{id}/lock` answers this caller (`locked`, and on a locked record `lockSource` and `lockReason`), or the refusal of that read. The approval part's own `lock` is a different read and is unchanged. |
 | **discussion** | `{ comments: Record<string, any>[]; reactions: object \| object } \| { error: object }` | optional | The discussion part, when the request asked for it: the thread and its reactions, or the refusal of the comment read. |

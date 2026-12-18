@@ -279,7 +279,11 @@ export function recordPageRequestOf(plan: {
       ...(list.sort ? { sort: list.sort } : {}),
       ...(list.expand && list.expand.length > 0 ? { expand: list.expand } : {}),
     })),
-    ...(plan.explain.length > 0 ? { explain: plan.explain } : {}),
+    // objectstack#41787 — the readers seeded from this part read a decision's
+    // bottom line (`allowed`, `record.visible`) and, on a transfer, whether it
+    // is a queue claim; the verdict form carries exactly those, a fraction of
+    // the whole report.
+    ...(plan.explain.length > 0 ? { explain: plan.explain, explainForm: 'verdict' as const } : {}),
     ...(plan.fieldAccess ? { fieldAccess: true } : {}),
     ...(plan.approvals ? { approvals: true } : {}),
     ...(plan.dataLock ? { dataLock: true } : {}),
