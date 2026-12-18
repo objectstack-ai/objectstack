@@ -1,0 +1,235 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0168 D3.2, D4.7, M3] A customer's `position_extension` over a REAL
+ * engine: the packages are registered through `ObjectQL.registerApp` (a code
+ * pair's `positionExtensions` reach the registry through the collection seam,
+ * `METADATA_ARRAY_KEYS`), a stored row through the metadata protocol's own
+ * registration (`registerStoredPositionExtension`, what the save door's
+ * write-through and the boot hydration call), and every answer is read where
+ * authorization reads it: `readPositionGrantsInForce` (the resolver's §6a/§6b
+ * reading), the catalog's set bodies, the delegated-administration gate and
+ * the boot reference report.
+ *
+ * The packages are the card's scenarios: the CRM app declares three positions
+ * that each distribute `crm_sales_user`; Showcase ships `showcase_contributor`
+ * (edit Showcase tasks); a second package of another namespace ships its own
+ * `crm_sales_user` (difference D's namesake).
+ */
+
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import {
+  bindSecurityCatalogReader,
+  createSecurityCatalogReader,
+  positionGrantedSetsByName,
+  readPositionGrantsInForce,
+  type SecurityCatalogReader,
+} from '@objectstack/core';
+import { registerStoredPositionExtension, resyncStoredPositionExtensions } from '@objectstack/metadata-protocol';
+import { DelegatedAdminGate } from './delegated-admin-gate.js';
+import { collectCatalogReferences } from './catalog-reference-report.js';
+
+const CRM = 'com.example.crm';
+const PAIR = 'com.example.crm.custom';
+const SHOWCASE = 'com.example.showcase';
+const NAMESAKE = 'com.other.sales';
+
+const manifest = (id: string, namespace: string, extra: Record<string, unknown> = {}) => ({
+  id, name: id, version: '4.0.0', type: 'app', namespace, ...extra,
+});
+
+const CRM_SALES_USER = {
+  name: 'crm_sales_user', label: 'CRM sales user',
+  objects: { crm_account: { allowRead: true, allowCreate: true, allowEdit: true } },
+};
+const SHOWCASE_CONTRIBUTOR = {
+  name: 'showcase_contributor', label: 'Showcase contributor',
+  objects: { showcase_task: { allowRead: true, allowCreate: true, allowEdit: true } },
+};
+
+const crmApp = (positions: Array<{ name: string; permissionSets: string[] }>) => manifest(CRM, 'crm', {
+  permissions: [CRM_SALES_USER, { name: 'crm_quote_user', label: 'CRM quotes', objects: { crm_quote: { allowRead: true } } }],
+  positions: positions.map((p) => ({ label: p.name, ...p })),
+});
+const CRM_POSITIONS = [
+  { name: 'crm_sales_rep', permissionSets: ['crm_sales_user'] },
+  { name: 'crm_sales_manager', permissionSets: ['crm_sales_user'] },
+  { name: 'crm_finance_approver', permissionSets: ['crm_sales_user'] },
+];
+
+let engine: ObjectQL;
+let catalog: SecurityCatalogReader;
+const NO_METADATA = { get: () => undefined, list: () => [] };
+
+/** The engine's ql as the resolver reads it: its registry, and no stored rows. */
+const ql = () => engine as unknown as { registry: unknown; find: (...a: unknown[]) => Promise<unknown[]> };
+
+function boot(pair?: Record<string, unknown>, crmPositions = CRM_POSITIONS): void {
+  engine = new ObjectQL();
+  (engine.registry as { logLevel?: string }).logLevel = 'silent';
+  engine.registerApp(crmApp(crmPositions));
+  engine.registerApp(manifest(SHOWCASE, 'showcase', { permissions: [SHOWCASE_CONTRIBUTOR] }));
+  engine.registerApp(manifest(NAMESAKE, 'sales', { permissions: [{ name: 'crm_sales_user', label: 'namesake', objects: {} }] }));
+  if (pair) engine.registerApp(manifest(PAIR, 'crm_custom', { dependencies: { [CRM]: '^4.0.0' }, ...pair }));
+  catalog = createSecurityCatalogReader({ registry: engine.registry as never, metadata: NO_METADATA });
+  bindSecurityCatalogReader(engine, catalog);
+  (engine as unknown as { find: unknown }).find = async () => [];
+}
+
+/** A stored row of the pair, registered as the save door's write-through registers it. */
+const storeRow = (name: string, body: unknown, packageId = PAIR) =>
+  registerStoredPositionExtension(engine.registry as never, body, packageId, name);
+
+/** The sets a holder of `positions` is granted, each `name@package`, as the resolver grants them. */
+async function granted(...positions: string[]): Promise<string[]> {
+  const { addresses } = await readPositionGrantsInForce(ql(), positions);
+  return [...new Set([...addresses.values()].flat().map((a) => `${a.name}@${a.packageId}`))];
+}
+
+/** Does a holder of `positions` edit `object`, by the bodies the catalog resolves for what it is granted? */
+async function edits(object: string, ...positions: string[]): Promise<boolean> {
+  const { addresses } = await readPositionGrantsInForce(ql(), positions);
+  for (const address of [...addresses.values()].flat()) {
+    const entry = await catalog.resolve('permission', address.name, address.packageId ? { packageId: address.packageId, holderOnly: true } : undefined);
+    const objects = (entry?.definition.objects ?? {}) as Record<string, { allowEdit?: boolean }>;
+    if (objects[object]?.allowEdit === true) return true;
+  }
+  return false;
+}
+
+describe('[ADR-0168 D3.2] acceptance 1 — S10: an added set grants, and the app\'s set is intact', () => {
+  beforeEach(() => boot({
+    positionExtensions: [{ extend: 'crm_sales_rep', basedOn: '4.0.0', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] }],
+  }));
+
+  it('a crm_sales_rep member edits Showcase tasks and keeps every crm_sales_user permission', async () => {
+    expect(await granted('crm_sales_rep')).toEqual([`crm_sales_user@${CRM}`, `showcase_contributor@${SHOWCASE}`]);
+    expect(await edits('showcase_task', 'crm_sales_rep')).toBe(true);
+    expect(await edits('crm_account', 'crm_sales_rep')).toBe(true);
+    // Control: a position the row does not adjust is the app's declaration.
+    expect(await edits('showcase_task', 'crm_sales_manager')).toBe(false);
+  });
+});
+
+describe('[ADR-0168 R6] acceptance 2 — difference D: the app\'s own set resolves to the app\'s package beside a namesake', () => {
+  it('the catalog entry keeps the app\'s definition object, and crm_sales_user resolves from the CRM package', async () => {
+    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] }] });
+    const read = await positionGrantedSetsByName(catalog, 'crm_sales_rep');
+    expect(read?.entry.definition).toBe((engine.registry as unknown as { getArtifactItem: (t: string, n: string, p: string) => unknown })
+      .getArtifactItem('position', 'crm_sales_rep', CRM));
+    expect(await granted('crm_sales_rep')).toContain(`crm_sales_user@${CRM}`);
+    expect(await granted('crm_sales_rep')).not.toContain(`crm_sales_user@${NAMESAKE}`);
+  });
+});
+
+describe('[ADR-0168 D3.2] acceptance 3 — S12: removing the app\'s own set', () => {
+  it('a crm_finance_approver member cannot edit accounts; one who also holds crm_sales_manager can', async () => {
+    boot({ positionExtensions: [{ extend: 'crm_finance_approver', basedOn: '4.0.0', removeSets: ['crm_sales_user'] }] });
+    expect(await granted('crm_finance_approver')).toEqual([]);
+    expect(await edits('crm_account', 'crm_finance_approver')).toBe(false);
+    expect(await edits('crm_account', 'crm_finance_approver', 'crm_sales_manager')).toBe(true);
+  });
+});
+
+describe('[ADR-0168 D4 decision 2] acceptance 4 — S32: a set the app adds later arrives on the adjusted position', () => {
+  it('the upgraded declaration shows on the adjusted position, the row unchanged', async () => {
+    const row = { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] };
+    boot({ positionExtensions: [row] }, [
+      { name: 'crm_sales_rep', permissionSets: ['crm_sales_user', 'crm_quote_user'] },
+    ]);
+    expect(await granted('crm_sales_rep')).toEqual([`crm_sales_user@${CRM}`, `crm_quote_user@${CRM}`, `showcase_contributor@${SHOWCASE}`]);
+    expect(row).toEqual({ extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] });
+  });
+});
+
+describe('[ADR-0168 D3] acceptance 5 — S14: deleting the row returns exactly the app\'s declaration', () => {
+  it('a stored row registered, then deleted and resynced: the app\'s sets, in the app\'s order', async () => {
+    boot();
+    const before = await granted('crm_sales_rep');
+    expect(storeRow('crm_sales_rep', { extend: 'crm_sales_rep', removeSets: ['crm_sales_user'], addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] })).toBe(true);
+    expect(await granted('crm_sales_rep')).toEqual([`showcase_contributor@${SHOWCASE}`]);
+    // The delete door's heal: the store holds no active row of the name any more.
+    await resyncStoredPositionExtensions(engine.registry as never, 'crm_sales_rep', { activeRows: async () => [], bodyOf: (r) => r });
+    expect(await granted('crm_sales_rep')).toEqual(before);
+    expect(before).toEqual([`crm_sales_user@${CRM}`]);
+  });
+
+  it('a re-save replaces the pair\'s prior row instead of stacking a second one', async () => {
+    boot();
+    storeRow('crm_sales_rep', { extend: 'crm_sales_rep', removeSets: ['crm_sales_user'] });
+    storeRow('crm_sales_rep', { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] });
+    expect(await granted('crm_sales_rep')).toEqual([`crm_sales_user@${CRM}`, `showcase_contributor@${SHOWCASE}`]);
+  });
+});
+
+describe('[ADR-0168 D4.7] an unreadable row of the pair', () => {
+  it('distributes no set, the app\'s own included, and a row of another package is skipped', async () => {
+    boot();
+    storeRow('crm_sales_rep', { extend: 'crm_sales_rep', addSets: 'not-a-list' });
+    expect(await granted('crm_sales_rep')).toEqual([]);
+    storeRow('crm_sales_manager', { extend: 'crm_sales_manager', removeSets: ['crm_sales_user'] }, SHOWCASE);
+    expect(await granted('crm_sales_manager')).toEqual([`crm_sales_user@${CRM}`]);
+    const report = await collectCatalogReferences({ getObject: () => undefined, find: async () => [] }, { catalog });
+    expect(report.positionExtensions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ position: 'crm_sales_rep', status: 'unreadable', packageId: PAIR }),
+      expect.objectContaining({ position: 'crm_sales_manager', status: 'skipped', packageId: SHOWCASE }),
+    ]));
+  });
+});
+
+describe('[ADR-0168 D3.2] acceptance 8 — an added set whose package was uninstalled', () => {
+  it('grants nothing, never another holder of the name, and the boot reference report names it', async () => {
+    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'crm_sales_user', package: 'com.gone.app' }, { name: 'showcase_contributor', package: 'com.gone.app' }] }] });
+    expect(await granted('crm_sales_rep')).toEqual([`crm_sales_user@${CRM}`]);
+    const report = await collectCatalogReferences({ getObject: () => undefined, find: async () => [] }, { catalog });
+    expect(report.positions).toEqual([expect.objectContaining({ position: 'crm_sales_rep', packageId: CRM, permissionSets: ['showcase_contributor'] })]);
+  });
+});
+
+describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate reads the EFFECTIVE sets', () => {
+  const ORG = 'org_1';
+  const SCOPE = {
+    businessUnit: 'east', includeSubtree: true, manageAssignments: true,
+    assignablePermissionSets: ['crm_sales_user'],
+  };
+  const gateOver = () => {
+    const rows: Record<string, unknown[]> = {
+      sys_business_unit: [
+        { id: 'bu_hq', name: 'hq', parent_business_unit_id: null, organization_id: ORG },
+        { id: 'bu_east', name: 'east', parent_business_unit_id: 'bu_hq', organization_id: ORG },
+      ],
+      sys_user_position: [], sys_business_unit_member: [], sys_user: [],
+    };
+    const matches = (row: any, where: any) => Object.entries(where ?? {}).every(([k, v]) =>
+      v && typeof v === 'object' && Array.isArray((v as any).$in) ? (v as any).$in.includes(row[k]) : row[k] === v);
+    (engine as any).find = async (object: string, opts: any) => (rows[object] ?? []).filter((r) => matches(r, opts?.where));
+    (engine as any).findOne = async (object: string, opts: any) => (rows[object] ?? []).filter((r) => matches(r, opts?.where))[0] ?? null;
+    return new DelegatedAdminGate({ ql: engine as any, resolveSets: async () => [{ name: 'east_admin', objects: {}, adminScope: SCOPE }] as any });
+  };
+  const assign = (position: string) => gateOver().assert({
+    object: 'sys_user_position',
+    operation: 'insert',
+    data: { user_id: 'u_east_1', position, business_unit_id: 'bu_east' },
+    context: { principal: 'delegate', userId: 'u_delegate', organizationId: ORG },
+  });
+
+  it('S37 = A: an off-allowlist ADDED set takes the position out of reach — 403 DELEGATION_SCOPE_VIOLATION', async () => {
+    boot({ positionExtensions: [{ extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: SHOWCASE }] }] });
+    await expect(assign('crm_sales_manager')).resolves.toBeUndefined();
+    const err: any = await assign('crm_sales_rep').then(() => null, (e) => e);
+    expect(err).toMatchObject({ code: 'DELEGATION_SCOPE_VIOLATION', statusCode: 403 });
+    expect(String(err.message)).toMatch(/position 'crm_sales_rep' distributes permission set 'showcase_contributor', which is not in the scope's allowlist/);
+  });
+
+  it('D4.7: an unreadable adjustment is not "nothing outside the allowlist" — the delegate\'s assignment is refused', async () => {
+    boot();
+    storeRow('crm_sales_rep', { extend: 'crm_sales_rep', addSets: 'not-a-list' });
+    const err: any = await assign('crm_sales_rep').then(() => null, (e) => e);
+    expect(err).not.toBeNull();
+    expect(err).toMatchObject({ code: 'AUTHZ_STORE_UNAVAILABLE' });
+    // Control: the same position with no row is in reach.
+    boot();
+    await expect(assign('crm_sales_rep')).resolves.toBeUndefined();
+  });
+});
