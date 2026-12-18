@@ -308,6 +308,17 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     path: 'inlineColumns',
     why: "a curated inline-grid column (ruling record 5861442317): `name` plus the three keys that apply to a column of any type (`label`, `width`, `defaultHidden`). An entry naming only a field is the shape the key's own describe recommends, because objectui's `hydrateColumns` completes it from the child field, so the rest is authored in source: `type`, since declaring it opts the column out of that hydration; the keys that apply to one cell type only (`options`, `reference`, `displayField`, `idField`, `autofill`, `multiple`, `accept`, `max`, `prefix`, `step`, `scale`, `computed`, `expr`), since a column takes its type from the child field at render and a sub-row here cannot be gated on it, so each would be offered on every column; and `required` / `readonlyWhen` / `requiredWhen`, which hydration copies from the child field, where the rule the server enforces lives",
   },
+  // ── The placing group's `formColumns` repeater (#41414) ──
+  //
+  // The same element (`InlineGridColumnSchema`) as the field form's
+  // `inlineColumns` above, offered through the same four keys for the same
+  // reasons.
+  {
+    kind: 'subset',
+    type: 'object',
+    path: 'fieldGroups.formColumns',
+    why: "the same curated inline-grid column the field form's `inlineColumns` repeater offers (ruling record 5861442317, the `inlineColumns` row above): `name` plus `label`, `width` and `defaultHidden`. The element is the same `InlineGridColumnSchema`, hydrated the same way from the child field, so the same keys are left to source for the same reasons: `type` opts the column out of hydration, the single-cell-type keys cannot be gated on the column's type here, and the rules are copied from the child field",
+  },
   // ── The root coordinate (#19333): top-level keys no form may offer ──
   //
   // Three reasons, each read off the key's own `describe()` or its liveness
