@@ -11,6 +11,23 @@ const named = (value: unknown): value is string => typeof value === 'string' && 
 const owesAmountField = (entry: Dict): boolean => named(entry.totalField) && !named(entry.amountField);
 
 /**
+ * Does an extension of `child` in the stack add or replace `relationshipField`,
+ * or, where that field was derived rather than authored (`derivedFrom` names
+ * the parent), add a field whose `reference` is the parent? Either can move the
+ * column the renderer summed away from what the authored child object says.
+ */
+function extensionTouchesRelationship(
+  stack: Dict, child: unknown, relationshipField: string, derivedFrom: string | undefined,
+): boolean {
+  const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
+  return extensions.some((ext) => {
+    if (!isDict(ext) || ext.extend !== child || !isDict(ext.fields)) return false;
+    return Object.entries(ext.fields).some(([name, def]) =>
+      name === relationshipField || (derivedFrom !== undefined && isDict(def) && def.reference === derivedFrom));
+  });
+}
+
+/**
  * The child column `MasterDetailForm` summed for a detail entry that named
  * `totalField` and no `amountField`, or `undefined` when this stack cannot
  * prove it.
@@ -24,6 +41,18 @@ const owesAmountField = (entry: Dict): boolean => named(entry.totalField) && !na
  * (then `lookup`) field whose `reference` is the parent object
  * (`findRelationshipField`). The answer is proven only when the stack carries
  * the child object and the field can be named; otherwise nothing is written.
+ *
+ * [#41948] The renderer read the child object as served, with every extension
+ * folded in, while `stack.objects` is the object as authored. An extension of
+ * the child (`objectExtensions[]`, `extend` naming it) whose `fields` adds or
+ * replaces the relationship field can change the `inlineAmountField` read, and
+ * one that adds a field whose `reference` is the parent can change which field
+ * a derived relationship resolves to. Where one of those is in the stack the
+ * column is not proven from the authored object alone, so nothing is written
+ * (`fieldPatches` cannot touch either: it patches display keys only). An
+ * environment overlay of the child is not in the stack at all; a stored row is
+ * converted alone and already lands on the not-proven path when its child is
+ * absent.
  */
 function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string | undefined {
   const columns = entry.columns;
@@ -39,16 +68,18 @@ function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string |
   const fields = child.fields;
 
   let relationshipField: string | undefined = named(entry.relationshipField) ? entry.relationshipField : undefined;
-  if (!relationshipField && named(parentObject)) {
+  const derivedFrom = !relationshipField && named(parentObject) ? parentObject : undefined;
+  if (derivedFrom) {
     let lookupMatch: string | undefined;
     for (const [name, def] of Object.entries(fields)) {
-      if (!isDict(def) || def.reference !== parentObject) continue;
+      if (!isDict(def) || def.reference !== derivedFrom) continue;
       if (def.type === 'master_detail') { relationshipField = name; break; }
       if (def.type === 'lookup' && !lookupMatch) lookupMatch = name;
     }
     relationshipField ??= lookupMatch;
   }
   if (!relationshipField) return undefined;
+  if (extensionTouchesRelationship(stack, entry.childObject, relationshipField, derivedFrom)) return undefined;
   const fk = fields[relationshipField];
   const declared = isDict(fk) ? fk.inlineAmountField : undefined;
   return named(declared) ? declared : 'amount';
@@ -81,13 +112,15 @@ function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string |
  *
  * **Deliberately narrow.** A detail entry whose column depends on a child
  * object this stack does not carry (a stored page row is converted alone),
- * or whose relationship field cannot be named, is NOT converted: it is
+ * whose relationship field cannot be named, or whose relationship an extension
+ * of the child in the stack adds or replaces, is NOT converted: it is
  * reported through `context.reportTodo` and the parse refuses it with the
  * prescription until the author names the column. Writing `amount` there would
  * move a total that summed a declared `inlineAmountField` onto a column chosen
  * by its name, which is the defect this retires. The React `ObjectForm`
  * block's `subforms` prop is JSX in a page's source, no stack collection, and
- * is not walked.
+ * is not walked; `@objectstack/lint`'s react-page props check refuses a static
+ * entry there that sets `totalField` without `amountField`.
  *
  * **Retired from the load path from day one**: a live author meets the parse's
  * prescription; stored rows, built artifacts and `os migrate meta --from 18`
@@ -130,7 +163,8 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
             reason:
               "The entry saves a parent total and names no `amountField`. Its renderer summed the `inlineAmountField` "
               + "the child's relationship field declares, else the child column `amount`, and this stack does not "
-              + 'carry the child object (or its relationship field cannot be named), so the column is not proven. '
+              + 'carry the child object, its relationship field cannot be named, or an extension of the child adds '
+              + 'or replaces that field, so the column is not proven. '
               + 'Set `amountField` to the numeric child column to sum, or delete `totalField`.',
           });
           return entry;

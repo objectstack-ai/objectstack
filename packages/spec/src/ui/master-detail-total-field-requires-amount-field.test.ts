@@ -59,6 +59,12 @@ describe('totalField requires amountField — record:line_items', () => {
     expect(ComponentPropsMap['record:line_items']).toBe(RecordLineItemsProps);
   });
 
+  it('[#41948] refuses an empty `amountField` beside `totalField`, at `amountField` — presence alone is not a column', () => {
+    const issues = refusal(RecordLineItemsProps.safeParse({ ...LINE_ITEMS, amountField: '', totalField: 'total' }));
+    expect(issues.map((i) => [i.code, i.path])).toEqual([['too_small', ['amountField']]]);
+    expect(issues[0]!.message).toContain('`amountField` is empty');
+  });
+
   it('CONTROL: both keys, `amountField` alone and neither all parse', () => {
     expect(RecordLineItemsProps.safeParse({ ...LINE_ITEMS, amountField: 'amount', totalField: 'total' }).success).toBe(true);
     expect(RecordLineItemsProps.safeParse({ ...LINE_ITEMS, amountField: 'amount' }).success).toBe(true);
@@ -78,6 +84,12 @@ describe('totalField requires amountField — object-master-detail-form detail e
     expect(issues[0]!.message).toContain('Add `amountField`');
     // The child's relationship declaration does not stand in for the entry's key.
     expect(issues[0]!.message).toContain('`inlineAmountField`');
+  });
+
+  it('[#41948] refuses an empty `amountField` beside `totalField`, at the entry\'s `amountField`', () => {
+    const issues = refusal(parse({ childObject: 'crm_invoice_line', amountField: '', totalField: 'total' }));
+    expect(issues.map((i) => [i.code, i.path])).toEqual([['too_small', ['details', 0, 'amountField']]]);
+    expect(issues[0]!.message).toContain('`amountField` is empty');
   });
 
   it('CONTROL: both keys, `amountField` alone and neither all parse', () => {
@@ -140,6 +152,42 @@ describe('totalField requires amountField — the D2 conversion, past its fixtur
     const objects = [{ name: 'crm_invoice_line', fields: { invoice: { type: 'master_detail', reference: 'crm_invoice', inlineAmountField: 'line_total' } } }];
     const { out } = run({ objects, pages: [page([{ type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [{ childObject: 'crm_invoice_line', totalField: 'total' }] } }])] });
     expect(JSON.stringify(out)).toContain('"amountField":"line_total"');
+  });
+
+  describe('[#41948] an extension of the child in the stack can move the summed column', () => {
+    const objects = [{ name: 'crm_invoice_line', fields: { invoice: { type: 'lookup', reference: 'crm_invoice' }, amount: { type: 'currency' } } }];
+    const form = (entry: Record<string, unknown>) =>
+      [page([{ type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [entry] } }])];
+
+    it('an extension that replaces the relationship field (its `inlineAmountField`): a TODO, no notice, `amount` not written', () => {
+      const objectExtensions = [{ extend: 'crm_invoice_line', fields: { invoice: { type: 'lookup', reference: 'crm_invoice', inlineAmountField: 'line_total' } } }];
+      const stack = { objects, objectExtensions, pages: form({ childObject: 'crm_invoice_line', totalField: 'total' }) };
+      const { out, notices, todos } = run(stack);
+      expect(out).toEqual(stack);
+      expect(notices).toEqual([]);
+      expect(todos.map((t) => t.path)).toEqual(['pages[0].regions[0].components[0].properties.details[0].totalField']);
+      expect(todos[0]!.reason).toContain('an extension of the child');
+    });
+
+    it('an extension that adds a field referencing the parent, where the FK is derived: a TODO', () => {
+      const objectExtensions = [{ extend: 'crm_invoice_line', fields: { invoice_md: { type: 'master_detail', reference: 'crm_invoice', inlineAmountField: 'line_total' } } }];
+      const { notices, todos } = run({ objects, objectExtensions, pages: form({ childObject: 'crm_invoice_line', totalField: 'total' }) });
+      expect(notices).toEqual([]);
+      expect(todos).toHaveLength(1);
+    });
+
+    it('CONTROL: an extension of another object, or one touching neither the authored FK nor the parent, still converts', () => {
+      const objectExtensions = [
+        { extend: 'crm_invoice', fields: { invoice: { type: 'text' } } },
+        { extend: 'crm_invoice_line', fields: { note: { type: 'text' } }, fieldPatches: { invoice: { label: 'Invoice' } } },
+        // Adds a field referencing the parent, but the entry names its FK: the derivation is not run.
+        { extend: 'crm_invoice_line', fields: { invoice_md: { type: 'master_detail', reference: 'crm_invoice' } } },
+      ];
+      const { out, notices, todos } = run({ objects, objectExtensions, pages: form({ childObject: 'crm_invoice_line', relationshipField: 'invoice', totalField: 'total' }) });
+      expect(todos).toEqual([]);
+      expect(notices).toHaveLength(1);
+      expect(JSON.stringify(out)).toContain('"amountField":"amount"');
+    });
   });
 
   it('is idempotent by construction: a second replay converts nothing', () => {
