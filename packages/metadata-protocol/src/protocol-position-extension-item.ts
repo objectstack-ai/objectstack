@@ -374,14 +374,15 @@ export function registerStoredPositionExtension(
  * kept ones are put back.
  */
 function withdrawRegistered(registry: PositionExtensionRegistry, name: string, drop: (packageId: string | undefined, item: Record<string, unknown>) => boolean): void {
-    if (typeof registry.listItems !== 'function' || typeof registry.unregisterItem !== 'function') return;
+    if (typeof registry.listItems !== 'function' || typeof registry.unregisterItem !== 'function'
+        || typeof registry.registerItem !== 'function') return;
     const held = (registry.listItems(POSITION_EXTENSION_TYPE) ?? [])
         .filter((it): it is Record<string, unknown> => isRecord(it) && it.name === name);
     if (held.length === 0) return;
     const keep = held.filter((it) => !drop(ownerOf(it), it));
     if (keep.length === held.length) return;
     for (let i = 0; i < held.length; i++) registry.unregisterItem(POSITION_EXTENSION_TYPE, name);
-    for (const it of keep) registry.registerItem?.(POSITION_EXTENSION_TYPE, { ...it }, 'name', ownerOf(it));
+    for (const it of keep) registry.registerItem(POSITION_EXTENSION_TYPE, { ...it }, 'name', ownerOf(it));
 }
 
 /** What {@link resyncStoredPositionExtensions} reads the store with. */
