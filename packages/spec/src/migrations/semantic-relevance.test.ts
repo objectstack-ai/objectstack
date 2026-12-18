@@ -119,6 +119,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:hook-action-text-key-optional-call-refused': ['hooks'],
   '19:hook-and-action-bodies-calling-an-ungranted-gate-refused': ['hooks', 'actions', 'objects'],
   '19:hook-condition-reference-traversal-refused': ['hooks'],
+  '19:hook-condition-unbound-root-and-insert-previous-refused': ['hooks'],
   '19:hook-job-body-does-not-compile-refused': ['hooks', 'jobs'],
   '19:hook-read-event-condition-record-read-refused': ['hooks'],
   '19:incremental-source-delete-policy-stated': ['mappings'],

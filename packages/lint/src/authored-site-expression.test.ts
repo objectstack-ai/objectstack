@@ -125,6 +125,8 @@ const WALK_PUSHES: Record<string, string> = {
   hookReadEventConditionIssues: "a read-event hook's `condition`: no rule or field expression",
   // A hook `condition` reading through a reference field the gate never hydrates.
   hookConditionTraversalIssues: "a hook's `condition` read through a reference field: no rule or field expression",
+  // [#33529] A hook `condition` reading a root the gate does not bind, or `previous` unguarded on an insert.
+  hookConditionScopeIssues: "a hook's `condition` against the names its gate binds per event: no rule or field expression",
   // [#34273] The same judge over an action's refusal catalogue.
   actionRefusalTemplateIssues: "an action refusal's template sentences over its declared params: no rule or field expression",
   // [#35356] ADR-0157 D4/D6: working-day calls at value sites the engine loads no calendar for.

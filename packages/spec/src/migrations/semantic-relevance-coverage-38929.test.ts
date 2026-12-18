@@ -443,6 +443,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-job-body-does-not-compile-refused',
       'hook-read-event-condition-record-read-refused',
       'hook-condition-reference-traversal-refused',
+      'hook-condition-unbound-root-and-insert-previous-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
