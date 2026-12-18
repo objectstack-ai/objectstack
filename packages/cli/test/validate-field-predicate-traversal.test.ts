@@ -22,7 +22,8 @@
  * `CONTROL` carries every shape this refusal must NOT touch on the same three
  * slots — an own column, the reference compared as a value, an option gated on
  * `current_user.can(…)` and `current_user.positions` — plus the SAME traversal
- * written where it is served, a `validations[]` `script` rule. A fix that
+ * written where it is served, a `validations[]` `script` rule (under the
+ * `conditional` guard an optional reference needs, #41833). A fix that
  * refused every predicate naming a reference field, or every option predicate,
  * turns that fixture red; one that refused nothing leaves `TRAVERSING` green.
  *
@@ -107,11 +108,19 @@ const CONTROL = objects(
           ],
         },
 `,
+  // The traversal sits under the guard the engine honours for an optional
+  // reference (#41833): a `conditional` whose `when` proves `account` set.
   `validations: [{
-        name: 'enterprise_needs_po',
-        type: 'script',
+        name: 'enterprise_needs_po_when_account',
+        type: 'conditional',
         message: 'Enterprise orders need a PO number',
-        condition: "record.account.tier == 'enterprise' && record.po_number == ''",
+        when: 'record.account != null',
+        then: {
+          name: 'enterprise_needs_po',
+          type: 'script',
+          message: 'Enterprise orders need a PO number',
+          condition: "record.account.tier == 'enterprise' && record.po_number == ''",
+        },
       }],`,
 );
 
