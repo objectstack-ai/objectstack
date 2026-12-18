@@ -220,9 +220,9 @@ describe('the page blocks read the objects they name, not the whole registry (ob
     };
     const ctx = recordingContext([app]);
     mountBlock(<NavMenuRenderer />, ctx);
-    // objectstack#34244 — the package list answers the package's own objects;
-    // the name outside it is asked in the one `?names=` presence read, never by name.
-    expect(ctx.reads.scopes).toContainEqual({ packageId: 'app.crm', views: false });
+    // objectstack#34244 — the required name is asked in the one `?names=`
+    // presence read, never by name; objectstack#41809 — and no package list.
+    expect(ctx.reads.scopes.filter((scope) => scope.packageId)).toEqual([]);
     expect(ctx.reads.scopes).toContainEqual({ names: ['cloud_only'], views: false, batch: true });
     expect(ctx.reads.scopes.filter((scope) => scope.packageId && scope.names?.includes('cloud_only'))).toEqual([]);
     expect(ctx.reads.objects).toBe(0);
