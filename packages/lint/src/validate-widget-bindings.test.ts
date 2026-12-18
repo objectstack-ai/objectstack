@@ -1092,7 +1092,9 @@ describe('validateWidgetBindings (dashboard-filter-field-unprovisioned, issue #8
 
   it('warns with the explicit wording when filterBindings re-targets onto an anchor', () => {
     const findings = only(validateWidgetBindings(stack(
-      { globalFilters: [{ name: 'owner', field: 'signed_up_on', type: 'date' }] },
+      // A `select` filter: a `date` one re-targeted onto this lookup anchor is
+      // refused outright (a date filter bound to a field that holds no date).
+      { globalFilters: [{ name: 'owner', field: 'signed_up_on', type: 'select' }] },
       { filterBindings: { owner: 'created_by' } },
     )));
     expect(findings).toHaveLength(1);

@@ -1539,9 +1539,8 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
                 severity: 'error',
                 rule: DASHBOARD_FILTER_FIELD_UNKNOWN,
                 message:
-                  `${provenance}\`${field}\` on object \`${datasetObject}\` (dataset "${dsName}") is a ` +
-                  `\`${leafType}\` field, and a date filter compares it against dates, so the widget ` +
-                  `matches no row and reads zero`,
+                  `${provenance}\`${field}\` is a \`${leafType}\` field: a date filter matches no row ` +
+                  `on it, so the widget reads zero`,
                 hint: eff.explicit
                   ? `Point filterBindings: { ${def.name}: '<field>' } at a date or datetime field of ` +
                     `\`${datasetObject}\`, or opt out with filterBindings: { ${def.name}: false }.`
