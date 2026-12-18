@@ -64,6 +64,22 @@ describe('subscribeMetadataChangeInvalidation', () => {
     expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
+  // [#41796, ADR-0168 R5] A customer's `position_extension` changes the sets a
+  // position grants: a saved, published or deleted row must reach the same
+  // invalidation, on this node and (replayed) on every peer.
+  it('a landed `position_extension` row (saved or deleted) invalidates; its draft does not', () => {
+    const protocol = fakeProtocol();
+    const invalidate = vi.fn();
+    subscribeMetadataChangeInvalidation(fakeCtx({ protocol }), invalidate);
+
+    protocol.emit({ type: 'position_extension', name: 'crm_sales_rep', state: 'draft' });
+    expect(invalidate).not.toHaveBeenCalled();
+
+    protocol.emit({ type: 'position_extension', name: 'crm_sales_rep', state: 'active' });
+    protocol.emit({ type: 'position_extension', name: 'crm_sales_rep', state: 'deleted' });
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  });
+
   it('the `metadata:reloaded` announcement invalidates', () => {
     const ctx = fakeCtx({ protocol: fakeProtocol() });
     const invalidate = vi.fn();
@@ -155,6 +171,14 @@ describe('SecurityPlugin — metadata-change invalidation through its own lifecy
     expect(plugin.epoch.current, 'the per-context permission-set memo is retired too').toBeGreaterThan(epochBefore);
     expect(metadata.subscribe, 'not the metadata service watchers').not.toHaveBeenCalled();
     expect(metadata.watchService).not.toHaveBeenCalled();
+  });
+
+  it('[#41796] a `position_extension` mutation advances the epoch the per-context permission-set memo is keyed by', async () => {
+    const { plugin, protocol } = await boot();
+    seed(plugin);
+    const epochBefore = plugin.epoch.current;
+    protocol.emit({ type: 'position_extension', name: 'crm_sales_rep', state: 'active' });
+    expect(plugin.epoch.current).toBeGreaterThan(epochBefore);
   });
 
   it('`metadata:reloaded` clears them as well', async () => {

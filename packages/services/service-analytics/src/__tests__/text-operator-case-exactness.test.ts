@@ -311,10 +311,11 @@ describe('[#15684] the compiled TEXT, per dialect', () => {
 
   it('mysql compiles LIKE over CAST(… AS BINARY) — TEXT ONLY, NOT MEASURED on a server', async () => {
     const out = await nativeSql({ name: { $contains: 'acme' } }, 'mysql');
-    expect(out.sql).toContain('WHERE CAST("name" AS BINARY) LIKE CAST($1 AS BINARY) ESCAPE $2');
+    // [#41875] Identifiers in MySQL's own quote: `"name"` is a string literal there.
+    expect(out.sql).toContain('WHERE CAST(`name` AS BINARY) LIKE CAST($1 AS BINARY) ESCAPE $2');
     expect(out.params).toEqual(['%acme%', '\\']);
     expect(compileScopedFilterToSql({ name: { $contains: 'acme' } } as FilterCondition, 't', { dialect: 'mysql' }))
-      .toEqual({ sql: 'CAST("t"."name" AS BINARY) LIKE CAST(? AS BINARY) ESCAPE ?', params: ['%acme%', '\\'] });
+      .toEqual({ sql: 'CAST(`t`.`name` AS BINARY) LIKE CAST(? AS BINARY) ESCAPE ?', params: ['%acme%', '\\'] });
   });
 
   it('$icontains and the case-EXACT family stay two constructs on EVERY dialect', async () => {
@@ -346,7 +347,7 @@ describe('[#15684] the compiled TEXT, per dialect', () => {
         postgres: /translate\("name", 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'/,
         // [#20025] `instr()` since the SQLite arm left `GLOB` for `contains`.
         sqlite: /instr\(lower\("name"\), lower\(\$1\)\) > 0/,
-        mysql: /REPLACE\(CAST\("name" AS BINARY\), 'A', 'a'\)/,
+        mysql: /REPLACE\(CAST\(`name` AS BINARY\), 'A', 'a'\)/,
       };
       expect(icontains.sql, String(dialect)).toMatch(FOLD_PER_DIALECT[String(dialect)]);
     }

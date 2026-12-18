@@ -113,6 +113,7 @@ import {
 } from './conditionScope.js';
 import { mapLoaded, usePickerLoad } from './loadState.js';
 import { fetchStoreRetrieval, type KnowledgeStoreRetrieval } from './knowledgeRetrieval.js';
+import { loadAgentSkillCatalog, type AgentSkillCatalog } from './agentSkillCatalog.js';
 import { useCapabilityAudienceLoader } from './useCapabilityAudienceLoader.js';
 import {
   useMetadataClient,
@@ -1433,6 +1434,32 @@ function MetadataResourceEditPageImpl({
     ),
   );
 
+  // cloud#5879 — the skills an agent may name, for the `ref-multi:skill`
+  // picker: every listed skill judged for the agent's package by the rule the
+  // publish door and the hosted run share (`agentSkillCatalog.ts`). Loaded only
+  // when the form on screen declares that widget, and again when the agent's
+  // package is known (the layered read answers it) or moves.
+  const declaresAgentSkills = formDeclaresWidget(
+    createMode && config.createSchema ? undefined : entry?.form,
+    'ref-multi:skill',
+  );
+  // The package the agent is bound to: the layered read's, else the one the
+  // address names, else the one a create's save binds to (the same read the
+  // save path makes).
+  const agentSkillPackageId =
+    (layered?.packageId as string | undefined) ??
+    (ownerPackageId && ownerPackageId !== 'all' ? ownerPackageId : undefined) ??
+    (declaresAgentSkills ? readActivePackageBinding() : undefined);
+  const agentSkillsState = usePickerLoad<AgentSkillCatalog>(
+    React.useMemo(
+      () =>
+        declaresAgentSkills
+          ? () => loadAgentSkillCatalog(() => client.list('skill') as Promise<unknown[]>, agentSkillPackageId)
+          : null,
+      [client, declaresAgentSkills, agentSkillPackageId],
+    ),
+  );
+
   // objectstack#38692 phase 1a — the store a knowledge source binds to (the
   // one its `adapter` names, else the deployment's) and the retrieval modes it
   // runs, for the `knowledge-retrieval-mode` picker. Loaded only when the form
@@ -1525,6 +1552,7 @@ function MetadataResourceEditPageImpl({
       permissionSets: permissionSetsState,
       loadCapabilityAudience,
       knowledgeRetrieval: knowledgeRetrievalState,
+      agentSkills: agentSkillsState,
     }),
     [
       type,
@@ -1535,6 +1563,7 @@ function MetadataResourceEditPageImpl({
       permissionSetsState,
       loadCapabilityAudience,
       knowledgeRetrievalState,
+      agentSkillsState,
     ],
   );
 

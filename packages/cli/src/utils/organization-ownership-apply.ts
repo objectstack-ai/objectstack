@@ -3128,7 +3128,8 @@ async function runColumnDrops(run: Run): Promise<StepReport> {
           ? `${outcome.table}.${outcome.column} was not proposed for dropping by the schema-drift ceremony: the object ` +
             `this runtime declares still carries the column${outcome.detail ? ` (${outcome.detail})` : ''}. Run the ` +
             'ceremony with the release whose declaration drops it.'
-          : `Dropping ${outcome.table}.${outcome.column} failed: ${outcome.detail ?? 'no detail'}. Re-run once the cause is fixed.`,
+          : `Dropping ${outcome.table}.${outcome.column} failed: ${outcome.detail ?? 'no detail'}. Resolve that, then ` +
+            're-run --apply; the finished steps are not repeated.',
       );
     }
   }

@@ -228,6 +228,9 @@ describe('sys_notification_preference: one admin-global default per key', () => 
             // No identifier in the listing is reserved on MySQL, so the one
             // statement is the remedy there too.
             expect(message).toContain(buildNotificationPreferenceDuplicateProbeSql());
+            // [#41873] The cause named is the one that can be true here.
+            expect(message).toContain('MySQL before 8.0.13 and MariaDB have none');
+            expect(message).not.toContain('There is no in-dialect fix');
         });
 
         it('an unclassifiable failure is still reported at error, with the previous index kept', async () => {
@@ -256,6 +259,16 @@ describe('sys_notification_preference: one admin-global default per key', () => 
             expect(buildNotificationPreferenceIdentityIndexSql('x')).toBe(
                 "CREATE UNIQUE INDEX IF NOT EXISTS x ON sys_notification_preference (organization_id, COALESCE(user_id, ''), topic, channel)",
             );
+        });
+
+        it('[#41873] MySQL gets its own statement: one functional key part over the digest of the same key parts', () => {
+            expect(buildNotificationPreferenceIdentityIndexSql('x', 'mysql2')).toBe(
+                'CREATE UNIQUE INDEX `x` ON `sys_notification_preference` ' +
+                    "((UNHEX(SHA2(CONCAT(`organization_id`, 0x1f, COALESCE(`user_id`, ''), 0x1f, `topic`, 0x1f, `channel`), 256))))",
+            );
+            for (const client of [undefined, 'pg', 'sqlite3']) {
+                expect(buildNotificationPreferenceIdentityIndexSql('x', client)).toBe(buildNotificationPreferenceIdentityIndexSql('x'));
+            }
         });
     });
 

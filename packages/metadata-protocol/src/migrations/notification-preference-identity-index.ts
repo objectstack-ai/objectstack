@@ -80,16 +80,32 @@
  * also what `os migrate duplicates` runs for this index through
  * `runtime-index-preflight.ts`).
  *
- * ## Where it does not reach
+ * ## Where it reaches, per dialect
  *
- * SQLite and PostgreSQL build it. MySQL/MariaDB refuse the unparenthesized
- * functional key parts (`unsupported`, the previous index stays), and
- * `driver-memory` is no SQL host — both keep the declared, NULL-distinct form,
- * exactly as they do for `sys_setting`.
+ * SQLite and PostgreSQL build the key parts above. MySQL 8.0.13+ builds one
+ * functional key part over the digest of the same key parts (#41873,
+ * `buildMysqlDigestUniqueIndexSql` in `partial-index-probe.ts`, which says why
+ * a digest): it refused the SQLite/PostgreSQL statement outright, so every MySQL
+ * deployment ran without this key and logged that its server was too old.
+ * MySQL before 8.0.13 and MariaDB have no functional key parts (`unsupported`,
+ * the previous index stays), and `driver-memory` is no SQL host — both keep the
+ * declared, NULL-distinct form, exactly as they do for `sys_setting`.
  */
 
-import { countDuplicateKeys, describeDuplicateKeys, logProblem, probeThenReplaceIndex, resolveIndexSeamForTable, type IndexExec, type IndexMigrationLogger, type PartialIndexStatus } from './partial-index-probe.js';
-import { readTablePresence } from './read-probe.js';
+import {
+    buildMysqlDigestUniqueIndexSql,
+    countDuplicateKeys,
+    describeDuplicateKeys,
+    logProblem,
+    probeThenReplaceIndex,
+    quoteMysqlIdentifier,
+    reportRetiredShadowColumn,
+    resolveIndexSeamForTable,
+    type IndexExec,
+    type IndexMigrationLogger,
+    type PartialIndexStatus,
+} from './partial-index-probe.js';
+import { catalogFamilyOf, readTablePresence } from './read-probe.js';
 
 /** The one table this migration touches. */
 export const NOTIFICATION_PREFERENCE_TABLE = 'sys_notification_preference';
@@ -126,14 +142,26 @@ export const NOTIFICATION_PREFERENCE_NULL_SENTINELS: Readonly<Record<string, str
  * degradation messages cannot describe different keys.
  */
 export function notificationPreferenceIdentityKeyParts(): string[] {
+    return keyPartsIn((column) => column);
+}
+
+/** The key parts with every identifier spelled by `quote` — bare, or MySQL's backticks. */
+function keyPartsIn(quote: (name: string) => string): string[] {
     return NOTIFICATION_PREFERENCE_IDENTITY_INDEX_COLUMNS.map((column) => {
         const sentinel = NOTIFICATION_PREFERENCE_NULL_SENTINELS[column];
-        return sentinel === undefined ? column : `COALESCE(${column}, '${sentinel}')`;
+        return sentinel === undefined ? quote(column) : `COALESCE(${quote(column)}, '${sentinel}')`;
     });
 }
 
-/** `CREATE UNIQUE INDEX …` under the given name, over the NULL-safe key parts. Every row: no `WHERE`. */
-export function buildNotificationPreferenceIdentityIndexSql(indexName: string): string {
+/**
+ * `CREATE UNIQUE INDEX …` under the given name, over the NULL-safe key parts,
+ * in the spelling of the connected dialect (`client`). Every row: no `WHERE`.
+ * MySQL takes its own statement (module doc, "Where it reaches").
+ */
+export function buildNotificationPreferenceIdentityIndexSql(indexName: string, client?: string): string {
+    if (catalogFamilyOf(client) === 'mysql') {
+        return buildMysqlDigestUniqueIndexSql(indexName, NOTIFICATION_PREFERENCE_TABLE, keyPartsIn(quoteMysqlIdentifier));
+    }
     return (
         `CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ` +
         `ON ${NOTIFICATION_PREFERENCE_TABLE} (${notificationPreferenceIdentityKeyParts().join(', ')})`
@@ -233,11 +261,15 @@ export async function ensureNotificationPreferenceIdentityIndex(
         indexName: NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
         probeIndexName: NOTIFICATION_PREFERENCE_IDENTITY_PROBE_INDEX_NAME,
         buildSql: buildNotificationPreferenceIdentityIndexSql,
-        // [#26630] Selects PostgreSQL's constraint-aware drop and read-back.
+        // [#26630] Selects PostgreSQL's constraint-aware drop and read-back,
+        // and [#41873] MySQL's catalog-guarded order and index spelling.
         table: NOTIFICATION_PREFERENCE_TABLE,
         client: opts.client,
     });
-    if (outcome.status === 'created') return { status: 'created' };
+    if (outcome.status === 'created') {
+        reportRetiredShadowColumn(logger, NOTIFICATION_PREFERENCE_TABLE, outcome.retiredShadowColumn);
+        return { status: 'created' };
+    }
 
     const detail = outcome.detail ?? '';
     if (outcome.failedAt === 'replace') {
@@ -284,15 +316,18 @@ function reportDegradation(
         'and which of them applies to every user is unspecified';
 
     if (status === 'unsupported') {
-        // MySQL/MariaDB: no (unparenthesized) functional key parts. The previous
-        // index stays — ADR-0120 D3's degradation, kept rather than rebuilt.
+        // [#41873] A MySQL-family server with no functional key parts: MySQL
+        // before 8.0.13, and MariaDB. The previous index stays — ADR-0120 D3's
+        // degradation, kept rather than rebuilt.
         logProblem(
             logger,
             `[metadata-protocol] this database cannot build the NULL-safe notification preference index — ` +
                 `'${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on "${NOTIFICATION_PREFERENCE_TABLE}" stays ` +
                 `NULL-distinct on user_id over (${columns}). The system keeps looking healthy while ${consequence}. ` +
-                'There is no in-dialect fix: run this platform on SQLite/PostgreSQL for the guarantee, and meanwhile ' +
-                `watch for duplicates with: ${duplicateQuery}`,
+                'The index needs a functional key part, which this server refused (see the cause below): MySQL ' +
+                'before 8.0.13 and MariaDB have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL ' +
+                '8.0.13+ (or run on PostgreSQL/SQLite) and restart for the guarantee, and meanwhile watch for ' +
+                `duplicates with: ${duplicateQuery}`,
             detail,
         );
         return;

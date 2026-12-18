@@ -51,6 +51,8 @@ import { columnObjectOf, relationshipReferenceOf, resolvePathHops, type HopRefer
 import { datasetInvalidError, invalidMemberError } from '../dataset-refusal.js';
 import { type LikeShape } from '../like-pattern.js';
 import { textMatchPredicateSql, sqlDialectFor, type AnalyticsSqlDialect } from '../text-match-sql.js';
+// [#41875] The statement leaves in the executing dialect's identifier quote.
+import { lowerIdentifierQuotes } from '../sql-identifier-quote.js';
 import { whereContainsMembershipSql } from '../contains-membership-sql.js';
 import {
   readScopeJsonColumnClassResolver,
@@ -1464,7 +1466,10 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // count, and the request is answered from them — the executor's proof
     // that a grid it windows in memory is whole.
     const groupCount = groupCountRequestOf(query);
-    if (groupCount && sql.includes(GROUP_COUNT_WINDOW_SQL)) {
+    // [#41875] Asked in the statement's own spelling: on MySQL the window's
+    // alias left `assembleStatement` backtick-quoted.
+    const countWindow = lowerIdentifierQuotes(GROUP_COUNT_WINDOW_SQL, sqlDialectFor(ctx, objectName));
+    if (groupCount && sql.includes(countWindow)) {
       takeGroupCount(rows, groupCount, { limit: query.limit, offset: query.offset });
     } else if (groupCount && !hasWindow(query)) {
       answerWholeGrid(rows, groupCount);
@@ -1793,7 +1798,12 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     sql += orderSql;
     sql += windowClauseSql(query.limit, query.offset, dialect, orderSql !== '');
 
-    return { sql, params };
+    // [#41875] Every clause above spells its identifiers ANSI (`"name"`), which
+    // MySQL's stock `sql_mode` reads as a string literal. The whole statement
+    // is rendered in the dialect's identifier quote HERE, once, so the
+    // statement `execute` runs and the `/analytics/sql` echo stay one string
+    // (`sql-identifier-quote.ts`); every other dialect keeps its bytes.
+    return { sql: lowerIdentifierQuotes(sql, dialect), params };
   }
 
   // ── Helpers ──────────────────────────────────────────────────────

@@ -57,6 +57,8 @@ import { createHash } from 'node:crypto';
 // the row that holds them; an id-shaped file value that names no file refused.
 import { SeedDatasetFiles, type SeedFileClaims } from './seed-files.js';
 import type { SeedLandingResult } from './seed-applied-landed.js';
+// [#41938] A record that repeats the key of an earlier record of its dataset.
+import { SeedDatasetKeys, repeatedSeedKeyRefusal } from './seed-repeated-key.js';
 
 interface Logger {
   info(message: string, meta?: Record<string, any>): void;
@@ -2282,6 +2284,9 @@ export class SeedLoaderService implements ISeedLoaderService {
     let unownedRefusalLogged = false;
     /** [#34857] The blank-key refusal is logged once per dataset (every refused record is still reported). */
     let blankKeyRefusalLogged = false;
+    /** [#41938] The first record each key of this dataset was taken by; the repeat refusal is logged once per dataset. */
+    const datasetKeys = new SeedDatasetKeys();
+    let repeatedKeyRefusalLogged = false;
 
     // Pin a single `now()` snapshot for the entire dataset so multi-pass
     // loads see one logical clock — the M9 determinism guarantee for seeds.
@@ -2481,6 +2486,35 @@ export class SeedLoaderService implements ISeedLoaderService {
             blankKeyRefusalLogged = true;
             this.logger.error(`[SeedLoader] ${error.message}`, undefined, {
               object: objectName, recordIndex: i, fields: blankKeyFields,
+            });
+          }
+          continue;
+        }
+        // [#41938] A record that repeats the key an earlier record of this
+        // dataset took, in the modes that WRITE a matched row (`upsert`,
+        // `update`). The load reads the object's rows once, before the
+        // dataset, so under `upsert` both records missed and both were
+        // inserted, and every replay (every `update` load too) wrote both over
+        // the one row the key finds. The first record of a key loads; each
+        // later one is REFUSED here, on the same key as the blank-key refusal
+        // above reads (as authored, references not yet resolved), before
+        // anything of it is written. `ignore` never writes a matched row, so a
+        // repeated key there lands as stable rows and is left as it was. See
+        // `seed-repeated-key.ts`.
+        const firstIndex = mode === 'upsert' || mode === 'update'
+          ? datasetKeys.claim(seedLandedKey(record, externalId), i)
+          : undefined;
+        if (firstIndex !== undefined) {
+          errored++;
+          const error = repeatedSeedKeyRefusal(objectName, i, firstIndex, externalId, record, mode as 'upsert' | 'update');
+          errors.push(error);
+          allErrors.push(error);
+          // `error` (#4632): the record is dropped. Said once per dataset, as
+          // the blank-key refusal is; every refused record is in the result.
+          if (!config.dryRun && !repeatedKeyRefusalLogged) {
+            repeatedKeyRefusalLogged = true;
+            this.logger.error(`[SeedLoader] ${error.message}`, undefined, {
+              object: objectName, recordIndex: i, firstRecordIndex: firstIndex,
             });
           }
           continue;

@@ -238,6 +238,9 @@ export const META_LIST_OBJECT_STATEMENTS: Readonly<Record<string, (item: Record<
  *    package an object belongs to is ownership, ruled not a binding;
  *  - `position` — a position names the permission sets it distributes
  *    (`permissionSets`), which grant on objects: a read of other items;
+ *  - `position_extension` — [#41796] an adjustment names the permission sets
+ *    a position distributes in addition or no longer (`addSets[].name`,
+ *    `removeSets`), which grant on objects: a read of other items;
  *  - `queue` — a queue's members name positions (`members[].value`), which
  *    name permission sets that grant on objects: a read of other items;
  *  - `report` — bound to a dataset (`dataset`, `blocks[].dataset`), which
@@ -247,7 +250,7 @@ export const META_LIST_OBJECT_STATEMENTS: Readonly<Record<string, (item: Record<
  *    others.
  */
 export const META_LIST_OBJECT_FILTER_UNRULED: ReadonlySet<string> = Object.freeze(new Set([
-    'agent', 'book', 'dashboard', 'field', 'job', 'package', 'position', 'queue', 'report', 'skill',
+    'agent', 'book', 'dashboard', 'field', 'job', 'package', 'position', 'position_extension', 'queue', 'report', 'skill',
 ])) as ReadonlySet<string>;
 
 /**
