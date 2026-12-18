@@ -94,6 +94,20 @@ export interface AccountMenuProps {
 
 /** No `data` / `app` for the menu's scope: one object for every render. */
 const NO_SCOPE_INPUT: Record<string, unknown> = {};
+
+/**
+ * objectstack#41809 — the Account app as gated before the menu is first
+ * opened: no entries, so its rows' `requiresObject` names and API bindings
+ * are not read on every route (a `?names=` read of four platform objects,
+ * 46 KB on the dev CRM), only once the person reaches for the menu. One copy
+ * per served app item.
+ */
+const UNOPENED_APPS = new WeakMap<object, ServedApp>();
+function withoutEntries(app: ServedApp): ServedApp {
+  let gated = UNOPENED_APPS.get(app);
+  if (!gated) UNOPENED_APPS.set(app, (gated = { ...app, navigation: [], areas: [] }));
+  return gated;
+}
 /** A target that leaves the console: a scheme-qualified address. */
 const ABSOLUTE_HREF = /^[a-z][a-z0-9+.-]*:/i;
 
@@ -152,8 +166,11 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
 
   // The rows the Account app declares for this menu, as this member is shown
   // them. Drawn once the served `features` are in: before, a row whose
-  // predicate names a flag would be withheld and then appear.
-  const gates = useNavMemberGates(accountApp ?? NO_SCOPE_INPUT);
+  // predicate names a flag would be withheld and then appear. Read from the
+  // first time the trigger is reached for (hover, focus, open) on.
+  const [reached, setReached] = useState(false);
+  const reach = () => setReached(true);
+  const gates = useNavMemberGates(accountApp ? (reached ? accountApp : withoutEntries(accountApp)) : NO_SCOPE_INPUT);
   const sections: AccountMenuSections = accountMenuSections(
     features !== undefined && Array.isArray(accountApp?.navigation)
       ? navEntriesShownToMember(accountApp.navigation as NavigationItem[], gates)
@@ -226,8 +243,8 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
   );
 
   const menu = (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <DropdownMenu onOpenChange={(open) => open && reach()}>
+      <DropdownMenuTrigger asChild onPointerEnter={reach} onFocus={reach}>
         {trigger === 'avatar' ? (
           <Button
             ref={triggerRef}

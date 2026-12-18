@@ -8,14 +8,15 @@
  * to leave one round trip after that read answered. The root's prefetch
  * (`useAppObjectScopePrefetch`, mounted beside the permission read) now asks
  * them as soon as the app list names the app: the page list on every record
- * route, and the package list beside it under the same rule `AppContent`
+ * route, and the route's object beside it under the same rule `AppContent`
  * follows (objectstack#35455: not when the bundle answers a miss).
+ * objectstack#41809 — by name, never the package list.
  *
  * Only the root's prefetch is mounted here, so every read below is one the
  * root asked before `AppContent` exists.
  *
  * CONTROLs: an object's list route asks no page list; a bundle that is a miss
- * starts no package list beside the page list.
+ * starts no object read beside the page list.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -94,22 +95,24 @@ async function rootWaves(url: string, bundleOnTheWire: boolean, waveCount = 2): 
 afterEach(() => cleanup());
 
 describe('objectstack#35416 — the console root starts a record route\'s reads', () => {
-  it('a record route: the app list, then the page list and the package list together, before AppContent mounts', async () => {
+  it("a record route: the app list, then the page list and the route's object together, before AppContent mounts", async () => {
     const [first, second] = await rootWaves('/apps/crm/crm_account/record/r1', true);
     expect(first).toEqual(['app']);
-    expect(second).toEqual(expect.arrayContaining(['page', `object?package=${CRM}`]));
+    expect(second).toEqual(expect.arrayContaining(['page', 'object/crm_account']));
+    expect(second).not.toContain(`object?package=${CRM}`);
   });
 
   it("CONTROL: a bundle that is a miss starts the page list alone, as AppContent's rule says (objectstack#35455)", async () => {
     const [first, second] = await rootWaves('/apps/crm/crm_account/record/r1', false);
     expect(first).toEqual(['app']);
     expect(second).toContain('page');
-    expect(second).not.toContain(`object?package=${CRM}`);
+    expect(second).not.toContain('object/crm_account');
   });
 
   it("CONTROL: an object's list route asks no page list at the root", async () => {
     const waves = await rootWaves('/apps/crm/crm_account', true, 3);
     expect(waves.flat()).not.toContain('page');
-    expect(waves[1]).toContain(`object?package=${CRM}`);
+    expect(waves[1]).toContain('object/crm_account');
+    expect(waves.flat()).not.toContain(`object?package=${CRM}`);
   });
 });

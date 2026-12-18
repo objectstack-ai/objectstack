@@ -40,7 +40,8 @@
  * name. Added names are net of removed ones, so a reworded value or a moved line is none. A file with no `patch`
  * (too large for the API) leaves it `not measured`; a widening the patch cannot show is in `UNREAD_ITEMS`.
  *
- * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs`, the dogfood markers by
+ * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs` (every `Clause-②:` line, one at a time,
+ * taken at the strictest — #42042), the dogfood markers by
  * `label-write.mjs`' `landDogfoodMarkers`, and the lane's check run and the lane's workflow in the file list by
  * `land-dogfood-lane.mjs`' two verdicts — the readers the gates use. A marked PR is JUDGED on what the landing door
  * will read: the opt-in lane's `success` on this head (reading 1's check-runs) and a file list that leaves the lane
@@ -306,9 +307,19 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   }
 
   // -- declarations ----------------------------------------------------------------------------------------------------
-  const c2 = readClause2Line(body);
+  // #42042: EVERY `Clause-②:` line, each read alone by the one reader — a body folding two cards carries one line per
+  // card. Taken at the strictest: a malformed line anywhere reads malformed; else `yes` if any line says `yes`, the
+  // `narrowing` arm if any line names it (else `widening` if any does). One line or none reads as the whole body did.
+  const c2Lines = body.split(/\r?\n/).map((line) => readClause2Line(line)).filter((r) => r?.kind === 'declared' || r?.kind === 'malformed');
+  const c2Declared = c2Lines.filter((r) => r.kind === 'declared');
+  const c2 = c2Lines.length < 2 ? readClause2Line(body) : c2Declared.length < c2Lines.length ? c2Lines.find((r) => r.kind === 'malformed') : {
+    kind: 'declared',
+    value: c2Declared.some((r) => r.value === 'yes') ? 'yes' : 'no',
+    arm: c2Declared.some((r) => r.arm === 'narrowing') ? 'narrowing' : c2Declared.some((r) => r.arm === 'widening') ? 'widening' : null,
+    lines: c2Declared.map((r) => r.line),
+  };
   const mp = readMetadataProtocolLine(body);
-  const say = (key, r) => (r === null ? `no \`${key}:\` line` : r.kind === 'declared' ? `\`${key}: ${r.value}${r.arm ? ` (${r.arm})` : ''}\`` : `\`${key}:\` ${r.kind}${r.reason ? ` (${r.reason})` : ''}: ${r.line}`);
+  const say = (key, r) => (r === null ? `no \`${key}:\` line` : r.kind === 'declared' ? `\`${key}: ${r.value}${r.arm ? ` (${r.arm})` : ''}\`${r.lines ? ` (${r.lines.length} lines read together: ${r.lines.join(' · ')})` : ''}` : `\`${key}:\` ${r.kind}${r.reason ? ` (${r.reason})` : ''}: ${r.line}`);
   const bothRead = c2?.kind === 'declared' && mp?.kind === 'declared';
   {
     // The line against the diff: under `Clause-②: no`, a new key in a published `@object-ui/i18n` pack or a new name a
@@ -660,7 +671,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 6 → 17 with the diff comparison: a pack key or a published entry export under `Clause-②: no` flags.
   // Raised 17 → 20 with the namespace catalogues (#41716): a namespace key flags, a reworded one and a helper module do not.
   // Raised 20 → 21 with the `locales/` non-catalogue modules (`index.ts`, `registry.ts`, `rtl.ts`): no pack key there.
-  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 21,
+  // 21 → 25 (#42042): every `Clause-②:` line read — a mixed body in both orders, a bare `no` first, the one-line control.
+  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 25,
   // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
   'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 14,
   '+0/-0: the blob decides': 5,
@@ -805,6 +817,14 @@ export function selfTest() {
     t('⭐ a new `@object-ui/i18n` pack key under `Clause-②: no` flags, naming the first added key and counting the rest', [v(packNo, 'declarations'), at(packNo, 'declarations').evidence.includes('new pack key `logoUpload` in @object-ui/i18n (ui/packages/i18n/src/locales/en.ts; 3 more in 2 file(s))'), at(packNo, 'declarations').evidence.includes('`Clause-②: yes (widening)`')], [FLAG, true, true]);
     t('⭐ the same pack key under `Clause-②: yes (widening)` is ok, and the diff is not compared', [v(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('not compared')], [OK, true]);
     t('`no (narrowing)` is not compared: its arm owes more than a widening, and `yes (widening)` would drop it', [v(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('`(narrowing)` arm already owes more')], [OK, true]);
+    // #42042: a body folding two cards carries one `Clause-②:` line per card, and every line is read, at the strictest.
+    const MIXED = 'Clause-②: no (narrowing) — card A\nClause-②: yes (widening) — card B';
+    const mixed = widen(MIXED, [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]);
+    t('⭐ #42042: `no (narrowing)` first and `yes (widening)` second read together as `yes (narrowing)`, both lines named, and the Skills-docs line is owed', [v(mixed, 'declarations'), at(mixed, 'declarations').evidence.includes('`Clause-②: yes (narrowing)` (2 lines read together'), v(mixed, 'skills-docs')], [OK, true, FLAG]);
+    const bareFirst = widen('Clause-②: no — card A\nClause-②: yes (widening) — card B', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]);
+    t('⭐ #42042: a bare `no` FIRST no longer hides the `yes (widening)` below it — no false published-widening flag, the diff not compared', [v(bareFirst, 'declarations'), at(bareFirst, 'declarations').evidence.includes('not compared')], [OK, true]);
+    t('#42042, reverse order: a `(narrowing)` arm on the SECOND line still owes the Skills-docs line under `none`', v(read(fixture({ row: { body: bodyOf('Part of #500', 'Clause-②: yes (widening) — card B', 'Clause-②: no (narrowing) — card A', 'Metadata-protocol: none') } })), 'skills-docs'), FLAG);
+    t('⛔ CONTROL (#42042): ONE declaring line reads as the first-line reading did — no lines-read-together note', [v(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.startsWith('`Clause-②: yes (widening)` · `Metadata-protocol: none`')], [OK, true]);
     t('a reworded pack value and a moved key are no new key: ok under `no`', [addedPackKeys(hunk("-    title: 'A',", "+    title: 'B',", "+    // comment: x", "+      'continued: text',")), v(widen('Clause-②: no', [file(`${LOCALES}/fr.ts`, { patch: hunk("-    title: 'A',", "+    title: 'B',") })]), 'declarations')], [[], OK]);
     // PR #41707 at ad59ad31: three keys added to each of the 11 `marketplace` namespace catalogues, read clean before #41716.
     const NS = 'ui/packages/i18n/src/namespaces';

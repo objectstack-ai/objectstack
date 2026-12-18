@@ -145,7 +145,6 @@ import { getIcon } from '../utils/getIcon.js';
 import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment } from '../utils/appRoute.js';
 import { appRequiredObjectNames, readObjectPresence } from '../console/appObjectScope.js';
-import type { ReadNamesWithoutViews } from '../hooks/useObjectPresence.js';
 
 /** Keep the designer's own data attributes on the wrapper, drop the rest. */
 const splitDesigner = (props: Record<string, any>) => {
@@ -228,21 +227,18 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   //
   // objectstack#34244 — never by name: a `requiresObject` is by contract a
   // name the host may not register, and a by-name read answered it 404. The
-  // app's package list answers its own objects; the other names are asked in
-  // the presence read the route and the sidebar ask them in
+  // names are asked in the presence read the route and the sidebar ask them in
   // (`readObjectPresence`, the same names, so one request).
   const appPackageId =
     typeof activeApp?._packageId === 'string' && activeApp._packageId ? (activeApp._packageId as string) : undefined;
   // An `action` entry reads its action from the app's package (ADR-0150 D5),
   // as `UnifiedSidebar`'s do.
   const dispatchNavAction = useNavActionDispatch(appPackageId);
-  const capabilityScope = !metadata.readObjectScope
-    ? null
-    : appPackageId
-      ? (metadata.readObjectScope as ReadNamesWithoutViews)({ packageId: appPackageId, views: false })
-      : NO_CAPABILITY_SCOPE;
+  // objectstack#41809 — the app's package list is not read: every required
+  // name is asked in that presence read, as the sidebar's gate asks it.
+  const capabilityScope = !metadata.readObjectScope ? null : NO_CAPABILITY_SCOPE;
   const presence = metadata.readObjectScope
-    ? readObjectPresence(metadata.readObjectScope, appPackageId, appRequiredObjectNames(activeApp)).presence
+    ? readObjectPresence(metadata.readObjectScope, undefined, appRequiredObjectNames(activeApp)).presence
     : NO_CAPABILITY_SCOPE;
   const registeredObjects = capabilityScope ? capabilityScope.objects : metadata.objects;
   const registeredObjectNames = useMemo(
