@@ -47,6 +47,19 @@ export interface MysqlColumnCatalog {
   charset: string | null;
   collation: string | null;
   comment: string;
+  /**
+   * The server is MariaDB (`VERSION()` names it). MariaDB spells
+   * `COLUMN_DEFAULT` otherwise than MySQL 8 — a string literal comes quoted,
+   * a nullable column with no default reads as the text `NULL`, and `EXTRA`
+   * never says `DEFAULT_GENERATED` — so {@link restatedMysqlColumnSql} would
+   * write a wrong DEFAULT there; the caller declines the restatement.
+   */
+  mariadb: boolean;
+}
+
+/** Whether a `VERSION()` answer names a MariaDB server (e.g. `10.11.6-MariaDB-1:10.11.6+maria~ubu2204`). */
+export function isMariaDbServerVersion(version: unknown): boolean {
+  return typeof version === 'string' && /mariadb/i.test(version);
 }
 
 /** The row array of a `knex.raw` answer: mysql2 answers `[rows, fields]`. */
@@ -65,7 +78,7 @@ export async function readMysqlColumnCatalog(
   const row = rowsOf(
     await knex.raw(
       'SELECT DATA_TYPE AS dt, COLUMN_TYPE AS ct, IS_NULLABLE AS nl, COLUMN_DEFAULT AS dv, EXTRA AS ex, '
-        + 'CHARACTER_SET_NAME AS cs, COLLATION_NAME AS co, COLUMN_COMMENT AS cm '
+        + 'CHARACTER_SET_NAME AS cs, COLLATION_NAME AS co, COLUMN_COMMENT AS cm, VERSION() AS sv '
         + 'FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
       [table, column],
     ),
@@ -82,6 +95,7 @@ export async function readMysqlColumnCatalog(
     charset: row.cs ? String(row.cs) : null,
     collation: row.co ? String(row.co) : null,
     comment: String(row.cm ?? ''),
+    mariadb: isMariaDbServerVersion(row.sv),
   };
 }
 

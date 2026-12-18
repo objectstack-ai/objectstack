@@ -51,7 +51,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqlDriver } from './index.js';
-import { mysqlTextColumnDefault, unescapeMysqlColumnDefault } from './mysql-column-restatement.js';
+import { isMariaDbServerVersion, mysqlTextColumnDefault, readMysqlColumnCatalog, restatedMysqlColumnSql, unescapeMysqlColumnDefault } from './mysql-column-restatement.js';
+import { applyDriftOpInPlace } from './sql-driver-schema-sync.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 describe('#37333 §1 — reading MySQL information_schema DEFAULT spellings', () => {
@@ -77,6 +78,79 @@ describe('#37333 §1 — reading MySQL information_schema DEFAULT spellings', ()
     [String.raw`concat(_utf8mb4\'a\',_utf8mb4\'b\')`, undefined],
   ])('a TEXT column DEFAULT %j reads %j', (raw, expected) => {
     expect(mysqlTextColumnDefault(raw)).toEqual(expected);
+  });
+});
+
+/**
+ * MariaDB spells `COLUMN_DEFAULT` otherwise than MySQL 8 (a quoted literal,
+ * the text `NULL` for a nullable column with none, no `DEFAULT_GENERATED`),
+ * from its documented catalog shape — not measured on a MariaDB server here.
+ * Restated from that spelling, a widened nullable varchar with no default would
+ * be given `DEFAULT 'NULL'`; so on MariaDB the restatement is declined with a
+ * warning and the op keeps the form it had before #37333.
+ */
+describe('#37333 §1 — MariaDB: the catalog restatement is declined', () => {
+  const mariadbRow = {
+    dt: 'varchar', ct: 'varchar(40)', nl: 'YES', dv: 'NULL', ex: '',
+    cs: 'utf8mb4', co: 'utf8mb4_general_ci', cm: '', sv: '10.11.6-MariaDB-1:10.11.6+maria~ubu2204',
+  };
+  const fakeKnex = (row: Record<string, unknown>) => {
+    const ddl: string[] = [];
+    const knex: any = {
+      raw: vi.fn(async (sql: string, bindings?: unknown[]) => {
+        if (/information_schema\.COLUMNS/.test(sql)) return [[row], []];
+        ddl.push(`${sql} ${JSON.stringify(bindings ?? [])}`);
+        return [[], []];
+      }),
+    };
+    knex.raw.mockName('raw');
+    // `restatedMysqlColumnSql` inlines literals through `knex.raw('?', [v]).toQuery()`.
+    const lit = (v: string) => ({ toQuery: () => `'${v.replace(/'/g, "''")}'` });
+    return { knex, ddl, lit };
+  };
+
+  it.each([
+    ['10.11.6-MariaDB-1:10.11.6+maria~ubu2204', true],
+    ['11.8.2-MariaDB', true],
+    ['8.0.46', false],
+    ['8.4.3-commercial', false],
+    [undefined, false],
+  ])('VERSION() %j names MariaDB: %s', (version, expected) => {
+    expect(isMariaDbServerVersion(version)).toBe(expected);
+  });
+
+  it('the catalog read marks the server; restated as MySQL 8, the column would take DEFAULT \'NULL\' (why it is declined)', async () => {
+    const { knex, lit } = fakeKnex(mariadbRow);
+    const cat = await readMysqlColumnCatalog(knex, 't', 'c');
+    expect(cat?.mariadb).toBe(true);
+    const sql = restatedMysqlColumnSql({ raw: (_: string, [v]: [string]) => lit(v) } as any, cat!, { columnType: 'varchar(80)' });
+    expect(sql).toContain("DEFAULT 'NULL'");
+  });
+
+  it.each([
+    [{ type: 'widen_varchar', to: 80 }, 'ALTER TABLE ?? MODIFY ?? varchar(80) ["t","c"]'],
+    [{ type: 'relax_not_null' }, 'ALTER TABLE ?? MODIFY ?? varchar(40) NULL ["t","c"]'],
+    [{ type: 'tighten_not_null' }, 'ALTER TABLE ?? MODIFY ?? varchar(40) NOT NULL ["t","c"]'],
+  ])('%j on MariaDB: the pre-#37333 MODIFY, no catalog DEFAULT, and a warning', async (op, expected) => {
+    const { knex, ddl } = fakeKnex(mariadbRow);
+    const logger = quietLogger();
+    const host: any = { isMysql: true, isPostgres: false, dialectName: 'mysql', knex, logger, managedObjectFields: new Map() };
+    await expect(applyDriftOpInPlace.call(host, { ...op, table: 't', column: 'c' } as any)).resolves.toBe(true);
+    expect(ddl).toEqual([expected]);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/MariaDB server/));
+  });
+
+  it('control: the same row on MySQL 8 is restated whole', async () => {
+    const { knex, ddl } = fakeKnex({ ...mariadbRow, dv: null, sv: '8.0.46' });
+    knex.raw.mockImplementation(async (sql: string, bindings?: unknown[]) => {
+      if (sql === '?') return { toQuery: () => `'${String(bindings?.[0])}'` };
+      if (/information_schema\.COLUMNS/.test(sql)) return [[{ ...mariadbRow, dv: null, sv: '8.0.46' }], []];
+      ddl.push(sql);
+      return [[], []];
+    });
+    const host: any = { isMysql: true, isPostgres: false, dialectName: 'mysql', knex, logger: quietLogger(), managedObjectFields: new Map() };
+    await applyDriftOpInPlace.call(host, { type: 'widen_varchar', to: 80, table: 't', column: 'c' } as any);
+    expect(ddl).toEqual(['ALTER TABLE ?? MODIFY ?? varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL']);
   });
 });
 

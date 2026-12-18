@@ -172,7 +172,7 @@
 import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import { readMysqlColumnCatalog, restatedMysqlColumnSql } from './mysql-column-restatement.js';
+import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
@@ -548,6 +548,10 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
     // nullability alone dropped the DEFAULT, rounded a decimal(p,s) to
     // decimal(10,0) and cut a datetime(3) to whole seconds.
     const cat = await readMysqlColumnCatalog(this.knex, table, column);
+    // MariaDB spells the catalog's DEFAULT otherwise (see
+    // `MysqlColumnCatalog.mariadb`), so the restatement is declined there and
+    // the op keeps the form it had before #37333.
+    if (cat?.mariadb) return applyMariaDbDriftOpUnrestated.call(this, op, table, column, cat);
     const modify = async (change: Parameters<typeof restatedMysqlColumnSql>[2]): Promise<boolean> => {
       if (!cat) return false;
       await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${restatedMysqlColumnSql(this.knex, cat, change)}`, [table, column]);
@@ -597,6 +601,58 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
         return literal === undefined ? false : modify({ defaultSql: `(${literal})` });
       }
     }
+  }
+  this.logger.warn(`[schema-drift] ${op.type} on ${table}.${column} is unsupported on dialect '${this.dialectName}' — skipped`);
+  return false;
+}
+
+/**
+ * [#37333] The MariaDB arm of {@link applyDriftOpInPlace}: the ops as they ran
+ * before the catalog restatement, which reads MySQL 8's `COLUMN_DEFAULT`
+ * spelling and would write a wrong DEFAULT on MariaDB (a quoted literal
+ * restated with its quotes, `DEFAULT 'NULL'` on a nullable column with
+ * none). A `MODIFY` here restates the type, a char length and the
+ * nullability only, so it still drops the column's DEFAULT, and a warning
+ * says so. Not measured on a MariaDB server.
+ */
+async function applyMariaDbDriftOpUnrestated(
+  this: Pick<SchemaSyncHost, 'dialectName' | 'knex' | 'logger' | 'managedObjectFields'>,
+  op: DriftOp,
+  table: string,
+  column: string,
+  cat: MysqlColumnCatalog,
+): Promise<boolean> {
+  const colType = /char/i.test(cat.dataType) ? cat.columnType : cat.dataType;
+  const modify = async (definition: string): Promise<boolean> => {
+    this.logger.warn(
+      `[schema-drift] ${op.type} on ${table}.${column}: MariaDB server — the column is not restated from the catalog `
+        + '(its DEFAULT spelling differs from MySQL 8), so this MODIFY drops the column DEFAULT',
+    );
+    await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${definition}`, [table, column]);
+    return true;
+  };
+  switch (op.type) {
+    case 'relax_not_null':
+      return modify(`${colType} NULL`);
+    case 'tighten_not_null':
+      return modify(`${colType} NOT NULL`);
+    case 'widen_varchar':
+    case 'narrow_varchar':
+      if (op.type === 'narrow_varchar' && isTextFamilyColumn(cat.dataType)) {
+        return convertMysqlTextColumnToVarchar(this, table, column, op.to, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS);
+      }
+      return modify(`varchar(${op.to})`);
+    case 'drop_column':
+      await this.knex.raw('ALTER TABLE ?? DROP COLUMN ??', [table, column]);
+      return true;
+    case 'drop_column_default':
+      await this.knex.raw(
+        cat.nullable ? 'ALTER TABLE ?? ALTER COLUMN ?? SET DEFAULT NULL' : 'ALTER TABLE ?? ALTER COLUMN ?? DROP DEFAULT',
+        [table, column],
+      );
+      return true;
+    case 'set_column_default':
+      return setDeclaredColumnDefault.call(this, table, column);
   }
   this.logger.warn(`[schema-drift] ${op.type} on ${table}.${column} is unsupported on dialect '${this.dialectName}' — skipped`);
   return false;
