@@ -543,6 +543,14 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'preflight',
     why: "planned, not yet read — the same-origin `GET`, its closed hole set and its answer-to-param seeds are validated at parse (each hole and seed judged against the action's declared params), but no param dialog sends the read, shows the answer or fills a param until the console's param dialog reads it. A form control offered today would let an author declare a read nothing sends",
   },
+  // A param's own picker filters: live, written in code today.
+  {
+    kind: 'omit',
+    type: 'action',
+    path: 'params',
+    key: 'lookupFilters',
+    why: "a list of { field, operator, value } rules whose value may be a { $record } path into the row the dialog opens on, an attachedOnRead leaf included — no scalar rendering among the params row's columns, each of which is a translated label the form's i18n catalog carries. Its writers today are platform objects declared in code (the approval request's Reassign param, the user's Set manager param); offering it in Studio needs a structured filter control on the row, a form-face addition rather than a reconciliation",
+  },
 
   // #27945 — a lookup's pick autofill lands spec-first the same way: `planned`
   // in the liveness ledger, read by no form or grid until the ui card's lookup
