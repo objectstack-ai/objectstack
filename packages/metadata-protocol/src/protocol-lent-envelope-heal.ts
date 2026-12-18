@@ -37,9 +37,9 @@
  * later hydration of its row, so an install or enable in the same process that
  * serves a holder again builds it under that holder's envelope, as the next
  * boot would; so is an entry of a row bound to that holder by its own column
- * that wears another package's envelope meanwhile. [#41033] So is an entry the
- * hydrator laid wearing no envelope while a package (a disabled one included)
- * holds its name: a later lending (an enable, the sole-holder heal) is
+ * that wears another package's envelope meanwhile. [#41033] So is the entry of
+ * a package-less row the hydrator laid wearing no envelope while a package (a
+ * disabled one included) holds its name: a later lending (an enable, the sole-holder heal) is
  * followed, and that package's uninstall hands it back. ⛔ Only an entry the
  * slot still holds as registered: a later write, delete or hydration replaced
  * it and owns the slot.
@@ -111,17 +111,22 @@ const slotKey = (type: string, name: string, member: string | undefined) => `${t
  * envelope is recorded. One that wears none (`lender` undefined) takes the
  * place of a record already kept for its slot, so a hydration between an
  * uninstall and the next install does not drop what that install rebuilds
- * (record 7635185023, N4). [#41033] It is recorded too while a package holds
- * its name ({@link holdsName}, disabled packages included): its one holder was
- * disabled, or two held it, when the hydrator laid it, and a later lending
- * (an enable, an install, the sole-holder heal) is followed
+ * (record 7635185023, N4). [#41033] A package-less row is recorded too while
+ * a package holds its name ({@link holdsName}, disabled packages included):
+ * its one holder was disabled, or two held it, when the hydrator laid it, and a
+ * later lending (an enable, an install, the sole-holder heal) is followed
  * ({@link followLentEnvelope}) so that package's uninstall hands it back; a
- * removal's re-lay after {@link forgetLentEnvelope} is recorded again. A row of
- * a name no package holds is not: nothing can lend it an envelope until a
- * package that holds the name is installed, and that install's own hydration
- * of the type (the next list read) lays it. The uninstall heal records what it
- * rebuilt itself. The first record for a registry subscribes the heal to its
- * uninstalls, installs and enables.
+ * removal's re-lay after {@link forgetLentEnvelope} is recorded again. A
+ * package-less row of a name no package holds is not: nothing can lend it an
+ * envelope until a package that holds the name is installed, and that
+ * install's own hydration of the type (the next list read) lays it. ⛔ Nor is
+ * a row bound to a package by its own `package_id` column that wears no
+ * envelope (contract review 7845757790, S1): the registry counts the row's own
+ * binding among the name's holders, so asked here it would record every such
+ * row, and hand each back, and lift it at an install that ships its name,
+ * where `main` leaves it until the next restart. The uninstall heal records
+ * what it rebuilt itself. The first record for a registry subscribes the heal
+ * to its uninstalls, installs and enables.
  */
 export function recordLentEnvelope(
     registry: LentEnvelopeRegistry,
@@ -136,7 +141,8 @@ export function recordLentEnvelope(
         records?.rows.delete(key);
         return;
     }
-    if (row.lender === undefined && !records?.rows.has(key) && !holdsName(registry, row.canonicalType, name)) return;
+    if (row.lender === undefined && !records?.rows.has(key)
+        && (boundPackageOf(row.options.packageId) !== undefined || !holdsName(registry, row.canonicalType, name))) return;
     if (records === undefined) {
         if (typeof registry.onPackageUninstalled !== 'function') return;
         const created: Records = { rows: new Map() };
@@ -154,7 +160,8 @@ export function recordLentEnvelope(
  * [#41033] Whether any package holds `name` of `canonicalType`, a disabled one
  * included: the holder set the hydrator itself judges a package-less row by
  * (`packageScopedHoldersOf` over every package). One registry scan of the
- * type's keys, asked only for a row laid with no envelope and no record.
+ * type's keys, asked only for a package-less row laid with no envelope and no
+ * record.
  */
 function holdsName(registry: LentEnvelopeRegistry, canonicalType: string, name: string): boolean {
     if (typeof registry.packageScopedHoldersOf !== 'function') return false;
@@ -251,7 +258,7 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
             // [#41033] …and so is each expansion of a view container that the
             // package lent its envelope, for the same reason.
-            layHandedBackExpansions(registry, row, left);
+            layHandedBackExpansions(registry, records, row, left);
         }
         let hydration: Promise<boolean>;
         try {
@@ -259,11 +266,21 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         } catch (err) {
             hydration = Promise.reject(err);
         }
+        // [#41033, record 7845757790 N3] What the slot answers once the
+        // hydration failed, said as it is: at an uninstall the row (and a
+        // container's expansions under the gone package's names) was already
+        // stated with no envelope above, and a declined row's name was left
+        // to the other package's artifact.
+        const until = declined
+            ? 'its name is left to the item another package ships'
+            : left !== undefined
+                ? `it answers as its row states it, without package '${left}'s envelope`
+                : 'it answers as it did before';
         hydration.catch((err: unknown) => {
             console.warn(
                 `[Metadata] the stored ${row.type} '${row.name}' could not be laid into the registry again after `
                     + `${left === undefined ? 'an install or enable' : `package '${left}' was uninstalled`} `
-                    + `(${(err as Error)?.message ?? err}); it answers as it did before until the next restart.`,
+                    + `(${(err as Error)?.message ?? err}); ${until} until the next restart.`,
             );
         });
         // The bare-slot registration above ran before the hydrator's first
@@ -309,11 +326,18 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
  * other package's artifact. ⛔ The reconcile's record is not read here: the
  * names come from the row's own expansion.
  *
+ * ⛔ Nor a name whose slot another record of this registry still holds
+ * (contract review 7845757790, S2): a view item stored under the list's own
+ * name (`account.all_accounts`, the by-name override) beside the container is
+ * that record's to hand back, in its own turn of the heal, and a restart
+ * answers that item there. Stated here it was overwritten by the container's
+ * member, and its record, no longer holding the slot, was dropped.
+ *
  * ⛔ A host that carries no `expandRuntimeViewContainer` does not skip a
  * container silently: the heal says which container kept the gone package's
  * envelope on its views, and hands the row back as it would otherwise.
  */
-function layHandedBackExpansions(registry: LentEnvelopeRegistry, row: LentEnvelopeRow, left: string): void {
+function layHandedBackExpansions(registry: LentEnvelopeRegistry, records: Records, row: LentEnvelopeRow, left: string): void {
     if (row.canonicalType !== 'view') return;
     const container = withRowBinding(row.data, row.options.packageId);
     if (typeof row.host.expandRuntimeViewContainer !== 'function') {
@@ -331,8 +355,22 @@ function layHandedBackExpansions(registry: LentEnvelopeRegistry, row: LentEnvelo
         const sitting = registry.getItem?.(row.type, name) as { _packageId?: unknown; _provenance?: unknown } | undefined;
         if (sitting?._provenance !== 'package' || sitting._packageId !== left) continue;
         if (row.host.anotherPackageShips(row.type, name, left)) continue;
+        if (anotherRecordHolds(registry, records, row, name)) continue;
         registry.registerItem(row.type, stateTenantAuthorship(item), 'name');
     }
+}
+
+/**
+ * [#41033, contract review 7845757790 S2] Whether a record other than `row`'s
+ * (its own was taken off before the hand-back) still holds the bare slot of
+ * `name` of `row`'s type, as {@link stillHolds} judges it.
+ */
+function anotherRecordHolds(registry: LentEnvelopeRegistry, records: Records, row: LentEnvelopeRow, name: string): boolean {
+    for (const other of records.rows.values()) {
+        if (other === row || other.canonicalType !== row.canonicalType || other.name !== name) continue;
+        if (stillHolds(registry.getItem?.(other.type, other.name, undefined, other.member), other)) return true;
+    }
+    return false;
 }
 
 /**
