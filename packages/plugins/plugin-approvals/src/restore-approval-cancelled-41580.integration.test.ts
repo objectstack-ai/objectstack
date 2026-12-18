@@ -20,8 +20,9 @@
  *    the restore succeeds;
  *  - a detail row with its own approval, deleted with its master's cascade,
  *    refuses the master's entry, naming the detail;
- *  - with no approvals plugin, a row reading `pending` beside a cancelled
- *    `record_deleted` request restores: there is no judge, so no refusal;
+ *  - with the approvals plugin gone, the same entry restores reading
+ *    `pending` beside its cancelled request: there is no judge, so no
+ *    refusal;
  *  - `destroy()` empties the slot, and the key is the one the engine reads.
  *
  * ## The rig
@@ -88,11 +89,11 @@ afterEach(async () => {
 
 interface Rig {
   engine: ObjectQL;
-  svc?: ApprovalService;
-  plugin?: ApprovalsServicePlugin;
+  svc: ApprovalService;
+  plugin: ApprovalsServicePlugin;
 }
 
-async function boot(options: { approvals: boolean } = { approvals: true }): Promise<Rig> {
+async function boot(): Promise<Rig> {
   const engine = new ObjectQL();
   current = engine;
   engine.registerDriver(new SqlDriver({
@@ -108,26 +109,23 @@ async function boot(options: { approvals: boolean } = { approvals: true }): Prom
   await installDefaultOrganization(engine);
 
   const services: Record<string, unknown> = { objectql: engine };
-  let plugin: ApprovalsServicePlugin | undefined;
-  if (options.approvals) {
-    const ctx: any = {
-      getService: (name: string) => {
-        if (!(name in services)) throw new Error(`[Kernel] Service '${name}' not found`);
-        return services[name];
-      },
-      registerService: (name: string, svc: unknown) => { services[name] = svc; },
-      hook: () => {},
-      logger: { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} },
-    };
-    plugin = new ApprovalsServicePlugin();
-    await plugin.start(ctx);
-  }
-  return { engine, svc: services.approvals as ApprovalService | undefined, plugin };
+  const ctx: any = {
+    getService: (name: string) => {
+      if (!(name in services)) throw new Error(`[Kernel] Service '${name}' not found`);
+      return services[name];
+    },
+    registerService: (name: string, svc: unknown) => { services[name] = svc; },
+    hook: () => {},
+    logger: { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} },
+  };
+  const plugin = new ApprovalsServicePlugin();
+  await plugin.start(ctx);
+  return { engine, svc: services.approvals as ApprovalService, plugin };
 }
 
 /** Open an approval on a record, as the approval node does: the record then reads `pending`. */
 async function submit(rig: Rig, object: string, recordId: string): Promise<void> {
-  await rig.svc!.openNodeRequest({
+  await rig.svc.openNodeRequest({
     object, recordId, runId: `run_${recordId}`, nodeId: 'review', flowName: 'review',
     config: nodeConfig as any, submitterId: SUBMITTER,
     record: { id: recordId, title: recordId },
@@ -228,19 +226,17 @@ describe('[ADR-0148 D2] restoring a record deleted while its approval was pendin
     expect(await rowOf(rig.engine, DETAIL, 'X1')).toBeUndefined();
   });
 
-  it('control: with no approvals plugin there is no judge, and a row reading `pending` restores', async () => {
-    const rig = await boot({ approvals: false });
-    await rig.engine.insert(REQ, { id: 'LR4', title: 'Leave', approval_status: 'pending' }, { context: SYSTEM });
-    // The bookkeeping a cancelled approval would have left, written by hand.
-    await rig.engine.insert('sys_approval_request', {
-      id: 'req_lr4', object_name: REQ, record_id: 'LR4', status: 'cancelled', cancel_reason: 'record_deleted',
-      completed_at: new Date(Date.now() + 3_600_000).toISOString(),
-      node_config_json: JSON.stringify(nodeConfig),
-    }, { context: SYSTEM });
-    await rig.engine.delete(REQ, { where: { id: 'LR4' }, context: SYSTEM } as any);
+  it('control: with no approvals plugin bound there is no judge, and the same entry restores reading `pending`', async () => {
+    const rig = await boot();
+    await rig.engine.insert(REQ, { id: 'LR4', title: 'Leave', approval_status: 'draft' }, { context: SYSTEM });
+    await submit(rig, REQ, 'LR4');
+    await rig.engine.delete(REQ, { where: { id: 'LR4' }, context: asUser(SUBMITTER) } as any);
     const entry = await entryOf(rig.engine, 'LR4');
+    // The plugin goes; its cancelled request stays behind in the bookkeeping.
+    await rig.plugin.destroy();
+    expect((await requestsOf(rig.engine, 'LR4')).map((r) => [r.status, r.cancel_reason])).toEqual([['cancelled', 'record_deleted']]);
 
-    await expect(rig.engine.restore(String(entry.id), { context: SYSTEM })).resolves.toMatchObject({ recordId: 'LR4' });
+    await expect(rig.engine.restore(String(entry.id), { context: asUser(SUBMITTER) })).resolves.toMatchObject({ recordId: 'LR4' });
     expect((await rowOf(rig.engine, REQ, 'LR4')).approval_status).toBe('pending');
   });
 
@@ -248,7 +244,7 @@ describe('[ADR-0148 D2] restoring a record deleted while its approval was pendin
     const rig = await boot();
     expect(APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT).toBe(Symbol.for('objectstack.objectql.approvalCancelledRestoreJudge'));
     expect(typeof (rig.engine as any)[APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT]).toBe('function');
-    await rig.plugin!.destroy();
+    await rig.plugin.destroy();
     expect((rig.engine as any)[APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT]).toBeUndefined();
   });
 });
