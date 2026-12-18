@@ -66,9 +66,11 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
  * environment-wide `sys_metadata` rows a v18 cold boot refuses: an active,
  * environment-wide `permission` / `position` / `capability` row (the plurals included)
  * whose name a configured package holds, and which the boot holds against that
- * package (ADR-0048 N.3). [#42026] A permission set bound to a package of
- * another namespace is that package's own set: the boot does not refuse it,
- * so it is neither listed nor deleted.
+ * package (ADR-0048 N.3). [#42026] A permission set bound to a package that
+ * declares a namespace of its own (not the holder's, not a shared one such as
+ * `base`, not the holder's customization pair), of a name the platform does
+ * not request by its spelling, is that package's own set: the boot does not
+ * refuse it, so it is neither listed nor deleted.
  *
  * ## Why an offline step
  *
@@ -128,8 +130,9 @@ function jsonRow(row: SecurityCatalogOverlayRow, outcome?: SecurityCatalogOverla
 export default class MigrateSecurityCatalogOverlays extends Command {
   static override description =
     'List, and with --apply delete, the environment-wide permission-set, position and capability rows (plurals '
-    + 'included) over a name a configured package holds — the rows a v18 cold boot refuses; another namespace\'s '
-    + 'package\'s own permission set is left alone. Run before the first v18 boot.';
+    + 'included) over a name a configured package holds — the rows a v18 cold boot refuses; a permission set '
+    + 'stored for a package with a namespace of its own (not the holder\'s, not a shared one) is left alone. Run '
+    + 'before the first v18 boot.';
 
   static override examples = [
     '$ os migrate security-catalog-overlays',

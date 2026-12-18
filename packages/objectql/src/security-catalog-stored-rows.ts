@@ -12,9 +12,11 @@
  * the package overlay slots (a row bound to a package). The offline step boots
  * with hydration off and meets the same package-held reading
  * (`findPackageHeldSecurityCatalogNames`) with the stored rows read directly,
- * so it asks this module per row, never a second reading of its own: a row of
- * another namespace's package is that package's own set and holds nothing
- * against the declarer, so the step neither lists nor deletes it.
+ * so it asks this module per row, never a second reading of its own: a
+ * permission set of a package whose namespace does not meet the declarer's
+ * ({@link storedSecurityCatalogRowHeldAgainst}) is that package's own set and
+ * holds nothing against the declarer, so the step neither lists nor deletes
+ * it.
  */
 
 import { permissionSetHoldersMeet } from '@objectstack/core';
@@ -70,7 +72,12 @@ export function storedSecurityCatalogRowHeldAgainst(
  * stored permission set (`ownPermissionEnvelope`, metadata-protocol): its own
  * package's, or, for a row of a customization pair (ADR-0146) of a declarer
  * that ships an item of the name, the declarer's. Any other type, and an
- * unbound row, are judged without it.
+ * unbound row, are judged without it. One corner, by reading (#42026
+ * contract review N4): the pair's row is judged by its base in either
+ * registration order, while hydration grafts the base's envelope only where
+ * the base answers the name first; where two namespaces' packages ship it and
+ * the base registered second, the boot does not refuse that row, and this
+ * still answers it held.
  *
  * Read-only: it records nothing.
  */
