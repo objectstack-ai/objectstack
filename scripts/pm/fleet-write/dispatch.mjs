@@ -2733,7 +2733,9 @@ export async function sendFleetWrite(payload, deps = {}) {
     const one = await rest(api, `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
     if (one.status === 200 && one.json) {
       run = { id: run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null };
-      readAt = at;
+      // Only an answer that NAMES a status is a reading of it: a status-less 200 keeps the old status, and dating that
+      // old status to this later request would let a run read `queued` once count as unstarted at 150 s (`neverStarted`).
+      if (one.json.status != null) readAt = at;
     }
   }
   const ok = run.conclusion === 'success';
