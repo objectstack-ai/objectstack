@@ -13,7 +13,9 @@
  * accepts them. The platform stamps `created_at` and `updated_at` on every
  * stored row; the door now leaves the current row's read of either unjudged
  * under an ordering comparison, but not a `previous.` read, nor on a
- * `beforeInsert` hook (it can run before the stamp) or a read-event hook.
+ * `beforeInsert` hook below priority 10 (it runs before the stamp) or a
+ * read-event hook. A `beforeInsert` hook at priority 10 or above, the default
+ * included, runs after the stamp and is judged as a stored row (#34194).
  * The injected columns a stored row can hold `null` in (`owner_id`,
  * `created_by`, …) stay judged.
  *
@@ -175,9 +177,10 @@ describe('[#33246] the flow and hook publish doors judge an injected column by w
         }, 60_000);
     }
 
-    it('⭐ LIT — a `beforeInsert` hook whose condition orders `created_at` with no guard is still refused: it can run before the stamp', async () => {
+    it('⭐ LIT — a `beforeInsert` hook below priority 10 whose condition orders `created_at` with no guard is still refused: it runs before the stamp', async () => {
         const rig = await boot();
-        const item = { ...hookOn('hook_before_insert', SINCE), events: ['beforeInsert'] };
+        const item = { ...hookOn('hook_before_insert', SINCE), events: ['beforeInsert'], priority: 5 };
+        expect(atBuild('hooks', item), 'os build refuses it too').toHaveLength(1);
         const err: any = await rig.publish('hook', item);
         expect(err, 'the publish was admitted').toBeInstanceOf(Error);
         expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -185,5 +188,14 @@ describe('[#33246] the flow and hook publish doors judge an injected column by w
         expect(issues, JSON.stringify(err.issues)).toHaveLength(1);
         expect(issues[0].message).toContain('`record.created_at`');
         expect(await rig.state('hook', item.name)).toEqual(['draft']);
+    }, 60_000);
+
+    it('[#34194] a `beforeInsert` hook at the default priority whose condition orders `created_at` publishes, as `os build` accepts it: it runs after the stamp', async () => {
+        const rig = await boot();
+        const item = { ...hookOn('hook_before_insert_default', SINCE), events: ['beforeInsert'] };
+        expect(atBuild('hooks', item), SINCE).toEqual([]);
+        const err: any = await rig.publish('hook', item);
+        expect(err?.issues ?? err, `${SINCE}: the door refused`).toBeUndefined();
+        expect(await rig.state('hook', item.name)).toEqual(['active']);
     }, 60_000);
 });
