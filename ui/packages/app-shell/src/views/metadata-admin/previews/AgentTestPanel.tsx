@@ -47,6 +47,7 @@ import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Loader2, 
 import { Button, Input, Switch, cn } from '@object-ui/components';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
+import { useDisplayLocale } from '@object-ui/i18n';
 import {
   AiAgentRunRefusalReasonSchema,
   type AiAgentRunAllowanceError,
@@ -606,14 +607,18 @@ export function allowanceSpentUntil(error: AgentRunRefusal, now = Date.now()): n
   return Number.isFinite(at) && at > now ? at : null;
 }
 
-/** `resetsAt` as a date and time in the panel's locale. */
-export function formatAllowanceResetsAt(resetsAt: string, locale?: string): string {
+/**
+ * `resetsAt` as a date and time in the panel's locale, else the display locale
+ * (`useDisplayLocale()`): never the machine's locale, which `undefined` would be.
+ */
+export function formatAllowanceResetsAt(resetsAt: string, locale: string | undefined, displayLocale: string): string {
   const at = new Date(resetsAt);
+  const options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
   try {
-    return at.toLocaleString(locale || undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    return at.toLocaleString(locale || displayLocale, options);
   } catch {
-    // A locale tag the runtime does not know.
-    return at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    // A malformed panel locale tag: the display locale answers instead.
+    return at.toLocaleString(displayLocale, options);
   }
 }
 
@@ -626,6 +631,7 @@ export function formatAllowanceResetsAt(resetsAt: string, locale?: string): stri
  */
 function AllowanceRefusedNotice({ error, locale }: { error: AiAgentRunAllowanceError; locale?: string }) {
   const sentence = isZhLocale(locale) ? error.message || error.details.messageEn : error.details.messageEn || error.message;
+  const displayLocale = useDisplayLocale();
   return (
     <Notice
       testId="agent-run-allowance-refused"
@@ -634,7 +640,7 @@ function AllowanceRefusedNotice({ error, locale }: { error: AiAgentRunAllowanceE
       title={tFormat('engine.agentRun.refused.title', locale, { reason: sentence })}
     >
       <p className="text-sm text-muted-foreground" data-testid="agent-run-allowance-resets">
-        {tFormat('engine.agentRun.allowance.resetsAt', locale, { date: formatAllowanceResetsAt(error.details.resetsAt, locale) })}
+        {tFormat('engine.agentRun.allowance.resetsAt', locale, { date: formatAllowanceResetsAt(error.details.resetsAt, locale, displayLocale) })}
       </p>
       <p className="text-xs text-muted-foreground">{tr('engine.agentRun.refused.noCost', locale)}</p>
     </Notice>

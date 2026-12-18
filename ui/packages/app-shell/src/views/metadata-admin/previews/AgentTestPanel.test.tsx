@@ -410,7 +410,7 @@ describe('#41765 AgentTestPanel — the week\'s AI allowance is spent (a host\'s
     expect(box.textContent).toContain('Not run: Your AI allowance for this week is used up.');
     expect(box.textContent).not.toContain('本周');
     expect(screen.getByTestId('agent-run-allowance-resets').textContent).toBe(
-      `Your AI allowance frees up by itself from ${formatAllowanceResetsAt(resetsAt)}.`,
+      `Your AI allowance frees up by itself from ${formatAllowanceResetsAt(resetsAt, undefined, 'en')}.`,
     );
     expect(box.textContent).toMatch(/model was not called/i);
     expect(screen.queryByTestId('agent-run-unknown')).toBeNull();
@@ -438,7 +438,7 @@ describe('#41765 AgentTestPanel — the week\'s AI allowance is spent (a host\'s
     typeRecord('T-0990');
     fireEvent.click(runButton());
     expect((await screen.findByTestId('agent-run-allowance-resets')).textContent).toBe(
-      `Your AI allowance frees up by itself from ${formatAllowanceResetsAt(resetsAt)}.`,
+      `Your AI allowance frees up by itself from ${formatAllowanceResetsAt(resetsAt, undefined, 'en')}.`,
     );
     await waitFor(() => expect(screen.queryByText(/running/i)).toBeNull());
     expect(runButton().disabled).toBe(true);
@@ -460,7 +460,7 @@ describe('#41765 AgentTestPanel — the week\'s AI allowance is spent (a host\'s
     expect(box.textContent).toContain('没有运行：本周的 AI 额度已用完');
     expect(box.textContent).not.toContain('Your AI allowance');
     expect(screen.getByTestId('agent-run-allowance-resets').textContent).toBe(
-      `AI 额度将于 ${formatAllowanceResetsAt(resetsAt, 'zh-CN')} 起自动恢复。`,
+      `AI 额度将于 ${formatAllowanceResetsAt(resetsAt, 'zh-CN', 'en')} 起自动恢复。`,
     );
   });
 
