@@ -2376,8 +2376,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // both over the one row the key finds. The load now keeps the first and
   // refuses the rest; this rule refuses the dataset when it is published.
   // `ignore` (the default) never writes a matched row and is not judged. GATING on all three commands and
-  // on the runtime `seed` door. Reads the dataset's own records alone, so it
-  // judges a `seed` write at the door exactly as on the CLI.
+  // on the runtime `seed` door. [#41986] It also judges two writing datasets of
+  // one object in one package that name one key and set a column both name to
+  // different values (they rewrote the row on every load). That half needs the
+  // package's other datasets, so the runtime door, which sees the one `seed`
+  // item being written, cannot judge it: there the load refuses it instead.
   {
     name: 'validateSeedRepeatedKeys',
     tier: 'gating',
