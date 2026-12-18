@@ -3695,7 +3695,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       skills: {
         label: "技能",
-        helpText: "技能名稱（Agent→Skill→Tool 架構）"
+        helpText: "這個 AI 代理使用的技能。只列出它所在應用能用的技能；標出原因的技能會讓它執行失敗。"
       },
       webSearch: {
         label: "Web Search",

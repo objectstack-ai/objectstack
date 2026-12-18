@@ -225,7 +225,21 @@ skill it names must exist and be an `ask`-surface skill (`surface: 'ask'` or
 by `os validate` and the package build, by the publish door, and by the install
 door (`422 VALIDATION_ERROR`, nothing installed). The build cannot see skills
 the platform registers at runtime, so skill existence is judged at publish and
-at install, against the environment's skills and the package's own. A package
+at install, against the environment's skills and the package's own. At publish
+each name must also resolve the way the agent's run resolves it (ADR-0150 D3):
+the agent's own package or its customization pair first, then a single holder
+among the packages its package declares as dependencies and the platform's
+built-in skills, which count side by side. An environment skill that belongs to
+no package resolves only for an agent bound to no package; for an agent in a
+package it is named in the refusal, never used. A name that only a package
+outside those dependencies holds,
+that two holders in that reach hold (two dependency packages, or one of them and
+a platform skill), or whose own-package holder is switched off is refused at
+publish. For an agent bound to no package, an environment skill of the name
+that is switched off is refused the same way. Studio's skill picker marks a
+refused name with the reason. It reads only the served skill list, which hides
+a built-in skill behind a package's own skill of the same name, so in that one
+case the picker can disagree with the publish door; the door decides. A package
 with `scope: 'system'` or `'cloud'` is the platform's own and is exempt at
 build; the install door judges every package, since the platform's own never
 arrive through it, and every agent the install would register: a package's own,

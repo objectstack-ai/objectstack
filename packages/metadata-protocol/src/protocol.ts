@@ -382,6 +382,7 @@ import { refuseUnmintableMetaType } from './protocol-unmintable-meta-type.js';
 // [#25467 cut 33] The deployment's SDUI component manifest, and the load-time page `requires` report against it.
 import { reportPageRequiresAbsentAtLoad, resolveSduiManifest } from './protocol-sdui-manifest.js';
 // [#25467 cut 35] The environment's own `sys_metadata` rows: the family read, the one-row read, the served row and the package-less address.
+import { platformSkillHolderRows } from './protocol-agent-skill-platform-rows.js';
 import { findEnvironmentRow, findEnvironmentRows, findServedOverlayRow, packagelessAddress, packagelessContentPackage } from './protocol-environment-rows.js';
 // [#25467 cut 35] The stored rows of a collection, folded over the registered ones.
 import { foldStoredCollection, type StoredCollectionTargetFold } from './protocol-stored-collection-fold.js';
@@ -1952,6 +1953,7 @@ export class ObjectStackProtocolImplementation implements
             settledNotifyChannelRoster: (...a) => this.settledNotifyChannelRoster(...a),
             tenancyPostureInForce: (...a) => this.tenancyPostureInForce(...a),
             servicesRegistry: () => this.getServicesRegistry,
+            platformSkillRows: () => platformSkillHolderRows(readEngine, (...a) => this.findEnvironmentRows(...a), (...a) => this.convertStoredItem(...a)),
         };
         return host;
     }

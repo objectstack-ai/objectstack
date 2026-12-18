@@ -224,3 +224,9 @@ export * from './package-closure.js';
 // runtime) judges a bare name by the one rule the runtime resolves it with.
 // `@objectstack/core` re-exports every name, so its public API is unchanged.
 export * from './package-scoped-resolution.js';
+
+// [ADR-0150 D3, ADR-0164 D1] Which skill each name in a customer agent's
+// `skills[]` means — the one judgement the publish door (`@objectstack/lint`),
+// Studio's skill picker and the hosted run share, so an agent the door admits
+// never fails a run on a skill that does not resolve.
+export * from './agent-skill-resolution.js';
