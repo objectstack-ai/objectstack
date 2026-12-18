@@ -16,7 +16,9 @@ protocol this repository serves. The producer is cloud's AI service
 (cloud#5687 for the run, cloud#5688 for the write-back and the run store).
 Every success body is the platform envelope `{ success: true, data }`, and
 each response schema here is the `data` payload. A failure body is
-`{ success: false, error }` with `error` an `AiAgentRunErrorSchema`.
+`{ success: false, error }` with `error` an `AiAgentRunErrorSchema`, or,
+on a host that meters AI by a weekly allowance, its allowance refusal
+(`makeAiAgentRunErrorSchema`: 429, the host's registered code).
 
 The framework door answers ahead of any handler, with no `details`
 (`packages/runtime` `domains/ai.ts`): 401 UNAUTHENTICATED for a caller with
@@ -42,8 +44,8 @@ reason where `AiAgentRunRefusalReasonSchema` names one; it costs nothing.
 ## TypeScript Usage
 
 ```typescript
-import { AiAgentRunSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema } from '@objectstack/spec/api';
-import type { AiAgentRun, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter } from '@objectstack/spec/api';
+import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter } from '@objectstack/spec/api';
 
 // Validate data
 const result = AiAgentRunSchema.parse(data);
@@ -113,6 +115,21 @@ const result = AiAgentRunSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **code** | `string` | ✅ | Error code of the failure, as the failing step answered it |
 | **message** | `string` | ✅ | Why the run failed, in words the panel shows. A sentence that holds no field value and no reply text (ADR-0164 point 7): a failing step's own message can quote record content, so it is never copied here verbatim. At most 500 characters |
+
+
+---
+
+## AiAgentRunAllowanceDetails
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **messageEn** | `string` | ✅ | The refusal sentence in English (error.message is the host's own language) |
+| **upgrade** | `boolean` | optional | true: the next step is upgrading the plan |
+| **topUp** | `boolean` | optional | true: a credit pack lifts the week, so buying one continues now |
+| **resetsTonight** | `boolean` | optional | Whether the allowance resets at tonight's calendar boundary; a weekly window says when in resetsAt |
+| **resetsAt** | `string` | ✅ | When the allowance starts freeing up again (ISO 8601); no new run before it |
 
 
 ---
