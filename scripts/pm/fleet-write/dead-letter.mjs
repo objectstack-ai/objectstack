@@ -40,8 +40,8 @@
  * prints NEVER STARTED, so its run carries no guarantee to break. So until `UNSTAMPED_ACCEPTED_UNTIL` the envelope
  * admits a payload WITHOUT `dispatched_at` and the relay runs it with no age judgement, saying so on one line; from
  * that instant (on the judging clock) a missing stamp is refused by name like any other envelope key. A stamped
- * payload is judged in full throughout. The window is one week past the day this was written; it retires by the
- * clock, with no second change.
+ * payload is judged in full throughout. The window closes at the instant `UNSTAMPED_ACCEPTED_UNTIL` names
+ * (2026-12-25T00:00Z); it retires by the clock, with no second change.
  *
  * ## The two numbers, and their order against the seat's ceilings
  *
