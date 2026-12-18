@@ -40,7 +40,8 @@
  *   - `RESTORE_PACKAGE_UNINSTALLED`: an object of the entry is no longer
  *     registered;
  *   - `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was
- *     pending, that delete cancelled the approval, and the row would come back
+ *     in progress (a request pending, or between two of its steps), that
+ *     delete ended the approval, and the row would come back
  *     still reading the pending status with no request left to decide it. The
  *     approvals plugin judges it, through the internal engine slot
  *     {@link APPROVAL_CANCELLED_RESTORE_JUDGE}; with no judge bound there is
@@ -114,11 +115,14 @@ export interface ApprovalCancelledRow {
 
 /**
  * The approvals plugin's judgement over an entry's rows: the rows whose
- * approval was pending when the delete at `deletedAt` removed them, was
- * cancelled by that delete, and whose snapshot still reads the pending status
- * in that approval's status field. A row absent from the answer is not
- * refused. The judge reads its own bookkeeping; a read it cannot make is
- * thrown, never answered as "nothing to refuse".
+ * approval the entry's delete ended (a pending request cancelled, or an
+ * approval between two of its steps marked abandoned) and whose snapshot
+ * still reads the pending status in that approval's status field. A row
+ * absent from the answer is not refused. `deletedAt` is the entry's
+ * `deleted_at`, the instant the delete operation opened its capture, before
+ * its cascade walk (`capture.ts`): no effect of this delete, on any row of
+ * the entry, is stamped earlier. The judge reads its own bookkeeping; a read
+ * it cannot make is thrown, never answered as "nothing to refuse".
  */
 export type ApprovalCancelledRestoreJudge = (
   rows: ReadonlyArray<{ readonly object: string; readonly id: string; readonly values: Readonly<Record<string, unknown>> }>,
@@ -226,8 +230,8 @@ function packageUninstalledRefusal(entryId: string, object: string): Error {
 }
 
 /**
- * `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was
- * pending, the delete cancelled that approval, and the row would come back
+ * `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was in
+ * progress, the delete ended that approval, and the row would come back
  * reading the pending status in `field`, which no request will ever decide.
  * Permanent: ADR-0148 D2 writes a row back as it stood, so the restore cannot
  * put the record back as not submitted.
@@ -237,11 +241,12 @@ function approvalCancelledRefusal(entryId: string, row: ApprovalCancelledRow): E
   err.code = 'RESTORE_APPROVAL_CANCELLED';
   return stampRefusal(
     err,
-    'This record cannot be restored: it was deleted while its approval was in progress, and that approval was cancelled. ' +
-      'Create the record again and submit it for approval.',
+    `This cannot be restored: the '${row.object}' record '${row.id}' it would bring back was deleted while its approval ` +
+      `was in progress, and that approval was cancelled. Create that '${row.object}' record again and submit it for approval.`,
     `Recycle-bin entry '${entryId}' holds '${row.object}' '${row.id}', whose '${row.field}' reads the pending status of an ` +
-      "approval that this entry's delete cancelled (cancel reason 'record_deleted'). A restore writes a row back as it " +
-      'stood, so the record would come back in approval with no request left to decide it.',
+      "approval that this entry's delete ended (a pending request cancelled with reason 'record_deleted', or an approval " +
+      'between two of its steps marked abandoned). A restore writes a row back as it stood, so the record would come back ' +
+      'in approval with no request left to decide it.',
     { object: row.object, recordId: row.id, field: row.field, entryId },
   );
 }
@@ -582,7 +587,7 @@ async function judgeRestore(
     if (!this._registry.getObject(row.object)) throw packageUninstalledRefusal(entryId, row.object);
   }
   // 1b. No row comes back reading the pending status of an approval its own
-  //     delete cancelled. Asked of the approvals plugin once for every row (a
+  //     delete ended. Asked of the approvals plugin once for every row (a
   //     detail row can carry its own approval); the first refused row in
   //     snapshot order is named. No judge bound: no approvals, nothing to refuse.
   const judge = this.approvalCancelledRestoreJudge;

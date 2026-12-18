@@ -113,7 +113,7 @@ import {
 import {
   reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal,
 } from './reassign-refusal-user-message.js';
-import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
+import { RECORD_DELETED_ABANDON_REASON, RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
   flowNameOfProcess,
   localizeRequestLabels,
@@ -7292,7 +7292,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const snapshot = parseJson<Record<string, unknown>>(latest.node_config_json, {});
       await this.engine.update('sys_approval_request', {
         id: latest.id, updated_at: now,
-        node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: { at: now, reason: 'the record was deleted.' } }),
+        node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: { at: now, reason: RECORD_DELETED_ABANDON_REASON } }),
       }, { context: SYSTEM_CTX });
     }
     await this.clearMarks(rows);

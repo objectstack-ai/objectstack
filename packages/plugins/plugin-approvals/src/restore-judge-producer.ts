@@ -4,7 +4,7 @@
  * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] The approvals
  * plugin's judge for the recycle bin's restore (`@objectstack/objectql`
  * `recycle-bin/restore.ts`): which rows of an entry would come back reading the
- * pending status of an approval that the entry's own delete cancelled. The
+ * pending status of an approval that the entry's own delete ended. The
  * engine refuses such an entry `409 RESTORE_APPROVAL_CANCELLED`.
  *
  * ## Why the approvals plugin answers
@@ -25,38 +25,65 @@
  *
  * A row is refused when all three hold:
  *
- *  - a request on it is `cancelled` with reason `record_deleted`;
- *  - that cancel is this entry's delete: its `completed_at` is at or after the
- *    entry's `deleted_at` (the bin writes the entry before the row goes, and
- *    the cancel runs after the delete), so a request a delete voided in an
- *    earlier life of the same id is not this entry's. Both instants are
- *    compared to the second, so a store that keeps one of them at a coarser
- *    precision does not reorder them. An entry whose `deleted_at` does not
- *    read as an instant is judged with no lower bound;
+ *  - this plugin's own rows say a delete ended the row's approval, in one of
+ *    two shapes:
+ *     - a request on it is `cancelled` with reason `record_deleted`: the
+ *       delete found it pending (`cancelForDeletedRecord`), the cancel's
+ *       instant is its `completed_at`;
+ *     - [ADR-0162 D5, "the hold"] a decided (`approved` or `rejected`)
+ *       request on it carries the abandoned mark with the reason
+ *       {@link RECORD_DELETED_ABANDON_REASON}: the delete landed between two
+ *       steps of an approval whose object closes on its outcome, where the
+ *       decision is held back and the field keeps `pending`, so no request
+ *       was pending to cancel (`endApprovalsOfDeletedRecord`). The mark's
+ *       instant is its `at`;
+ *  - that instant is at or after the entry's `deleted_at`, so a delete of an
+ *    earlier life of the same id is not this entry's. The engine stamps
+ *    `deleted_at` when the delete operation opens its capture, before the
+ *    cascade walk (`@objectstack/objectql` `recycle-bin/capture.ts`), so the
+ *    bound holds for every row of the entry: the root, whose hook runs after
+ *    the entry is written, and each member, whose delete the walk runs (and
+ *    whose hook runs) before it. Both instants are compared to the second,
+ *    so a store that keeps one of them at a coarser precision does not
+ *    reorder them. An entry whose `deleted_at` does not read as an instant
+ *    is judged with no lower bound;
  *  - the snapshot row still reads `pending`, the value the approval's opening
- *    mirrors (`ApprovalService.openNodeRequest`), in that request's
- *    `approvalStatusField`. A row the app wrote back to another value before
- *    the delete restores, and so does a row of an approval that mirrors no
- *    status field: nothing false comes back on it.
+ *    mirrors (`ApprovalService.openNodeRequest`) and a held-back decision
+ *    keeps, in that request's `approvalStatusField`. A row the app wrote back
+ *    to another value before the delete restores, and so does a row of an
+ *    approval that mirrors no status field.
  *
  * Every row of the entry is judged: a detail row can carry its own approval.
  *
  * ## Reads
  *
- * One SYSTEM walk of the request table per object of the entry, by the rows'
- * ids, a page at a time by key. A read that fails, or a walk the store cut
- * short, is thrown, so the restore fails and writes nothing:
+ * One SYSTEM walk of the request table per object of the entry and per
+ * {@link REQUEST_ID_BATCH} of its rows' ids, as the bin's own snapshot read
+ * batches them, a page at a time by key. A read that fails, or a walk the
+ * store cut short, is thrown, so the restore fails and writes nothing:
  * reading it as "no request" would bring the record back in approval.
  */
 
 import { keysetWalk } from '@objectstack/types';
-import { RECORD_DELETED_CANCEL_REASON } from './record-deleted-cancel-note.js';
+import { ABANDONED_SNAPSHOT_KEY } from './lifecycle-hooks.js';
+import { RECORD_DELETED_ABANDON_REASON, RECORD_DELETED_CANCEL_REASON } from './record-deleted-cancel-note.js';
 
 /** The approvals plugin's own bookkeeping reads run as SYSTEM, as the lock hooks' do. */
 const SYSTEM_CTX = { isSystem: true, positions: [] as string[], permissions: [] as string[] };
 
 /** How many requests one page of the judge's walk reads. */
 const REQUEST_PAGE_SIZE = 200;
+
+/**
+ * How many record ids one walk names in its `$in`: the bin's own snapshot read
+ * batch (`SNAPSHOT_READ_BATCH` in `@objectstack/objectql`
+ * `recycle-bin/capture.ts`), which stays under every store's bound-parameter
+ * cap. An entry holding more rows of one object is walked once per batch.
+ */
+export const REQUEST_ID_BATCH = 500;
+
+/** The decisions a passage holds back, on which the abandoned mark of a deleted record's approval stands. */
+const HELD_BACK_DECISIONS = ['approved', 'rejected'];
 
 /** The status value an approval's opening mirrors onto the record. */
 const PENDING_STATUS = 'pending';
@@ -99,19 +126,41 @@ function secondOf(value: unknown): number | undefined {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
 }
 
-/** The `approvalStatusField` a request's config snapshot names, or `undefined`. */
-function statusFieldOf(nodeConfig: unknown): string | undefined {
+/** A request's config snapshot as an object, or `undefined` when it does not read as one. */
+function configOf(nodeConfig: unknown): Record<string, unknown> | undefined {
   let config: unknown = nodeConfig;
   if (typeof config === 'string') {
     try { config = JSON.parse(config); } catch { return undefined; }
   }
-  const field = config && typeof config === 'object' ? (config as Record<string, unknown>).approvalStatusField : undefined;
+  return config && typeof config === 'object' ? (config as Record<string, unknown>) : undefined;
+}
+
+/** The `approvalStatusField` a request's config snapshot names, or `undefined`. */
+function statusFieldOf(config: Record<string, unknown> | undefined): string | undefined {
+  const field = config?.approvalStatusField;
   return typeof field === 'string' && field !== '' ? field : undefined;
 }
 
 /**
+ * The instant a delete ended the approval `request` belongs to, or `undefined`
+ * when this plugin's rows say no delete did: a request the delete cancelled
+ * answers its `completed_at`; a decided request whose abandoned mark names the
+ * deletion answers the mark's `at` (see the header).
+ */
+function deleteEndedAt(request: Record<string, unknown>, config: Record<string, unknown> | undefined): unknown {
+  if (request.status === 'cancelled') {
+    return request.cancel_reason === RECORD_DELETED_CANCEL_REASON ? request.completed_at : undefined;
+  }
+  if (!HELD_BACK_DECISIONS.includes(String(request.status))) return undefined;
+  const mark = config?.[ABANDONED_SNAPSHOT_KEY];
+  if (!mark || typeof mark !== 'object') return undefined;
+  const { reason, at } = mark as { reason?: unknown; at?: unknown };
+  return reason === RECORD_DELETED_ABANDON_REASON ? at : undefined;
+}
+
+/**
  * The rows of an entry that would come back reading the pending status of an
- * approval the entry's delete cancelled, in the order `rows` lists them, each
+ * approval the entry's delete ended, in the order `rows` lists them, each
  * once (see the header for the three conditions).
  */
 export async function approvalCancelledRows(
@@ -128,50 +177,58 @@ export async function approvalCancelledRows(
     idsByObject.set(row.object, ids);
   }
   const floor = secondOf(deletedAt);
-  /** object, id → the status fields a cancel of this delete mirrored onto it. */
+  /** object, id → the status fields an approval this delete ended mirrored onto it. */
   const fieldsOf = new Map<string, string[]>();
   for (const [object, idSet] of idsByObject) {
-    const ids = [...idSet];
-    const walk = keysetWalk<Record<string, unknown>>(
-      async (q) => {
-        const page = await engine.find('sys_approval_request', {
-          ...q,
-          fields: ['id', 'record_id', 'completed_at', 'node_config_json'],
-          context: SYSTEM_CTX,
-        });
-        return (Array.isArray(page) ? page : []) as Array<Record<string, unknown>>;
-      },
-      {
-        where: {
-          object_name: object,
-          record_id: ids.length === 1 ? ids[0] : { $in: ids },
-          status: 'cancelled',
-          cancel_reason: RECORD_DELETED_CANCEL_REASON,
+    const allIds = [...idSet];
+    for (let i = 0; i < allIds.length; i += REQUEST_ID_BATCH) {
+      const ids = allIds.slice(i, i + REQUEST_ID_BATCH);
+      const walk = keysetWalk<Record<string, unknown>>(
+        async (q) => {
+          const page = await engine.find('sys_approval_request', {
+            ...q,
+            fields: ['id', 'record_id', 'status', 'cancel_reason', 'completed_at', 'node_config_json'],
+            context: SYSTEM_CTX,
+          });
+          return (Array.isArray(page) ? page : []) as Array<Record<string, unknown>>;
         },
-        pageSize: REQUEST_PAGE_SIZE,
-      },
-    );
-    const requests: Array<Record<string, unknown>> = [];
-    for await (const page of walk.pages()) requests.push(...page);
-    if (walk.truncated) {
-      // A store that did not apply the seek stopped the walk early: what it did
-      // not read is not "no request", so the restore fails rather than judge.
-      throw new Error(
-        `[approvals] the cancelled requests of '${object}' could not all be read for a recycle-bin restore: the walk stopped ` +
-          `after ${walk.scanned} rows, because the store did not apply the walk's key predicate.`,
+        {
+          where: {
+            object_name: object,
+            record_id: ids.length === 1 ? ids[0] : { $in: ids },
+            $or: [
+              { status: 'cancelled', cancel_reason: RECORD_DELETED_CANCEL_REASON },
+              { status: { $in: HELD_BACK_DECISIONS } },
+            ],
+          },
+          pageSize: REQUEST_PAGE_SIZE,
+        },
       );
-    }
-    for (const request of requests) {
-      const recordId = request?.record_id == null ? '' : String(request.record_id);
-      if (!idSet.has(recordId)) continue;
-      if (floor !== undefined) {
-        const completed = secondOf(request.completed_at);
-        if (completed === undefined || completed < floor) continue;
+      const requests: Array<Record<string, unknown>> = [];
+      for await (const page of walk.pages()) requests.push(...page);
+      if (walk.truncated) {
+        // A store that did not apply the seek stopped the walk early: what it did
+        // not read is not "no request", so the restore fails rather than judge.
+        throw new Error(
+          `[approvals] the ended requests of '${object}' could not all be read for a recycle-bin restore: the walk stopped ` +
+            `after ${walk.scanned} rows, because the store did not apply the walk's key predicate.`,
+        );
       }
-      const field = statusFieldOf(request.node_config_json);
-      if (!field) continue;
-      const key = `${object}\u0000${recordId}`;
-      fieldsOf.set(key, [...(fieldsOf.get(key) ?? []), field]);
+      for (const request of requests) {
+        const recordId = request?.record_id == null ? '' : String(request.record_id);
+        if (!idSet.has(recordId)) continue;
+        const config = configOf(request.node_config_json);
+        const ended = deleteEndedAt(request, config);
+        if (ended === undefined) continue;
+        if (floor !== undefined) {
+          const at = secondOf(ended);
+          if (at === undefined || at < floor) continue;
+        }
+        const field = statusFieldOf(config);
+        if (!field) continue;
+        const key = `${object}\u0000${recordId}`;
+        fieldsOf.set(key, [...(fieldsOf.get(key) ?? []), field]);
+      }
     }
   }
   const refused: RestoreJudgeRefusal[] = [];

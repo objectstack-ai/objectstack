@@ -19,7 +19,15 @@
  *    `completed_at` before this entry's `deleted_at`) is not this entry's:
  *    the restore succeeds;
  *  - a detail row with its own approval, deleted with its master's cascade,
- *    refuses the master's entry, naming the detail;
+ *    refuses the master's entry, naming the detail, also when the walk's
+ *    cancel of the detail lands more than a second before the entry is
+ *    written (the entry's `deleted_at` is the delete's start, not the write);
+ *  - a delete that lands between two steps of an approval whose object closes
+ *    on its outcome (ADR-0162 D5, the passage: the decision is held back and
+ *    the field keeps `pending`) ended that approval with the abandoned mark
+ *    and cancelled nothing: the restore is refused all the same;
+ *  - an entry holding more rows of one object than one `$in` batch is read
+ *    in batches of at most {@link REQUEST_ID_BATCH} ids;
  *  - with the approvals plugin gone, the same entry restores reading
  *    `pending` beside its cancelled request: there is no judge, so no
  *    refusal;
@@ -32,7 +40,7 @@
  * (`record-lock-one-read-37770.integration.test.ts`).
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RECYCLE_BIN_ENTRY_FIELDS, RECYCLE_BIN_RESTORE_REFUSAL_CODES, RECYCLE_BIN_RESTORE_REFUSAL_STATUS } from '@objectstack/spec/data';
@@ -44,7 +52,7 @@ import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
-import { APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT } from './restore-judge-producer.js';
+import { APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT, REQUEST_ID_BATCH, approvalCancelledRows } from './restore-judge-producer.js';
 
 /** A request with an approval status mirror, as a leave or expense form carries. */
 const REQ = 'rb_leave_request';
@@ -84,6 +92,7 @@ const nodeConfig = {
 let current: ObjectQL | undefined;
 
 afterEach(async () => {
+  vi.useRealTimers();
   try { await current?.destroy(); } catch { /* noop */ }
   current = undefined;
 });
@@ -227,6 +236,59 @@ describe('[ADR-0148 D2] restoring a record deleted while its approval was pendin
     expect(await rowOf(rig.engine, DETAIL, 'X1')).toBeUndefined();
   });
 
+  it('a detail\'s cancel more than a second before the entry is written still refuses the master\'s entry', async () => {
+    // Only `Date` is faked: the clock stands still unless the test moves it.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T09:00:00.000Z'));
+    const rig = await boot();
+    // After the approvals plugin's own afterDelete (priority 50) has cancelled
+    // the detail's request, the walk takes two more seconds before the entry is
+    // written: a long cascade, or a remote store.
+    rig.engine.registerHook('afterDelete', async () => {
+      vi.setSystemTime(new Date(Date.now() + 2_000));
+    }, { object: DETAIL, priority: 200 } as any);
+    await rig.engine.insert(MASTER, { id: 'T2', title: 'Trip' }, { context: SYSTEM });
+    await rig.engine.insert(DETAIL, { id: 'X3', title: 'Flight', trip: 'T2', approval_status: 'draft' }, { context: SYSTEM });
+    await submit(rig, DETAIL, 'X3');
+
+    await rig.engine.delete(MASTER, { where: { id: 'T2' }, context: asUser(SUBMITTER) } as any);
+    const [request] = await requestsOf(rig.engine, 'X3');
+    expect([request.status, request.cancel_reason]).toEqual(['cancelled', 'record_deleted']);
+    const entry = await entryOf(rig.engine, 'T2');
+    expect(Date.now() - Date.parse(String(request.completed_at)), 'the cancel landed more than a second before the walk ended').toBeGreaterThan(1_000);
+
+    expect(await refusalOf(rig.engine, String(entry.id))).toEqual({
+      code: 'RESTORE_APPROVAL_CANCELLED', status: 409,
+      object: DETAIL, recordId: 'X3', field: 'approval_status', entryId: String(entry.id),
+    });
+  });
+
+  it('a delete between two steps of an approval (ADR-0162 D5, the passage) ends it with the abandoned mark, and the restore is refused', async () => {
+    const rig = await boot();
+    await rig.engine.insert(REQ, { id: 'LR5', title: 'Leave', approval_status: 'draft' }, { context: SYSTEM });
+    await submit(rig, REQ, 'LR5');
+    // The passage, as a held-back decision leaves it: the step is decided and
+    // marked not judged yet, no request is pending, and the field keeps `pending`.
+    const [open] = await requestsOf(rig.engine, 'LR5');
+    await rig.engine.update('sys_approval_request', {
+      id: open.id, status: 'approved', completed_at: new Date().toISOString(),
+      root_run_id: 'root_LR5', unjudged_since: new Date().toISOString(),
+    }, { context: SYSTEM });
+    expect((await rowOf(rig.engine, REQ, 'LR5')).approval_status).toBe('pending');
+
+    await rig.engine.delete(REQ, { where: { id: 'LR5' }, context: asUser(SUBMITTER) } as any);
+    const [ended] = await requestsOf(rig.engine, 'LR5');
+    expect(ended.status, 'nothing was pending, so nothing was cancelled').toBe('approved');
+    expect(JSON.parse(ended.node_config_json).__abandoned?.reason).toBe('the record was deleted.');
+    const entry = await entryOf(rig.engine, 'LR5');
+
+    expect(await refusalOf(rig.engine, String(entry.id))).toEqual({
+      code: 'RESTORE_APPROVAL_CANCELLED', status: 409,
+      object: REQ, recordId: 'LR5', field: 'approval_status', entryId: String(entry.id),
+    });
+    expect(await rowOf(rig.engine, REQ, 'LR5')).toBeUndefined();
+  });
+
   it('control: with no approvals plugin bound there is no judge, and the same entry restores reading `pending`', async () => {
     const rig = await boot();
     await rig.engine.insert(REQ, { id: 'LR4', title: 'Leave', approval_status: 'draft' }, { context: SYSTEM });
@@ -247,5 +309,22 @@ describe('[ADR-0148 D2] restoring a record deleted while its approval was pendin
     expect(typeof (rig.engine as any)[APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT]).toBe('function');
     await rig.plugin.destroy();
     expect((rig.engine as any)[APPROVAL_CANCELLED_RESTORE_JUDGE_SLOT]).toBeUndefined();
+  });
+});
+
+
+describe('[ADR-0148 D2] the restore judge reads an entry\'s ids in batches', () => {
+  it('an entry holding more rows of one object than one batch names at most REQUEST_ID_BATCH ids in each read', async () => {
+    const sizes: number[] = [];
+    const engine = {
+      async find(_object: string, query: Record<string, unknown>) {
+        const recordId = (query.where as any)?.record_id ?? (query.where as any)?.$and?.[0]?.record_id;
+        sizes.push(Array.isArray(recordId?.$in) ? recordId.$in.length : 1);
+        return [];
+      },
+    };
+    const rows = Array.from({ length: REQUEST_ID_BATCH + 1 }, (_, i) => ({ object: DETAIL, id: `X${i}`, values: { approval_status: 'pending' } }));
+    expect(await approvalCancelledRows(engine, rows, new Date().toISOString())).toEqual([]);
+    expect(sizes).toEqual([REQUEST_ID_BATCH, 1]);
   });
 });
