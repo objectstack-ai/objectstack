@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SettingsService } from './settings-service.js';
 import { localizationSettingsManifest } from './manifests/localization.manifest.js';
 import { EXCHANGE_RATE_OBJECT } from './localization-currency-lock.js';
@@ -90,16 +91,21 @@ function database(opts: { objects?: unknown[]; organizations?: string[] | null }
       return { ...row };
     },
     async update(object: string, opts: any) {
+      // The settings adapter's contract: a `where`-scoped update (`multi: true`),
+      // judged by the same predicate the real engine applies.
+      assertEngineUpdateDispatch(opts.data, { where: opts.where, multi: true });
       await Promise.resolve();
       for (const r of table(object)) if (matches(r, opts.where)) Object.assign(r, opts.data);
       return {};
     },
     async delete(object: string, options: any = {}) {
+      // A by-id delete, the only shape the record sends, judged by the real
+      // engine's own predicate.
+      const dispatch = assertEngineDeleteDispatch(options);
+      expect(dispatch.kind).toBe('by-id');
       await Promise.resolve();
-      // A by-id delete, the only shape the record sends.
-      expect(Object.keys(options.where ?? {})).toEqual(['id']);
       const rows = table(object);
-      const at = rows.findIndex((r) => r.id === options.where.id);
+      const at = rows.findIndex((r) => dispatch.kind === 'by-id' && r.id === dispatch.id);
       if (at >= 0) rows.splice(at, 1);
       return at >= 0;
     },
