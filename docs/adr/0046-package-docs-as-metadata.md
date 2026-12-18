@@ -1,7 +1,7 @@
 # ADR-0046: Package documentation as metadata — flat `src/docs/*.md` compiled into the manifest
 
 **Status**: Accepted — 2026-10-28 (ruled on objectstack#26553, ADR batch 2; proposed 2026-06-12, revised — simplified from the original directory/docSet design). implemented: P1 (`DocSchema`, `os build` collection of flat `src/docs/*.md`, publish lint, kernel `doc`), P2 (console documentation portal and help menu, Studio doc editor), P3a/P3b (`book` spine, `GET /meta/book/:name/tree`, §6.7 audience gating in the REST read gate); pending: P3c (Studio drag-edit of `doc.order` / groups, anonymous library via `apps/docs`) and P3d (portal taxonomy, book-level search, §5 tag-based discovery — `DocSchema.tags` exists today only as the book-include operand).
-· **Superseded in part (2026-06-13, ADR-0048)** — the bare-name overwrite premise; note at §3.2. · **Amended (2026-12-14, objectstack#41178)** — §6.7: a doc's audience is decided by its governing books, and a pin that names a doc from another package does not open it; implemented by #40981; note at §6.7.
+· **Superseded in part (2026-06-13, ADR-0048)** — the bare-name overwrite premise; note at §3.2. · **Amended (2026-12-14, objectstack#41178)** — §6.7: a doc's audience is decided by its governing books, and a pin that names a doc from another package does not open it; implemented by #40981; note at §6.7. · **Amended (2026-12-18, objectstack#40539)** — §6.7 authoring note: a book scoped to a package prefers its own package's doc of a name over the doc bound to no package; implemented by #40419; note at §6.7.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0003](./0003-package-as-first-class-citizen.md) (package + versioned releases), [ADR-0016](./0016-studio-package-authoring-and-publish.md) (publish pipeline, `manifest_json` snapshot), [ADR-0025](./0025-plugin-package-distribution.md) (artifact distribution, trust boundary), [ADR-0033](./0033-ai-assisted-metadata-authoring.md) (AI as primary author)
 **Consumers**: `@objectstack/spec` (`DocSchema`, stack `docs` element), `@objectstack/cli` (collection, publish lint), `@objectstack/console` (doc rendering route), cloud control plane (registry rendering, grants), `@objectstack/core` (kernel registers `doc` as inert metadata)
@@ -671,6 +671,32 @@ straight from REST.
 > `packages/spec/src/system/book.zod.ts#audiencesOf`, applied by every docs
 > read door, with the semantic upgrade entry
 > `doc-audience-decided-by-governing-books`.
+
+> **Amendment (objectstack#40539, 2026-12-18) — a book scoped to a package
+> prefers its own package's doc of a name.** The authoring rule of the
+> 2026-11-26 amendment above reads "A package scope leaves out only a doc
+> stamped with *another* package, so a stored doc bound to no package is in
+> every scope". For one arrangement that says too much: where a package of the
+> book ships a doc of a name, the doc of that name bound to no package (the
+> environment's own entry) yields to it. It joins none of the book's groups by
+> rule, by explicit placement or by a `...` rest, and it is none of the book's
+> orphans; the book's packages are judged as one set, whatever order the
+> groups come in. A pinned name resolves to the doc of the group's own scope,
+> else to the doc bound to no package, else to another package's doc of that
+> name (the last listed), so a pin of another package's doc still resolves. A
+> book with no package scope resolves as before.
+>
+> The preference decides what a book's tree shows, never who reads a doc: a
+> gated book keeps its claim on the environment's doc of a name its packages
+> also ship. So the authoring rule stands as written: a gated book claims its
+> pages by name, never by `include: '*'`.
+>
+> This records ruling record 7511624561 on objectstack#38977 ("A, widened"; the
+> first sentence of the chosen option, verbatim: 「book.zod.ts 和控制台
+> book-nav.ts 用同一条规则:包的 book 优先用本包的 doc。」). PR #40419 implements it:
+> `packages/spec/src/system/book.zod.ts#resolveBookTree` and the console's port,
+> `ui/apps/console/src/pages/book-nav.ts#resolveBookTree`. No decision is made
+> here.
 
 **Two frontend surfaces, addressed differently.** The URL must distinguish the
 authenticated app from the docs portal — and not only for the auth gate:
