@@ -11,6 +11,19 @@ const named = (value: unknown): value is string => typeof value === 'string' && 
 const owesAmountField = (entry: Dict): boolean => named(entry.totalField) && !named(entry.amountField);
 
 /**
+ * [#41948] An empty `amountField` on an entry that saves no parent total. The
+ * renderers read it as absent, and the parse refuses the empty string from
+ * protocol 19, so it is deleted: lossless, since nothing was summed for it.
+ */
+const emptyAmountField = (entry: Dict): boolean => entry.amountField === '' && !owesAmountField(entry);
+
+function withoutAmountField(entry: Dict): Dict {
+  const rest = { ...entry };
+  delete rest.amountField;
+  return rest;
+}
+
+/**
  * Does an extension of `child` in the stack add or replace `relationshipField`,
  * or, where that field was derived rather than authored (`derivedFrom` names
  * the parent), add a field whose `reference` is the parent? Either can move the
@@ -122,6 +135,10 @@ function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string |
  * is not walked; `@objectstack/lint`'s react-page props check refuses a static
  * entry there that sets `totalField` without `amountField`.
  *
+ * [#41948] The parse also refuses an empty `amountField` (it names no column,
+ * and the renderers read it as absent). Beside `totalField` it is the case
+ * above; on an entry that saves no parent total it is deleted, lossless.
+ *
  * **Retired from the load path from day one**: a live author meets the parse's
  * prescription; stored rows, built artifacts and `os migrate meta --from 18`
  * replay it. Idempotent by construction: a converted entry names
@@ -138,13 +155,18 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
     + '`amountField` gets the child column its renderer summed written as `amountField` (`amount`, or on a '
     + "detail entry the `inlineAmountField` the child's relationship field declares), so the saved and running "
     + 'totals are unchanged; `totalField` alone is refused from protocol 19, as nothing is summed for its name. '
-    + 'A detail entry whose column this stack cannot prove is left for the author',
+    + 'A detail entry whose column this stack cannot prove is left for the author. An empty `amountField` on an '
+    + 'entry that saves no parent total is deleted, as the renderers read it as absent and the parse refuses it',
   apply(stack, emit, context) {
     return mapPageComponents(stack, (component, path) => {
       const properties = component.properties;
       if (!isDict(properties)) return component;
 
       if (component.type === 'record:line_items') {
+        if (emptyAmountField(properties)) {
+          emit({ from: "''", to: '(deleted)', path: `${path}.properties.amountField` });
+          return { ...component, properties: withoutAmountField(properties) };
+        }
         if (!owesAmountField(properties)) return component;
         emit({ from: JSON.stringify(properties.amountField ?? '(omitted)'), to: "'amount'", path: `${path}.properties.amountField` });
         return { ...component, properties: { ...properties, amountField: 'amount' } };
@@ -153,8 +175,14 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
       if (component.type !== 'object-master-detail-form' || !Array.isArray(properties.details)) return component;
       let changed = false;
       const details = (properties.details as unknown[]).map((entry, i) => {
-        if (!isDict(entry) || !owesAmountField(entry)) return entry;
+        if (!isDict(entry)) return entry;
         const at = `${path}.properties.details[${i}]`;
+        if (emptyAmountField(entry)) {
+          changed = true;
+          emit({ from: "''", to: '(deleted)', path: `${at}.amountField` });
+          return withoutAmountField(entry);
+        }
+        if (!owesAmountField(entry)) return entry;
         const column = summedColumn(stack, entry, properties.objectName);
         if (column === undefined) {
           context?.reportTodo?.({

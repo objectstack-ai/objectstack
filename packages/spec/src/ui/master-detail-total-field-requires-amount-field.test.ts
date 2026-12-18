@@ -190,6 +190,28 @@ describe('totalField requires amountField — the D2 conversion, past its fixtur
     });
   });
 
+  it('[#41948] an empty `amountField` on an entry that saves no parent total is deleted, and the result parses', () => {
+    const lineItems = { ...LINE_ITEMS, amountField: '' };
+    const { out, notices, todos } = run({ pages: [page([
+      { type: 'record:line_items', properties: lineItems },
+      { type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [{ childObject: 'crm_invoice_line', amountField: '' }] } },
+    ])] });
+    const [items, form] = (out as { pages: Array<ReturnType<typeof page>> }).pages[0]!.regions[0]!.components as Array<{ properties: Record<string, unknown> }>;
+    expect(items!.properties).toEqual(LINE_ITEMS);
+    expect(RecordLineItemsProps.safeParse(items!.properties).success).toBe(true);
+    expect(ObjectMasterDetailFormPropsSchema.safeParse(form!.properties).success).toBe(true);
+    expect(notices.map((n) => n.path)).toEqual([
+      'pages[0].regions[0].components[0].properties.amountField',
+      'pages[0].regions[0].components[1].properties.details[0].amountField',
+    ]);
+    expect(todos).toEqual([]);
+  });
+
+  it('[#41948] an empty `amountField` beside `totalField` is converted as a missing one', () => {
+    const { out } = run({ pages: [page([{ type: 'record:line_items', properties: { ...LINE_ITEMS, amountField: '', totalField: 'total' } }])] });
+    expect(JSON.stringify(out)).toContain('"amountField":"amount"');
+  });
+
   it('is idempotent by construction: a second replay converts nothing', () => {
     const first = run({ pages: [page([{ type: 'record:line_items', properties: { ...LINE_ITEMS, totalField: 'total' } }])] });
     const second = run(first.out);
