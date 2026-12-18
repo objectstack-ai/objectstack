@@ -8,7 +8,7 @@ Clause-②: no
 Metadata-protocol: narrowed
 Skills-docs: none — no skill or doc teaches a wildcard hook condition that reads through a reference column, and the finding carries its own repair
 
-<!-- adr-0087: already-registered hook-condition-reference-traversal-refused -->
+<!-- adr-0087: not-required (already-registered hook-condition-reference-traversal-refused) the entry carries this refusal, its fix and its acceptance check; this change extends it to the wildcard target -->
 
 A hook bound to every object (`object: '*'`, alone or listed beside named targets) whose `condition` reads THROUGH one of the reference columns the platform injects (`record.owner_id.name`, and the same through `created_by`, `updated_by`, `organization_id` or `owning_business_unit_id`, on the `record` or `previous` root, in any spelling) is now refused the way the same read on a named object already is: an error finding (`expression-invalid` at `hooks[N].condition`, located `hook 'H' (*) condition`) in `os validate` / `os build` / `os lint`, and 422 `INVALID_METADATA` from the runtime publish gate, in a single-item `hook` publish and in a `publish-drafts` batch alike.
 
