@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { defineMetadataForm } from '../ui/view.zod';
+import { AGENT_WRITE_BACK_FIELD_TYPES } from './agent.zod';
 
 /**
  * Agent Metadata Form
@@ -73,16 +74,17 @@ export const agentForm = defineMetadataForm({
         // the `field` picker's `dependsOn` is what binds Studio's field
         // catalog to `writeBack.object` (the knowledge source's
         // `source.object` precedent, `formBoundObject.ts`). Bare, the picker
-        // had no object and offered nothing. The picker lists every field of
-        // the object; publish refuses a type outside
-        // AGENT_WRITE_BACK_FIELD_TYPES with the reason.
+        // had no object and offered nothing. `acceptedFieldTypes` makes it
+        // offer only the fields a run can write into (#41517, #41697);
+        // publish still refuses a type outside AGENT_WRITE_BACK_FIELD_TYPES
+        // with the reason, whatever wrote the value.
         {
           field: 'writeBack',
           type: 'composite',
           helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type.",
           fields: [
             { field: 'object', label: 'Object', widget: 'ref:object', helpText: 'The object whose records a run writes its answer to.' },
-            { field: 'field', label: 'Field', widget: 'field-ref', dependsOn: 'object', helpText: 'The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields.' },
+            { field: 'field', label: 'Field', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES], helpText: 'The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields of those types.' },
           ],
         },
       ],

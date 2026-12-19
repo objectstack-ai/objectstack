@@ -1623,6 +1623,8 @@ const STUDIO_ZH: Record<string, string> = {
     '这个列表没有加载成功,因此它并不表示不存在可选项。请重新加载编辑器后再试。',
   'engine.form.none': '— 无 —',
   'engine.form.notInObject': '（不在对象中）',
+  'engine.form.fieldTypeNotAccepted': '（此处不接受该类型）',
+  'engine.form.noAcceptedField': '没有可选类型的字段',
   // The zh half of the unknown-value flags (objectui#9652). No space in
   // `flaggedValue`: every flag opens with a full-width bracket.
   'engine.form.notFound': '（未找到）',
