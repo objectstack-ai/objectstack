@@ -1834,6 +1834,18 @@ export class AnalyticsServicePlugin implements Plugin {
       // the data route. Every object a query reads is asked, for every caller.
       isObjectPackageDisabled: (objectName: string) =>
         registryObjectPackageDisabled((dataEngine() as { registry?: unknown } | undefined)?.registry)(objectName),
+      // The fields a disabled package's extension adds to the object, from the
+      // SAME registry, per call (a disable is reversible). Asked only after a
+      // field gate refused a field the served object lacks, so its sentence
+      // names that package instead of calling the field a typo. A registry
+      // that cannot answer leaves the typo sentence.
+      getWithheldExtensionFields: (objectName: string) => {
+        const registry = (dataEngine() as { registry?: { getWithheldExtensionFields?: unknown } } | undefined)?.registry;
+        const read = registry?.getWithheldExtensionFields;
+        return typeof read === 'function'
+          ? (read.call(registry, objectName) as Readonly<Record<string, { packageId: string }>> | undefined)
+          : undefined;
+      },
       draftRowsResolver,
     };
 

@@ -477,6 +477,38 @@ function assertWhereMemberIsFieldName(cube: Cube, member: string): void {
   throw err;
 }
 
+/**
+ * The refusal of a query member whose field a DISABLED package adds to the
+ * object ({@link AnalyticsServiceConfig.getWithheldExtensionFields}). The
+ * field gates' own envelope (`INVALID_FIELD` / 400, `field`/`object`/`param`
+ * and the member key the caller wrote), with a sentence that names the
+ * package and the re-enable that restores the read. It lists no fields and
+ * asks for no spelling fix: the field is real, stored and still named by the
+ * dataset on purpose, so an edit "fixing" it would delete what re-enabling
+ * the package is meant to bring back. `undefined` when no disabled package
+ * adds `field`: the caller keeps its typo refusal.
+ */
+function withheldFieldRefusal(
+  withheld: AnalyticsServiceConfig['getWithheldExtensionFields'],
+  subject: string,
+  field: string,
+  object: string,
+  envelope: { param: string } & Record<string, string>,
+): Error | undefined {
+  const packageId = withheld?.(object)?.[field]?.packageId;
+  if (typeof packageId !== 'string' || packageId === '') return undefined;
+  const err = Object.assign(
+    new Error(
+      `${subject} field '${field}', which package '${packageId}' adds to object '${object}'. ` +
+        `That package is disabled, so the field is withheld and cannot be read. ` +
+        `Re-enabling package '${packageId}' restores it: the definition still names the field, ` +
+        `so the tile reads it again with no edit.`,
+    ),
+    { code: 'INVALID_FIELD', status: 400, field, object, ...envelope },
+  );
+  return err;
+}
+
 /** [#20917] A dotted identifier path: relationship hops, then one column — `NativeSQLStrategy`'s own test. */
 const IDENTIFIER_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 
@@ -1274,6 +1306,23 @@ export interface AnalyticsServiceConfig {
    */
   isObjectPackageDisabled?: ObjectPackageDisabledProbe;
   /**
+   * The fields a DISABLED package's `extend` contribution adds to
+   * `objectName`, each with the package that adds it — the registry's
+   * `getWithheldExtensionFields`. A disable withholds those fields from the
+   * served object ({@link getObjectFieldNames} no longer lists them) while the
+   * datasets, cubes and tiles over them keep naming them on purpose:
+   * re-enabling the package serves the field again with no edit.
+   *
+   * Consulted only once a field gate has already refused a member whose field
+   * the served object lacks, to say WHY: the refusal stays `INVALID_FIELD` /
+   * 400 (the data door's answer for the same field), and its sentence names
+   * the disabled package and the re-enable that restores the read, instead of
+   * calling a real field a typo. Absent, or answering no entry for the field,
+   * the refusal keeps its typo sentence. The production bridge in `plugin.ts`
+   * wires it from the data engine's registry.
+   */
+  getWithheldExtensionFields?: (objectName: string) => Readonly<Record<string, { packageId: string }>> | undefined;
+  /**
    * ADR-0021 — optional object-graph resolver used when compiling datasets:
    * `(baseObject, relationshipName) => relatedObjectName | undefined`. When
    * provided, `queryDataset` validates that every declared `include` exists.
@@ -1739,6 +1788,8 @@ export class AnalyticsService implements IAnalyticsService {
   private readonly objectDeclarationProvider?: ObjectDeclarationProvider;
   /** [#35525] The registry's disabled-package predicate (`api-exposure-door.ts`). */
   private readonly isObjectPackageDisabled?: ObjectPackageDisabledProbe;
+  /** The registry's withheld-extension-field reading, for the field gates' disabled-package sentence. */
+  private readonly getWithheldExtensionFields?: AnalyticsServiceConfig['getWithheldExtensionFields'];
   /** One-shot flag for the no-declaration-probe stand-down warning. */
   private warnedNoObjectDeclaration = false;
   /** Names {@link reportDatasetCatalogDefect} already reported (once each). */
@@ -1801,6 +1852,7 @@ export class AnalyticsService implements IAnalyticsService {
     this.draftRowsResolver = config.draftRowsResolver;
     this.isRegisteredObject = config.isRegisteredObject;
     this.getObjectFieldNames = config.getObjectFieldNames;
+    this.getWithheldExtensionFields = config.getWithheldExtensionFields;
     this.objectDeclarationProvider = config.getObjectDeclaration;
     // [#22661] A label pass reads a SECOND object — the target a reference-class
     // dimension points at — so the configured resolver is taken through the
@@ -4704,6 +4756,10 @@ export class AnalyticsService implements IAnalyticsService {
       const source = sourceFieldOf(measure);
       if (!source || known.has(source)) continue;
 
+      // A real field a disabled package withholds is no typo: say which package.
+      const withheld = withheldFieldRefusal(this.getWithheldExtensionFields, `Measure '${measure}' on cube '${cube.name}' aggregates`, source, object, { param: 'measures', measure });
+      if (withheld) throw withheld;
+
       const err = new Error(
         `Measure '${measure}' on cube '${cube.name}' aggregates field '${source}', which object ` +
           `'${object}' does not have. ` +
@@ -4828,6 +4884,8 @@ export class AnalyticsService implements IAnalyticsService {
 
       const kind = param === 'timeDimensions' ? 'Time dimension' : 'Dimension';
       const verb = param === 'timeDimensions' ? 'buckets' : 'groups by';
+      const withheld = withheldFieldRefusal(this.getWithheldExtensionFields, `${kind} '${member}' on cube '${cube.name}' ${verb}`, source, object, { param, dimension: member });
+      if (withheld) throw withheld;
       const err = new Error(
         `${kind} '${member}' on cube '${cube.name}' ${verb} field '${source}', which object ` +
           `'${object}' does not have. ` +
@@ -5053,6 +5111,12 @@ export class AnalyticsService implements IAnalyticsService {
       const fieldNames = probe(object);
       if (!fieldNames || fieldNames.length === 0) continue;
       if (new Set<string>([...fieldNames, 'id', 'created_at', 'updated_at']).has(field)) continue;
+      const withheld = withheldFieldRefusal(
+        this.getWithheldExtensionFields,
+        `${RELATIONSHIP_MEMBER_NOUN[param]} '${member}' on cube '${cube.name}' reads, through relationship path '${segments.slice(0, -1).join('.')}',`,
+        field, object, { param, member, cube: cube.name },
+      );
+      if (withheld) throw withheld;
       const err = invalidMemberError(
         `${RELATIONSHIP_MEMBER_NOUN[param]} '${member}' on cube '${cube.name}' reads field '${field}' through ` +
           `relationship path '${segments.slice(0, -1).join('.')}', which object '${object}' does not have. ` +
@@ -5228,6 +5292,9 @@ export class AnalyticsService implements IAnalyticsService {
     for (const member of members) {
       const { source } = resolveMemberSource(cube, member, 'any');
       if (!source || known.has(source)) continue;
+
+      const withheld = withheldFieldRefusal(this.getWithheldExtensionFields, `Filter member '${member}' in 'where' on cube '${cube.name}' constrains`, source, object, { param: 'where', member });
+      if (withheld) throw withheld;
 
       const err = new Error(
         `Filter member '${member}' in 'where' on cube '${cube.name}' constrains field ` +
