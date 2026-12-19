@@ -134,7 +134,44 @@ export function restoredBodyDerivation(
     return channel ? (body) => channel.strip(body) : undefined;
 }
 
-/** The body of `ObjectStackProtocolImplementation#restoredBodyWriter`; the method's docblock there is its contract. */
+/**
+ * The body of `ObjectStackProtocolImplementation#restoredBodyWriter`, and its contract.
+ *
+ * [#21470] What a restore passes to `repo.restoreVersion` as
+ * `deriveRestoredBody`: the divergent `name` refusal FIRST, then
+ * {@link restoredBodyDerivation}. A version stored before `saveMetaItem`
+ * judged every type can carry a `name` that is not its row's; written back,
+ * the write-through registers the row under that `name` and under none by
+ * its own. `restoreVersion` calls this on the very history body it read,
+ * before it reads the active row and before `put` — so a refused version
+ * writes nothing, the position the credential strip already has. The
+ * refusal is the save door's judge and envelope (`VALIDATION_ERROR` / 400):
+ * `rollbackMetaItem` rethrows it, `revertCommit` reports it per item in
+ * `failed[]`. A body that passes comes out of the strip, or byte for byte
+ * where the type has no credential channel.
+ *
+ * [ADR-0086 D3] …and, second, the permission set's owner judge
+ * ({@link permissionSetOwnerBindingRefusal}), with the same envelope: a
+ * version stored before the save door judged `packageId` can carry one that
+ * disagrees with the row it is restored into, and restoring it would make it
+ * active with an owner nobody reads. `binding` is the active row's
+ * `package_id`, which both callers read before the restore and which
+ * `restoreVersion` → `put` keeps on the row it writes, so the judge and the
+ * write read one binding.
+ *
+ * [#25278] …and, third, the save door's refusal family that runs after its
+ * schema gate ({@link AuthoringGateHost.refuseRestoredBodyTheSaveDoorRefuses}), on the same
+ * body and in the same position, so a refused version writes nothing.
+ *
+ * [ADR-0168 D3.1] …and an `object_extension` version whose default
+ * visibility differs from the published row's is refused
+ * ({@link objectDefaultVisibilityDoorRefusal}): only the Setup door moves it.
+ *
+ * @param type The canonical (singular) type the row is restored under.
+ * @param name The name the row is restored under.
+ * @param binding The package binding of the active row the version is restored into (`null`: none).
+ * @param source The restoring door, as the history row and the audit row record it.
+ */
 export function restoredBodyWriter(
     this: Pick<AuthoringGateHost, 'engine' | 'formRestoreRefusal' | 'objectExtensionItemRefusal' | 'readItemActiveRows' | 'refuseRestoredBodyTheSaveDoorRefuses' | 'restoredBodyDerivation'>,
     type: string, name: string, binding: string | null, source: string): (historyBody: unknown) => Promise<unknown> {
