@@ -69,16 +69,16 @@ export function WorkRow({
   meta?: string;
   /**
    * A second fact about the row, such as the organization a request lives in
-   * when it is not the active one (objectstack#34302). It follows the time from
-   * `sm` up, and drops to its own line under the label on a phone, so neither
-   * the label nor the time is cut for it.
+   * when it is not the active one (objectstack#34302). It takes its own line
+   * under the label, and the row grows to hold it, so neither the label nor
+   * the time is cut for it in a narrow column.
    */
   context?: string;
   onClick: () => void;
   testId?: string;
 }) {
   return (
-    <li className="h-10 border-t max-sm:h-auto">
+    <li className={cn(context ? 'min-h-10 py-1' : 'h-10', 'border-t max-sm:h-auto')}>
       <button
         type="button"
         onClick={onClick}
@@ -90,14 +90,9 @@ export function WorkRow({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate">{label}</span>
-          {context && <span className="block truncate text-xs text-muted-foreground sm:hidden">{context}</span>}
+          {context && <span className="block truncate text-xs text-muted-foreground">{context}</span>}
         </span>
-        {(meta || context) && (
-          <span className="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">
-            {meta}
-            {context && <span className="max-sm:hidden">{meta ? ` · ${context}` : context}</span>}
-          </span>
-        )}
+        {meta && <span className="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">{meta}</span>}
       </button>
     </li>
   );
