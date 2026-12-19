@@ -78,6 +78,7 @@ import { RecordDetailView } from './RecordDetailView';
 // The loader's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
 import { RecordDrawerUpcomingContext } from './recordDrawerStack';
+import { recordRouteFirstPaintRequestOf } from './recordPagePayload';
 
 const BASE = 'http://test.local';
 const OBJECT = 'os_27627_contact';
@@ -620,5 +621,55 @@ describe('objectstack#41788 — the fields paint off the first request; the head
     await runWaves(held, state);
     watch.stop();
     expect(watch.states).not.toContain('live');
+  });
+});
+
+/**
+ * objectstack#41788 — the record route starts the page's first request before
+ * the page mounts (`useRecordRouteFirstPaint` in `AppContent`), through the
+ * adapter's `prefetchRecordPage`, built by `recordRouteFirstPaintRequestOf`.
+ * The page's own first request must be that request byte for byte, so the
+ * adapter hands the route's answer to the page and one first request goes out.
+ * The route builds it off the same definition, permission answer (none here:
+ * no provider, so nothing is filtered) and adapter.
+ */
+describe('objectstack#41788 — the page joins the first request the record route started', () => {
+  const NO_PERMISSION_ANSWER = { isLoaded: false, checkField: () => true };
+
+  it('one first request on the wire: the route asked it before the page mounted, and the page took it', async () => {
+    const { held, state, open, ds } = await boot();
+    const request = recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: contactDef, perms: NO_PERMISSION_ANSWER, dataSource: ds });
+    expect(request).toEqual({ expand: ['account'], related: [], fieldAccess: true, dataLock: true });
+    ds.prefetchRecordPage(OBJECT, 'c1', request!);
+    await idle();
+    expect(pagesOf(held)).toEqual(['c1 first']);
+
+    open('c1');
+    await runWaves(held, state);
+    // The page's first request is the route's: no second one, and the follow-up
+    // went out once it answered.
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up']);
+    expect(held.filter(isPage)[0].wave).toBe(1);
+  });
+
+  it('CONTROL: a route request that differs from the page’s by one key is not joined, so the page sends its own', async () => {
+    const { held, state, open, ds } = await boot();
+    const request = recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: contactDef, perms: NO_PERMISSION_ANSWER, dataSource: ds });
+    ds.prefetchRecordPage(OBJECT, 'c1', { ...request!, expand: [] });
+    open('c1');
+    await runWaves(held, state);
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 first', 'c1 follow-up']);
+  });
+
+  it('an approval request’s page, and an adapter without the prefetch door, are asked nothing by the route', async () => {
+    const { ds } = await boot();
+    expect(recordRouteFirstPaintRequestOf({ objectName: 'sys_approval_request', objectDef: contactDef, perms: NO_PERMISSION_ANSWER, dataSource: ds })).toBeNull();
+    expect(recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: contactDef, perms: NO_PERMISSION_ANSWER, dataSource: { getRecordPage: () => null } })).toBeNull();
+  });
+
+  it('a field the caller may not read leaves the route’s expand as it leaves the page’s', async () => {
+    const { ds } = await boot();
+    const perms = { isLoaded: true, checkField: (_o: string, f: string) => f !== 'account' };
+    expect(recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: contactDef, perms, dataSource: ds })).toEqual({ related: [], fieldAccess: true, dataLock: true });
   });
 });
