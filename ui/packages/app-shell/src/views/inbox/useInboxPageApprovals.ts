@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '@object-ui/auth';
 import { useDataInvalidation } from '@object-ui/react';
 import {
-  approverIdentities,
+  approverInboxId,
   fetchPendingApprovalPage,
   refreshSharedPendingApprovals,
   type PendingApprovalRequest,
@@ -40,8 +40,8 @@ export interface InboxPageApprovals {
 
 export function useInboxPageApprovals(sharedTotal: number): InboxPageApprovals {
   const { user } = useAuth();
-  const identities = approverIdentities(user);
-  const key = user?.id && identities.length > 0 ? identities.join(',') : null;
+  // The caller's own inbox, as the shared feed asks it (objectstack#34302).
+  const key = approverInboxId(user);
   const nonce = useDataInvalidation(APPROVAL_REQUEST_OBJECT);
   const [state, setState] = useState<InboxPageApprovals>({ requests: [], total: 0, status: 'loading' });
   // The bus nonce this hook last answered: a re-read for any other reason (the
@@ -59,7 +59,7 @@ export function useInboxPageApprovals(sharedTotal: number): InboxPageApprovals {
       answeredNonce.current = nonce;
       refreshSharedPendingApprovals();
     }
-    void fetchPendingApprovalPage(key.split(','), INBOX_PAGE_APPROVAL_ROWS).then((answer) => {
+    void fetchPendingApprovalPage(key, INBOX_PAGE_APPROVAL_ROWS).then((answer) => {
       if (!live) return;
       if (answer.status === 'ok') setState({ ...answer.page, status: 'ready' });
       else if (answer.status === 'unavailable') setState({ requests: [], total: 0, status: 'ready' });

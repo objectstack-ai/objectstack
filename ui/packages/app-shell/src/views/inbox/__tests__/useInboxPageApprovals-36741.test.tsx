@@ -27,7 +27,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useDataInvalidation: () => bus.nonce,
 }));
 vi.mock('../../../hooks/sharedUserFeeds.js', () => ({
-  approverIdentities: () => ['u1'],
+  approverInboxId: () => 'u1',
   fetchPendingApprovalPage: (...args: unknown[]) => feeds.fetchPage(...args),
   refreshSharedPendingApprovals: () => feeds.refresh(),
 }));
