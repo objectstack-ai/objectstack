@@ -98,6 +98,7 @@ import { saveRegistryQuestion } from './registry-question.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { PERMISSION_EXTENSION_TYPE, permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
@@ -1551,6 +1552,20 @@ export class ProtocolSaveFacet {
                     registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
                 });
                 if (positionRefusal) throw positionRefusal;
+            }
+            // [ADR-0168 D3.3] …and a `permission_extension` body against its
+            // address and the app's set: the pair writes it, its row name is
+            // the set, `package` is the pair's base, the set is one the app
+            // ships (no platform set), and an empty body is a delete. Draft and
+            // publish alike. See {@link permissionExtensionItemRefusal}.
+            if (singularType === PERMISSION_EXTENSION_TYPE) {
+                const permissionExtensionRefusal = permissionExtensionItemRefusal(singularType, {
+                    item: request.item,
+                    name: request.name,
+                    binding: await host.saveWriteBinding(singularType, request, mode),
+                    registry: (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
+                });
+                if (permissionExtensionRefusal) throw permissionExtensionRefusal;
             }
             // [harden] …and a permission set whose NAME another owner already
             // holds, with `NAMESPACE_CONFLICT` / 422: a set's name is its

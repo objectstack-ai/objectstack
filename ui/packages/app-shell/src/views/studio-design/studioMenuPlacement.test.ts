@@ -82,7 +82,7 @@ describe('the menu placement table holds the ruled order and tiers (objectstack#
       'view', 'action',
       'job',
       'doc', 'book', 'email_template', 'translation', 'api', 'external_catalog',
-      'assignment_rule', 'sharing_rule', 'queue', 'capability', 'position_extension',
+      'assignment_rule', 'sharing_rule', 'queue', 'capability', 'position_extension', 'permission_extension',
       'ai_context', 'knowledge_source',
     ]);
   });
@@ -265,11 +265,12 @@ describe('the groups the 2026-11-26 placements touch read as ADR-0084 lists them
     });
   });
 
-  // objectstack#41796 — `position_extension`, registered after the ruling, last in its group (ADR-0084 item 6).
-  it('访问 Access: permission · position | assignment_rule · sharing_rule · queue · capability · position_extension', () => {
+  // objectstack#41796 — `position_extension`, registered after the ruling, last in its group (ADR-0084 item 6);
+  // objectstack#41797 — `permission_extension` after it, the same way.
+  it('访问 Access: permission · position | assignment_rule · sharing_rule · queue · capability · position_extension · permission_extension', () => {
     expect(groupTiers('security')).toEqual({
       common: ['permission', 'position'],
-      advanced: ['assignment_rule', 'sharing_rule', 'queue', 'capability', 'position_extension'],
+      advanced: ['assignment_rule', 'sharing_rule', 'queue', 'capability', 'position_extension', 'permission_extension'],
     });
   });
 });

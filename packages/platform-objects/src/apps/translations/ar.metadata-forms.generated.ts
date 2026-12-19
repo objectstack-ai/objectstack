@@ -3552,6 +3552,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "امتداد المنصب",
     description: "مجموعات الأذونات التي يضيفها العميل إلى منصب تطبيق مثبّت أو يزيلها منه"
   },
+  permission_extension: {
+    label: "امتداد مجموعة الأذونات",
+    description: "الخلايا التي غيّرها العميل في مجموعة أذونات تطبيق مثبّت"
+  },
   capability: {
     label: "القدرة",
     description: "إذن تعرّفه حزمة؛ وتمنحه عبر مجموعات الأذونات"

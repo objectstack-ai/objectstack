@@ -73,6 +73,7 @@ import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-refusal.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -1263,6 +1264,16 @@ export class ProtocolHistoryAndPublishFacet {
                 registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
             });
             if (positionRefusal) throw positionRefusal;
+            // [#41797] …and a `permission_extension` draft, judged against the
+            // app's set as it stands at publish (ADR-0168 D3.3). See
+            // {@link permissionExtensionItemRefusal}.
+            const permissionExtensionRefusal = permissionExtensionItemRefusal(singularType, {
+                item: draftForGate.body,
+                name: request.name,
+                binding: promoteInto,
+                registry: (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
+            });
+            if (permissionExtensionRefusal) throw permissionExtensionRefusal;
         }
         // [ADR-0144 D2 and D6, amended; #33593 ruling R1] …and the follow
         // door the published save of the same body asks (`saveMetaItem`, the

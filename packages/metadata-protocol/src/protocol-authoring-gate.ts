@@ -51,6 +51,7 @@ import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal } from 
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
@@ -202,6 +203,12 @@ export function restoredBodyWriter(
             registry: (this.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
         });
         if (positionRefusal) throw positionRefusal;
+        // [ADR-0168 D3.3] …and a `permission_extension` version, against the app's set as it stands now.
+        const permissionExtensionRefusal = permissionExtensionItemRefusal(pluralToSingular(type), {
+            item: historyBody, name, binding,
+            registry: (this.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
+        });
+        if (permissionExtensionRefusal) throw permissionExtensionRefusal;
         // [ADR-0159 card ② items 5 and 7] …and the save door's two `form`-type
         // refusals: a package-less view whose restored body would store a list
         // at the name a read-only package authors as a `form`
