@@ -32,7 +32,7 @@ vi.mock('@objectstack/runtime', async () => {
                 storedCalls.push(raw);
                 return this.load(SeedLoaderRequestSchema.parse(raw));
             }
-            async load() { return seedResult; }
+            async load(_request?: unknown) { return seedResult; }
         },
         recordSeedOutcome: vi.fn(),
         resolveSeedLocaleForLoad: async () => undefined,

@@ -23,6 +23,9 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import type { PluginContext } from '@objectstack/core';
 import { AppPlugin } from './app-plugin';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
+
 const PROBE = {
     name: 'probe_cross',
     label: 'Probe',

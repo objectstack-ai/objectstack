@@ -1,6 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi } from 'vitest';
+// Paid at collection, not inside a case's clocked window (check:test-source-alias).
+import '@objectstack/lint';
 import { SeedLoaderService } from './seed-loader.js';
 import { seedDatasetsAhead } from './seed-repeated-key.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
