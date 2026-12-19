@@ -45,10 +45,10 @@ import type { EnablementModule } from './engine-enablement.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. A member
- * the extension registries own (#38905 item 3) is typed off `ExtensionsModule`
- * instead: the provider factories, trigger binding, arming and disarming, and
+ * The members the moved bodies read, each typed off the class that owns it by
+ * an indexed access, so a renamed or respelled member is a compile error; a
+ * member still on the engine is typed off `AutomationEngine`. A member the
+ * extension registries own (#38905 item 3) is typed off `ExtensionsModule`: the provider factories, trigger binding, arming and disarming, and
  * the triggers and bindings as what its two read accessors answer; that module
  * calls {@link getFlowRuntimeStates} and the two provider bodies with its own
  * state, and hands the first the engine's flow map as the read-only view it
@@ -61,8 +61,8 @@ import type { FlowSlotsModule } from './engine-flow-slots.js';
  * `EnablementModule`, which calls {@link hydrateFlowActivations},
  * {@link toggleFlow} and {@link describeUnboundReason} with its own state; a
  * withdrawal drops that module's records of the flow through its
- * `forgetFlow` (#38905 item 7). Each function takes the `Pick` of
- * the members its own body reads, and the class passes exactly those. Methods
+ * `forgetFlow` (#38905 item 7). Each function takes the `Pick` of the members
+ * its own body reads, and the class passes exactly those. Methods
  * go as late-bound closures, so a spy or test double set on the instance is
  * still the one called. A field the class assigns only at its declaration or
  * in its constructor goes by value, so the value passed is the field,
@@ -604,7 +604,7 @@ export async function toggleFlow(this: Pick<FlowDefinitionsHost, 'flows' | 'refu
     // [ADR-0126 §7.2] Second, and still before anything is written: switching
     // ON a packaged flow whose definition's `status` disarms it. The switch
     // moves only the LEDGER bit and a status is the author's
-    // ({@link AutomationEngine.isFlowEnabled} composes the two, neither
+    // ({@link EnablementModule.isFlowEnabled} composes the two, neither
     // overrides the other), so the write would land and leave the flow exactly
     // as off as it was, while the caller was told it is on. Refused instead,
     // naming the one step that arms it. The verdict is `flowStatusDisabled`,
