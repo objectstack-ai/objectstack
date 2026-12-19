@@ -155,6 +155,8 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
       refused: 'u_sub',
     },
     { label: 'the approver who decided, on the finalized request', context: () => asUser('u_app'), request: () => ids.decided, marks: [], refused: null },
+    // [#41042] A returned request a later request on its run supersedes.
+    { label: 'the submitter, on a superseded returned request', context: () => asUser('u_sub'), request: () => ids.superseded, marks: ['is_submitter', 'superseded'], refused: null },
   ];
 
   beforeAll(async () => {
@@ -198,6 +200,17 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
     await open('own', 'u_root');
     await open('excludes', 'u_sub', { excludeSubmitter: true });
     await svc.decideNode(ids.decided, { decision: 'approve' } as any, asUser('u_app'));
+    // [#41042] Returned, then a later request opens on the same run: the
+    // first is superseded. The second is opened on its own record so it
+    // collides with nothing, and is pending, so it marks nothing new.
+    await open('superseded');
+    await engine.update('sys_approval_request', { id: ids.superseded, status: 'returned' }, { context: SYSTEM } as any);
+    await engine.insert('crm_deal', { id: 'D_superseded_next', title: 'superseded_next' }, { context: SYSTEM } as any);
+    await svc.openNodeRequest({
+      object: 'crm_deal', recordId: 'D_superseded_next', runId: 'run_superseded', nodeId: 'review', flowName: 'deal_review',
+      config: { approvers: [{ type: 'user', value: 'u_app' }], behavior: 'first_response' } as any,
+      submitterId: 'u_sub', record: { id: 'D_superseded_next', title: 'superseded_next' },
+    }, asUser('u_sub'));
   });
 
   afterAll(async () => {
