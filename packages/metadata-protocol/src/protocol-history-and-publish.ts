@@ -1724,7 +1724,9 @@ export class ProtocolHistoryAndPublishFacet {
         // the promote — no read-back, so no org-scope resolution pitfalls.
         if (args.singularType === 'seed' && !args.skipSeedApply) {
             // [#42086] The binding names the seed's package (a stored body carries no stamp).
-            out.seedApplied = await host.applySeedBodies([args.body], args.packageId);
+            out.seedApplied = typeof args.packageId === 'string' && args.packageId !== ''
+                ? await host.applySeedBodies([args.body], args.packageId)
+                : await host.applySeedBodies([args.body]);
         }
         // Publish-time materializer (ADR-0086 P2): project the published body
         // into its data-plane representation (e.g. `flow`). Unlike seeds this
