@@ -1919,7 +1919,7 @@ function dataDoorErrorResult(
   tool: DataDoorTool | typeof DELETE_RECORDS_TOOL,
   objectName: string,
   logger: Logger | undefined,
-  beside?: NotRecordedMembers,
+  beside?: RecordReadRefusalMembers,
 ) {
   const envelope = dataDoorRefusalEnvelope(err, objectName);
   // [#37416] The door may cut `userMessage` at 500; a listed refusal's lines ride whole beside it.
@@ -2053,8 +2053,9 @@ function aggregateRecordsSentFields(args: {
  * `undefined`. Decided from two things only: the names the caller sent, and
  * the object as the caller's own schema shows it (`describeObject`, the
  * `describe_object` answer). ⛔ So an object or a field the caller's schema
- * does not show is answered exactly as one that does not exist, whatever the
- * refusal beside it says, and nothing the schema shows is ever named or
+ * does not show is answered exactly as one that does not exist, whatever
+ * refusal beside it the door answered (a forbidden one is never asked here,
+ * {@link recordReadRefusalMembersOf}), and nothing the schema shows is ever named or
  * counted. Each sent name is read by its head ({@link sentFieldHead}) on
  * every channel, so a dotted name whose head the schema shows is never named. A schema read that throws, or one with no field list, establishes
  * nothing: no member.
@@ -2091,10 +2092,58 @@ async function notRecordedMembersOf(
 }
 
 /**
+ * [#42105] What a FORBIDDEN record read (the door answers `403`) says about
+ * the fields it named that the caller may not read: `withheldFields`, the
+ * read path's member (#35137), and {@link WITHHELD_FIELDS_REFUSAL_NOTE}.
+ */
+interface WithheldRefusalMembers {
+  withheldFields: string[];
+  withheldFieldsNote: string;
+}
+
+/** The members a refused record read may carry beside its coded refusal. */
+type RecordReadRefusalMembers = Partial<NotRecordedMembers> & Partial<WithheldRefusalMembers>;
+
+/**
+ * [#42105] The sentence served beside `withheldFields` on a refusal: the read
+ * path's {@link WITHHELD_FIELDS_NOTE}, for an answer that serves no records.
+ * It names no field: the list beside it does the naming.
+ */
+const WITHHELD_FIELDS_REFUSAL_NOTE =
+  'The fields in withheldFields exist on this object, but field-level security does not let you read them, '
+  + 'so this call was refused and nothing was read. Say they are not visible to you; never say they are not recorded, '
+  + 'and never report 0 or an empty result for them.';
+
+/**
+ * [#42105] The members beside a refused record read, or `undefined`.
+ *
+ * - A FORBIDDEN refusal (the door answers `403`: the caller may not, which
+ *   says nothing about what is recorded) never carries {@link NotRecordedMembers}:
+ *   telling the model "not recorded" beside a permission refusal is false for
+ *   every field the refusal is about. It carries `withheldFields` for the
+ *   fields the call named that the caller's served schema shows and the
+ *   security service does not answer readable ({@link withheldFieldsFor},
+ *   the read path's own bound, ruling record 6977609191): a field removed
+ *   from the caller's schema is never named, here or anywhere.
+ * - Any other refusal carries {@link notRecordedMembersOf}'s answer, as before.
+ */
+async function recordReadRefusalMembersOf(
+  bridge: McpDataBridge,
+  objectName: string,
+  sentFields: readonly string[],
+  status: number,
+): Promise<RecordReadRefusalMembers | undefined> {
+  if (status !== 403) return notRecordedMembersOf(bridge, objectName, sentFields);
+  const heads = [...new Set(sentFields.map(sentFieldHead).filter((head) => head !== ''))];
+  if (heads.length === 0) return undefined;
+  const withheld = await withheldFieldsFor(bridge, objectName, heads);
+  return withheld.length > 0 ? { withheldFields: withheld, withheldFieldsNote: WITHHELD_FIELDS_REFUSAL_NOTE } : undefined;
+}
+
+/**
  * [#35138] A record read tool's answer to a throw ({@link dataDoorErrorResult},
- * unchanged), with {@link NotRecordedMembers} beside the refusal where the
- * caller's schema does not show what the call named. A server fault is not a
- * refusal and carries none.
+ * unchanged), with the members {@link recordReadRefusalMembersOf} composes
+ * beside the refusal. A server fault is not a refusal and carries none.
  */
 async function recordReadErrorResult(
   bridge: McpDataBridge,
@@ -2104,9 +2153,9 @@ async function recordReadErrorResult(
   sentFields: readonly string[],
   logger: Logger | undefined,
 ) {
-  const refusal = dataDoorRefusalEnvelope(err, objectName) !== undefined
-    || !isServerFault(dataDoorAnswerOf(err, objectName).status);
-  const beside = refusal ? await notRecordedMembersOf(bridge, objectName, sentFields) : undefined;
+  const door = dataDoorAnswerOf(err, objectName);
+  const refusal = dataDoorRefusalEnvelope(err, objectName) !== undefined || !isServerFault(door.status);
+  const beside = refusal ? await recordReadRefusalMembersOf(bridge, objectName, sentFields, door.status) : undefined;
   return dataDoorErrorResult(err, tool, objectName, logger, beside);
 }
 
@@ -2196,7 +2245,7 @@ export function codedErrorResult(
     userMessage?: string;
     details?: unknown;
   },
-  beside?: NotRecordedMembers,
+  beside?: RecordReadRefusalMembers,
 ) {
   return {
     content: [{ type: 'text' as const, text: jsonText(beside ? { error, ...beside } : { error }) }],

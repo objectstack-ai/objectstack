@@ -759,8 +759,18 @@ drive this MCP server. Same word, different layer.
   field-level security apply to the agent exactly as they do to a person in
   the Console. Schema discovery is included: `describe_object`,
   `list_objects`' `fieldCount` and the fields `validate_expression` puts in
-  scope name only the fields the caller can read, the same field set
-  `GET /api/v1/meta/object/:name` serves that caller. `list_actions` follows
+  scope are the same field set `GET /api/v1/meta/object/:name` serves that
+  caller: only the fields the caller can read. One kind of caller is the
+  exception, on both doors: a caller holding `manage_metadata`,
+  `studio.access` or `setup.access` (the built-in administrator holds them)
+  is served the whole definition, because Studio and Setup need every
+  field. That caller's own field permission still decides
+  what they read: records leave out a field they may not read and name it in
+  `withheldFields`, and a filter, sort, group or aggregate on it is refused
+  `403 PERMISSION_DENIED`. Such a refusal names the fields it is about in
+  `withheldFields` when the caller's schema lists them, and never says they
+  are not recorded (`notRecorded` is served only beside a refusal that is not
+  a `403`). `list_actions` follows
   the same projection: an action that object door withholds from the caller
   (one whose param binds a field the caller cannot read, judged on the object
   the param names, so an object-less action too) is not listed, and a

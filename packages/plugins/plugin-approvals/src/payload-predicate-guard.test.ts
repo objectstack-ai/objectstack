@@ -225,7 +225,7 @@ describe('[#21154] a query over the approval snapshot by a reader withheld a sub
     });
   }
 
-  it("[#34699] the predicate refusal carries the user's half in the caller's language; the aggregate words mark none", async () => {
+  it("[#34699, #42105] the predicate refusal and the aggregate words each carry their user's half in the caller's language", async () => {
     const zhReader = { ...MASKED_READER, locale: 'zh-CN' } as Ctx;
     let thrown: any = null;
     try { await find(zhReader, contains(V.masked)); } catch (err) { thrown = err; }
@@ -235,7 +235,8 @@ describe('[#21154] a query over the approval snapshot by a reader withheld a sub
     let grouped403: any = null;
     try { await grouped(zhReader); } catch (err) { grouped403 = err; }
     expect(firstSentence(String(grouped403?.message))).toBe(aggregateWords);
-    expect(grouped403.userMessage).toBeUndefined();
+    expect([grouped403?.code, grouped403?.status]).toEqual(['PERMISSION_DENIED', 403]);
+    expect(grouped403.userMessage).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].aggregate_field_not_readable);
   });
 
   it('a filter that pins no subject object is refused for a reader withheld a field of any object a snapshot can concern', async () => {

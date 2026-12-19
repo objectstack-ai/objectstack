@@ -206,8 +206,9 @@ export function fieldReadDeniedError(
   err.status = 403;
   err.object = object;
   err.fields = [...fields];
-  // [#34699] The user's half of the predicate refusal, naming no field.
-  if (role !== 'aggregate') err.userMessage = operationUserMessage('query_field_not_readable', caller);
+  // [#34699] The user's half of the predicate refusal, naming no field;
+  // [#42105] the aggregate refusal's, as the engine's aggregate gate answers it.
+  err.userMessage = operationUserMessage(role === 'aggregate' ? 'aggregate_field_not_readable' : 'query_field_not_readable', caller);
   return err;
 }
 
