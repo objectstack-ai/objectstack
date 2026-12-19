@@ -6,7 +6,6 @@ import {
   appAccessSideOf,
   classifyAccessAdjustments,
   readAccessAdjustmentRows,
-  type AccessAdjustmentFinding,
   type AccessAdjustmentRegistry,
   type AccessAdjustmentRow,
 } from './access-adjustment-findings.js';
@@ -88,7 +87,6 @@ const sides = (current: Def, previous?: Def) => ({
   current: (base: string) => (base === CRM ? appAccessSideOf(current) : undefined),
   ...(previous ? { previous: (base: string) => (base === CRM ? appAccessSideOf(previous) : undefined) } : {}),
 });
-const only = (findings: AccessAdjustmentFinding[], cell?: string) => findings.filter((f) => cell === undefined || f.cell === cell);
 
 describe('classifyAccessAdjustments — one pin per class', () => {
   it('in_force_wider_than_app — S8: the customer reads everyone, the app tightens to owner-only; acknowledgement required', () => {

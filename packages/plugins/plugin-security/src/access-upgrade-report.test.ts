@@ -706,7 +706,7 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
   const rowsOf = (ql: { registry: any }) => JSON.stringify([
     ql.registry.listItems('position_extension'), ql.registry.listItems('permission_extension'), ql.registry.getObjectExtensionsOf(PAIR),
   ]);
-  const shape = (f: Record<string, unknown>) => [f.class, f.type, f.name, f.cell ?? null];
+  const shape = (f: AccessAdjustmentFinding) => [f.class, f.type, f.name, f.cell ?? null];
 
   it('the boot report lists the plan\'s findings (less the plan-only information line), and the rows are untouched', async () => {
     // The installed version, booted with the engine plugin: its `manifest` service answers the plan.
@@ -745,7 +745,7 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
   });
 
   it('S35 case 3 at boot: the app dropped the row the patch composes over, so the whole set is named unreadable', async () => {
-    const v420 = { ...V410, version: '4.2.0', permissions: [{ name: 'crm_sales_user', objects: {} }, ...(V410.permissions as any[]).slice(1)] };
+    const v420 = { ...V410, version: '4.2.0', permissions: [{ name: 'crm_sales_user', objects: {} }, ...((V410 as any).permissions as any[]).slice(1)] };
     const pair = structuredClone(PAIR_BODY);
     (pair.permissionExtensions[0] as any).objects = { crm_opportunity: { allowDelete: true } };
     const ql = new ObjectQL();
