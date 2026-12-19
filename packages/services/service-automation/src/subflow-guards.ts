@@ -29,18 +29,19 @@ import { subflowRetriedCallout } from './subflow-retry-guard.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. A member
- * the enablement module owns (#38905 item 7) is typed off `EnablementModule`:
- * the activation projection, the gate, the decline records, the subflow scans
- * and the caller-to-flow key function. A member
- * the extension registries own (#38905 item 3) is typed off `ExtensionsModule`
- * instead: arming and disarming, and the flow-to-trigger bindings as what its
- * read accessor answers. The parked-run read is typed off `SuspensionModule`
- * (#38905 item 5), which owns the parked runs and calls {@link parkedRunsOf}.
- * Each function takes the `Pick` of the members its own body reads, and its
- * caller passes exactly those. Methods go as late-bound closures, so a spy or test
- * double set on the instance is still the one called. A field the class assigns
+ * The members the moved bodies read, each typed off the class that owns it by
+ * an indexed access, so a renamed or respelled member is a compile error; a
+ * member still on the engine is typed off `AutomationEngine`. A member the
+ * enablement module owns (#38905 item 7) is typed off `EnablementModule`: the
+ * activation projection, the gate, the decline records, the subflow scans and
+ * the caller-to-flow key function. A member the extension registries own
+ * (#38905 item 3) is typed off `ExtensionsModule`: arming and disarming, and
+ * the flow-to-trigger bindings as what its read accessor answers. The
+ * parked-run read is typed off `SuspensionModule` (#38905 item 5), which owns
+ * the parked runs and calls {@link parkedRunsOf}. Each function takes the
+ * `Pick` of the members its own body reads, and its caller passes exactly
+ * those. Methods go as late-bound closures, so a spy or test double set on the
+ * instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an `await`.
  */

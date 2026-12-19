@@ -64,6 +64,8 @@
  * system context (the fixture, not a fifth exemption).
  */
 
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/kernel';
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { actionHeldOnlyOnOtherObjects } from './sys-metadata-repository.js';
 
@@ -110,7 +112,7 @@ export async function packagelessCreateRefusal(
     // active rows nor their drafts make the save a customization.
     if (singularType === 'action' && active.candidates.length > 0
         && actionHeldOnlyOnOtherObjects(singularType, request.item, await host.readItemActiveRows(singularType, request.name))) {
-        return packagelessCreateError(singularType, request.name, writablePackageIds(host));
+        return packagelessCreateError(singularType, request.name, writablePackageIds(host, singularType, request.name));
     }
     // A holder's active row: the save customizes that holder (ADR-0150 D4).
     if (active.candidates.length > 0) return undefined;
@@ -119,15 +121,18 @@ export async function packagelessCreateRefusal(
     // by a draft, so it stays a create.
     if (mode === 'draft' && drafts.candidates.length > 0) return undefined;
 
-    return packagelessCreateError(singularType, request.name, writablePackageIds(host));
+    return packagelessCreateError(singularType, request.name, writablePackageIds(host, singularType, request.name));
 }
 
 /**
  * The writable packages a refused create may name: every enabled package the
- * registry holds that is a writable base (ADR-0070 D2), sorted. `undefined`
- * when the registry cannot list them.
+ * registry holds that is a writable base (ADR-0070 D2) and takes the item's
+ * type — [#40333, ADR-0146 D3 merge question 18] the organization
+ * customization package only for a position or a permission set — sorted,
+ * with the organization customization package first wherever it is listed, so
+ * the refusal names it first. `undefined` when the registry cannot list them.
  */
-function writablePackageIds(host: Pick<ProtocolHost, 'engine' | 'isWritablePackage'>): string[] | undefined {
+function writablePackageIds(host: Pick<ProtocolHost, 'engine' | 'isWritablePackage'>, type: string, name: string): string[] | undefined {
     const registry = (host.engine as { registry?: { getAllPackages?: () => unknown } } | undefined)?.registry;
     if (typeof registry?.getAllPackages !== 'function') return undefined;
     let listed: unknown;
@@ -142,9 +147,17 @@ function writablePackageIds(host: Pick<ProtocolHost, 'engine' | 'isWritablePacka
         const id = entry?.manifest?.id;
         if (typeof id !== 'string' || id === '') continue;
         if (entry?.enabled === false) continue;
-        if (host.isWritablePackage(id)) ids.add(id);
+        if (!host.isWritablePackage(id)) continue;
+        if (organizationCustomizationTypeRefusal(host.engine, { type, name, packageId: id }) !== null) continue;
+        ids.add(id);
     }
-    return [...ids].sort();
+    return organizationCustomizationFirst([...ids].sort());
+}
+
+/** The listed ids with the organization customization package moved to the front, the rest in their order. */
+function organizationCustomizationFirst(ids: readonly string[]): string[] {
+    if (!ids.includes(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID)) return [...ids];
+    return [ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, ...ids.filter((id) => id !== ORGANIZATION_CUSTOMIZATION_PACKAGE_ID)];
 }
 
 /**

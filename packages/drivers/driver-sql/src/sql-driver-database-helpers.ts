@@ -71,6 +71,33 @@ export interface DatabaseHelpersHost {
   tenantKeyCertifiedResolver: SqlDriverClass['tenantKeyCertifiedResolver'];
 }
 
+/**
+ * [#42112] The statement `createDatabase` runs to create the database the
+ * driver is configured for, when the server answers that it does not exist.
+ *
+ * On the MySQL family the database is created `CHARACTER SET utf8mb4`, naming
+ * no collation, so the server gives it its own default collation for utf8mb4
+ * (MySQL 8 `utf8mb4_0900_ai_ci`, MariaDB `utf8mb4_general_ci`). Without the
+ * clause the database took the server's `character_set_server`, which is
+ * `latin1` on many installations, and on such a database every table the
+ * driver creates keeps the default collation: the exact text collation of
+ * `mysql-text-collation.ts` is applied only where the database's character set
+ * is utf8mb4, so text equality there kept folding case and accents. The
+ * collation itself is not chosen here: each table the driver creates names its
+ * own, and a table created by anything else keeps the server's choice.
+ *
+ * `IF NOT EXISTS` stays: a database that already exists is never altered. Its
+ * character set is the operator's, and changing it is a migration, not a
+ * side effect of a boot. PostgreSQL is unchanged: its encoding comes from the
+ * template database.
+ *
+ * Module-local, not a `SqlDriver` method, so no published entry point moves.
+ */
+export function createDatabaseStatement(dialect: 'postgres' | 'mysql', dbName: string): string {
+  if (dialect === 'postgres') return `CREATE DATABASE "${dbName}"`;
+  return `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4`;
+}
+
 /** The bodies of the "Database helpers" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class DatabaseHelpersFacet {
   /** The body of `SqlDriver#sqliteFilename`; the method's docblock there is its contract. */
@@ -171,11 +198,7 @@ export class DatabaseHelpersFacet {
     // unreachable, so it must not be the one place that waits 30s.
     const adminKnex = knex(SqlDriver.withConnectBound(adminConfig));
     try {
-      if (this.isPostgres) {
-        await adminKnex.raw(`CREATE DATABASE "${dbName}"`);
-      } else if (this.isMysql) {
-        await adminKnex.raw(`CREATE DATABASE IF NOT EXISTS \`${dbName}\``);
-      }
+      await adminKnex.raw(createDatabaseStatement(this.isPostgres ? 'postgres' : 'mysql', dbName));
     } finally {
       await adminKnex.destroy();
     }

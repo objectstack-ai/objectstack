@@ -25,6 +25,7 @@
 import { anchorForbiddenBitOf, highPrivilegeBitOf, type AnchorForbiddenBit } from '@objectstack/spec/security';
 import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
 import { isEditableSource, type PositionSource, type ServedPermissionSet } from '../positions/positionsModel.js';
+import { readFieldRow } from '../../metadata-admin/field-row-bits.js';
 
 export type { ServedPermissionSet };
 
@@ -250,13 +251,16 @@ export function withObject(def: SetDefinition, object: string): SetDefinition {
   return { ...def, objects: { ...(def.objects ?? {}), [object]: { allowRead: true } } };
 }
 
-/** The field rows of one object, by field name (`object.field` keys of `fields`). */
+/**
+ * The field rows of one object, by field name (`object.field` keys of `fields`),
+ * each read as the runtime's field merge reads the stored row ({@link readFieldRow}).
+ */
 export function fieldRowsOf(def: SetDefinition, object: string): Map<string, { readable: boolean; editable: boolean }> {
   const out = new Map<string, { readable: boolean; editable: boolean }>();
   const prefix = `${object}.`;
   for (const [key, row] of Object.entries(def.fields ?? {})) {
     if (!key.startsWith(prefix) || !row || typeof row !== 'object') continue;
-    out.set(key.slice(prefix.length), { readable: row.readable !== false, editable: row.editable === true });
+    out.set(key.slice(prefix.length), readFieldRow(row));
   }
   return out;
 }
