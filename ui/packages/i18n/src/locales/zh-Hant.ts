@@ -1842,7 +1842,7 @@ const zhHant = {
     // Activity feed actors
     systemActor: '系統',
     impersonatedActor: '{{admin}} 代{{user}}操作',
-    agentActor: 'AI 員工 {{agent}}（以 {{user}} 身分）',
+    agentActor: 'AI 員工 {{agent}}（以 {{user}} 身份）',
     agentRun: '執行 {{run}}',
     unknownUser: '未知使用者',
     // Record meta footer (audit provenance)。createdBy/updatedBy 後面跟的是
