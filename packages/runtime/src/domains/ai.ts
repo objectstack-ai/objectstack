@@ -310,12 +310,12 @@ export async function handleAIRequest(deps: DomainHandlerDeps, subPath: string, 
                 ...actor,
                 ...(impersonatedBy ? { impersonatedBy } : {}),
                 ...(credential ? { credential } : {}),
-                ...(ec.principalKind ? { principalKind: ec.principalKind } : {}),
-                ...(ec.onBehalfOf
+                ...(ec.principalKind !== undefined ? { principalKind: ec.principalKind } : {}),
+                ...(typeof ec.onBehalfOf?.userId === 'string'
                     ? {
                         onBehalfOf: {
                             userId: ec.onBehalfOf.userId,
-                            ...(ec.onBehalfOf.principalKind
+                            ...(ec.onBehalfOf.principalKind !== undefined
                                 ? { principalKind: ec.onBehalfOf.principalKind }
                                 : {}),
                         },

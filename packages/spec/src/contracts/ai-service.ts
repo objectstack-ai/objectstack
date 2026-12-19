@@ -1042,10 +1042,11 @@ export type AIRouteCredentialKind = 'session' | 'api_key' | 'oauth';
  * The identity core is an `EvalUser` (ADR-0068 D1), extended with the keys
  * every dispatch path that hands a user to customer code publishes: the
  * id and display-name aliases and the two authority channels, which are never
- * merged. Two facts are the AI route's own, so that a door reserved to the
+ * merged. Four facts are the AI route's own, so that a door reserved to the
  * person (an approval only the person the call ran as may give) can tell who
  * is acting and how they came in, without reading request headers:
- * {@link AIRouteUser.impersonatedBy} and {@link AIRouteUser.credential}.
+ * {@link AIRouteUser.impersonatedBy}, {@link AIRouteUser.credential},
+ * {@link AIRouteUser.principalKind} and {@link AIRouteUser.onBehalfOf}.
  */
 export interface AIRouteUser extends EvalUser {
     /** The acting user's id (`sys_user.id`). */
@@ -1083,25 +1084,33 @@ export interface AIRouteUser extends EvalUser {
      */
     credential?: AIRouteCredentialKind;
     /**
-     * What KIND of principal {@link AIRouteUser.id} is:
-     * `ExecutionContext.principalKind`, carried as is, in the same words and
-     * value set as the tool execution context's `principalKind`. A person is
-     * `'human'`; an AI service account (ADR-0151) acting for itself is
-     * `'agent'` with no {@link AIRouteUser.onBehalfOf}; an agent acting for a
-     * person is `'agent'` with {@link AIRouteUser.onBehalfOf} naming that
-     * person.
+     * What KIND of principal is calling: `ExecutionContext.principalKind`,
+     * carried as is, in the same words and value set as the tool execution
+     * context's `principalKind`. A person is `'human'`; an AI service account
+     * (ADR-0151) acting for itself is `'agent'` with no
+     * {@link AIRouteUser.onBehalfOf}; an agent acting for a person is
+     * `'agent'` with {@link AIRouteUser.onBehalfOf} naming that person.
+     *
+     * The kind describes the caller, not {@link AIRouteUser.id}:
+     * {@link AIRouteUser.id} stays the subject the call is authorized as. For
+     * an agent acting for a person (an OAuth-connected agent) that subject is
+     * the person, so `id` and `onBehalfOf.userId` name the same user while
+     * the kind is `'agent'`.
      *
      * The value a host's AI route copies onto the tool execution context when
      * it builds the tool actor from this user, so the kind has one spelling
      * from the identity step to the tool door and no route re-derives it from
      * the credential or the user record. Absent when the request's execution
      * context stated none; a consumer whose rule depends on the kind treats
-     * that as unknown, never as a person.
+     * that as unknown, never as a person. That reading of absence is this
+     * member's (and the tool context's), stricter than the defaulting
+     * `ExecutionContext` itself describes: the value is carried as is, the
+     * meaning of its absence is not.
      */
     principalKind?: ExecutionContext['principalKind'];
     /**
-     * The principal an agent {@link AIRouteUser.id} acts for — the ADR-0090
-     * D10 delegation link: `ExecutionContext.onBehalfOf`, carried as is, in
+     * The principal an agent caller acts for — the ADR-0090 D10 delegation
+     * link: `ExecutionContext.onBehalfOf`, carried as is, in
      * the same shape as the tool execution context's `onBehalfOf`. Absent when
      * the caller acts for itself.
      */

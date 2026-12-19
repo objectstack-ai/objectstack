@@ -256,6 +256,13 @@ describe('[#42197] AI route req.user — principal kind and delegation', () => {
         expect('onBehalfOf' in user).toBe(false);
     });
 
+    it('a delegation link that states no kind of its own is copied without one', async () => {
+        const user = await approveAtHandler({
+            executionContext: { userId: PERSON, principalKind: 'agent', onBehalfOf: { userId: PERSON } } as any,
+        });
+        expect(user.onBehalfOf).toEqual({ userId: PERSON });
+    });
+
     it('a context that states no kind adds neither key', async () => {
         const user = await approveAtHandler({ executionContext: { userId: PERSON } as any });
         expect(user).toMatchObject({ id: PERSON });
