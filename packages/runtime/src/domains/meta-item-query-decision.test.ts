@@ -334,7 +334,7 @@ describe('[#23072] GET /meta/:type/:name on the dispatcher: the query decision r
     it('CONTROL — every name the route reads still passes the decision', async () => {
         const protocol = protocolDouble();
         const answer = await bootDispatcher({ protocol }).call('GET', ITEM, {
-            state: 'active', preview: 'none', package: 'com.acme.mail', locale: 'zh-CN', layers: '', member: 'zh-CN',
+            state: 'active', preview: 'draft', package: 'com.acme.mail', locale: 'zh-CN', layers: '', member: 'zh-CN',
         });
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
         expect(protocol.getMetaItem.mock.calls[0][0]).toMatchObject({ packageId: 'com.acme.mail', member: 'zh-CN' });

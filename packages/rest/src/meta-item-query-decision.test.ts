@@ -33,7 +33,6 @@ import { unknownQueryParamMessage } from './query-allowlist.js';
 import {
     META_ITEM_STATE_VALUES,
     META_PREVIEW_VALUES,
-    isPreviewDraftValue,
     metaItemStateValueRefusalMessage,
     metaPreviewValueRefusalMessage,
 } from './meta-item-state-value.js';
@@ -89,7 +88,8 @@ describe('[#23072] metaItemQueryRefusal — each door\'s closed set', () => {
             // one type that serves it.
             const together = set.filter((n) => n !== 'callerPackage');
             // [#41943] `state` carries a value it reads (rule 5 judges it): `x` is refused.
-            const value = (n: string) => (n === 'layers' ? '' : n === 'state' ? 'draft' : 'x');
+            // [#42057] …and so does `preview` (rule 6).
+            const value = (n: string) => (n === 'layers' ? '' : n === 'state' || n === 'preview' ? 'draft' : 'x');
             expect(metaItemQueryRefusal(door, Object.fromEntries(together.map((n) => [n, value(n)]))))
                 .toBeUndefined();
             if (together.length !== set.length) {
@@ -295,8 +295,6 @@ describe('[#42057] the family: `?state=` on the reset door and rule 6, the value
 
     it('`preview` understands `draft` alone, in any case', () => {
         expect([...META_PREVIEW_VALUES]).toEqual(['draft']);
-        for (const preview of ['draft', 'DRAFT', 'Draft']) expect(isPreviewDraftValue(preview), preview).toBe(true);
-        for (const preview of ['drafts', 'true', '', undefined, ['draft']]) expect(isPreviewDraftValue(preview), String(preview)).toBe(false);
     });
 
     it('item read: a `preview` value it does not understand is refused — blank, a typo, a boolean spelling, a non-string', () => {

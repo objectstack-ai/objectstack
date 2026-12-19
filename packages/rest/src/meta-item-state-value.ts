@@ -49,8 +49,8 @@ import { GetMetaItemRequestSchema } from '@objectstack/spec/api';
  *    discard the draft, and answered `200`;
  *  - `?preview=` on the item read, the list, the qualified item route and the
  *    analytics dataset doors, where any value but `draft` was a plain read.
- *    Every door matches `draft` in any case ({@link isPreviewDraftValue}); the
- *    dataset doors compared it case-sensitively before.
+ *    Every door matches `draft` in any case; the dataset doors compared it
+ *    case-sensitively before.
  */
 
 /** The name this rule judges the value of. */
@@ -149,12 +149,4 @@ export function metaPreviewValueRefusalMessage(
         'asks for pending drafts to be overlaid on the answer',
         'the request would be answered from published metadata as if no preview had been asked for',
     );
-}
-
-/**
- * [#42057] Whether a `?preview=` value asks for the draft overlay — the one
- * reading of the switch, in any case, for every door that reads it.
- */
-export function isPreviewDraftValue(value: unknown): boolean {
-    return typeof value === 'string' && META_PREVIEW_VALUES.includes(value.toLowerCase());
 }

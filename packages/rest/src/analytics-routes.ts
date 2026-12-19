@@ -84,7 +84,7 @@ import { logError } from './log.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { mayReadPendingDrafts, metaItemPackageBinding, type RestServer } from './rest-server.js';
 import { metaCallerPackageQuery, metaItemCallerPackageRefusalMessage } from './meta-item-read-gate.js';
-import { isPreviewDraftValue, metaPreviewValueRefusalMessage } from './meta-item-state-value.js';
+import { metaPreviewValueRefusalMessage } from './meta-item-state-value.js';
 import { admitRefusedDatasetHolders, isPackageScopedRefusal } from './analytics-dataset-admission-order.js';
 
 /**
@@ -567,7 +567,8 @@ async function answerDatasetQuery(
         // dataset and live rows, as if the flag were absent — a
         // draft-only `datasetName` is this door's own 404 —
         // {@link mayReadPendingDrafts} says why that, and not a refusal.
-        const previewDrafts = (body.previewDrafts === true || isPreviewDraftValue(req.query?.preview))
+        const previewDrafts = (body.previewDrafts === true
+                || (typeof req.query?.preview === 'string' && req.query.preview.toLowerCase() === 'draft'))
             && mayReadPendingDrafts(context);
 
         // Resolve the dataset definition: inline draft (Studio
