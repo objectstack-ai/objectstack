@@ -1834,6 +1834,11 @@ const STUDIO_EN: Record<string, string> = {
     'This list did not load, so it is not a statement that no options exist. Reload the editor to ask again.',
   'engine.form.none': '— None —',
   'engine.form.notInObject': '(not in object)',
+  // objectstack#41517 — a field picker row that declares accepted field types:
+  // the flag on a stored field of another type, and the empty placeholder when
+  // the bound object has fields but none of those types.
+  'engine.form.fieldTypeNotAccepted': '(type not accepted here)',
+  'engine.form.noAcceptedField': 'No field of an accepted type',
   // The flags a designer picker puts on a STORED value its roster does not
   // offer (objectui#9652). Each is a bare suffix, like `notInObject` above,
   // which `widgets.tsx` draws in a muted span of its own. A picker that shows

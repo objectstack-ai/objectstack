@@ -4312,6 +4312,20 @@ const FormFieldBaseSchema = lazySchema(() => {
 
   dependsOn: z.string().optional().describe('Parent field name for cascading'),
   /**
+   * [#41517] The field types a field picker row accepts. Read by the Studio's
+   * `field-ref` and `field-multi` pickers, which offer only the bound object's
+   * fields of these types: an agent's write-back field takes text, textarea or
+   * markdown (`AGENT_WRITE_BACK_FIELD_TYPES`), a context pack's body field a
+   * long-text type (`AI_CONTEXT_BODY_FIELD_TYPES`). A stored value of another
+   * type stays shown, marked, so the author can see and replace it.
+   *
+   * Absent: every field is offered, as before. A filter in the picker only;
+   * the save door that judges the reference keeps its own type check, so a
+   * value written by any other channel is still refused there.
+   */
+  acceptedFieldTypes: z.array(FieldType).min(1).optional()
+    .describe('Field types a field picker row (`field-ref`, `field-multi`) offers; absent offers every field. A picker filter only: the save door keeps its own type check.'),
+  /**
    * Conditional-visibility predicate (CEL) — the field is shown only when TRUE
    * (ADR-0089, canonical `*When` name). Binding root depends on the surface:
    * runtime record forms bind `record` (plus `previous`, the saved record, and
