@@ -178,7 +178,9 @@ describe('rows in each column the upgrade touches', () => {
     const engine = await makeEngine([lead({ company: { type: 'text' } })], { acme_lead: [{ id: 'l1', company: 'Acme' }] });
     const body = { objects: [lead({ company: { type: 'text' } })] };
     // `overrides: null`: no override reader was given, so the advisory class was not read.
-    expect((await planPackageUpgrade(engine, body, structuredClone(body))).environment).toEqual({ columns: [], removedObjects: [], seeds: [], overrides: null });
+    // `accessAdjustments: []`: the engine's registry was read, and holds no adjustment row.
+    expect((await planPackageUpgrade(engine, body, structuredClone(body))).environment)
+      .toEqual({ columns: [], removedObjects: [], seeds: [], overrides: null, accessAdjustments: [] });
   });
 });
 
@@ -399,5 +401,133 @@ describe('objectExtensions: an extension field is planned and its column read li
       expect(plan.typeChanges).toEqual([{ object: 'crm_account', field: 'tier', from: 'text', to: 'number', category: 'needs_confirm' }]);
       expect(environment.columns).toEqual([{ object: 'crm_account', field: 'tier', reasons: ['type_change'], rows: 2 }]);
     });
+  });
+});
+
+// [ADR-0168 D2, D4] The customer's access adjustments, classified against the
+// incoming version BEFORE the upgrade: the design's S8, S9, S32, the five S34
+// orphans, the three S35 cases and S36, over the real engine registry the
+// app and its code pair register into. The rows are never written.
+describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
+  const CRM = 'com.example.crm';
+  const PAIR = 'com.example.crm.custom';
+  const text = { type: 'text' };
+  const app = (version: string, extra: Record<string, unknown>) => ({ id: CRM, name: CRM, version, type: 'app', namespace: 'crm', ...extra });
+  const V400 = app('4.0.0', {
+    objects: [
+      { name: 'crm_account', sharingModel: 'public_read_write', fields: { name: text, phone: text, fax: text } },
+      { name: 'crm_opportunity', sharingModel: 'private', fields: { name: text } },
+      { name: 'crm_lead', fields: { name: text } },
+      { name: 'crm_case', fields: { name: text } },
+    ],
+    positions: [
+      { name: 'crm_sales_rep', label: 'Sales rep', permissionSets: ['crm_sales_user'] },
+      { name: 'sales_manager', label: 'Sales manager', permissionSets: ['crm_sales_user', 'crm_manager'] },
+    ],
+    permissions: [
+      { name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowEdit: true, allowExport: true } } },
+      { name: 'crm_lead_user', objects: { crm_lead: { allowRead: true } } },
+      { name: 'crm_service_user', objects: { crm_case: { allowRead: true, allowDelete: true } } },
+      { name: 'crm_manager', objects: { crm_account: { allowRead: true } } },
+      { name: 'crm_sales_old', objects: { crm_account: { allowRead: true, allowExport: true } } },
+      { name: 'crm_legacy', objects: { crm_account: { allowRead: true } } },
+      { name: 'crm_quote_user', objects: { crm_account: { allowRead: true } } },
+    ],
+  });
+  const V410 = app('4.1.0', {
+    objects: [
+      { name: 'crm_account', sharingModel: 'private', fields: { name: text, mobile: { type: 'text', renamedFrom: ['phone'] } } },
+      { name: 'crm_opportunity', sharingModel: 'public_read', fields: { name: text } },
+      { name: 'crm_lead', fields: { name: text } },
+      { name: 'crm_case', fields: { name: text } },
+    ],
+    positions: [
+      { name: 'crm_sales_rep', label: 'Sales rep', permissionSets: ['crm_sales_user', 'crm_quote_user'] },
+      { name: 'crm_sales_manager', label: 'Sales manager', renamedFrom: ['sales_manager'], permissionSets: ['crm_sales_user', 'crm_manager'] },
+    ],
+    permissions: [
+      { name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowEdit: true, allowExport: false } } },
+      { name: 'crm_lead_user', objects: {} },
+      { name: 'crm_service_user', objects: { crm_case: { allowRead: true, allowDelete: false } } },
+      { name: 'crm_manager', objects: { crm_account: { allowRead: true } } },
+      { name: 'crm_sales', objects: { crm_account: { allowRead: true, allowExport: true } } },
+      { name: 'crm_quote_user', objects: { crm_account: { allowRead: true } } },
+    ],
+  });
+  const PAIR_BODY = {
+    id: PAIR, name: PAIR, version: '1.0.0', type: 'app', namespace: 'crm_custom', dependencies: { [CRM]: '^4.0.0' },
+    objectExtensions: [
+      { extend: 'crm_account', sharingModel: 'public_read' }, // S8
+      { extend: 'crm_opportunity', sharingModel: 'private' }, // S9
+    ],
+    positionExtensions: [
+      { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }] }, // S32
+      { extend: 'sales_manager', removeSets: ['crm_manager'] }, // S34: a renamed position
+    ],
+    permissionExtensions: [
+      // S36 (and S34's two field cases): export off; a renamed field and a deleted one hidden.
+      { extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowExport: false } }, fields: { 'crm_account.phone': { readable: false }, 'crm_account.fax': { readable: false } } },
+      { extend: 'crm_lead_user', package: CRM, objects: { crm_lead: { allowDelete: true } } }, // S35 case 3
+      { extend: 'crm_service_user', package: CRM, objects: { crm_case: { allowDelete: true } } }, // S35 case 1
+      { extend: 'crm_sales_old', package: CRM, objects: { crm_account: { allowExport: false } } }, // S34: a renamed set
+      { extend: 'crm_legacy', package: CRM, objects: { crm_account: { allowEdit: true } } }, // S34: a deleted set
+    ],
+  };
+
+  async function installed() {
+    const engine = await makeEngine([], {});
+    (engine.registry as { logLevel?: string }).logLevel = 'silent';
+    engine.registerApp(V400 as any);
+    engine.registerApp(PAIR_BODY as any);
+    return engine;
+  }
+  const storedRows = (engine: ObjectQL) => JSON.stringify([
+    engine.registry.listItems('position_extension'),
+    engine.registry.listItems('permission_extension'),
+    engine.registry.getObjectExtensionsOf(PAIR),
+  ]);
+
+  it('lists every scenario\'s class before the upgrade, the fail-open classes first and marked; no row is written', async () => {
+    const engine = await installed();
+    const before = storedRows(engine);
+    const { environment } = await planPackageUpgrade(engine, V400, V410);
+    expect(environment.accessAdjustments?.map((f) => [f.class, f.type, f.name, f.cell ?? f.set ?? null, f.requiresAcknowledgement])).toEqual([
+      ['orphan_tightening_lost', 'permission_extension', 'crm_sales_old', null, true],
+      ['orphan_tightening_lost', 'permission_extension', 'crm_sales_user', 'fields.crm_account.phone.readable', true],
+      ['orphan_tightening_lost', 'position_extension', 'sales_manager', null, true],
+      ['in_force_wider_than_app', 'object_extension', 'crm_account', 'sharingModel', true],
+      ['in_force_wider_than_app', 'permission_extension', 'crm_service_user', 'objects.crm_case.allowDelete', true],
+      ['in_force_wider_than_app', 'position_extension', 'crm_sales_rep', 'addSets.showcase_contributor', true],
+      ['unreadable', 'permission_extension', 'crm_lead_user', null, false],
+      ['in_force_narrower_than_app', 'object_extension', 'crm_opportunity', 'sharingModel', false],
+      ['equal_to_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowExport', false],
+      ['orphan_harmless', 'permission_extension', 'crm_legacy', null, false],
+      ['orphan_harmless', 'permission_extension', 'crm_sales_user', 'fields.crm_account.fax.readable', false],
+      ['vendor_added_set', 'position_extension', 'crm_sales_rep', 'crm_quote_user', false],
+    ]);
+    const byName = (name: string, cell?: string) => environment.accessAdjustments!.find((f) => f.name === name && (cell === undefined || f.cell === cell));
+    expect(byName('crm_account')).toMatchObject({ value: 'public_read', appValue: 'private', appValueBefore: 'public_read_write' });
+    expect(byName('sales_manager')).toMatchObject({ missing: 'sales_manager', renamedTo: 'crm_sales_manager' });
+    expect(byName('crm_sales_user', 'fields.crm_account.phone.readable')).toMatchObject({ renamedTo: 'crm_account.mobile' });
+    expect(byName('crm_lead_user')?.reason).toMatch(/^objects\.crm_lead/);
+    expect(storedRows(engine)).toBe(before);
+  });
+
+  it('a reading of the same version lists the standing adjustments and no information line', async () => {
+    const engine = await installed();
+    const { environment } = await planPackageUpgrade(engine, V400, structuredClone(V400));
+    expect(environment.accessAdjustments?.some((f) => f.class === 'vendor_added_set')).toBe(false);
+    expect(environment.accessAdjustments?.find((f) => f.name === 'crm_account')).toMatchObject({ class: 'in_force_narrower_than_app', appValue: 'public_read_write' });
+  });
+
+  it('no registry: the class is null, never an empty answer; a registry that fails is null and told', async () => {
+    const engine = await installed();
+    const bare = { count: engine.count.bind(engine), find: engine.find.bind(engine) };
+    expect((await planPackageUpgrade(bare, V400, V410)).environment.accessAdjustments).toBeNull();
+
+    const warn = vi.fn();
+    const broken = { count: bare.count, find: bare.find, registry: { listItems: () => { throw new Error('registry gone'); } } };
+    expect((await planPackageUpgrade(broken, V400, V410, { warn })).environment.accessAdjustments).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('access adjustments'), expect.objectContaining({ error: 'registry gone' }));
   });
 });
