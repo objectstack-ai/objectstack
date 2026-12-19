@@ -199,7 +199,7 @@ describe('[#41942] the order of refusals and their codes are unchanged', () => {
         const h = rig();
         const { response } = await put(h, { ...flowOf(EXISTING), label: ENGINE_REFUSED_LABEL });
 
-        expect(response?.status).toBe(400);
+        expect(envelope(response)).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
         expect(h.saveMetaItem).not.toHaveBeenCalled();
         expect(h.registerFlow).not.toHaveBeenCalled();
         expect(h.calls).toEqual(['judge']);
