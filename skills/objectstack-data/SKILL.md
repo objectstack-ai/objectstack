@@ -111,6 +111,14 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
   sharing rules. `public_read`: reference
   data everyone reads and the owner maintains (price lists, policies).
   `controlled_by_parent`: a `master_detail` child.
+- **An installed app's object gets its default visibility in Setup, never from
+  a save**: no copy of the object, no `sharingModel` saved on its
+  `object_extension` (every metadata door refuses a changed value). An
+  administrator sets it in Setup → Access Overview, or
+  `PUT /api/v1/security/object-default-visibility/crm_opportunity` with
+  `{ "sharingModel": "private" }`; wider than the app's adds
+  `"confirmWidening": true`, `null` restores the app's
+  ([docs](https://objectstack.ai/docs/data-modeling/object-extensions#default-visibility)).
 - Author `pluralLabel` and `icon` beside `label`. The record title is
   `nameField`: one stored text or email field, never a text formula.
 
