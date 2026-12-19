@@ -145,6 +145,56 @@ async function sameRefusal(
     return reference;
 }
 
+// ── The item read's `?state=` value ([#41943]) ───────────────────────────────
+
+/** Drive one query through RestServer's item read, returning its answer and the protocol it read. */
+async function restItem(query: Record<string, unknown>) {
+    const protocol = protocolDouble();
+    const answer = await bootRest(protocol).item({ ...query });
+    return { answer, protocol };
+}
+
+describe('[#41943] GET /meta/:type/:name: a `?state=` value the read does not understand is ONE refusal on both transports', () => {
+    for (const state of ['drafts', 'published', 'bogus', '']) {
+        it(`REFUSAL — \`?state=${state}\` is the located 400 on both transports, and nothing is read`, async () => {
+            const protocol = protocolDouble();
+            const metadata = metadataServiceDouble();
+            const answer = await bootDispatcher({ protocol, metadata }).call('GET', ITEM, { state });
+            const reference = await sameRefusal('item', { state }, answer);
+            expect(reference.code).toBe('VALIDATION_ERROR');
+            expect(reference.message).toMatch(/^The "state" query parameter names which lifecycle row to read/);
+            expect(reference.message).toContain('Accepted values: active, draft.');
+            expect(protocol.getMetaItem, 'the dispatcher answered the active item').not.toHaveBeenCalled();
+            expect(metadata.getItem).not.toHaveBeenCalled();
+            const rest = await restItem({ state });
+            expect(rest.answer.status).toBe(400);
+            expect(rest.protocol.getMetaItem, 'RestServer answered the active item').not.toHaveBeenCalled();
+        });
+    }
+
+    it('PRESERVATION — `?state=draft` (in any case) reaches `getMetaItem` as the draft read on both transports', async () => {
+        for (const state of ['draft', 'DRAFT']) {
+            const protocol = protocolDouble();
+            const answer = await bootDispatcher({ protocol }).call('GET', ITEM, { state });
+            expect(answer.status, `${state}: ${JSON.stringify(answer.body)}`).toBe(200);
+            expect(protocol.getMetaItem.mock.calls[0][0], state).toMatchObject({ type: 'email_template', name: NAME, state: 'draft' });
+            const rest = await restItem({ state });
+            expect(rest.answer.status, `${state}: ${JSON.stringify(rest.answer)}`).toBe(200);
+            expect(rest.protocol.getMetaItem.mock.calls[0][0], state).toMatchObject({ type: 'email_template', name: NAME, state: 'draft' });
+        }
+    });
+
+    it('PRESERVATION — `?state=active` is the live read on both transports: no `state` handed to `getMetaItem`', async () => {
+        const protocol = protocolDouble();
+        const answer = await bootDispatcher({ protocol }).call('GET', ITEM, { state: 'active' });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect(protocol.getMetaItem.mock.calls[0][0]).not.toHaveProperty('state');
+        const rest = await restItem({ state: 'active' });
+        expect(rest.answer.status, JSON.stringify(rest.answer)).toBe(200);
+        expect(rest.protocol.getMetaItem.mock.calls[0][0]).not.toHaveProperty('state');
+    });
+});
+
 // ── The item read ─────────────────────────────────────────────────────────────
 
 describe('[#23072] GET /meta/:type/:name on the dispatcher: the member selector is honoured', () => {
