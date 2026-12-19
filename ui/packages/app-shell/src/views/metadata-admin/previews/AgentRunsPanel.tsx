@@ -7,7 +7,7 @@
  *
  *   - `full` — the "Runs" tab: filter chips, refresh, one row per run (status,
  *     start, what started it, whose identity it ran as, record, version, what it
- *     wrote, duration); a failed or skipped row carries its reason on a line of
+ *     wrote, how many web searches it ran, duration); a failed or skipped row carries its reason on a line of
  *     its own, and a run a bound refused links to its chain's first run;
  *   - `recent` — the strip beside the test panel: the newest runs and a link to
  *     the full list.
@@ -116,6 +116,15 @@ export function formatRunStart(iso: string, displayLocale: string): string {
   return Number.isNaN(d.getTime())
     ? iso
     : d.toLocaleString(displayLocale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * How many web searches the model provider ran for a run (`webSearches`, the
+ * agent's `webSearch`), in the display locale. A run recorded before the count,
+ * or by a producer that does not stamp one, has none: an empty cell, not a 0.
+ */
+export function webSearchesText(run: AiAgentRun, displayLocale: string): string {
+  return run.webSearches == null ? '' : run.webSearches.toLocaleString(displayLocale);
 }
 
 function durationText(run: AiAgentRun, locale?: string): string {
@@ -241,7 +250,7 @@ export function AgentRunsPanel({
     }
     return (
       <>
-        {/* An eight-column table does not fit a phone: the same runs as stacked rows there. */}
+        {/* A nine-column table does not fit a phone: the same runs as stacked rows there. */}
         <div className="hidden sm:block">
           <RunsTable runs={state.runs} onOpenChain={openChain} locale={locale} />
         </div>
@@ -363,7 +372,7 @@ function RunsTable({
   const th = 'px-3 py-2.5 text-left text-xs font-medium text-muted-foreground';
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[680px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
+      <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
         <thead>
           <tr>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.status', locale)}</th>
@@ -373,6 +382,7 @@ function RunsTable({
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.record', locale)}</th>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.version', locale)}</th>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.write', locale)}</th>
+            <th scope="col" className={cn(th, 'text-right')}>{tr('engine.agentRun.runs.col.webSearches', locale)}</th>
             <th scope="col" className={cn(th, 'text-right')}>{tr('engine.agentRun.runs.col.duration', locale)}</th>
           </tr>
         </thead>
@@ -399,6 +409,9 @@ function RunsTable({
                     {versionText(run, locale)}
                   </td>
                   <td className={td}>{writeText(run, locale)}</td>
+                  <td className={cn(td, 'text-right tabular-nums text-muted-foreground')} data-testid="agent-runs-web-searches">
+                    {webSearchesText(run, displayLocale)}
+                  </td>
                   <td className={cn(td, 'whitespace-nowrap text-right text-muted-foreground')}>{durationText(run, locale)}</td>
                 </tr>
                 {reason && (
@@ -406,7 +419,7 @@ function RunsTable({
                     {/* Under the row, from the start column on: the reason belongs to that row. */}
                     <td className="px-3 pb-2.5" />
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className={cn(
                         'px-3 pb-2.5 text-xs',
                         run.status === 'skipped' ? 'text-warning-subtle-foreground' : 'text-danger-subtle-foreground',
@@ -461,7 +474,12 @@ function RecentRuns({
               </div>
               {detailed && (() => {
                 // A skipped run that ran as nobody has neither half: no line of bare dashes.
-                const meta = [subjectText(run), durationText(run, locale)].filter((part) => part !== '—');
+                const searches = webSearchesText(run, displayLocale);
+                const meta = [
+                  subjectText(run),
+                  durationText(run, locale),
+                  searches ? tFormat('engine.agentRun.runs.webSearchesN', locale, { count: searches }) : '—',
+                ].filter((part) => part !== '—');
                 return meta.length > 0 ? <div className="mt-0.5 text-xs text-muted-foreground">{meta.join(' · ')}</div> : null;
               })()}
               {detailed && reason && (

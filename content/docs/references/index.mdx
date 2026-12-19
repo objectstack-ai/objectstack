@@ -1,7 +1,7 @@
 ---
 title: Protocol reference — every schema by module
 navTitle: Protocol Reference
-description: Every schema published by @objectstack/spec — 1811 schemas across 14 protocol modules
+description: Every schema published by @objectstack/spec — 1817 schemas across 14 protocol modules
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
@@ -31,12 +31,12 @@ counts are sums of the rows they head. Regenerate with
 | [Kernel Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/kernel) | 30 | 154 | Plugin lifecycle and manifests, capabilities and security, metadata loading, service registry. |
 | [Marketplace Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/marketplace) | 5 | 34 | The package & marketplace format — package identity and versions, listing, publish, review, search, install, template manifests. |
 | [QA Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/qa) | 1 | 8 | Declarative test suites — scenarios, steps, actions and assertions. |
-| [Security Protocol](/docs/references/security) | 7 | 41 | Permission sets, row-level security, sharing rules, tenancy posture. |
+| [Security Protocol](/docs/references/security) | 8 | 47 | Permission sets, row-level security, sharing rules, tenancy posture. |
 | [Shared Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/shared) | 10 | 31 | Primitives used across every protocol — identifiers, HTTP, expressions, error maps, enums. |
 | [Studio Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/studio) | 3 | 35 | Studio designer metadata — the authoring surfaces for the protocols above. |
 | [System Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/system) | 40 | 298 | The runtime environment — logging, jobs, cache, metrics, notifications, i18n and compliance. |
 | [UI Protocol](/docs/references/ui) | 17 | 188 | Apps, pages, views, dashboards, reports, actions and themes — the ObjectUI layer. |
-| **Total** | **232** | **1811** | 14 protocol modules |
+| **Total** | **233** | **1817** | 14 protocol modules |
 
 ---
 
@@ -296,7 +296,7 @@ Declarative test suites — scenarios, steps, actions and assertions.
 
 ## Security Protocol
 
-**Source:** `packages/spec/src/security/` · **Import:** `@objectstack/spec/security` · **7 pages, 41 schemas**
+**Source:** `packages/spec/src/security/` · **Import:** `@objectstack/spec/security` · **8 pages, 47 schemas**
 
 Permission sets, row-level security, sharing rules, tenancy posture.
 
@@ -308,6 +308,7 @@ Permission sets, row-level security, sharing rules, tenancy posture.
 | [`permission-extension.zod.ts`](/docs/references/security/permission-extension) | `PermissionExtension`, `PermissionExtensionFieldCells`, `PermissionExtensionObjectCells`, `PermissionExtensionSystemPermissions` |
 | [`queue.zod.ts`](/docs/references/security/queue) | `DeclaredQueueMember`, `Queue`, `QueueMemberType` |
 | [`rls.zod.ts`](/docs/references/security/rls) | `DefaultRowScope`, `MembershipKey`, `MembershipKeyName`, `MembershipKeys`, `RLSEvaluationResult`, `RLSOperation`, `RLSUserContext`, `RowLevelSecurityPolicy` |
+| [`set-adjustment-door.zod.ts`](/docs/references/security/set-adjustment-door) | `PermissionSetAdjustmentAnswer`, `PermissionSetAdjustmentCell`, `PermissionSetAdjustmentChange`, `PermissionSetAdjustmentContent`, `PermissionSetAdjustmentHolders`, `PermissionSetAdjustmentRequest` |
 | [`sharing.zod.ts`](/docs/references/security/sharing) | `CriteriaSharingRule`, `OWDModel`, `ShareRecipientType`, `SharingLevel`, `SharingRule`, `SharingRuleType` |
 
 ---

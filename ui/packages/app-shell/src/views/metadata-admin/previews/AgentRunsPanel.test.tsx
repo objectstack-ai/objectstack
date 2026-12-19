@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { AiAgentRunErrorSchema, AiAgentRunSkipReasonSchema, AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { AgentRunsPanel, RECENT_RUNS_COUNT, skipReasonText } from './AgentRunsPanel';
 import {
   AGENT_RUNS_FILTERS,
@@ -72,20 +73,21 @@ const ready = (runs: AiAgentRun[], nextCursor?: string): AgentRunsState => ({
 const rows = () => screen.getAllByTestId('agent-runs-row');
 
 describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
-  it('shows one row per run: status, start, what started it, whose identity, record, version, write, duration', () => {
+  it('shows one row per run: status, start, what started it, whose identity, record, version, write, web searches, duration', () => {
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
     expect(rows()).toHaveLength(RUNS.length);
     const first = within(rows()[0]).getAllByRole('cell').map((c) => c.textContent);
-    expect(first).toHaveLength(8);
+    expect(first).toHaveLength(9);
     expect(first[0]).toContain('Done');
     expect(first[2]).toBe('Test run');
     expect(first[3]).toBe('Elon');
     expect(first[4]).toBe('T-1024');
     expect(first[5]).toBe('Published v3');
     expect(first[6]).toBe('Written');
-    expect(first[7]).toBe('4.2 s');
+    expect(first[7]).toBe('');
+    expect(first[8]).toBe('4.2 s');
     expect(within(rows()[1]).getAllByRole('cell')[5].textContent).toBe('Draft');
-    expect(within(rows()[4]).getAllByRole('cell')[7].textContent).toBe('—');
+    expect(within(rows()[4]).getAllByRole('cell')[8].textContent).toBe('—');
   });
 
   it('asks the host for the chip’s selection instead of narrowing the loaded rows', () => {
@@ -181,7 +183,7 @@ describe('#40917 AgentRunsPanel — background runs', () => {
     expect(skipped[0]).toContain('Skipped');
     expect(skipped[2]).toBe('Record updated');
     expect(skipped[6]).toBe('—');
-    expect(skipped[7]).toBe('—');
+    expect(skipped[8]).toBe('—');
     const reasons = screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
     expect(reasons[0]).toContain('the chain reached its limit of 5 runs');
     expect(reasons[1]).toContain('no AI service account is bound');
@@ -222,6 +224,44 @@ describe('#40917 AgentRunsPanel — background runs', () => {
     expect(items[0].textContent).toContain('the chain reached its limit of 5 runs');
     expect(items[0].textContent).toContain('chain start');
     expect(items[0].textContent).toContain('Record updated');
+  });
+});
+
+describe('#41499 AgentRunsPanel — how many web searches each run ran', () => {
+  // `webSearches` is a count only (ADR-0164 point 7), absent on a run recorded
+  // before the count: that run shows an empty cell, never a made-up 0.
+  const SEARCH_RUNS = AiAgentRunsResponseSchema.parse({
+    runs: [run('2001', { webSearches: 3 }), run('2002', { webSearches: 0 }), run('2003'), run('2004', { webSearches: 1200 })],
+  }).runs as AiAgentRun[];
+
+  it('has a web searches column holding the count, empty for a run with none recorded', () => {
+    render(<AgentRunsPanel state={ready(SEARCH_RUNS)} variant="full" />);
+    expect(screen.getByRole('columnheader', { name: 'Web searches' })).toBeTruthy();
+    expect(screen.getAllByTestId('agent-runs-web-searches').map((c) => c.textContent)).toEqual(['3', '0', '', '1,200']);
+  });
+
+  it('writes the count in the display locale, not the machine locale', () => {
+    // The count's digits follow `useDisplayLocale()` (en-US here); 1,200 would
+    // read 1.200 under a German machine locale if it came from toLocaleString(undefined).
+    render(<AgentRunsPanel state={ready([SEARCH_RUNS[3]])} variant="full" />);
+    expect(screen.getByTestId('agent-runs-web-searches').textContent).toBe((1200).toLocaleString('en-US'));
+  });
+
+  it('carries the count on the phone rows, and says nothing for a run with none recorded', () => {
+    render(<AgentRunsPanel state={ready(SEARCH_RUNS)} variant="full" />);
+    const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
+    expect(items[0].textContent).toContain('Web searches: 3');
+    expect(items[1].textContent).toContain('Web searches: 0');
+    expect(items[2].textContent).not.toContain('Web searches');
+  });
+
+  it('has the column and the phone line in Chinese', async () => {
+    // The zh catalogue loads lazily: in hand before the first render.
+    await loadStudioCatalogue('zh');
+    render(<AgentRunsPanel state={ready(SEARCH_RUNS)} variant="full" locale="zh-CN" />);
+    expect(screen.getByRole('columnheader', { name: '搜索次数' })).toBeTruthy();
+    const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
+    expect(items[0].textContent).toContain('联网搜索 3 次');
   });
 });
 

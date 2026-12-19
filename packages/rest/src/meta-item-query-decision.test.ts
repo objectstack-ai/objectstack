@@ -29,6 +29,7 @@ import {
 } from './meta-item-read-gate.js';
 import { RestServer } from './rest-server.js';
 import { unknownQueryParamMessage } from './query-allowlist.js';
+import { META_ITEM_STATE_VALUES, metaItemStateValueRefusalMessage } from './meta-item-state-value.js';
 import { repeatedQueryParamMessage } from './query-multiplicity.js';
 
 const LAYERED_MEMBER = 'The "member" selector is not served by the layered view (`?layers=`), which shows the '
@@ -79,7 +80,9 @@ describe('[#23072] metaItemQueryRefusal — each door\'s closed set', () => {
             // addresses on one read), so the arm is passed on its own, on the
             // one type that serves it.
             const together = set.filter((n) => n !== 'callerPackage');
-            expect(metaItemQueryRefusal(door, Object.fromEntries(together.map((n) => [n, n === 'layers' ? '' : 'x']))))
+            // [#41943] `state` carries a value it reads (rule 5 judges it): `x` is refused.
+            const value = (n: string) => (n === 'layers' ? '' : n === 'state' ? 'draft' : 'x');
+            expect(metaItemQueryRefusal(door, Object.fromEntries(together.map((n) => [n, value(n)]))))
                 .toBeUndefined();
             if (together.length !== set.length) {
                 expect(metaItemQueryRefusal(door, { callerPackage: 'x' }, { type: 'dataset' })).toBeUndefined();
@@ -239,5 +242,39 @@ describe('[#32310] rule 4 — the caller arm, for both transports', () => {
     it('CONTROL: a query without the arm is judged as before, whatever the type', () => {
         expect(metaItemQueryRefusal('item', { package: 'com.acme.alpha' }, { type: 'page' })).toBeUndefined();
         expect(metaItemQueryRefusal('item', {})).toBeUndefined();
+    });
+});
+
+describe('[#41943] rule 5 — the value of `?state=` on the item read', () => {
+    it('the accepted values are the spec\'s declared lifecycle vocabulary, read off `GetMetaItemRequestSchema.state`', () => {
+        expect([...META_ITEM_STATE_VALUES]).toEqual(['active', 'draft']);
+    });
+
+    it('a value the read does not understand is refused — blank, a typo, a lifecycle word it does not read, a non-string', () => {
+        for (const state of ['drafts', 'published', 'bogus', '', ' draft', { a: '1' }]) {
+            const decided = metaItemQueryRefusal('item', { state });
+            expect([decided?.status, decided?.code, decided?.rule], JSON.stringify(state))
+                .toEqual([400, 'VALIDATION_ERROR', 'state-value']);
+            expect(decided?.message).toBe(metaItemStateValueRefusalMessage({ state }));
+            expect(decided?.message).toMatch(/^The "state" query parameter names which lifecycle row to read/);
+            expect(decided?.message).toContain('Accepted values: active, draft.');
+        }
+    });
+
+    it('CONTROL: the declared values pass in any case, and so does no `state` at all', () => {
+        for (const state of ['draft', 'active', 'DRAFT', 'Active']) {
+            expect(metaItemQueryRefusal('item', { state }), state).toBeUndefined();
+        }
+        expect(metaItemQueryRefusal('item', { state: ['draft'] })).toBeUndefined();
+        expect(metaItemQueryRefusal('item', {})).toBeUndefined();
+    });
+
+    it('order: recognition and arity outrank it; it outranks the layered-member rule; the other doors never read `state`', () => {
+        expect(metaItemQueryRefusal('item', { memeber: 'x', state: 'drafts' })?.rule).toBe('unknown-parameter');
+        expect(metaItemQueryRefusal('item', { state: ['drafts', 'draft'] })?.rule).toBe('repeated-parameter');
+        expect(metaItemQueryRefusal('item', { state: 'drafts', layers: 'true', member: 'zh-CN' })?.rule).toBe('state-value');
+        for (const door of ['layers', 'published', 'save'] as const) {
+            expect(metaItemQueryRefusal(door, { state: 'drafts' })?.rule, door).toBe('unknown-parameter');
+        }
     });
 });

@@ -619,6 +619,18 @@ export {
   type PermissionSetComposer,
 } from './permission-set-adjustment.js';
 
+// ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
+// own gives the row; who holds the set, for the audience floor and the
+// confirmation's notes (the adjustment door, `@objectstack/runtime`).
+export {
+  derivePermissionSetAdjustment,
+  describePermissionSetHolders,
+  type PermissionExtensionCells,
+  type PermissionSetAdjustmentDerivation,
+  type PermissionSetAdjustmentRefusal,
+  type PermissionSetHolderAddress,
+} from './permission-set-adjustment-diff.js';
+
 // ADR-0150 D8 — a grant whose package no longer serves its set confers nothing
 // beside a grant of the same user, set and organization bound to the holder it
 // reads: the authorization resolver and the boot report ask the one rule.

@@ -1190,6 +1190,10 @@ const DISPATCHER_DOMAINS = {
   // the activation door. Every answer goes through `deps.success` /
   // `deps.error` / `deps.errorFromThrown`.
   'permission-set-clone.ts': { handBuilt: 0 },
+  // The `/security` domain's permission-set adjustment door (ADR-0168 D3.3),
+  // beside the clone door. Every answer goes through `deps.success` /
+  // `deps.error` / `deps.errorFromThrown`.
+  'permission-set-adjustment.ts': { handBuilt: 0 },
   // [#36506] The `/personal-views` bridge, as `attachments.ts`.
   'personal-views.ts': { handBuilt: 0 },
   // [#40893] The `/work` bridge (task and note delete doors), as `attachments.ts`.

@@ -144,9 +144,10 @@ export function shippedFilterBinding(
  * along, and the save was refused (`422 INVALID_METADATA`,
  * `widget-dimension-unknown` / `widget-measure-unknown`).
  *
+ * A dataset just created beside the picker is judged once the catalog has
+ * re-read it (the inspector's `createdSwitch`), so the picks it offers stay.
  * A dataset the catalog does not list with its members — a typed-in name, a
- * dataset just created beside the picker, a list endpoint that answers names
- * only, or clearing the binding — offers nothing to check against without a
+ * list endpoint that answers names only, or clearing the binding — offers nothing to check against without a
  * read this inspector does not make, so its picks are cleared. A list emptied
  * this way is written as `[]`, which Studio holds as an unset input with a
  * hint under the picker rather than sending; a list the widget never carried
@@ -249,6 +250,31 @@ export function DashboardWidgetInspector({
   const leadPackageId = datasetAuthoring?.packageId ?? datasetPublish?.packageId;
   const catalog = useDatasetCatalog(undefined, { previewDrafts: datasetAuthoring !== null });
   const semantics = useDatasetSemantics(datasetName || undefined, catalog);
+
+  // A dataset made with New dataset beside the picker is not in the catalog
+  // the Create hands its name to: the entry reloads the catalog, then calls
+  // `onCreated` at once. Judging the switch then would find no entry and clear
+  // every pick (`datasetSwitchPatch`), the measures the new dataset also
+  // offers included. So the switch waits for the re-read (a new `datasets`
+  // list, no longer loading) and is judged against it, on the widget the
+  // Create was pressed from. A catalog that cannot re-read switches at once.
+  const [createdSwitch, setCreatedSwitch] = React.useState<{
+    name: string;
+    widgetId: string;
+    staleDatasets: readonly DatasetCatalogEntry[];
+  } | null>(null);
+  React.useEffect(() => {
+    if (!createdSwitch || catalog.loading || catalog.datasets === createdSwitch.staleDatasets) return;
+    setCreatedSwitch(null);
+    const target = findWidget(draft, createdSwitch.widgetId);
+    if (!target) return;
+    const widgets = [...widgetsAll];
+    widgets[target.index] = {
+      ...widgets[target.index],
+      ...(datasetSwitchPatch(createdSwitch.name, target.widget as Record<string, unknown>, catalog.datasets) as Partial<DashboardWidgetSchema>),
+    };
+    onPatch({ widgets });
+  }, [createdSwitch, catalog.loading, catalog.datasets, draft, widgetsAll, onPatch]);
 
   // objectui#11161 — the options read the author's text in the one form the
   // Report inspector's pickers share (see `datasetPickerOptions` and its
@@ -557,7 +583,10 @@ export function DashboardWidgetInspector({
             <DatasetCreateEntry
               {...(datasetAuthoring ? { authoring: datasetAuthoring } : { publishTo: datasetPublish! })}
               catalog={catalog}
-              onCreated={(name) => switchDataset(name)}
+              onCreated={(name) => {
+                if (!catalog.reload || typeof widget.id !== 'string') switchDataset(name);
+                else setCreatedSwitch({ name, widgetId: widget.id, staleDatasets: catalog.datasets });
+              }}
               locale={locale}
               testId="widget-new-dataset"
             />

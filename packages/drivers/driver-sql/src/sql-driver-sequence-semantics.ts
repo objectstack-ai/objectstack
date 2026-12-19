@@ -45,6 +45,7 @@ import { isUnbackedConflictTargetError } from '@objectstack/types';
 import { GLOBAL_TENANT } from './schema-drift.js';
 import type { PhysicalIndex } from './schema-drift.js';
 import { withUpsertConflictClause } from './upsert-conflict-clause.js';
+import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import type { Knex } from 'knex';
 import { nanoid } from 'nanoid';
 import {
@@ -139,8 +140,13 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#createSequencesTable`; the method's docblock there is its contract. */
-  static async createSequencesTable(this: Pick<SequenceSemanticsHost, 'defineSequencesTable' | 'knex'>, table: string, runner: Knex | Knex.Transaction = this.knex): Promise<void> {
-    await runner.schema.createTable(table, (t) => this.defineSequencesTable(t));
+  static async createSequencesTable(this: Pick<SequenceSemanticsHost, 'defineSequencesTable' | 'isMysql' | 'knex' | 'logger'>, table: string, runner: Knex | Knex.Transaction = this.knex): Promise<void> {
+    // [#41874] The sequences table is a table the platform creates: exact text on the MySQL family.
+    const textCollation = this.isMysql ? await resolveExactTextCollation(runner, this.logger) : null;
+    await runner.schema.createTable(table, (t) => {
+      applyExactTextCollation(t, textCollation);
+      this.defineSequencesTable(t);
+    });
   }
 
   /** The body of `SqlDriver#ensureSequencesKeyHashShape`; the method's docblock there is its contract. */
