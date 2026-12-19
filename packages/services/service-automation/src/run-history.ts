@@ -636,8 +636,11 @@ async function failedEntryUnlessPutBack(
  * shares it, and its status tells it apart.
  */
 function endedSince(row: ExecutionLogEntry, entry: ExecutionLogEntry): boolean {
-    if (row.status === entry.status && row.completedAt === entry.completedAt) return false;
-    return Date.parse(String(row.completedAt)) >= Date.parse(String(entry.completedAt));
+    // Instants, not strings: a store can spell the same instant another way.
+    const rowAt = Date.parse(String(row.completedAt));
+    const entryAt = Date.parse(String(entry.completedAt));
+    if (row.status === entry.status && rowAt === entryAt) return false;
+    return rowAt >= entryAt;
 }
 
 /** The body of {@link AutomationEngine.listSuspendedRuns}, moved unedited; that method's docblock is its contract. */

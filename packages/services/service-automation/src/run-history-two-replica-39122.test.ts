@@ -214,6 +214,27 @@ describe('[#39122] a failed ring entry and a restore another replica took', () =
         expect((await both(a.engine, runId)).map((r) => r.status)).toEqual(['cancelled', 'cancelled']);
     });
 
+    it('reads its own failed row as the entry when the store spells the same instant another way', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const state = { throws: true };
+        const a = replica(store, state);
+        const runId = await strandOnA(a);
+        const failedAt = String((await a.engine.getRun(runId))!.completedAt);
+        // A SQL timestamp column can hand the instant back re-spelled.
+        const respelled = failedAt.replace(/\.(\d{3})Z$/, '.$1000+00:00');
+        expect(respelled).not.toBe(failedAt);
+        expect(Date.parse(respelled)).toBe(Date.parse(failedAt));
+        const load = store.loadTerminal.bind(store);
+        store.loadTerminal = async (id: string) => {
+            const row = await load(id);
+            return row ? { ...row, finishedAt: respelled } : row;
+        };
+        expect(await both(a.engine, runId)).toEqual([
+            { status: 'failed', stepAfterEnd: true },
+            { status: 'failed', stepAfterEnd: true },
+        ]);
+    });
+
     it('degrades to the ring entry on a store failure, and throws it on a strict read', async () => {
         const store = new InMemorySuspendedRunStore();
         const state = { throws: true };
