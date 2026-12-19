@@ -1,0 +1,33 @@
+{
+  "number": 42169,
+  "kind": "pull_request",
+  "title": "fix(approvals): a recall asks the owning flow's decision admission, as `recall`",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T12:48:52Z",
+  "updated_at": "2026-12-19T13:51:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42169",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsL5PQxt2YdsSdpVBxYU9Pyn)_\n\nFixes #39145\n\nClause-②: yes\nMetadata-protocol: none\nRuling-ref: ruling record 7447207335 on #39145, letter A, maintainer hotlong, 2026-12-05: 「39526 三个都做。其他都接受你的建议」 (every recall asks the owning flow's decision admission, as a new verb `recall`)\n\n## 维护者速读\n\n- 提交人、组织管理员代办或系统撤回审批申请时，拥有该流程的服务现在会先检查一遍；不允许撤回的流程直接提示「无权」，申请保持原状，什么都不写。\n- 为审批流专题收尾：上一张卡让流程能在批准、驳回、退回之前先拒绝，这次把撤回也纳入同一道检查，替云端市场审核解决「撤回后流程卡住」的残局。\n- 只有登记了检查的流程会受影响（目前仅云端市场审核）；出错时撤回被拒、申请仍可正常处理，撤掉这次改动即可恢复原行为。\n- 请审核并批准合并。\n\n## What changes\n\nRuling record 7447207335, letter A, built per analysis 7446830948 \"After the ruling\" step 1.\n\n- `@objectstack/spec/contracts`: `ApprovalDecisionVerb` gains `recall`. The jsdoc that said \"⛔ `IApprovalService.recall` is not asked\" now says a recall is asked, as `recall`, for the submitter, a system context and the override alike, on `pending` and `returned`. `viaOverride`, the refusal bullet, `registerDecisionAdmission` and `recall` docblocks say the same.\n- `plugin-approvals`: `recall` asks `decisionAdmissions.admit` after its own refusals (the submitter/override gate, `assertLatestForRun` on `returned`, the delegation refusals) and before the `sys_approval_action` insert. `viaOverride` is `overrideAdmits && !actsAsSubmitter(raw, actorId)`, so it is true only when the override arm admitted a non-submitter (a system context among them). The refusal text names a recall as \"this recall\" and says the request is unchanged, since a returned request stays `returned`.\n- Guide (`content/docs/automation/approvals.mdx`): the \"A recall is not asked.\" sentence is replaced.\n- Changeset: patch on `@objectstack/spec` and `@objectstack/plugin-approvals`.\n\nSemver reading: `patch`. `Metadata-protocol: none` (no Zod schema, authorable key or wire shape), and AGENTS.md ships a non-protocol change as `patch`; #39143, which built the seam, shipped as `patch`. The behaviour change for a check already registered (it now also receives `decision: 'recall'`) is stated in the changeset's Upgrading paragraph. The one registrant is cloud's marketplace review check, which is verb-blind: after this lands it refuses a non-platform-administrator's recall with 403 instead of letting it strand the run. The cloud card from the ruling makes that check answer `recall` explicitly. The contract review decides whether this reads as `minor` instead.\n\nNot in this PR: the ADR-0019 addendum and the cloud card (separate cards per the ruling).\n\n## Tests\n\nAt head fa4a57ef:\n\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/decision-admission.test.ts`: 24 passed (5 new).\n- `pnpm --filter @objectstack/plugin-approvals typecheck` and the whole package `vitest run`: 176 files, 3217 tests passed.\n- New tests in `decision-admission.test.ts`: a check that refuses `recall` gives 403 `FORBIDDEN` with its `userMessage`, every stored row unchanged, request pending, run parked, nobody notified, for the submitter (`viaOverride: false`), an organization administrator by the override (`viaOverride: true`) and a system context (`actorId: null`, `viaOverride: true`); a check that admits it (recalled, reject edge resumed, asked once as `recall`); a flow with no check (unchanged); a recall from the revision window (refused, stays `returned`, run not cancelled).\n- Ablation: with the `admit` call disabled on disk, the 5 new tests fail and the other 19 pass; restored.\n\n## Acceptance notes\n\n- The `returned`-window recall is asked too, per the analysis's stated default (\"every recall\"). It cancels the run rather than resuming a node, so the defect shape cannot arise there; the contract review may narrow it.\n- File surface: the claim lists the four source files; the test file and changeset sit beside them.\n\n## Verification\n\n<details><summary>Derived gates: 121 families, 115 run green, 6 not measured</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran`: \"121 derived famil(ies) accounted for — 115 run, 6 NOT-MEASURED\".\n\nNOT MEASURED:\n- `check-adr-0087-registration.mjs --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`: killed at the 280 s per-gate timeout on the shared box (exit 124).\n- `check:skill-examples`, `check:dual-build-cjs-loads`, `check:i18n`: exit 3, need a wide build.\n\nCI runs all six.\n</details>\n\nRead first: `packages/plugins/plugin-approvals/src/approval-service.ts` (the new `admit` call in `recall`, the `viaOverride` expression), then `packages/spec/src/contracts/approval-service.ts` (the verb union and the \"When it runs\" bullet).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/decision-admission.test.ts -t recall`, expect 5 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcShACTWoH7AT9pNeKE\n"
+}

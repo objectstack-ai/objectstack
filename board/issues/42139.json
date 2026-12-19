@@ -1,0 +1,36 @@
+{
+  "number": 42139,
+  "kind": "pull_request",
+  "title": "chore(changeset): the adjustment door's note names the '*' refusal, widening by omission and the write pins",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T11:03:43Z",
+  "updated_at": "2026-12-19T14:03:11Z",
+  "closed_at": "2026-12-19T14:03:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T14:03:09Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42139",
+  "body": "Refs #41798\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — changeset text only\n\n## 维护者速读\n- 用户能看到什么变化：没有代码变化。只补全 #41798（权限集调整保存门，PR #42115）的发布说明，加三句：不允许新增「*」通配对象；漏掉的调整被删回也算放宽，要确认；写入有版本锁，别人刚改过或有别人的草稿时拒绝（409）。\n- 为什么做：这三句在 PR #42115 进入合并队列后才写好，推不上去。\n- 出错会怎样：只影响发布说明的文字。\n- 要你做什么：无。\n\n## What changes\n`.changeset/41798-permission-set-adjustment-door.md`: three sentences that describe behaviour already on main (PR #42115 head a9ec99d9, reviewed L1 7864931141, L2 7864966446). The commit is d1196a3e7a from the card's backup branch, cherry-picked unchanged.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXqe2Et6uQLCdsQGWA\n"
+}

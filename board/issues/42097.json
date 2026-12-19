@@ -2,8 +2,8 @@
   "number": 42097,
   "kind": "issue",
   "title": "Studio widget inspector offers dataset dimension names as filter bindings, then save refuses them as unknown fields",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T03:43:52Z",
-  "updated_at": "2026-12-19T08:11:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T09:00:41Z",
+  "closed_at": "2026-12-19T08:59:12Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 5,
   "locked": false,

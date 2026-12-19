@@ -1,0 +1,32 @@
+{
+  "number": 42118,
+  "kind": "issue",
+  "title": "Flaky UI test: RecordDetailView lookupDependsOn-7190 'ADMISSIBLE stored value is never pruned' failed in the merge queue",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T08:23:07Z",
+  "updated_at": "2026-12-19T09:16:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42118",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\n## What failed\n\nIn the merge queue run for PR #42088 (CI run 50463233705, job `Test UI (3/16)` 155707883845, finished 2026-12-19 about 08:20 UTC), one test failed:\n\n`ui/packages/app-shell/src/views/RecordDetailView.lookupDependsOn-7190.test.tsx` › \"objectui#7190 — a stored option the current parent no longer admits\" › \"HIGHLIGHTS STRIP control: an ADMISSIBLE stored value is never pruned\" — `AssertionError: expected null to be truthy` (the test took 1081 ms).\n\nPR #42088 touches only the Studio agent run panels and two i18n tables; nothing in RecordDetailView or lookup dependencies. The same test passed on the PR's own CI at head 0c6fbedc.\n\n## Re-check\n\n`cd ui && pnpm exec vitest run packages/app-shell/src/views/RecordDetailView.lookupDependsOn-7190.test.tsx` repeatedly; look for a find-by query racing a render (a `getBy`/`queryBy` where a `findBy`/`waitFor` is needed).\n\nSource: seat repo:objectstack@os-bob, found while landing PR #42088.\nIf-never-done: unrelated PRs keep getting knocked out of the merge queue by this test.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"
+}

@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T12:04:15Z",
-  "updated_at": "2026-12-17T12:17:19Z",
+  "updated_at": "2026-12-19T12:40:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41764",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nCategory ③ (maintainer-directed) · Source: topic #41276 (phase-1 second re-acceptance) · Follow-up of #41587\n\n## 维护者速读\n- **问题**：设置 → 岗位列表里，「平台管理员」的人数显示「—」，悬停提示是「无法统计：你不能查看谁担任岗位，或当前没有组织」。这两个原因都不成立：管理员能看到其他每一行的人数，组织也在。真正的原因是平台管理员是平台级身份，不由组织里的人担任，所以不按组织计人数。\n- **本卡做**：\n  - 给平台管理员这一行写出正确原因，例如「不计人数：平台管理员是平台运维身份，不由本组织的成员担任」。\n  - 访客行的写法照旧。\n  - 「无法统计…」只留给真正读不到人数的情况。\n- **不做**：改服务端人数规则；把平台管理员计入人数。\n\n## Phase-1 boundary\nUI only. ⛔ No change to authorization evaluation, the security catalog, write gates, cold-boot seals, metadata types or the `holderCount` contract.\n\n## Where this came from\nMaintainer re-accepted the phase-1 fixes on 2026-12-17 (showcase example app, fresh database, origin/main `67aaba9469`) and directed 「立卡交出去」. Reading on 设置 → 岗位, signed in as the seeded admin: every row shows a count except 访客 (correct guest reason, from #41694) and 平台管理员, whose tooltip reads 「无法统计：你不能查看谁担任岗位，或当前没有组织。」\n\n## Root cause\n- `packages/spec/src/contracts/security-service.ts` (`PositionGrantSummary.holderCount` doc, ~140-147): `null` when \"a position held through derived standing (`platform_admin`) or by the anonymous principal (`guest`)\", besides the no-org / no-read / truncated cases. So `null` for `platform_admin` is by contract and not a permissions gap.\n- `ui/packages/app-shell/src/views/setup/positions/PositionsListPage.tsx:200` passes `reason={isGuest(p.name) ? 'guest' : 'unknown'}`. Only the guest gets its own reason, so `platform_admin` falls into `people.unknown` (`positionsCopy.ts:37` / `:216`).\n\n## Scope\n1. A third reason for the derived-standing position (`platform_admin`), with its own copy key in en and zh-CN. Name the position by a model helper beside `isGuest` in `positionsModel.ts`, not by an inline string.\n2. Check the other places that draw a `null` count for this position: `PositionPage.tsx:112` (the position page header) and `positionTabs.tsx:42`. They should either give the same reason or show no count, not the generic one.\n\n## Acceptance\n- On a fresh showcase, the 平台管理员 row's 「—」 tooltip gives the platform-identity reason in zh-CN and en.\n- 访客 is unchanged.\n- A row whose count is truly unreadable still says 「无法统计…」.\n- A test pins the three reasons by position kind.\n\n## Files\n`ui/packages/app-shell/src/views/setup/positions/` (`PositionsListPage.tsx`, `positionsModel.ts`, `positionsCopy.ts`, `positionsUi.tsx`, and `PositionPage.tsx` / `positionTabs.tsx` if scope 2 needs them) and tests."

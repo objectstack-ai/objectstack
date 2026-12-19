@@ -1,0 +1,33 @@
+{
+  "number": 42192,
+  "kind": "pull_request",
+  "title": "fix(rest): a docs refusal names the kind of gate that refused the reader",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T14:04:03Z",
+  "updated_at": "2026-12-19T14:06:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42192",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D8kQ9h9MQnSBn8v1Qu3tsTd)_\nFixes #41946\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:成员打开受系统权限限制的手册(如内置设置手册)被拒时,提示改为缺少一项能力,不再误称缺少权限集;权限集限制的手册提示不变。\n- 为什么做:文档受众门禁一节,替被拒的成员指对补救方向(去拿能力而非某个权限集)。\n- 出错会怎样:最坏只是拒绝提示的措辞不准,状态码与错误码不变、不放行任何内容,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`packages/rest/src/meta-item-read-gate.ts` — one refusal text was used for every signed-in docs refusal. Now the text follows the kind of gate that refused:\n\n- `{ permissionSet }` → unchanged: \"This documentation is limited to holders of a permission set you do not have\".\n- `{ systemPermission }` → \"This documentation is limited to holders of a capability you do not have\". \"Capability\" is the word every other system-permission refusal in this package uses (\"... requires the `X` capability\"), and the docs refusals keep their posture of naming neither the set nor the token.\n- A doc claimed by both kinds, where neither a set nor a capability alone explains the refusal (either would open it, or neither would) → \"... a permission set or a capability you do not have\".\n\nBook read and book tree judge the book's own audience. The doc read asks THE resolver (`resolveDocAudienceReader`) on the refusal path only: would the doc open if the caller held every capability these books gate on? every set? Exactly one yes names that kind. No second resolver; the read path pays nothing extra. Status and code unchanged everywhere (`403 PERMISSION_DENIED`; anonymous `401 UNAUTHENTICATED` untouched). Both transports and the holder-naming door ask this one gate.\n\nNot localized anywhere; the only other pin of the old text is `ui/apps/console/src/pages/docs-portal.directRoute-10188.test.tsx`, a mocked permission-set refusal whose text stays correct, so it is untouched.\n\nRead first: `docGateKind` in `meta-item-read-gate.ts` (the counterfactual callers), then the doc arm of `createMetaItemReadGate`.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-docs-audience-refusal-kind-41946.test.ts`, expect 8 passed.\n\n## Tests\n\n<details><summary>New pin, red before / green after</summary>\n\n`packages/rest/src/meta-docs-audience-refusal-kind-41946.test.ts`, through `RestServer`'s real routes: book read, book tree and doc read for a `{ systemPermission }` book (capability text, token never in the body), a `{ permissionSet }` book (set text), and a doc claimed by both kinds (both-kinds text, plus positive controls that each holding opens it).\n\nAblation via `scripts/ablation-replace.mjs` (mutation `docsHolderMessage` always returns the permission-set text, i.e. the old behaviour): anchor 1 to 0, blob cb842081 to a875b5d4, run 4 failed / 4 passed (the 3 capability arms and the both-kinds arm red; the set arms stay green as expected), restored blob == HEAD, `git diff HEAD` empty.\n\nGreen at head: 8 passed; with `meta-doc-system-permission-audience.test.ts`, 22 passed.\n</details>\n\n<details><summary>Package suite and typecheck at 8cbca4a74</summary>\n\n- `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2`: Test Files 472 passed, Tests 10196 passed / 377 skipped, VERDICT command-exit 0.\n- `pnpm --filter @objectstack/rest typecheck`: exit 0 (incl. `check:test-typecheck` OK).\n</details>\n\n## Acceptance notes\n\n- Wording: the card asked the text to name \"a capability or permission\"; the dispatch asked to follow the file's precedent, which calls a system permission a capability. Chose \"capability\".\n\n## Verification\n\n<details><summary>Derived gate families at 8cbca4a74</summary>\n\n`dispatch-gates --ran`: 74 derived, 71 run green, 3 NOT MEASURED:\n- `check:plugin-teardown-shape --self-test`: shallow clone cannot reach its pinned positive control.\n- `check:dual-build-cjs-loads`: PREREQUISITE NOT MET (no whole-workspace dist).\n- `check:type-check-debt`: killed by the run's time cap, no verdict.\nAll three are left to CI.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czCqVXnf6vELgV7cPg\n"
+}

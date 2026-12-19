@@ -13,18 +13,18 @@
   "labels": [
     "area:build",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T20:35:08Z",
-  "updated_at": "2026-12-18T21:16:14Z",
+  "updated_at": "2026-12-19T09:13:42Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42059",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBrQyb9RXN2wADWYG\n\nFiling gate: ① follow-up owed by PR #42015 (#41939), its `Skills-docs: follow-up owed — skills/objectstack-ui/rules/dashboards.md` line · Source: fleet\nType: Task · area:build · Suggested-grade: p3 · Parent: #41939\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open dashboards.md date filter field type` — none.\nIf-never-done: shipped-text — an agent following the ui skill binds the dashboard date range (or a `type: 'date'` global filter) to a text or number field, and from the release that carries PR #42015 that dashboard is refused at save, publish and `os validate`.\n\n## What\nPR #42015 makes a date filter (the built-in `dateRange`, or a `globalFilters` entry of `type: 'date'`) landing on a widget field of a declared type other than `date` / `datetime` an error under `dashboard-filter-field-unknown`. `skills/objectstack-ui/rules/dashboards.md` does not say so. Add the rule where the skill teaches `dateRange` / `globalFilters` / `filterBindings`, with the repair (re-target the binding to a date field, or opt the widget out), paid in the same file under its token ceiling.\n\n## Done when\nThe skill states the rule and the repair; the token ratchet holds; an eval that exercises dashboard filters still discriminates. Lands after PR #42015 merges. `skills/**`: fable tier, Tier H."

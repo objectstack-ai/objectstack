@@ -2,8 +2,8 @@
   "number": 42066,
   "kind": "issue",
   "title": "Studio design mode: picking a dataset just made with New dataset clears the dashboard card measures and dimensions",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:build",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T21:26:12Z",
-  "updated_at": "2026-12-18T22:15:41Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T10:38:49Z",
+  "closed_at": "2026-12-19T10:37:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42066",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBrQyb9RXN2wADWYG\n\nFiling gate: ① (product defect, mechanism read to the line) · Source: fleet — out-of-scope finding of the os-dev report 7853446929 on #41934 (PR #42025).\nType: Bug · area:build · Suggested-grade: p2 · every builder who creates a dataset from a dashboard card's picker loses the card's measures without notice.\nIf-never-done: customer-visible — after New dataset → Create, the card is bound to the new dataset with an empty Measures list; Save then holds the card as unfinished (before #41934 it was refused 422 `widget-measure-unknown`).\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open New dataset datasetSwitchPatch measures cleared` — none.\n\n## Mechanism (read at the source, not live-reproduced)\n- `ui/packages/app-shell/src/views/metadata-admin/inspectors/DashboardWidgetInspector.tsx`: `onCreated={(name) => switchDataset(name)}` (~:519) calls `switchDataset` (~:337), whose patch is `datasetSwitchPatch` (~:155). It looks the name up in the catalog (`datasets.find`, ~:162) and keeps only the dimensions and values the entry offers (~:170-171). The just-created dataset is not in the catalog yet, so the entry is undefined and `values` is written as `[]`. The function's own header (~:147-153) says so.\n- Only a test workaround pins it today: `DashboardView.inPageEdit-36372.test.tsx` (~:1243-1252) re-picks the measure after the pick.\n\n## Repro\nDesign mode on a dashboard whose metric card is bound to a dataset with a measure → select the card → Dataset picker → New dataset → name it, group by a field, Create. The dialog closes, the card is bound to the new dataset, and its Measures list is empty.\n\n## Acceptance\nPicking a just-created dataset keeps the card's picks the new dataset offers (or re-reads the catalog before judging); the test workaround is removed; a regression test covers the create-then-pick path."

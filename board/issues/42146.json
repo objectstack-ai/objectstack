@@ -1,0 +1,37 @@
+{
+  "number": 42146,
+  "kind": "pull_request",
+  "title": "fix(console): a record page's direct api click saves the file it is answered",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T11:30:30Z",
+  "updated_at": "2026-12-19T12:50:37Z",
+  "closed_at": "2026-12-19T12:50:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T12:50:35Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42146",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsNhTzUucz6YyNq89n1ydt4B)_\n\nFixes #39179\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到的变化：在记录页点一个没有在对象上声明的接口按钮（例如打印），如果服务器回的是文件，现在会真的下载下来，文件名按服务器给的来；以前只提示“成功”却什么都没下载。\n- 为什么做：这是记录打印审阅卡 #39179 最后剩下的三项：一个用户可见的“成功却没文件”，以及两处说明文字和一处测试注释写得不准。\n- 出错会怎样：只影响记录页上直接请求的接口按钮回文件时的处理，普通返回 JSON 的按钮不变；有问题撤回这一个合并即可，不涉及数据或配置。\n- 要你做什么：批准并合并。\n\n## What changes\n\nThe last three items of #39179 (the rest landed in #40971).\n\n- **Item 8, console half (`RecordDetailView.tsx`).** The record page's own direct fetch (an api click no object declares, with a target on the console's own origin) now checks `isAttachmentAnswer(res)` after the `!res.ok` refusal and before `res.json()`. A file answer is saved with `saveAttachmentAnswer` (anchor download under the `Content-Disposition` name) and the click returns `{ success: true, reload }` with no data. Before, the PDF was read as `{}` and the click toasted success with nothing saved. This is the guard `useConsoleActionRuntime.tsx` already runs on its own direct-fetch road; this file keeps its `refreshAfter === true` reading. `print-pages.mdx`'s limit sentence narrows to what is still true: an off-origin target still reads as success with no file, since the browser cannot read its `Content-Disposition` unless that server exposes it.\n- **Item 12.** `action-door-attachment-38894.conformance.test.ts`: the header and the comment above the stub now say the stub replaces the composed service's whole `printRecordToPdf` verb (its caller, page and record checks included), not only the renderer. Comment-only.\n- **Item 7 residue.** `packages/runtime/src/route-ledger.ts` (the hosted `/print` row note) and the showcase `GenerateInvoicePdfAction` jsdoc now name the host door `dispatchAction` beside MCP `run_action` as answering a print action `502`, matching `print-route-ledger.ts` and `print-pages.mdx` on main.\n\n## Tests\n\n- New case in `RecordDetailView.apiActionDoor-27611.test.tsx` (`objectstack#39179 item 8`): an undeclared same-origin print click answered `200 application/pdf` + `attachment; filename=\"Quote Q-7.pdf\"` fires exactly one anchor download (`blob:print`, `Quote Q-7.pdf`) and returns `{ success: true, reload: false }`. The existing `clickOnPage` helper now delegates to `clickOnPageWith(action, Response)`.\n- `vitest run packages/app-shell/src/views/RecordDetailView.apiActionDoor-27611.test.tsx`: 11 passed.\n- Ablation: guard disabled (`if (false && isAttachmentAnswer(res))`) → the new case fails, 1 failed / 10 passed; restored.\n\nNo screenshots: nothing drawn changes (a download fires where none did).\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcVditrgoPnjnw6m7Wd -->\n"
+}

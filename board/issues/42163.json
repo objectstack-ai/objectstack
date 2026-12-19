@@ -1,0 +1,33 @@
+{
+  "number": 42163,
+  "kind": "pull_request",
+  "title": "feat(activity): the record feed names the AI employee and the run behind a write",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T12:25:12Z",
+  "updated_at": "2026-12-19T12:27:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42163",
+  "body": "Part of #41776\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：记录页「动态」里，AI 员工写回的那一条从「Dev Admin 更新了 AI 摘要」变成「AI 员工 工单摘要员（以 Dev Admin 身份）· 运行 编号 更新了 AI 摘要」，试运行和后台运行都一样。\n- 为什么做：云端 AI 员工的界面验收要求成员能看出改动是哪个 AI 员工、哪次运行做的。\n- 出错会怎样：只影响动态里这一行的显示文字，旧记录照旧显示为人；本改动可以直接撤回。\n- 要你做什么：「点进去跳到运行记录」这一半没做：现在的运行记录页不能用链接定位到某次运行，需要另开一张卡扩大范围，席位已在报告里点名。\n\n## What changes\n\n- **Writer** (`packages/plugins/plugin-audit/src/audit-writers.ts`): when the in-product agent is the recorded performer of a record write, the `sys_activity` row's `metadata` also carries `performed_by_name`, the agent's `label` as the writer read it from the engine's metadata registry (`engine.registry.getItem('agent', name)`, two map lookups, no store read). A snapshot beside the id, following the `impersonated_by_name` precedent (ruling Q1 A, analysis 7826214939, settled in Release 7830876116). An OAuth client's write and a write with no performer carry no such key; the ledger row is unchanged.\n- **Feed** (`recordActivityFeed.ts`, `record-activity.tsx`, `RecordDetailView.tsx`): `activityActorLine` reads the performer keys plugin-audit already copies onto the row (PR 41847). A row naming an in-product agent (`performed_by` plus one of `agent_run_id` / `conversation_id` / `confirmation_id`, the spec's tell for an agent as opposed to an OAuth client) reads `AI employee LABEL (as USER) · run RUN_ID`; USER is the subject the write ran as (the person for a try-run, the AI service account for a background run). A chat write has no run part. A row written before the snapshot shows the agent's name.\n- **Strings**: `detail.agentActor` and `detail.agentRun` in all eleven built-in locales; `zh-Hant` regenerated from `zh-Hans` by `gen:zh-hant`.\n\nNot done here, and why (`Part of`, not `Fixes`): the Q2 A link (admins jump to the agent's Runs tab positioned at the run). Measured on main: the agent page's tabs are local React state in `AgentPreview` (no `?tab=` in the URL), and `AgentRunsPanel` lists runs without showing or addressing a run id, so no deep-link target exists; drawing a link also needs `RecordActivityTimeline.tsx`. All three files are outside this claim's file surface. Reported to the seat for a widened card.\n\n## Tests\n\n<details><summary>Writer: label snapshot, both run kinds (plugin-audit, real engine + sqlite-wasm)</summary>\n\n`src/audit-writers.agent-run-activity.integration.test.ts` registers the agent declaration and asserts `performed_by_name` on both timeline rows and its absence on both ledger rows and on the person's own update. `Tests 5 passed (5)`. Ablation (the spread removed, rerun): `Tests 1 failed | 4 passed (5)`, the new case; restored from HEAD. Package suite: `Test Files 128 passed (128), Tests 2131 passed (2131)`; `typecheck` exit 0.\n</details>\n\n<details><summary>Feed: actor line names the agent and the run (plugin-detail, app-shell)</summary>\n\n`recordActivityFeed.actorId-12067.test.tsx` (new describe): try-run row, background-run row, English fallback and an unlabelled legacy row, a chat row with no run, CONTROL (OAuth client row and person's own row unchanged), and the `record:activity` self-fetch drawing both run kinds. `Tests 13 passed (13)`; ablation (composition removed): `Tests 5 failed | 8 passed (13)`. `RecordDetailView.activityActorId-12067.test.tsx` (new describe): the console record page draws both rows. `Tests 2 passed (2)`. Suites: plugin-detail `renderers/` `Test Files 119 passed (119)`; i18n `Test Files 114 passed (114)`; six RecordDetailView feed suites `Tests 54 passed (54)`. `type-check`: plugin-detail and i18n exit 0, app-shell `tsc --noEmit` exit 0.\n</details>\n\n## Screenshots\n\nNOT MEASURED: no agent-run producer runs in the open edition, so a feed row with these keys has to be seeded by hand on a running stack; not done this round. Risk named: the stream row draws the actor in a span capped at 40% width and truncates it (the full line stays in the row's title tooltip), so on a narrow drawer the run part is the first to be cut.\n\n## Acceptance notes\n\n- The label is read through `SchemaRegistry.getItem` without a package id, so if two packages declare an agent of the same name the first registered label is snapshotted.\n- Outside this claim: `FieldHistory` calls `activityActorLine` without the translated templates, so an agent row there reads with the English template; `record:history` builds its own actor text and does not read the agent keys.\n- `performed_by_name` is served to every reader of the record's activity, like the other performer keys (dev report on PR 41847).\n\n## Verification\n\nRead first: `audit-writers.ts` (the `performerAgentLabel` gate: agent performer only, never an OAuth client), `recordActivityFeed.ts` (`activityAgentPerformer`, the agent tell), `RecordDetailView.tsx` (two call sites gain one argument).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-detail/src/renderers/__tests__/recordActivityFeed.actorId-12067.test.tsx` shows 13 passed, including \"the try-run row reads\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxAeioTB7gqQsRwegs)_\n"
+}

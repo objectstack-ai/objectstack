@@ -2,8 +2,8 @@
   "number": 40487,
   "kind": "issue",
   "title": "skills: bootstrap.md says a pre-D11 unbound Setup row wins over the base's doc, false beside an enabled holder since #40372 and #40467",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:package",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,9 +20,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T20:50:56Z",
-  "updated_at": "2026-12-18T21:35:08Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T09:01:24Z",
+  "closed_at": "2026-12-19T08:59:12Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 2,
   "locked": false,

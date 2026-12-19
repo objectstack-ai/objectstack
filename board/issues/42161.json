@@ -1,0 +1,37 @@
+{
+  "number": 42161,
+  "kind": "pull_request",
+  "title": "fix(automation): a parked approval of a flow saved through the metadata door can be decided after a restart",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T12:21:09Z",
+  "updated_at": "2026-12-19T13:22:33Z",
+  "closed_at": "2026-12-19T13:22:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T13:22:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42161",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsKtacP7aVyxEnqXpubcjrr9)_\nFixes #41931\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 审批人在服务器重启后,可以正常处理在 Studio 或元数据接口里新建的流程上挂起的审批;以前每次重启后都会被拒绝(409),SLA 自动审批也会失败。\n- 属于工作流的审批可靠性,替所有用 Studio 新建审批流程的客户解决重启即卡死的问题。\n- 出错时只影响重启前挂起的审批能否继续;改动只在读取挂起运行时生效,不改存储数据,回滚代码即可撤回。\n- 请审核并批准合并。\n\n## What changes\n\n**The premise in the card was wrong, and the real mechanism was measured live** (showcase dev boot, file DB, the card's reproduction, 409 reproduced on `run_9f387032`). `sys_automation_run.flow_name` is never qualified. What strands the run:\n\n1. A flow saved into a package that ships no flow of its name (a new name in `com.example.showcase.custom`) is armed in the name's **package-less** slot (a `runtime` arm), so its paused run is stored with `flow_package` NULL.\n2. The next boot's R8 backfill (`stored-reference-package-backfill.ts`) binds that row to the name's durable holder, the package (`flow_package = com.example.showcase.custom`). A run started after that restart is stored NULL again and is bound at the next restart: measured, the second run was bound on the following boot.\n3. Reading the row back, `slotKeyedRunStore`'s `key()` (`engine-dispatch.ts`) finds no slot for `(name, package)` and, because the name has a slot, maps it to `qualifiedFlowKey(package, name)`, which no slot files. `resolveResumeTarget` answers `Flow 'com.example.showcase.custom/qa_sla_control' not found`, and approvals answers 409 `RESUME_TARGET_LOST`.\n\nThe fix is in that one mapping, not a consumer fallback in `run-resume.ts`: when the stored package holds no slot of the name, the name's only slot is package-less, and the registry's one durable holder of the name (every holder, a disabled package's included, the same question the backfill asked) **is** the row's package, the row reads as that slot. The registry question reaches the view through the slot table (`FlowSlotTable.isHeldBy`, fed from `durableFlowHolder` beside the two readers the table already takes), because the engine facade is at its line ceiling (`check:facade-delegation-only`). Nothing is picked between holders: a row naming any other package, or a name that is now the environment's own item, still reads as its flow's absence.\n\n`approval-runs.ts`: the `RESUME_TARGET_LOST` refusal no longer appends \"(the flow was deleted or edited while the run was paused)\", a cause it never checked. **Published wording change:** the message now reads `…can never be resumed: CAUSE. Nothing was recorded. An administrator can recall the request to release the record.` The code `RESUME_TARGET_LOST` and status 409 are unchanged; no test or doc quotes the removed clause (`git grep` 0 hits).\n\nFiles: `engine-dispatch.ts` (+9), `flow-slots.ts` (+7), `engine-flow-slots.ts` (+4), `approval-runs.ts` (1 line), new `resume-after-restart-package-bound-41931.test.ts`, one changeset. `run-resume.ts`, `engine-suspension.ts`, `suspended-run-store.ts` and `engine.ts` are untouched.\n\n## Tests\n\n<details><summary>New pin, red on main, green here</summary>\n\n`resume-after-restart-package-bound-41931.test.ts`, over a real `SchemaRegistry` and the plugin's `flowNameResolver`, a fresh engine over the same store as the restart:\n\n- a row the backfill bound to the name's one holder resumes on the flow armed package-less for it. On `origin/main` 4cbf301e: `AssertionError: expected 'Flow 'com.acme.alpha.custom/f' not …' to be undefined` (the card's exact refusal). On this branch: passes, the run continues.\n- red line: a row naming a package that is not the name's holder still reads as not found (green before and after).\n- red line: a row of a package whose flow is gone never resumes on the environment's flow of the name (green before and after).\n\n</details>\n\n<details><summary>Package suites at head 3c20dcca</summary>\n\n- `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2`: 316 files, 4885 tests passed.\n- `pnpm --filter @objectstack/plugin-approvals test`: 176 files, 3211 tests passed.\n- `pnpm --filter @objectstack/service-automation --filter @objectstack/plugin-approvals typecheck`: exit 0.\n\n</details>\n\n<details><summary>Live check on the showcase (the card's reproduction)</summary>\n\nBefore the fix, after a restart: `POST /api/v1/approvals/requests/areq_a92a5429…/approve` answered 409 `RESUME_TARGET_LOST … Flow 'com.example.showcase.custom/qa_sla_control' not found`. With this branch built and the server restarted on the same DB (both stored rows now bound to `com.example.showcase.custom` by the backfill): both pending requests answered `status: approved`, and both runs ended `completed` in `sys_automation_run`.\n\n</details>\n\n<details><summary>Derived gates at head 3c20dcca</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran`: 77 derived families accounted for, 76 run with exit 0, 1 NOT MEASURED: `pnpm check:dual-build-cjs-loads` exits 3 without every package built (CI runs it). `check:changeset-gate-self-tests` was measured as its three parts (empty-changeset, adr-0087-registration and changeset-no-major self-tests, each exit 0), since the combined run passed the per-gate timeout here.\n\n</details>\n\n## Acceptance notes\n\n- Two readers disagree on who a `.custom` package's own new flow belongs to: the boot arms it package-less, the R8 backfill (and the save-time slot) binds it to the package. This PR makes the stored-run read agree with the registry; it does not change which slot the boot arms. If that arming should change, it is its own decision.\n\n## Verification\n\nRead first: `engine-dispatch.ts` `key()` (the new branch before the qualified-key fallback), then `flow-slots.ts` `isHeldBy`, then the new test.\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/resume-after-restart-package-bound-41931.test.ts` → 3 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVo8hh7SkUNde6Yjr1\n"
+}

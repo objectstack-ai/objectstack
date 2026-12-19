@@ -1,7 +1,7 @@
 {
   "number": 41987,
   "kind": "issue",
-  "title": "Skills: teach authoring a position_extension (add or remove an app position's permission sets in the paired .custom package)",
+  "title": "Skills: teach that an installed app's access is adjusted in place in Setup (visibility, permission sets, positions), never by writing rows or cloning",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,19 +13,19 @@
   "labels": [
     "area:package",
     "domain:skills",
-    "pm:queue",
+    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T10:12:07Z",
-  "updated_at": "2026-12-18T21:22:25Z",
+  "updated_at": "2026-12-19T13:05:30Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41987",
-  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (fleet follow-up) · Source: dev report 7832619854 on #41796 (PR #41919), open question 2 · Parent: #41276\n\n## 维护者速读\n- **问题**：#41796 新增了 `position_extension` 类型（在配对的 `.custom` 包里给应用岗位加减权限集）。但 skills/ 只在 defineStack 的键清单里提到 `positionExtensions`，没教怎么写，AI 写应用时不会用它。\n- **改动**：在 skills 的安全规则里补一节写法和示例，只写 ADR-0168 已定的规则。\n\n## Scope\n- `skills/objectstack-data/rules/security.md` (or the skill that teaches positions today): a short section on `position_extension`. Cover `extend`, `addSets: [{ name, package? }]`, `removeSets`, and `basedOn`. Only the app's paired `.custom` package may carry it. It cannot target 全体成员 / 访客 / platform positions. Delete the row to return to the app's declaration. An unreadable row distributes no set (ADR-0168 D4.7). Include one example taken from the #41796 acceptance (S10 / S12).\n- Skills are Tier H (fable); follow the skills docs rules in AGENTS.md, including any eval case they require.\n\nBlocked-by: #41796\n\n## Done when\nThe skill teaches the shape with one checked example that passes `os validate`, and the skills gates are green.\n\nIf-never-done: ux — agents authoring an app never offer the customer's position adjustment, and hand-write a whole position copy instead."
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAks3wjGmwMLF198Fay\n\nCategory ② (fleet follow-up) · Source: dev report 7832619854 on #41796 (PR #41919), open question 2 · Parent: #41276 · Re-scoped by the ruling comment on this card (option 0, the maintainer's decision card 2026-12-19); the original body by repo:objectstack@os-bill is the previous body revision.\n\n## 维护者速读\n- **问题**：AI 不知道已安装应用的访问可以原地调整，遇到需求会整份复制岗位或权限集；原先要教的「直接写调整数据行」已被裁决否定。\n- **改动**：技能教三种访问调整（默认可见范围、权限集、岗位）是什么、在哪里改（设置页面），以及不能做什么。\n\n## Scope\n- The skill that teaches positions and permission sets today (e.g. `skills/objectstack-data/rules/security.md`): a short section on the three adjustment types (`object_extension.sharingModel`, `permission_extension`, `position_extension`) as shapes an agent may READ and explain.\n- Where each is changed: the Setup pages; the existing adjustment doors with a dry run first, and never a confirmation the person did not give.\n- Never save, draft, delete or package these rows; never clone a permission set or copy a position to get the same effect.\n- Skills are Tier H (fable); follow the skills docs rules in AGENTS.md and sweep that skill's evals for the old claim.\n\nBlocked-by: #42121\n\n## Done when\nThe skill teaches the rule above, with one eval case: a request to let an app position do more is answered with the Setup adjustment, not a clone and not a row. Skills gates green.\n\nIf-never-done: ux — agents never offer the customer's in-place adjustment, and hand-write a whole position or permission-set copy instead.\n"
 }

@@ -2,8 +2,8 @@
   "number": 41842,
   "kind": "issue",
   "title": "[Decision] Approval revision limit: should a key or AI-account sender's auto-reject name its decider, as a signed-in sender's does?",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,22 @@
   },
   "labels": [
     "area:ai",
-    "pm:dispatched",
+    "lean-close",
     "priority:p3"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-17T23:26:28Z",
-  "updated_at": "2026-12-19T07:27:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T09:01:43Z",
+  "closed_at": "2026-12-19T09:01:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41842",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## 维护者速读\n\n审批流程里「退回修改」次数到上限时，系统会把这次退回记成一次「驳回」。现在：登录用户退回时，记录上写明是他驳回的，后续驳回步骤也以他的身份执行；用 API 密钥、AI 服务账号或没有标记的方式退回时，记录上不写驳回人，后续步骤以流程发起人的身份执行。可同一把密钥手动驳回时，又会写明是密钥持有人。要你定：保持现状并写进文档（推荐，目前没有用户反馈），还是统一成「总是写明驳回人」，或者统一成「到上限谁都不写」。\n\n## Decision\n\nContext: card #41630 (ADR-0165 notes; the note in PR #41841 records today's behaviour without taking a side). Dev report 7824392226 (open question). Contract review record 7770144440 left the identity half \"to the lane owner\". The chain half (a key keeps the agent chain) is ruled (7640870663) and is not in question.\n\nGoverning text: ADR-0165 (approval revise / send-back at the revision limit); `IApprovalService.sendBack` doc comment.\n\n| Option | What happens | Work |\n|:--|:--|:--|\n| **A (recommended)** Keep and document | No code. A later dated ADR-0165 note says the split is intended: a key / AI-account / unmarked sender's limit-reject names no decider and runs as the run's user. | XS |\n| B Name every sender, as decide does | `resumedBy` = the acting user for any sender, `deciderCredential` as marked; chain rule unchanged. Changes whose grants run the reject steps for key and AI-account senders: a permission-path change, its own card + contract review. | S |\n| C Name nobody at the limit | No sender named; a signed-in sender's chain ends with `chainEndedBy`, as the revise resume does. Takes back the identity move PR #41597 gave signed-in senders and departs from reading 7764931193. | S |\n\n## Analysis\n\n- **Real business need:** no user report; the only producer today is the REST revise route called with a key at the revision limit. No measured pull for B or C.\n- **Long-term soundness:** B gives one rule (\"who decided is always named; the credential settles only the chain\") and matches `decide` and reading 7764931193. A keeps two rules for the same act, but documented. C reverses a recent, reviewed move.\n- **Keeping AI from writing it wrong:** B is the easiest to reason about (one rule). A is acceptable only if the split is written down where agents read it, which the note does.\n- **Startup focus:** A costs nothing now. B is small but touches a permission path and needs a contract review for a case no one hits. C costs as much as B and undoes shipped behaviour.\n\nRecommendation: **A** now; B becomes the answer if a real key or AI-account sender at the limit shows up.\n\nDedupe words: revision limit reject decider, sendBack identity, resumedBy deciderCredential, key sender auto-reject."

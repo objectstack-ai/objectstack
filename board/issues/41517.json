@@ -2,8 +2,8 @@
   "number": 41517,
   "kind": "issue",
   "title": "Studio field-ref pickers: filter by field type, and drop a picked field the newly bound object lacks (one rule for every declared bound object)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T16:23:00Z",
-  "updated_at": "2026-12-19T07:31:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T14:09:47Z",
+  "closed_at": "2026-12-19T13:45:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41517",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nSource: fleet — follow-up of PR #41512 (card #41506), carrying the two card asks it did not build (os-dev-report 7741788013, open question answered A by the seat).\n\n## What is wrong\n\nPR #41512 makes the agent form's write-back Field picker list the fields of `writeBack.object` (declared `field-ref` with `dependsOn: 'object'`). Two asks of #41506 stay unbuilt because no shared mechanism exists:\n\n1. **Type filter.** `FieldRefWidget` has no field-type filter, so the write-back picker offers fields an agent cannot write its answer into; only publish refuses them afterwards.\n2. **Bound object changes.** When the author changes the bound object, the field already picked is kept; the picker marks it \"not in this object\" and publish refuses it. No editor rule clears a dependent picker, and the knowledge-source editor (`source.*`), views and pages have the same gap.\n\nAn agent-only fix would be a second, private rule. The rule must not prune on load (objectui#6247 forbids pruning through the back door).\n\n## Done when\n\n- `field-ref` rows can declare an accepted field-type set, and the agent write-back row uses it; the picker hides (or disables, with a reason) fields outside it.\n- One generic Studio rule, for every declared bound object (agent `writeBack`, knowledge source `source.*`, view, page): after a user edit of the bound object, a dependent field-ref value the new object's catalog lacks is cleared; nothing is pruned on load or on a read of a saved item.\n- Tests cover the agent and one other editor; new copy, if any, is a Clause-② widening the claim names.\n\nIf-never-done: customer-visible — authors can pick a field the agent cannot write, or keep a field from the previous object, and learn of it only when publish refuses the save.\nRe-check: `git grep -n \"dependsOn: 'object'\" -- packages/spec/src packages/platform-objects`"

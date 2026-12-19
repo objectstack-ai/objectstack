@@ -1,0 +1,35 @@
+{
+  "number": 42168,
+  "kind": "pull_request",
+  "title": "chore(pm): seat-numbers row for repo:objectstack seat 8 (sunhaolin)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T12:48:49Z",
+  "updated_at": "2026-12-19T13:45:38Z",
+  "closed_at": "2026-12-19T13:45:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T13:45:37Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42168",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsYbmmPxaZD4Fs78FTGa1Kpp)_\n\nClause-②: no\nMetadata-protocol: none\n\nAdds the retired-number row for the repo:objectstack seat 8 to `SEAT_NUMBER_ACCOUNTS`.\n\n## 维护者速读\n- 用户无感:只是调度台账里多一行座位编号与账户的对应。\n- 为了让 8 号座位改名为账户名后,它以前用编号签下的记录仍算在同一个座位上。\n- 出错时旧记录会被当成另一个座位的,可直接撤回这一行。\n- 无。\n\n## What changes\n`scripts/pm/seat-numbers.mjs`: one row `{ lane: 'repo:objectstack', number: 8, account: 'sunhaolin' }`, placed after the lane's number-3 row (lane order, then number). Request: triage comment https://github.com/objectstack-ai/objectstack/issues/37865#issuecomment-7691306520; ruling record 7249169754 (numbered seats move to account names).\n\nSeat post quoted per the file header: https://github.com/objectstack-ai/objectstack/issues/37865 , current title `[PM seat] repo:objectstack · seat 8 — 🟢 sunhaolin · 由 sunhaolin 账户的项目负责 · area:workflow p1/p2 (batch 3)`.\n\n`scripts/pm/round-open.mjs`: its self-test fixtures sign as `repo:objectstack#8`, so the checked-in row moved 11 of its 81 cases (measured: 11 failed with the row, 0 without). `selfTest()` now runs its body under `withSeatNumbers([], selfTestBody)`, the same wrap #41287 gave card-pick and fleet-roster; the cases that prove a row's effect still inject their own `T8` table. Case count unchanged (81).\n\n`scripts/pm/seat-probe.mjs`: same wrap. Its fixture post is titled `repo:objectstack · seat 8` with no assignee, so the row gave it an account and CI's lint lane failed its PREREQUISITE case (1 of 30) at head `694531971d`. 30 cases pass now.\n\n`scripts/pm/dispatch-gates.data.mjs`: two `COMPOUND_ANCHOR_LEDGER` rows, `round-open.mjs::selfTestBody` and `seat-probe.mjs::selfTestBody` (genuine batteries, `false`), and the docblock counts move with them (TOTAL 41→43, GENUINE 30→32; distinct spellings stay 33, `selfTestBody` is already one).\n\nRisk-ranked read: `round-open.mjs` selfTest wrap (the only behaviour change, self-test only), then the seat row.\n\nTwo-minute check: `node scripts/pm/round-open.mjs --self-test` prints `81 cases pass`.\n\n## Tests\nEvery self-test exits 0 at this head:\n\n| Self-test | Cases |\n|---|---|\n| check-half-states | 5568 |\n| check-handover | 116 |\n| check-skill-line-ratchet | 124 |\n| post-stamped | 906 |\n| fleet-write/execute | 514 |\n| topic-board | 75 |\n| card-pick | 80 |\n| fleet-roster | 163 |\n| check-owed-reviews | 147 |\n| round-open | 81 |\n| seat-probe | 30 |\n| record-recognisers | 527 |\n\nTier: no path-derived mandate.\n\n## Acceptance notes\nNo changeset: scripts/pm is a non-published path; `skip-changeset` rides the create. No card, no Fixes.\n\n## Verification\nHead `7d24c37ff8` adds the seat-probe wrap; CI reads it. At head `694531971d`, `node scripts/pm/dispatch-gates.mjs --self-test`: 3,311 cases passed and 0 failed before the run hit this container's 20-minute ceiling, so it is NOT a full pass; the ledger cases it reached are green (every compound self-test name is classified; TOTAL reads table 42, declared 42/42/42). `check:pm-dispatch-gates` in CI is the full reading. A first run before `pnpm install` failed only the install-dependent `--list` cases (exit 3: install the workspace first).\n\n## Seat post rename order\nThe seat-numbers header says the row lands first and the post is renamed once it is on main. Post #37865 still reads `repo:objectstack · seat 8`; the seat retitles it to `[PM seat] repo:objectstack@sunhaolin — …` and switches its signature only after this PR merges.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTiLumwNLkpsgsMjgX\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcTiLumwNLkpsgsMjgX -->\n"
+}

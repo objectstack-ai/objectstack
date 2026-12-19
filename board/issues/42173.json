@@ -1,0 +1,32 @@
+{
+  "number": 42173,
+  "kind": "issue",
+  "title": "service-analytics on PostgreSQL: read-scope and analytics filters may compare datetime ranges at microsecond grain, not the displayed millisecond (sibling of #41995)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:data",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-19T13:01:35Z",
+  "updated_at": "2026-12-19T13:17:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42173",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. Out-of-scope reading from the os-dev report 7867461213 on PR #42170 (#41995), filed by the seat. Read, not reproduced.\n\n## What may happen\nRuling 7838010433 (「都按显示的毫秒比」) has datetime comparisons on PostgreSQL follow the displayed millisecond. #41733 and #41995 carry it into the driver. The dev reads the same ordering-grain gap in two service-analytics paths that build their own SQL: `compileScopedFilterToSql` (`read-scope-sql.ts`) and `lowerAnalyticsWhere` (`filter-normalizer.ts`). A dashboard or a read scope with a `$gt`/`$gte`/`$lt`/`$lte`/`$between` on a datetime may then include or drop a row that the same filter on a list view treats the other way.\n\n## Done when\nA live PostgreSQL case shows whether each path compares at the displayed millisecond. If either does not, it is fixed to follow the driver, with a pin.\n\nRe-check: on PostgreSQL, store a datetime with sub-millisecond digits, then filter it with `$gt` at its own displayed millisecond through a dashboard dataset and through a list view, and compare the two answers."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 42120,
+  "kind": "issue",
+  "title": "Save and delete requests carry a change note, so a Setup save leaves one history row with actor and note",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-19T09:00:49Z",
+  "updated_at": "2026-12-19T09:16:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42120",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (follow-up of #41798, PR #42115) · Source: dev report 7864243113, named gap 2\n\n## 维护者速读\n- **问题**：管理员在 Setup 改已装应用的权限集，每次保存在历史里留两条记录：一条草稿（有操作人，没说明），一条发布（有操作人和说明）。「全部恢复」删掉调整时，那条删除记录也没有说明。\n- **本卡做**：保存和删除请求可以带一句说明，门一次写成「生效」并带上说明，每次保存只留一条历史；删除也带说明。\n- **不做**：改历史的读法和时间线界面。\n\n## Scope\n1. Add an optional change note (e.g. `message`) to `SaveMetaItemRequest` and `DeleteMetaItemRequest` (spec api contract), carried by the save path (`protocol-save`) and the delete path into `sys_metadata_history.change_note`.\n2. Let a door save a row active in one write when it carries the note, so the draft-then-publish pair becomes one row.\n3. Move the #41798 adjustment door (`packages/runtime/src/domains/permission-set-adjustment.ts`) and, where it fits, the object default-visibility door to the one-write save, and pass the note on restore-all's delete.\n\n## Acceptance\n1. One adjustment save leaves exactly one `sys_metadata_history` row with actor and note.\n2. Restore-all's deletion row carries the note.\n3. A request without a note behaves as today.\n\nWidens a public request shape: Clause-② yes, contract L2 at CONTRACT_REVIEW_TIER.\n\nParent: #41798 (sub-issue)."
+}

@@ -2,8 +2,8 @@
   "number": 42073,
   "kind": "issue",
   "title": "Merge-queue flake: a Test Core shard's spec build fails a git read of a pinned commit with an empty reason (ejected #42023, #42041)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,7 @@
     "area:fleet",
     "bug",
     "domain:devx",
-    "pm:on-hold",
+    "lean-close",
     "priority:p0",
     "tooling"
   ],
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T23:14:18Z",
-  "updated_at": "2026-12-18T23:24:12Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T09:21:43Z",
+  "closed_at": "2026-12-19T09:21:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42073",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ① tooling defect that measurably slows fleet development (false red on a correct source, repeated re-queues), with named instances · Source: fleet (triage, standing in for the queue seat).\nIf-never-done: fleet-cost — any merge-queue group can be ejected by one Test Core shard's `@objectstack/spec` build failing a git read of a pinned commit with an empty reason. Each ejection rebuilds every group behind it and costs the landing seat a re-queue.\nDedupe: searched open and closed issues for \"cannot read\" + spec build shard, \"dependency closure\" and \"blobless\" — none on this signature.\n\n## Signature\nIn one `Test Core (n/14)` shard, step `Build this shard's dependency closure`, `@objectstack/spec:build` stops with `❌ <gate>: cannot read <file> at <sha12>: ` and an **empty** reason, exit 1. The text comes from `packages/spec/scripts/lib/sharded-artifacts.ts` (~:622 / ~:654): `git show <rev>:<file>` returned non-zero with empty stderr. The other 13 shards built the same package at the same commit green.\n\n## Instances (two independent heads, 57 min apart)\n- Queue run 50393347692 (PR #42023 group, 2026-12-18T21:36Z): `Test Core (8/14)` — `authorable-surface.base.json anchor verification (#5235): cannot read authorable-surface/api.json at 7eb613c39fb8:`.\n- Queue run 50402452570 (PR #42041 group, 2026-12-18T22:32Z): `Test Core (9/14)` — `json-schema.manifest/ removal check (#4725): cannot read json-schema.manifest/api.json at 1b09139094ef:`.\n- The landing seat's re-queue note on PR #42041 reads it as a blobless-clone history read, and reports PR #42053's shards failing the same step.\n\n## Grade\np0 by the queue-flake rule: one signature ejected two independent heads within 2h, and the failing gate is on `main`. If 2h pass with no new ejection, the grade is re-judged by the flake rule. A merged fix closes the card.\n\n## Done when\nA shard whose `git show` of a pinned baseline fails either fetches what it needs and passes, or fails with the git reason printed and is classed as infrastructure, not as a gate red. Pin: a test that the empty-stderr branch names its cause.\n"

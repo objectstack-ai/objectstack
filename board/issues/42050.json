@@ -14,19 +14,21 @@
     "area:fleet",
     "domain:devx",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T19:33:58Z",
-  "updated_at": "2026-12-18T20:14:02Z",
+  "updated_at": "2026-12-19T14:00:12Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42050",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet — governed remainder named in PR #42048 (#42042), L1-a ACCEPT 7851217924; filed by the seat.\n\n## What happens\n`scripts/pm/record-recognisers.mjs` `reviewFace` (~line 310) calls `readClause2Line` once per handed text. `owedFace` hands it the narrowing-face line first, so a narrowing on any body line is already read. But its \"malformed ⇒ unreadable\" judgment of the PR body still reads only the first declaring line: a malformed second `Clause-②:` line in a body with a well-formed first line reads as the declaration face, not unreadable.\n\n#42048 fixed the three non-governed single-call readers (check-changeset-no-major, check-owed-reviews, l1-face) to read every line and fail closed on any malformed line. This file is on the guard-instrument list (Tier H), so #42048 left it.\n\n## Done when\n`reviewFace` reads every `Clause-②:` line of the body like the queue guard (`narrowingDeclarationsIn`) and #42048's readers: strictest arm wins, any malformed line ⇒ unreadable; a body with one or no declaring line reads as before. Tier H: lands by the maintainer.\n\nRe-check: `grep -n \"readClause2Line(\" scripts/pm/record-recognisers.mjs` still shows the per-text call without a per-line split."

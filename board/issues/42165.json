@@ -1,0 +1,33 @@
+{
+  "number": 42165,
+  "kind": "issue",
+  "title": "runAs describe in flow.zod.ts still leads with 'declare the sub-flow user', which fails for guest-origin and no-user runs",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:spec",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T12:30:56Z",
+  "updated_at": "2026-12-19T13:48:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42165",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nThe `runAs` describe in `packages/spec/src/automation/flow.zod.ts` (~line 1335 on main) ends the child-flow refusal paragraph with: \"Declare the sub-flow user, or put the elevated steps in the entry flow itself (a record-change flow declared system runs them), or start them from a schedule.\"\n\nIts leading remedy, declaring the sub-flow `runAs: 'user'`, does not hold for two of the four refused cases the same paragraph lists:\n- a run that began for a guest, before any human decision: `run-organization-wall-envelope.test.ts` pins `AUTOMATION_UNSCOPED_RUN_DATA_ACCESS` for that run (\"a runAs:'user' run that began for the guest still names no user, and is refused\");\n- a run that names no user and carries no system mark: under `user` its data operations are refused (the same describe says so two sentences earlier).\n\nPR #42153 (card #41328) fixed the same advice in the runtime refusal message `ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL` (`packages/services/service-automation/src/child-flow-start-admission.ts`): it now leads with the remedies that hold for every covered run and scopes the `user` sub-flow fix to \"only after a human decision, when it runs as the decider\". The spec describe is the published copy of that advice and still teaches the old order. Found as an out-of-scope Acceptance note on PR #42153, reported by L1.\n\n## Ask\n\nReword the closing remedy sentence of the `runAs` describe to match #42153's message: lead with putting the elevated steps in the entry flow (a record-change flow declared `system` runs them) or starting them from an entry a signed-in user or a schedule reaches; scope \"declare the sub-flow user\" to runs after a human decision, when the run acts as the decider. Prose only: no schema shape change. Regenerate whatever `check:generated` names (spec docs references) in the same PR.\n\n## Premise re-check\n\n`git show origin/main:packages/spec/src/automation/flow.zod.ts | grep -n \"Declare the sub-flow user\"` answers one line.\n\nRefs #41328"
+}

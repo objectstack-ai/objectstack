@@ -1,0 +1,33 @@
+{
+  "number": 42159,
+  "kind": "pull_request",
+  "title": "fix(console): a shared Kanban view from the view dropdown saves its card fields as names",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T12:04:14Z",
+  "updated_at": "2026-12-19T14:11:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42159",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvRnpkZJA96VhUwnK5\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoTPHT1h8QR6gmMpUcpav18Y)_\nFixes #41933\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在对象列表的视图下拉里用「添加视图」卡片新建共享看板视图时,以前保存被拒、什么也没建出来,现在能正常建成并发布。\n- 属于「视图管理」日常使用的缺陷修复,替所有要建共享看板视图的用户解决。\n- 出错时只影响新建视图那一刻写入的看板卡片字段列表,不动已有视图,可直接撤回本改动。\n- 无\n\n## What changes\n\n`buildNewViewSpec` (the one builder both create-view doors use) mirrored the resolved column list into `kanban.columns` and, when the payload carried none, `gallery.visibleFields`, unchanged. The view dropdown's Add view card starts a new view from the open view's body, whose top-level `columns` can be column objects (`{ field: 'title' }`); `KanbanConfigSchema.columns` and `GalleryConfigSchema.visibleFields` are `z.array(z.string())`, so the shared Kanban save was refused 422 at `config.kanban.columns.N`.\n\nThe builder now names each column once (a string as-is, an object by its `field`; empty or field-less entries dropped; door fallback columns when none is left) and hands only that name list to the type mirrors. The top-level `columns` keeps the payload's own spelling, which `ListViewSchema.columns` accepts either way. String-column payloads build byte-for-byte the same spec as before.\n\nRead first, by risk:\n1. `ui/packages/app-shell/src/views/newViewSpec.ts` — the `columns` / `fieldNames` split in `buildNewViewSpec` and the mirror call now taking `fieldNames`.\n2. `ui/packages/app-shell/src/views/newViewSpec.kanbanColumns-41933.test.ts` — the end-to-end row runs the card's real shared chain (`buildInPlaceViewConfig` then `buildAddViewSpec`) and parses the result with the installed `@objectstack/spec`.\n\n## Tests\n\n<details><summary>New test, red before the fix (head cb741352), green after</summary>\n\nBefore the fix: `Tests  4 failed | 2 passed (6)` — the kanban object-columns row, the gallery no-visibleFields row, the dropped-entries row, and the dropdown-card shared Kanban row (`expected [ { field: 'title' }, …(2) ] to deeply equal [ 'title', 'project', 'status' ]`); the two string/grid controls green.\n\nAfter the fix: the new file plus both objectui 11581 builder files, `Test Files  3 passed (3)`, `Tests  26 passed (26)`.\n</details>\n\n<details><summary>Targeted app-shell run at 9b2b5590</summary>\n\nThe 17 app-shell test files that reach the builder or the create-view doors (git grep on `newViewSpec|buildAddViewSpec|buildSaveAsViewSpec|useCreateViewInPlace|handleViewCreate|AddView|createShared`): `Test Files  17 passed (17)`, `Tests  203 passed (203)`. `pnpm run type-check` in `ui/packages/app-shell` (source and `tsconfig.test.json`, which includes `src/**/*.test.ts`): exit 0. The whole `src/views/` directory did not finish inside the foreground window (NOT MEASURED locally; CI runs the package).\n</details>\n\n<details><summary>Derived gate families at 9b2b5590</summary>\n\n`dispatch-gates --ran`: 38 derived, 35 run (exit 0 each), 3 NOT MEASURED — `check-adr-0087-registration.mjs --self-test`, `check:changeset-gate-self-tests` (chains it) and `check:query-options-erasure` exceeded a 280-300 s foreground window on the shared box; handed to CI. `check:test-source-alias` was red once on the new file (dynamic `@objectstack/spec/kernel` reach) and is green after the module-top import it prescribed.\n</details>\n\n## Acceptance notes\n\n- Gallery, measured: through the dropdown card the gallery path was not exposed on main, because `buildInPlaceViewConfig` already writes `gallery.visibleFields` as names and the gallery mirror keeps a list the payload carries. Only Kanban failed from the card because its mirror overwrites. The builder-level exposure (object columns and no `visibleFields`) is covered by the same normalisation and pinned.\n- The name helper in `newViewSpec.ts` restates the private `columnName` in `personalViews.ts` (plus dropping empty names); that file was outside this card's surface, so the two were not merged.\n- The Kanban mirror still overwrites a payload's own `kanban.columns`, as before; unchanged on purpose.\n- The pins went into a new card-named file as the dispatch named, not as a new describe in `CreateViewDialog.viewTypeParse-11581.test.tsx`, which holds the builder's earlier pins.\n\n## Verification\n\nTwo minutes: from `ui/`, `pnpm --filter @object-ui/app-shell exec vitest run --root ../.. packages/app-shell/src/views/newViewSpec.kanbanColumns-41933.test.ts` — expect 7 passed. In the running console: Tasks, view dropdown, Add view, type Kanban, group by Status, Shared, Create — expect the view to be created and published, with no \"Failed to save\" toast.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvRnpkZJA96VhUwnK5\n"
+}

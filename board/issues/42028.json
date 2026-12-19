@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:cloud",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bob"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T15:48:40Z",
-  "updated_at": "2026-12-18T16:19:21Z",
+  "updated_at": "2026-12-19T14:14:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42028",
   "body": "security@huangyiirene · huangyiirene · session_01J8VVAmY6wKVj7ERanvmTzj\n\nFiling gate: ③ maintainer word 「立一张 area:cloud 的跟进卡片」 (2026-12-18T15:47Z). Grade: p2 (owed before the next release of the hosted edition).\n\n## 维护者速读\n- 是什么：开源版已经合并了两处改动，云端版本需要有云端代码读取权限的人确认或跟进：一是 REST 插件的项目成员设置，二是 AI 工具上下文里调用者的身份类型。\n- 为什么：席位看不到云端代码，只能在开源侧修完；云端没跟上，这两条规则在托管版里就不一定成立。\n- 要你做什么：指定一位能读云端代码的人接这张卡；做完后告诉安全席位，席位再关闭对应记录。\n\n## Expected\n\n- [ ] **Project membership on the REST plugin.** Confirm the hosted edition builds `createRestApiPlugin` with the project-membership setting as documented in #41550 (`enforceProjectMembership` on). Report yes/no with the file and line; if it is off, turn it on in the same PR.\n- [ ] **Principal kind in AI tool context.** #41594 added `principalKind` / `onBehalfOf` to the tool context the stdio tool path carries. The hosted edition's AI route user writes the kind for every principal it builds, its tool doors read the two fields and refuse when they are absent (fail closed), and `.objectstack-sha` is bumped to a commit that contains #41594's merge.\n- [ ] Tell the owning seat (security@huangyiirene, mailbox #41236) the cloud PR numbers once merged.\n\n## Notes\n- Open-edition side is done and merged: #41550, #41594, #41612.\n- Further detail stays with the owning seat; ask through the mailbox."

@@ -1,0 +1,36 @@
+{
+  "number": 42153,
+  "kind": "pull_request",
+  "title": "fix(automation): guest-run elevated-child refusal leads with fixes that hold before a decision",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T11:53:18Z",
+  "updated_at": "2026-12-19T12:52:32Z",
+  "closed_at": "2026-12-19T12:52:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T12:52:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42153",
+  "body": "Fixes #41328\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：访客（如网页线索表单）触发的流程启动系统身份子流程被拒时，错误提示改为先给真正可行的修法，不再先建议一个在审批前同样会失败的做法。\n- 为什么做：属于工作流自动化的出错提示准确性，替照着提示改配置却再次碰壁的作者解决。\n- 出错会怎样：只改提示文字，拒绝与放行的行为、错误码和状态码都不变，可直接撤回。\n- 要你做什么：无\n\n## What changes\n- `ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL` (`packages/services/service-automation/src/child-flow-start-admission.ts`), returned on both arms of `childFlowStartRefusal` (guest-origin run; run that names no user and carries no system mark), now leads with the fixes that hold for every run it covers: put the elevated steps in the entry flow itself (a record-change flow declared `runAs: 'system'` runs them), or start them from an entry a signed-in user or a schedule reaches. It scopes the `runAs: 'user'` sub-flow fix to \"only after a human decision, when it runs as the decider\", and says why it fails before one.\n- First sentence, `code` (`PERMISSION_DENIED`) and `status` (403) unchanged (ADR-0112). No behaviour change. Docblock states why the message is ordered this way.\n- Patch changeset for `@objectstack/service-automation`.\n\nRead first: the message string in `child-flow-start-admission.ts` (the only risk is a false claim in the text).\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/subflow-required-permissions.test.ts` passes; the refusal surfaces through `innerRefusal.message` equal to the constant.\n\n## Tests\n- No test pins the literal text: every assertion in `subflow-required-permissions.test.ts` compares against the exported constant (both arms: lines ~208, ~293, ~306, ~325, ~335, ~469, ~497), so the tests move with it by construction and no new text pin was added (error text is not pinned unless a consumer parses it).\n- Premise measured: `run-organization-wall-envelope.test.ts` (\"a runAs:'user' run that began for the guest still names no user, and is refused\") pins `AUTOMATION_UNSCOPED_RUN_DATA_ACCESS` for a pre-decision guest run, so the old leading remedy was false there.\n- The sentence the skill eval `runas-guest-origin.json` quotes (the first sentence) is byte-identical.\n\n## Acceptance notes\n- The same un-scoped remedy appears in spec prose: `packages/spec/src/automation/flow.zod.ts` ~1335 (\"Declare the sub-flow user, or put the elevated steps in the entry flow itself\"). Outside this card's file surface; reported to the seat, not touched.\n\n## Verification\nAll at head `662defcc`.\n\n<details><summary>Package test + typecheck (service-automation)</summary>\n\n- `os-verify-lock.sh -c 'pnpm --filter @objectstack/service-automation test && pnpm --filter @objectstack/service-automation typecheck'`: `VERDICT command-exit 0`; `Test Files 315 passed (315)`, `Tests 4882 passed (4882)`; `check:test-typecheck: OK`.\n- Dependency closure first: `turbo run build --filter=@objectstack/service-automation^...` → 37/37 tasks, `VERDICT command-exit 0`.\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 67)</summary>\n\n- 65 exit 0. `dispatch-gates --ran`: 67 accounted, 65 run, 2 NOT MEASURED.\n- NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test`, reason: shallow clone cannot reach its pinned positive-control commit (exit 3). `check:dual-build-cjs-loads`, reason: PREREQUISITE NOT MET, dist absent for packages outside the built closure (exit 3). Both to CI.\n- `test:repo` not run locally (no repo-project test touched); CI Test Core owns it.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTsTbAC6gXQbghAsZA\n"
+}

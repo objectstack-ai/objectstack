@@ -1,0 +1,36 @@
+{
+  "number": 42123,
+  "kind": "pull_request",
+  "title": "fix(studio): a dashboard card keeps its measures after New dataset → Create",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T09:52:58Z",
+  "updated_at": "2026-12-19T10:37:25Z",
+  "closed_at": "2026-12-19T10:37:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T10:37:23Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42123",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DQkTDtmFmro5A7Y7RaSMqRp)_\n\nFixes #42066\n\nClause-②: no\nMetadata-protocol: none\nFinal head: 1fbf840e3075aefc58e469fa832be6ceded4541f\n\n## 维护者速读\n\n- 用户能看到什么变化:搭建者在应用设计模式里从仪表盘卡片的数据源选择器「新建数据集」并创建后,卡片保留新数据集也提供的度量与维度,不再被清空。\n- 为什么做:属于仪表盘搭建体验,替每位从卡片选择器新建数据集的搭建者解决度量被静默清空、卡片无法保存的问题。\n- 出错会怎样:最坏情况是创建后卡片仍像以前一样清空度量,作者需手动重选;改动只在设计器界面内,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`DatasetCreateEntry` reloads the picker's catalog and then calls `onCreated` in the same tick, so the inspector judged the switch (`datasetSwitchPatch`) against a catalog that did not list the just-created dataset yet: no entry, every pick cleared, `values` written as `[]`.\n\nThe inspector now holds a created switch (`createdSwitch`: name, widget id, the catalog list it was created against) and applies `datasetSwitchPatch` once the catalog has re-read: `loading` is false and `datasets` is a new list. The picks the new dataset offers stay; the ones it does not offer are dropped as before. A catalog with no `reload` (a pre-resolved override) or a widget with no id switches at once, as before.\n\nWhy this and not the alternatives: passing the created definition through `onCreated` would change `NewDatasetDialog` / `DatasetCreateEntry` in `studio-design/datasetCreate.tsx` (outside the card's file surface, and a second shape to keep in step with the catalog's `toCatalogEntry`); a direct `client.get` in the inspector adds a read the catalog already makes. Waiting for the reload the entry already starts is the smallest change, and judges against exactly the entry every other switch uses.\n\n- `DashboardWidgetInspector.tsx`: the deferred switch (state + one effect), the `onCreated` wiring, and the `datasetSwitchPatch` header updated.\n- `DashboardView.inPageEdit-36372.test.tsx`: the re-pick-the-measure workaround is removed; the case now asserts no held hint under Measures and that the saved card carries `values: ['count']`.\n- `DashboardWidgetInspector.test.tsx`: new `describe` for create-then-pick: no patch on the stale catalog, one patch after the re-read keeping `owner` / `record_count`.\n\n## Tests\n\nRead first: `DashboardWidgetInspector.tsx` the `createdSwitch` effect (the stale-list guard is the risk hunk), then the `onCreated` wiring.\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/DashboardWidgetInspector.test.tsx` → 32 passed.\n\n<details><summary>Repro at main, fix, ablation, typecheck</summary>\n\n- Repro at base 53d436f6 (workaround removed, fix absent): `on a writable package the card offers New dataset; Create publishes it there and picks it…` FAILED, `AssertionError: expected p … to be null` (the held hint `widget-field-held-hint-values`, \"Required. Changes are saved once this has a value.\").\n- With the fix (head 1fbf840e): `vitest run DashboardWidgetInspector.test.tsx DashboardView.inPageEdit-36372.test.tsx` → Test Files 2 passed, Tests 80 passed (80).\n- Ablation (onCreated forced back to the immediate switch, on disk, then restored with `git checkout HEAD --`): both new assertions red, Tests 2 failed / 78 passed; tree clean after restore.\n- `pnpm --filter @object-ui/app-shell type-check` (tsc --noEmit + tsconfig.test.json): exit 0, 0 `error TS`.\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands at 1fbf840e)</summary>\n\n38 derived: 34 run locally, exit 0 each. NOT MEASURED (4): `node scripts/check-adr-0087-registration.mjs --self-test`, `pnpm check:changeset-gate-self-tests`, `pnpm check:query-options-erasure` (each timed out at 240 s on the shared box, exit 124); `pnpm --dir ui exec vitest run scripts/` (not run; no ui/scripts file in the diff). `dispatch-gates --ran`: 38 accounted, 0 UNRUN. CI runs the rest.\n</details>\n\n## Screenshots\n\nNOT MEASURED: before/after at 1440 and 390 were not taken. The diff changes no layout, dialog or text; the visible difference is the card's Measures list staying filled after Create, which the page-level component test asserts. Booting the showcase backend and Console design mode was out of this run's budget.\n\n## Acceptance notes\n\n- A list endpoint that answers dataset names only still clears the picks of a just-created dataset (the entry has no members to judge against); unchanged, documented in the `datasetSwitchPatch` header.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cz6y2As8Gc2AXsL921\n"
+}

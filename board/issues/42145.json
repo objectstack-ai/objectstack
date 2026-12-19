@@ -1,0 +1,31 @@
+{
+  "number": 42145,
+  "kind": "issue",
+  "title": "Validating-metadata page and the rule's registry comment still say two packages' seeds are never judged against each other",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:data",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T11:27:53Z",
+  "updated_at": "2026-12-19T13:29:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42145",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvE5czme1eQnEtamZA\n\nBlocked-by: #42024\n\nFiling gate: ① (named landing: `packages/lint/src/authoring-rules.ts` (the `validateSeedRepeatedKeys` registry comment) and `content/docs/deployment/validating-metadata.mdx` (the `seed-record-key-repeated` row); read on the #42086 branch) · Source: fleet (build of #42086, claim amendment 2 7866117336: both files meet claim on #42024, so they are left stale in PR #42144)\nGrade: area:docs · Docs · Minor (two texts state the old cross-package behaviour) · read, not run → priority:p3\nParent: #42086\nIf-never-done: confusion — the validating-metadata page and the rule's registry comment still say two packages are never judged against each other, while the load, every door and `os explain` refuse a cross-package clash and name both packages\n\n## Business reason\nPR #42144 (card #42086, ruling 7865226946) refuses a seed clash between two packages by the environment's load order, naming both, at the load and at author time (the union run judges package bodies in `packages[]` order). Two texts outside its claimed surface still describe the #41986 behaviour, so an author reading the docs page is told a clash between two packages is left alone.\n\n## Finding\n- `content/docs/deployment/validating-metadata.mdx`, the `seed-record-key-repeated` row (line 554 at the #42086 branch): \"a composed multi-package stack is judged one package body at a time, never across two bodies … for datasets of one source\".\n- `packages/lint/src/authoring-rules.ts`, the comment above `validateSeedRepeatedKeys` (around line 2373): \"so two packages are never judged against each other here … for datasets of one source (one `_packageId`, or none)\".\n\n## Expected\nBoth say what PR #42144 ships: one package is judged by its own run; two package bodies are judged once, by the union run, in `packages[]` order, naming both packages, the earlier package's value kept; the load refuses a cross-package clash at every door by the environment's load order (the package-apply door after #42142); a masked column is compared between two packages and named by its column alone. Text only.\n\nDedupe: searched (REST search, is:issue) `validating-metadata seed-record-key-repeated two packages` and `seed cross package wording authoring-rules` (no open card on these two texts); related: #42086, #42144, #42142, #42024 (blocker).\n\n**Dedupe words:** seed-record-key-repeated two packages wording validating-metadata authoring-rules stale\n"
+}

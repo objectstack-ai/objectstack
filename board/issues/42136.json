@@ -1,0 +1,31 @@
+{
+  "number": 42136,
+  "kind": "issue",
+  "title": "Studio agent save: a host's plan refusal (Free plan) shows in English; let the save refusal carry a named reason the console words in the user's language",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T10:47:06Z",
+  "updated_at": "2026-12-19T11:25:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42136",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nFiling gate: ① product defect with a named landing point and a reproduction · Source: fleet — cloud's acceptance run of objectstack-ai/cloud#5701 (step 8), zone report objectstack-ai/cloud#5974 comment 7865032926 (open question 2, recommendation A).\nGrading: area:ux (i18n) · Bug · suggested p2 (North Star UX rule; core feature ⑤) · size S.\nreach: zh-CN console, hosted stack on the Free plan (cloud main `6a57cbe2f`, pin `15a0e9ed`): saving an agent is refused with an English banner (evidence `step8-extra-free-plan-agent-save-refused.png`; the frame does not show the sentence, the zone read it from the producer below).\n\n## 维护者速读\n- 问题：免费版里保存 AI 员工会被拒，中文界面下拒绝提示是英文。\n- 做法：拒绝时带一个约定好的原因词，控制台按词显示本地化提示；平台约一个小 PR，云端跟一个小改动。\n- 要你做什么：无（后台开关的「免费版」提示已是这样做的）。\n\n## What is wrong (origin/main `c4ade50cc8`)\n- The producer is the host: cloud `packages/objectos-runtime/src/customer-agent-plan.ts:47-84` builds an English sentence (`CUSTOMER_AGENT_NOT_ON_PLAN`) and throws it as 403 `PERMISSION_DENIED` from a gate on `protocol.saveMetaItem` / `publishMetaItem` / `publishPackageDrafts` (`:117-147`). The protocol save request carries no locale (`packages/spec/src/api/protocol.zod.ts` `SaveMetaItemRequest`), so the host cannot choose the language there.\n- The console shows a metadata save refusal's `message` verbatim; one such site is `ui/packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.tsx:221` (`setError(err?.message ...)`). Which component the new-agent page uses to save was not pinned by the zone; the dev finds it.\n- Precedent: the background switch's refusal already carries `details.reason: 'free_plan'` (`packages/spec/src/api/ai-agent-background.zod.ts:306-317`), and `AgentBackgroundPanel.tsx:236-258` words it from studio keys (`engine.agentBackground.refused.freePlan`).\n\n## Fix direction\n- [ ] Spec: name the reason a host gives when it refuses an agent save or publish for its plan (reuse the word `free_plan`; a small exported list beside the background one), and the `details` shape the save refusal envelope carries it in.\n- [ ] Console: the agent's save and publish paths map that `details.reason` to a localized sentence (en, zh and the other studio locales) and fall back to `message` for anything else; pass the refusal's `details` through to the editor if the save path drops them today.\n- [ ] Pins: a refusal with `details.reason: 'free_plan'` renders the zh sentence; one without renders `message`.\n- [ ] Then the cloud card adds the reason in `customerAgentPlanRefusal` (cloud remainder of objectstack-ai/cloud#5974).\n\n## Premise re-check\n```\ngit grep -n \"free_plan\" origin/main -- packages/spec/src/api/ai-agent-background.zod.ts\ngit show origin/main:ui/packages/app-shell/src/views/metadata-admin/EmbeddedItemEditor.tsx | sed -n 219,222p\n```\n\nDedupe: open objectstack issues `agent save refusal plan locale`, `free plan agent save` — 0 matching. Sibling: #42135 (failed-run reasons; separate card because the producer and the console surface differ).\nReader: the `repo:objectstack` seat on `area:ux`; one PR, mostly `ui/`, with one small spec export.\n\nSource: fleet — seat repo:objectstack@os-bob, from objectstack-ai/cloud#5701 / objectstack-ai/cloud#5974.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"
+}

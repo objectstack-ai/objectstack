@@ -1,0 +1,31 @@
+{
+  "number": 42187,
+  "kind": "issue",
+  "title": "Self-hosted invitations: 直接加入组织 for an address with no account answers in English 「Use Create User」 while no Create User button is offered (admin plugin off or SSO-only)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T13:57:23Z",
+  "updated_at": "2026-12-19T13:57:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42187",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nFiling gate: ① product defect with a named landing point and a reproduction (a refusal that names a way out the screen does not offer, in English) · Source: fleet — cloud zone c4-ai2's re-run of objectstack-ai/cloud#5926, report objectstack-ai/cloud#5926 comment 7866884666 (out_of_scope_findings 3), result comment 7866883945 step 5.\nGrading: area:ux · Bug · suggested p2 (North Star UX ③ an error speaks plainly and gives the reason, ⑤ no stray English; the admin is left at a dead end on a supported surface, but not on a path every user hits every time) · size S.\nreach: self-hosted stack (`run-stack.sh --with-ui --seed`, plan team, `cloudManaged false`, `features.admin false`), zh-CN console, Setup → 邀请 → a pending invitation for an address with no account → 直接加入组织: the door answers 404 in English 「No account is registered with this email address yet, so the person cannot be added directly. Use Create User to create an account for them instead. Nothing was written.」, while Setup → 用户 offers no 创建用户 (evidence `rerun-nonmanaged-1219/p09-admit-result-noaccount.png`).\n\n## What is wrong (origin/main `86102ab842a`)\n- `packages/plugins/plugin-auth/src/organization-admit-invitation.ts:115-116` — `ADMIT_INVITATION_MESSAGES.noAccount` always names \"Create User\". The door has no `userMessage` and no locale path, so a zh-CN console shows the English `message` (pinned in English at `organization-admit-invitation.test.ts:391`).\n- `packages/platform-objects/src/identity/sys-invitation.object.ts:326` — the `admit_invitation` confirm text ends 「If no account uses this address yet, use Create User instead.」 (zh-CN `zh-CN.objects.generated.ts:1148`: 「请改用\"创建用户\"」).\n- `packages/platform-objects/src/identity/sys-user.object.ts:489-490` — `create_user` is `visible: 'current_user.isPlatformAdmin == true && features.cloudManaged != true'` with `requiresFeature: 'admin'`, so without the admin plugin (and on an SSO-only stack, where no local-password user is made) the button the message points to is not there.\n- The way that does work for a person with no account is the invitation itself: they accept through the invitation link (sign up from the invitation, or sign in through SSO first and then be admitted).\n\n## Fix direction\n- [ ] The no-account refusal names the way out the stack really offers: Create User only where `create_user` is offered (the `admin` feature on, not cloud-managed); otherwise \"ask the person to accept the invitation from its link\" (or, SSO-only, \"ask them to sign in through SSO once, then add them again\").\n- [ ] Same condition for the action's confirm text (`sys-invitation.object.ts:326`), or a wording that is true on every stack.\n- [ ] The refusal reaches a zh-CN console in Chinese: carry a `userMessage` resolved from the request's locale, as the other localized refusals do, or a named reason the console words.\n- [ ] Pins: with the admin feature off, the no-account refusal does not name Create User; zh-CN resolution gives the Chinese sentence; with the admin feature on, it still names Create User.\n\n## Premise re-check\n```\ngit show origin/main:packages/plugins/plugin-auth/src/organization-admit-invitation.ts | grep -n 'Use Create User'\ngit show origin/main:packages/platform-objects/src/identity/sys-user.object.ts | grep -n \"requiresFeature: 'admin'\"\n```\nIf the refusal no longer names Create User unconditionally and carries a localized message, this card is done.\n\nDedupe: open objectstack issues `\"Use Create User\"`, `admit_invitation noAccount`, `admit-invitation 404`, `admit invitation self-hosted create user hidden` — no card on this refusal (#41932 is Create User dropping the phone number; #39768 is the ux sweep, no line on it).\nReader: the `repo:objectstack` seat that takes `area:ux` cards; one PR in `plugin-auth` plus the confirm text in `platform-objects`.\n\nSource: fleet — seat repo:objectstack@os-bob, from objectstack-ai/cloud#5926 (report comment 7866884666).\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"
+}

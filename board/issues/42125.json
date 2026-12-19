@@ -1,0 +1,33 @@
+{
+  "number": 42125,
+  "kind": "issue",
+  "title": "agent 表单的回写字段下拉列出了不能选的字段",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T10:19:08Z",
+  "updated_at": "2026-12-19T12:48:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42125",
+  "body": "验收 objectstack-ai/cloud#5023 重测 C2 时发现（cloud `adfd5d672f`，框架 `45eca0c5`）。\n\n**现象**\n- 「回写字段」下拉里有系统对象，也有日期、数字等非文本字段。\n- 选了 `created_at` 后，草稿能存，发布时才被拒：422 `agent-write-back-field-not-text`。发布校验是对的，问题是下拉允许选。\n- 必填提示显示成「回写字段 → field: 必填」，带了内部字段名。\n\n**完成标准**\n- 下拉只列出当前对象上的文本类字段。\n- 必填提示只写「回写字段：必填」。\n"
+}

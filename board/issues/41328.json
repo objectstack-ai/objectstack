@@ -2,8 +2,8 @@
   "number": 41328,
   "kind": "issue",
   "title": "Guest-origin elevated child refusal prescribes runAs: 'user', which fails before a decision",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:workflow",
-    "pm:queue",
-    "priority:p3"
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T18:13:54Z",
-  "updated_at": "2026-12-14T19:12:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T12:54:58Z",
+  "closed_at": "2026-12-19T12:52:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41328",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DntVZUD9s3n37kAk5x\n\nFiling gate: ① (shipped text that is false of main) · Source: fleet — L1 of PR #41326 (card #41166), out-of-scope item; noticed, not touched.\nGrading: area:workflow · Bug · p3.\nIf-never-done: shipped-text — the refusal an author meets on a guest-fired run prescribes a remedy that leads straight into a second 403 before any human decision.\n\n## What is wrong\n- `ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL` (`packages/services/service-automation/src/child-flow-start-admission.ts` ~138-147, published in `@objectstack/service-automation`) tells the author to \"Declare the sub-flow runAs: 'user'\".\n- Before a human decision a guest-begun run names no user, so a `runAs: 'user'` child's data steps throw `UnscopedRunDataAccessError` / `AUTOMATION_UNSCOPED_RUN_DATA_ACCESS` (`packages/services/service-automation/src/runtime-identity.ts` ~815-830; pinned by `run-organization-wall-envelope.test.ts` ~164-167).\n- Most common path: web-to-lead, a guest-fired run starting an elevated child before any decision. The message's second remedy works; the step can be routed by a `fault` edge; the follow-on error names its own remedy. Hence p3.\n\n## Done when\n- [ ] The refusal's `runAs: 'user'` remedy is scoped to \"after a human decision\", or the message leads with the fix the skill bundle teaches (put the elevated write in the entry flow; `skills/objectstack-automation/references/examples-flows.md`, case `flows-triggers-approvals#28`).\n- [ ] The same string stays true for the other no-user runs it covers.\n- [ ] The pin test of the message text moves with it. No behaviour change. `Clause-②: no`.\n\nReader who acts: the `area:workflow` lane (triage grades and routes; not kept by zone o1-ai, whose scope is `area:ai`).\nDedupe: `is:issue ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL` → 1 (#41166, the skill-text card that surfaced this; not this defect)."

@@ -1,0 +1,37 @@
+{
+  "number": 42152,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): an approval delegation's title names the two people, not their user ids",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T11:49:13Z",
+  "updated_at": "2026-12-19T13:23:27Z",
+  "closed_at": "2026-12-19T13:23:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T13:23:25Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42152",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsRUcedsisq48NiSDWK6fYNs)_\nFixes #40933\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 成员在「账户 → 外出代理」新建代理后，记录标题、创建提示、动态和手机卡片从两串用户编号变成「委托人姓名 → 代理人姓名」。\n- 属于审批流程区的外出代理体验修补，替每个设置外出代理的成员解决标题看不懂的问题。\n- 只改标题的计算方式，不存新数据；出错最多是标题显示为空，可直接撤回。\n- 请审批并合并。\n\n## What changes\n\n`sys_approval_delegation.display_title` was `record.delegator_id + ' → ' + record.delegate_id`, which joins the two stored user ids. It now reads each user's `name` (their `email` where the name is blank) one hop through the `sys_user` lookup, the same expression shape every other user-titled identity row already uses (`sys_user_position`, `sys_team_member`, `sys_member` and others; ADR-0079 addendum 2026-10-18). Both hops are read as the reader, so a user the reader may not read leaves the title null, never an id. Nothing is stored; a renamed user is named anew on the next read.\n\nFiles read first, by risk:\n1. `packages/plugins/plugin-approvals/src/sys-approval-delegation.object.ts` (the formula).\n2. `packages/plugins/plugin-approvals/src/sys-approval-delegation-display-title.test.ts` (the pin).\n\n## Tests\n\n- `sys-approval-delegation-display-title.test.ts` now registers the real `sys_user`, creates two users and a delegation, and asserts the write response, `findOne` and `servedRecordTitle` all read `Alice Liddell → Bob Kinney` with neither id in it; a blank-name user is titled by email; the formula reads only `delegator_id.name/email` and `delegate_id.name/email`. The retired `titleFormat` reference helpers are removed.\n- Ablation: with the formula reverted to origin/main, 3 of 7 tests in the file went red at f1aab3479; restored, 7/7 green. Rework head 9258d29cc adds the three reader cases (readable user named for the reader; unreadable delegate gives a null title with no name or email on the row; missing user gives null): the file is 10/10.\n\n<details><summary>Readings at f1aab3479</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals test`: 176 files, 3212 tests passed.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0.\n- `dispatch-gates --ran`: 69 derived families, 67 run green, 2 NOT MEASURED (`check:dual-build-cjs-loads`, `check:i18n`: exit 3, need every package built; left to CI).\n\n</details>\n\n## Acceptance notes\n\n- The card names four surfaces (header, toast, activity line, phone card); all four read the record title, so one formula covers them. No screenshot was taken in this container.\n\n## Verification\n\nCreate an out-of-office delegation as a member under Account → Out of Office: the record header reads both people's names joined by an arrow, not two ids.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRUZPHmhjfaR3ZXY4s\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP -->\n"
+}

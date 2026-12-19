@@ -1,0 +1,33 @@
+{
+  "number": 42182,
+  "kind": "pull_request",
+  "title": "feat(approvals): a request from another organization names its organization in the inbox",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T13:33:30Z",
+  "updated_at": "2026-12-19T13:35:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42182",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsXtT9HqHwZADjx9eyUkYEwN)_\n\nFixes #34302\n\nClause-②: yes (widening)\nMetadata-protocol: none\nRuling-ref: 7626577500 (2026-12-11, letter A on #34409, maintainer Tesla 「待办跨组织列出平台审批」)\n\n## 维护者速读\n\n- 用户能看到什么变化：平台管理员处理别的组织发来的审批时，铃铛审批列表、首页待办、收件箱列表和详情页都会标出这条申请属于哪个组织（例如「Bravo Logistics」）；自己组织的申请照旧不标。\n- 为什么做：平台管理员跨组织审批专题的第二部分（控制台一半）。以前这类申请看起来和本组织的一样，看不出批准它是在别的组织里生效。\n- 出错会怎样：最坏情况是组织名不显示或显示错误，审批本身和业务数据不受影响；撤回本 PR 即恢复原状。\n- 要你做什么：批准并合并。\n\n## What changes\n\nPart 2 of the console half of ruling 7626577500 (letter A): \"each row names its organization when it is not the active one\". Part 1 (#42158) moved the feed to the caller's own inbox.\n\n- `packages/spec/src/contracts/approval-service.ts`: `ApprovalRequestRow` gains the optional `organization_name`, served only on a row outside the reader's current organization (widening; no Zod shape, no stored column).\n- `plugin-approvals`, new leaf `approval-service/organization-names.ts`: `nameOtherOrganizations` reads `sys_organization` (`id`, `name`) once, under the system context the display already uses for submitter names, for the rows whose `organization_id` is not the reader's current organization (`organizationId ?? tenantId`). It sets `organization_name` on those rows. A reader with no current organization names nothing, and a failed read names nothing. It is called from `ApprovalDisplay.enrichRows`, so it covers the list and the request by id. The rows that reach a reader outside their organization are the platform administrators' slot requests the #41040 reach crosses for. The console can't read those names itself, because the `sys_organization` row scope is the reader's own organization.\n- Console (`@object-ui/app-shell`): `PendingApprovalRequest.organizationName` comes from the served `organization_name`. The name is shown on the bell's approval item (beside the time), on Home's To-do row meta (organization first, then the time, the meta capped at half the row and truncated), on the inbox page's list summary (after the requester) and in its detail header meta.\n- `ui/apps/console/src/services/approvalsApi.ts`: the docblock no longer cites the removed `sharedUserFeeds.approverIdentities` (L1 landing todo on #42158).\n- Changeset `34302-approvals-row-names-organization.md` (patch: spec, plugin-approvals, app-shell).\n\n## Tests\n\nAt head `58e66706` (rebased on `main` after #42158):\n\n- `platform-slot-across-orgs-34409.test.ts` (real `ObjectQL` over `SqlDriver`) gains one case in the existing harness, run with a platform administrator in organization A. Organization B's slot request is named `org-b` in the list and by id. CONTROL: organization A's own slot request carries no name in the list or by id. CONTROL: B's submitter, reading their own request inside B, gets no name. 18 of 18 passed. Ablation: with the call in `enrichRows` disabled, only the new case fails.\n- `sharedUserFeeds.approverInbox-34302.test.tsx` gains one case: a served `organization_name` reaches `organizationName`, and a row without one stays unnamed. 5 of 5 passed. The 22 ui test files that cover the bell item, Home rail and inbox page passed 206 tests.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0.\n- Derived gates: `dispatch-gates.mjs --commands` derives 101 families for this diff (spec is touched). The local run is in progress at head `58e66706`, and its reconciliation goes in the card report. CI's check-runs are the authority.\n\n## Acceptance notes\n\n- The name is served only where the console needs it, on rows outside the reader's organization. A reader who is a member of that organization but is sitting in another one is named it too, as intended (\"not the active one\").\n- The bell's own approval item is drawn by `InboxApprovalItem`. On desktop the bell click opened the full-page inbox in this run, so the live screenshots show the inbox page and Home. The item is covered by the feed pin and its existing tests.\n\n## Verification\n\nLive group-posture boot (`qa-fixture.mjs walled-boot --posture group`), set up as on #42158. The operator `admin@objectos.ai` is a platform administrator. Bob owns \"Bravo Logistics\" (org B). A scratch edit, never committed, routed the showcase announcement flow to `{ type: 'platform_admin' }`. The plugin was built from this branch, and the Console ran from this branch's `ui/` over Vite.\n\n<details><summary>Readings</summary>\n\n| Reading | Answer |\n|---|---|\n| operator, API list (own id) | the org-B row has `organization_name: \"Bravo Logistics\"` |\n| Bob, API list (his own org B) | the same request has `organization_name` absent |\n| operator, browser 1440, inbox page | list row \"Bob Owner · Bravo Logistics\"; detail header \"Announcement Dynamic Approval · Bravo Logistics\"; default-org rows unchanged |\n| operator, browser 390, Home To-do | org-B row meta \"Bravo Logistics · 2 minutes …\"; the default-org rows show only the time |\n| Bob, browser 1440 and 390 (CONTROL) | no badge, \"No pending approvals\" |\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/platform-slot-across-orgs-34409.test.ts -t \"names organization B\"` → 1 passed.\n\nRead first (by risk): `approval-service/organization-names.ts` (the system read and which rows it names), the `enrichRows` call site, and `HomeRail.tsx` `WorkRow` meta (the truncation cap is shared by every Home work row).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRSqCvRAfV8Jpq9Pf9\n"
+}

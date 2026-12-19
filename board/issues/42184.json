@@ -1,0 +1,29 @@
+{
+  "number": 42184,
+  "kind": "issue",
+  "title": "Approvals: the 'newest request on the run' rule has no created_at tiebreak and may treat a parallel sibling as superseding (measure first)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T13:40:25Z",
+  "updated_at": "2026-12-19T13:40:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42184",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem (measure first)\n\n`assertLatestForRun` in `packages/plugins/plugin-approvals/src/approval-service.ts` (the guard that recall-from-revise, resubmit and `continueRestoredRun` share) reads \"the newest request on this flow run\" as the newest `sys_approval_request` row by `created_at` alone, limit 1. PR #42147 (card #41042) serves the same rule as `viewer.superseded`. The contract review of PR #42147 (os-tesla, comment 7867139786) raised two open questions about the rule itself, outside that PR's scope:\n\n1. **No tiebreak (N2).** Two requests of one run stamped the same instant can be ordered differently by different reads. Reach is narrow: it needs a fan-out, or a driver that stores whole seconds.\n2. **Parallel siblings (③ note, read from code, not measured).** `attachFlowRoute`'s docblock records that a node fanning out to two approval steps opens two requests of one run side by side, and that a sibling is not \"later\". If a fanned-out step can be sent back, both doors refuse its returned request once the sibling is the newer row (on `main` today). After #42147 its page also hides Recall and Resubmit.\n\n## Ask\n\nMeasure on a flow with a parallel fan-out to two approval steps: send one back, then try resubmit and recall on it. If the doors refuse, decide what \"superseded\" means for siblings (same node lineage, not just the same run), and add a deterministic tiebreak (for example `created_at` then `id`) to the guard and to the `superseded.ts` read together, so the door and the leaf stay one rule.\n\nRefs #41042"
+}

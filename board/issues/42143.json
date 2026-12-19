@@ -1,0 +1,35 @@
+{
+  "number": 42143,
+  "kind": "pull_request",
+  "title": "feat(showcase): Expense Sign-off refuses the submitter's own approval (excludeSubmitter) + checklist item",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T11:23:36Z",
+  "updated_at": "2026-12-19T12:06:43Z",
+  "closed_at": "2026-12-19T12:06:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T12:06:41Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42143",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsWWmw31V3fPp38xdSmTh2Wr)_\n\nFixes #35067\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：示例应用的报销单审批里，提交人不能再批准自己的报销单；预置的演示报销单照旧可以走完审批。\n- 为什么做：「禁止提交人自批」这项职责分离能力早已上线，但示例应用和测试清单里从没演示过，测试人员在示例里看到有人能自批自己的单据。\n- 出错会怎样：只影响示例应用的报销审批演示，最坏是管理员自己提交的报销单只剩审计员一人能批；可直接撤回本次合并。\n- 要你做什么：无。\n\n\n## What changes\n\n- `examples/app-showcase/src/automation/flows/index.ts`: `showcase_expense_signoff` (per-group 会签) declares `excludeSubmitter: true` on its `dual_signoff` node, with a comment saying which demo path still works. An expense report is the textbook segregation-of-duties case.\n  - Why this flow and not `showcase_invoice_signoff`, which the card names as an example: the seeded invoice request is submitted **by the dev admin**, who is also its only approver (both positions), and a dozen checklist items and tests lean on the admin approving it. Excluding the submitter there would strand the seeded request on an empty slate. The seeded expense request (EXP-2001) is submitted by Mei Phone, who holds no approver position, so the stock demo is unchanged. The invoice flow stays undeclared and serves as the checklist's default-off contrast.\n  - What a dev admin sees when they submit an expense report themselves: they are the only `showcase_manager` holder, so that group drops off the slate, Ada Auditor (finance) alone decides, and the admin's own approve is refused 403. The request never passes on its own. No `onEmptyApprovers` is declared (default `admin_rescue`; `auto_approve` is refused beside the key, #25635).\n- `docs/qa/platform-checklist/areas/approvals.json`: new item `approvals.exclude-submitter-self-approval` (P1, api, since v19). Four clauses: the declared step keeps the submitter off `pending_approvers`, the submitter's approve is refused 403 with nothing written (override actor included), the other approver still finalizes it, and an undeclared step (the seeded invoice) allows self-approval by design (ruling 6377731715 on #25496).\n\nNo seed data change was needed. Not in scope (per the card): the default, and the duplicate `pending_approvers` display.\n\n## Tests\n\n<details><summary>Local runs at 2e031d86</summary>\n\n- `pnpm --filter @objectstack/example-showcase validate`: ✓ Validation passed; 29 warnings, the same 29 as on main.\n- `pnpm --filter @objectstack/example-showcase typecheck`: exit 0.\n- showcase `vitest run`: 51 files, 556 tests passed.\n- `pnpm check:platform-checklist`: OK, 472 items.\n- `dispatch-gates.mjs --commands`: 46 derived. 44 run, all exit 0 (including `check-comment-mask-corpus.mjs`, 26,579 files, 0 disagree). `check:dual-build-cjs-loads` and `check:lean-entry-closure` NOT MEASURED (they need every package built); CI runs them.\n- Throwaway scratch test (not committed): the real `ExpenseSignoffFlow` with its approvers swapped for two user slots, submitted by the manager-slot user. The request opened with `pending_approvers` = the finance user only; the submitter's approve was refused FORBIDDEN; the finance user's approve finalized it and the report read `approved`.\n</details>\n\n## Acceptance notes\n\nThe new checklist item needs a live run (`checklist-test approvals.exclude-submitter-self-approval`) to be scored; it has no `automated` ref because `exclude-submitter.integration.test.ts` drives the rule over its own fixture flow, not the showcase's.\n\n## Verification\n\nRead first: the `dual_signoff` hunk in `flows/index.ts` (the comment's claims about the seeded demo are the risk).\n\nTwo-minute check: boot the showcase, sign in as the admin, create a draft expense report with one line under 5,000, set it to Submitted, then try to approve it from the inbox. Expected: refused, and the request lists only Ada Auditor as pending approver.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSfgPqLpfGJyNxT7xy\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP -->\n"
+}

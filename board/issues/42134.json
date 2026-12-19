@@ -1,0 +1,33 @@
+{
+  "number": 42134,
+  "kind": "issue",
+  "title": "Permission sets: refuse a save that gives a set an AI service account holds View All, Modify All or View All Fields, naming the accounts and the items and pointing to readScope org (ruled)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T10:45:16Z",
+  "updated_at": "2026-12-19T13:45:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42134",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nFiling gate: ① product defect with a named landing point and a reproduction; the direction is the maintainer's ruling below · Source: fleet — cloud's acceptance run of objectstack-ai/cloud#5701 step 4, premise read objectstack-ai/cloud#5973 comment 7864945131, analysis by the cloud seat (seat file `seat-cloud/5973-guard-fable-analysis.md`).\nGrading: area:ai · Bug · suggested p2 (an administrator's normal edit silently cuts an AI employee's read depth to its own records; every background run on others' records then skips) · size M.\nreach: hosted stack (cloud main `6a57cbe2f`, pin `15a0e9ed`): an admin ticked View All on a permission set an AI service account holds; Studio dropped `readScope` (the spec refuses both together), the save was accepted, and the next background run skipped as `record_not_readable` (evidence `step4-b-grant-view-all.png` … `step4-g-run-records-not-readable.png`). The control run with `readScope: org` and no View All succeeded (`step4-f-control-view-all-off.png`).\n\n## 维护者速读\n- 问题：管理员给一个 AI 账号正在用的权限集勾上「查看全部」，本意是放宽，结果 AI 反而只能读自己的记录，后台任务全部跳过，管理员不知道。\n- 已裁：拒绝保存并说明原因——提示哪些 AI 账号持有、哪项越界，并建议改用「读取范围：全组织」；人和 AI 共用的权限集要先拆开。\n- 做法：在权限集保存时加这道检查（约一个 PR）。安装包升级带来的权限集改动不走这道检查，仍靠读取时的裁剪兜底。\n- 要你做什么：无。\n\n## Ruling\nbob chose 「拒绝保存并说明原因」 with the card's sentence 「管理员当场看到哪些 AI 账号持有、哪项越界,并被提示改用「读取范围:全组织」;人和 AI 共用的权限集要先拆开。」 — bob's tap on the cloud seat's decision card, os-bob fleet project, cloud seat thread, 2026-12-19T10:14:43Z (relayed to this seat by the seat thread).\n\n## What is wrong (origin/main `c4ade50cc8`)\n- `packages/spec/src/security/permission.zod.ts:185-196` refuses `readScope` beside `viewAllRecords` / `modifyAllRecords`, so the editor drops `readScope` when View All is ticked (`ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsModel.ts` ~225).\n- `packages/plugins/plugin-security/src/agent-ceiling-clamp.ts:50-53` (`AGENT_CEILING_OBJECT_KEYS`: `viewAllRecords`, `modifyAllRecords`, `viewAllFields`, the destructive class) is applied to every agent principal's sets at `packages/plugins/plugin-security/src/security-plugin-permission-sets.ts:235`. It clears View All and keeps no `readScope`, so read depth falls to the default (own records).\n- The loud refusal ADR-0151 D3 asks for fires only on assignment: `agent-account-grant-refusal.ts` (a `sys_user_permission_set` / `sys_user_position` row for an account). Nothing judges a save of the set itself. ADR-0151 D3 (line 77) foresaw the edit (\"a set can be edited after it was assigned\") and covered it only with the clamp.\n\n## Rule to build\n- [ ] A save of a permission set (the `permission` metadata door: draft save, active save, restore) whose body breaches the agent ceiling (`agentCeilingBreaches()`, `agent-ceiling-clamp.ts:89`) is refused when at least one AI service account holds the set, directly (`sys_user_permission_set`) or through a position that binds it (`sys_user_position`), read the way `agent-account-grant-refusal.ts` reads holders.\n- [ ] The refusal names the AI accounts that hold the set and the breaching items (`objects.<object>.<key>`, `systemPermissions`, `adminScope`), and points to `readScope: 'org'` as the way to let the account read every record (the clamp keeps depth, so `readScope: org` works for an account).\n- [ ] A set held by people and AI accounts alike is refused the same way; the message says to split the set (or remove the account's assignment) first.\n- [ ] Localized: the refusal carries a named reason and its details (accounts, items) so the console's permission-set editor shows it in the user's language, not a raw English sentence.\n- [ ] Precedents: `packaged-permission-set-lock-gate.ts:118` (an authoring gate on `permission`), `agent-ceiling-grant-refusal.ts:345` (`registerPositionAgentCeilingGate`, the same refusal on the `position` door), `agent-account-grant-refusal.ts` (holder reads, the refusal text).\n- [ ] Pins: a breaching save of a set an account holds directly, and through a position, is refused naming the account and item; the same save of a set no account holds passes; a within-ceiling edit (`readScope: org`) of a held set passes; the read-time clamp is unchanged.\n- [ ] ADR-0151 D3 gains a dated note that the edit is refused too (the landing seat files the weekly ADR line).\n\n## Open question (stated, not asked)\nPermission-set changes that arrive through a package upgrade do not go through the administrator's save door. They stay on the read-time clamp only: refusing them would block the upgrade. The analysis did not verify that path.\n\n## Premise re-check\n```\ngit show origin/main:packages/plugins/plugin-security/src/security-plugin-permission-sets.ts | grep -n \"clampPermissionSetsToAgentCeiling(permissionSets)\"\ngit grep -n \"registerAuthoringGate('permission'\" origin/main -- packages/plugins/plugin-security/src\n```\nIf a `permission` gate already calls `agentCeilingBreaches`, this card is done.\n\nDedupe: open objectstack issues `agent ceiling permission set edit`, `AI service account permission set viewAllRecords`, `agentCeilingBreaches`, `readScope agent ceiling` — 0 matching cards (only QA run and seat records). Cloud remainder (a distinct skip reason instead of `record_not_readable`): objectstack-ai/cloud#5973.\nReader: the `repo:objectstack` seat that takes `area:ai` cards; one PR in `plugin-security` plus the console's refusal words.\n\nSource: fleet — seat repo:objectstack@os-bob, from objectstack-ai/cloud#5701 / objectstack-ai/cloud#5973.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"
+}

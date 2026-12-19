@@ -2,8 +2,8 @@
   "number": 41930,
   "kind": "issue",
   "title": "A webhook never receives a record's UPDATE when the update comes through the REST data door: the outbox write fails with \"Transaction query already complete\" and the event is LOST",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:54:44Z",
-  "updated_at": "2026-12-18T07:29:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T12:54:18Z",
+  "closed_at": "2026-12-19T12:52:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41930",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41924 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:workflow · Bug · Severe (an event the platform says it delivers is lost; no delivery row is stored) · builders and integrators, every REST update to a subscribed object · measured, 4 repros on 3 fresh boots → priority:p1\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `webhook update \"Transaction query already complete\"` (open and closed issues) → 2 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nAnyone integrating through webhooks loses every record update made through the REST data door while creates and deletes still arrive, so the integration looks healthy and silently drifts.\n\n## Finding\nQA-source: #41924 · integration-system.webhook-lifecycle · acceptance[1] (per-record variants: the `update` variant)\n\nDedupe words: webhook update lost, Transaction query already complete, sys_http_delivery, auto-enqueuer, ambient unit\n\n**Where:** framework 80e313eb (origin/main ce0c0e20 plus a selector-only commit), stock showcase, `objectstack dev --no-compile`, `single` posture, file SQLite DB.\n\n**Reproduction (four times on three fresh boots: 03:18:55, 03:19:40 and 03:19:43 on boot 2, 03:23:03 on boot 3, 03:29:37 on boot 4):**\n\n1. Boot the showcase on its own port and DB, with `OS_EGRESS_ALLOWED_TARGETS=127.0.0.1` so a local receiver can be reached. Run a receiver on 127.0.0.1:PORT that logs every POST.\n2. Sign in as `admin@objectos.ai`. `POST /api/v1/data/sys_webhook` with `{\"name\":\"qa_wh_rec\",\"label\":\"QA\",\"object_name\":\"showcase_task\",\"triggers\":[\"create\",\"update\",\"delete\"],\"url\":\"http://localhost:PORT/hook\",\"method\":\"post\",\"active\":true,\"signing_secret\":\"s\"}` → 201.\n3. `POST /api/v1/data/showcase_task` with `{\"title\":\"t\",\"project\":\"PROJECT_ID\"}` → 201. The receiver gets `x-objectstack-event: data.record.created`, and a `sys_http_delivery` row is written.\n4. `PATCH /api/v1/data/showcase_task/ID` with `{\"priority\":\"high\"}` → 200, and the record changes.\n5. `DELETE /api/v1/data/showcase_task/ID` → 200. The receiver gets `data.record.deleted`, and a row is written.\n\n**Expected:** step 4 writes one `sys_http_delivery` row with event `data.record.updated`, and the receiver gets it.\n\n**Actual:** step 4 writes no `sys_http_delivery` row and the receiver gets nothing. The server log reads:\n- `[sql-driver] DATABASE_ERROR — the backend refused a read on 'sys_http_delivery'. The dialect diagnostic …: Transaction query already complete, run with DEBUG=knex:tx for more info` (twice for each update, once for each subscribed webhook);\n- `ERROR [webhook-auto-enqueuer] webhook 'qa_wh_rec': a delivery could not be recorded in sys_http_delivery, so this event is LOST — it will never be sent, retried or redelivered …` with `eventId showcase_task:ID:updated:…`. The declared `showcase_task_changed`, once switched on, loses the same event.\n\nThe failure is not specific to `showcase_task`. A direct `PATCH /api/v1/data/showcase_project/ID {\"health\":\"yellow\"}`, with an update-only webhook on `showcase_project`, was LOST in the same way at 03:23:26. Project updates written by the task roll-up recompute (`task_count`, `total_estimate`), on the other hand, DID deliver `data.record.updated`. Creates and deletes always delivered.\n\n**Mechanism (read, not proven):** a REST by-id update publishes `data.record.updated` from inside the write's unit of work (`packages/objectql/src/engine-update.ts`, the `publishDataEvent('updated', …)` call near line 2608). The webhook auto-enqueuer runs fire-and-forget off that event, and its read of `sys_http_delivery` (the dedup/outbox lookup) picks up the still-ambient unit (ADR-0034 store). The unit commits under it, and knex answers \"Transaction query already complete\". The same class was closed for `async` after-hooks by #33651 (`packages/objectql/src/unit-detach.ts`, which leaves the ambient store with `AsyncLocalStorage#exit`). The webhook enqueuer (`packages/plugins/plugin-webhooks/src/auto-enqueuer.ts`) does not detach in the same way. Creates and deletes evidently publish outside an open unit on these objects. That would explain why only updates are lost.\n\n**Impact:** on the stock showcase, every REST record update to a subscribed object is dropped with no `sys_http_delivery` row. The only trace is one ERROR line, after which the log goes quiet (\"Said once until a delivery for this webhook is recorded again\"). Creates and deletes still deliver, so a webhook looks healthy."

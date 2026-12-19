@@ -1,0 +1,37 @@
+{
+  "number": 42149,
+  "kind": "pull_request",
+  "title": "fix(approvals): a decision or reassignment clears the bell of approvers who can no longer act",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T11:45:01Z",
+  "updated_at": "2026-12-19T12:41:10Z",
+  "closed_at": "2026-12-19T12:41:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T12:41:09Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42149",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs9Jgzq5FY1ZBZepbEM4HqS7)_\nFixes #40977\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 一个审批有多位审批人时,其中一人做出决定、或审批被转交给别人后,其他已无法处理该审批的人,铃铛里那条「等待你审批」的提醒会自动变成已读;之前它会一直挂着未读。\n- 属于审批流程(workflow)一类的体验修补,是撤回审批时清理铃铛提醒那项改动的同族后续。\n- 出错时最坏情况是某位审批人的旧提醒没被清掉(回到改动前的样子),审批本身照常完成;可直接撤回。\n- 请审阅并批准合并。\n\n## What changes\n- `ApprovalNotifier.clearActNoticesOfLeavers(requestId, before, after, keep)`: marks the act-on notices (`approval.requested`, `.reassigned`, `.ooo_substituted`, `.reminder`, `.escalated`) on the request read for every concrete approver on `before` who is not on `after` and not in `keep`, through the same target-user `markRead(userId, ids)` path `notifyRecall` uses (#40763, PR #40920). `type:value` literals are skipped, as on recall.\n- `decideNode`: called after the finalizing write (slate → empty) and after the mid-tally write (slate → still pending), with the decider (`actorId` and the slot they took) kept, so the decider's own notices follow the existing caller path as the card asks.\n- `reassign`: called after the hand-off notice, with `pending` → `next`, so the approver the slot moved away from (including a self hand-off) is cleared.\n- Engine-double ledger: two rows added by `check-engine-double-contract.mjs --write` for the new test file's double (copied from the #40763 test).\n\n## Tests\n- New `approval-decision-clears-bell-40977.test.ts` (real automation engine + approval node, #40763 messaging double): first_response approve clears the other approver and not another request's notices; a finalizing reject clears the other approver; reassign clears only the approver moved away from; control: unanimous step, the approver still owed a decision is not marked.\n- Ablation: with the `approval-service.ts` call sites reverted, 3 of 4 new tests fail (the control passes); restored, 4/4 pass.\n- `pnpm --filter @objectstack/plugin-approvals typecheck` + full package vitest: 177 files, 3215 tests passed.\n\n## Acceptance notes\n- Left as they were (same family, not in this card): the other slate-changing doors (add/remove approver, out-of-office substitution, SLA escalation reassign) do not clear leavers yet; position/team literals on a slate are skipped, so their resolved holders' notices are not cleared on any door, recall included.\n\n## Verification\nRead first: `approval-service/approval-notifier.ts` (the new method), then the three call sites in `approval-service.ts`.\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/approval-decision-clears-bell-40977.test.ts` → 4 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRRteE943cW6ztqwQT\n"
+}

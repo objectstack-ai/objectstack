@@ -2,7 +2,7 @@
   "number": 42015,
   "kind": "pull_request",
   "title": "fix(lint): refuse a dashboard date filter bound to a field that holds no date; Studio offers date fields only",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -24,10 +24,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T13:37:33Z",
-  "updated_at": "2026-12-19T08:11:29Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-19T08:59:13Z",
+  "closed_at": "2026-12-19T08:59:10Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-19T08:59:10Z",
   "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42015",

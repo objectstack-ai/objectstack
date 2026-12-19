@@ -1,0 +1,34 @@
+{
+  "number": 42137,
+  "kind": "issue",
+  "title": "pm-dispatch: the seat patrol lists an open dispatched PR whose CI finished long ago with nobody acting, and wakes its zone that round",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T10:55:31Z",
+  "updated_at": "2026-12-19T12:59:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42137",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: maintainer. Tesla, 2026-12-19 10:54:40Z, project chat, verbatim: 「立卡修改技能」, in reply to the seat's two proposed fixes (relayed by the coordinator; his earlier questions at 10:44:57Z and 10:51:48Z were 「什么情况？#42062 … 还没有人审过。」 and 「是技能有问题吗？如何避免类似的情况」).\nType: tooling · area:fleet · Grade: p2. A dispatched PR can stall for hours unseen, which slows every zone and puts the delay on the maintainer.\n\n## What happened\nPR #42062 (card #42032) opened as a draft at 2026-12-18 21:03Z. Its CI finished soon after: one red (Check Changeset), and the `!` PR had no `needs:dogfood-battery` label. Its card thread waited for a CI notification that never came and set no fallback. Its zone did not look back. The seat's hourly `seat-probe.mjs --post 39520` listed it under \"PRs awaiting the seat\" every hour, and the seat read it as the zone's. Nobody acted for about 13.6 hours, until the maintainer asked.\n\nThe runbook already requires a ≤30-minute fallback while waiting on CI, so that part was an execution miss. The gap is on the seat side. `references/area-lease.md` 〈区内规则〉 has the seat wake a zone each round only when an awaited PR is merged or closed and the zone has not moved. No row and no rule covers an open PR whose CI finished long ago with no push, no review request and no review record since.\n\n## Done when\n1. Tooling: `scripts/pm/seat-probe.mjs` gains a row that lists each open PR it already reads as awaiting the seat where (a) every check run on the head has completed, (b) the newest completion is more than 1 hour old, and (c) there has been no push, no L1/L2 record and no seat comment on the PR since then. For each such PR it names the PR, its head, the red check names if any, how long it has been idle, and the owning zone from the claim's `Area:` line. The row is pinned by a self-test.\n2. Skill: one sentence in `references/area-lease.md` 〈区内规则〉, beside the per-round zone check. When that row lists a PR, the seat wakes the owning zone that same round, naming the PR, the head and the reds. Per the skill line ratchet, the bytes are paid for by a cut elsewhere in the same file.\n\nRe-check: `node scripts/pm/seat-probe.mjs --post 39520` on main prints no idle-PR row. `grep -n \"已合或关而区未动\" .claude/skills/pm-dispatch/references/area-lease.md` shows the only wake condition."
+}

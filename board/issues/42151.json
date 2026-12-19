@@ -1,0 +1,37 @@
+{
+  "number": 42151,
+  "kind": "pull_request",
+  "title": "fix(plugin-webhooks): redeliver 500 answers a fixed message, never the thrown error text",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T11:48:04Z",
+  "updated_at": "2026-12-19T12:41:11Z",
+  "closed_at": "2026-12-19T12:41:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T12:41:09Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42151",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsSvXHxogg9gYog6XJUpBXwJ)_\nFixes #40961\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 自托管部署的 webhook 管理员点「重新投递」遇到服务器故障时,原先看到的是内部报错原文,现在看到一句固定的提示,原因只写进服务器日志。\n- 为什么做:与「发送测试」按钮已有的做法对齐,避免把数据库连接串等内部信息回给浏览器。\n- 出错会怎样:只影响故障时的提示文字,错误码不变;可直接撤回。\n- 要你做什么:批准并合并。\n\n## What changes\n\n- `serveRedeliver`'s catch-all arm (the self-hosted raw mount and the hosted `handleRedeliver` member share it) answers `500 INTERNAL_ERROR` with the fixed `WEBHOOK_REDELIVER_INTERNAL_ERROR_MESSAGE` instead of the thrown error's `message`. `ctx.logger.error('[webhook-outbox] redeliver failed', err)` is unchanged, so the cause stays in the server log.\n- The constant sits beside the door, next to the test-send door's `WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE` pattern (#40931). The test door's sentence names a test send, so it is not reused verbatim; the shape and rule are the same.\n- The 404 `RESOURCE_NOT_FOUND` and 409 `DELIVERY_NOT_ELIGIBLE` / `DELIVERY_NEVER_SENT` refusals keep their own messages: they are refusals with authored text, not server faults.\n- `patch` changeset for `@objectstack/plugin-webhooks`.\n\nRead first: `packages/plugins/plugin-webhooks/src/webhook-outbox-plugin.ts` (the catch arm near the end of `serveRedeliver`).\n\n## Tests\n\n- New case in `webhook-redeliver-member.test.ts`: `messaging.redeliverHttp` rejects with an error whose message holds a marker (a fake credentialed URL); through both faces (the `webhooks` slot member and the mounted Hono route) the answer is exactly `{ success: false, error: { code: 'INTERNAL_ERROR', message: WEBHOOK_REDELIVER_INTERNAL_ERROR_MESSAGE } }` with status 500, and the body does not contain the marker. Control: the spy was called twice and the door logged `redeliver failed` at error twice, so the marker did reach the door.\n- Fails before the fix (commit `a93e9054`, test only, run against the unfixed door): `Received message: \"leak-marker-40961 db://admin:hunter2@10.0.0.7\"`.\n- After the fix, at head `a4907b17`: `pnpm --filter @objectstack/plugin-webhooks test` 31 files / 369 tests passed; `pnpm --filter @objectstack/plugin-webhooks typecheck` exit 0 (test layer included).\n\n<details><summary>Derived gates (dispatch-gates --commands, 76 families, head a4907b17)</summary>\n\n74 ran with exit 0. 2 NOT MEASURED locally, both refusing for a missing wide build (exit 3): `pnpm check:dual-build-cjs-loads`, `pnpm check:i18n`; CI measures them. `dispatch-gates --ran` reconciliation: 76 accounted for, 74 run, 2 NOT-MEASURED.\n\n</details>\n\n## Acceptance notes\n\n- The card's re-check `git grep -n \"err?.message\" -- packages/plugins/plugin-webhooks/src` still lists log-only uses (`declared-webhooks.ts`, `migrate-webhook-secrets.ts`, the auto-enqueue log in this file); none goes on an HTTP answer.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-webhooks exec vitest run --maxWorkers=2 src/webhook-redeliver-member.test.ts -t 40961` → 1 passed. Revert the one-line change in `serveRedeliver` and it fails with the marker in the received message.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcT8kZffGTP8WamwkiL\n"
+}
