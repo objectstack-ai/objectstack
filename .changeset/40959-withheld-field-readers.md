@@ -7,7 +7,7 @@ fix: a dataset, report or dashboard naming a field a disabled package adds saves
 
 Clause-②: yes (widening)
 Metadata-protocol: added
-Skills-docs: follow-up owed — content/docs/api/metadata-api.mdx
+Skills-docs: follow-up owed — #42138
 
 Disabling a package that adds fields to another object through `objectExtensions` withholds those fields from the served object. Datasets, reports and dashboards saved while the package was on keep naming them, and re-enabling the package serves them again.
 
