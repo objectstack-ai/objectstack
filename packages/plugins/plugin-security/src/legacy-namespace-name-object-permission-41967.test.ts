@@ -14,6 +14,11 @@
  * on the same doors, and an object whose name is its table answers exactly as
  * before.
  *
+ * The same holds for the other grants a set keys by the object's name: a
+ * field rule (`fields['<name>.<field>']`) and a row-level policy
+ * (`rowLevelSecurity[].object`) apply on the legacy object as they apply on
+ * an object whose name is its table, each beside its CONTROL there.
+ *
  * Real stack: `ObjectKernel`, `ObjectQLPlugin` over in-memory better-sqlite3,
  * `PlatformObjectsPlugin`, `SecurityPlugin` and `SharingServicePlugin` — the
  * fixture shape of `controlled-by-parent-legacy-master.test.ts`.
@@ -32,7 +37,11 @@ import { defaultPermissionSets } from './objects/default-permission-sets.js';
 const ORG = 'org_lna';
 const READER = 'usr_lna_reader';
 const STRANGER = 'usr_lna_stranger';
-const PEOPLE = [READER, STRANGER];
+/** Holds a set that opens every object and keeps one field of each from being read. */
+const FIELD_READER = 'usr_lna_field_reader';
+/** Holds a set that opens every object and narrows its rows by a row-level policy. */
+const POLICY_READER = 'usr_lna_policy_reader';
+const PEOPLE = [READER, STRANGER, FIELD_READER, POLICY_READER];
 
 /** The legacy `namespace__name` form: its table is `lna_record`, not its name. */
 const LEGACY = 'qa_lna__lna_record';
@@ -41,6 +50,10 @@ const PLAIN = 'qa_lna_plain_record';
 
 /** The one set that grants the two objects, by their names. `member_default` grants neither. */
 const GRANT_SET = 'qa_lna_record_access';
+/** Every object readable, and the `memo` field of the two objects not, keyed by their names. */
+const FIELD_RULE_SET = 'qa_lna_memo_hidden';
+/** Every object readable, and the rows of the two objects narrowed to `name == 'tagged'`, keyed by their names. */
+const ROW_POLICY_SET = 'qa_lna_tagged_rows';
 
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 const as = (userId: string, permissions: string[]) => ({
@@ -48,14 +61,33 @@ const as = (userId: string, permissions: string[]) => ({
 });
 const reader = () => as(READER, [GRANT_SET]);
 const stranger = () => as(STRANGER, []);
+const fieldReader = () => as(FIELD_READER, [FIELD_RULE_SET]);
+const policyReader = () => as(POLICY_READER, [ROW_POLICY_SET]);
 
-const recordOf = (name: string) => ({ name, label: name, sharingModel: 'private', fields: { name: { name: 'name', type: 'text' } } });
+const recordOf = (name: string) => ({ name, label: name, sharingModel: 'private', fields: {
+  name: { name: 'name', type: 'text' },
+  memo: { name: 'memo', type: 'text' },
+} });
 const APP_OBJECTS = [recordOf(LEGACY), recordOf(PLAIN)];
 
 const FULL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
 const permissionSets = [
   ...defaultPermissionSets,
   { name: GRANT_SET, label: 'Record access', objects: { [LEGACY]: FULL, [PLAIN]: FULL } },
+  {
+    name: FIELD_RULE_SET,
+    label: 'Memo hidden',
+    objects: { '*': { allowRead: true } },
+    fields: { [`${LEGACY}.memo`]: { readable: false }, [`${PLAIN}.memo`]: { readable: false } },
+  },
+  {
+    name: ROW_POLICY_SET,
+    label: 'Tagged rows',
+    objects: { '*': { allowRead: true } },
+    rowLevelSecurity: [LEGACY, PLAIN].map((object) => ({
+      name: `tagged_${object === LEGACY ? 'legacy' : 'plain'}`, object, operation: 'select', using: "name == 'tagged'",
+    })),
+  },
 ];
 
 function sqliteDriverPlugin(): Plugin {
@@ -117,6 +149,10 @@ beforeAll(async () => {
     await sys(object, { id: `${p}_own`, name: 'owned by the reader', owner_id: READER, organization_id: ORG });
     await sys(object, { id: `${p}_own_2`, name: 'also owned by the reader', owner_id: READER, organization_id: ORG });
     await sys(object, { id: `${p}_stranger`, name: 'owned by the stranger', owner_id: STRANGER, organization_id: ORG });
+    await sys(object, { id: `${p}_memo`, name: 'with a memo', memo: 'stored memo', owner_id: FIELD_READER, organization_id: ORG });
+    await sys(object, { id: `${p}_memo_2`, name: 'with another memo', memo: 'stored memo', owner_id: FIELD_READER, organization_id: ORG });
+    await sys(object, { id: `${p}_tagged`, name: 'tagged', owner_id: POLICY_READER, organization_id: ORG });
+    await sys(object, { id: `${p}_untagged`, name: 'untagged', owner_id: POLICY_READER, organization_id: ORG });
   }
 }, 120_000);
 
@@ -170,5 +206,37 @@ describe('ADR-0129 D1: a legacy namespace__name object is judged by its own name
     expect(ids(await ql.find(PLAIN, { context: reader() } as never))).toEqual(['pln_own', 'pln_own_2']);
     expect(await ql.count(PLAIN, { context: reader() } as never)).toBe(2);
     await expect(ql.find(PLAIN, { context: stranger() } as never)).rejects.toMatchObject(DENIED);
+  });
+
+  /** `[id, name, memo]` of each row, `memo` read as `null` when it is not served. */
+  const memoRows = (rows: unknown) =>
+    (rows as Array<{ id: string; name: string; memo?: unknown }>).map((r) => [r.id, r.name, r.memo ?? null]).sort();
+
+  it('a field rule keyed by the registered name applies on a legacy-named object: find and findOne', async () => {
+    // The value is stored: what the member is served below is the rule's answer, not an empty column.
+    expect(await ql.findOne(LEGACY, { where: { id: 'leg_memo' }, context: SYSTEM } as never)).toMatchObject({ memo: 'stored memo' });
+    expect(memoRows(await ql.find(LEGACY, { context: fieldReader() } as never)))
+      .toEqual([['leg_memo', 'with a memo', null], ['leg_memo_2', 'with another memo', null]]);
+    const one = (await ql.findOne(LEGACY, { where: { id: 'leg_memo' }, context: fieldReader() } as never)) as { id: string; name: string; memo?: unknown };
+    expect([one.id, one.name, one.memo ?? null]).toEqual(['leg_memo', 'with a memo', null]);
+  });
+
+  it('CONTROL: the same field rule applies on an object whose name is its table', async () => {
+    expect(await ql.findOne(PLAIN, { where: { id: 'pln_memo' }, context: SYSTEM } as never)).toMatchObject({ memo: 'stored memo' });
+    expect(memoRows(await ql.find(PLAIN, { context: fieldReader() } as never)))
+      .toEqual([['pln_memo', 'with a memo', null], ['pln_memo_2', 'with another memo', null]]);
+    const one = (await ql.findOne(PLAIN, { where: { id: 'pln_memo' }, context: fieldReader() } as never)) as { id: string; name: string; memo?: unknown };
+    expect([one.id, one.name, one.memo ?? null]).toEqual(['pln_memo', 'with a memo', null]);
+  });
+
+  it('a row-level policy keyed by the registered name applies on a legacy-named object: find and count', async () => {
+    expect(await ql.findOne(LEGACY, { where: { id: 'leg_untagged' }, context: SYSTEM } as never)).toMatchObject({ owner_id: POLICY_READER });
+    expect(ids(await ql.find(LEGACY, { context: policyReader() } as never))).toEqual(['leg_tagged']);
+    expect(await ql.count(LEGACY, { context: policyReader() } as never)).toBe(1);
+  });
+
+  it('CONTROL: the same row-level policy applies on an object whose name is its table', async () => {
+    expect(ids(await ql.find(PLAIN, { context: policyReader() } as never))).toEqual(['pln_tagged']);
+    expect(await ql.count(PLAIN, { context: policyReader() } as never)).toBe(1);
   });
 });
