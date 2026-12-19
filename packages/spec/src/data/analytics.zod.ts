@@ -635,9 +635,8 @@ const CUBE_REFRESH_KEY_REMOVED =
  * statements the analytics strategies generate. The pattern is the one bare
  * identifier of `./analytics-column-reference.ts` (`ANALYTICS_BASE_COLUMN`),
  * not a second spelling of it. A related field keeps a flat key over its path
- * (`owner_region` with `sql: 'owner.region'`); a query may still name that
- * dimension `owner.region`, because member lookup resolves a dotted spelling to
- * the flat key whose `sql` is that path.
+ * (`owner_region` with `sql: 'owner.region'`), the shape a compiled dataset
+ * dimension already has.
  *
  * Declared on the record's KEY schema, so the published JSON Schema carries it
  * as `propertyNames.pattern`; the record's `error` lifts the key schema's

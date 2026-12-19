@@ -14,6 +14,7 @@ import {
 import { DateGranularity } from './query.zod';
 import { ObjectStackDefinitionSchema, defineStack } from '../stack.zod';
 import { applyConversions, collectConversionNotices } from '../conversions/apply';
+import { MIGRATIONS_BY_MAJOR } from '../migrations/registry';
 
 describe('AggregationMetricType', () => {
   it('should accept all valid metric types', () => {
@@ -624,6 +625,11 @@ describe('CubeSchema member keys are identifiers', () => {
     ]);
     // CONTROL: the same stack under an identifier key is accepted by the same door.
     expect(() => defineStack(stack(cubeWith({ count: COUNT_MEASURE }, { odd_key: STATUS_DIMENSION })) as never)).not.toThrow();
+  });
+
+  it('the narrowing is registered on the ADR-0087 chain as a D3 entry with no conversion', () => {
+    const d3 = MIGRATIONS_BY_MAJOR[19]!.semantic.find((s) => s.id === 'cube-member-key-identifier-required');
+    expect(d3?.relevantWhen).toEqual({ kind: 'stack-declares', keys: ['analyticsCubes'] });
   });
 
   it('the published JSON Schema carries the rule as a propertyNames pattern on both records', () => {
