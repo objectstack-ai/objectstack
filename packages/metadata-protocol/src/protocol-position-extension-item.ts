@@ -414,10 +414,87 @@ export async function resyncStoredPositionExtensions(
         try {
             registerStoredPositionExtension(registry, reads.bodyOf(row), pkg, name);
         } catch (err: any) {
+            // [ADR-0168 D4.7] Never served as no difference (the app's sets):
+            // the pair's row stands as unreadable, so the position distributes no set.
+            let closed = false;
+            try {
+                closed = registerStoredPositionExtension(registry, undefined, pkg, name);
+            } catch { /* the registry itself refuses: said below */ }
             console.error(
                 `[Protocol] position extension '${name}' of package '${pkg}' could not be registered again: ${err?.message ?? err}. `
-                + 'The position is served as if the row were absent until it is repaired or deleted.',
+                + (closed
+                    ? 'It stands as unreadable, so the position distributes no set, the app\'s own included, until the row is '
+                        + 'repaired or deleted (ADR-0168 D4.7).'
+                    : 'The registry refused it; the next boot reads the row again.'),
             );
         }
     }
+}
+
+/**
+ * [ADR-0168 D4.7] Why a stored `position_extension` body cannot be read at
+ * boot, or `undefined` when it can be registered as it stands: a body that
+ * is not an object, or one that names no position (no string `extend`). A
+ * body that carries `extend` and fails the schema otherwise is registered as
+ * stored, and the catalog reads it as unreadable there. A body that does not
+ * parse as JSON never reaches here: its caller names the parse failure.
+ */
+export function unreadableStoredPositionExtensionReason(body: unknown): string | undefined {
+    const stored = withoutProtectionEnvelope(body);
+    if (!isRecord(stored)) {
+        return `its body is not an object (${stored === null ? 'null' : Array.isArray(stored) ? 'an array' : typeof stored})`;
+    }
+    if (typeof stored.extend !== 'string' || stored.extend === '') return 'its body names no position (no `extend`)';
+    return undefined;
+}
+
+/**
+ * [ADR-0168 D4.7] Serve a stored `position_extension` row whose body cannot
+ * be read CLOSED at boot, never as no row and never as a refused boot: a
+ * body that does not parse (`body` is then `undefined`), one that is not an
+ * object, or one that names no position (no `extend`). The row is registered
+ * as its package's row of the position it is stored under — its body as
+ * stored, or the unreadable mark when there is no object to keep — so the
+ * security catalog reads it as the pair's unreadable difference: the
+ * position distributes no set, the app's own included
+ * (`@objectstack/core` `positionGrantedSets`). Which position it may close is
+ * the catalog's to judge, as for any row: a row of a package that is not the
+ * position's pair, or one addressed to a position no difference may target
+ * (ADR-0168 D5 row 2), is skipped and named there. Deleting the row withdraws
+ * it ({@link resyncStoredPositionExtensions}).
+ *
+ * A row with no name, or bound to no package, closes nothing and is named.
+ */
+export function serveUnreadableStoredPositionExtension(
+    registry: PositionExtensionRegistry | undefined,
+    body: unknown,
+    rowName: unknown,
+    packageId: string | undefined,
+    reason: string,
+): { readonly closed: boolean; readonly line: string } {
+    const name = typeof rowName === 'string' && rowName !== '' ? rowName : undefined;
+    const row = `stored ${POSITION_EXTENSION_TYPE}/${name ?? '(no name)'}${packageId ? ` of package '${packageId}'` : ''}`;
+    const head = `[Protocol] [metadata_extension_unreadable] ${row} cannot be read: ${reason}.`;
+    if (name === undefined) {
+        return {
+            closed: false,
+            line: `${head} The row has no name, so the position it adjusts is unknown: it is not registered and closes `
+                + 'nothing; the boot completes. The row is untouched in sys_metadata: delete it there.',
+        };
+    }
+    if (!registerStoredPositionExtension(registry, isRecord(body) ? body : undefined, packageId, name)) {
+        return {
+            closed: false,
+            line: `${head} It is not registered${packageId ? ' (there is no registry to serve it in)' : ': it is bound to no package, so it is no app\'s adjustment'}`
+                + ' and closes nothing.',
+        };
+    }
+    return {
+        closed: true,
+        line: `${head} Served closed (ADR-0168 D4.7): when '${packageId}' is the pair of the app that ships position `
+            + `'${name}', the position distributes no permission set, the app's own included, until the row is repaired or `
+            + 'deleted, never the app\'s sets, which could widen; who holds the position is unchanged. Correct it with '
+            + `PUT /api/v1/meta/${POSITION_EXTENSION_TYPE}/${name} naming package '${packageId}', or delete the row `
+            + `(DELETE /api/v1/meta/${POSITION_EXTENSION_TYPE}/${name} naming package '${packageId}') to serve the app's sets again.`,
+    };
 }
