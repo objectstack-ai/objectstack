@@ -115,7 +115,17 @@ export interface PermissionSetLockGateContext {
  */
 export function registerPackagedPermissionSetLockGate(protocol: any, ql: any): boolean {
   if (!protocol || typeof protocol.registerAuthoringGate !== 'function') return false;
-  protocol.registerAuthoringGate('permission', async (ctx: PermissionSetLockGateContext) => {
+  protocol.registerAuthoringGate('permission', packagedPermissionSetLockGate(protocol, ql));
+  return true;
+}
+
+/**
+ * The lock's gate itself, unregistered: what {@link registerPackagedPermissionSetLockGate}
+ * registers, and what `registerPermissionSetSaveGates` composes with the
+ * other `permission` gates (the protocol keeps one authoring gate per type).
+ */
+export function packagedPermissionSetLockGate(protocol: any, ql: any) {
+  return async (ctx: PermissionSetLockGateContext): Promise<void> => {
     let probe: LayeredProbe | undefined;
     if (typeof protocol.getMetaItemLayered === 'function') {
       try {
@@ -150,6 +160,5 @@ export function registerPackagedPermissionSetLockGate(protocol: any, ql: any): b
     // override of the shipped base whether or not an overlay row exists yet,
     // so the remedy the refusal teaches is the clone path.
     assertPermissionSetNotPackageDeclared(ctx.name, ql, 'update', probe, ctx.userTextLocales);
-  });
-  return true;
+  };
 }
