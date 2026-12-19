@@ -4135,7 +4135,11 @@ function FieldsSubTable({
               const entry: FieldPerm | undefined = fieldsState[key];
               const cell = fieldRuleCell(entry, objectPerm);
               const whenText = entry?.when ?? '';
-              const whenOpen = openWhen.has(key) && entry?.readable !== false;
+              // An entry drawn with Read off (read as the runtime reads it,
+              // `fieldRuleCell`) offers no condition: the spec refuses `when`
+              // beside `readable: false`.
+              const readOff = !cell.inherited && !cell.readable;
+              const whenOpen = openWhen.has(key) && !readOff;
               return (
                 <React.Fragment key={f.name}>
                   <tr className="border-t border-muted">
@@ -4186,7 +4190,7 @@ function FieldsSubTable({
                         Read off shows no affordance: the spec refuses `when`
                         beside `readable: false`, and the cascade has cleared it. */}
                     <td className="px-2 py-1 text-left">
-                      {entry?.readable === false ? (
+                      {readOff ? (
                         <span className="text-muted-foreground" title={t('perm.field.when.readOff')}>
                           —
                         </span>
