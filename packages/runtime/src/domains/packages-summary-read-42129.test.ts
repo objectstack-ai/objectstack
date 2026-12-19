@@ -137,7 +137,7 @@ describe('[#42129] GET /packages/summary — every write moves the validator', (
     it('a client-side write (the install door) changes it, and the held validator is answered with the new list', async () => {
         const { dispatcher } = make();
         const before = (await summary(dispatcher)).response?.headers?.ETag as string;
-        const installed = await dispatcher.handlePackages('/', 'POST', { manifest: manifest('com.acme.added') }, {}, system());
+        const installed = await dispatcher.handlePackages('/', 'POST', { manifest: manifest('com.acme.added', { type: 'app' }) }, {}, system());
         expect(installed.response?.status, JSON.stringify(installed.response?.body)).toBeLessThan(300);
         const after = await summary(dispatcher, reader({ 'if-none-match': before }));
         expect(after.response?.status).toBe(200);
