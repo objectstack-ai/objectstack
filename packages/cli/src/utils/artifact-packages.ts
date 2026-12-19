@@ -178,6 +178,17 @@ export function artifactPackages(parsed: Record<string, unknown>): Array<{
  * The array is passed through verbatim rather than reduced to a name list: the
  * consuming rule owns which of an entry's contents are resolution context, and a
  * set computed here would be a second copy of that decision, free to drift.
+ *
+ * ## `manifest: body` is also how a rule tells one package's run (#41986)
+ *
+ * `seed-record-key-repeated` judges two datasets against each other only
+ * inside one package. It reads a stack whose `manifest` carries, item for item,
+ * the stack's own `data`, matching one entry of `packages[]` by content, as
+ * one package's run, and every other stack with `packages[]` as the union, where
+ * it leaves each dataset a body carries to this pass. By content, not by object
+ * identity, so a copy made anywhere on the way (a parse, a lowering) does not
+ * change the answer; `test/seed-cross-dataset-doors-41986.test.ts` holds every
+ * door to one verdict through this pass.
  */
 export function packageBodyAsStack(
   body: Record<string, unknown>,
