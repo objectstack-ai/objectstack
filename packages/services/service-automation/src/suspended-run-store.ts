@@ -595,7 +595,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
 
   private probeCountedMultiDelete(): Promise<CountedMultiDeleteCapability> {
     const pending = (async (): Promise<CountedMultiDeleteCapability> => {
-      const affected = await this.engine.delete(TABLE, {
+      const affected = await this.engine.delete!(TABLE, {
         where: {
           id: CLAIM_CAPABILITY_PROBE_SENTINEL,
           node_id: CLAIM_CAPABILITY_PROBE_SENTINEL,
