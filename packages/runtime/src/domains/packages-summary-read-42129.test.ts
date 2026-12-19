@@ -170,7 +170,7 @@ describe('[#42129] GET /packages/summary — the door', () => {
         const { dispatcher, registry } = make();
         const etag = (await summary(dispatcher)).response?.headers?.ETag as string;
         const spy = vi.spyOn(registry, 'getAllPackages');
-        for (const headers of [{}, { 'if-none-match': etag }]) {
+        for (const headers of [{}, { 'if-none-match': etag }] as Array<Record<string, string>>) {
             const r = await summary(dispatcher, ctx({ userId: 'u_1', isSystem: false, systemPermissions: ['manage_metadata'] }, headers));
             expect(r.response?.status, JSON.stringify(headers)).toBe(403);
             expect(r.response?.headers?.ETag).toBeUndefined();
