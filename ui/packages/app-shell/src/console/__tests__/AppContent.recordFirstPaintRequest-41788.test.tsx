@@ -48,6 +48,9 @@ import '@objectstack/metadata-core';
 // The expression scope and the metadata admin's CEL authoring load these lazily: same reason.
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
+// The record view double reads its page through `@object-ui/react`'s hook,
+// imported inside its mock factory: pay that load while collecting too.
+import '@object-ui/react';
 
 vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-designer')>()),
