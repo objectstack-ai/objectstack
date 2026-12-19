@@ -55,6 +55,7 @@ import type { ActionParamDef, ActionParamOption } from '@object-ui/core';
 import { resolveFormWidgetType } from './index.js';
 // The field's help line, read in the one order the record form reads it in.
 import { fieldHelpText } from './fieldHelpText.js';
+import { actionParamLookupFilters, type LookupFilterEntry } from './widgets/lookupRecordReference.js';
 import type { I18nLabel } from '@objectstack/spec/ui';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // (renamed `resolveKeyedI18nLabel` by objectui#4167) over the translation-KEY
@@ -215,6 +216,8 @@ export interface RawActionParam {
    * `reference` to match `FieldSchema.reference` / `ActionParamSchema.reference`.
    */
   reference?: string;
+  /** `ActionParamSchema.lookupFilters`, resolved against the row by {@link actionParamLookupFilters}. */
+  lookupFilters?: LookupFilterEntry[];
   /**
    * Visibility predicate (CEL) — mirrors the spec `ActionParamSchema.visible`.
    * The server serialises it through `ExpressionInputSchema` as an
@@ -331,7 +334,6 @@ export const RESOLVED_ONLY_PARAM_KEYS: Readonly<Record<string, string>> = (() =>
     descriptionField: fromField,
     titleFormat: fromField,
     lookupColumns: fromField,
-    lookupFilters: fromField,
     lookupPageSize: fromField,
     allowCreate: fromField,
     dependsOn: fromField,
@@ -495,7 +497,7 @@ export interface ResolveActionParamsContext {
   /**
    * Row record providing default values for params with `defaultFromRow` set.
    * Used by record_row actions (edit/delete dialogs) so the dialog opens with
-   * the row's current values pre-filled.
+   * the row's current values pre-filled, and read by a param's own `{ $record }` lookup filters.
    */
   row?: Record<string, unknown>;
   /**
@@ -692,6 +694,7 @@ export function resolveActionParam(
       // could never reach `<LookupField>` — `paramToField()` degrades a
       // targetless picker to a raw record-id text input.
       referenceTo: param.reference,
+      lookupFilters: actionParamLookupFilters(undefined, param.lookupFilters, ctx.row),
     };
   }
 
@@ -888,7 +891,7 @@ export function resolveActionParam(
         descriptionField: field.descriptionField ?? field.description_field,
         titleFormat: field.title_format,
         lookupColumns: field.lookupColumns,
-        lookupFilters: field.lookupFilters ?? field.lookup_filters,
+        lookupFilters: actionParamLookupFilters(field.lookupFilters ?? field.lookup_filters, param.lookupFilters, ctx.row),
         lookupPageSize: field.lookupPageSize,
         // The field's quick-create switch travels with its other picker
         // settings: without it a field that says `allowCreate: false` still

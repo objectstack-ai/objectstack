@@ -49,7 +49,9 @@ type LeafType = NonNullable<ServiceObject['attachedOnRead']>[string][string];
 const HOLDS: Record<LeafType, (value: unknown) => boolean> = {
   boolean: (v) => typeof v === 'boolean',
   number: (v) => typeof v === 'number' && Number.isFinite(v),
-  text: (v) => typeof v === 'string',
+  // A text leaf serves a string, or null where it names nothing for this
+  // caller (`reassign_refused_user_id`: the door refuses no one by its rule).
+  text: (v) => typeof v === 'string' || v === null,
   date: (v) => (v instanceof Date && !Number.isNaN(v.getTime()))
     || (typeof v === 'string' && !Number.isNaN(Date.parse(v))),
 };
@@ -105,6 +107,13 @@ interface Shape {
   context: () => any;
   request: () => string;
   marks: readonly string[];
+  /**
+   * The user id `reassign_refused_user_id` serves for this caller (maintainer
+   * ruling 7722908200): the submitter where the reassign door refuses them —
+   * the step sets `excludeSubmitter`, or the caller reassigns only through the
+   * override — else null.
+   */
+  refused: string | null;
 }
 
 describe('sys_approval_request — the served viewer block conforms to attachedOnRead.viewer', () => {
@@ -112,29 +121,40 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
   let svc: ApprovalService;
   const ids: Record<string, string> = {};
   let now = Date.parse('2026-10-09T09:00:00.000Z');
+  let open: (key: string, submitter?: string, step?: Record<string, unknown>) => Promise<void>;
 
   const SHAPES: Shape[] = [
-    { label: 'the submitter, on a pending request', context: () => asUser('u_sub'), request: () => ids.pending, marks: ['is_submitter'] },
-    { label: 'a current pending approver', context: () => asUser('u_app'), request: () => ids.pending, marks: ['can_act'] },
+    { label: 'the submitter, on a pending request', context: () => asUser('u_sub'), request: () => ids.pending, marks: ['is_submitter'], refused: null },
+    { label: 'a current pending approver', context: () => asUser('u_app'), request: () => ids.pending, marks: ['can_act'], refused: null },
+    {
+      label: 'a current pending approver, on a step that sets excludeSubmitter',
+      context: () => asUser('u_app'),
+      request: () => ids.excludes,
+      marks: ['can_act'],
+      refused: 'u_sub',
+    },
     {
       label: 'an override actor (platform admin), on a pending request',
       context: () => asUser('u_root', [ADMIN_FULL_ACCESS]),
       request: () => ids.pending,
       marks: ['can_override', 'can_override_approve'],
+      refused: 'u_sub',
     },
     {
       label: 'an override actor (platform admin), on a pending request they submitted',
       context: () => asUser('u_root', [ADMIN_FULL_ACCESS]),
       request: () => ids.own,
       marks: ['is_submitter', 'can_override'],
+      refused: 'u_root',
     },
     {
       label: 'a system context, on a pending request',
       context: () => SYSTEM,
       request: () => ids.pending,
       marks: ['can_override', 'can_override_approve'],
+      refused: 'u_sub',
     },
-    { label: 'the approver who decided, on the finalized request', context: () => asUser('u_app'), request: () => ids.decided, marks: [] },
+    { label: 'the approver who decided, on the finalized request', context: () => asUser('u_app'), request: () => ids.decided, marks: [], refused: null },
   ];
 
   beforeAll(async () => {
@@ -164,11 +184,11 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
       } as any,
       logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
     });
-    const open = async (key: string, submitter = 'u_sub') => {
+    open = async (key: string, submitter = 'u_sub', step: Record<string, unknown> = {}) => {
       await engine.insert('crm_deal', { id: `D_${key}`, title: key }, { context: SYSTEM } as any);
       const row: any = await svc.openNodeRequest({
         object: 'crm_deal', recordId: `D_${key}`, runId: `run_${key}`, nodeId: 'review', flowName: 'deal_review',
-        config: { approvers: [{ type: 'user', value: 'u_app' }], behavior: 'first_response' } as any,
+        config: { approvers: [{ type: 'user', value: 'u_app' }], behavior: 'first_response', ...step } as any,
         submitterId: submitter, record: { id: `D_${key}`, title: key },
       }, asUser(submitter));
       ids[key] = row.id;
@@ -176,6 +196,7 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
     await open('pending');
     await open('decided');
     await open('own', 'u_root');
+    await open('excludes', 'u_sub', { excludeSubmitter: true });
     await svc.decideNode(ids.decided, { decision: 'approve' } as any, asUser('u_app'));
   });
 
@@ -213,10 +234,43 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
           .toBe(true);
       }
       // The shape is the shape it names: its marking leaves are the only true ones.
-      for (const leaf of Object.keys(DECLARED)) {
+      for (const [leaf, type] of Object.entries(DECLARED)) {
+        if (type !== 'boolean') continue;
         expect(block[leaf], `${where}: \`${leaf}\``).toBe(shape.marks.includes(leaf));
       }
+      expect(block.reassign_refused_user_id, `${where}: \`reassign_refused_user_id\``).toBe(shape.refused);
     }
+  });
+
+  // [Maintainer ruling 7722908200] The served id is the one the reassign door
+  // refuses: a reassign to it is refused, and where none is served the door
+  // takes the submitter. Each case on a fresh request (a reassign moves it).
+  describe('viewer.reassign_refused_user_id names whom the reassign door refuses', () => {
+    const REFUSED = /^VALIDATION_FAILED: cannot reassign to 'u_(sub|root)' — it names the request's submitter/;
+    const refusedFor = async (id: string, context: any) =>
+      ((await svc.getRequest(id, context)) as any)?.viewer?.reassign_refused_user_id;
+
+    it('step excludes the submitter: served the submitter, and the door refuses them', async () => {
+      await open('door_excludes', 'u_sub', { excludeSubmitter: true });
+      const served = await refusedFor(ids.door_excludes, asUser('u_app'));
+      expect(served).toBe('u_sub');
+      await expect(svc.reassign(ids.door_excludes, { to: served } as any, asUser('u_app'))).rejects.toThrow(REFUSED);
+    });
+
+    it('override reassign: served the submitter, and the door refuses them', async () => {
+      await open('door_override');
+      const admin = asUser('u_root', [ADMIN_FULL_ACCESS]);
+      const served = await refusedFor(ids.door_override, admin);
+      expect(served).toBe('u_sub');
+      await expect(svc.reassign(ids.door_override, { to: served } as any, admin)).rejects.toThrow(REFUSED);
+    });
+
+    it('neither: served null, and the door hands the step to the submitter', async () => {
+      await open('door_neither');
+      expect(await refusedFor(ids.door_neither, asUser('u_app'))).toBeNull();
+      const moved: any = await svc.reassign(ids.door_neither, { to: 'u_sub' } as any, asUser('u_app'));
+      expect(moved?.pending_approvers ?? moved?.request?.pending_approvers).toContain('u_sub');
+    });
   });
 
   it('the battery observes both values of every boolean leaf (the type check is not vacuous)', async () => {
@@ -230,8 +284,14 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
       }
     }
     for (const [leaf, type] of Object.entries(DECLARED)) {
-      if (type !== 'boolean') continue;
-      expect([...(seen.get(leaf) ?? [])].sort(), `\`${leaf}\` across the battery`).toEqual([false, true]);
+      const values = [...(seen.get(leaf) ?? [])];
+      if (type === 'boolean') {
+        expect(values.sort(), `\`${leaf}\` across the battery`).toEqual([false, true]);
+      } else if (type === 'text') {
+        // Both a string and null were served, so the text check saw each arm.
+        expect(values.some((v) => typeof v === 'string'), `\`${leaf}\` served a string`).toBe(true);
+        expect(values.includes(null), `\`${leaf}\` served null`).toBe(true);
+      }
     }
   });
 });

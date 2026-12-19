@@ -24,6 +24,7 @@ import { lowerRelationSite, relationReadDriverRefusal } from './relation-filter-
 import type { RelationFilterSite } from './relation-filter-lowering.js';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { judgeCollectionItemOwnerStamp, isCustomizationPackage } from '@objectstack/spec/kernel';
+import { permissionExtensionsInstallRefusal } from './permission-extension-install-refusal.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { FlowFunctionEffect } from '@objectstack/spec/automation';
 import { filterTokenContextFrom, resolveFilterTokens } from '@objectstack/core';
@@ -4641,6 +4642,10 @@ const METADATA_ARRAY_KEYS = [
   // (`resolveMetadataItemName` reads `extend`) and stamped with the pair, so
   // the security catalog finds the pair's row by the position's name.
   'positionExtensions',
+  // [ADR-0168 D3.3] …and of its base's permission sets: items of
+  // `permission_extension`, each under the set it adjusts, stamped with the
+  // pair, which the security catalog composes into the app's set.
+  'permissionExtensions',
   // [ADR-0142 D1/D5] Ownership queues and the assignment rules that route
   // inserted rows into them — both read from the registry on every use (the
   // queue service, the assignment seam), so a declaration must reach it with
@@ -4733,7 +4738,8 @@ function resolveMetadataItemName(key: string, item: any): string | undefined {
   }
   // [ADR-0168 D3.2] A position extension carries no `name`: it is filed under
   // the position it adjusts (`extend`), one per package, as its stored row is.
-  if (key === 'positionExtensions') {
+  // [ADR-0168 D3.3] …and so does a permission extension, under the set it adjusts.
+  if (key === 'positionExtensions' || key === 'permissionExtensions') {
     return typeof item.extend === 'string' && item.extend !== '' ? item.extend : undefined;
   }
   if (item.name) return item.name;
@@ -5344,6 +5350,13 @@ export function packageBodyCollectionRefusal(
         const refusal = collectionItemOwnerStampRefusal(item, 'position_extension', resolveMetadataItemName(key, item) ?? '(unnamed)', ownerId);
         if (refusal) return refusal;
       }
+      continue;
+    }
+    // [ADR-0168 D3.3] …and a permission extension, by the same rule (`permission-extension-install-refusal.ts`).
+    if (key === 'permissionExtensions') {
+      const refused = permissionExtensionsInstallRefusal(items, ownerId, sourceLabel,
+        (item, name) => collectionItemOwnerStampRefusal(item, 'permission_extension', name, ownerId));
+      if (refused) return refused;
       continue;
     }
     for (const item of items) {

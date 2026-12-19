@@ -3483,6 +3483,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'recipient-picker',
   'queue-ref',
   'sharing-rule-ref',
+  'setting-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4247,6 +4248,9 @@ registerFieldRenderer('queue-ref', TextCellRenderer);
 // A sharing grant's rule (organization rule row id, or declared rule name): the
 // host's face names it by the rule's label (objectstack#39706).
 registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
+// A setting's key within the row's `namespace`: the host's face names it by the
+// settings manifest's label, in the reader's language (objectstack#41947).
+registerFieldRenderer('setting-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.

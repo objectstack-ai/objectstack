@@ -106,6 +106,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
 import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
+import { objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1585,6 +1586,17 @@ export class ProtocolPackageCommitsFacet {
                 // or restored in the pair's name.
                 const current = await repo.get(ref, { state: 'active', packageId: commitPackageId, ...memberOption(member) });
                 if (!it.existedBefore) {
+                    // [ADR-0168 D3.1] Removing an object extension's row takes its
+                    // default visibility with it, and only the Setup door moves
+                    // that: the item is refused into `failed[]` with the other
+                    // doors' sentence, and nothing is written for it.
+                    const visibilityChange = current && singularPlanType(it) === 'object_extension'
+                        ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
+                    if (visibilityChange) {
+                        const refusal = objectDefaultVisibilityChangeRefusal('revert', it.name, commitPackageId, visibilityChange);
+                        failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
+                        continue;
+                    }
                     // Created by this commit → soft-remove (metadata only; table stays).
                     //
                     // [#6620] The write INTENT is derived per item, exactly as

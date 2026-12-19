@@ -435,7 +435,7 @@ type LocalOnlyParamKey = Exclude<keyof ActionParam, SpecAuthorableParamKey>;
 
 describe('ActionParam declares ONLY authorable keys (objectui#3174)', () => {
   it('does not declare the resolved-side picker group', () => {
-    // These ten live on `@object-ui/core`'s RESOLVED `ActionParamDef`, which
+    // These nine live on `@object-ui/core`'s RESOLVED `ActionParamDef`, which
     // `resolveActionParams()` EMITS. Declaring them on the authoring type made
     // `{ type: 'lookup', referenceTo: 'account' }` compile, lose its picker
     // target in the resolver, and render as a record-id text box — while the
@@ -461,8 +461,6 @@ describe('ActionParam declares ONLY authorable keys (objectui#3174)', () => {
     // @ts-expect-error inherited from the referenced field, not authored
     const withLookupColumns: ActionParam = { name: 'p', lookupColumns: [] };
     // @ts-expect-error inherited from the referenced field, not authored
-    const withLookupFilters: ActionParam = { name: 'p', lookupFilters: [] };
-    // @ts-expect-error inherited from the referenced field, not authored
     const withLookupPageSize: ActionParam = { name: 'p', lookupPageSize: 20 };
     // @ts-expect-error inherited from the referenced field, not authored
     const withDependsOn: ActionParam = { name: 'p', dependsOn: [] };
@@ -471,9 +469,20 @@ describe('ActionParam declares ONLY authorable keys (objectui#3174)', () => {
 
     expect([
       withDisplayField, withIdField, withDescriptionField, withTitleFormat,
-      withLookupColumns, withLookupFilters, withLookupPageSize, withDependsOn,
+      withLookupColumns, withLookupPageSize, withDependsOn,
       withAllowCreate,
-    ]).toHaveLength(9);
+    ]).toHaveLength(8);
+  });
+
+  it('admits `lookupFilters`, the spec key a param declares for its own picker', () => {
+    // `ActionParamSchema.lookupFilters` is authorable: the param's entries are
+    // added after the borrowed field's, and a `{ $record }` value reads the row
+    // the dialog was opened on. Inherited by reference, so no local key.
+    const authored: ActionParam = {
+      field: 'submitter_id',
+      lookupFilters: [{ field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } }],
+    };
+    expect(authored.lookupFilters).toHaveLength(1);
   });
 
   it('keeps `reference` as the one authorable picker spelling', () => {

@@ -9,8 +9,9 @@
 /**
  * The console's faces for the widget-hinted reference keys of
  * `@object-ui/fields` (objectui#12613). A textual field declaring
- * `widget: 'object-ref'`, `widget: 'recipient-picker'`, `widget: 'queue-ref'` or
- * `widget: 'sharing-rule-ref'` resolves to that key (`resolveCellRendererType`), and these name what the
+ * `widget: 'object-ref'`, `widget: 'recipient-picker'`, `widget: 'queue-ref'`,
+ * `widget: 'sharing-rule-ref'` or `widget: 'setting-ref'` resolves to that key
+ * (`resolveCellRendererType`), and these name what the
  * stored value references instead of printing the api name — the Sharing Rules
  * list read `crm_account` and `sales_manager` where the edit form reads
  * "Account" and "Sales Manager".
@@ -33,7 +34,7 @@ import { isEmptyValue } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { servedObjectLabel } from '../../hooks/servedObjectLabel.js';
-import { useObjectRefLabel, useRecipientLabel, useSharingRuleLabel } from './refLabelDirectory.js';
+import { useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
 import { useRecipientObjectDenied } from './recipientObjectAccess.js';
 
 /**
@@ -177,6 +178,31 @@ export function SharingRuleRefCellFace({ value, field, dependentValues }: CellRe
       </span>
     );
   }
+  return <TextCellRenderer value={value} field={field} />;
+}
+
+/**
+ * `setting-ref`: the label of the setting a stored key names within the row's
+ * `namespace` (objectstack#41947), as its settings page names it and in the
+ * reader's language, with `namespace.key` as its tooltip so the stored key
+ * stays one hover away. A key no readable manifest declares draws the key,
+ * muted; a row without its namespace, or a list that could not be read, draws
+ * the stored key as the text cell does.
+ */
+export function SettingRefCellFace({ value, field, dependentValues }: CellRendererProps) {
+  const ref = useSettingRefLabel(value, dependentValues);
+  const safe = coerceToSafeValue(value);
+  if (isEmptyValue(safe)) return <EmptyValue />;
+  const stored = String(safe);
+  if (ref.state === 'resolved') {
+    const address = `${String(dependentValues?.namespace ?? '')}.${stored}`;
+    return (
+      <span className="block max-w-full truncate" title={`${ref.label} (${address})`}>
+        {ref.label}
+      </span>
+    );
+  }
+  if (ref.state === 'unresolved') return <Unresolved text={stored} />;
   return <TextCellRenderer value={value} field={field} />;
 }
 

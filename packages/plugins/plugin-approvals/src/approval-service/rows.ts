@@ -249,3 +249,44 @@ export function rowFromAction(row: any): ApprovalActionRow {
     created_at: row.created_at ?? undefined,
   };
 }
+
+/**
+ * [#25573] Does the step a stored request is waiting on set
+ * `excludeSubmitter: true`? Read off the request's config snapshot
+ * (`node_config_json`), the one place the step's config is kept for the
+ * request. The reassign door and the served `viewer` block ask it alike, so
+ * the refusal and the picker that avoids it read one rule.
+ */
+export function stepExcludesSubmitter(row: { node_config_json?: unknown } | null | undefined): boolean {
+  const cfg = typeof row?.node_config_json === 'string'
+    ? parseJson<unknown>(row.node_config_json, null)
+    : row?.node_config_json;
+  return isPlainObject(cfg) && cfg.excludeSubmitter === true;
+}
+
+/**
+ * [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」] The user id the
+ * reassign door refuses as a reassign target for this caller right now, or
+ * `null`: the served `viewer.reassign_refused_user_id`.
+ *
+ * The door (`ApprovalService.assertReassignTargetIsNotSubmitter`) refuses the
+ * request's submitter on a pending request when the step sets
+ * `excludeSubmitter: true` ({@link stepExcludesSubmitter}), or when the
+ * reassign is admitted only through the administrator override — the caller
+ * may override (`canOverride`) and holds no slot (`!canAct`), the door's
+ * `viaOverride`. Both flags are the ones `attachViewers` already computed for
+ * the row, so this costs one snapshot read per row and no query.
+ *
+ * Only a user id: the Reassign picker lists people, so a position only the
+ * submitter holds, or the submitter's email, is never offered there and needs
+ * no value here.
+ */
+export function reassignRefusedUserIdOf(
+  raw: { status?: unknown; submitter_id?: unknown; node_config_json?: unknown } | null | undefined,
+  flags: { canAct: boolean; canOverride: boolean },
+): string | null {
+  if (!raw || (raw.status ?? 'pending') !== 'pending') return null;
+  if (raw.submitter_id == null || String(raw.submitter_id) === '') return null;
+  const viaOverride = flags.canOverride && !flags.canAct;
+  return viaOverride || stepExcludesSubmitter(raw) ? String(raw.submitter_id) : null;
+}

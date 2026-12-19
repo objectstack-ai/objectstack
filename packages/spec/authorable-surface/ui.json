@@ -153,6 +153,7 @@
     "ui/ActionParam:field",
     "ui/ActionParam:helpText",
     "ui/ActionParam:label",
+    "ui/ActionParam:lookupFilters",
     "ui/ActionParam:maxSize",
     "ui/ActionParam:multiple",
     "ui/ActionParam:name",

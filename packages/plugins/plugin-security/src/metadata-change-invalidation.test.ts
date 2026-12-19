@@ -80,6 +80,21 @@ describe('subscribeMetadataChangeInvalidation', () => {
     expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
+  // [#41797, ADR-0168 R5] …and a `permission_extension` changes a set's
+  // cells: the same invalidation, on this node and (replayed) on every peer.
+  it('a landed `permission_extension` row (saved or deleted) invalidates; its draft does not', () => {
+    const protocol = fakeProtocol();
+    const invalidate = vi.fn();
+    subscribeMetadataChangeInvalidation(fakeCtx({ protocol }), invalidate);
+
+    protocol.emit({ type: 'permission_extension', name: 'crm_sales_user', state: 'draft' });
+    expect(invalidate).not.toHaveBeenCalled();
+
+    protocol.emit({ type: 'permission_extension', name: 'crm_sales_user', state: 'active' });
+    protocol.emit({ type: 'permission_extension', name: 'crm_sales_user', state: 'deleted' });
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  });
+
   it('the `metadata:reloaded` announcement invalidates', () => {
     const ctx = fakeCtx({ protocol: fakeProtocol() });
     const invalidate = vi.fn();
@@ -178,6 +193,14 @@ describe('SecurityPlugin — metadata-change invalidation through its own lifecy
     seed(plugin);
     const epochBefore = plugin.epoch.current;
     protocol.emit({ type: 'position_extension', name: 'crm_sales_rep', state: 'active' });
+    expect(plugin.epoch.current).toBeGreaterThan(epochBefore);
+  });
+
+  it('[#41797] a `permission_extension` mutation advances the epoch the per-context permission-set memo is keyed by', async () => {
+    const { plugin, protocol } = await boot();
+    seed(plugin);
+    const epochBefore = plugin.epoch.current;
+    protocol.emit({ type: 'permission_extension', name: 'crm_sales_user', state: 'active' });
     expect(plugin.epoch.current).toBeGreaterThan(epochBefore);
   });
 

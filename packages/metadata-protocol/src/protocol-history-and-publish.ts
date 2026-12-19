@@ -73,9 +73,11 @@ import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-refusal.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 
 /**
  * [#32396] A promotion a package publish wrote: what {@link undoLandedPromotions}
@@ -1230,6 +1232,14 @@ export class ProtocolHistoryAndPublishFacet {
             );
             if (extensionRefusal) throw extensionRefusal;
         }
+        // [ADR-0168 D3.1] …and its default visibility against the published
+        // row's: only the Setup door moves it. See {@link objectDefaultVisibilityDoorRefusal}.
+        if (draftForGate) {
+            const visibilityRefusal = await objectDefaultVisibilityDoorRefusal(host, {
+                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: false,
+            });
+            if (visibilityRefusal) throw visibilityRefusal;
+        }
         // [#39536] …and a `picklist_extension` draft, judged against the list
         // as it stands at publish: another package may have added one of its
         // values since the draft was saved. See {@link picklistExtensionItemRefusal}.
@@ -1254,6 +1264,16 @@ export class ProtocolHistoryAndPublishFacet {
                 registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
             });
             if (positionRefusal) throw positionRefusal;
+            // [#41797] …and a `permission_extension` draft, judged against the
+            // app's set as it stands at publish (ADR-0168 D3.3). See
+            // {@link permissionExtensionItemRefusal}.
+            const permissionExtensionRefusal = permissionExtensionItemRefusal(singularType, {
+                item: draftForGate.body,
+                name: request.name,
+                binding: promoteInto,
+                registry: (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
+            });
+            if (permissionExtensionRefusal) throw permissionExtensionRefusal;
         }
         // [ADR-0144 D2 and D6, amended; #33593 ruling R1] …and the follow
         // door the published save of the same body asks (`saveMetaItem`, the

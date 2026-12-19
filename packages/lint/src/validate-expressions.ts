@@ -121,7 +121,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
-import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
+import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage, readEventRecordSchema } from './validate-hook-read-event-reads.js';
 import { buildHookConditionReferenceIndex, HOOK_WILDCARD_TARGET, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
 import {
@@ -3240,13 +3240,17 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // Absent unless this is a served-row site on an object that declares a
     // read attachment.
     const attachedOnRead = objectName && servedRowSite ? attachedOnReadIndex.get(objectName) : undefined;
-    const fields = objectName ? withAttachedBlocks(fieldIndex.get(objectName), attachedOnRead) : undefined;
-    // Field types feed the #1928 tier-4 soundness check, at both scopes: the
-    // `record.<field>` read at a `record` site; the bare name and its
-    // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
-    const fieldTypes = objectName ? fieldTypeIndex.get(objectName) : undefined;
-    // [#36167] The list-valued fields, so a list compared with a scalar is refused.
-    const multiValueFields = objectName ? multiValueFieldIndex.get(objectName) : undefined;
+    // [#41007] On a hook run by read events alone, `record` is the read's
+    // request: its `ast` / `options` are read on any target, as on `'*'`.
+    const { fields, fieldTypes, multiValueFields } = readEventRecordSchema(readEventHookEvents, {
+      fields: objectName ? withAttachedBlocks(fieldIndex.get(objectName), attachedOnRead) : undefined,
+      // Field types feed the #1928 tier-4 soundness check, at both scopes: the
+      // `record.<field>` read at a `record` site; the bare name and its
+      // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
+      fieldTypes: objectName ? fieldTypeIndex.get(objectName) : undefined,
+      // [#36167] The list-valued fields, so a list compared with a scalar is refused.
+      multiValueFields: objectName ? multiValueFieldIndex.get(objectName) : undefined,
+    });
     // Spread only when given, so every other site's hint is unchanged.
     const roots = extraRoots ? { roots: extraRoots } : {};
     const res = validatorRunByCaller ? VALIDATOR_RUN_BY_CALLER : validateExpression('predicate', raw as string | { dialect?: string; source?: string },

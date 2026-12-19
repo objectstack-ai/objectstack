@@ -460,9 +460,13 @@ describe('a 401 on in-app navigation returns to the login page (objectstack#3213
     );
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+  // objectstack#42099 — no teardown of this double here. The file's top-level
+  // `afterEach` takes it down, and only after `cleanup()` has unmounted the
+  // tree. A hook in this block would run FIRST (Vitest runs `afterEach` hooks
+  // innermost first) and put the real `fetch` back while the login page is
+  // still mounted: when the test ends before that page's bootstrap-status
+  // probe has run, the unmount flushes the probe onto a real socket, and the
+  // network-escape guard fails the test.
 
   it('the session ended on the server: a click on a Home tile lands on /login with the page as ?redirect=', async () => {
     const client = await signedInOnHome();

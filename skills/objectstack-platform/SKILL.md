@@ -45,17 +45,17 @@ metadata:
 are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 `picklistExtensions`, `views`, `forms`, `apps`, `pages`, `dashboards`, `reports`,
 `datasets`, `actions`, `flows`, `jobs`,
-`emailTemplates`, `docs`, `books`, `positions`, `positionExtensions`, `permissions`,
+`emailTemplates`, `docs`, `books`, `positions`, `positionExtensions`, `permissions`, `permissionExtensions`,
 `capabilities`, `sharingRules`, `queues`, `assignmentRules`, `apis`, `webhooks`, `api`, `server`,
 `agents`, `tools`, `skills`, `aiContexts`, `knowledgeSources`, `hooks`, `functions`, `mappings`,
-`analyticsCubes`, `connectors`, `data` (seed), `datasources`,
+`analyticsCubes`, `connectors`, `data`, `datasources`,
 `datasourceMapping`, `translations`, `i18n`, `plugins`, `devPlugins`,
 `devHint`, `devLogins`, `demoStaff`, `requires`, `tiers`, `onEnable`, `appName`, `email`, `sms`, `push`.
 
 There is **no** top-level `workflows` or `approvals` collection:
-an approval is a flow with Approval nodes, and record
+an approval is a flow with Approval nodes; record
 state machines are a `state_machine` validation rule on each object.
-A phantom key (`roles:`) is no no-op:
+A phantom key (`roles:`):
 the top level refuses it and the stack fails to load.
 Each `objects[]` entry or field refuses an undeclared key. A surface not
 closed yet (`connectors` is one) only warns that the key's
