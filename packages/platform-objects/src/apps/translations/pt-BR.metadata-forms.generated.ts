@@ -136,6 +136,42 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Linhas iniciais",
         helpText: "Quantas linhas em branco a tabela traz quando o formulário de criação do registro pai é aberto, por exemplo 1 para um pedido que sempre precisa de uma linha. Cada linha começa com os valores padrão do objeto filho e só é salva quando alguém a preenche. O formulário de edição mostra as linhas salvas e não adiciona nenhuma. Permitido somente com \"Lista relacionada\"."
       },
+      "fieldGroups.tableColumns": {
+        label: "Colunas da tabela",
+        helpText: "As colunas da tabela na página de detalhes do registro, como nomes de campo do objeto filho, em ordem (ex.: product, quantity, amount). Rótulos e formatos vêm dos campos do filho. A aba da lista mantém as colunas definidas em Listas relacionadas. Não definido: essas colunas, senão as do próprio filho. Permitido somente com Lista relacionada."
+      },
+      "fieldGroups.formColumns": {
+        label: "Colunas do formulário",
+        helpText: "As colunas da grade que os formulários de criação e edição do pai desenham para o filho, na ordem de exibição. Uma entrada que nomeia só um campo herda dele o tipo, as opções e as regras; as demais chaves de coluna são escritas no código-fonte. Não definido: as colunas do campo de relacionamento do filho, senão as derivadas dos campos do filho. Permitido somente com Lista relacionada."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "Nome",
+        helpText: "Campo do objeto filho que a coluna exibe e edita (ex.: quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "Rótulo",
+        helpText: "Cabeçalho da coluna. Não definido: o rótulo do próprio campo."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "Largura",
+        helpText: "Largura fixa da coluna em pixels. Não definido: conforme o tipo de célula."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "Oculta por padrão",
+        helpText: "A coluna começa no seletor de colunas da grade em vez de na tela; o usuário pode exibi-la. A coluna de um campo obrigatório é sempre exibida."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "Edição em linha",
+        helpText: "Como os formulários do pai editam o filho: uma grade editável, ou uma lista cujas linhas abrem o formulário completo do filho. Não definido: o que o campo de relacionamento do filho define, senão a grade. Permitido somente com Lista relacionada.",
+        options: {
+          grid: "Grade — editar as linhas na tabela",
+          form: "Formulário — abrir cada linha no formulário do filho"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "Campo de valor",
+        helpText: "O campo do filho (numérico ou de moeda) que a tabela totaliza abaixo das linhas, nos formulários do pai e no estado de edição da página do registro. Não definido: o que o campo de relacionamento do filho define, senão nenhum total. Permitido somente com Lista relacionada."
+      },
       "fieldGroups.collapse": {
         label: "Recolher",
         helpText: "Se a seção pode ser recolhida. O formulário de entrada segue a configuração. Na página de registro padrão, o leitor pode recolher qualquer grupo com título, então ali ela define só o estado inicial: Collapsed começa recolhida e as demais, abertas. Não definido: nenhuma.",

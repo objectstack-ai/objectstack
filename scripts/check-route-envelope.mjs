@@ -1197,6 +1197,10 @@ const DISPATCHER_DOMAINS = {
   // beside the clone door. Every answer goes through `deps.success` /
   // `deps.error` / `deps.errorFromThrown`.
   'permission-set-adjustment.ts': { handBuilt: 0 },
+  // The `/security` domain's access-impact door (ADR-0168, epic phase 2),
+  // beside the adjustment door. Every answer goes through `deps.success` /
+  // `deps.error` / `deps.errorFromThrown`.
+  'access-impact.ts': { handBuilt: 0 },
   // [#36506] The `/personal-views` bridge, as `attachments.ts`.
   'personal-views.ts': { handBuilt: 0 },
   // [#40893] The `/work` bridge (task and note delete doors), as `attachments.ts`.

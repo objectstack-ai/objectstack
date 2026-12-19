@@ -136,6 +136,42 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Anfangszeilen",
         helpText: "Wie viele leere Zeilen die Tabelle enthält, wenn das Erstellungsformular des übergeordneten Datensatzes geöffnet wird, z. B. 1 für einen Auftrag, der immer eine Position braucht. Jede Zeile beginnt mit den Standardwerten des untergeordneten Objekts und wird erst gespeichert, wenn jemand sie ausfüllt. Das Bearbeitungsformular zeigt die gespeicherten Zeilen und fügt keine hinzu. Nur zusammen mit „Verknüpfte Liste“ erlaubt."
       },
+      "fieldGroups.tableColumns": {
+        label: "Tabellenspalten",
+        helpText: "Die Spalten der Tabelle auf der Datensatz-Detailseite, als Feldnamen des untergeordneten Objekts in Reihenfolge (z. B. product, quantity, amount). Beschriftungen und Formate stammen aus den Feldern des untergeordneten Objekts. Der Tab der Liste behält die unter Verwandte Listen gesetzten Spalten. Nicht gesetzt: diese Spalten, sonst die eigenen des untergeordneten Objekts. Nur zusammen mit Verwandte Liste erlaubt."
+      },
+      "fieldGroups.formColumns": {
+        label: "Formularspalten",
+        helpText: "Die Spalten des Rasters, das die Erstellungs- und Bearbeitungsformulare des übergeordneten Datensatzes für das untergeordnete Objekt zeichnen, in Anzeigereihenfolge. Ein Eintrag, der nur ein Feld nennt, übernimmt Typ, Optionen und Regeln von diesem Feld; die übrigen Spaltenschlüssel werden im Quelltext geschrieben. Nicht gesetzt: die Spalten des Beziehungsfelds des untergeordneten Objekts, sonst aus dessen Feldern abgeleitete. Nur zusammen mit Verwandte Liste erlaubt."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "Feldname",
+        helpText: "Feld des untergeordneten Objekts, das die Spalte anzeigt und bearbeitet (z. B. quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "Beschriftung",
+        helpText: "Spaltenüberschrift. Nicht gesetzt: die eigene Beschriftung des Felds."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "Breite",
+        helpText: "Feste Spaltenbreite in Pixeln. Nicht gesetzt: nach Zelltyp bemessen."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "Standardmäßig ausgeblendet",
+        helpText: "Die Spalte beginnt in der Spaltenauswahl des Rasters statt auf dem Bildschirm; der Benutzer kann sie einblenden. Eine Spalte eines Pflichtfelds wird immer angezeigt."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "Inline-Bearbeitung",
+        helpText: "Wie die Formulare des übergeordneten Datensatzes das untergeordnete Objekt bearbeiten: ein bearbeitbares Raster oder eine Liste, deren Zeilen das vollständige Formular öffnen. Nicht gesetzt: die Einstellung des Beziehungsfelds, sonst das Raster. Nur zusammen mit Verwandte Liste erlaubt.",
+        options: {
+          grid: "Raster — Zeilen in der Tabelle bearbeiten",
+          form: "Formular — jede Zeile im Formular des untergeordneten Objekts öffnen"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "Betragsfeld",
+        helpText: "Das Feld des untergeordneten Objekts (ein Zahlen- oder Währungsfeld), das die Tabelle unter ihren Zeilen summiert, in den Formularen des übergeordneten Datensatzes und im Bearbeitungszustand der Datensatzseite. Nicht gesetzt: die Einstellung des Beziehungsfelds, sonst keine Summe. Nur zusammen mit Verwandte Liste erlaubt."
+      },
       "fieldGroups.collapse": {
         label: "Einklappen",
         helpText: "Ob der Abschnitt eingeklappt werden kann. Das Eingabeformular folgt der Einstellung. Auf der Standard-Datensatzseite kann der Leser jede Gruppe mit Titel einklappen; dort legt die Einstellung nur den Anfangszustand fest: Collapsed beginnt eingeklappt, die anderen offen. Nicht gesetzt: nein.",
