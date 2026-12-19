@@ -1,0 +1,32 @@
+{
+  "number": 42107,
+  "kind": "issue",
+  "title": "metadata-protocol: activation ledger index migration logs ER_DUP_KEYNAME as a DATABASE_ERROR on every MySQL boot after the first",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:data",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T07:13:18Z",
+  "updated_at": "2026-12-19T08:13:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42107",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. The seat's ot-data zone saw it during the #41874 PR 1 (#42082) live MySQL readings, and the L2 review of that PR noted it. Filed by the seat.\n\n## What happens\nOn a second dev boot of the showcase against the same fresh MySQL 8.0.46 database, the log carries one line: `[sql-driver] DATABASE_ERROR … (ER_DUP_KEYNAME) Duplicate key name 'uniq_sys_metadata_activation_packageless'`. The first boot logs nothing. main at 87964aa7 and the PR head log the identical line (measured by the zone).\n\nCause (read): `ensureActivationLedgerPackagelessIndex` in `packages/metadata-protocol/src/migrations/activation-ledger-packageless-index.ts` issues `CREATE UNIQUE INDEX` with no existence check. `isDuplicateKeyName` swallows the refusal, but only after the driver's raw path has already logged it as a database error. The index itself is correct, so the line is noise. It still reads as a real failure to an operator scanning boot logs.\n\n## Done when\nA boot on MySQL where the index already exists logs no `DATABASE_ERROR`. Either check for the index before creating it, or create it through a path that does not log an expected duplicate. A test covers a second run of the migration on MySQL.\n\nRe-check: boot the showcase twice against one fresh MySQL database and grep the second boot's log for `ER_DUP_KEYNAME`; a hit means the premise holds."
+}

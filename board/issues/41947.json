@@ -2,8 +2,8 @@
   "number": 41947,
   "kind": "issue",
   "title": "Setup audit log names import-job and setting rows by API name or key instead of a label",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:08:33Z",
-  "updated_at": "2026-12-19T00:12:43Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T04:01:10Z",
+  "closed_at": "2026-12-19T04:01:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 11,
   "locked": false,

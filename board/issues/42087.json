@@ -1,0 +1,32 @@
+{
+  "number": 42087,
+  "kind": "issue",
+  "title": "check:i18n-drift reads base packs with `git cat-file --batch` in the blob:none partial clone; the lazy fetch fails intermittently and turns Type Check UI red on en.ts PRs",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T02:54:52Z",
+  "updated_at": "2026-12-19T03:16:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42087",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cybx1uKmadBfUo61LF\n\nSource: fleet\n\n## What happens\n\n`ui/scripts/check-i18n-en-drift.mjs` reads every locale pack at the base commit through one `git cat-file --batch` call (`showAllAt`). Type Check UI checks out with `--filter=blob:none` (promisor=true), so every base-side pack blob is absent and git lazy-fetches it one object at a time. When that fetch fails, `showAllAt` catches the error and returns an all-null map, and the gate throws `cannot read <base>:./packages/i18n/src/locales/en.ts — is <base> in this clone?` — a red required check with nothing wrong in the PR.\n\nSeen on PR #42046 (the only change is locale-pack keys), three runs of the same code:\n\n| run | event | result |\n|:--|:--|:--|\n| Type Check UI at head 4b387162, attempt 1 | pull_request | red, `cannot read e904ab7a…:./packages/i18n/src/locales/en.ts` |\n| same job, attempt 2 (no change) | pull_request | green |\n| merge-queue run 50431988467, job 155608181077 | merge_group | red, `cannot read 15a0e9ed…:./packages/i18n/src/locales/en.ts`; the step ran 02:35:01Z → 02:40:06Z (five minutes for ~22 blob reads) |\n\nLocally, in a full clone, `node ui/scripts/check-i18n-en-drift.mjs` passes at both bases.\n\n## Why it matters\n\nEvery PR that changes an `en.ts` string (or any locale pack) reaches this read; a PR that does not touch the packs short-circuits. So the failure lands only on i18n PRs, it is intermittent, and in the merge queue it ejects the PR and rebuilds everything behind it.\n\n## Possible directions (for the dev to verify, not prescribed)\n\n- Prefetch the base-side pack blobs in ONE fetch before the batch read (e.g. list the needed blob oids with `git ls-tree <base> -- <paths>` and fetch them together), so the gate does not depend on per-object lazy fetches.\n- Or, on a catch in `showAllAt`, surface git's stderr instead of returning all-null, so the red names the real cause (network / promisor) rather than \"is <base> in this clone?\".\n\nResponsibility: the gate's own read path in `ui/scripts/check-i18n-en-drift.mjs` (this repo) | none covers it today | every i18n PR author and the merge queue, today."
+}

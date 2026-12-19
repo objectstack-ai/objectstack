@@ -1,0 +1,29 @@
+{
+  "number": 42117,
+  "kind": "issue",
+  "title": "Pin the home-currency guard through the CLI's own declaration composition",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T07:57:08Z",
+  "updated_at": "2026-12-19T07:57:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42117",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. A follow-up from L2 record 7860387780 (N17) on PR #42005 (#41036). The zone wrote the text and the seat filed it.\n\n## What is missing\nPR #42005 pins the declaration-boot postures through a replica of the CLI's proxies. Nothing ties that replica to `composeProviderForDeclarations` / `composeForDeclarations` in `packages/cli/src/utils/schema-migration-plugins.ts`. A change to what the CLI withholds would leave those cases green.\n\n## Done when\nOne case under `packages/cli` boots a pinned schema command through the CLI's own composition. It asserts that the guard leaves on an agreeing pin and stays on a differing one.\n\nIf-never-done: a change to the CLI's declaration composition can break the guard on the CLI path while every pin stays green.\n\nRe-check: `grep -rn \"composeForDeclarations\" packages/cli/src --include=*.test.ts`. No case that also names the home-currency guard means the premise holds."
+}

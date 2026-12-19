@@ -1,0 +1,31 @@
+{
+  "number": 42090,
+  "kind": "issue",
+  "title": "Agent web search: mark the webSearch key live once cloud records the direct-route run",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-19T03:20:19Z",
+  "updated_at": "2026-12-19T04:21:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42090",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nBlocked-by: objectstack-ai/cloud#5963\n\n## What\n\nThe last framework piece of #41499: flip the agent's `webSearch` row in `packages/spec/liveness/agent.json` from `planned` to `live`, with cross-repo evidence (cloud commit sha of the read site and of the direct-route run), and in the same PR:\n\n- update `packages/spec/liveness/state-counts/agent.md`;\n- retire the \"Not in effect yet\" help text for `webSearch` in `packages/spec/src/ai/agent.metadata-form.ts` and the \"Not read yet\" wording in its describe in `packages/spec/src/ai/agent.zod.ts`, plus whatever form-translation regen that triggers.\n\n## Why it waits\n\nCloud's contract review of objectstack-ai/cloud#5934 recorded that one run on the direct Anthropic route is owed before this row flips (finding N2, comment 7815037729). objectstack-ai/cloud#5963 carries that run. Flipping now would contradict a recorded review finding, and flipping the ledger while the form still says \"not in effect\" would contradict itself.\n\n## Premise re-checks\n\n- `git show origin/main:packages/spec/liveness/agent.json | grep -n -A2 '\"webSearch\"'` → `\"status\": \"planned\"`.\n- `git grep -n \"Not in effect yet\" origin/main -- packages/spec/src/ai/agent.metadata-form.ts`.\n\nSource: seat repo:objectstack@os-bob, split from #41499 after its dev report (draft PR #42088).\nIf-never-done: the switch keeps showing \"not in effect yet\" to authors after it works.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"
+}

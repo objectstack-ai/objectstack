@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T20:57:47Z",
-  "updated_at": "2026-12-18T21:16:17Z",
+  "updated_at": "2026-12-19T04:14:14Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42061",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nFiling gate: ② review follow-up with a named location · Source: fleet (PR #42060 for #41377, its `Skills-docs: follow-up owed` line).\nIf-never-done: shipped-text — the published objectstack-ui and objectstack-data skills: an AI agent building an action with a lookup param never learns that the param can carry its own `lookupFilters`, nor that a `{ $record }` value there reads the row the dialog was opened on, so it keeps writing unfiltered pickers or guesses a key the spec refuses.\n\n## 维护者速读\n- 是什么：在 objectstack-ui / objectstack-data 技能里教动作参数自带的 `lookupFilters`，以及其中 `{ $record }` 读的是打开对话框的那条记录。\n- 为什么：#41377 的规范半边由 PR #42060 落地；技能不教，AI 写元数据时用不上或写错。\n- 要你做什么：无（`skills/**` 受管面，照常批）。\n\n## What\nAfter PR #42060 merges, teach what main then ships:\n- `skills/objectstack-ui/rules/actions.md`: an action param's own `lookupFilters`, and a `{ $record }` value reading the row the dialog was opened on.\n- `skills/objectstack-data/rules/field-types.md`: where a `{ $record }` lookup filter resolves now names the action dialog.\n\nNet-line budget set by the claiming seat; a small feature, a few lines.\n\nBlocked-by: #42060\n\nDone when: both skills name the key and the `{ $record }` resolution as main ships them, and their evals still pass."

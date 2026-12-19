@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T11:27:36Z",
-  "updated_at": "2026-12-18T12:18:24Z",
+  "updated_at": "2026-12-19T07:03:43Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42000",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (out-of-scope finding from a card build) · Source: fleet\nType: Task · area:build · Grade: p3 — the validation-rule `condition` twin of #33529, left unmeasured in its dev report 7837992911; named by the seat on L2 7838902115. Sweep row.\nIf-never-done: wrong-data — if a validation rule's `previous.<f> == …` on an insert faults or evaluates oddly at run time while nothing refuses it at authoring, a rule an author tested on update misbehaves on create.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open validation rule previous insert authoring` — none.\n\n## Work\n- Measure at origin/main: a validation rule condition with an unguarded `previous.X` read, on an object whose rule runs on insert — what the engine does, and what build/publish say.\n- If it faults on insert and authoring is silent, apply the #33529 rule to validation rules, build == door, with CONTROLs.\n\n## Acceptance\nA pin records the measured behaviour; if refused at run time, refused at both doors."

@@ -1,0 +1,33 @@
+{
+  "number": 42089,
+  "kind": "issue",
+  "title": "[Decision] Agent test panel: declare a contract for the pre-run web-search availability read",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T03:18:04Z",
+  "updated_at": "2026-12-19T08:02:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42089",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\n## 维护者速读\n\n1. 问题：AI 员工设了联网搜索、但当前环境给不了时，测试面板要等管理员按下「运行」被拒后才说明原因；卡片原本要求运行前就提示并禁用按钮，而云端已上线的「可用性」读口没有协议定义，面板无法按协议读它。\n2. 选项：A 先给这个读口补协议（含三种原因），再一个面板改动在运行前提示具体原因，共约 2 个 PR；B 不做运行前提示，只保留已做的「被拒后说明原因」，0 个 PR，并改卡片验收；C 面板绕开协议直接解析云端返回，1 个 PR。\n3. 推荐 A：读口已在云端上线却无人读取，补协议是把已有能力声明清楚，而不是新增能力，且能告诉管理员到底该开开关还是换模型。\n4. 不定的话：管理员只能先按运行、被拒后才知道原因（不扣额度，但说不清是哪种原因），云端那个读口继续闲置。\n\n## Analysis\n\nServed-tier: CONTRACT_REVIEW_TIER\nTier-evidence: declared — not transcript-verified\nAnalysed-by: session_012dn2AfhmWQh8sumr4FEaNA\n\n**Background.** Card #41499 item 5 asks the Studio agent test panel to say, before a run, that web search is unavailable for this agent, and to keep Run off. Draft PR #42088 ships the after-the-fact half: a per-run web-search count and a worded `web_search_unavailable` refusal. The pre-run half needs a read the spec does not declare.\n\n**Governing text.** `AGENTS.md:249-255` (contract-first; no consumer-side tolerance); `AGENTS.md:230-235` (never expand scope; declared ≠ enforced); `docs/NORTH-STAR.md:3` (startup stage); `docs/NORTH-STAR.md:173` (wrong must be loudly refused).\n\n**Protocol.** Option A adds a spec response schema (new exports). B and C change no protocol.\n\n**Premises (with re-check).**\n- Cloud serves `GET /api/v1/ai/agents/{agent}/web-search` answering `{asks, available, cause?, message?}`: cloud `packages/service-ai/src/routes/customer-agent-run-route.ts:915,936-967`, mounted at `routes/agent-routes.ts:832`. Re-check: `git -C ../cloud grep -n \"buildCustomerAgentWebSearchRoute\" origin/main`.\n- Cause values are exactly `setting_off | setting_unreadable | provider_unsupported`: cloud `packages/service-ai/src/web-search.ts:328`. Re-check: `git -C ../cloud show origin/main:packages/service-ai/src/web-search.ts | grep -n setting_unreadable`.\n- No consumer reads it in either repo; the open edition does not serve it (the `/ai/**` door answers 501/404, which the panel already reads as `not_configured`, `agent-run-api.ts:179-180,311`). Re-check: `git grep -n \"web-search\" origin/main -- ui/packages/app-shell`.\n- Every panel read goes through a spec schema (`agent-run-api.ts:17-19,184,214,248`).\n- Precedent: `AiAgentBackgroundSchema` + `AiAgentBackgroundNotRunningReasonSchema` (`packages/spec/src/api/ai-agent-background.zod.ts:133,221,225`), a status read with a closed reason enum for the sibling tab.\n\n**Options.**\n\n| Option | What | Customer sees | Effort |\n|---|---|---|---|\n| A | Add `AiAgentWebSearchAvailabilitySchema` + closed cause enum to `packages/spec/src/api/ai-agent-run.zod.ts`; panel follow-up reads it, greys Run and words the cause. | Before pressing Run: which fix applies (Setup switch, or a model whose provider offers search). | objectstack · 2 PRs (spec ~0.5 d incl. api-surface regen; panel + i18n ~0.5 d). Precedent: the background status schema. |\n| B | No pre-run line; keep #42088's worded refusal; amend the card's acceptance. | Learns on pressing Run (no model or allowance cost — the refusal fires first, cloud `customer-agent-run-route.ts:582`), without the specific cause. | 0 PRs; card edit; a cloud card to retire or justify the unread route. |\n| C | Parse the cloud shape locally in the console. | Same as A. | 1 PR; two hand-kept copies of the shape. |\n\nBusiness meaning: A = print the label on a door that already exists; B = leave the door unlabelled and let people find out by knocking; C = chalk a label on the door that nobody else can read.\n\n<!-- os-decision-facets -->\nos-decision-facets\n- ① Long-term soundness: A declares a shipped route through the same pattern as the background status read; B leaves a producer with no declared shape and no reader; C breaks the panel's read-through-the-contract invariant.\n- ② Real business pull: the card's acceptance asks for Run to be off before the press; no measured customer run of the direct route is on record (PR #42088). Weak pull, but the producer is already paid for.\n- ③ Prevent AI mistakes: A's closed enum makes a fourth cloud cause fail the parse loudly; C drifts silently; B adds no risk.\n- ④ Startup focus: B adds zero surface; A adds three exports for a route that already exists (no new runtime behaviour); C adds hidden surface.\nPrior rulings read: \"web-search availability\", \"webSearch\", \"AiAgentBackgroundSchema\" → 0 rulings on this read; ADR none; thread: none\n\n**Recommendation: A.** Only-① reading picks A (it closes an undeclared shipped surface with an existing pattern). Self-check: only ① picks A; ②③④ flip it: no (④ prefers B, but A adds no new runtime behaviour). Confidence gap: real usage of customer-agent web search is not measured. B is the honest fallback if you want zero new exports; C is ruled out by contract-first.\n\n**After the ruling.** A: the seat dispatches a spec PR (schema + cause enum, contract review owed), then a panel PR; cloud imports the type from spec. B: the seat strikes the pre-run acceptance line on #41499 and files a cloud card for the unread route.\n\nRelated: #41499, PR #42088.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"
+}

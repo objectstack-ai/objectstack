@@ -1,0 +1,35 @@
+{
+  "number": 42110,
+  "kind": "pull_request",
+  "title": "test(app-shell): wait for the settled landing, not a 50 ms sleep, in the empty-package app root case",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T07:26:42Z",
+  "updated_at": "2026-12-19T08:09:40Z",
+  "closed_at": "2026-12-19T08:09:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T08:09:38Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42110",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D8kQ9h9MQnSBn8v1Qu3tsTd)_\nFixes #42091\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改了一条控制台测试的等待方式,产品代码不动。\n- 为合并队列的稳定性:这条测试在负载下偶发失败,会把整组排队的合并踢出队列。\n- 出错的话只是这条测试再次不稳,不影响任何用户,可以直接撤回。\n- 无\n\n## What changes\n\nThe case \"the root of an app whose package holds no objects of its own ... (objectstack#34211)\" in `AppContent.objectScope-12811.test.tsx` waited for the first object fetch (the `?names=cloud_only` presence read), then slept a fixed 50 ms and asserted that the first two object fetches were that read and the landed entry's by-name read (`object/crm_account`).\n\nRoot cause (test-side, not product-side): the by-name read only goes out after the app root's redirect chain settles (the landing component renders the route skeleton plus a router redirect, the router commits the new location, the object route renders and its effect asks the object). That chain is pure renders and effects, with no timer and no product-side wait, so its wall time scales with CPU contention, and a fixed 50 ms sleep does not bound it. Measured with a temporary timestamp probe (not committed), time from the moment `waitFor` saw the first fetch to the moment the second fetch was sent: idle 7.5 to 9.1 ms (5 runs); under 8 busy loops on 4 cores 12.8 to 34.7 ms (8 runs). On a loaded merge-group shard it crossed 50 ms.\n\nThe fix replaces the sleep with a `waitFor` on the landed route's settled state: the object view drawn with the route's object and its lookup target (`crm_account,sys_user`). Every assertion that followed is unchanged, so the case still proves the two object fetches in order (`object?names=cloud_only`, then `object/crm_account`), no package list read, and no whole-registry read.\n\nAppContent.tsx is not touched: the product deterministically sends the second fetch once its redirect settles.\n\n## Tests\n\n<details><summary>Before the fix (origin/main test text)</summary>\n\n- 20 sequential runs of the case, idle box: 20/20 pass.\n- 20 sequential runs under 8 busy loops (4 cores): 20/20 pass.\n- 7 iterations x 3 concurrent runs under 16 busy loops: 20/21 pass, 1 fail with the merge-group signature: `expected [ 'object?names=cloud_only' ] to deeply equal [ 'object?names=cloud_only', …(1) ]`.\n- Deterministic stand-in for a slow runner (temporary 120 ms delay on the double's by-name read, not committed): 1 failed, same assertion error.\n\n</details>\n\n<details><summary>After the fix (head d2b459d7)</summary>\n\n- 7 iterations x 3 concurrent runs under the same 16 busy loops: 21/21 pass.\n- Same temporary 120 ms delay on the by-name read: 1 passed.\n- Whole file: 11 passed (11).\n- `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Test-only change. `skip-changeset`: measured after building `@object-ui/app-shell`, the comment text of this change has 0 hits in the package's `files` list, while the positive control (`app-landing-pending`, a product string) has 1 hit in `dist`.\n- No skip, retry or quarantine was added.\n\n## Verification\n\nRead first: the one hunk in `AppContent.objectScope-12811.test.tsx`, in the \"#34211\" case.\n\nTwo-minute check: `cd ui && npx vitest run packages/app-shell/src/console/__tests__/AppContent.objectScope-12811.test.tsx -t 34211` shows 1 passed.\n\n<details><summary>Local gate families (dispatch-gates --commands, 27 derived, all exit 0 at d2b459d7)</summary>\n\n`dispatch-gates --ran`: 27 derived families accounted for, 27 run, 0 NOT-MEASURED (a derived zero: all 27 recorded an exit code). Families CI runs are read from this PR's check-runs.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czCqVXnf6vELgV7cPg\n"
+}

@@ -1,0 +1,38 @@
+{
+  "number": 42091,
+  "kind": "issue",
+  "title": "app-shell: AppContent.objectScope-12811 \"#34211 root of an app whose package holds no objects\" is flaky in the merge queue (expected two object fetches, got one)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T03:21:18Z",
+  "updated_at": "2026-12-19T08:09:40Z",
+  "closed_at": "2026-12-19T08:09:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42091",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet — flake seen by the seat's zone on PR #42023's merge group, filed by the seat (whoever sees a flake fixes it or files it).\n\n## What happens\nMerge-group run 50434510534 (2026-12-19 ~03:20Z), `Test UI (3/16)`: `packages/app-shell/src/console/__tests__/AppContent.objectScope-12811.test.tsx`, case \"#34211 root of an app whose package holds no objects\", expected two object fetches and got one. PR #42023's diff touches only ADR text, spec describe strings, protocol.zod and bootstrap.md, none of which this test reads; the same shard was green on the PR's own head and main CI at 15a0e9ed is green. It dequeued a Tier H PR the maintainer had enqueued.\n\n## Done when\nThe test's fetch count no longer depends on timing (await the second fetch, or assert on the settled state), and it stays green across repeated runs.\n\nRe-check: run the file 20 times in a loop on main; any run with one fetch means the premise holds."
+}

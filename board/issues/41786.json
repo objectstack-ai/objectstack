@@ -22,7 +22,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T15:31:33Z",
-  "updated_at": "2026-12-18T03:39:12Z",
+  "updated_at": "2026-12-19T02:57:09Z",
   "closed_at": "2026-12-18T03:39:12Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -30,7 +30,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41786",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-17: after the slow-network measurement and a Fable code analysis of it, 「立这 4 张」)\nReader: the objectstack lane that holds `ui/apps/console` and `ui/packages/app-shell` (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack app bundle fetched twice` → 233 hits, `… meta app bundle early read` → 840 hits; none open on this. Nearest: #40159 (closed, the PR that added the early reads) and #39929 (closed). This is the gap that early read leaves: its key never matches the console's.\nGrading: area:ux · Bug · priority:p2\n\n## 维护者速读\n整页打开 HotCRM 任一页面，同一份 720KB（br 67KB）的应用元数据包被下载两次：一次按包名，一次按应用名。慢网下每次整页加载白白多花约 3.6 秒。\n\n## Facts\n- Measured 2026-12-17 on staging `os-4s63kc.objectos.app` (HotCRM 7.1.0, cloud pin `6231c902`) from the maintainer's own network: Chrome reports `3g`, rtt ~600 ms, downlink ~0.15 Mbps, Cloudflare colo PDX. Code read at objectstack `origin/main` `bb3f4c3f`.\n- One full reload of `/_console/apps/app.objectstack.hotcrm/crm_lead`: `GET /api/v1/meta/app/app.objectstack.hotcrm/bundle` (start 0.97 s, end 5.69 s) and `GET /api/v1/meta/app/crm_enterprise/bundle` (start 2.69 s, end 5.69 s); both 720 KB decoded. API done at 5.9 s.\n- The early read asks by the URL segment, the package id (`ui/apps/console/index.html:372`); the console asks by the app's name (`ui/packages/app-shell/src/console/AppContent.tsx:480-484`, `appObjectScope.ts:1056-1066`). Different URLs, so the early answer is never adopted.\n- The full body travelled (transfer ~67 KB) although the server answers `304` to the same URL when `If-None-Match` is sent (checked by hand the same day: weak ETag `W/\"…\"` → 304). So the reload did not revalidate either.\n\n## Ask\n1. The early read and the console ask for the bundle under one key, so the early answer is used.\n2. A reload revalidates the bundle (`If-None-Match` → 304) instead of downloading it again, if the cause is on the client.\n\n## Acceptance\n- On a full reload of a HotCRM list page, exactly one `/api/v1/meta/app/*/bundle` request.\n- Re-measured on a throttled profile (rtt ≥ 600 ms, ≤ 0.2 Mbps) or the maintainer's network: API-done time at least 3 s below the 5.9 s reading above; the bundle's transfer size on a warm reload is a 304 (< 1 KB)."

@@ -1,7 +1,7 @@
 {
   "number": 32573,
   "kind": "issue",
-  "title": "[PM seat] repo:cloud@hotlong — 🟢 hotlong · 由 hotlong 账户的项目负责 · cloud#1 handoffs + p1 only",
+  "title": "[PM seat] repo:cloud@hotlong — ⏳ vacant",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,18 +13,16 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [
-    "hotlong"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-12T05:56:52Z",
-  "updated_at": "2026-12-06T21:18:11Z",
+  "updated_at": "2026-12-19T02:41:18Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 11,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32573",
-  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n**本贴是 `repo:cloud@hotlong` 座位的权威登记**（2026-12-05T02:46Z 由 `repo:cloud#5` 原地改名，登记行 objectstack#39772；旧 `#5` 签名记录照旧归本席）。 座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`;只有在任座位 PM 编辑正文。由 hotlong 账户的项目负责。\n\n## 当前 PM\n\n**🟢 hotlong** · project \"cloud\" · session `session_01Q4EjjQzFqHGjUAXt8kBQhV` · seated 2026-11-26T06:07Z, on the account owner's summon in the project chat, verbatim: 「使用 pm-dispatch 技能，开一个 cloud 座位，开一个 objectstack 座位」.\n\n- `Patrol:` `trig_01BVmkq3aYRgdVbhMazYUUP8` · `8 */4 * * *` (every 4 h on standby since 2026-11-26T10:08Z; self-bound to this session). The predecessor's `trig_0125m96nD4E4xKTYr2jmLjyZ` belongs to the ended session `session_01Q4EjjPP1zuWBNq3nBXVei9`.\n- `Mailbox:` objectstack-ai/objectstack#37457 (renamed in place to `Mailbox-of: repo:cloud@hotlong · hotlong`), subscribed (head `claude/project-thread-3k5gfj`; `--close` leaves that branch for a person to delete).\n- Scope, the owner's standing order in the seat thread (2026-11-26T06:12Z), verbatim: 「你只处理 cloud #1 交给给你的任务和 cloud 仓库 p1 任务」 — only work handed over by `repo:cloud#1` and `priority:p1` cards in objectstack-ai/cloud.\n- Session effort is below the seat's `high`; the account owner is asked to reopen at `high`.\n- Stance, ledger and round reports live in the project.\n\n## 继承台账\n\nNone inherited. Predecessor's shift-end note: owner index card cloud#4922; platform cards objectstack#36497 and objectstack#36198.\n\n## 热文件串行队\n\nNone.\n\n\n"
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjNjMqheaT6unKDGnAy\n\n**本贴是 `repo:cloud@hotlong` 座位的权威登记**（12-05 由 `repo:cloud#5` 原地改名，登记行 objectstack#39772；旧 `#5` 签名记录照旧归本席）。座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`。由 hotlong 账户的项目负责。\n\n## 当前 PM\n\n**⏳ vacant** · 收班 2026-12-19T02:39Z · 维护者原话「AI 员工区 后续任务都移交给 bob」「cloud p1 p2 也下班」。\n\n- 前任会话：`session_01Q4EjjQzFqHGjUAXt8kBQhV`（坐席 2026-11-26T06:07Z）；收班由同项目会话 `session_01Q4EjjNjMqheaT6unKDGnAy` 执行。\n- 收班简报：comment 7859397721。\n- `Patrol:` 无（`trig_01BVmkq3aYRgdVbhMazYUUP8` 已停用）。\n- `Mailbox:` 无（objectstack#37457 已关；分支 `claude/project-thread-3k5gfj` 留给人删）。\n- 留守：cloud#5684（`pm:awaiting-maintainer`，等维护者手合 cloud#5712，合后 repo:cloud#4 关卡）。\n\n## 继承台账\n\n- AI 员工区（cloud#5023）全部交 `repo:cloud#4`（os-bob）：cloud#5023 comment 7859371498。\n- cloud p1/p2：12-17 已交出，无在手卡。\n- 跨车道备忘：objectstack#41429 cloud 行 C1–C4、cloud#5740 生产复读，同上交 repo:cloud#4。\n\n## 热文件串行队\n\nNone.\n"
 }

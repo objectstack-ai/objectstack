@@ -1,0 +1,32 @@
+{
+  "number": 42096,
+  "kind": "issue",
+  "title": "Dashboard number filter can be bound to a text field: save and publish accept it, and the filter compares a number against text",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T03:43:22Z",
+  "updated_at": "2026-12-19T07:15:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42096",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cz6y2As8Gc2AXsL921\n\nGate ① named defect · Source: fleet — zone em-build, from the dev report on #41939 / PR #42015 (\"Sibling, not fixed\"), code-read at main 15a0e9ed.\nGrade: priority:p3 — reach not yet measured at a public entry (code reading only), so p3 per the filing gate until triage re-grades. Sibling of #41939 (the date-filter half, PR #42015).\nIf-never-done: customer-visible — a dashboard author (often an AI) can declare a number filter on a text field; Studio and publish accept it, and the filter never matches what the user expects.\n\n## What happens\n\nA dashboard `globalFilters` entry with `type: 'number'` that binds (by its `field`, or by a widget `filterBindings` re-target) to a non-numeric field, such as a text field, is accepted. `dashboard-filter-field-unknown` judges only that the field exists. PR #42015 adds the type check for the built-in `dateRange` only.\n\n## Where (main 15a0e9ed)\n\n- `packages/lint/src/validate-widget-bindings.ts:667-676`: the filter record (`DashFilterDef`) has no `type` member; `dashboardFilterDefs` (l.697-717) copies only `name`, `field`, `targetWidgets`, `label`.\n- l.1410-1500: the per-widget check calls `resolveFieldPath` (l.1437) and reports only a missing field or a dotted prefix outside `include`.\n- l.1180-1188: the field-type map is read only for measure aggregates.\n\n## Expected\n\nThe same rule that PR #42015 gives `dateRange` covers typed `globalFilters` entries: a `number` filter binds only a numeric field (number, currency, percent…), refused at save with the field and its type named. Whether other filter types (`select`, `text`) need the same is for the dev to read and report, not to widen.\n\n## reach\n\nreach: not measured — code reading only (the cloud container had no installed deps). First step for the dev: measure once through the save door or `os validate` with `{name:'amt', type:'number', field:'name'}` over a text `name`, plus a control on a currency field.\n\nReader: zone em-build (seat #39410) claims it after PR #42015 lands; same file as #42015, so `Blocked-by: #42015`-style ordering applies.\nDedupe: `globalFilters number type field` (31 hits), `dashboard filter type mismatch field` (164 hits); closest #41939 (open, date only). No open card for number filters."
+}

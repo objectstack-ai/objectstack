@@ -1,0 +1,36 @@
+{
+  "number": 42093,
+  "kind": "pull_request",
+  "title": "fix(console): one line between a settings group header and its first setting",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T03:24:52Z",
+  "updated_at": "2026-12-19T04:12:23Z",
+  "closed_at": "2026-12-19T04:12:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T04:12:22Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42093",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D8kQ9h9MQnSBn8v1Qu3tsTd)_\nFixes #42031\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员打开带分组的设置页(如 AI 模型服务、公司信息),分组标题下原来有两条分隔线,现在只有一条,电脑与手机都一样。\n- 属于设置页界面打磨,替维护者在云端评审里指出的重线问题收尾。\n- 只影响分隔线的画法;万一出错最多是分组标题下少一条线,可直接撤回。\n- 无\n\n## What changes\n\n- The `group` arm of `SettingsField` no longer renders its own `Separator` under the group title. The field list in `SettingsView` is `divide-y`, which already draws the border above every item but the first, so the header and its first setting were separated by two lines; now the list's rule is the only one.\n- The header's bottom padding goes from `pb-2` to `pb-3`, keeping the gap the old `Separator className=\"mt-3\"` left between the description and the line.\n- A page that opens with a group still shows no line above the group title (`divide-y` skips the first item).\n- The unused `Separator` import is dropped. `SettingsView` is not touched.\n\n## Tests\n\n- New pin `ui/apps/console/src/pages/settings/__tests__/SettingsView.groupOneLine-42031.test.tsx`: renders `SettingsView` with a manifest that opens with a group and has a second group mid-page, counts the lines drawn between each header and the row under it (the list's `divide-y` rule plus any horizontal separator or border inside the header item), and asserts 1; asserts 0 above the opening group.\n- Red before / green after (ablation via `node scripts/ablation-replace.mjs`, re-inserting a separator element identical in DOM to the removed Radix `Separator`, auto-restored, `git diff HEAD` empty after): red `AssertionError: expected 2 to be 1` (1 failed, 1 passed); green after restore.\n\n<details><summary>Readings at head 19cec00d</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 apps/console/src/pages/settings/` (verify lock): `Test Files 55 passed (55)`, `Tests 561 passed (561)`, VERDICT command-exit 0.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/` (derived family): `Test Files 174 passed | 2 skipped (176)`, VERDICT command-exit 0.\n- `node scripts/pm/dispatch-gates.mjs --ran`: 37 derived, 34 run, 3 NOT-MEASURED, 0 UNRUN.\n- NOT MEASURED: `node scripts/check-adr-0087-registration.mjs --self-test`, `pnpm check:changeset-gate-self-tests`, `pnpm check:query-options-erasure`, reason: each timed out (240 s / 280 s) on the shared 4-core box; CI runs them.\n- NOT MEASURED: `pnpm --filter @object-ui/console run type-check`, reason: the local tree has no built `@object-ui/*` package declarations (1041 errors, all TS2307/TS2882 missing-module and their TS7006 fallout, none tied to this diff); CI `Type Check UI` is the reading.\n\n</details>\n\n## Screenshots\n\nShowcase app (`--seed-admin --fresh`), Console dev server proxied to it, light theme. The open edition has no \"AI Building\" page (that page is cloud's), so the AI Model Service page (15 groups) and Company Information stand in.\n\n- `/mnt/project-files/seat-39410/em-ux2/42031/ai-desktop-light-before-midgroup.png` — 1440×900, light, AI Model Service, before: two lines under \"Structured output\".\n- `/mnt/project-files/seat-39410/em-ux2/42031/ai-desktop-light-after-midgroup.png` — 1440×900, light, same view after: one line.\n- `/mnt/project-files/seat-39410/em-ux2/42031/ai-phone-light-before-midgroup.png` — 390×844 @2x, light, before: two lines under \"Structured output\" and \"Generation defaults\".\n- `/mnt/project-files/seat-39410/em-ux2/42031/ai-phone-light-after-midgroup.png` — 390×844 @2x, light, after: one line.\n- `/mnt/project-files/seat-39410/em-ux2/42031/ai-desktop-light-after.png` — 1440×900, light, page top: opening group \"Providers\" has no line above it, one below.\n- `/mnt/project-files/seat-39410/em-ux2/42031/ai-phone-light-after.png` — 390×844 @2x, light, page top.\n- `/mnt/project-files/seat-39410/em-ux2/42031/company-desktop-light-after.png` — 1440×900, light, Company Information (group with no description).\n- `/mnt/project-files/seat-39410/em-ux2/42031/company-phone-light-after.png` — 390×844 @2x, light, Company Information.\n\nQuality lines (judged on the after shots):\n1. Content in a section: pass — fields sit in the page's content column under the page header; unchanged by this diff.\n2. Action beside its object: pass — each control sits in its own row; unchanged.\n3. Lists as blocks: pass — settings are rows separated by rules, now one rule per boundary.\n4. State as badge or muted meta: pass — no state text introduced.\n5. No large blank areas on desktop: pass — column page; side margins are the column layout's.\n6. ui-spec: pass — no new type size or colour; the remaining line is the list's `border` token; one page title.\n\n## Acceptance notes\n\n- None filed. The card's file/line pointers are restated here by symbol only (cross-file line addresses are banned in bodies by `ui/AGENTS.md` #11).\n\n## Verification\n\nRead first: `ui/apps/console/src/pages/settings/SettingsField.tsx` (the `group` arm — the only risk hunk: header spacing), then the new pin test.\n\nTwo-minute check: `pnpm --dir ui exec vitest run apps/console/src/pages/settings/__tests__/SettingsView.groupOneLine-42031.test.tsx` — expect 2 passed. Or open Setup › AI Model Service: one line under each group title.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czCqVXnf6vELgV7cPg\n"
+}

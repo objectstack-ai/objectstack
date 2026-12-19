@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:queue",
-    "priority:p3"
+    "pm:blocked",
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T09:51:27Z",
-  "updated_at": "2026-12-18T10:18:47Z",
+  "updated_at": "2026-12-19T06:37:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41985",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Why\n\nSince objectstack#36902, a person's Save on an agent publishes at once: `detailSaveAtOnce.ts` writes the draft, then publishes that one item. A person in Studio therefore almost never has a pending draft. Agent drafts now come only from the AI copilot or MCP.\n\nThe agent test panel (`ui/packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.tsx:123-130`) always offers 「运行哪个版本：已发布版本 / 草稿（未发布的修改）」. That causes two problems:\n- With no draft pending, choosing 草稿 is answered by the host's `draft_not_found` refusal in the hosted run route.\n- The hint `engine.agentRun.version.draftHint` (zh.ts:3011, en.ts:3355) tells the user to press 「保存草稿」 first. That button no longer exists; `engine.studio.saveDraft` is referenced only by a locale test.\n\nMaintainer ruling, 2026-12-18, decision card in the project thread: the option \"Accept the gap\" was chosen. A person's edit to an agent is tried only after Save makes it live, and try-before-live is NOT restored. So ADR-0164's line that an administrator can see the AI's answer before publishing (`docs/adr/0164-customer-agents.md:201`) now holds only for AI-authored drafts.\n\n## What to build\n\n1. Show the version picker only when the agent has a pending draft (the page already reads it). With no pending draft, the panel runs the published version and shows no choice.\n2. When a draft is pending, it is an AI or MCP draft. Rewrite the draft hint in zh and en to say so. For example: 「试的是 AI 助手保存的草稿，只预览，不写入。」 / \"Tries the draft the AI assistant saved; preview only, nothing is written.\"\n3. Remove the 「保存草稿」 wording everywhere it is user-facing.\n4. ADR-0164: add a short dated note at line ~201 recording the ruling above (governed; maintainer hand-merge). Alternatively, leave a dated line in the card for the next ADR pass, if the seat prefers.\n\n## Acceptance\n\n- An agent with no pending draft: the test panel shows no version picker, and a run uses the published version.\n- An agent with an AI draft: the picker is shown, and the hint names the AI draft.\n- No user-facing string mentions 保存草稿.\n- Tests pin both states. zh-CN desktop and phone screenshots go in the PR.\n\nPart of cloud#5879 follow-ups (#41770)."

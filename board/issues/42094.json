@@ -1,0 +1,37 @@
+{
+  "number": 42094,
+  "kind": "pull_request",
+  "title": "fix(spec): retry the shallow anchor fetch on timeout and name why it failed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T03:34:47Z",
+  "updated_at": "2026-12-19T04:34:46Z",
+  "closed_at": "2026-12-19T04:34:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T04:34:44Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42094",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DQkTDtmFmro5A7Y7RaSMqRp)_\nFixes #42092\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只影响平台自身规格包在浅检出 CI 任务里的构建,取锚点提交的那一次拉取超时后会自动重试,失败时说明原因。\n- 属于合并队列稳定性;替排队的 PR 解决规格构建偶发超时被踢出队列的问题。\n- 出错时构建仍会拒绝并写明原因,行为与今天相同只是多了原因;可直接撤回。\n- 无\n\n## What changes\n\n- `ensureCommitPresent` (the shallow path's one-commit `git fetch --depth=1 origin REV`) now retries a fetch the runner killed at its 60 s limit, up to `BLOB_PREFETCH_ATTEMPTS` (3) times, the same shape as `prefetchMissingBlobs`. A fetch git answered (refused, no remote) is not retried.\n- It returns `{ present: false, why }` instead of `false`, with `why` in `describeGitFailure`'s words (a timeout names its limit and the attempt count). Both callers print it: the shallow refusal in `resolveBaselineWithoutMergeBase` gains a `Why:` line (and no longer says \"the remote did not serve it\"), and the `verifyCommittedSurfaceBase` notice names the reason in parentheses.\n- The function moved from `build-schemas.ts` into `scripts/lib/sharded-artifacts.ts`, beside `prefetchMissingBlobs`, so its retry can be unit-tested with a fake git runner (the script itself cannot be imported, and a real timeout costs a minute per attempt). Its body and the `--depth=1` rationale are unchanged apart from the loop.\n- No `.github/workflows/**` change. Scripts are not in `@objectstack/spec`'s `files[]`, so nothing published changes: `skip-changeset`.\n\nRead first (by risk):\n1. `packages/spec/scripts/lib/sharded-artifacts.ts`, `ensureCommitPresent`: the retry loop and the three `why` branches.\n2. `packages/spec/scripts/build-schemas.ts`, `resolveBaselineWithoutMergeBase`: the refusal text.\n3. `packages/spec/scripts/build-schemas-check-mode.git-topology.test.ts`, the new `ensureCommitPresent` block.\n\n## Tests\n\n<details><summary>Targeted runs at 6687ff87</summary>\n\n- `vitest run --project repo scripts/build-schemas-check-mode.git-topology.test.ts -t 'ensureCommitPresent|cannot read refuses'`: 5 passed, 16 skipped. Four new unit cases (no fetch when present; one timeout then a landed retry gives present after 2 fetches; all attempts time out gives 3 fetches and a reason naming `timed out on all 3 attempts` and `git timed out after 0.05 s`; an answered refusal is not retried and carries git's stderr), plus the existing shallow-refusal case now asserting `fetching it failed` and a `Why:` line naming the missing origin.\n- `vitest run --project repo scripts/sharded-artifacts.test.ts`: 35 passed.\n- `pnpm --filter @objectstack/spec typecheck` (tsc, scripts typecheck, test typecheck): exit 0.\n- Ablation: retry loop reduced to one attempt gives 2 red (`expected 1 to be 3`, `expected present false to equal present true`); dropping the `Why:` line from the refusal gives 1 red (`to match /Why: .*origin/`). Both restored.\n</details>\n\n## Acceptance notes\n\n- The dogfood job itself (merge_group only) is the real reach; it is not run on this PR. The fix is in the shared function, so every shallow job that reaches the spec build without a history fetch gets it.\n- The same queue run had an independent `Test UI (15/16)` network-escape failure; not addressed here.\n\n## Verification\n\nTwo minutes: `cd packages/spec && pnpm exec vitest run --project repo scripts/build-schemas-check-mode.git-topology.test.ts -t ensureCommitPresent`; expect 4 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cz6y2As8Gc2AXsL921\n"
+}

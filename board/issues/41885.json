@@ -13,17 +13,18 @@
   "labels": [
     "area:ai",
     "pm:queue",
+    "pm:retriage",
     "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T03:38:12Z",
-  "updated_at": "2026-12-18T08:42:55Z",
+  "updated_at": "2026-12-19T02:50:48Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41885",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbGoh6tpGfshK9bGfH\n\nFiling gate: ③ (maintainer ruling) · Source: the maintainer tapped 「平台固定语料基准」 at 2026-12-18T02:49Z, recorded as ruling 7828487150 on #41778 (row 4).\nType: Task · area:ai · priority:p1 (row of p1 #41778) · Parent: #41778 (row 4 is rewritten to point here) · Reader: zone ob-ai of `repo:objectstack@os-bill`.\nDedupe: `repo:objectstack-ai/objectstack is:issue knowledge retrieval benchmark` — #38346 (topic, measured not changed), #39853 (customer-data reading), #41021 (hybrid weight sweep, awaiting maintainer).\n\n## Business reason\nKnowledge retrieval quality has no measurement on our side; the only reading came from a customer's data (#39853). Measured in dev report 7826973177: the scenario runner boots with no embedder, so knowledge search answers 503 there, and `knowledge-turso` needs an embedder in every mode.\n\n## Ask (verbatim from the ruling)\n- A **platform fixed-corpus benchmark**: a fixed Chinese and English corpus with expected articles per question, scored hit@3, reported per retrieval mode (vector / keyword / hybrid). It runs separately from the scenario-card builds, so a build failure never blanks the reading.\n- The embedder is **operator-supplied** through the OpenAI-compatible embedder (a cloud endpoint, or local Ollama, is configuration). With none configured, the run records \"not measured\", never 0. The scenario runner gains no embedder credential.\n- It needs a **named routine slot**, or nobody runs it: name the slot (which seat, how often) in the routine text.\n\n## Done when\nThe benchmark and its offline-testable scorer (with a discrimination test over recorded hits) have landed, the routine slot is named, a first reading (or a \"not measured\" record) is linked, and row 4 of #41778 is ticked with a link here."

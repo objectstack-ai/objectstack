@@ -2,9 +2,9 @@
   "number": 42046,
   "kind": "pull_request",
   "title": "fix(console): Setup describes platform capabilities in the console's language",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T18:03:59Z",
-  "updated_at": "2026-12-19T01:18:51Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 9,
+  "updated_at": "2026-12-19T03:40:46Z",
+  "closed_at": "2026-12-19T03:40:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T03:40:44Z",
+  "comments": 14,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42046",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DG76emzmXhPNSvMu6YbYMhL)_\n\nFixes #41608\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:中文(及其他 10 种语言)控制台里,权限集「系统功能」页每个平台能力下面的说明文字,从英文改为当前语言;能力选择器的悬停说明同样。应用自己声明的能力仍显示其自带说明。\n- 为什么做:#41685 只翻译了能力名称,说明仍是英文;这是该卡剩下的一半。\n- 出错会怎样:最坏情况是说明退回英文显示,不影响任何授权结果;可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n- `@object-ui/i18n`: every shipped pack (11) gains `capability.description.<key>` for the twelve `PLATFORM_CAPABILITIES` members, same key alphabet as `capability.label` (dots become underscores). `en` restates the registry's description verbatim; `zh-Hant` is the generator's output from `zh-Hans` (`gen:zh-hant`).\n- `@object-ui/fields`: `capabilityDescriptionOf(t, name, registryDescription)` and `useCapabilityDescription()` beside `capabilityLabelOf` / `useCapabilityLabel`, same curated membership. A curated name reads the pack; any other keeps its registry description; provider-less, the registry text stands in. The picker's hover text uses it.\n- `@object-ui/app-shell`: `SystemFunctionsTab` (Setup and Studio set pages) resolves each row's description through `useCapabilityDescription()`.\n- `ui/scripts/check-i18n-call-site-keys.mjs`: the `capability.description.` family is registered against `CURATED_CAPABILITY_LABELS`, so its 12 members are checked exactly against `en` (the gate refused the new template as an unregistered family without it).\n- The gate: `CapabilityMultiSelectField.specParity-6285.test.tsx` gains `[#41608] every shipped locale pack describes every platform capability`: `en` equals the registry text member for member, every pack carries exactly the platform set with non-empty text, and no non-`en` pack carries the English copied in.\n\n## Why\n\nThe card's Done-when names labels and descriptions; PR #41685 delivered labels (Release 7792845979 names this owed half).\n\n## Verification\n\nRun at `ad0b1b6c` (base `5401e5cf`):\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/fields/src/widgets/ packages/app-shell/src/views/setup/permission-sets/ packages/app-shell/src/views/setup/positions/ packages/i18n/ packages/app-shell/src/views/studio-design/access/ scripts/__tests__/check-i18n-call-site-keys.test.ts`: 297 files / 4211 tests passed on the first run; the 8 files that failed there failed on unbuilt workspace deps (`@objectstack/lint`, `@objectstack/client`); after building those, `setup/permission-sets/ setup/positions/ studio-design/access/`: 16 files / 289 tests passed.\n- `node ui/scripts/check-i18n-call-site-keys.mjs`: exit 0 (21 static vocabularies, 135 members checked exactly).\n- Ablation: `SystemFunctionsTab` mapped back to the registry description: `in a Chinese console, the zh pack names the platform capabilities` red (1 failed); restored.\n- `pnpm check:test-source-alias`: exit 0 at `fad5b13a` (CI's first run was red here: the edited `SetupPermissionSetsPage.test.tsx` now pays `@objectstack/formula/formula-return` at module top, beside its other collection-time imports).\n- NOT MEASURED locally, left to CI: package type-check (`@object-ui/i18n` type-check needs built `ui/packages/core` declarations in this container).\n\n## Screenshots\n\nShowcase app (`objectstack dev --ui --seed-admin`, fresh database, admin), built at `ad0b1b6c` (source change identical at `fad5b13a`). Setup › 权限集 › 组织管理员 (`organization_admin`) › 系统功能, light theme. Files under `/mnt/project-files/seat-39410-12-18/card-41608/` (project file share):\n\n- `zh-1440.png`: zh-CN, 1440. Every platform capability row shows its Chinese description under the Chinese label; the two showcase-declared capabilities keep their declared English description with the 声明 badge; the long `view_all_audit_log` and `manage_mailboxes` descriptions wrap inside the row and the switch stays at the row's right.\n- `de-1440.png`: de, 1440, same tab.\n- `de-390-audit.png`: de, 390, scrolled to `view_all_audit_log`: the longest description (German) wraps within the row, no overflow or clipping; the switch stays beside the label.\n\n## Acceptance notes\n\n- `Clause-②: yes` (widening): two new published exports in `@object-ui/fields` and twelve new published keys per pack (`TranslationKeys = typeof en`); L2 at `TIER_DEFAULT` owed.\n- The view-audience capability picker in the share dialog is not covered (as Release 7792845979 says).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cybx1uKmadBfUo61LF\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cybx1uKmadBfUo61LF -->\n"

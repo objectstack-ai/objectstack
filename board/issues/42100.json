@@ -1,0 +1,35 @@
+{
+  "number": 42100,
+  "kind": "pull_request",
+  "title": "test(console): keep the 401-block fetch double up until the tree unmounts",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T04:37:22Z",
+  "updated_at": "2026-12-19T05:27:53Z",
+  "closed_at": "2026-12-19T05:27:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T05:27:51Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42100",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DQkTDtmFmro5A7Y7RaSMqRp)_\nFixes #42099\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改控制台的一个测试文件,产品行为不变。\n- 为什么做:合并队列里这个测试偶发误报网络逃逸,把无辜的 PR 踢出队列。\n- 出错会怎样:只影响这一个测试的稳定性,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n`ui/apps/console/src/components/ProtectedRoute.signOutListState-29174.test.tsx`, test-only, one hunk.\n\nThe objectstack#32138 block had its own `afterEach(() => vi.unstubAllGlobals())`. Vitest runs `afterEach` hooks innermost first, so that hook put the real `fetch` back **before** the file's top-level `afterEach` ran `cleanup()`. The login page fires `GET /api/v1/auth/bootstrap-status` from a passive effect (`useBootstrapProbe` in app-shell, enabled once the auth config is read). When a test in that block ended with that effect still pending (the test only waits for the Email field to show), the unmount in `cleanup()` flushed the effect onto the real `fetch`. happy-dom then sent it to `http://localhost:3000`, and the network-escape guard failed the test. This is the ordering the guard's own message describes (objectui#7439): call `cleanup()` before unstubbing.\n\nThe fix removes the block-level teardown, so the file-level hook takes the double down in the right order: `cleanup()`, then `restoreAllMocks()`, then `unstubAllGlobals()`. The block's own `beforeEach` double (which answers every request, bootstrap-status included) now stays up until the tree is unmounted. The guard is unchanged and no product code changes.\n\n## Tests\n<details><summary>Local reproduction attempts and runs after the fix</summary>\n\n- CI evidence: job 155598761354 (run 50428607847) failed on `a 401 on in-app navigation returns to the login page (objectstack#32138) > the session ended on the server: a click on a Home tile …`, with `Network escape … /api/v1/auth/bootstrap-status`. That test is in the one block whose teardown ran before `cleanup()`.\n- Before the fix I could not get the escape locally. I ran the file 2 times, then again with a 50 ms await widening the window in the inner `afterEach`, again with `getConfig` delayed 20 ms, and again with the failing test at `repeats: 60` under 6 CPU-burner processes. All 12/12 green. Instrumenting the stub showed that locally the probe always runs before `findByLabelText('Email')` resolves, so the race needs CI's timing. **Reproduction: NOT MEASURED locally.**\n- After the fix, on the base 8c1b17e6 plus this diff: `npx vitest run --maxWorkers=2 apps/console/src/components/ProtectedRoute.signOutListState-29174.test.tsx` 3 times: `Tests  12 passed (12)` each time, `VERDICT command-exit 0`.\n- Console type-check: NOT MEASURED locally, because `tsc --noEmit -p ui/apps/console` needs the `@object-ui/*` dist closure, which was not built (1209 errors, 901 TS2307 module-not-found). The diff only removes a hook and adds a comment. CI's type-check job owns this.\n</details>\n\n## Acceptance notes\n- No changeset: a test file is not in any package's `files[]`. Labelled `skip-changeset`.\n- Escape guard: not touched.\n\n## Verification\nTwo-minute check: `cd ui && npx vitest run apps/console/src/components/ProtectedRoute.signOutListState-29174.test.tsx`. Expect 12 passed and no `Network escape` line. Read first: the removed `afterEach` in the `objectstack#32138` describe block.\n\nHead: 78251944f79987144fb6cf1ef84b5c5a636ba12c\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cz6y2As8Gc2AXsL921\n"
+}

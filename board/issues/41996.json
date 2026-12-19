@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:queue",
-    "priority:p3"
+    "pm:dispatched",
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T11:20:51Z",
-  "updated_at": "2026-12-18T12:18:12Z",
+  "updated_at": "2026-12-19T07:05:18Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41996",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (boundary left by a card build) · Source: fleet\nType: Task · area:build · Grade: p3 — the BOUNDARY pinned by PR #41991 (#33529) under the zone's one-verdict ruling, noted in L1 7838829067. Sweep row.\nIf-never-done: wrong-data — `previous.n > 5` on a required column, in a beforeInsert/afterInsert hook condition, passes build and publish and faults at run time (`previous` is null on insert).\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open previous insert hook required column ordering arithmetic` — none.\n\n## Business reason\n#33529's new scope pass leaves `previous` operands inside ordering and arithmetic to the null guard, so that a predicate never gets two verdicts. The null guard judges only nullable columns, so on a required column nothing refuses the insert-time read.\n\n## Work\n- Close the gap without a second verdict: either the null guard treats `previous.*` on an insert event as nullable whatever the column (`packages/lint/src/validate-expressions.ts` / `validate-null-guards.ts`), or the scope pass (`validate-hook-condition-scope.ts`) takes those operands when the null guard would not report. Build == door.\n- Flip the BOUNDARY pin in `validate-hook-condition-scope.test.ts` to a LIT; keep the flow-null-guards pin at exactly 1.\n- Also (L2 N2, record 7838902115 on PR #41991): the hand-off to the null guard leaves an ordering operand of `previous` unjudged on a hook the null guard has no column index for (`object: '*'`, or an object the stack does not declare). Cover it in the same fix.\n\n## Acceptance\nThe required-column case is refused once, at both doors. A declared narrowing lands Tier H.\n"

@@ -1,0 +1,32 @@
+{
+  "number": 42108,
+  "kind": "pull_request",
+  "title": "test(approvals): pin the revision-limit reject identity for key and AI-account senders",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T07:18:27Z",
+  "updated_at": "2026-12-19T08:12:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42108",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxowKGJAZK2mJ8kKuL\n<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DMfzycZPDn2kGVk1sKs7HVi)_\nRefs #41842\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只加测试和改一段代码注释，审批「退回修改」到上限后的行为不变。\n- 落实「保持现状补测试」的裁决：替审批流程把密钥、AI 账号退回到上限时以发起人身份执行驳回步骤这一现状钉住。\n- 出错只会让测试误报，不影响任何用户；可直接撤回。\n- 无\n\n## What changes\n\n- New `packages/plugins/plugin-approvals/src/revision-limit-reject-identity-41842.test.ts`: on the real `AutomationEngine` (a `whoami` node on the reject edge, `maxRevisions: 0`), two pins per ruling 7862459638 — an API-key sender and an AI service-account sender (`principalKind: 'agent'`) past the revision budget: the reject segment runs as the request's submitter, and the `revise` and `reject` audit rows name the sender. Plus one CONTROL: a signed-in sender's reject segment runs as that sender, so the harness is shown to tell the two apart.\n- `approval-service/decision-delegation.ts`: the `refuseDelegatedSendBack` docblock no longer says the past-budget rejection always runs as the submitter; it states the ADR-0165 D6 split (a signed-in or action-link sender runs it as the sender; a key, AI-account, unmarked or delegated sender leaves it on the submitter). Comment only.\n- The ADR-0165 sentence the ruling also owes is not here: `docs/adr/**` is governed and rides the ADR revisions card.\n\n## Tests\n\n<details><summary>pins, control, and a mutation that turns the two pins red</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/revision-limit-reject-identity-41842.test.ts`: `Tests  3 passed (3)`, VERDICT command-exit 0.\n- Mutation (on disk, restored after): `const sender = actingUserId(context) ?? undefined;` in `sendBack` (every sender named, option B): `Tests  2 failed | 1 passed (3)` — both pins red, CONTROL green.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0; `check:test-typecheck` OK (the test layer compiles under `tsconfig.test.json`).\n\n</details>\n\n## Acceptance notes\n\n- **Engine-double ledger:** `check:engine-double-contract` needed the new file's pinned `update`/`delete` double. The claim was amended to `scripts/engine-double-contract.pinned.json` and fix-round commit `998ce6e6` adds exactly those two entries (`node scripts/check-engine-double-contract.mjs --write`); the check is green at `998ce6e6`.\n- The inline comment at the top of `sendBack` in `approval-service.ts` (\"a send-back's segment runs as the run's submitter\") carries the same stale reading; outside the claim's surface, left for the seat.\n- Not measured locally (prerequisite, CI runs them): `check:dual-build-cjs-loads`, `check:i18n` (no full build), `check:query-options-erasure` (local timeout), `check-plugin-teardown-shape --self-test` (shallow clone).\n\n## Verification\n\nRead first: the new test file's `sentBackAtTheLimit` helper; the docblock hunk.\nTwo-minute check: run the vitest line above — expect `3 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxowKGJAZK2mJ8kKuL\n\n"
+}

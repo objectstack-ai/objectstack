@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-19T01:19:54Z",
-  "updated_at": "2026-12-19T01:19:54Z",
+  "updated_at": "2026-12-19T04:14:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42083",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nFiling gate: ② review follow-up with a named location · Source: fleet (PR #42060 for #41377, its Acceptance notes: \"the reassign door's separate 'already a pending approver' refusal … the picker still offers\").\nIf-never-done: customer-visible — an approver reassigning a request picks a colleague from the picker, and the server refuses the save because that colleague is already a pending approver on the request.\n\n## 维护者速读\n- 是什么：审批转派时，选人框仍会列出「已经是待审人」的人，选了之后服务端才拒绝。\n- 为什么：#41377 / PR #42060 已让选人框不再列出提交人本人；「已是待审人」是另一条按人拒绝的规则。它是一个名单，不是单值，不能复用那条单值过滤的通道，所以需要另外的办法。\n- 要你做什么：无。\n\n## What\nThe reassign door in `packages/plugins/plugin-approvals` refuses a target who is already a pending approver on the request. The reassign picker built in PR #42060 filters out only the submitter, through a scalar `{ $record }` comparand, which cannot express a list (`in` / `notIn`). The picker still offers the pending approvers. The fix serves the refused set in a shape the picker can apply, or filters it on the client from what the request row already serves. The door stays the authority.\n\nPremise re-check: on main after PR #42060 merges, open a request with two pending approvers, start a reassign as one of them, and see whether the other is offered.\n\nBlocked-by: #42060\n\nDone when: the picker does not offer a person the door refuses as already pending, the door's refusal is unchanged, and a test pins both."

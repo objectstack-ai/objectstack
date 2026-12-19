@@ -2,8 +2,8 @@
   "number": 42078,
   "kind": "issue",
   "title": "Studio: view column inspector align, pinned and summary options read English in zh-CN",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,24 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T00:03:01Z",
-  "updated_at": "2026-12-19T00:35:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T06:31:31Z",
+  "closed_at": "2026-12-19T06:31:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42078",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nFiling gate: ② review follow-up with a named location · Source: fleet (PR #42045 for #41738, its zh-CN captures at head `97a944d5`).\nIf-never-done: customer-visible — a Chinese-locale admin designing a list view in Studio picks column alignment, pinning and summary from option lists that read `left`, `center`, `right`, `count`, `count_empty`, … in English beside an otherwise Chinese inspector.\n\n## 维护者速读\n- 是什么：Studio 视图设计器的列检查器里，「对齐」「固定」「汇总」三个下拉的选项在中文界面下仍是英文（left/center/right、count/max 等 13 项）。\n- 为什么：#41738 已把行标签和帮助文字译成中文，选项值的显示名还没译；「显示」下拉已是中文，可作对照。\n- 要你做什么：无。\n\n## What\nIn the view designer's column inspector (`/studio/~all/metadata/view/<view>`, a column selected), the option lists of the `align`, `pinned` and `summary` selects show raw enum tokens in zh-CN, while the prefix `display` select shows Chinese. Captures (project files, the L1 thread reads them): `/mnt/project-files/seat-39410/em-ux2/42045/zh-desktop-2-align-open.png`, `zh-desktop-3-pinned-open.png`, `zh-desktop-4-summary-open.png` and the `zh-phone-` set; English baselines `en-desktop-*`.\n\nPremise re-check: open that route in zh-CN on main after PR #42045 merges, expand each of the three selects.\n\nBlocked-by: #42045\n\nDone when: in zh-CN every option of the three selects reads Chinese (desktop and 390 px phone), the stored values stay the enum tokens, and the option-name test pins them."

@@ -1,0 +1,34 @@
+{
+  "number": 42097,
+  "kind": "issue",
+  "title": "Studio widget inspector offers dataset dimension names as filter bindings, then save refuses them as unknown fields",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T03:43:52Z",
+  "updated_at": "2026-12-19T08:11:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42097",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cz6y2As8Gc2AXsL921\n\nGate ① named defect · Source: fleet — zone em-build, from the dev report on #41939 / PR #42015 (\"Sibling, not fixed\"), code-read at main 15a0e9ed.\nGrade: priority:p3 — reach not yet measured in the running Studio (code reading only), so p3 per the filing gate until triage re-grades.\nIf-never-done: customer-visible — an admin picks a value Studio offers for a widget's filter binding and the dashboard then refuses to save.\n\n## What happens\n\nIn Studio's dashboard widget inspector, the per-filter override picker lists the dataset's DIMENSION names. The picked value is stored as `filterBindings[filter] = dimensionName`. The lint rule and the runtime both read that string as an object FIELD name. For a dimension whose name differs from its field (e.g. `{ name: 'sector', field: 'industry' }`), Studio offers `sector`, and save refuses: `dashboard-filter-field-unknown` \"binds dashboard filter … to field `sector` (via filterBindings), but object … has no field `sector`\".\n\n## Where (main 15a0e9ed)\n\n- Picker: `ui/packages/app-shell/src/views/metadata-admin/inspectors/DashboardWidgetInspector.tsx:246-249` builds `fieldComboOptions` from `semantics.dimensions` with `value: d.name`; passed as options near l.625; `setBinding` writes it (l.576-583).\n- The same file's `dimensionLabelOf` (l.736-738) already maps a dimension by its column (`field`, else `name`).\n- Judge: `packages/lint/src/validate-widget-bindings.ts` `effectiveFilterField` (l.727-741) → `resolveFieldPath` (l.1437) → error l.1484-1500.\n- Runtime: `ui/packages/core/src/utils/dashboard-filters.ts:851-862` (`resolveBoundField`) also reads the string as a field. Closed #16167 and #16256 settle that `globalFilters` resolve against the dataset object, so the rule and runtime are right and the picker is the bug.\n\n## Expected\n\nThe picker stores the dimension's column (its `field`, else its name), or lists the object's fields, so every offered value saves.\n\n## reach\n\nreach: not measured — code reading only. First step for the dev: reproduce once in Studio (or the inspector's component test) with a dimension whose name differs from its field, then a control where they match.\n\nReader: zone em-build (seat #39410).\nDedupe: `filterBindings dimension name field` (16 hits), `widget inspector filter binding dimension` (20 hits); related, not duplicates: #41939, #16167, #39732, #36373."
+}

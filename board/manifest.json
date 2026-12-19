@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-19T02:19:13.195Z",
+  "generated_at": "2026-12-19T08:17:52.159Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": true,
-      "cursor": "2026-12-19T02:04:01.124Z",
-      "since": "2026-12-18T20:00:42.983Z",
+      "cursor": "2026-12-19T08:02:34.699Z",
+      "since": "2026-12-19T02:04:01.124Z",
       "slice": 300
     },
     "history": {
@@ -20,28 +20,28 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-18T20:00:42.983Z",
-  "since_reason": "incremental from the previous run's next_since (2026-12-18T20:00:42.983Z)",
-  "next_since": "2026-12-19T02:04:01.124Z",
+  "since": "2026-12-19T02:04:01.124Z",
+  "since_reason": "incremental from the previous run's next_since (2026-12-19T02:04:01.124Z)",
+  "next_since": "2026-12-19T08:02:34.699Z",
   "resume": null,
   "counts": {
-    "issues_open": 496,
-    "issues_closed": 18939,
+    "issues_open": 498,
+    "issues_closed": 18956,
     "issues_transferred": 16,
-    "pulls_open": 53,
-    "pulls_closed": 20463,
-    "records": 39967
+    "pulls_open": 51,
+    "pulls_closed": 20478,
+    "records": 39999
   },
   "board": {
     "open_issues_count": 482,
-    "open_pull_requests": 48,
-    "read_at": "2026-12-19T02:19:05.413Z"
+    "open_pull_requests": 46,
+    "read_at": "2026-12-19T08:17:44.411Z"
   },
   "count_check": {
     "verdict": "ok",
     "reason": null,
-    "expected": 434,
-    "archived": 496,
+    "expected": 436,
+    "archived": 498,
     "shortfall": 0,
     "surplus": 0,
     "gone_ledger": 62,
@@ -52,10 +52,10 @@
     "pending_since": null,
     "reason": null
   },
-  "requests": 205,
+  "requests": 220,
   "run": {
-    "numbers_read": 107,
-    "files_written": 198,
+    "numbers_read": 119,
+    "files_written": 230,
     "walk_complete": true,
     "open_set_completed_here": false,
     "delta_ran": false,
@@ -65,8 +65,8 @@
     "reconcile": {
       "first": {
         "verdict": "ok",
-        "expected": 434,
-        "archived": 496,
+        "expected": 436,
+        "archived": 498,
         "shortfall": 0,
         "surplus": 0
       },

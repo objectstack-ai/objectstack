@@ -13,7 +13,7 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "needs-user-decision",
+    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:02:38Z",
-  "updated_at": "2026-12-19T00:46:34Z",
+  "updated_at": "2026-12-19T08:09:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41940",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41921 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:build · Bug · Impeded (a documented uniqueness is not enforced) · rare configuration · measured → priority:p3\nIf-never-done: customer-visible — a dashboard with two widgets sharing an id saves and publishes; every id-keyed reference (filterBindings, targetWidgets, design-mode selection, layout) then points at an ambiguous widget.\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `dashboard duplicate widget id` (open and closed issues) → 158 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nTwo widgets with one id pass save and publish though the spec documents the id as unique; anything keyed by widget id can then collide.\n\n## Finding\nQA-source: QA run (this record) · dashboards.strict-widget-rejects-stray-keys · observed beside the clauses (metadata draft/publish door)\n\nSeverity: low. Both widgets render today. Every id-keyed reference becomes ambiguous, though: filterBindings, targetWidgets, the design-mode selection, and per-widget layout.\n\nReproduction:\n1. POST /api/v1/packages/com.example.showcase/ensure-customization.\n2. PUT /api/v1/meta/dashboard/qa_probe_dup?mode=draft&package=com.example.showcase.custom with two metric widgets, both id \"aa\", on dataset showcase_task_metrics, values [task_count], at different layouts. The answer is 200, state draft.\n3. POST /api/v1/meta/dashboard/qa_probe_dup/publish?package=com.example.showcase.custom. The answer is 200 (Published draft).\n4. Open /_console/apps/com.example.showcase/dashboard/qa_probe_dup. Both tiles render (W 10, W2 10).\n\nExpected: the second widget with a repeated id is refused at save, with a named issue, the way the dashboard schema already refuses duplicate global filter names (refuseDuplicateGlobalFilterNames).\nActual: accepted at save and at publish.\n\nMechanism, as read: packages/spec/src/ui/dashboard.zod.ts:1121-1122 describes the id as \"Unique widget identifier (snake_case, used for targetWidgets references)\". The schema validates only its snake_case shape. No refinement over the widgets array checks uniqueness, while duplicate global filter names have one (dashboard.zod.ts:1704-1710).\n\nDedupe words: duplicate widget id, unique not enforced, dashboard widgets\n\n---"
