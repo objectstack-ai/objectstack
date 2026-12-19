@@ -77,12 +77,14 @@ import type { PackageClosureRegistry } from '@objectstack/metadata-core';
 
 /**
  * The metadata types whose writes judge field names against the storage fold
- * ({@link withDisabledExtensionsFolded}): the ones that only READ their
- * object's fields when they run and write no value into them. The reason for
- * each, and for every type left out, is at the call site in
- * {@link judgeRuntimeAuthoringRules}.
+ * ({@link withDisabledExtensionsFolded}). Two reasons put a type here. A
+ * `view`, a `dataset`, a `report` and a `dashboard` only READ their object's
+ * fields when they run and write no value into them. A `form` does write the
+ * fields its sections name, and is here because it left the `view` type
+ * (ADR-0159 D7) with those sections intact. The reason for each, and for every
+ * type left out, is at the call site in {@link judgeRuntimeAuthoringRules}.
  */
-const READS_FIELDS_AT_QUERY_TIME: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard']);
+const JUDGED_AGAINST_STORAGE_FOLD: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard']);
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -867,20 +869,32 @@ export async function judgeRuntimeAuthoringRules(
         //
         // A `dataset`, a `report` and a `dashboard` write are judged against
         // the same fold. Like a view, each READS its object's fields at query
-        // time and writes no value into them: a dataset's dimensions, measures
-        // and filter, a report's runtime filter and a widget's filter name the
-        // field, and while the package that adds it is off the analytics query
-        // over it is refused with a sentence naming that package, and
-        // re-enabling it serves the field again with no write. Judged against
-        // the served objects, every save of such a body (a label rename) was
-        // refused as a typo (`dataset-field-unknown`,
-        // `report-filter-field-unknown`, `widget-filter-field-unknown`) for as
-        // long as the package stayed off. A name no contributor declares is
-        // still unknown. The fold's own reason for leaving every other type
-        // out stands: a flow, a formula or a validation rule written while the
-        // package is off would read or write a value the served object does
-        // not carry. (The helper's own docblock predates these three types.)
-        objects: READS_FIELDS_AT_QUERY_TIME.has(singular) ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects,
+        // time and writes no value into them: a dataset's dimensions,
+        // measures, filters and `include`, a report's runtime filter and a
+        // dashboard's widget and dashboard-level filters name the field, and
+        // while the package that adds it is off the analytics query over it is
+        // refused, and re-enabling the package serves the field again with no
+        // write. Judged against the served objects, every save of such a body
+        // (a label rename) was refused as a typo for as long as the package
+        // stayed off: `dataset-field-unknown` (a dimension or measure field),
+        // `dataset-filter-field-unknown` (a dataset or measure filter key),
+        // `dataset-include-unknown` (an `include` path),
+        // `report-filter-field-unknown`, `widget-filter-field-unknown` and
+        // `dashboard-filter-field-unknown` (a `dateRange`, `globalFilters` or
+        // `filterBindings` field). Through the fold those names resolve, so
+        // the rules asked only of a resolved name
+        // (`dataset-field-not-included`, `widget-filter-field-not-included`,
+        // `dashboard-filter-field-not-included`,
+        // `dashboard-filter-field-unprovisioned`) now judge them as they do
+        // with the package on. A name no contributor declares is still
+        // unknown, except a leaf past a hop into an object this snapshot does
+        // not carry (the disabled package's own object), which the path
+        // resolver leaves unjudged, as it does for any such hop. The fold's own
+        // reason for leaving every other type out stands: a flow, a formula or
+        // a validation rule written while the package is off would read or
+        // write a value the served object does not carry. (The helper's own
+        // docblock predates these three types.)
+        objects: JUDGED_AGAINST_STORAGE_FOLD.has(singular) ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects,
         permissions,
         books,
         datasets,
