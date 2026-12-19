@@ -345,6 +345,9 @@ const MODULES = {
   // mounted by `AuthPlugin` straight on `IHttpServer`. It supplies its part of the
   // shared own-row delete door below and answers nothing itself, so it builds no body.
   'packages/plugins/plugin-auth/src/personal-view-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // [#39920] The calendar feed doors: every JSON answer through sendOk / sendError;
+  // the feed's own 200 is an iCal body, not an envelope.
+  'packages/plugins/plugin-auth/src/calendar-feed-routes.ts': { responses: 0, ok: 0, err: 0 },
   // [#40893] The task and note delete doors, the personal-view door's shape: core's own-row delete door answers.
   'packages/plugins/plugin-auth/src/task-note-routes.ts': { responses: 0, ok: 0, err: 0 },
 
