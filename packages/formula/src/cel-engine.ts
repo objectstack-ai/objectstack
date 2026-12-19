@@ -1802,6 +1802,24 @@ function typeMismatchIn(
       const operands = `${m[1]} ${operator} ${m[3]}`;
       // #3306 — date/duration ARITHMETIC against a number: always nulls, hard error.
       if (isDateArith(m)) {
+        // [#40820] A record read ordered against a number ahead of a bare
+        // date's arithmetic (`record.due_date > 5 && due_date + 1 > 0`): the
+        // bare typing leaves the record read `dyn` and meets the `+`. The
+        // record-root typing meets the `>` the run faults on first, as the
+        // all-root and all-bare spellings answer it. The mirror of the branch
+        // below.
+        if (options.dateOrdering && scope === 'flattened' && RECORD_ROOT_READ_RE.test(source)) {
+          const rootTyped = unsoundOverload(buildTypedEnv(bareTypes, 'flattened', 'timestamp', fieldCelTypes, throughEquality));
+          if (rootTyped && !isDateArith(rootTyped) && isDateNumberOrdering(rootTyped)) {
+            const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', true, faultSpans.get(rootTyped));
+            return {
+              operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
+              celType: 'timestamp', category: 'date-ordering',
+              field: read?.field ?? offendingField(source, bareTypes, 'timestamp', 'flattened', faultSpans.get(rootTyped)),
+              ...(read ? { root: read.root } : {}),
+            };
+          }
+        }
         return {
           operator, operands, celType: 'timestamp', category: 'date-arith',
           field: offendingField(source, bareTypes, 'timestamp', scope, faultSpans.get(m)),

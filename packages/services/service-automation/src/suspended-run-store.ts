@@ -848,7 +848,50 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
    */
   private async pruneFlowOverflow(flowName: string): Promise<void> {
     const max = this.maxTerminalRunsPerFlow;
-    if (!(max > 0) || typeof this.engine.delete !== 'function') return;
+    if (!(max > 0)) return;
+    // [#38303] One prune in flight per flow. Terminal writes that finish
+    // together (a bulk import firing a flow per row) each used to read the
+    // same overflow and repeat each other's deletes: 202 writes ran 6888
+    // deletes, 6785 of them answering not-found. A write that arrives while a
+    // prune of its flow runs adds one pass to it and returns. A pass that
+    // drained the overflow folds the passes still owed into one, which reads
+    // again and so counts the rows written meanwhile; a pass stopped by
+    // OVERFLOW_PRUNE_BATCH spends one owed pass on the rest, so a burst still
+    // converges within the same per-write bound. Failures reach the one
+    // caller that runs the prune, so a failing delete warns once, not once
+    // per write.
+    let prune = this.pruneInFlight.get(flowName);
+    if (prune?.running) {
+      prune.owed += 1;
+      return;
+    }
+    // One entry per flow name, kept between prunes (a flow's count, never a
+    // row's), so the census of write call sites sees no map removal here.
+    if (!prune) {
+      prune = { running: false, owed: 0 };
+      this.pruneInFlight.set(flowName, prune);
+    }
+    prune.running = true;
+    prune.owed = 1;
+    try {
+      while (prune.owed > 0) {
+        prune.owed -= 1;
+        const deleted = await this.pruneFlowOverflowPass(flowName, max);
+        if (deleted < OVERFLOW_PRUNE_BATCH) prune.owed = Math.min(prune.owed, 1);
+      }
+    } finally {
+      prune.running = false;
+      prune.owed = 0;
+    }
+  }
+
+  /** Per flow: whether a {@link pruneFlowOverflow} runs, and the passes writes asked of it since. */
+  private readonly pruneInFlight = new Map<string, { running: boolean; owed: number }>();
+
+  /** One read-and-delete pass of {@link pruneFlowOverflow}; answers how many rows it set out to delete. */
+  private async pruneFlowOverflowPass(flowName: string, max: number): Promise<number> {
+    // No delete door: nothing to prune (and 0 ends the caller's loop).
+    if (typeof this.engine.delete !== 'function') return 0;
     const rows = await this.engine.find(TABLE, {
       where: { flow_name: flowName },
       limit: max * 2 + OVERFLOW_PRUNE_BATCH,
@@ -862,13 +905,12 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       try {
         await this.engine.delete(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
       } catch (err) {
-        // [#38303] Terminal writes of one flow that finish together (a bulk
-        // import firing a record-triggered flow per row) each run this prune
-        // over the SAME overflow read, so a sibling prune can delete a row
-        // between this read and this delete. The by-id delete then answers
-        // `RECORD_NOT_FOUND` for a row whose removal is exactly what this
-        // prune wanted: skip it and keep pruning. Any other failure is real
-        // and propagates to the caller's warn.
+        // [#38303] A prune elsewhere (another process over the same table;
+        // within this store the prunes of a flow are serialised above) can
+        // delete a row between this read and this delete. The by-id delete
+        // then answers `RECORD_NOT_FOUND` for a row whose removal is exactly
+        // what this prune wanted: skip it and keep pruning. Any other failure
+        // is real and propagates to the caller's warn.
         if ((err as { code?: unknown } | null)?.code === 'RECORD_NOT_FOUND') continue;
         throw err;
       }
@@ -878,6 +920,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
         `[automation] run-history cap: pruned ${overflow.length} terminal run(s) of '${flowName}' beyond newest ${max}`,
       );
     }
+    return overflow.length;
   }
 
   /** Load one terminal history row by raw `runId` (durable `getRun` fallback). */
