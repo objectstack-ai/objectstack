@@ -531,7 +531,7 @@ describe('list_actions says an action\'s button condition is display-only', () =
   it('names visible / disabled as display-only and points at the validations', async () => {
     const runtime = new MCPServerRuntime({ name: 'objectstack-test', version: '9.9.9' });
     const { json } = await call(runtime, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, makeBridge());
-    const listActions = json.result.tools.find((t: any) => t.name === 'list_actions');
+    const listActions = (json as any).result.tools.find((t: any) => t.name === 'list_actions');
     expect(listActions.description).toMatch(/visible \/ disabled condition only hides or greys its button/);
     expect(listActions.description).toMatch(/run_action does not check it/);
     expect(listActions.description).toMatch(/validations \(describe_object\)/);
