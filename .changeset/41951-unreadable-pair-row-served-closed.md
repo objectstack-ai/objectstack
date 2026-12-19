@@ -4,7 +4,7 @@
 
 fix(metadata-protocol): an access adjustment row whose stored body cannot be read is served closed at boot, never dropped
 
-Clause-②: no
+Clause-②: no — completes ADR-0168 D4.7 at hydration; no published accept set widens and no public surface is added
 Metadata-protocol: none
 
 An installed app's paired `.custom` package stores the customer's adjustments of the app's access: an `object_extension` row can set an object's default visibility, and a `position_extension` row can change the permission sets a position distributes. ADR-0168 D4.7 says that when such a row cannot be read, it is served in the closed direction and never falls back to the app's value, because the app's value could be wider than the customer's. Before this change, the boot did not do this for a row whose body could not be read at all:
