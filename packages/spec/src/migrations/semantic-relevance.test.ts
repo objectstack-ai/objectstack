@@ -74,6 +74,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '18:permission-restore-purge-bits-retired': ['permissions'],
   '19:action-body-regexp-literal-token-refused': ['actions', 'objects'],
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
+  '19:action-param-lookup-filter-ref-unknown-refused': ['actions', 'objects'],
   '19:action-target-browser-time-zone-misspelling-refused': ['actions', 'objects', 'pages'],
   '19:agent-access-permissions-retired': ['agents'],
   '19:agent-model-provider-retired': ['agents'],
