@@ -31,57 +31,93 @@ import {
   MYSQL_EXACT_TEXT_COLLATION,
   applyExactTextCollation,
   exactTextCollationFor,
+  readExactTextCollation,
   resolveExactTextCollation,
 } from './mysql-text-collation.js';
 
+const MY = MYSQL_EXACT_TEXT_COLLATION;
+const MARIA = MARIADB_EXACT_TEXT_COLLATION;
+const decide = (serverVersion: unknown, listed: readonly string[], databaseCharset: unknown = 'utf8mb4', connectionCharset?: unknown) =>
+  exactTextCollationFor({ serverVersion, databaseCharset, listed, connectionCharset });
+
 describe('exactTextCollationFor', () => {
   it.each([
-    ['8.0.46-0ubuntu0.24.04.6', MYSQL_EXACT_TEXT_COLLATION],
-    ['8.0.17', MYSQL_EXACT_TEXT_COLLATION],
-    ['8.4.3', MYSQL_EXACT_TEXT_COLLATION],
-    ['9.1.0', MYSQL_EXACT_TEXT_COLLATION],
-    ['10.11.14-MariaDB-0ubuntu0.24.04.1', MARIADB_EXACT_TEXT_COLLATION],
-    ['11.4.2-MariaDB', MARIADB_EXACT_TEXT_COLLATION],
-  ])('a utf8mb4 database on %s takes %s', (version, collation) => {
-    expect(exactTextCollationFor(version, 'utf8mb4')).toEqual({ collation });
+    ['8.0.46-0ubuntu0.24.04.6', [MY], MY],
+    ['8.0.17', [MY], MY],
+    ['8.4.3', [MY], MY],
+    ['9.1.0', [MY], MY],
+    ['10.11.14-MariaDB-0ubuntu0.24.04.1', [MARIA], MARIA],
+    // The `5.5.5-` prefix an older MariaDB wire handshake puts before its version.
+    ['5.5.5-10.11.14-MariaDB', [MARIA], MARIA],
+    // A MariaDB that lists both (a later release may add the MySQL name as an alias) still takes its own.
+    ['11.4.2-MariaDB', [MARIA, MY], MARIA],
+    // A MariaDB whose version text drops the family name: its own list says which it is.
+    ['10.11.14', [MARIA], MARIA],
+    ['11.4.2', [MARIA], MARIA],
+  ] as const)('a utf8mb4 database on %s listing %j takes %s', (version, listed, collation) => {
+    expect(decide(version, listed)).toEqual({ collation });
   });
 
   it.each([
-    ['8.0.16'],
-    ['5.7.44-log'],
-    ['8.0.11-TiDB-v7.5.0'],
-    [''],
-    [undefined],
-  ])('a server answering %s keeps the default', (version) => {
-    const verdict = exactTextCollationFor(version, 'utf8mb4');
+    // MariaDB before 10.2.2 has no NO PAD collation.
+    ['10.1.48-MariaDB', [], /does not list utf8mb4_nopad_bin; MariaDB 10.2.2 or later has it/],
+    ['10.2.1-MariaDB', [MY], /does not list utf8mb4_nopad_bin/],
+    // Below the MySQL floor, even if a name were listed.
+    ['8.0.16', [MY], /is not MySQL 8.0.17 or later/],
+    ['5.7.44-log', [], /is not MySQL 8.0.17 or later/],
+    ['', [MY], /\(version unknown\) is not MySQL 8.0.17 or later/],
+    [undefined, [MY], /is not MySQL 8.0.17 or later/],
+    // TiDB by name, at and above the version floor.
+    ['8.0.11-TiDB-v7.5.0', [MY], /is TiDB/],
+    ['8.0.17-TiDB-v8.5.0', [MY], /is TiDB/],
+    // A server at 8.0.17 or later that does not list the name: the default, not a refused CREATE TABLE.
+    ['8.0.36-other-mysql-wire', [], /does not list utf8mb4_0900_bin or utf8mb4_nopad_bin/],
+    ['8.4.3', [], /does not list utf8mb4_0900_bin/],
+    ['9.1.0', [], /does not list utf8mb4_0900_bin/],
+  ] as const)('a server answering %s and listing %j keeps the default', (version, listed, reason) => {
+    const verdict = decide(version, listed);
     expect(verdict.collation).toBeNull();
-    expect('reason' in verdict && verdict.reason).toMatch(/has no utf8mb4_0900_bin/);
+    expect('reason' in verdict && verdict.reason).toMatch(reason);
   });
 
   it.each([['latin1'], ['utf8mb3'], ['utf8'], [null]])('a %s database keeps the default on either family', (charset) => {
-    for (const version of ['8.0.46', '10.11.14-MariaDB']) {
-      const verdict = exactTextCollationFor(version, charset);
+    for (const [version, listed] of [['8.0.46', [MY]], ['10.11.14-MariaDB', [MARIA]]] as const) {
+      const verdict = decide(version, listed, charset);
       expect(verdict.collation).toBeNull();
       expect('reason' in verdict && verdict.reason).toMatch(/not utf8mb4/);
     }
   });
 
   it('reads the character set case-insensitively', () => {
-    expect(exactTextCollationFor('8.0.46', 'UTF8MB4')).toEqual({ collation: MYSQL_EXACT_TEXT_COLLATION });
+    expect(decide('8.0.46', [MY], 'UTF8MB4')).toEqual({ collation: MY });
+  });
+
+  it('a connection that names another character set keeps the default, on either family', () => {
+    for (const [version, listed] of [['8.0.46', [MY]], ['10.11.14-MariaDB', [MARIA]]] as const) {
+      const verdict = decide(version, listed, 'utf8mb4', 'latin1');
+      expect(verdict.collation).toBeNull();
+      expect('reason' in verdict && verdict.reason).toMatch(/connection names character set latin1/);
+    }
+  });
+
+  it('a connection that names utf8mb4, or none, changes nothing', () => {
+    expect(decide('8.0.46', [MY], 'utf8mb4', 'utf8mb4')).toEqual({ collation: MY });
+    expect(decide('8.0.46', [MY], 'utf8mb4', 'UTF8MB4')).toEqual({ collation: MY });
+    expect(decide('8.0.46', [MY], 'utf8mb4', '')).toEqual({ collation: MY });
+    expect(decide('8.0.46', [MY], 'utf8mb4', undefined)).toEqual({ collation: MY });
   });
 });
 
 describe('applyExactTextCollation', () => {
-  const knex = knexFactory({ client: 'mysql2', connection: {} });
-  const create = (collation: string | null) =>
-    knex.schema.createTable('t', (t) => {
+  const create = (collation: string | null, connection: Record<string, unknown> = {}) =>
+    knexFactory({ client: 'mysql2', connection }).schema.createTable('t', (t) => {
       applyExactTextCollation(t, collation);
       t.string('id').primary();
       t.text('body');
     }).toString();
 
   it('names the collation as the table default', () => {
-    expect(create(MYSQL_EXACT_TEXT_COLLATION)).toMatch(/\) collate utf8mb4_0900_bin$/);
+    expect(create(MY)).toMatch(/\) collate utf8mb4_0900_bin$/);
   });
 
   it('leaves the statement as it was on null', () => {
@@ -89,27 +125,57 @@ describe('applyExactTextCollation', () => {
     expect(sql).not.toMatch(/collate/i);
     expect(sql).toBe('create table `t` (`id` varchar(255), `body` text, primary key (`id`))');
   });
+
+  // Why the gate reads the connection: knex writes its `charset` into the statement, ahead of the collation.
+  it("puts a connection's character set before the collation", () => {
+    expect(create(MY, { charset: 'utf8mb4' })).toMatch(/\) default character set utf8mb4 collate utf8mb4_0900_bin$/);
+    expect(create(null, { charset: 'latin1' })).toMatch(/\) default character set latin1$/);
+  });
 });
 
-describe('resolveExactTextCollation', () => {
-  const fakeKnex = (sv: string, cs: string) =>
-    ({ raw: vi.fn(async () => [[{ sv, cs }], []]) }) as unknown as Knex;
+describe('readExactTextCollation and resolveExactTextCollation', () => {
+  const fakeKnex = (sv: string, cs: string, listed: readonly string[], connection: Record<string, unknown> = {}) => {
+    const raw = vi.fn(async (_sql: string, bindings: string[]) =>
+      [[{ sv, cs, m0: listed.includes(bindings[0]!) ? 1 : 0, m1: listed.includes(bindings[1]!) ? 1 : 0 }], []]);
+    return { raw, client: { connectionSettings: connection } } as unknown as Knex & { raw: typeof raw };
+  };
+
+  it("asks the server's collation list for both names in the one read", async () => {
+    const knex = fakeKnex('8.0.46', 'utf8mb4', [MY]);
+    expect(await readExactTextCollation(knex)).toEqual({ collation: MY });
+    expect(knex.raw).toHaveBeenCalledTimes(1);
+    const [sql, bindings] = knex.raw.mock.calls[0]!;
+    expect(sql).toMatch(/information_schema\.COLLATIONS/);
+    expect(bindings).toEqual([MARIA, MY]);
+  });
+
+  it('a server that does not list the name answers null, not the name', async () => {
+    expect((await readExactTextCollation(fakeKnex('8.0.46', 'utf8mb4', []))).collation).toBeNull();
+    expect((await readExactTextCollation(fakeKnex('10.11.14-MariaDB', 'utf8mb4', [MY]))).collation).toBeNull();
+  });
+
+  it("reads the connection's character set from the knex client", async () => {
+    const verdict = await readExactTextCollation(fakeKnex('8.0.46', 'utf8mb4', [MY], { charset: 'latin1' }));
+    expect(verdict.collation).toBeNull();
+  });
 
   it('answers the collation and says nothing when it applies', async () => {
     const warn = vi.fn();
-    expect(await resolveExactTextCollation(fakeKnex('8.0.46', 'utf8mb4'), { warn })).toBe(MYSQL_EXACT_TEXT_COLLATION);
+    expect(await resolveExactTextCollation(fakeKnex('8.0.46', 'utf8mb4', [MY]), { warn })).toBe(MY);
+    expect(await resolveExactTextCollation(fakeKnex('10.11.14-MariaDB', 'utf8mb4', [MARIA]), { warn })).toBe(MARIA);
     expect(warn).not.toHaveBeenCalled();
   });
 
   it('answers null and says so once per knex instance', async () => {
     const warn = vi.fn();
-    const knex = fakeKnex('8.0.46', 'latin1');
+    const knex = fakeKnex('8.0.46', 'latin1', [MY]);
     expect(await resolveExactTextCollation(knex, { warn })).toBeNull();
     expect(await resolveExactTextCollation(knex, { warn })).toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toMatch(/keep its default collation, because the database's character set is latin1/);
-    await resolveExactTextCollation(fakeKnex('5.7.44', 'utf8mb4'), { warn });
+    await resolveExactTextCollation(fakeKnex('8.4.3', 'utf8mb4', []), { warn });
     expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[1]![0]).toMatch(/because the server \(8\.4\.3\) does not list utf8mb4_0900_bin/);
   });
 });
 
@@ -119,6 +185,7 @@ describe('resolveExactTextCollation', () => {
 const EXACT = 'os41874_text_exact';
 const UNIQ = 'os41874_text_unique';
 const LATIN1 = 'os41874_text_latin1';
+const ABSENT = 'os41874_text_absent';
 
 /** Diagnostics-only; it never changes which rows a read touches. */
 const BYPASS: DriverOptions = { bypassTenantAudit: true };
@@ -233,6 +300,26 @@ function declareExactTextSweep(cell: DialectCell): void {
       expect(await ids({ name: { $ne: 'Northwind' } })).toEqual(['r2', 'r3', 'r4', 'r5', 'r6']);
     });
 
+    it('$nin on text keeps every row that is not identical to a listed value', async () => {
+      expect(await ids({ name: { $nin: ['northwind', 'Contoso'] } })).toEqual(['r1', 'r3', 'r4', 'r5']);
+    });
+
+    it('CONTROL: $icontains still folds ASCII case on the exact table', async () => {
+      // `Nörthwind` stays out: the fold is ASCII-only, as before.
+      expect(await ids({ name: { $icontains: 'northWIND' } })).toEqual(['r1', 'r2', 'r3', 'r5']);
+    });
+
+    // Code-point order: what SQLite's BINARY and both exact MySQL-family collations answer.
+    // PostgreSQL follows its database collation (ICU `en-US` sorts linguistically), so it has no pin here.
+    if (cell.id !== 'pg') {
+      it('sorting on text is code-point order', async () => {
+        const rows = await driver.find(EXACT, { orderBy: [{ field: 'name', order: 'asc' }] }, BYPASS);
+        expect(rows.map((r) => String(r.name))).toEqual(
+          ['Contoso', 'NORTHWIND', 'Northwind', 'Northwind ', 'N\u00f6rthwind', 'northwind'],
+        );
+      });
+    }
+
     it('a unique field accepts values that differ only by case, accent or a trailing space', async () => {
       const refused: string[] = [];
       for (const [i, code] of CODES.entries()) {
@@ -278,10 +365,29 @@ function declareMysqlCatalogPins(getDriver: () => SqlDriver, getKnex: () => Knex
   let expected: string;
 
   beforeAll(async () => {
+    // The oracle is the family alone, not the module's reading: CI's MySQL 8.0, or a MariaDB pointed at by hand.
     const row = rowsOf(await getKnex().raw('SELECT VERSION() AS sv'))[0];
-    const verdict = exactTextCollationFor(row?.sv, 'utf8mb4');
-    expect(verdict.collation, `the provisioned server (${String(row?.sv)}) must have an exact collation`).not.toBeNull();
-    expected = verdict.collation!;
+    expected = /mariadb/i.test(String(row?.sv)) ? MARIADB_EXACT_TEXT_COLLATION : MYSQL_EXACT_TEXT_COLLATION;
+  });
+
+  it("the server's own collation list decides: a name it does not have falls back, and is not refused", async () => {
+    const knex = getKnex();
+    const missing = ['utf8mb4_nopad_os41874_absent', 'utf8mb4_0900_os41874_absent'] as const;
+    await knex.schema.dropTableIfExists(ABSENT);
+    // CONTROL: the server refuses the name when a CREATE TABLE carries it, the boot failure a guess would cause.
+    const refusal = await knex.schema
+      .createTable(ABSENT, (t) => { t.collate(missing[1]); t.string('id').primary(); })
+      .then(() => null, (e: unknown) => e as Error & { code?: string });
+    expect(refusal?.code).toBe('ER_UNKNOWN_COLLATION');
+    // The read asks the server, so the names it lacks answer null, and the table is created as before.
+    const verdict = await readExactTextCollation(knex, missing);
+    expect(verdict.collation).toBeNull();
+    await knex.schema.createTable(ABSENT, (t) => { applyExactTextCollation(t, verdict.collation); t.string('id').primary(); });
+    const db = rowsOf(await knex.raw('SELECT @@collation_database AS k'))[0];
+    expect(await tableCollation(knex, ABSENT)).toBe(String(db.k));
+    await knex.schema.dropTableIfExists(ABSENT);
+    // CONTROL: the real names, on the same server, answer the family's own.
+    expect(await readExactTextCollation(knex)).toEqual({ collation: expected });
   });
 
   it('the created table and every text column carry the exact collation of the server family', async () => {

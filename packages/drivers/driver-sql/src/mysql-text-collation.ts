@@ -19,8 +19,8 @@
  * PostgreSQL answer — equal only when byte-identical, so case, accents,
  * trailing spaces, Unicode normal form and zero-width characters all count.
  *
- * - MySQL 8.0.17+: `utf8mb4_0900_bin`. MariaDB has no such name (ER 1273).
- * - MariaDB: `utf8mb4_nopad_bin`. MySQL has no such name.
+ * - MySQL 8.0.17+: `utf8mb4_0900_bin`. MariaDB 10.11 has no such name (ER 1273).
+ * - MariaDB 10.2.2+: `utf8mb4_nopad_bin`. MySQL has no such name.
  * - ⛔ Not `utf8mb4_bin`, the one name both have: it is PAD SPACE, so
  *   `'Northwind' = 'Northwind '` and a unique index refuses the second.
  * - ⛔ Not `utf8mb4_0900_as_cs`: it equates NFC with NFD and a word with
@@ -42,9 +42,18 @@
  *   character set brings its own, so on a `latin1` or `utf8mb3` database it
  *   would also change every text column's character set and the key-width
  *   sizing the driver derives from it (`schemaBytesPerChar`, 1 → 4 bytes);
- * - the server has the name: MySQL 8.0.17 or later, or MariaDB. An older
- *   MySQL, or a server that only reports a MySQL version (TiDB answers
- *   `8.0.11-TiDB-…`), keeps today's behaviour.
+ * - the connection names no other character set. knex writes a host's
+ *   `connection.charset` into every `CREATE TABLE` as
+ *   `default character set …`, ahead of the collation, and a `utf8mb4`
+ *   collation beside another character set is refused (ER 1253);
+ * - the server lists the name in `information_schema.COLLATIONS`. The family
+ *   and version decide which name to want; the server's own list decides
+ *   whether it is there, so a guess from the `VERSION()` text never reaches a
+ *   `CREATE TABLE` the server would refuse (ER 1273). `utf8mb4_nopad_bin` is
+ *   wanted wherever it is listed: only MariaDB has it (10.2.2 and later), and
+ *   that holds when the version text does not say MariaDB. Otherwise
+ *   `utf8mb4_0900_bin` is wanted on a MySQL 8.0.17 or later that is not TiDB
+ *   (TiDB answers `8.0.11-TiDB-…`, and its collations are not measured).
  *
  * Everywhere else the table is created as before, and the driver says so once
  * (`warn`: what is missing is a promise, not a write). Tables created before
@@ -61,7 +70,7 @@ import { isMariaDbServerVersion } from './mysql-column-restatement.js';
 /** The exact text collation on MySQL 8.0.17 and later. */
 export const MYSQL_EXACT_TEXT_COLLATION = 'utf8mb4_0900_bin';
 
-/** The exact text collation on MariaDB. */
+/** The exact text collation on MariaDB (10.2.2 and later). */
 export const MARIADB_EXACT_TEXT_COLLATION = 'utf8mb4_nopad_bin';
 
 /** The oldest MySQL that has {@link MYSQL_EXACT_TEXT_COLLATION}. */
@@ -71,6 +80,18 @@ const MYSQL_EXACT_TEXT_COLLATION_SINCE: readonly [number, number, number] = [8, 
 export type ExactTextCollationVerdict =
   | { collation: string }
   | { collation: null; reason: string };
+
+/** What {@link exactTextCollationFor} decides from: the server's answers, and the connection's own setting. */
+export interface ExactTextCollationInputs {
+  /** `VERSION()`. */
+  serverVersion: unknown;
+  /** `@@character_set_database`. */
+  databaseCharset: unknown;
+  /** Which of the two exact names `information_schema.COLLATIONS` lists. */
+  listed: readonly string[];
+  /** The host's `connection.charset`, which knex writes into every `CREATE TABLE`; absent when unset. */
+  connectionCharset?: unknown;
+}
 
 /** `8.0.46-0ubuntu0.24.04.6` → `[8, 0, 46]`; `undefined` when the answer does not start with a version. */
 function leadingVersion(version: string): [number, number, number] | undefined {
@@ -86,12 +107,12 @@ function atLeast(v: readonly number[], floor: readonly number[]): boolean {
 }
 
 /**
- * The exact text collation for a server answering `serverVersion` to
- * `VERSION()` and a database whose character set is `databaseCharset`
- * (`@@character_set_database`), or `null` with the reason it does not apply.
- * Pure: the decision {@link readExactTextCollation} reads the inputs for.
+ * The exact text collation for these inputs, or `null` with the reason it
+ * does not apply. Pure: the decision {@link readExactTextCollation} reads the
+ * inputs for.
  */
-export function exactTextCollationFor(serverVersion: unknown, databaseCharset: unknown): ExactTextCollationVerdict {
+export function exactTextCollationFor(inputs: ExactTextCollationInputs): ExactTextCollationVerdict {
+  const { serverVersion, databaseCharset, listed, connectionCharset } = inputs;
   const charset = typeof databaseCharset === 'string' ? databaseCharset.toLowerCase() : '';
   if (charset !== 'utf8mb4') {
     return {
@@ -99,25 +120,78 @@ export function exactTextCollationFor(serverVersion: unknown, databaseCharset: u
       reason: `the database's character set is ${charset || 'unknown'}, not utf8mb4`,
     };
   }
-  const version = typeof serverVersion === 'string' ? serverVersion : '';
-  if (isMariaDbServerVersion(version)) return { collation: MARIADB_EXACT_TEXT_COLLATION };
-  const v = leadingVersion(version);
-  if (v && atLeast(v, MYSQL_EXACT_TEXT_COLLATION_SINCE) && !/tidb/i.test(version)) {
-    return { collation: MYSQL_EXACT_TEXT_COLLATION };
+  if (typeof connectionCharset === 'string' && connectionCharset !== '' && connectionCharset.toLowerCase() !== 'utf8mb4') {
+    return {
+      collation: null,
+      reason: `the connection names character set ${connectionCharset}, which every CREATE TABLE then carries, not utf8mb4`,
+    };
   }
-  return {
-    collation: null,
-    reason: `the server (${version || 'version unknown'}) has no ${MYSQL_EXACT_TEXT_COLLATION}; MySQL 8.0.17 or later, or MariaDB, has an exact one`,
-  };
+  if (listed.includes(MARIADB_EXACT_TEXT_COLLATION)) return { collation: MARIADB_EXACT_TEXT_COLLATION };
+  const version = typeof serverVersion === 'string' ? serverVersion : '';
+  const server = `the server (${version || 'version unknown'})`;
+  if (isMariaDbServerVersion(version)) {
+    return {
+      collation: null,
+      reason: `${server} does not list ${MARIADB_EXACT_TEXT_COLLATION}; MariaDB 10.2.2 or later has it`,
+    };
+  }
+  if (/tidb/i.test(version)) {
+    return { collation: null, reason: `${server} is TiDB, whose collations are not measured` };
+  }
+  const v = leadingVersion(version);
+  if (!v || !atLeast(v, MYSQL_EXACT_TEXT_COLLATION_SINCE)) {
+    return {
+      collation: null,
+      reason: `${server} is not MySQL 8.0.17 or later, which has ${MYSQL_EXACT_TEXT_COLLATION}`,
+    };
+  }
+  if (!listed.includes(MYSQL_EXACT_TEXT_COLLATION)) {
+    return {
+      collation: null,
+      reason: `${server} does not list ${MYSQL_EXACT_TEXT_COLLATION} or ${MARIADB_EXACT_TEXT_COLLATION}`,
+    };
+  }
+  return { collation: MYSQL_EXACT_TEXT_COLLATION };
 }
 
 /** The row array of a `knex.raw` answer: mysql2 answers `[rows, fields]`. */
 const rowsOf = (res: any): any[] => (Array.isArray(res?.[0]) ? res[0] : (res?.rows ?? res ?? []));
 
-/** Reads the server version and the database's character set, and decides. One round-trip. */
-export async function readExactTextCollation(knex: Knex | Knex.Transaction): Promise<ExactTextCollationVerdict> {
-  const row = rowsOf(await knex.raw('SELECT VERSION() AS sv, @@character_set_database AS cs'))[0] ?? {};
-  return exactTextCollationFor(row.sv, row.cs);
+/** The two exact names, in the order the read looks them up. */
+const EXACT_TEXT_COLLATIONS = [MARIADB_EXACT_TEXT_COLLATION, MYSQL_EXACT_TEXT_COLLATION] as const;
+
+/**
+ * Reads the server version, the database's character set and which exact
+ * names the server lists, in one round-trip, and decides. `names` replaces
+ * the two names looked up, in the same slots, for a test that asks a live
+ * server about names it does not have; a replaced name stands in for its
+ * slot's real one, and the verdict answers it.
+ */
+export async function readExactTextCollation(
+  knex: Knex | Knex.Transaction,
+  names: readonly [mariadb: string, mysql: string] = EXACT_TEXT_COLLATIONS,
+): Promise<ExactTextCollationVerdict> {
+  const row = rowsOf(await knex.raw(
+    'SELECT VERSION() AS sv, @@character_set_database AS cs, '
+      + "(SELECT COUNT(*) FROM information_schema.COLLATIONS WHERE COLLATION_NAME = ? AND CHARACTER_SET_NAME = 'utf8mb4') AS m0, "
+      + "(SELECT COUNT(*) FROM information_schema.COLLATIONS WHERE COLLATION_NAME = ? AND CHARACTER_SET_NAME = 'utf8mb4') AS m1",
+    [names[0], names[1]],
+  ))[0] ?? {};
+  const listed = EXACT_TEXT_COLLATIONS.filter((_, i) => Number(row[`m${i}`]) > 0);
+  const verdict = exactTextCollationFor({
+    serverVersion: row.sv,
+    databaseCharset: row.cs,
+    listed,
+    connectionCharset: connectionCharsetOf(knex),
+  });
+  if (verdict.collation === null) return verdict;
+  return { collation: names[verdict.collation === MARIADB_EXACT_TEXT_COLLATION ? 0 : 1] };
+}
+
+/** The `charset` knex's MySQL table compiler writes into a `CREATE TABLE`: the client's connection settings. */
+function connectionCharsetOf(knex: Knex | Knex.Transaction): unknown {
+  const settings = (knex as unknown as { client?: { connectionSettings?: { charset?: unknown } } }).client?.connectionSettings;
+  return settings?.charset;
 }
 
 /** The knex instances whose driver already said, once, that their tables keep the folding default. */
@@ -125,10 +199,10 @@ const toldFoldingDefault = new WeakSet<object>();
 
 /**
  * The collation to name on a table about to be created on the MySQL family,
- * or `null` to create it as before. Read per call (only a table creation asks,
- * and the database's character set can change between two of them); the
- * fallback is said once per knex instance. A failed read is not caught: the
- * `CREATE TABLE` it precedes runs on the same connection.
+ * or `null` to create it as before. Read per call, not cached: only a table
+ * creation asks. The fallback is said once per knex instance. A failed read
+ * is not caught: it stops the creation before the `CREATE TABLE`, as a
+ * refused `CREATE TABLE` would.
  */
 export async function resolveExactTextCollation(
   knex: Knex | Knex.Transaction,
@@ -142,7 +216,7 @@ export async function resolveExactTextCollation(
       `[sql-driver] Tables created on this database keep its default collation, because ${verdict.reason}. `
         + 'Text equality, uniqueness and grouping there follow that collation and may fold case and accents, '
         + 'unlike SQLite and PostgreSQL. To get exact text comparison, create the database with '
-        + `CHARACTER SET utf8mb4 on MySQL 8.0.17 or later (${MYSQL_EXACT_TEXT_COLLATION}) or on MariaDB (${MARIADB_EXACT_TEXT_COLLATION}).`,
+        + `CHARACTER SET utf8mb4 on MySQL 8.0.17 or later (${MYSQL_EXACT_TEXT_COLLATION}) or on MariaDB 10.2.2 or later (${MARIADB_EXACT_TEXT_COLLATION}).`,
       { reason: verdict.reason },
     );
   }
