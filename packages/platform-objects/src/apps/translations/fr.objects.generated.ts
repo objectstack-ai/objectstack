@@ -432,6 +432,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "Réactiver le compte de service IA",
+        confirmText: "Réactiver ce compte de service IA ? Ses clés d'API fonctionnent de nouveau immédiatement, avec les autorisations propres du compte. Son responsable doit toujours être un membre actif de son organisation.",
+        successMessage: "Compte de service IA réactivé"
+      },
       update_my_profile: {
         label: "Mettre à jour le profil",
         successMessage: "Profil mis à jour"

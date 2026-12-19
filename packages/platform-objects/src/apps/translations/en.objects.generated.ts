@@ -432,6 +432,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "Resume AI Service Account",
+        confirmText: "Resume this AI service account? Its API keys work again at once, with the account's own grants. Its accountable owner must still be an active member of its organization.",
+        successMessage: "AI service account resumed"
+      },
       update_my_profile: {
         label: "Update Profile",
         successMessage: "Profile updated"

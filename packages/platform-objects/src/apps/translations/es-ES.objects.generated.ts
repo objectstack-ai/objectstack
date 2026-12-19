@@ -432,6 +432,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "Reanudar cuenta de servicio de IA",
+        confirmText: "¿Reanudar esta cuenta de servicio de IA? Sus claves de API vuelven a funcionar de inmediato, con los permisos propios de la cuenta. Su responsable debe seguir siendo un miembro activo de su organización.",
+        successMessage: "Cuenta de servicio de IA reanudada"
+      },
       update_my_profile: {
         label: "Actualizar perfil",
         successMessage: "Perfil actualizado"

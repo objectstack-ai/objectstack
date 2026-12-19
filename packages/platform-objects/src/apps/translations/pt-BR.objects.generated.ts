@@ -432,6 +432,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "Retomar conta de serviço de IA",
+        confirmText: "Retomar esta conta de serviço de IA? As chaves de API dela voltam a funcionar imediatamente, com as permissões da própria conta. O responsável deve continuar sendo um membro ativo da organização.",
+        successMessage: "Conta de serviço de IA retomada"
+      },
       update_my_profile: {
         label: "Atualizar perfil",
         successMessage: "Perfil atualizado"
