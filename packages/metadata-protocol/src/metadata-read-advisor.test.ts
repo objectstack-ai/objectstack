@@ -454,7 +454,7 @@ describe('withReadAdvisories folds as the publish advisories fold', () => {
     });
 
     it('dedupe stays on path and message: the first entry wins as it is, its code and all', () => {
-        const recoded = { ...ADVISORY, code: 'another_rule' };
+        const recoded = { ...ADVISORY, code: 'another_rule' }; // adr0112-ok: D6c read-advisory warning code inside a 200
         // Two advisories differing only in code: the first is served, the second dropped.
         expect(withReadAdvisories(undefined, [ADVISORY, recoded])).toEqual({ valid: true, warnings: [SERVED] });
         // A protocol warning without a code already carries the path and message:
