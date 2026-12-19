@@ -608,6 +608,77 @@ describe('[#34402] the item\'s own lock binds its delete beside another namespac
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// The face at an unrelated package's row that declares overrides (#41347)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * [#41347, ADR-0150 D2, #32552] An unrelated package `str` stores a row of X
+ * whose body declares `overrides` of crm. The delete door judges that ROW
+ * (`isOwnPackageItemRow`): a customization, never str's own item, so the
+ * removal keeps the sealed verdict (the #6960 repair where the overlay merges
+ * at read). The face at str's address now reports that verdict.
+ *
+ * FROM (`main` 53fc00b6, measured): every own-item type read
+ * `deletable: true` there, while the 8 types whose overlay does not merge at
+ * read answered the delete `NOT_OVERRIDABLE` / 403 and kept the row. TO: the
+ * face's `deletable` is the delete's verdict in every cell.
+ *
+ * `editable` stays `true` (ruling A, record 7845658580): a save at str's
+ * address succeeds and replaces the leftover row with str's own same-named
+ * item, a body that carries no `overrides` (measured below). A save of the
+ * stored body, `overrides` included, is still refused by the override write
+ * gate; the save door is unchanged.
+ */
+describe('[#41347] the face at an unrelated package\'s row declaring overrides reports the delete door\'s verdict on that row', () => {
+  const strBody = (type: string, caption = 'str'): Row => ({ ...bodyOf(type, X, caption), overrides: { package: CRM, basedOn: '1.0.0' } });
+  /** A composition holding str's overriding row of X. */
+  const withStrRow = async (type: string, order: Order) => {
+    const c = composition(type, order);
+    await storeRow(c.engine, type, STR, strBody(type));
+    return c;
+  };
+  for (const order of ORDERS) {
+    for (const type of OWN_ITEM_TYPES) {
+      const removable = mergesOverlay(type);
+      it(`${order} · ${type}: the face at str's address says deletable ${removable}, the verdict its delete gets (${removable ? 'removed, the #6960 repair' : 'FROM true; refused NOT_OVERRIDABLE'})`, async () => {
+        const { engine, registry, protocol } = await withStrRow(type, order);
+        expect(await faceAt(protocol, type, STR), 'the by-name read at str\'s address').toEqual([true, removable]);
+        const layered = await protocol.getMetaItemLayered({ type, name: X, packageId: STR });
+        expect([layered.editable, layered.deletable], 'the layered read at str\'s address').toEqual([true, removable]);
+        // CONTROL: the read naming no package answers the name-wide verdicts, unchanged.
+        expect(await faceAt(protocol, type), 'the read naming no package').toEqual([false, removable]);
+        const err = await settle(protocol.deleteMetaItem({ type, name: X, packageId: STR }));
+        expect(envelope(err)).toEqual(removable ? null : ['NOT_OVERRIDABLE', 403]);
+        expect(stored(engine).map((r) => r.package_id)).toEqual(removable ? [] : [STR]);
+        expect(crmShipped(registry, type)).toBe('Shipped by crm');
+      }, 30_000);
+
+      if (removable) continue;
+      it(`${order} · ${type}: at str's address a save of a body without overrides lands as str's own item, a save of the stored body is refused (editable true, ruling A)`, async () => {
+        const plain = await withStrRow(type, order);
+        expect(await settle(plain.protocol.saveMetaItem({ type, name: X, packageId: STR, item: bodyOf(type, X, 'str v2') }))).toBeNull();
+        expect(stored(plain.engine).map((r) => `${String(r.package_id)}:${String(r.caption)}`)).toEqual([`${STR}:str v2`]);
+        const declared = await withStrRow(type, order);
+        expect(envelope(await settle(declared.protocol.saveMetaItem({ type, name: X, packageId: STR, item: strBody(type, 'str v3') })))).toEqual(['NOT_OVERRIDABLE', 403]);
+        expect(stored(declared.engine).map((r) => `${String(r.package_id)}:${String(r.caption)}`)).toEqual([`${STR}:str`]);
+      }, 30_000);
+    }
+  }
+
+  // CONTROL (#34402 ruling A): hr's own row of X, no `overrides`, keeps the address's verdicts.
+  for (const order of ORDERS) {
+    it.each(OWN_ITEM_TYPES.map((type) => [type]))(`${order} · %s: CONTROL — hr's own stored row of X reads editable and deletable at hr's address, and its delete lands`, async (type) => {
+      const { engine, registry, protocol } = composition(type, order);
+      await storeRow(engine, type, HR, bodyOf(type, X, 'hr'));
+      expect(await faceAt(protocol, type, HR)).toEqual([true, true]);
+      expect(await settle(protocol.deleteMetaItem({ type, name: X, packageId: HR }))).toBeNull();
+      expect(metaRows(engine)).toEqual([]);
+      expect(crmShipped(registry, type)).toBe('Shipped by crm');
+    }, 30_000);
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Reverting the commit that created the own item (seat S1)
 // ─────────────────────────────────────────────────────────────────────────────
 

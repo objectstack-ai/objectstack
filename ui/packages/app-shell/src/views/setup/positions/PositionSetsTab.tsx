@@ -14,8 +14,18 @@
  *    position is switched off, so holders do not get it. The definition's
  *    names stay the rows, since removing acts on them; with no granted list
  *    served, nothing is marked.
- *  - An app's or the platform's position is read-only: no add, no remove
- *    (phase 1, epic ruling of 2026-12-14).
+ *  - An app's position is adjusted in place (objectstack#41800, ADR-0168
+ *    D3.2) by a caller who may author: the cards are the sets it distributes
+ *    as the server's `_adjustment` lists them — the app's own less the
+ *    removed, then the added, each added one marked 「本组织添加」 — with a
+ *    line comparing it with the app's default, 「添加权限集」 (every set,
+ *    searched, no package switcher; the set's package is written on the
+ *    entry, R6), 「移除」 on each card, and a grey line with 「恢复」 for each
+ *    app set removed. Every change goes through the save dialog, which says
+ *    what is added and removed and which delegated administrators lose reach,
+ *    and writes the pair's `position_extension` row (`adjustPosition`), ⛔
+ *    never the app's position. A caller who may not author sees the same
+ *    lists without a control. The platform's positions stay read-only.
  *  - An own position adds a set (the picker) and removes one (a confirm that
  *    names who loses it), each written live through the item's draft and
  *    pinned publish (`positionWrites.ts`).
@@ -48,18 +58,35 @@ import {
   isEveryone,
   isGuest,
   otherPositionsUsing,
+  adjustedSetRows,
+  changeSummary,
+  delegatesLosingReach,
+  distributedSetsOf,
+  rowsAfter,
+  supplementalSetName,
+  type ExtensionChange,
   type PositionSource,
   type ServedPermissionSet,
 } from './positionsModel.js';
-import { SourceBadge, positionLabelOf, setLabelOf, usePositionSourceOf, usePositionsContext, useSetSummary } from './positionsUi.js';
 import {
+  ADJUST_IO,
+  SourceBadge,
+  positionLabelOf,
+  setLabelOf,
+  usePositionAdjust,
+  usePositionSourceOf,
+  usePositionsContext,
+  useSetSummary,
+} from './positionsUi.js';
+import {
+  adjustPosition,
   draftUnreadableSentence,
   isWriteConflict,
   readPositionForWrite,
   refusalSentence,
   writePositionLive,
 } from './positionWrites.js';
-import { AddPermissionSetDialog } from './AddPermissionSetDialog.js';
+import { AddPermissionSetDialog, SinglePermissionFlow } from './AddPermissionSetDialog.js';
 import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
 import type { PositionTabProps } from './positionTabs.js';
 
@@ -133,7 +160,7 @@ function SetCard({ name, set, source, state, actions, tone, notInForce = false, 
   );
 }
 
-export function PositionSetsTab({ position, editable }: PositionTabProps): React.ReactElement {
+export function PositionSetsTab({ position, source, editable }: PositionTabProps): React.ReactElement {
   const { data, canWrite } = usePositionsContext();
   const { c, locale } = usePositionsCopy();
   const client = useMetadataClient();
@@ -143,12 +170,20 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
   const [picking, setPicking] = React.useState(false);
   const [showDeclined, setShowDeclined] = React.useState(false);
   const [busySuggestion, setBusySuggestion] = React.useState<string | null>(null);
+  const [pendingChange, setPendingChange] = React.useState<ExtensionChange | null>(null);
+  const [single, setSingle] = React.useState(false);
+  const adjust = usePositionAdjust(position, source);
+  const adjustment = adjust.adjustment;
+  const adjustable = adjust.adjustable;
+  const adjustedRows = adjustment ? adjustedSetRows(adjustment) : null;
+  const supplemental = supplementalSetName(position.name);
 
   const everyone = isEveryone(position.name);
   const guest = isGuest(position.name);
   const declared = declaredSetsOf(position);
   const granted = grantedSetsOf(position);
-  const names = declared.length > 0 ? declared : granted ?? [];
+  const names = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
+  const addedByOrg = new Set(adjustedRows?.filter((r) => r.origin === 'added').map((r) => r.name) ?? []);
   const holders = holderCountOf(position);
   const label = positionLabelOf(position);
   const suggestions = everyone && data.suggestions.state === 'read' ? everyoneSuggestions(data.suggestions.rows) : null;
@@ -232,6 +267,8 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
       return suggestions ? c('sets.state.declared') : '';
     }
     if (guest) return src?.kind === 'platform' ? c('sets.state.platformGuest') : c('sets.state.declared');
+    if (name === supplemental && addedByOrg.has(name)) return c('sets.state.supplemental');
+    if (addedByOrg.has(name)) return c('sets.state.added');
     const others = otherPositionsUsing(name, position.name, data.positions);
     return others.length > 0 ? c('sets.alsoUsedBy', { positions: others.join(c('list.sep')) }) : '';
   };
@@ -242,6 +279,19 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
       if (!accepted || !canWrite) return null;
       return (
         <Button size="sm" variant="outline" className="h-7" onClick={() => setRevoking(accepted)} data-testid="position-set-remove">
+          {c('sets.remove')}
+        </Button>
+      );
+    }
+    if (adjustable) {
+      return (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7"
+          onClick={() => setPendingChange({ kind: addedByOrg.has(name) ? 'drop-added' : 'remove-app', name })}
+          data-testid="position-set-remove"
+        >
           {c('sets.remove')}
         </Button>
       );
@@ -260,10 +310,88 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
       ? c('remove.whoUnknown')
       : c('remove.whoCount', { n: holders });
 
-  const candidates = data.sets.filter((s) => !names.includes(s.name) && sourceOf.set(s).kind !== 'platform');
+  const appOwn = new Set(adjustment?.appPermissionSets ?? []);
+  const candidates = data.sets.filter(
+    (s) => !names.includes(s.name) && !appOwn.has(s.name) && sourceOf.set(s).kind !== 'platform',
+  );
+
+  /** The save dialog of an adjustment: what the change adds and removes, and which delegates lose reach. */
+  const saveDialog = (change: ExtensionChange) => {
+    if (!adjustment || !adjustedRows) return null;
+    const after = rowsAfter(adjustment, change);
+    const { added, removed } = changeSummary(adjustedRows, after);
+    const losses = delegatesLosingReach(
+      distributedSetsOf(adjustedRows, adjust.appPackageId, data.sets),
+      distributedSetsOf(after, adjust.appPackageId, data.sets),
+      data.sets,
+    ).map((loss) => ({
+      delegate: setLabelOf(data.setsByName, loss.delegateSet),
+      offList: loss.offList.map((n) => setLabelOf(data.setsByName, n)),
+    }));
+    const adding = added.length > 0 && removed.length === 0;
+    return (
+      <ConfirmWriteDialog
+        testId="position-save-confirm"
+        title={c('save.title', { position: label })}
+        body={c('save.effect', { who })}
+        confirm={c('save.confirm')}
+        tone={adding ? 'default' : 'destructive'}
+        changes={{
+          added: added.map((n) => setLabelOf(data.setsByName, n)),
+          removed: removed.map((n) => setLabelOf(data.setsByName, n)),
+        }}
+        delegateLosses={losses}
+        onClose={() => setPendingChange(null)}
+        onConfirm={async () => {
+          const outcome = await adjustPosition(client, ADJUST_IO, {
+            position: position.name,
+            appPackageId: adjust.appPackageId as string,
+            change,
+          });
+          if (outcome.kind === 'pending-draft') return c('write.pendingDraft');
+          if (outcome.kind === 'draft-unreadable') return draftUnreadableSentence(outcome.error, c);
+          if (outcome.kind === 'refused') {
+            if (isWriteConflict(outcome.error)) {
+              await data.refresh();
+              return c('write.conflict');
+            }
+            return c('write.failed', { reason: refusalSentence(outcome.error) });
+          }
+          toast.success(c('save.done', { position: label }));
+          await data.refresh();
+          return null;
+        }}
+      />
+    );
+  };
+
+  const diffParts: string[] = [];
+  if (adjustment?.adjusted) {
+    const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join('');
+    const addedNames = adjustment.addedSets.map((a) => a.name);
+    if (addedNames.length > 0) diffParts.push(c('adjust.bannerAdded', { sets: quoted(addedNames) }));
+    if (adjustment.removedSets.length > 0) diffParts.push(c('adjust.bannerRemoved', { sets: quoted(adjustment.removedSets) }));
+  }
 
   return (
     <div className="space-y-3" data-testid="position-tab-sets">
+      {adjustment?.status === 'unreadable' && (
+        <p
+          className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+          role="alert"
+          data-testid="position-adjust-unreadable"
+        >
+          {c('adjust.unreadable')}
+        </p>
+      )}
+      {adjustment?.status === 'adjusted' && diffParts.length > 0 && (
+        <p
+          className="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-900 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200"
+          data-testid="position-adjust-banner"
+        >
+          {c('adjust.banner', { app: adjust.app, diff: diffParts.join(c('adjust.bannerSep')) })}
+        </p>
+      )}
       <h2 className="text-sm font-medium text-muted-foreground">
         {everyone ? c('sets.sectionEveryone') : c('sets.section')}
       </h2>
@@ -284,6 +412,32 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
               notInForce={granted !== null && !granted.includes(name)}
               locale={locale}
             />
+          ))}
+        </div>
+      )}
+
+      {adjustment && adjustment.removedSets.length > 0 && (
+        <div className="space-y-1.5" data-testid="position-removed-sets">
+          {adjustment.removedSets.map((name) => (
+            <div
+              key={name}
+              className="flex items-center gap-2 rounded-md border border-dashed bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+              data-testid="position-removed-set"
+              data-set={name}
+            >
+              <span className="min-w-0 flex-1">{c('sets.removedLine', { set: setLabelOf(data.setsByName, name) })}</span>
+              {adjustable && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  onClick={() => setPendingChange({ kind: 'restore-app', name })}
+                  data-testid="position-removed-set-restore"
+                >
+                  {c('sets.restoreOne')}
+                </Button>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -376,7 +530,7 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
         </section>
       )}
 
-      {editable && !everyone && !guest && (
+      {(editable || adjustable) && !everyone && !guest && (
         <Button variant="outline" size="sm" onClick={() => setPicking(true)} data-testid="position-set-add">
           <Plus className="mr-1.5 h-4 w-4" />
           {c('sets.add')}
@@ -399,6 +553,17 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
         />
       )}
 
+      {pendingChange && saveDialog(pendingChange)}
+
+      {single && adjustment && adjust.appPackageId && (
+        <SinglePermissionFlow
+          position={position}
+          appPackageId={adjust.appPackageId}
+          adjustment={adjustment}
+          onClose={() => setSingle(false)}
+        />
+      )}
+
       {revoking && (
         <ConfirmWriteDialog
           testId="position-remove-set-confirm"
@@ -416,7 +581,21 @@ export function PositionSetsTab({ position, editable }: PositionTabProps): React
           candidates={candidates}
           holders={holders}
           onClose={() => setPicking(false)}
+          onSingle={
+            adjustable
+              ? () => {
+                  setPicking(false);
+                  setSingle(true);
+                }
+              : undefined
+          }
           onAdd={async (setName) => {
+            if (adjustable) {
+              const set = data.setsByName.get(setName);
+              const pkg = typeof set?._packageId === 'string' && set._packageId ? set._packageId : undefined;
+              setPendingChange({ kind: 'add', name: setName, ...(pkg ? { package: pkg } : {}) });
+              return null;
+            }
             const refusal = await changeSets((sets) => (sets.includes(setName) ? sets : [...sets, setName]));
             if (refusal === null) {
               const setLabel = setLabelOf(data.setsByName, setName);

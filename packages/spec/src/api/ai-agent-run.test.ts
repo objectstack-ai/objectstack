@@ -15,6 +15,8 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_DRAFT_RUN_WRITES_MESSAGE,
   AiAgentRunErrorSchema,
+  AiAgentRunAllowanceDetailsSchema,
+  makeAiAgentRunErrorSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
   AiAgentRunSchema,
@@ -215,6 +217,68 @@ describe('AiAgentRunErrorSchema', () => {
     expect(parsed.code).toBe('RESOURCE_CONFLICT');
     expect(parsed.httpStatus).toBe(409);
     expect(parsed.details?.reason).toBe('agent_has_no_write_back');
+  });
+});
+
+describe('makeAiAgentRunErrorSchema: a host\'s allowance refusal (objectstack#41765)', () => {
+  const HostRunError = makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED', 'ACME_FREE_QUOTA_EXHAUSTED'] as const);
+  const spentWeek = {
+    code: 'ACME_ALLOWANCE_EXHAUSTED',
+    message: '本周的 AI 额度已用完，将于 2026-12-21 重置；如需立即继续可购买额度包。',
+    category: 'rate_limit',
+    details: {
+      messageEn: 'Your AI allowance for this week is used up. It resets on 2026-12-21, or buy a credit pack to continue now.',
+      upgrade: false,
+      topUp: true,
+      resetsTonight: false,
+      resetsAt: '2026-12-21T09:30:00.000Z',
+    },
+  };
+
+  it('parses the allowance refusal with a registered code, as chat answers it', () => {
+    const parsed = HostRunError.parse(spentWeek);
+    expect(parsed.code).toBe('ACME_ALLOWANCE_EXHAUSTED');
+    expect(parsed.details).toEqual(spentWeek.details);
+    // Free's shape: no topUp, the next step is an upgrade.
+    const free = { ...spentWeek, code: 'ACME_FREE_QUOTA_EXHAUSTED', details: { messageEn: 'x', upgrade: true, resetsTonight: false, resetsAt: '2026-12-21T09:30:00.000Z' } };
+    expect(HostRunError.safeParse(free).success).toBe(true);
+  });
+
+  it('still parses every answer the run contract names', () => {
+    expect(HostRunError.safeParse({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_disabled' } }).success).toBe(true);
+    expect(HostRunError.safeParse({ code: 'UNAUTHENTICATED', message: 'x' }).success).toBe(true);
+  });
+
+  it('refuses a details with neither a named reason nor the allowance fields', () => {
+    for (const details of [{}, { note: 'spent' }, { messageEn: 'spent' }, { resetsAt: '2026-12-21T09:30:00.000Z' }]) {
+      expect(HostRunError.safeParse({ ...spentWeek, details }).success, JSON.stringify(details)).toBe(false);
+      expect(HostRunError.safeParse({ ...spentWeek, code: 'QUOTA_EXCEEDED', details }).success, JSON.stringify(details)).toBe(false);
+    }
+    expect(HostRunError.safeParse({ ...spentWeek, details: { ...spentWeek.details, resetsAt: 'next Monday' } }).success).toBe(false);
+  });
+
+  it('refuses a code the host did not register, and the allowance details on a standard code', () => {
+    expect(HostRunError.safeParse({ ...spentWeek, code: 'OTHER_ALLOWANCE_EXHAUSTED' }).success).toBe(false);
+    expect(HostRunError.safeParse({ ...spentWeek, code: 'QUOTA_EXCEEDED' }).success).toBe(false);
+    // A registered allowance code is always the allowance refusal: it carries its details.
+    expect(HostRunError.safeParse({ code: 'ACME_ALLOWANCE_EXHAUSTED', message: 'x' }).success).toBe(false);
+  });
+
+  it('leaves AiAgentRunErrorSchema as it was: no host code, no allowance details', () => {
+    expect(AiAgentRunErrorSchema.safeParse(spentWeek).success).toBe(false);
+    expect(AiAgentRunErrorSchema.safeParse({ ...spentWeek, code: 'QUOTA_EXCEEDED' }).success).toBe(false);
+  });
+
+  it('refuses, at construction, a caller code that is not the host\'s own: empty, mis-spelled, a run-contract or a standard code', () => {
+    for (const code of ['', 'acme_allowance_exhausted', 'Acme-Allowance', 'QUOTA_EXCEEDED', 'ROUTE_NOT_FOUND', 'RATE_LIMIT_EXCEEDED']) {
+      expect(() => makeAiAgentRunErrorSchema([code]), JSON.stringify(code)).toThrow(TypeError);
+    }
+    expect(() => makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED'])).not.toThrow();
+  });
+
+  it('declares the allowance details on their own schema', () => {
+    expect(AiAgentRunAllowanceDetailsSchema.safeParse(spentWeek.details).success).toBe(true);
+    expect(AiAgentRunAllowanceDetailsSchema.safeParse({ reason: 'agent_disabled' }).success).toBe(false);
   });
 });
 
