@@ -420,7 +420,7 @@ export const fr: PlatformTranslationData = {
       },
     },
     calendar_feeds: {
-      title: 'Abonnements d\'agenda',
+      title: 'Abonnements d’agenda',
       description: 'Indique si les membres de cette organisation peuvent s\'abonner à des vues d\'agenda depuis Apple Calendar, Google Agenda ou Outlook au moyen d\'un lien privé.',
       keys: {
         enabled: {
