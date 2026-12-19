@@ -76,6 +76,15 @@ import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-vi
 import type { PackageClosureRegistry } from '@objectstack/metadata-core';
 
 /**
+ * The metadata types whose writes judge field names against the storage fold
+ * ({@link withDisabledExtensionsFolded}): the ones that only READ their
+ * object's fields when they run and write no value into them. The reason for
+ * each, and for every type left out, is at the call site in
+ * {@link judgeRuntimeAuthoringRules}.
+ */
+const READS_FIELDS_AT_QUERY_TIME: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard']);
+
+/**
  * The `ObjectStackProtocolImplementation` members the functions below read —
  * every one of them, and no other; each function's `this` is the `Pick` of the
  * members IT reads. Each is typed AS the class member (an indexed access on
@@ -855,7 +864,23 @@ export async function judgeRuntimeAuthoringRules(
         // judges its field names against the STORAGE fold
         // ({@link withDisabledExtensionsFolded}); every other type keeps the
         // served objects.
-        objects: singular === 'view' || singular === 'form' ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects,
+        //
+        // A `dataset`, a `report` and a `dashboard` write are judged against
+        // the same fold. Like a view, each READS its object's fields at query
+        // time and writes no value into them: a dataset's dimensions, measures
+        // and filter, a report's runtime filter and a widget's filter name the
+        // field, and while the package that adds it is off the analytics query
+        // over it is refused with a sentence naming that package, and
+        // re-enabling it serves the field again with no write. Judged against
+        // the served objects, every save of such a body (a label rename) was
+        // refused as a typo (`dataset-field-unknown`,
+        // `report-filter-field-unknown`, `widget-filter-field-unknown`) for as
+        // long as the package stayed off. A name no contributor declares is
+        // still unknown. The fold's own reason for leaving every other type
+        // out stands: a flow, a formula or a validation rule written while the
+        // package is off would read or write a value the served object does
+        // not carry. (The helper's own docblock predates these three types.)
+        objects: READS_FIELDS_AT_QUERY_TIME.has(singular) ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects,
         permissions,
         books,
         datasets,
