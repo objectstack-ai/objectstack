@@ -107,25 +107,24 @@ export function repeatedSeedKeyRefusal(
  * values the replay reads as one, settles after the first load, and so does any
  * pair with an `ignore` side (it never writes a matched row).
  *
- * One source at a time. Two datasets are judged against each other only when
- * they come from one source: the same `_packageId` (the ADR-0010 envelope the
- * metadata registration stamps on a seed item, in place), or neither stamped.
- * Measured through real registration (`AppPlugin` on a `LiteKernel`): two
- * single-package config apps reach the shared seed list stamped with their own
- * ids, and so do the bodies of a `composeStacks(…, { manifest: 'preserve' })`
- * artifact that carries no flattened top level, so their datasets are never
- * judged together, at boot or on the per-organization replay. The additive
- * shape (top-level `data` beside `packages[]`, which `'preserve'` emits
- * whenever an input has no manifest or the bodies do not reproduce the
- * flattened half) seeds from the top-level copies. Booted from its built
- * artifact those copies are separate objects registration leaves unstamped:
- * every package of it is one source here, and a clash between two of its
- * packages is refused. Booted from source, the copies are the very objects
- * registration stamps in place, so its packages are judged apart. A top-level
- * dataset no package body carries is unstamped at either boot. A clash
- * between two stamped packages is not refused, and that row is still written
- * twice, once with each value, on every load: no spec text says which
- * package's value wins.
+ * Across packages (#42086, ruling 7865226946 reading 7859461694 on #41986).
+ * Two datasets of different sources (two `_packageId`s, the ADR-0010 envelope
+ * registration stamps on a seed item; or a stamped and an unstamped one) are
+ * judged too, and so is a dataset of a source AHEAD of this load: the loader
+ * is handed the writing datasets the running environment loads before this
+ * load's own (`ahead`, {@link seedDatasetsAhead}): on the shared
+ * `seed-datasets` list, the configured apps in their order, then the installed
+ * packages in the order they merged (at a restart, the order the boot
+ * registers them in). A boot seeds one app per load, an install one package
+ * and a publish one package's items, so only that list puts the other package
+ * beside this load's. Which value stays follows that order, not the time a
+ * row was first written: after a restart or a configuration reorder that puts
+ * the two the other way round, the other package's value is the one kept, the
+ * row is written once with it, and it stays. A clash between two packages
+ * names both. A column the read path masks (`secret`, `password`) is compared
+ * between two packages by the authored literals (no stored value is read) and
+ * named by its column only, never by a value; inside one package it is left
+ * as #41986 left it (see below).
  *
  * Not judged either: two datasets whose `env` lists share no environment, or
  * whose `locale` lists share no tag. Under a load that names one, only one of
@@ -139,22 +138,26 @@ export function repeatedSeedKeyRefusal(
  * values are literals (a string, number or boolean, or `null`) of one type; an
  * expression, a list, an object or a file reference on either side is not
  * compared. Never compared: `id`, a roll-up (`summary`) column, a column the
- * read path masks (`secret`, `password`), a reference column and a pointer
+ * read path masks (`secret`, `password`) between two datasets of one source,
+ * a reference column and a pointer
  * column (a `text` field with `referenceVia`; the load resolves a natural key and an
  * id to one row), and a column either dataset writes on create only
  * (`columns.<name>.applyOn: 'create'`). The refusal names only compared
- * columns, so a masked column's value is never printed. Never compared is not
- * settled: two datasets that name two different targets in one reference
- * column or one pointer column, or set a masked column to two values (or one
- * of them blanks it), still rewrite the row on every load, and are not
- * refused.
+ * columns, and a masked column by its name alone, so a masked column's value
+ * is never printed. Never compared is not settled: two datasets that name two
+ * different targets in one reference column or one pointer column, or two
+ * datasets of ONE source that set a masked column to two values (or one of
+ * them blanks it), still rewrite the row on every load, and are not refused.
  *
  * A record holds its key only once the load knows it wrote or matched its row:
  * a record dropped further down (an unresolvable reference, a write that
  * throws) or an `update` record that found no row holds nothing, and a later
  * record of the key is judged as if it were not there. A dry run reads no
  * rows, so there an earlier `update` record never holds its key, and such a
- * pair is reported by the real load alone.
+ * pair is reported by the real load alone. A record of a source ahead of this
+ * load holds its key whatever its own load did: that load is not this one,
+ * and on the next boot it writes the row again. Only its literal keys are
+ * read (an expression key is that source's load's to judge).
  */
 
 /** One later record's clash with an earlier writing record of the same key. */
@@ -163,8 +166,23 @@ export interface SeedCrossDatasetConflict {
   readonly firstDataset: number;
   readonly firstMode: string;
   readonly firstIndex: number;
+  /** [#42086] The earlier record's source (`_packageId`), `undefined` when unstamped. */
+  readonly firstSource: string | undefined;
+  /** [#42086] The earlier record is of a source ahead of this load, not of this load. */
+  readonly firstAhead: boolean;
+  /** [#42086] The two records are of two sources (two packages, or a package and an unstamped dataset). */
+  readonly crossSource: boolean;
   /** Every compared column the two records set to values that do not settle, in the later record's order. */
-  readonly columns: ReadonlyArray<{ column: string; firstValue: unknown; laterValue: unknown }>;
+  readonly columns: ReadonlyArray<SeedClashColumn>;
+}
+
+/** One column of a clash; a masked column carries no value anyone may print. */
+export interface SeedClashColumn {
+  readonly column: string;
+  readonly firstValue: unknown;
+  readonly laterValue: unknown;
+  /** [#42086] The read path masks the column: name it, never print either value. */
+  readonly masked: boolean;
 }
 
 /** One record of a writing dataset, as `SeedLoadKeys` judges and keeps it. */
@@ -178,6 +196,10 @@ export interface SeedWriteClaim {
   readonly authored: Record<string, unknown>;
   /** Columns this dataset's records are never compared by (see the header). */
   readonly uncompared: ReadonlySet<string>;
+  /** [#42086] Columns the read path masks: compared between two sources only, and never printed. */
+  readonly masked: ReadonlySet<string>;
+  /** [#42086] The record is of a source ahead of this load ({@link seedDatasetsAhead}), not of this load. */
+  readonly ahead?: boolean;
   readonly env: readonly string[] | undefined;
   readonly locale: readonly string[] | undefined;
 }
@@ -257,19 +279,25 @@ export class SeedLoadKeys {
   check(slot: string, claim: SeedWriteClaim, differs: SeedColumnValuesDiffer): SeedCrossDatasetConflict | undefined {
     for (const first of this.claimsBySlot.get(slot) ?? []) {
       if (first.dataset === claim.dataset) continue;
-      if (first.source !== claim.source) continue;
+      // [#42086] Two sources are judged too; the earlier in load order stays.
+      const crossSource = first.ahead === true || first.source !== claim.source;
       if (seedScopesApart(first.env, claim.env) || seedScopesApart(first.locale, claim.locale)) continue;
-      const columns: Array<{ column: string; firstValue: unknown; laterValue: unknown }> = [];
+      const columns: SeedClashColumn[] = [];
       for (const column of Object.keys(claim.authored)) {
         if (first.uncompared.has(column) || claim.uncompared.has(column)) continue;
+        const masked = first.masked.has(column) || claim.masked.has(column);
+        if (masked && !crossSource) continue;
         if (!Object.prototype.hasOwnProperty.call(first.authored, column)) continue;
         const firstValue = first.authored[column];
         const laterValue = claim.authored[column];
         if (!seedLiteralsComparable(firstValue, laterValue)) continue;
-        if (differs(column, firstValue, laterValue)) columns.push({ column, firstValue, laterValue });
+        if (differs(column, firstValue, laterValue)) columns.push({ column, firstValue, laterValue, masked });
       }
       if (columns.length > 0) {
-        return { firstDataset: first.dataset, firstMode: first.mode, firstIndex: first.recordIndex, columns };
+        return {
+          firstDataset: first.dataset, firstMode: first.mode, firstIndex: first.recordIndex,
+          firstSource: first.source, firstAhead: first.ahead === true, crossSource, columns,
+        };
       }
     }
     return undefined;
@@ -282,13 +310,20 @@ export class SeedLoadKeys {
   }
 }
 
+/** [#42086] How a refusal names a source: its package id, or that it carries none. */
+function sourceLabel(source: string | undefined): string {
+  return source === undefined ? 'a dataset no package is stamped on' : `package '${source}'`;
+}
+
 /**
  * The refusal of seed record `recordIndex` of the dataset at position
  * `dataset` (an `upsert` or `update` dataset of `objectName`), whose key an
- * earlier writing dataset of the same object and source already wrote in this
- * load with a value for a column both name that would not settle. Reported in
- * the load result; the record is not written. Only compared columns are named,
- * so a masked column's value never reaches the text or `attemptedValue`.
+ * earlier writing dataset of the same object already wrote, in this load or
+ * in a source ahead of it, with a value for a column both name that would not
+ * settle. Reported in the load result; the record is not written. Only
+ * compared columns are named, and a masked one by its name alone, so a masked
+ * column's value never reaches the text or `attemptedValue`. Two sources are
+ * named both (#42086).
  */
 export function crossDatasetSeedKeyRefusal(
   objectName: string,
@@ -298,28 +333,169 @@ export function crossDatasetSeedKeyRefusal(
   externalId: string | string[],
   record: Record<string, unknown>,
   conflict: SeedCrossDatasetConflict,
+  source?: string,
 ): ReferenceResolutionError {
   const fields = Array.isArray(externalId) ? externalId : [externalId];
   const values = fields.map((field) => `${field} = ${JSON.stringify(record[field])}`).join(', ');
   const clashes = conflict.columns
-    .map(({ column, firstValue, laterValue }) =>
-      `'${column}' (${JSON.stringify(laterValue)} here, ${JSON.stringify(firstValue)} there)`)
+    .map(({ column, firstValue, laterValue, masked }) => masked
+      ? `'${column}' (a masked column: two different values, not shown)`
+      : `'${column}' (${JSON.stringify(laterValue)} here, ${JSON.stringify(firstValue)} there)`)
     .join(', ');
-  const first = `record #${conflict.firstIndex} of '${objectName}' data[${conflict.firstDataset}] ('${conflict.firstMode}')`;
-  return {
+  const firstColumn = conflict.columns[0];
+  const shared = {
     sourceObject: objectName,
-    field: conflict.columns[0].column,
+    field: firstColumn.column,
     targetObject: objectName,
     targetField: '(externalId)',
-    attemptedValue: conflict.columns[0].laterValue,
+    attemptedValue: firstColumn.masked ? undefined : firstColumn.laterValue,
     recordIndex,
-    message:
-      `Seed record #${recordIndex} of '${objectName}' data[${dataset}] ('${mode}') was NOT loaded: its key ` +
-      `externalId '${fields.join('+')}' (${values}) is also the key of ${first} in this load, and the two set ` +
-      `${clashes}. Both datasets write the row their key finds, so every load would write that row twice, once ` +
-      `with each value, and no replay would leave it alone. The earlier ${first} loads. Keep one value: set the ` +
-      `column in one of the two records only, give both the same value, or make one dataset 'ignore'. data[n] is ` +
-      `the dataset's position in this load's list of datasets, counted from 0: for one package's own load, its ` +
-      `index in the package's \`data\`.`,
   };
+  if (!conflict.crossSource) {
+    const first = `record #${conflict.firstIndex} of '${objectName}' data[${conflict.firstDataset}] ('${conflict.firstMode}')`;
+    return {
+      ...shared,
+      message:
+        `Seed record #${recordIndex} of '${objectName}' data[${dataset}] ('${mode}') was NOT loaded: its key ` +
+        `externalId '${fields.join('+')}' (${values}) is also the key of ${first} in this load, and the two set ` +
+        `${clashes}. Both datasets write the row their key finds, so every load would write that row twice, once ` +
+        `with each value, and no replay would leave it alone. The earlier ${first} loads. Keep one value: set the ` +
+        `column in one of the two records only, give both the same value, or make one dataset 'ignore'. data[n] is ` +
+        `the dataset's position in this load's list of datasets, counted from 0: for one package's own load, its ` +
+        `index in the package's \`data\`.`,
+    };
+  }
+  const here = sourceLabel(source);
+  const there = sourceLabel(conflict.firstSource);
+  const first = conflict.firstAhead
+    ? `record #${conflict.firstIndex} of a '${conflict.firstMode}' dataset of '${objectName}' in ${there}, which ` +
+      `this environment loads ahead of this load`
+    : `record #${conflict.firstIndex} of '${objectName}' data[${conflict.firstDataset}] ('${conflict.firstMode}') ` +
+      `of ${there}, ahead of this one in this load`;
+  return {
+    ...shared,
+    message:
+      `Seed record #${recordIndex} of '${objectName}' data[${dataset}] ('${mode}') of ${here} was NOT loaded: its ` +
+      `key externalId '${fields.join('+')}' (${values}) is also the key of ${first}, and the two set ${clashes}. ` +
+      `Two packages' seed data write the row that key finds, so every load would write it twice, once with each ` +
+      `value. The value of ${there} stays: it stands earlier in this environment's load order (the configured ` +
+      `apps in their order, then the installed packages), and a restart or a configuration reorder that puts the ` +
+      `two the other way round keeps the other value once, then stays. Keep one value: one of the two packages ` +
+      `stops setting the column on this record, gives it the same value, or makes its dataset 'ignore'. data[n] ` +
+      `is the dataset's position in this load's list of datasets, counted from 0.`,
+  };
+}
+
+/** The owner index `seed-datasets` keeps on the live list (`@objectstack/runtime`'s `seed-datasets.ts`). */
+const SEED_DATASET_OWNERS = Symbol.for('objectstack.seed-datasets.owners');
+
+const packageIdOf = (dataset: unknown): string | undefined => {
+  const id = (dataset as { _packageId?: unknown } | null | undefined)?._packageId;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+};
+
+/**
+ * [#42086] The datasets the running environment loads AHEAD of a load of
+ * `own`, read off the shared `seed-datasets` list (`list`): the entries that
+ * stand before `own`'s first entry on it, less `own`'s and less any of `own`'s
+ * package. That list is the environment's load order: the configured apps in
+ * their order, then the installed packages in the order they merged (an
+ * upgraded package keeps its slot; at a restart, the order the boot
+ * registers them in).
+ *
+ * `own` is found on the list by reference first (a boot, an install and a
+ * replay hand the very entries they merged); else by `owner`, the id an
+ * install-door merge files its entries under; else by `own`'s `_packageId` on
+ * a list entry. A load whose datasets are on none (a package published from
+ * Studio that never merged, a new artifact's first hot-reload seed) arrives
+ * last: every entry of another source is ahead of it. A load of the whole
+ * list (the per-organization replay) has nothing ahead: its own order judges.
+ */
+export function seedDatasetsAhead(
+  list: ReadonlyArray<unknown> | undefined,
+  own: ReadonlyArray<unknown>,
+  owner?: string,
+): unknown[] {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const ownSet = new Set<unknown>(own);
+  const ownPackages = new Set(own.map(packageIdOf).filter((id): id is string => id !== undefined));
+  let position = list.findIndex((entry) => ownSet.has(entry));
+  if (position < 0 && typeof owner === 'string' && owner !== '') {
+    const index = (list as unknown as Record<symbol, unknown>)[SEED_DATASET_OWNERS];
+    const owned = index instanceof Map ? (index.get(owner) as unknown[] | undefined) : undefined;
+    if (Array.isArray(owned) && owned.length > 0) {
+      const ownedSet = new Set<unknown>(owned);
+      position = list.findIndex((entry) => ownedSet.has(entry));
+    }
+  }
+  if (position < 0 && ownPackages.size > 0) {
+    position = list.findIndex((entry) => {
+      const id = packageIdOf(entry);
+      return id !== undefined && ownPackages.has(id);
+    });
+  }
+  const ahead = position < 0 ? list : list.slice(0, position);
+  return ahead.filter((entry) => {
+    if (ownSet.has(entry)) return false;
+    const id = packageIdOf(entry);
+    return id === undefined || !ownPackages.has(id);
+  });
+}
+
+const isKeyLiteral = (value: unknown): boolean =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+
+/**
+ * [#42086] The claims of the `upsert` / `update` records of datasets ahead of
+ * this load (already scoped to its environment and locale), each in its key
+ * slot and before any of this load's own, so a record of this load whose key
+ * one of them writes with a value that does not settle is refused. Only
+ * literal keys are read.
+ */
+export function aheadSeedClaims(
+  datasets: ReadonlyArray<unknown>,
+  defaultMode: string | undefined,
+): Array<{ slot: string; claim: SeedWriteClaim }> {
+  const claims: Array<{ slot: string; claim: SeedWriteClaim }> = [];
+  datasets.forEach((raw, position) => {
+    const dataset = raw as {
+      object?: unknown; mode?: unknown; externalId?: unknown; records?: unknown;
+      columns?: Record<string, { applyOn?: unknown } | undefined>; env?: unknown; locale?: unknown;
+    } | null | undefined;
+    if (!dataset || typeof dataset.object !== 'string' || !Array.isArray(dataset.records)) return;
+    const mode = typeof dataset.mode === 'string' ? dataset.mode : defaultMode;
+    if (mode !== 'upsert' && mode !== 'update') return;
+    const externalId = typeof dataset.externalId === 'string' || Array.isArray(dataset.externalId)
+      ? dataset.externalId as string | string[]
+      : DEFAULT_EXTERNAL_ID_FIELD;
+    const keyFields = Array.isArray(externalId) ? externalId : [externalId];
+    const uncompared = new Set<string>(['id']);
+    for (const [column, policy] of Object.entries(dataset.columns ?? {})) {
+      if (policy?.applyOn === 'create' && !keyFields.includes(column)) uncompared.add(column);
+    }
+    dataset.records.forEach((record, recordIndex) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+      const authored = record as Record<string, unknown>;
+      if (!keyFields.every((field) => isKeyLiteral(authored[field]))) return;
+      const slot = seedLoadKeySlot(dataset.object as string, externalId, authored);
+      if (slot === undefined) return;
+      claims.push({
+        slot,
+        claim: {
+          // Never a position of this load: an ahead dataset is numbered below 0.
+          dataset: -1 - position,
+          source: packageIdOf(dataset),
+          mode,
+          recordIndex,
+          authored,
+          uncompared,
+          masked: new Set<string>(),
+          ahead: true,
+          env: Array.isArray(dataset.env) ? dataset.env as string[] : undefined,
+          locale: Array.isArray(dataset.locale) ? dataset.locale as string[] : undefined,
+        },
+      });
+    });
+  });
+  return claims;
 }

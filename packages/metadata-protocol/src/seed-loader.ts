@@ -59,7 +59,7 @@ import { SeedDatasetFiles, type SeedFileClaims } from './seed-files.js';
 import type { SeedLandingResult } from './seed-applied-landed.js';
 // [#41938] A record that repeats the key of an earlier record of its dataset.
 import {
-  SeedDatasetKeys, SeedLoadKeys, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedLoadKeySlot,
+  SeedDatasetKeys, SeedLoadKeys, aheadSeedClaims, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedDatasetsAhead, seedLoadKeySlot,
   type SeedWriteClaim,
 } from './seed-repeated-key.js';
 
@@ -913,6 +913,21 @@ export function seedLoadPartialWrites(err: unknown): SeedLoadPartialWrites | und
 }
 
 /** What a {@link SeedLoaderService} is built with beyond its engine, metadata and logger. */
+/**
+ * [#42086] What one {@link SeedLoaderService.load} is told besides its request.
+ */
+export interface SeedLoadOptions {
+  /**
+   * The seed datasets the running environment loads AHEAD of this load's own:
+   * read, never written. A record of this load whose key an `upsert` /
+   * `update` record of one of them writes with a value that does not settle is
+   * refused, naming both packages, and that dataset's value stays (ruling
+   * 7865226946). Callers read it off the shared `seed-datasets` list with
+   * `seedDatasetsAhead` (`./seed-repeated-key.ts`). Absent: nothing is ahead.
+   */
+  readonly ahead?: ReadonlyArray<unknown>;
+}
+
 export interface SeedLoaderServiceOptions {
   /**
    * [#25779] The `field-files` service (`FIELD_FILE_SERVICE`,
@@ -1116,6 +1131,8 @@ export class SeedLoaderService implements ISeedLoaderService {
   private landedKeyLedger?: LandedKeyLedger;
   /** [#41986] The keys this load's writing datasets wrote or matched, per object and package (`seed-repeated-key.ts`). */
   private seedLoadKeys = new SeedLoadKeys();
+  /** [#42086] The CURRENT load's {@link SeedLoadOptions.ahead}; reset per `load`. */
+  private loadAhead: ReadonlyArray<unknown> = [];
   /**
    * [#34458] The person references the last {@link load} left NULL because no
    * `sys_user` row answered yet, each on a row it landed on. Reset per `load`;
@@ -1124,6 +1141,16 @@ export class SeedLoaderService implements ISeedLoaderService {
   private heldPersonReferences: HeldPersonReference[] = [];
   /** [#34458] The retry in flight: a second one waits for it, so two never interleave. */
   private heldPersonRetry: Promise<unknown> = Promise.resolve();
+
+  /**
+   * [#42086] The datasets the running environment loads ahead of a load of
+   * `own`, read off the shared `seed-datasets` list: what a caller hands as
+   * {@link SeedLoadOptions.ahead}. See `seedDatasetsAhead`
+   * (`./seed-repeated-key.ts`), which this is.
+   */
+  static datasetsAhead(list: ReadonlyArray<unknown> | undefined, own: ReadonlyArray<unknown>, owner?: string): unknown[] {
+    return seedDatasetsAhead(list, own, owner);
+  }
 
   constructor(engine: IDataEngine, metadata: IMetadataService, logger: Logger, options: SeedLoaderServiceOptions = {}) {
     this.engine = engine;
@@ -1157,9 +1184,10 @@ export class SeedLoaderService implements ISeedLoaderService {
    * fallback), keeps the per-row lines: no scope is open, so nothing changes for
    * it.
    */
-  async load(request: SeedLoaderRequestParsed): Promise<SeedLoaderResultParsed> {
+  async load(request: SeedLoaderRequestParsed, options: SeedLoadOptions = {}): Promise<SeedLoaderResultParsed> {
     this.loadProgress = undefined;
     this.heldPersonReferences = [];
+    this.loadAhead = Array.isArray(options.ahead) ? options.ahead : [];
     try {
       return await runWithAdvisoryAggregation(
         () => this.loadDatasets(request),
@@ -1399,9 +1427,9 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.uncomparedCredentials.clear();
     // [#31021] One load's record belongs to one organization (opened below).
     this.landedKeyLedger = undefined;
-    // [#41986] One load's datasets are judged against each other (one source,
-    // `_packageId` or unstamped, at a time), never another load's; each is
-    // named by its position here.
+    // [#41986] One load's datasets are judged against each other, each named
+    // by its position here; [#42086] the sources ahead of it are added once
+    // the scope axes are resolved (below).
     this.seedLoadKeys = new SeedLoadKeys(request.seeds);
 
     // When the caller pinned no target org (an in-process publish has no active
@@ -1447,6 +1475,13 @@ export class SeedLoaderService implements ISeedLoaderService {
     const refusedFallbackObjects = new Set(fallbackRefusals.map(refusal => refusal.object));
     const datasets = this.filterByLocale(envScoped, config.locale, refusedFallbackObjects);
     allErrors.push(...this.reportDuplicateFallbackSets(fallbackRefusals));
+    // [#42086] The writing records of the sources ahead of this load, scoped
+    // to this load's environment and locale as its own datasets are, hold
+    // their keys before any of this load's: a record here whose key one of
+    // them writes with a value that does not settle is refused.
+    for (const { slot, claim } of aheadSeedClaims(this.scopeAheadDatasets(this.loadAhead, config, datasets), config.defaultMode)) {
+      this.seedLoadKeys.record(slot, claim);
+    }
 
     // [#31021] The record of landed seed rows, once the organization this load
     // seeds is known. A load with nothing to seed reads and writes none.
@@ -1747,10 +1782,14 @@ export class SeedLoaderService implements ISeedLoaderService {
    *
    * Every other problem of the request is the parse's, as before: it throws.
    */
-  async loadStored(request: {
+  async loadStored(stored: {
     seeds: ReadonlyArray<unknown>;
     config?: SeedLoaderRequest['config'];
+    /** [#42086] {@link SeedLoadOptions.ahead}. */
+    ahead?: ReadonlyArray<unknown>;
   }): Promise<SeedLoaderResultParsed> {
+    const { ahead, ...request } = stored;
+    const options: SeedLoadOptions = ahead ? { ahead } : {};
     const admitted: unknown[] = [];
     const refusals: ReferenceResolutionError[] = [];
     for (const seed of request.seeds) {
@@ -1772,12 +1811,12 @@ export class SeedLoaderService implements ISeedLoaderService {
         message: `Seed dataset for '${objectName}' was not loaded: ${verdict.error.issues[0]?.message ?? `mode '${mode}' is retired`}`,
       });
     }
-    if (refusals.length === 0) return this.load(SeedLoaderRequestSchema.parse({ config: {}, ...request }));
+    if (refusals.length === 0) return this.load(SeedLoaderRequestSchema.parse({ config: {}, ...request }), options);
     // Every dataset refused: there is nothing to load (and the request schema
     // asks for at least one dataset), so the answer is the empty load, failed.
     const result = admitted.length === 0
       ? this.buildEmptyResult(SeedLoaderConfigSchema.parse(request.config ?? {}), 0)
-      : await this.load(SeedLoaderRequestSchema.parse({ config: {}, ...request, seeds: admitted }));
+      : await this.load(SeedLoaderRequestSchema.parse({ config: {}, ...request, seeds: admitted }), options);
     return { ...result, success: false, errors: [...refusals, ...result.errors] };
   }
 
@@ -2308,7 +2347,10 @@ export class SeedLoaderService implements ISeedLoaderService {
      * `referenceVia`) columns (a natural key and an id find one row), and the create-only
      * columns no replay writes.
      */
-    const crossDatasetUncompared = new Set<string>(['id', ...summaryFields, ...comparands.masked, ...createOnlyColumns]);
+    // [#42086] The masked columns are kept apart: compared against another
+    // source's record only, and never printed (`crossDatasetMasked`).
+    const crossDatasetUncompared = new Set<string>(['id', ...summaryFields, ...createOnlyColumns]);
+    const crossDatasetMasked = comparands.masked;
     const definitionFields = (objectDefinition as { fields?: unknown } | null | undefined)?.fields;
     if (definitionFields && typeof definitionFields === 'object' && !Array.isArray(definitionFields)) {
       const graphFields = seedReferenceGraphFields({ fields: definitionFields as Record<string, unknown> });
@@ -2577,13 +2619,15 @@ export class SeedLoaderService implements ISeedLoaderService {
           continue;
         }
         // [#41986] A record whose key an earlier `upsert` / `update` dataset of
-        // this object and this source (`_packageId`, or both unstamped) already wrote or matched in this load,
+        // this object already wrote or matched in this load (of this source or,
+        // #42086, another one), or a source ahead of this load writes,
         // with a value for a column both name that the replay compare reads as
         // a change: each dataset reads the rows once and writes the row its
         // key finds, so that row was written twice on every load and never
         // settled. The later record is REFUSED, before anything of it is
         // written; the same key with columns not both named, values that
-        // settle, an `ignore` side, or another stamped package is left alone (that row is still rewritten). The
+        // settle, or an `ignore` side is left alone. Between two sources the
+        // earlier in load order keeps its value, and both are named. The
         // record's own claim is kept only once it writes or matches its row
         // (`noteCrossDatasetKey`). See `seed-repeated-key.ts`.
         const crossDatasetSlot = mode === 'upsert' || mode === 'update'
@@ -2598,6 +2642,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           recordIndex: i,
           authored: dataset.records[i] as Record<string, unknown>,
           uncompared: crossDatasetUncompared,
+          masked: crossDatasetMasked,
           env: dataset.env as string[] | undefined,
           locale: dataset.locale as string[] | undefined,
         };
@@ -2607,7 +2652,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (conflict !== undefined) {
           errored++;
           const error = crossDatasetSeedKeyRefusal(
-            objectName, loadDatasetPosition, mode as string, i, externalId, record, conflict,
+            objectName, loadDatasetPosition, mode as string, i, externalId, record, conflict, crossDatasetClaim!.source,
           );
           errors.push(error);
           allErrors.push(error);
@@ -2617,6 +2662,7 @@ export class SeedLoaderService implements ISeedLoaderService {
             crossDatasetRefusalLogged = true;
             this.logger.error(`[SeedLoader] ${error.message}`, undefined, {
               object: objectName, recordIndex: i, firstDataset: conflict.firstDataset, firstRecordIndex: conflict.firstIndex,
+              ...(conflict.crossSource ? { package: crossDatasetClaim!.source ?? null, firstPackage: conflict.firstSource ?? null } : {}),
             });
           }
           continue;
@@ -5259,6 +5305,23 @@ export class SeedLoaderService implements ISeedLoaderService {
    * the dataset is filtered like an unmarked one. A load with no locale
    * returns every dataset above, the fallback set included.
    */
+  /**
+   * [#42086] The datasets ahead of this load ({@link SeedLoadOptions.ahead})
+   * that load under this load's environment and locale: the axes
+   * {@link filterByEnv} and {@link filterByLocale} apply, without their log
+   * lines (those datasets are another load's to report). A fallback set
+   * counts unless a dataset of its object, here or ahead, lists the locale.
+   */
+  private scopeAheadDatasets(ahead: ReadonlyArray<unknown>, config: SeedLoaderConfigParsed, own: readonly Seed[]): Seed[] {
+    const datasets = ahead.filter((d): d is Seed =>
+      !!d && typeof (d as Seed).object === 'string' && Array.isArray((d as Seed).records));
+    const envScoped = config.env ? datasets.filter((d) => datasetAllowsEnv(d, config.env!)) : datasets;
+    if (!config.locale) return envScoped;
+    const matched = objectsWithLocaleMatch([...envScoped, ...own], config.locale);
+    return envScoped.filter((d) =>
+      datasetAllowsLocale(d, config.locale!) || (isFallbackDataset(d) && !matched.has(d.object)));
+  }
+
   private filterByLocale(datasets: Seed[], locale?: string, refusedFallbackObjects: ReadonlySet<string> = new Set()): Seed[] {
     if (!locale) return datasets;
 
