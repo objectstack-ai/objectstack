@@ -199,3 +199,119 @@ describe('admin create-user stores the phone number it was given', () => {
     expect(rows).toHaveLength(0);
   }, 120_000);
 });
+
+async function importUsers(app: Hono, body: Record<string, unknown>) {
+  const res = await app.request(`${ORIGIN}${BASE}/admin/import-users`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN },
+    body: JSON.stringify({ format: 'json', ...body }),
+  });
+  const answer = (await res.json()) as {
+    success?: boolean;
+    data?: { rows?: Array<{ ok?: boolean; id?: string; code?: string; field?: string; temporaryPassword?: string }> };
+    error?: { code?: string; message?: string };
+  };
+  return { status: res.status, answer };
+}
+
+async function usersWith(engine: ObjectQL, where: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
+  return (await engine.find('sys_user', { where, context: { isSystem: true } } as never)) as Array<
+    Record<string, unknown>
+  >;
+}
+
+async function phoneSignInWith(manager: AuthManager, phoneNumber: string, password: string) {
+  const res = await manager.handleRequest(
+    new Request(`${ORIGIN}${BASE}/sign-in/phone-number`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ phoneNumber, password }),
+    }),
+  );
+  return { status: res.status, text: await res.text() };
+}
+
+describe('admin import-users stores the phone number of an inserted row', () => {
+  it('insert: the row holds the number, unverified, and phone + password sign-in succeeds', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { manager, engine } = await bootManager(true);
+    const app = await mountRoutes(manager);
+    const phoneOnly = '+8613400134000';
+    const withEmail = '+8613300133000';
+
+    const { status, answer } = await importUsers(app, {
+      mode: 'insert',
+      passwordPolicy: 'temporary',
+      rows: [
+        { name: 'Imported Phone Only', phone_number: phoneOnly },
+        { email: 'imported-phone@example.test', name: 'Imported Phone', phone_number: withEmail },
+      ],
+    });
+    expect(status, JSON.stringify(answer)).toBe(200);
+    const rows = answer.data!.rows!;
+    for (const [index, phone] of [phoneOnly, withEmail].entries()) {
+      expect(rows[index]?.ok, JSON.stringify(rows[index])).toBe(true);
+      const userId = rows[index]!.id!;
+      const [stored] = await usersWith(engine, { id: userId });
+      expect(stored?.phone_number).toBe(phone);
+      expect(Boolean(stored?.phone_number_verified)).toBe(false);
+      const signIn = await phoneSignInWith(manager, phone, rows[index]!.temporaryPassword!);
+      expect(signIn.status, signIn.text).toBe(200);
+    }
+  }, 120_000);
+
+  it('control: upsert matched by email stores the number on the user it matches, as before', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { manager, engine } = await bootManager(true);
+    const app = await mountRoutes(manager);
+    const email = 'upserted-phone@example.test';
+    const phone = '+8613200132000';
+
+    const created = await importUsers(app, { mode: 'insert', passwordPolicy: 'temporary', rows: [{ email, name: 'Up' }] });
+    expect(created.answer.data?.rows?.[0]?.ok, JSON.stringify(created.answer)).toBe(true);
+    const userId = created.answer.data!.rows![0]!.id!;
+
+    const { status, answer } = await importUsers(app, {
+      mode: 'upsert',
+      matchBy: 'email',
+      passwordPolicy: 'temporary',
+      rows: [{ email, name: 'Up', phone_number: phone }],
+    });
+    expect(status, JSON.stringify(answer)).toBe(200);
+    expect(answer.data?.rows?.[0]?.ok, JSON.stringify(answer.data?.rows?.[0])).toBe(true);
+    const [stored] = await usersWith(engine, { id: userId });
+    expect(stored?.phone_number).toBe(phone);
+    expect(await usersWith(engine, { email })).toHaveLength(1);
+  }, 120_000);
+
+  it('insert: a number another user signs in with refuses that row only, and creates no user for it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { manager, engine } = await bootManager(true);
+    const app = await mountRoutes(manager);
+    const held = '+8613100131000';
+    const fresh = '+8613000130000';
+
+    const holder = await createUser(app, { email: 'holder@example.test', name: 'Holder', phoneNumber: held, password: PASSWORD });
+    expect(holder.status, JSON.stringify(holder.answer)).toBe(200);
+
+    const { status, answer } = await importUsers(app, {
+      mode: 'insert',
+      passwordPolicy: 'temporary',
+      rows: [
+        { email: 'second-holder@example.test', name: 'Second', phone_number: held },
+        { email: 'fresh-phone@example.test', name: 'Fresh', phone_number: fresh },
+      ],
+    });
+    expect(status, JSON.stringify(answer)).toBe(200);
+    const [refused, landed] = answer.data!.rows!;
+    expect(refused?.ok, JSON.stringify(refused)).toBe(false);
+    expect(refused?.code).toBe('USER_ALREADY_EXISTS');
+    expect(refused?.field).toBe('phone_number');
+    expect(await usersWith(engine, { email: 'second-holder@example.test' })).toHaveLength(0);
+    expect(await usersWith(engine, { phone_number: held })).toHaveLength(1);
+
+    expect(landed?.ok, JSON.stringify(landed)).toBe(true);
+    const [stored] = await usersWith(engine, { id: landed!.id! });
+    expect(stored?.phone_number).toBe(fresh);
+  }, 120_000);
+});
