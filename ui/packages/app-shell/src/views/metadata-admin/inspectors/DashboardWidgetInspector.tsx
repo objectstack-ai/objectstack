@@ -144,9 +144,10 @@ export function shippedFilterBinding(
  * along, and the save was refused (`422 INVALID_METADATA`,
  * `widget-dimension-unknown` / `widget-measure-unknown`).
  *
+ * A dataset just created beside the picker is judged once the catalog has
+ * re-read it (the inspector's `createdSwitch`), so the picks it offers stay.
  * A dataset the catalog does not list with its members — a typed-in name, a
- * dataset just created beside the picker, a list endpoint that answers names
- * only, or clearing the binding — offers nothing to check against without a
+ * list endpoint that answers names only, or clearing the binding — offers nothing to check against without a
  * read this inspector does not make, so its picks are cleared. A list emptied
  * this way is written as `[]`, which Studio holds as an unset input with a
  * hint under the picker rather than sending; a list the widget never carried
@@ -170,6 +171,41 @@ export function datasetSwitchPatch(
   keep('dimensions', offered(entry?.dimensions));
   keep('values', offered(entry?.measures));
   return patch;
+}
+
+/**
+ * The fields a filter row's picker offers: the bound dataset's dimensions, and
+ * for a date filter (the built-in date range, or a global filter of
+ * `type: 'date'`) only the dimensions declared `type: 'date'`. A date filter
+ * compares its field against a date window, so a text, number or lookup field
+ * matches no row and the widget reads zero; the publish rule
+ * `dashboard-filter-field-unknown` refuses that binding by the field's own
+ * type, and the picker no longer offers it. A dimension of no declared type
+ * reads as a string (the analytics compiler's `dimensionType`), so it is not
+ * offered either. The combo still accepts a typed value, which the rule judges.
+ *
+ * Each option's value is the OBJECT FIELD the dimension reads (its `field`,
+ * else its name: `columnIdentity()`), never the dimension name: a binding
+ * resolves against the dataset's object, not its dimensions (the spec's
+ * `globalFilters[].field` text), and the rule refuses a dimension name that is
+ * no field. Two dimensions over one field (a week and a month bucket of
+ * `entry_date`) are one option, labelled by the first.
+ */
+export function filterBindingFieldOptions(
+  dimensions: ReadonlyArray<Pick<DatasetDimensionInfo, 'name' | 'label' | 'type' | 'field'>>,
+  def: Pick<DashboardFilterDef, 'type'>,
+): InspectorComboOption[] {
+  const isDateFilter = def.type === 'dateRange' || def.type === 'date';
+  const options: InspectorComboOption[] = [];
+  const seen = new Set<string>();
+  for (const d of dimensions) {
+    if (isDateFilter && d.type !== 'date') continue;
+    const field = columnIdentity(d) ?? d.name;
+    if (seen.has(field)) continue;
+    seen.add(field);
+    options.push({ value: field, label: d.label ?? field });
+  }
+  return options;
 }
 
 export function DashboardWidgetInspector({
@@ -215,6 +251,31 @@ export function DashboardWidgetInspector({
   const catalog = useDatasetCatalog(undefined, { previewDrafts: datasetAuthoring !== null });
   const semantics = useDatasetSemantics(datasetName || undefined, catalog);
 
+  // A dataset made with New dataset beside the picker is not in the catalog
+  // the Create hands its name to: the entry reloads the catalog, then calls
+  // `onCreated` at once. Judging the switch then would find no entry and clear
+  // every pick (`datasetSwitchPatch`), the measures the new dataset also
+  // offers included. So the switch waits for the re-read (a new `datasets`
+  // list, no longer loading) and is judged against it, on the widget the
+  // Create was pressed from. A catalog that cannot re-read switches at once.
+  const [createdSwitch, setCreatedSwitch] = React.useState<{
+    name: string;
+    widgetId: string;
+    staleDatasets: readonly DatasetCatalogEntry[];
+  } | null>(null);
+  React.useEffect(() => {
+    if (!createdSwitch || catalog.loading || catalog.datasets === createdSwitch.staleDatasets) return;
+    setCreatedSwitch(null);
+    const target = findWidget(draft, createdSwitch.widgetId);
+    if (!target) return;
+    const widgets = [...widgetsAll];
+    widgets[target.index] = {
+      ...widgets[target.index],
+      ...(datasetSwitchPatch(createdSwitch.name, target.widget as Record<string, unknown>, catalog.datasets) as Partial<DashboardWidgetSchema>),
+    };
+    onPatch({ widgets });
+  }, [createdSwitch, catalog.loading, catalog.datasets, draft, widgetsAll, onPatch]);
+
   // objectui#11161 — the options read the author's text in the one form the
   // Report inspector's pickers share (see `datasetPickerOptions` and its
   // siblings): a dataset's declared `description` rides as the combo's muted
@@ -241,10 +302,16 @@ export function DashboardWidgetInspector({
   );
   // Filter-binding field picker options come from the bound dataset's
   // dimensions (the fields a widget filter can target), replacing the removed
-  // object-field source. The combo prints the value (the dimension name)
-  // itself, so the label is the author's text alone.
+  // object-field source. Each option stores the object field the dimension
+  // reads, which is what the publish rule resolves; the combo prints that
+  // value itself, so the label is the author's text alone. A date filter's
+  // row offers the date dimensions only (`filterBindingFieldOptions`).
   const fieldComboOptions: InspectorComboOption[] = React.useMemo(
-    () => semantics.dimensions.map((d) => ({ value: d.name, label: d.label ?? d.name })),
+    () => filterBindingFieldOptions(semantics.dimensions, { type: 'text' }),
+    [semantics.dimensions],
+  );
+  const dateFieldComboOptions: InspectorComboOption[] = React.useMemo(
+    () => filterBindingFieldOptions(semantics.dimensions, { type: 'dateRange' }),
     [semantics.dimensions],
   );
 
@@ -516,7 +583,10 @@ export function DashboardWidgetInspector({
             <DatasetCreateEntry
               {...(datasetAuthoring ? { authoring: datasetAuthoring } : { publishTo: datasetPublish! })}
               catalog={catalog}
-              onCreated={(name) => switchDataset(name)}
+              onCreated={(name) => {
+                if (!catalog.reload || typeof widget.id !== 'string') switchDataset(name);
+                else setCreatedSwitch({ name, widgetId: widget.id, staleDatasets: catalog.datasets });
+              }}
               locale={locale}
               testId="widget-new-dataset"
             />
@@ -622,7 +692,7 @@ export function DashboardWidgetInspector({
                         })}
                         value={override}
                         onCommit={(v) => setBinding(v ? v : undefined)}
-                        options={fieldComboOptions}
+                        options={def.type === 'dateRange' || def.type === 'date' ? dateFieldComboOptions : fieldComboOptions}
                         placeholder={filterDefaultPlaceholder(def)}
                         searchPlaceholder={t('engine.form.searchFields', locale)}
                         disabled={readOnly}

@@ -1497,7 +1497,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "寬度（像素）"
       },
       "columns.align": {
-        label: "對齊方式"
+        label: "對齊方式",
+        options: {
+          left: "靠左對齊",
+          center: "置中",
+          right: "靠右對齊"
+        }
       },
       "columns.hidden": {
         label: "隱藏"
@@ -1515,10 +1520,29 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "呈現器類型"
       },
       "columns.pinned": {
-        label: "固定"
+        label: "固定",
+        options: {
+          left: "左側",
+          right: "右側"
+        }
       },
       "columns.summary": {
-        label: "彙總"
+        label: "彙總",
+        options: {
+          none: "無",
+          count: "計數",
+          count_empty: "空值數",
+          count_filled: "非空數",
+          count_unique: "去重計數",
+          percent_empty: "空值佔比",
+          percent_filled: "非空佔比",
+          count_true: "「是」的條數",
+          count_false: "「否」的條數",
+          sum: "合計",
+          avg: "平均值",
+          min: "最小值",
+          max: "最大值"
+        }
       },
       "columns.prefix": {
         label: "字首"
@@ -3587,6 +3611,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
   position_extension: {
     label: "職位擴充",
     description: "客戶對已安裝應用程式的職位新增或移除的權限集"
+  },
+  permission_extension: {
+    label: "權限集擴充",
+    description: "客戶對已安裝應用程式的權限集改動過的格"
   },
   capability: {
     label: "能力",

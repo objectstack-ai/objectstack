@@ -221,6 +221,7 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
     isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
     readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
+    readEventRecordSchema: { kind: 'plumbing', why: "the field list handed to the shared validator on a read-event hook's condition" },
     refuseStoredMetadataBodyHop: { kind: 'pass', fixture: BODY_HOP },
     refuseUndeclaredHopField: { kind: 'pass', fixture: HOP_FIELD },
     refuseHopListEquality: { kind: 'pass', fixture: HOP_LIST },
@@ -247,6 +248,12 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     findUnguardedNullableHops: {
       kind: 'pass',
       fixture: { objects: [REQ, BAL], expression: "record.spare.remaining > 1", severity: 'error', names: '`record.spare`' },
+    },
+    // [#42000] An unguarded `previous` read on a rule that runs on insert,
+    // where `previous` is null; the probe rule runs on insert and update.
+    validationRuleInsertPreviousMessage: {
+      kind: 'pass',
+      fixture: { objects: [REQ, BAL], expression: "previous.title > 'x'", severity: 'error', names: '`previous.title`' },
     },
     enclosingGuardKeys: { kind: 'plumbing', why: "the enclosing `conditional`s' proofs a hop is set" },
     nullableHopMessage: { kind: 'plumbing', why: 'words the nullable-hop finding' },
@@ -550,6 +557,7 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
   withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
   isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
   readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
+  readEventRecordSchema: { kind: 'plumbing', why: "the field list handed to the shared validator on a read-event hook's condition" },
   // [#35356] ADR-0157 D4: a working-day call where no calendar is loaded.
   refuseWorkingDayElsewhere: {
     kind: 'pass',

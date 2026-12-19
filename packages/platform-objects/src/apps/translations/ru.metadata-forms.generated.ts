@@ -1497,7 +1497,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Ширина (px)"
       },
       "columns.align": {
-        label: "Выравнивание"
+        label: "Выравнивание",
+        options: {
+          left: "По левому краю",
+          center: "По центру",
+          right: "По правому краю"
+        }
       },
       "columns.hidden": {
         label: "Скрытый"
@@ -1515,10 +1520,29 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Тип отрисовщика"
       },
       "columns.pinned": {
-        label: "Закреплён"
+        label: "Закреплён",
+        options: {
+          left: "Слева",
+          right: "Справа"
+        }
       },
       "columns.summary": {
-        label: "Сводка"
+        label: "Сводка",
+        options: {
+          none: "Нет",
+          count: "Количество",
+          count_empty: "Количество пустых",
+          count_filled: "Количество заполненных",
+          count_unique: "Количество уникальных",
+          percent_empty: "Доля пустых",
+          percent_filled: "Доля заполненных",
+          count_true: "Количество «Да»",
+          count_false: "Количество «Нет»",
+          sum: "Сумма",
+          avg: "Среднее",
+          min: "Мин.",
+          max: "Макс."
+        }
       },
       "columns.prefix": {
         label: "Префикс"
@@ -3587,6 +3611,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   position_extension: {
     label: "Расширение должности",
     description: "Наборы разрешений, которые клиент добавляет к должности установленного приложения или удаляет из неё"
+  },
+  permission_extension: {
+    label: "Расширение набора разрешений",
+    description: "Ячейки, которые клиент изменил в наборе разрешений установленного приложения"
   },
   capability: {
     label: "Возможность",

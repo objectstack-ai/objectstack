@@ -77,7 +77,7 @@ const query = {
 
 ---
 
-## 3. Schema Inventory by Domain (240 schemas)
+## 3. Schema Inventory by Domain (242 schemas)
 
 Counted as `*.zod.ts` modules under `packages/spec/src/<domain>/` — the sources
 that ship in this tarball (`files` includes `src/**/*.zod.ts`), so every number
@@ -95,7 +95,7 @@ here is verifiable from the installed package.
 | ai | 18 | Agent, AI Context (context pack), Ask Question (question-card envelope), Conversation, Dataset Tools, Draft Review (`data-draft-review` part), Knowledge Source/Document, Model Registry, MCP, Object-Query Source, Record Citation, Record Context Tools (`get_record_context`), Skill, Tool, Turn End (`data-turn-end` part) |
 | identity | 6 | Identity, Organization, Position, Position Extension (a customer's adjustment of an app's position), SCIM, Eval User |
 | marketplace | 5 | Marketplace, Package, Package Version, Template Manifest, Taxonomy |
-| security | 5 | Permission, RLS, Sharing, Queue, Explain |
+| security | 7 | Permission, Permission Extension (a customer's adjustment of an app's permission set), Set Adjustment Door (the request and answer of the door that saves one), RLS, Sharing, Queue, Explain |
 | studio | 3 | Flow Builder, Object Designer, Studio Plugin |
 | integration | 1 | Connector |
 | qa | 1 | Testing |

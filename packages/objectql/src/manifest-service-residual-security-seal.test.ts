@@ -42,6 +42,9 @@ const SECURITY_NON_OVERRIDABLE = DEFAULT_METADATA_TYPE_REGISTRY
     // the item doors' own judge refuses a write bound to no pair before this seal is asked
     // (`protocol-position-extension-item.ts`, `positionExtensionItemRefusal` rule 1).
     .filter((entry) => entry.type !== 'position_extension')
+    // [#41797, ADR-0168 D3.3] Nor `permission_extension`, for the same reasons
+    // (`permissionExtensionItemRefusal` rule 1, `permission-extension-install-refusal.ts`).
+    .filter((entry) => entry.type !== 'permission_extension')
     .map((entry) => entry.type);
 
 /** A schema-valid body per type; a type that joins the population without one fails the first case by name. */

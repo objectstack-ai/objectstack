@@ -56,7 +56,9 @@ const fxObject = (slot: Slot, expression: string) => ({
     },
   },
   ...(slot === 'validation condition'
-    ? { validations: [{ name: 'probe_rule', type: 'script', condition: expression, message: 'Probe.', severity: 'error' }] }
+    // On update alone: on an insert `previous` is null, and a `previous` read
+    // there earns a finding of its own (#42000) beside the one judged here.
+    ? { validations: [{ name: 'probe_rule', type: 'script', condition: expression, message: 'Probe.', severity: 'error', events: ['update'] }] }
     : {}),
 });
 

@@ -22,6 +22,12 @@
  *   selected rows, an action's parameter dialog, inline edit on a record
  *   page — leaves every `{ $record }` entry out, whatever values it passes the widget: the values
  *   such a host passes are not the record the author's path names.
+ * - One more reader, before the widget: an action param's OWN entries
+ *   (`ActionParamSchema.lookupFilters`) read the one row the dialog was
+ *   opened on, as served, and are resolved by the dialog's resolver through
+ *   {@link actionParamLookupFilters} — this module's {@link resolveLookupFilters},
+ *   never a second copy. The field entries such a param borrows still name a
+ *   record being edited and stay unresolved, so the picker leaves them out.
  * - Only a stamp `withRecordBeingEdited` issued counts. The key written as
  *   data — on a document's form field, an action's params — is no stamp, so
  *   no host is opted in by what it is handed.
@@ -233,6 +239,33 @@ export function resolveLookupFilters(
     if (value !== undefined) out.push({ ...f, value });
   }
   return out;
+}
+
+/**
+ * The `lookupFilters` an action param's picker sends: the borrowed field's
+ * entries as they stand, then the param's own (`ActionParamSchema.lookupFilters`)
+ * with each `{ $record }` value read off `row`, the one record the dialog was
+ * opened on, as served — so a leaf of an `attachedOnRead` block the row carries
+ * (`viewer.reassign_refused_user_id`) reads like a hop the record holds
+ * expanded. No hop row is read here: a path whose hop the row holds as an id is
+ * left out.
+ *
+ * - No `row` (a bulk action, a dispatch with no record): every `{ $record }`
+ *   entry of the param is left out; its literal entries stay.
+ * - An empty value is left out, the rule every `{ $record }` follows, which is
+ *   what offers every candidate when the served value says "no one".
+ * - The field's own `{ $record }` entries are not read: they name a record
+ *   being edited, which the dialog does not hold, so the unstamped picker
+ *   leaves them out.
+ * - A param with no entries of its own answers `fieldFilters` itself.
+ */
+export function actionParamLookupFilters(
+  fieldFilters: unknown[] | undefined,
+  paramFilters: readonly LookupFilterEntry[] | undefined,
+  row: Readonly<Record<string, unknown>> | undefined,
+): unknown[] | undefined {
+  if (!paramFilters?.length) return fieldFilters;
+  return [...(fieldFilters ?? []), ...resolveLookupFilters(paramFilters, row ?? {})];
 }
 
 const warned = new Set<string>();

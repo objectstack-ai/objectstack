@@ -2,8 +2,8 @@
   "description": "Shrink-only ledger of every PUBLISHED JSON Schema that is STILL WIDER than the Zod type it was generated from, because a rule written as `.refine()` reaches the runtime and not the file (#18670). `z.toJSONSchema()` has no arm for a `custom` check: a plain record, the same record with a `.refine()`, and the same record with an ABORTING `.refine()` all project byte-identically (measured on zod 4.4.3, the version packages/spec resolves). So a document one of these files ACCEPTS can still be refused at parse time, and an author -- or an AI -- validating against packages/spec/json-schema/** finds out a release later. Each `sites` path is a position under that schema at which a refinement is dropped; the same paths are written onto the artifact itself as `x-dropped-refinements`. Item 2 closed the first patterns: a refinement DECLARED through the closed list in src/shared/refinement-projection.ts is emitted into the published file, reads `projected` rather than `dropped`, and its row LEAVES this ledger in the same PR -- which is why the ledger shrinks and never grows on a repair. Every refinement outside that closed list stays here, and adding an arm to the list is a public-contract decision, not a refactor. Hand-edited on purpose and with no `gen:` script: a generator would let a new gap be admitted by running a command instead of by a decision, which is the silence this ledger exists to end. Adding, removing or moving a site fails packages/spec/scripts/build-schemas.ts until the line moves with it, and the failure prints the corrected entry in full. ⛔ Do not delete or weaken a refinement to shorten this file -- the runtime rule is correct; it is the projection that is silent, and the remedy is to teach the closed list a NAMED pattern, never to drop the rule.",
   "measured": {
     "zod": "4.4.3",
-    "publishedSchemasWithDroppedRefinements": 293,
-    "droppedRefinementSites": 1282,
+    "publishedSchemasWithDroppedRefinements": 294,
+    "droppedRefinementSites": 1290,
     "refinementSitesThatDidProject": 880,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -472,6 +472,7 @@
         "entries.element.actions.element.in.ai.outputSchema",
         "entries.element.actions.element.in.onSuccess",
         "entries.element.actions.element.in.params.element.in",
+        "entries.element.actions.element.in.params.element.in.lookupFilters.element",
         "entries.element.actions.element.in.preflight.fields.element",
         "entries.element.actions.element.in.refusals.valueType",
         "entries.element.actions.element.in.resultDialog.fields.element",
@@ -778,6 +779,7 @@
         "data.actions.element.in.ai.outputSchema",
         "data.actions.element.in.onSuccess",
         "data.actions.element.in.params.element.in",
+        "data.actions.element.in.params.element.in.lookupFilters.element",
         "data.actions.element.in.preflight.fields.element",
         "data.actions.element.in.refusals.valueType",
         "data.actions.element.in.resultDialog.fields.element",
@@ -1256,6 +1258,11 @@
         "key"
       ]
     },
+    "data/LookupFilterEntry": {
+      "sites": [
+        ""
+      ]
+    },
     "data/Mapping": {
       "sites": [
         "",
@@ -1583,6 +1590,7 @@
         "actions.element.in.ai.outputSchema",
         "actions.element.in.onSuccess",
         "actions.element.in.params.element.in",
+        "actions.element.in.params.element.in.lookupFilters.element",
         "actions.element.in.preflight.fields.element",
         "actions.element.in.refusals.valueType",
         "actions.element.in.resultDialog.fields.element",
@@ -1965,6 +1973,7 @@
         "in.ai.outputSchema",
         "in.onSuccess",
         "in.params.element.in",
+        "in.params.element.in.lookupFilters.element",
         "in.preflight.fields.element",
         "in.refusals.valueType",
         "in.resultDialog.fields.element",
@@ -2002,7 +2011,8 @@
     },
     "ui/ActionParam": {
       "sites": [
-        "in"
+        "in",
+        "in.lookupFilters.element"
       ]
     },
     "ui/App": {
@@ -2072,7 +2082,8 @@
       "sites": [
         "action.out",
         "action.out.onSuccess",
-        "action.out.params.element.in"
+        "action.out.params.element.in",
+        "action.out.params.element.in.lookupFilters.element"
       ]
     },
     "ui/ElementDataSource": {
@@ -2135,7 +2146,8 @@
       "sites": [
         "out",
         "out.onSuccess",
-        "out.params.element.in"
+        "out.params.element.in",
+        "out.params.element.in.lookupFilters.element"
       ]
     },
     "ui/InterfacePageConfig": {

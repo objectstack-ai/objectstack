@@ -15,11 +15,12 @@
  *
  *  1. the copies cannot drift from the pack: each option map in
  *     `ZH_CN_SPEC_FORMS` equals the pack's map byte for byte, and every option
- *     each of the five selects renders under zh-CN reads the pack's name (the
+ *     each of the eight selects renders under zh-CN reads the pack's name (the
  *     dashboard's map lives in `./metadata-form-i18n.ts`, so it is pinned
  *     through the form it renders);
- *  2. the pack names options on no sixth row of these forms, so a new one is
- *     copied here rather than missed;
+ *  2. the pack names options on no ninth row of these forms, so a new one is
+ *     copied here rather than missed (the column's align, pinned and summary
+ *     selects joined as rows six to eight, #42078);
  *  3. per form, one zh-CN option name reaches the form the inspector renders;
  *  4. CONTROL: under en the same option keeps the spec's English.
  */
@@ -81,7 +82,7 @@ const labelOf = (form: FormViewSpec | undefined, path: string, value: string) =>
   optionsAt(form, path).find((o) => o.value === value)?.label;
 
 /**
- * The five selects the platform pack names options for, on these forms: the
+ * The eight selects the platform pack names options for, on these forms: the
  * pack's path, the form the console renders it in, and the path in that form
  * (the column inspector's form is the `columns` row's children, so its path
  * drops the `columns.` head).
@@ -92,13 +93,24 @@ const ROWS: Array<[type: string, path: string, form: (locale: string) => FormVie
   ['report', 'dateRange.defaultRange', getReportForm, 'dateRange.defaultRange'],
   ['dashboard', 'dateRange.defaultRange', getDashboardForm, 'dateRange.defaultRange'],
   ['view', 'columns.prefix.type', getListColumnForm, 'prefix.type'],
+  ['view', 'columns.align', getListColumnForm, 'align'],
+  ['view', 'columns.pinned', getListColumnForm, 'pinned'],
+  ['view', 'columns.summary', getListColumnForm, 'summary'],
 ];
 
 describe('#37607 — curated inspectors name a select’s options under zh-CN', () => {
   it('the spec-forms table copies exactly the platform pack’s option maps, byte for byte', () => {
     const rows = optionRows(ZH_CN_SPEC_FORMS);
     expect(rows.map(([type, path]) => `${type}:${path}`).sort()).toEqual(
-      ['page:type', 'page:interfaceConfig.recordAction', 'report:dateRange.defaultRange', 'view:columns.prefix.type'].sort(),
+      [
+        'page:type',
+        'page:interfaceConfig.recordAction',
+        'report:dateRange.defaultRange',
+        'view:columns.prefix.type',
+        'view:columns.align',
+        'view:columns.pinned',
+        'view:columns.summary',
+      ].sort(),
     );
     for (const [type, path, options] of rows) {
       const source = (platform as any)[type]?.fields?.[path]?.options;
@@ -130,6 +142,9 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     expect(labelOf(getReportForm('zh-CN'), 'dateRange.defaultRange', 'this_quarter')).toBe('本季度');
     expect(labelOf(getDashboardForm('zh-CN'), 'dateRange.defaultRange', 'last_30_days')).toBe('近 30 天');
     expect(labelOf(getListColumnForm('zh-CN'), 'prefix.type', 'badge')).toBe('徽标');
+    expect(labelOf(getListColumnForm('zh-CN'), 'align', 'center')).toBe('居中');
+    expect(labelOf(getListColumnForm('zh-CN'), 'pinned', 'left')).toBe('左侧');
+    expect(labelOf(getListColumnForm('zh-CN'), 'summary', 'count_empty')).toBe('空值数');
   });
 
   it('CONTROL — under en the same options keep the spec’s English', () => {
@@ -137,5 +152,7 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     expect(labelOf(getReportForm('en-US'), 'dateRange.defaultRange', 'this_quarter')).toBe('This quarter');
     expect(labelOf(getDashboardForm('en-US'), 'dateRange.defaultRange', 'last_30_days')).toBe('Last 30 days');
     expect(labelOf(getListColumnForm('en-US'), 'prefix.type', 'badge')).toBe('Badge');
+    expect(labelOf(getListColumnForm('en-US'), 'align', 'center')).toBe('Center');
+    expect(labelOf(getListColumnForm('en-US'), 'summary', 'count_empty')).toBe('Count empty');
   });
 });

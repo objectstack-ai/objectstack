@@ -211,6 +211,16 @@ export interface RecycleBinWrittenEntry {
 export class RecycleBinCapture {
   private rows: RecycleBinSnapshotRow[] | undefined;
   private set: CascadeDeleteSet | undefined;
+  /**
+   * The entry's `deleted_at`: the instant this delete operation opened its
+   * capture, before the cascade walk. Stamped here and not when the entry is
+   * written, because the walk deletes each member through the public
+   * `delete`, whose `afterDelete` runs inline: an effect a member's delete
+   * stamps (the approvals plugin's cancel of a pending request,
+   * `restore-judge-producer.ts`) must not read as earlier than its own
+   * entry's delete, however long the walk takes.
+   */
+  private readonly openedAt = new Date();
 
   constructor(
     private readonly host: RecycleBinCaptureHost,
@@ -281,7 +291,7 @@ export class RecycleBinCapture {
       }
       return undefined;
     }
-    const deletedAt = new Date();
+    const deletedAt = this.openedAt;
     const deletedBy = this.deletedBy();
     const organizationId = this.organizationOf(rows[0].values);
     const clearedReferences: RecycleBinClearedReference[] = [...(this.set?.clearedReferences ?? [])];

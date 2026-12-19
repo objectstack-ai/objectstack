@@ -24,7 +24,9 @@
  *   `openRecord` on `RelatedRecordActionsContext`, the one lookup values link
  *   through). The name is `getRecordDisplayName`, the ADR-0079 ladder the
  *   record page's own title reads, over the row with the fields the viewer may
- *   not read removed. The raw record id is the tooltip.
+ *   not read removed; a name field whose `widget` has a face of its own is
+ *   drawn through that face (`recordNameFace`). The raw record id is the
+ *   tooltip.
  * - `unreadable` — the target object's label and "record unavailable", with the
  *   raw id as the tooltip; never the id alone. One rendering for every cause
  *   (deleted, outside the viewer's row set, definition unavailable, read
@@ -60,11 +62,13 @@
 
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { ObjectIconTile, Skeleton, resolveIcon } from '@object-ui/components';
-import { buildExpandFields, extractRecords, getRecordDisplayName, resolveNameField, withoutDeniedFields } from '@object-ui/core';
-import type { RecordPointer } from '@object-ui/fields';
+import { buildExpandFields, declaredNameField, extractRecords, getRecordDisplayName, isEmptyValue, resolveNameField, withoutDeniedFields } from '@object-ui/core';
+import type { CellRendererProps, RecordPointer } from '@object-ui/fields';
 import { createSafeTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useObjectLabel, useRelatedRecordActions } from '@object-ui/react';
+import { resolveGridCellRendering } from './cellRendererResolution';
+import { PhoneCardTitleFace, titleFieldDrawsWidgetFace } from './objectGridPhoneCardFace';
 
 /** The two reads the cell makes. Structural, so the console's adapter fits. */
 export interface RecordPointerSource {
@@ -319,6 +323,31 @@ export interface RecordPointerCellProps {
   dataSource?: RecordPointerSource | null;
 }
 
+/**
+ * The record's name drawn through its name field's own face (objectstack#41947),
+ * or `null` to keep the ladder's text. A declared name field whose `widget`
+ * promotes its stored text to a read cell (`object-ref`, `setting-ref`) stores
+ * a machine name the face names: an import job titled by `object_name` reads
+ * as the object's label, a setting titled by `key` as the setting's label. The
+ * rule is the phone card title's (`titleFieldDrawsWidgetFace`), shared; the
+ * face is drawn with no link of its own, since the cell's anchor already opens
+ * the record. A value the row lacks (empty, or a field the viewer may not
+ * read) keeps the ladder, which then reads the next rung.
+ */
+function recordNameFace(def: ObjectDefLike, row: Record<string, unknown>): React.ReactElement | null {
+  const nameKey = declaredNameField(def);
+  if (typeof nameKey !== 'string' || nameKey === '') return null;
+  const fields = def.fields as Record<string, unknown> | undefined;
+  const fieldDef = fields && typeof fields === 'object' ? fields[nameKey] : undefined;
+  if (!titleFieldDrawsWidgetFace(fieldDef) || isEmptyValue(row[nameKey])) return null;
+  const { Renderer } = resolveGridCellRendering(fieldDef as Parameters<typeof resolveGridCellRendering>[0]);
+  return (
+    <PhoneCardTitleFace>
+      <Renderer value={row[nameKey]} field={fieldDef as CellRendererProps['field']} dependentValues={row} />
+    </PhoneCardTitleFace>
+  );
+}
+
 /** Draws the record a pointer pair names: its icon and name, or "unavailable". */
 export function RecordPointerCell({ pointer, dataSource }: RecordPointerCellProps): React.ReactElement {
   const { objectName, recordId } = pointer;
@@ -383,7 +412,7 @@ export function RecordPointerCell({ pointer, dataSource }: RecordPointerCellProp
 
   if (def && recordAnswer.state === 'readable') {
     const row = withoutDeniedFields(recordAnswer.record, perms, objectName);
-    const name = getRecordDisplayName(def as Parameters<typeof getRecordDisplayName>[0], row);
+    const name = recordNameFace(def, row) ?? getRecordDisplayName(def as Parameters<typeof getRecordDisplayName>[0], row);
     const href = recordLinks?.recordHref ? recordLinks.recordHref(objectName, recordId) : null;
     return (
       <span data-record-pointer="readable" className="flex min-w-0 items-center gap-1.5" title={recordId}>

@@ -68,9 +68,11 @@ import type { ObjectStackProtocolImplementationStaticsHost } from './protocol.js
 
 /**
  * [ADR-0168 D3.2] Is this registry item a stored row's registration rather
- * than a package's artifact? The `position_extension` sync stamps the mark
- * (`registerStoredPositionExtension`, `_storedRow: true`) and its resync
- * withdraws by it; {@link ProtocolWriteGatesFacet.isArtifactBacked} reads it.
+ * than a package's artifact? The `position_extension` and
+ * `permission_extension` syncs stamp the mark
+ * (`registerStoredPositionExtension`, `registerStoredPermissionExtension`,
+ * `_storedRow: true`) and their resyncs withdraw by it;
+ * {@link ProtocolWriteGatesFacet.isArtifactBacked} reads it.
  */
 function isStoredRowRegistration(item: unknown): boolean {
     return item !== null && typeof item === 'object' && (item as { _storedRow?: unknown })._storedRow === true;
@@ -287,15 +289,17 @@ export class ProtocolWriteGatesFacet {
      * items at all.
      *
      * [ADR-0168 D3.2, ADR-0131 D6] …and a STORED ROW the registry holds under
-     * a package is not an artifact. A `position_extension` row is the one type
-     * whose sync registers the row itself as an item stamped with the pair
-     * that wrote it (`registerStoredPositionExtension`: the security catalog
-     * reads the pair off the item), so the artifact lookup answers it exactly
-     * as it answers a shipped item. The sync marks that registration
-     * `_storedRow: true` ({@link isStoredRowRegistration}), and a holder so
-     * marked ships nothing: the row it stands for is environment authoring,
-     * saved and removed as such. A code pair's `positionExtensions` entry is
-     * unmarked and stays artifact-backed; so does a name another package ships
+     * a package is not an artifact. A `position_extension` row and a
+     * `permission_extension` row are the two types whose sync registers the
+     * row itself as an item stamped with the pair that wrote it
+     * (`registerStoredPositionExtension`, `registerStoredPermissionExtension`:
+     * the security catalog reads the pair off the item), so the artifact
+     * lookup answers it exactly as it answers a shipped item. Each sync marks
+     * that registration `_storedRow: true` ({@link isStoredRowRegistration}),
+     * and a holder so marked ships nothing: the row it stands for is
+     * environment authoring, saved and removed as such. A code pair's
+     * `positionExtensions` or `permissionExtensions` entry is unmarked and
+     * stays artifact-backed; so does a name another package ships
      * beside a stored row, read from every shipper ({@link shippedArtifactsOf})
      * when the first holder is a stored row.
      */

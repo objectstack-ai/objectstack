@@ -1497,7 +1497,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Breite (px)"
       },
       "columns.align": {
-        label: "Ausrichtung"
+        label: "Ausrichtung",
+        options: {
+          left: "Links",
+          center: "Zentriert",
+          right: "Rechts"
+        }
       },
       "columns.hidden": {
         label: "Ausgeblendet"
@@ -1515,10 +1520,29 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Renderer-Typ"
       },
       "columns.pinned": {
-        label: "Angeheftet"
+        label: "Angeheftet",
+        options: {
+          left: "Links",
+          right: "Rechts"
+        }
       },
       "columns.summary": {
-        label: "Zusammenfassung"
+        label: "Zusammenfassung",
+        options: {
+          none: "Keine",
+          count: "Anzahl",
+          count_empty: "Anzahl leer",
+          count_filled: "Anzahl ausgefüllt",
+          count_unique: "Anzahl eindeutig",
+          percent_empty: "Anteil leer",
+          percent_filled: "Anteil gefüllt",
+          count_true: "Anzahl Ja",
+          count_false: "Anzahl Nein",
+          sum: "Summe",
+          avg: "Mittelwert",
+          min: "Min.",
+          max: "Max."
+        }
       },
       "columns.prefix": {
         label: "Präfix"
@@ -3587,6 +3611,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   position_extension: {
     label: "Positionserweiterung",
     description: "Berechtigungssätze, die ein Kunde der Position einer installierten App hinzufügt oder daraus entfernt"
+  },
+  permission_extension: {
+    label: "Berechtigungssatzerweiterung",
+    description: "Die Zellen, die ein Kunde am Berechtigungssatz einer installierten App geändert hat"
   },
   capability: {
     label: "Systemberechtigung",

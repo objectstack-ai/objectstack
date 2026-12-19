@@ -5017,7 +5017,13 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *    active organization, through those positions or a direct grant, or
  *    `null` when no count is a fact for this caller;
  *  - `_directHolderCount` — how many of them hold it by a personal exception:
- *    a direct grant an administrator gave, not one the platform maintains.
+ *    a direct grant an administrator gave, not one the platform maintains;
+ *  - `_adjustment` — [ADR-0168 D3.3] the customer's `permission_extension`
+ *    (`PermissionSetAdjustmentSummary`): `status` (`none` / `adjusted` /
+ *    `unreadable`), the set in force (`composed`) and every cell with its
+ *    source (`app` / `adjusted` / `added`) and, adjusted, the app's value.
+ *    The item itself stays the app's original: Studio's read of the set is
+ *    unchanged and read-only. Served only when the service describes it.
  *
  * All three are the security service's answer (`describePermissionSetUsage`),
  * read where the resolver enforces them; this step only places them. Opt-in,
@@ -5045,6 +5051,8 @@ async function describeMetaPermissionList(sources: MetaListAnswerSources, list: 
             _usedByPositions: Array.isArray(summary.positions) ? summary.positions : [],
             _holderCount: typeof summary.holderCount === 'number' ? summary.holderCount : null,
             _directHolderCount: typeof summary.directHolderCount === 'number' ? summary.directHolderCount : null,
+            // [ADR-0168 D3.3] Only when the service describes it: absent is absent.
+            ...(summary.adjustment && typeof summary.adjustment === 'object' ? { _adjustment: summary.adjustment } : {}),
         };
     });
 }

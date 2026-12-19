@@ -1497,7 +1497,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "幅（ピクセル）"
       },
       "columns.align": {
-        label: "配置"
+        label: "配置",
+        options: {
+          left: "左揃え",
+          center: "中央揃え",
+          right: "右揃え"
+        }
       },
       "columns.hidden": {
         label: "非表示"
@@ -1515,10 +1520,29 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "レンダラータイプ"
       },
       "columns.pinned": {
-        label: "固定"
+        label: "固定",
+        options: {
+          left: "左",
+          right: "右"
+        }
       },
       "columns.summary": {
-        label: "集計"
+        label: "集計",
+        options: {
+          none: "なし",
+          count: "件数",
+          count_empty: "空欄の件数",
+          count_filled: "入力済みの件数",
+          count_unique: "一意の件数",
+          percent_empty: "空の割合",
+          percent_filled: "入力済みの割合",
+          count_true: "「はい」の件数",
+          count_false: "「いいえ」の件数",
+          sum: "合計",
+          avg: "平均",
+          min: "最小",
+          max: "最大"
+        }
       },
       "columns.prefix": {
         label: "プレフィックス"
@@ -3587,6 +3611,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   position_extension: {
     label: "ポジション拡張",
     description: "顧客がインストール済みアプリのポジションに追加または削除する権限セット"
+  },
+  permission_extension: {
+    label: "権限セット拡張",
+    description: "インストール済みアプリの権限セットで顧客が変更したセル"
   },
   capability: {
     label: "ケイパビリティ",

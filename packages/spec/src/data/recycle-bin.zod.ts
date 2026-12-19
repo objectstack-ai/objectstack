@@ -201,7 +201,7 @@ export const RECYCLE_BIN_ENTRY_FIELDS = Object.freeze({
     label: 'Deleted At',
     required: true,
     readonly: true,
-    description: 'When the delete operation committed.',
+    description: 'When the delete operation started, before its cascade walk: the instant its capture opened, not the instant the entry was written.',
   }),
   retention_days: Field.number({
     label: 'Retention (days)',
@@ -228,18 +228,18 @@ export const RecycleBinEntrySchema = z.object({
   record_count: z.number().int().positive().describe('How many rows the snapshot holds'),
   snapshot: RecycleBinSnapshotSchema,
   deleted_by: z.string().min(1).optional().describe('The deleting principal (a sys_user id)'),
-  deleted_at: z.string().datetime({ offset: true }).describe('When the delete operation committed'),
+  deleted_at: z.string().datetime({ offset: true }).describe('When the delete operation started, before its cascade walk'),
   retention_days: z.number().int().positive().describe('The retention in days applied at delete time'),
   purge_after: z.string().datetime({ offset: true }).describe('The purge deadline, stamped at delete time'),
 }).describe('One recycle-bin entry: one delete operation');
 export type RecycleBinEntry = z.input<typeof RecycleBinEntrySchema>;
 
 /**
- * The four reasons a restore refuses (ADR-0148 D2), each a code in the
- * ADR-0112 envelope, registered under `@objectstack/objectql` in the
- * error-code ledger. A restore refuses with the reason and never forces a
- * write. The first three are permanent for that entry; the fourth clears once
- * the parent's own entry is restored.
+ * The reasons a restore refuses (ADR-0148 D2), each a code in the ADR-0112
+ * envelope, registered under `@objectstack/objectql` in the error-code
+ * ledger. A restore refuses with the reason and never forces a write. Every
+ * reason but `RESTORE_PARENT_IN_RECYCLE_BIN` is permanent for that entry;
+ * that one clears once the parent's own entry is restored.
  *
  * - `RESTORE_UNIQUE_VALUE_TAKEN`: a unique value of a snapshotted row is held
  *   by a live row now.
@@ -251,18 +251,35 @@ export type RecycleBinEntry = z.input<typeof RecycleBinEntrySchema>;
  *   but is the record of another bin entry; the refusal names that entry
  *   (`parentEntryId`, beside `parentObject` and `parentId`), and restoring it
  *   first lets this one through.
+ * - `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was
+ *   in progress, the delete ended that approval, and the row would come back
+ *   still reading `pending` in the status field the approval's node names
+ *   (`approvalStatusField`, the refusal's `field`), with no request left to
+ *   decide it (ADR-0148's "approvals pending on the record"). Only that
+ *   platform-written status is judged: an approval whose node names no
+ *   `approvalStatusField` is not judged, and its row restores as the delete
+ *   left it. An app that keeps the approval's status in a field it writes
+ *   itself leaves the record true before the delete starts, writing it back
+ *   to a value that holds without the approval (a Draft, say) in the
+ *   `beforeDelete` of the record the delete names: the record's own when it
+ *   is deleted itself; when it leaves through a cascade, the hook of the
+ *   record that delete names, however many levels above it, because the bin
+ *   snapshots every cascade member before any member's own `beforeDelete`
+ *   runs. The approvals plugin supplies the judgement; a
+ *   composition without it never answers this code.
  *
- * All four answer HTTP 409: the entry is intact, and the live state conflicts
- * with writing it back.
+ * Every one answers HTTP 409: the entry is intact, and the live state
+ * conflicts with writing it back.
  */
 export const RECYCLE_BIN_RESTORE_REFUSAL_CODES = Object.freeze({
   uniqueValueTaken: 'RESTORE_UNIQUE_VALUE_TAKEN',
   parentPurged: 'RESTORE_PARENT_PURGED',
   packageUninstalled: 'RESTORE_PACKAGE_UNINSTALLED',
   parentInRecycleBin: 'RESTORE_PARENT_IN_RECYCLE_BIN',
+  approvalCancelled: 'RESTORE_APPROVAL_CANCELLED',
 } as const);
 
-/** One of the four restore refusal codes. */
+/** One of the restore refusal codes. */
 export type RecycleBinRestoreRefusalCode =
   (typeof RECYCLE_BIN_RESTORE_REFUSAL_CODES)[keyof typeof RECYCLE_BIN_RESTORE_REFUSAL_CODES];
 

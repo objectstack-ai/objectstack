@@ -43,6 +43,16 @@
  * as a value (`record.parent == 'acc_1'`, `record.parent != null`) is not a
  * traversal and stays accepted.
  *
+ * A hook bound to the wildcard `'*'` (alone, or in a target list — the engine
+ * dispatches on `targets.includes('*')`) names no single field set, but the
+ * gate it runs behind is the same one, on every object. So it is judged
+ * against {@link HOOK_WILDCARD_TARGET}'s entry: the injected reference columns
+ * of an object that opts out of nothing (`injectedSystemColumnDefs({})`, every
+ * other plan's reference columns are a subset of it). Each of them is a
+ * reference on every object that carries it, so the read faults there whatever
+ * the other objects declare. A wildcard hook's read through a DECLARED
+ * reference is not judged: no single object's declaration speaks for all.
+ *
  * A source that does not parse is left to the syntax check.
  */
 
@@ -55,6 +65,23 @@ type AnyRec = Record<string, unknown>;
 
 /** The roots a hook condition binds that hold a row: the record as written, and the prior row. */
 const HOOK_ROW_ROOTS = ['record', 'previous'] as const;
+
+/**
+ * The target a hook binds to every object with — the engine's match-everything
+ * sentinel. No object can carry the name (object names are snake_case), so it
+ * keys the wildcard's entry in {@link buildHookConditionReferenceIndex}.
+ */
+export const HOOK_WILDCARD_TARGET = '*';
+
+/** The injected reference columns of an object that opts out of nothing: field name → type. */
+function wildcardReferences(): Map<string, string> {
+  const refs = new Map<string, string>();
+  for (const [field, def] of Object.entries(injectedSystemColumnDefs({}))) {
+    const type = def.type;
+    if (typeof type === 'string' && REFERENCE_VALUE_TYPES.has(type)) refs.set(field, type);
+  }
+  return refs;
+}
 
 /** The declared field names of an object, whichever of the two `fields` shapes it uses. */
 function carriedFieldNames(obj: AnyRec): Set<string> {
@@ -71,7 +98,8 @@ function carriedFieldNames(obj: AnyRec): Set<string> {
  * object name → reference field name → its type, for the hook condition
  * traversal pass: the reference fields of `fieldTypes` (the walk's own
  * declared-type index), joined with the injected reference columns each object
- * does not carry as a field.
+ * does not carry as a field; and, under {@link HOOK_WILDCARD_TARGET}, the
+ * injected reference columns a wildcard hook is judged against.
  */
 export function buildHookConditionReferenceIndex(
   objects: readonly AnyRec[],
@@ -92,6 +120,7 @@ export function buildHookConditionReferenceIndex(
     }
     idx.set(name, refs);
   }
+  idx.set(HOOK_WILDCARD_TARGET, wildcardReferences());
   return idx;
 }
 
@@ -106,13 +135,16 @@ function traversalMessage(
   // `root` + '.' + `field` is assembled with `+` so no template literal here
   // spells a member read off a receiver name.
   const path = '`' + root + '.' + field + '`';
+  const declaredBy = object === HOOK_WILDCARD_TARGET
+    ? `every object this \`'*'\` hook runs on declares`
+    : `'${object}' declares`;
   const repair = root === 'record'
     ? `Only a \`validations[]\` rule's \`condition\` and a formula field read one hop through a reference. ` +
-      `Gate on a column '${object}' declares (copy the related value onto it), or compare ${path} itself ` +
+      `Gate on a column ${declaredBy} (copy the related value onto it), or compare ${path} itself ` +
       `(it holds the id); to decide on the related record, drop the condition and read that record in the ` +
       `hook's handler, returning early when it does not match.`
     : `\`previous\` is the stored row and is never read through a reference, at any site. Compare ${path} ` +
-      `itself (it holds the id), or read a column '${object}' declares.`;
+      `itself (it holds the id), or read a column ${declaredBy}.`;
   return (
     `\`condition\` reads ${named} through ${path}, a \`${fieldType}\` field — but a hook condition never ` +
     `reads the related record: there ${path} holds the related record's bare id, so the read faults on ` +
@@ -122,8 +154,9 @@ function traversalMessage(
 }
 
 /**
- * The findings for one hook `condition` on one named target (`referenceIndex`
- * is {@link buildHookConditionReferenceIndex}'s): one per reference field read
+ * The findings for one hook `condition` on one target — a named object or
+ * {@link HOOK_WILDCARD_TARGET} (`referenceIndex` is
+ * {@link buildHookConditionReferenceIndex}'s): one per reference field read
  * through, per root.
  */
 export function hookConditionTraversalIssues(

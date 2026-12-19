@@ -121,9 +121,10 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
-import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
-import { buildHookConditionReferenceIndex, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
+import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage, readEventRecordSchema } from './validate-hook-read-event-reads.js';
+import { buildHookConditionReferenceIndex, HOOK_WILDCARD_TARGET, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
+import { validationRuleInsertPreviousMessage } from './validate-validation-rule-insert-reads.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -3112,15 +3113,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       nullable = nullableIndex,
       stampedColumns = false,
     }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean } = {},
-  ): void => {
-    if (!objectName) return;
+    // [#41996] The operands it reported, for the insert-time `previous` passes,
+    // which judge an ordering operand of `previous` only where this did not.
+  ): string[] => {
+    const reported: string[] = [];
+    if (!objectName) return reported;
     const nullableFields = new Set([
       ...(nullable.get(objectName) ?? []),
       ...(stampedColumns ? preStampIndex.get(objectName) ?? [] : []),
     ]);
-    if (nullableFields.size === 0) return;
+    if (nullableFields.size === 0) return reported;
     const source = celSourceOf(raw);
-    if (!source) return;
+    if (!source) return reported;
     const stamped = stampedComparisons
       ? new Set([
         ...(platformStampedIndex.get(objectName) ?? []),
@@ -3129,6 +3133,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       : undefined;
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
       if (isStampedComparisonFinding(stamped, finding)) continue;
+      reported.push(finding.operand);
       issues.push({
         where,
         message: nullGuardMessage(subject, objectName, finding, outcome),
@@ -3136,6 +3141,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         severity: 'error',
       });
     }
+    return reported;
   };
 
   /** ADR-0157 D4: a working-day call at a site the engine loads no calendar for (see `workingDayElsewhereMessage`). */
@@ -3240,13 +3246,17 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // Absent unless this is a served-row site on an object that declares a
     // read attachment.
     const attachedOnRead = objectName && servedRowSite ? attachedOnReadIndex.get(objectName) : undefined;
-    const fields = objectName ? withAttachedBlocks(fieldIndex.get(objectName), attachedOnRead) : undefined;
-    // Field types feed the #1928 tier-4 soundness check, at both scopes: the
-    // `record.<field>` read at a `record` site; the bare name and its
-    // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
-    const fieldTypes = objectName ? fieldTypeIndex.get(objectName) : undefined;
-    // [#36167] The list-valued fields, so a list compared with a scalar is refused.
-    const multiValueFields = objectName ? multiValueFieldIndex.get(objectName) : undefined;
+    // [#41007] On a hook run by read events alone, `record` is the read's
+    // request: its `ast` / `options` are read on any target, as on `'*'`.
+    const { fields, fieldTypes, multiValueFields } = readEventRecordSchema(readEventHookEvents, {
+      fields: objectName ? withAttachedBlocks(fieldIndex.get(objectName), attachedOnRead) : undefined,
+      // Field types feed the #1928 tier-4 soundness check, at both scopes: the
+      // `record.<field>` read at a `record` site; the bare name and its
+      // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
+      fieldTypes: objectName ? fieldTypeIndex.get(objectName) : undefined,
+      // [#36167] The list-valued fields, so a list compared with a scalar is refused.
+      multiValueFields: objectName ? multiValueFieldIndex.get(objectName) : undefined,
+    });
     // Spread only when given, so every other site's hint is unchanged.
     const roots = extraRoots ? { roots: extraRoots } : {};
     const res = validatorRunByCaller ? VALIDATOR_RUN_BY_CALLER : validateExpression('predicate', raw as string | { dialect?: string; source?: string },
@@ -4326,7 +4336,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // column.
     for (const p of predicates) {
       first = issues.length;
-      checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
+      const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
+      // [#42000] An unguarded `previous` read on a rule that runs on insert,
+      // where `previous` is null; an ordering operand the null guard just
+      // reported stays its alone.
+      const source = celSourceOf(p.raw);
+      const insertPrevious = source
+        ? validationRuleInsertPreviousMessage(rule, p.label, source, p.enclosing, nullGuarded, ruleOutcome === 'fail-open')
+        : null;
+      if (insertPrevious) issues.push({ where: `${locus} · ${p.label}`, message: insertPrevious, source: source!, severity: 'error' });
       atSlot(p.key, first);
     }
     // [#41833] A hop through a nullable reference, unless an enclosing
@@ -5184,7 +5202,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // A read THROUGH a reference field faults on every write that sets it
   // ({@link hookConditionTraversalIssues}).
   const hookReferences = buildHookConditionReferenceIndex(servedObjects, fieldTypeIndex);
-  for (const hook of objectWrite ? [] : recordsOf(stack.hooks)) {
+  // [#41996] The operands the null guard reported on each hook's condition,
+  // over every target, for the insert-time `previous` pass below, by the
+  // hook's position in `recordsOf(stack.hooks)` (a keyed map is re-spread).
+  const hookNullGuarded = new Map<number, Set<string>>();
+  for (const [hookIndex, hook] of (objectWrite ? [] : recordsOf(stack.hooks)).entries()) {
     const hookName = (hook.name as string) ?? '?';
     // [#33246] Only a hook whose every event reads a stamped stored row may
     // leave out an ordering over `created_at` / `updated_at`
@@ -5209,7 +5231,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
       if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${hook.object}) condition`, celSourceOf(hook.condition), hook.object, hookReferences));
       // #4763 — the third instance the issue found lived on exactly this path.
-      if (guardNulls) checkNullGuards(
+      if (guardNulls) hookNullGuarded.set(hookIndex, new Set(checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,
@@ -5217,7 +5239,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         undefined,
         undefined,
         hookNullGuards,
-      );
+      )));
       continue;
     }
 
@@ -5231,10 +5253,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const targets = Array.isArray(hook.object)
       ? (hook.object as unknown[]).filter((o): o is string => typeof o === 'string' && o !== '*')
       : [];
+    // [#41953] The wildcard, alone or listed, binds the hook to every object:
+    // its condition is judged against the injected reference columns.
+    const wildcard = hook.object === HOOK_WILDCARD_TARGET
+      || (Array.isArray(hook.object) && hook.object.includes(HOOK_WILDCARD_TARGET));
+    const wildcardTraversals = wildcard && guardNulls
+      ? hookConditionTraversalIssues(`hook '${hookName}' (${HOOK_WILDCARD_TARGET}) condition`, celSourceOf(hook.condition), HOOK_WILDCARD_TARGET, hookReferences)
+      : [];
     if (targets.length === 0) {
       // `'*'` (or an unusable shape) — no single field set to judge against;
       // syntax/shape is still validated.
       check(`hook '${hookName}' condition`, hook.condition, undefined, 'record', undefined, undefined, undefined, undefined, undefined, undefined, undefined, readEventHookEvents);
+      issues.push(...wildcardTraversals);
       continue;
     }
 
@@ -5245,15 +5275,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       const mark = issues.length;
       check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
       if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${target}) condition`, celSourceOf(hook.condition), target, hookReferences));
-      if (guardNulls) checkNullGuards(
-        `hook '${hookName}' (${target}) condition`,
-        `hook '${hookName}' condition`,
-        hook.condition,
-        target,
-        undefined,
-        undefined,
-        hookNullGuards,
-      );
+      if (guardNulls) {
+        const reported = checkNullGuards(
+          `hook '${hookName}' (${target}) condition`,
+          `hook '${hookName}' condition`,
+          hook.condition,
+          target,
+          undefined,
+          undefined,
+          hookNullGuards,
+        );
+        hookNullGuarded.set(hookIndex, new Set([...(hookNullGuarded.get(hookIndex) ?? []), ...reported]));
+      }
       for (let i = mark; i < issues.length; i++) {
         const issue = issues[i];
         const key = `${issue.message}\u0000${issue.source ?? ''}`;
@@ -5267,7 +5300,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       }
     }
     issues.length = before;
-    issues.push(...kept);
+    issues.push(...kept, ...wildcardTraversals);
   }
 
   // [#33214] A hook refusal sentence over declared `params` is a template:
@@ -5279,7 +5312,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` reads a record field it does not carry, off an object write,
   // like the hook `condition` walk above.
   if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
-  if (!objectWrite) issues.push(...hookConditionScopeIssues(stack));
+  if (!objectWrite) issues.push(...hookConditionScopeIssues(stack, (hookIndex) => hookNullGuarded.get(hookIndex)));
 
   // [#24798] The bulk `confirmText` template slots: an object's own
   // `listViews` on every run (an object write included — they are the

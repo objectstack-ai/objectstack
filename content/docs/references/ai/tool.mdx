@@ -30,7 +30,7 @@ AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Auth
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **name** | `string` | ✅ | Tool unique identifier (snake_case) |
+| **name** | `string` | ✅ | Tool identifier (snake_case), unique within its package namespace (ADR-0150) |
 | **label** | `string` | ✅ | Tool display name |
 | **description** | `string` | ✅ | Tool description for LLM function calling |
 | **parameters** | `Record<string, any>` | ✅ | JSON Schema for tool parameters |

@@ -1240,22 +1240,14 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
     // Picked for the card: the dialog is gone, the edit is staged.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(barSave()).not.toBeDisabled());
-    // objectstack#41934 — the pick keeps no measure the card's old dataset named, so the card
-    // is unfinished, and the bar's Save would hold it, until its measure is picked from the new one.
-    const adds = screen.getAllByRole('button', { name: t('engine.form.addFieldPlain', 'en-US') });
-    fireEvent.click(adds[adds.length - 1]);
-    const popover = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>('[data-radix-popper-content-wrapper]');
-      expect(found).not.toBeNull();
-      return found!;
-    });
-    fireEvent.click(await within(popover).findByRole('button', { name: /count/i }));
-
+    // The card keeps the measure the new dataset also offers (its seeded `count`): the pick is
+    // judged against the catalog re-read after Create, not the one that did not hold it yet.
+    expect(screen.queryByTestId('widget-field-held-hint-values')).toBeNull();
     await act(async () => {
       fireEvent.click(barSave());
     });
     const dashboardSave = client.value.save.mock.calls.find((c: unknown[]) => c[0] === 'dashboard');
-    expect(dashboardSave?.[2].widgets[0]).toMatchObject({ id: 'widget_total', dataset: 'repair_orders' });
+    expect(dashboardSave?.[2].widgets[0]).toMatchObject({ id: 'widget_total', dataset: 'repair_orders', values: ['count'] });
     expect(writes.slice(2)).toEqual([
       ['save', 'dashboard', 'ops_board', 'crm'],
       ['publish', 'dashboard', 'ops_board', 'crm'],

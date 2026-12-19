@@ -1015,7 +1015,13 @@ export function resolveFieldFace({
     return { kind: 'scalar', effective: { ...effective, type: 'string' }, numberLiteral };
   }
   const effectiveType = effective?.type as string | undefined;
-  const hasOptions = Array.isArray(fieldSpec?.options) && fieldSpec.options.length > 0;
+  // Declared options name scalar values. On a union whose stored value is the
+  // OBJECT arm (`ListColumn.summary`: a function name or `{ type, field }`),
+  // they do not apply: that value keeps its nested form (step 4), never a
+  // picker that cannot show it and would overwrite it with a bare string.
+  const objectArmValue =
+    value != null && typeof value === 'object' && !Array.isArray(value) && isObjectForm(effective);
+  const hasOptions = Array.isArray(fieldSpec?.options) && fieldSpec.options.length > 0 && !objectArmValue;
   const hasEnum = Array.isArray(effective?.enum) && (effective.enum as unknown[]).length > 0;
   if (
     hasOptions ||

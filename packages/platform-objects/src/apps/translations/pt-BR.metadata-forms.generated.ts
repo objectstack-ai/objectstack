@@ -1497,7 +1497,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Largura (px)"
       },
       "columns.align": {
-        label: "Alinhamento"
+        label: "Alinhamento",
+        options: {
+          left: "Esquerda",
+          center: "Centro",
+          right: "Direita"
+        }
       },
       "columns.hidden": {
         label: "Oculta"
@@ -1515,10 +1520,29 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tipo de renderizador"
       },
       "columns.pinned": {
-        label: "Fixada"
+        label: "Fixada",
+        options: {
+          left: "Esquerda",
+          right: "Direita"
+        }
       },
       "columns.summary": {
-        label: "Resumo"
+        label: "Resumo",
+        options: {
+          none: "Nenhum",
+          count: "Contagem",
+          count_empty: "Contagem de vazios",
+          count_filled: "Contagem de preenchidos",
+          count_unique: "Contagem de únicos",
+          percent_empty: "Percentual vazio",
+          percent_filled: "Percentual preenchido",
+          count_true: "Quantidade de Sim",
+          count_false: "Quantidade de Não",
+          sum: "Soma",
+          avg: "Média",
+          min: "Mín.",
+          max: "Máx."
+        }
       },
       "columns.prefix": {
         label: "Prefixo"
@@ -3587,6 +3611,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   position_extension: {
     label: "Extensão de cargo",
     description: "Conjuntos de permissões que um cliente adiciona ao cargo de um aplicativo instalado ou remove dele"
+  },
+  permission_extension: {
+    label: "Extensão de conjunto de permissões",
+    description: "As células que um cliente alterou no conjunto de permissões de um aplicativo instalado"
   },
   capability: {
     label: "Capacidade",

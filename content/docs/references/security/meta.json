@@ -4,8 +4,10 @@
     "explain",
     "misc",
     "permission",
+    "permission-extension",
     "queue",
     "rls",
+    "set-adjustment-door",
     "sharing"
   ]
 }

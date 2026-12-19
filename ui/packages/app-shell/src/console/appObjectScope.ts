@@ -723,6 +723,15 @@ export interface AppObjectScopeRead {
    * (`OBJECT_PACKAGE_DISABLED`); `null` otherwise.
    */
   routeObjectRefusal: { objectName: string; code: string } | null;
+  /**
+   * objectstack#41788 — on a record route whose scope is still pending (the
+   * page list is on the wire), the route object's definition when the read
+   * started beside the page list already holds it. The record route starts
+   * the page's first request off it (`useRecordRouteFirstPaint`) instead of
+   * waiting for the page list. Absent on every other read: there the scope's
+   * own objects carry it.
+   */
+  routeObject?: unknown;
 }
 
 const NOT_READ = { failedNames: [] as readonly string[], failedAnswer: null, routeObjectRefusal: null };
@@ -782,11 +791,13 @@ export function readAppObjectScope(
       // read), the names its page asks beside it (lookup targets, stream
       // objects) are asked in the presence read now, with the chrome's names,
       // rather than in a request of their own once the page list lands.
+      let routeObject: unknown;
       if (readObjectsReferencing && readObjectsReferencing(route.objectName).state !== 'miss') {
         const def = readObjectScope({ names: [route.objectName] }).objects.find((o: any) => o?.name === route.objectName);
         if (def) readObjectPresence(readObjectScope, undefined, [...lookupTargetNames(def), ...recordStreamObjectNames(def), RECORD_REACTION_OBJECT]);
+        routeObject = def;
       }
-      return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ };
+      return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ, ...(routeObject ? { routeObject } : {}) };
     }
     const page = declaredRecordPage(pagesRead.pages, route.objectName, route.pageName, typeof app.name === 'string' ? app.name : undefined, phone);
     if (!page) {

@@ -51,6 +51,8 @@ import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { recordAttachmentsCountField } from './recordPagePayload';
 // The `record:attachments` block the synthesized page places for `enable.files`
 // (registered by the package entry, which this file does not import).
@@ -219,20 +221,21 @@ async function boot(answers: Answers = {}) {
 }
 
 describe('objectstack#28470 — one record open is one request', () => {
-  it('sends exactly one page request and no stream, attachment, mention or name read', async () => {
+  it('sends its two page requests and no stream, attachment, mention or name read', async () => {
     const { held, open } = await boot();
     const view = open();
     await settle(held);
 
     const data = held.filter((h) => !isMeta(h));
-    expect(data.map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
+    // objectstack#41788 — the first paint's request, then its follow-up.
+    expect(data.map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`, `POST /api/v1/data/${OBJECT}/c1/page`]);
     expect(streamReads(held)).toEqual([]);
     expect(mentionReads(held)).toEqual([]);
     expect(nameProbes(held)).toEqual([]);
 
-    // The request names what the page draws: the streams, and each related
-    // list's lookups but the parent's.
-    const [page] = held.filter(isPage);
+    // The follow-up names what else the page draws: the streams, and each
+    // related list's lookups but the parent's.
+    const [, page] = held.filter(isPage);
     // objectstack#28737 — the 动态 panel's rows, and the stream's count.
     expect(page.body).toMatchObject({
       discussion: true,

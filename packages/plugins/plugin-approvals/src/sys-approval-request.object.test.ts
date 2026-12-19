@@ -24,7 +24,7 @@
 import { describe, it, expect } from 'vitest';
 import { templateSlotSource } from '@objectstack/spec/automation';
 import { isAiReadExposed } from '@objectstack/spec/data';
-import { validateActionParams, type ResolvedActionParam } from '@objectstack/spec/ui';
+import { ActionParamSchema, validateActionParams, type ResolvedActionParam } from '@objectstack/spec/ui';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 
@@ -352,5 +352,32 @@ describe('approval_reject requires a reason', () => {
 
   it('CONTROL: approve keeps its comment optional', () => {
     expect(validateActionParams(resolved('approval_approve'), {})).toEqual([]);
+  });
+});
+
+// [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」] The Reassign
+// picker filters on the served `viewer.reassign_refused_user_id`: the param
+// names it through `{ $record }`, the object declares the leaf it names, and
+// the param parses under the spec's own param schema.
+describe('approval_reassign — the picker leaves out whom the door refuses', () => {
+  const reassign = () => (SysApprovalRequest.actions ?? []).find((a: any) => a.name === 'approval_reassign') as any;
+  const toParam = () => (reassign()?.params ?? []).find((p: any) => p.name === 'to');
+
+  it('the `to` param filters `id ne` the served refused id', () => {
+    expect(toParam()?.lookupFilters).toEqual([
+      { field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } },
+    ]);
+  });
+
+  it('the path names a leaf the object declares on its read attachment', () => {
+    const path = String(toParam()?.lookupFilters?.[0]?.value?.$record ?? '');
+    const [block, leaf] = path.split('.');
+    expect((SysApprovalRequest.attachedOnRead as any)?.[block]?.[leaf]).toBe('text');
+  });
+
+  it('the param parses under ActionParamSchema, filters kept', () => {
+    const r = ActionParamSchema.safeParse(toParam());
+    expect(r.success, JSON.stringify((r as { error?: unknown }).error)).toBe(true);
+    if (r.success) expect(r.data.lookupFilters).toEqual(toParam().lookupFilters);
   });
 });
