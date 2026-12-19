@@ -75,6 +75,7 @@ import '@testing-library/jest-dom';
 import { PLATFORM_CAPABILITIES } from '@objectstack/spec/security';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { builtInLocales } from '@object-ui/i18n/locales';
+import { I18nProvider } from '@object-ui/i18n';
 // The i18n gate's own source reader (objectui#4964). Importing it — rather than
 // re-implementing a regex — is what makes "the vocabulary that gate consumes"
 // and "the thing this file pins" the same object. Plain JS, untyped here, the
@@ -325,5 +326,75 @@ describe('[#41608] every shipped locale pack translates every platform capabilit
     const labels = labelsOf(pack);
     const copied = specKeyParts().filter((k) => labels[k] === en[k]);
     expect(copied, `${pack} carries the en text for`).toEqual([]);
+  });
+});
+
+/**
+ * objectstack#41608, second half — what each platform capability permits, in
+ * every shipped pack. `en` restates the registry's description verbatim (so a
+ * spec rewording that the pack did not follow fails here, by name); every other
+ * pack carries its own text, never the English copied in.
+ */
+describe('[#41608] every shipped locale pack describes every platform capability', () => {
+  type Pack = keyof typeof builtInLocales;
+  const descriptionsOf = (pack: Pack): Record<string, unknown> => {
+    const node = ((builtInLocales[pack] as Record<string, unknown>).capability as { description?: unknown } | undefined)
+      ?.description;
+    if (!node || typeof node !== 'object') throw new Error(`${pack}.capability.description is missing`);
+    return node as Record<string, unknown>;
+  };
+  const PACKS = Object.keys(builtInLocales) as Pack[];
+
+  it('en restates the registry description of every platform capability', () => {
+    const en = descriptionsOf('en');
+    const drift = PLATFORM_CAPABILITIES.filter((c) => en[keyPart(c.name)] !== c.description).map((c) => c.name);
+    expect(drift, 'en capability.description differs from PLATFORM_CAPABILITIES for').toEqual([]);
+  });
+
+  it.each(PACKS)('%s describes every platform capability, and nothing else', (pack) => {
+    const descriptions = descriptionsOf(pack);
+    const missing = specKeyParts().filter(
+      (k) => typeof descriptions[k] !== 'string' || !(descriptions[k] as string).trim(),
+    );
+    expect(missing, `${pack} has no capability.description for`).toEqual([]);
+    expect(Object.keys(descriptions).sort()).toEqual(specKeyParts());
+  });
+
+  it.each(PACKS.filter((p) => p !== 'en'))('%s does not carry the English description as its translation', (pack) => {
+    const en = descriptionsOf('en');
+    const descriptions = descriptionsOf(pack);
+    const copied = specKeyParts().filter((k) => descriptions[k] === en[k]);
+    expect(copied, `${pack} carries the en text for`).toEqual([]);
+  });
+
+  it('the picker\'s hover text is the pack description, editable and read-only', async () => {
+    // The picker's `title` reads the same resolver as the system-functions tab;
+    // the registry rows carry the English description, so a title that fell
+    // back to the registry would read English here.
+    const zh = descriptionsOf('zh-Hans');
+    const zhLabels = (builtInLocales['zh-Hans'] as unknown as { capability: { label: Record<string, string> } }).capability.label;
+    const inZh = (node: React.ReactNode) => (
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MetadataCtx.Provider value={metadataStore(registryRows())}>{node}</MetadataCtx.Provider>
+      </I18nProvider>
+    );
+    const { unmount } = render(
+      inZh(<CapabilityMultiSelectField value={'[]'} onChange={vi.fn()} field={{ name: 'system_permissions' } as any} />),
+    );
+    const chip = await screen.findByRole('button', { name: zhLabels.manage_users });
+    expect(chip).toHaveAttribute('title', zh.manage_users as string);
+    unmount();
+    render(
+      inZh(
+        <CapabilityMultiSelectField
+          value={'["setup.access"]'}
+          onChange={vi.fn()}
+          readonly
+          field={{ name: 'system_permissions' } as any}
+        />,
+      ),
+    );
+    const badge = await screen.findByText(zhLabels.setup_access);
+    expect(badge).toHaveAttribute('title', zh.setup_access as string);
   });
 });

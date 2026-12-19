@@ -17,8 +17,10 @@ export const entry: SemanticMigration = {
     + 'injected one (`owner_id`, `created_by`, `updated_by`, `organization_id`, `owning_business_unit_id`) — on '
     + 'the `record` or `previous` root, in any spelling (`record.parent.name`, `record.parent.?name`, '
     + '`record.parent[\'name\']`, `has(record.parent.name)`). A read of the reference as a value '
-    + '(`record.parent == \'acc_1\'`, `record.parent != null`) is not judged, nor is a hook on `object: \'*\'` '
-    + 'or on read events only',
+    + '(`record.parent == \'acc_1\'`, `record.parent != null`) is not judged, nor is a hook on read events '
+    + 'only. A hook on `object: \'*\'` (alone or listed beside named targets) is judged against the injected '
+    + 'reference columns every object carries (located `hook \'H\' (*) condition`); its read through a reference '
+    + 'only some object declares is not judged',
   replacement:
     'Gate on a column the hook\'s object declares (copy the related value onto it), or compare the reference '
     + 'itself (`record.parent == \'acc_1\'`, it holds the id). To decide on the related record, drop the '
