@@ -46,6 +46,10 @@ const NOT_A_CONTENT_READING: Record<string, string> = {
   'packages/metadata-protocol/src/protocol-permission-extension-item.ts':
     'the permission_extension item door asking whether the base package ships the target set, and whether the body '
     + 'composed with it holds the set\'s own shape (a write refused before it is stored; nothing is served or enforced)',
+  'packages/runtime/src/domains/permission-set-adjustment.ts':
+    'the permission-set adjustment door reading the set as its app ships it, the base the stored difference is '
+    + 'worked out against (#41798 scope 2: never the served read); the row it derives is written through the '
+    + 'permission_extension item doors, and nothing is served or enforced from this read',
   'packages/plugins/plugin-security/src/stored-permission-set-package-backfill.ts':
     'which package HOLDS a name, to stamp a stored grant\'s package column (ADR-0150 D8); no content is read',
   'packages/plugins/plugin-security/src/packaged-permission-set-lock.ts':

@@ -2,6 +2,7 @@
 '@objectstack/spec': minor
 '@objectstack/core': patch
 '@objectstack/runtime': patch
+'@objectstack/metadata-protocol': patch
 ---
 
 feat(security): an administrator adjusts an installed app's permission set by sending it back as edited, and the server stores only the boxes that differ
