@@ -104,12 +104,14 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
     render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
     const sw = await shownSwitch('false');
     expect(screen.getByTestId('agent-activation-hint').textContent).toMatch(/every run of this agent is refused/i);
+    expect(screen.getByTestId('agent-activation-state').textContent).toBe('Off');
 
     fireEvent.click(sw);
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(new URL(posts[0].url, 'http://x').pathname).toBe('/api/v1/security/_activation/agent/invoice_checker');
     expect(posts[0].body).toEqual({ enabled: true });
     await shownSwitch('true');
+    expect(screen.getByTestId('agent-activation-state').textContent).toBe('On');
     // Switching on asks nothing first.
     expect(screen.queryByTestId('agent-activation-confirm')).toBeNull();
   });

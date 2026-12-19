@@ -52,6 +52,16 @@ import {
 import { t as tr, tFormat } from '../i18n.js';
 import { readAgentActivation, writeAgentActivation } from '../catalog-activation.js';
 
+/**
+ * The state chip's colours, two of the five status tones (`content/docs/ui/ui-spec.mdx`):
+ * on reads as active (`success`); off needs an administrator's attention (`warning`),
+ * since every run of the agent is refused until it is switched back on.
+ */
+const STATE_TONE = {
+  on: 'border-success/30 bg-success-subtle text-success-subtle-foreground',
+  off: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
+} as const;
+
 type LedgerState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; on: boolean };
 
 export function AgentActivationSwitch({
@@ -112,11 +122,18 @@ export function AgentActivationSwitch({
       data-testid="agent-activation"
     >
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">{tr('engine.agentActivation.title', locale)}</div>
-        <div
-          className={state.status === 'ready' && !state.on ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}
-          data-testid="agent-activation-hint"
-        >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">{tr('engine.agentActivation.title', locale)}</span>
+          {state.status === 'ready' && (
+            <span
+              className={`rounded-full border px-2 py-0.5 text-xs ${state.on ? STATE_TONE.on : STATE_TONE.off}`}
+              data-testid="agent-activation-state"
+            >
+              {tr(state.on ? 'engine.agentActivation.on' : 'engine.agentActivation.off', locale)}
+            </span>
+          )}
+        </div>
+        <div className="text-xs text-muted-foreground" data-testid="agent-activation-hint">
           {hint}
         </div>
       </div>
@@ -133,7 +150,7 @@ export function AgentActivationSwitch({
         />
       )}
       {switchError && (
-        <div className="basis-full text-xs text-destructive" role="alert" data-testid="agent-activation-error">
+        <div className="basis-full text-xs text-danger-subtle-foreground" role="alert" data-testid="agent-activation-error">
           {tFormat('engine.agentActivation.failed', locale, { message: switchError })}
         </div>
       )}
