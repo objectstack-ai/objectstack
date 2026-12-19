@@ -139,3 +139,87 @@ describe('step 4 — the register names a head only while every issue under it i
     expect(lines()).toEqual(['Unknown dialect']);
   });
 });
+
+describe('step 2, composite — an inline composite hands an issue to the sub-row its next segment names', () => {
+  const compositeSchema = {
+    type: 'object',
+    properties: {
+      writeBack: {
+        type: 'object',
+        title: 'Write-back',
+        properties: { object: { type: 'string' }, field: { type: 'string' } },
+      },
+    },
+  };
+  const compositeForm = (disclosure?: 'popover') => ({
+    type: 'simple',
+    sections: [
+      {
+        label: 'S',
+        fields: [
+          {
+            field: 'writeBack',
+            type: 'composite',
+            label: 'Write-back',
+            ...(disclosure ? { disclosure } : {}),
+            fields: [
+              { field: 'object', type: 'text', label: 'Object' },
+              { field: 'field', type: 'text', label: 'Field' },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  function renderComposite(
+    issues: SchemaFormIssue[],
+    opts: { disclosure?: 'popover'; createMode?: boolean; onInline?: (f: string[]) => void } = {},
+  ) {
+    return render(
+      <SchemaForm
+        schema={compositeSchema as never}
+        form={compositeForm(opts.disclosure) as never}
+        value={{ writeBack: { object: 'account' } }}
+        onChange={() => {}}
+        issues={issues}
+        createMode={opts.createMode}
+        onInlineIssueFieldsChange={(f) => opts.onInline?.([...f].sort())}
+      />,
+    );
+  }
+  /** The sub-row whose label reads `label`, inside the composite box. */
+  const subRow = (label: string) =>
+    within(screen.getByRole('group', { name: 'Write-back' })).getByText(label).closest('.space-y-1\\.5') as HTMLElement;
+
+  it('draws `writeBack.field` on the Field sub-row as its message, and the Write-back row prints no trail', () => {
+    renderComposite([{ path: 'writeBack.field', message: 'A name is required.' }]);
+    expect(lines()).toEqual(['A name is required.']);
+    expect(within(subRow('Field')).getByTestId('schema-form-issue')).toHaveTextContent('A name is required.');
+    expect(within(subRow('Object')).queryByTestId('schema-form-issue')).toBeNull();
+  });
+
+  it('keeps an issue whose next segment names no sub-row on the Write-back row, with its trail', () => {
+    renderComposite([{ path: 'writeBack.not_a_key', message: 'Unrecognized key' }]);
+    expect(lines()).toEqual(['Write-back → not_a_key: Unrecognized key']);
+  });
+
+  it('a popover composite mounts no sub-row until opened, so its row keeps the trail', () => {
+    renderComposite([{ path: 'writeBack.field', message: 'A name is required.' }], { disclosure: 'popover' });
+    expect(lines()).toEqual(['Write-back → field: A name is required.']);
+  });
+
+  it('in a create form, a handed-down sub-row issue shows when its host row does, never later', () => {
+    const reports: string[][] = [];
+    renderComposite([{ path: 'writeBack.field', message: 'A name is required.' }], {
+      createMode: true,
+      onInline: (f) => reports.push(f),
+    });
+    expect(lines()).toEqual([]);
+    expect(reports.at(-1) ?? []).not.toContain('writeBack');
+    // Touch the OBJECT sub-row only: its focusout reaches the host row, which
+    // now draws its head — so the Field sub-row's handed-down issue shows too.
+    fireEvent.blur(within(subRow('Object')).getByRole('textbox'));
+    expect(reports.at(-1)).toContain('writeBack');
+    expect(lines()).toEqual(['A name is required.']);
+  });
+});
