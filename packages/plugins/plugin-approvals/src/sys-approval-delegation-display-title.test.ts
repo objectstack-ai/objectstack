@@ -26,12 +26,15 @@
  *     formula never sees a NULL part (every title column is required);
  *  4. the formula reads the two users only through the hop, and only columns
  *     `sys_user` declares; a blank name falls back to the email;
+ *  4b. both hops are read as the READER: a user the reader may not read, or
+ *     one that no longer exists, leaves the title null and none of its name
+ *     or email reaches the row;
  *  5. the formula adds no stored column, and no search companion column
  *     either — not even where pinyin search provisions one (a formula is
  *     never a companion source).
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import {
   ObjectQL,
   SEARCH_COMPANION_FIELD,
@@ -42,11 +45,15 @@ import {
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveDisplayField } from '@objectstack/spec/data';
 import { SysUser } from '@objectstack/platform-objects';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const SYS = { context: { isSystem: true } } as any;
 const OBJECT = 'sys_approval_delegation';
+
+/** A reader who is not SYSTEM: the shape every request's context has. */
+const READER: ExecutionContext = { userId: 'usr_reader', tenantId: 'org_1' };
 
 /** Every `record.<path>` the `display_title` expression reads, as written. */
 function formulaReads(schema: { fields: Record<string, any> }): string[] {
@@ -60,6 +67,8 @@ describe('[#20044] sys_approval_delegation resolves a real record title under AD
   let driver: SqlDriver;
   let alice: string;
   let bob: string;
+  /** The `sys_user` ids a reader that is not SYSTEM may read. */
+  const readable = new Set<string>();
   const user = async (name: string, email: string): Promise<string> =>
     String((await engine.insert('sys_user', { name, email }, SYS)).id);
 
@@ -78,9 +87,19 @@ describe('[#20044] sys_approval_delegation resolves a real record title under AD
     // A real `single` install's Default Organization: the system writes below
     // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
     await installDefaultOrganization(engine);
+    // Row-level security on `sys_user` for a reader that is not SYSTEM: the ids in `readable`.
+    engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      if (ctx.object === 'sys_user' && ['find', 'findOne'].includes(ctx.operation) && !ctx.context?.isSystem) {
+        const scoped = { id: { $in: [...readable] } };
+        ctx.ast = { ...(ctx.ast ?? {}), where: ctx.ast?.where ? { $and: [ctx.ast.where, scoped] } : scoped };
+      }
+      await next();
+    });
     alice = await user('Alice Liddell', 'alice@example.com');
     bob = await user('Bob Kinney', 'bob@example.com');
   });
+
+  beforeEach(() => readable.clear());
 
   afterAll(async () => {
     try { await engine?.destroy(); } catch { /* noop */ }
@@ -118,6 +137,36 @@ describe('[#20044] sys_approval_delegation resolves a real record title under AD
     await driver.getKnex()('sys_user').where({ id: nameless }).update({ name: '  ' });
     const created = await engine.insert(OBJECT, { delegator_id: alice, delegate_id: nameless }, SYS);
     expect(created.display_title).toBe('Alice Liddell → no-name@example.com');
+  });
+
+  describe('both hops are read as the reader', () => {
+    it('users the reader may read are named for that reader', async () => {
+      const created = await engine.insert(OBJECT, { delegator_id: alice, delegate_id: bob }, SYS);
+      readable.add(alice).add(bob);
+      const row = await engine.findOne(OBJECT, { where: { id: created.id } }, { context: READER });
+      expect(row!.display_title).toBe('Alice Liddell → Bob Kinney');
+    });
+
+    it('a user the reader may not read leaves the title null, and nothing of that user reaches the row', async () => {
+      const carol = await user('Carol Hidden', 'carol.hidden@example.com');
+      const created = await engine.insert(OBJECT, { delegator_id: alice, delegate_id: carol }, SYS);
+      readable.add(alice);
+      // The reader's own read of that user returns nothing…
+      expect(await engine.find('sys_user', { where: { id: carol } }, { context: READER })).toEqual([]);
+      // …so the title over it has no value, and neither the name nor the email leaks.
+      const row = await engine.findOne(OBJECT, { where: { id: created.id } }, { context: READER });
+      expect(row!.display_title).toBeNull();
+      expect(JSON.stringify(row)).not.toContain('Carol Hidden');
+      expect(JSON.stringify(row)).not.toContain('carol.hidden@example.com');
+      // SYSTEM reads the user directly, so it reads the name through the hop.
+      expect((await engine.findOne(OBJECT, { where: { id: created.id } }, SYS))!.display_title).toBe('Alice Liddell → Carol Hidden');
+    });
+
+    it('a delegation whose user no longer exists has no title, never one computed in its place', async () => {
+      const created = await engine.insert(OBJECT, { delegator_id: alice, delegate_id: 'usr_gone' }, SYS);
+      const row = await engine.findOne(OBJECT, { where: { id: created.id } }, SYS);
+      expect(row!.display_title).toBeNull();
+    });
   });
 
   it('a row missing a title column is refused, so the formula never sees a NULL part', async () => {
