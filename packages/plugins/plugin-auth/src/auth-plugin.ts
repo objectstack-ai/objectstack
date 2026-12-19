@@ -1862,7 +1862,7 @@ export class AuthPlugin implements Plugin {
           mountTaskNoteDoors(httpServer, this.personalViewDoorDeps(), ctx.logger);
           // [#39920] A member's private calendar subscription links, and the
           // iCal feed each one reads. See calendar-feed-routes.ts.
-          registerCalendarFeedRoutes(httpServer, this.calendarFeedDoorDeps(ctx));
+          this.mountCalendarFeedDoors(httpServer, ctx);
         } else {
           ctx.logger.warn(
             'No HTTP server available — auth routes not registered. ' +
@@ -4086,6 +4086,23 @@ export class AuthPlugin implements Plugin {
         tenancy: () => this.tenancy ?? undefined,
       }),
     };
+  }
+
+  /**
+   * [#39920] Mount the calendar subscription doors. A server that registers
+   * the raw-app auth routes but not every verb the doors need (a partial
+   * embedding) mounts none of them, and says so by name.
+   */
+  private mountCalendarFeedDoors(httpServer: IHttpServer, ctx: PluginContext): void {
+    const server = httpServer as Partial<IHttpServer>;
+    if (typeof server.get !== 'function' || typeof server.post !== 'function' || typeof server.delete !== 'function') {
+      ctx.logger.warn(
+        'The HTTP server does not register GET, POST and DELETE routes, so the calendar subscription doors '
+          + '(/api/v1/calendar-feeds) are not mounted, and calendar links cannot be made or read here.',
+      );
+      return;
+    }
+    registerCalendarFeedRoutes(httpServer, this.calendarFeedDoorDeps(ctx));
   }
 
   /**
