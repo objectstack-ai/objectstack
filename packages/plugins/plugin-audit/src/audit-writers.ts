@@ -562,6 +562,15 @@ const PERFORMED_UNDER_CONFIRMATION_KEY = 'confirmation_id';
  * that resumes a flow carries both ids on one row.
  */
 const PERFORMED_IN_RUN_KEY = 'agent_run_id';
+/**
+ * [#41776, ruling Q1 A] The `sys_activity.metadata` key holding the agent's
+ * display label as the writer read it, beside `performed_by` (the agent's
+ * name, the fact). A snapshot like `impersonated_by_name`, so the timeline
+ * names the agent as it was called when it wrote, and a later rename leaves
+ * history as it was. Written on the timeline row only, and only when the
+ * in-product agent is the recorded performer; the ledger row keeps the id.
+ */
+const PERFORMED_BY_NAME_KEY = 'performed_by_name';
 
 /**
  * One server-stamped attribution mark, read only as a non-blank string
@@ -1961,6 +1970,26 @@ export function installAuditWriters(
     }
   };
 
+  /**
+   * [#41776, ruling Q1 A] An agent's display label (`label`, the agent
+   * schema's required display name), read from the engine's metadata registry
+   * the way the catalog's agent switch reads its declaration — two map
+   * lookups, no store read, no cache of our own (the reason `getObjectDef`
+   * keeps none). `undefined` when the engine has no registry, the agent is not
+   * declared, or its label is blank: the row then carries the agent's name
+   * alone, and the timeline shows that name.
+   */
+  const agentLabelOf = (agentName: string): string | undefined => {
+    try {
+      const registry = (engine as any).registry;
+      if (typeof registry?.getItem !== 'function') return undefined;
+      const label = (registry.getItem('agent', agentName) as { label?: unknown } | undefined)?.label;
+      return typeof label === 'string' && label.trim() ? label.trim() : undefined;
+    } catch {
+      return undefined; // best-effort snapshot — the agent's name still rides in `performed_by`
+    }
+  };
+
   // The full field-definition map (ADR-0052 §5b trackHistory rendering needs
   // labels/options, not just field names), from the same per-call read.
   const getFieldDefs = (objectName: string): Record<string, any> | null => {
@@ -2873,6 +2902,15 @@ export function installAuditWriters(
     // the fact; the name is a snapshot beside it, like `actor_name`.
     const impersonator: ActorSnapshot =
       mirrorsActivity && impersonatedBy ? await resolveActorSnapshot(api, impersonatedBy) : NO_ACTOR_SNAPSHOT;
+    // [#41776, ruling Q1 A] The performing agent's label, so the timeline can
+    // say 「AI 员工 X（以 Y 身份）」 without a lookup per row. Only when the
+    // in-product agent is the recorded performer (an OAuth client keeps
+    // `performed_by` without a label), and only when a row will be written.
+    const performerAgentLabel: string | undefined =
+      mirrorsActivity && performer && !attributionMark(provenance?.performedByClientId)
+        && performer.performed_by === attributionMark(provenance?.performedByAgentId)
+        ? agentLabelOf(performer.performed_by)
+        : undefined;
 
     const activityMetadata = {
       old: activityOld,
@@ -2886,6 +2924,7 @@ export function installAuditWriters(
       // agent and which run instead of crediting the write to the person alone.
       // A write with no performer carries none of these keys.
       ...(performer ?? {}),
+      ...(performerAgentLabel ? { [PERFORMED_BY_NAME_KEY]: performerAgentLabel } : {}),
       ...(impersonatedBy
         ? {
             [IMPERSONATED_BY_KEY]: impersonatedBy,
