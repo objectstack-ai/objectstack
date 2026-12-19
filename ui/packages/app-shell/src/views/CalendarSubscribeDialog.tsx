@@ -150,7 +150,7 @@ export function CalendarSubscribeDialog({
         <div className="space-y-4 py-2">
           <div
             role="note"
-            className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200"
+            className="flex gap-2 rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-sm text-warning-subtle-foreground"
             data-testid="calendar-subscribe-warning"
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
