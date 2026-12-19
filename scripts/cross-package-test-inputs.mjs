@@ -1328,10 +1328,16 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
     // any of them must re-run it. [#41797, ADR-0168 R1] So does
     // src/permission-set-content-sole-reader.arch.test.ts, over the same roots,
     // for a registry read of a `permission` item's content.
+    //
+    // [#41799, ADR-0168] src/explain-adjustment-provenance.test.ts reads the
+    // app-shell's explain seed-case fixture and pins that the engine's
+    // `allowed` for each seed case is unchanged by the additive provenance
+    // fields: a change to the fixture must re-run it.
     globs: [
       'packages/spec/src/security/**', 'packages/spec/src/identity/**',
       'packages/core/src/**', 'packages/rest/src/**', 'packages/runtime/src/**',
       'packages/metadata-protocol/src/**', 'packages/objectql/src/**', 'packages/plugins/*/src/**',
+      'ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json',
     ],
     heldBy: {
       'packages/objectql/src/**': ['packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts'],

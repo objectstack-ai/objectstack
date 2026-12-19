@@ -43,6 +43,7 @@ import {
     type AccessImpactRequestParsed,
 } from '@objectstack/spec/security';
 import { customizationPackageId } from '@objectstack/spec/kernel';
+import type { ISecurityService } from '@objectstack/spec/contracts';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import {
@@ -144,8 +145,9 @@ export async function handleAccessImpactRequest(
         if (!catalog || !registry) {
             return unavailable(deps, 'No security catalog is bound to this deployment\'s data engine, so the impact of a change cannot be read.');
         }
-        const security: any = await deps.resolveService(context, 'security', context.environmentId);
-        if (typeof security?.resolvePermissionSetsForContext !== 'function') {
+        const security = await deps.resolveService(context, 'security', context.environmentId) as ISecurityService | undefined;
+        const resolvePermissionSetsForContext = security?.resolvePermissionSetsForContext?.bind(security);
+        if (typeof resolvePermissionSetsForContext !== 'function') {
             return unavailable(deps, 'The security service cannot resolve a person\'s permission sets here, so the impact of a change cannot be read.');
         }
         const baseline = await deps.resolveService(context, 'security.baselinePermissionSets', context.environmentId);
@@ -224,7 +226,7 @@ export async function handleAccessImpactRequest(
             ql,
             tenantId,
             plan,
-            resolveSets: (ctx) => security.resolvePermissionSetsForContext(ctx),
+            resolveSets: (ctx) => resolvePermissionSetsForContext(ctx),
             baselinePermissionSets: Array.isArray(baseline) ? baseline.filter((n: unknown): n is string => typeof n === 'string') : [],
             limit: request.limit ?? ACCESS_IMPACT_DEFAULT_LIMIT,
             offset: request.offset ?? 0,
