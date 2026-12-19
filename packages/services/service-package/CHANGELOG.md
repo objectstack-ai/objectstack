@@ -1,5 +1,254 @@
 # @objectstack/service-package
 
+## 19.1.0
+
+### Minor Changes
+
+- b2ba440: feat(packages)!: a package author's package can no longer declare a platform namespace, `scope: 'system'` or a `com.objectstack.` id
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered package-platform-reserved-markers-refused -->
+  
+  **BREAKING** accept-set narrowing of the package install and publish doors. Three manifest values mark a package as the platform's own: a namespace `ManifestSchema.namespace` reserves (`base`, `system`, `sys`), `scope: 'system'`, and an id under `com.objectstack.`. The platform's packages load with the runtime and never come through an install or publish door, but those doors accepted an author's package that carried one, and readers then took it for the platform's (the kernel's permission-set holders, actions kept in scope in every app).
+  
+  Each door now refuses such a package, naming every marker it carries, and installs or publishes nothing:
+  
+  - `POST /api/v1/packages` answers `400 INVALID_REQUEST` with the markers in `details.marker` / `details.markers`, judged on the namespace the package ends up holding (a `scope: 'system'` manifest was already refused there by the install manifest's own schema, `400 VALIDATION_ERROR`, before this check). The install primitive under it asks the same predicate, on the namespace the package ends up holding, so every caller of it does too;
+  - `POST /api/v1/packages/:id/duplicate`, for the copy's `targetPackageId` and `targetNamespace`, answers `400 INVALID_REQUEST` naming the marker in its message, before anything is copied;
+  - the unmanaged import, for its `targetPackageId`, is refused by the same install primitive before its base is written;
+  - the local marketplace install, for the package and every package it bundles, answers `400 INVALID_REQUEST` with the markers in `details` (`502` when the marketplace's own snapshot carries the marker);
+  - `POST /api/v1/packages/publish` answers `400 INVALID_REQUEST` with the markers in `details`, before the package service is asked;
+  - `os package publish` and `os plugin publish` print the same message and exit 1, before anything is uploaded.
+  
+  A platform app's paired customization package (`com.objectstack.workbench.custom`) is exempt at the install doors: the ensure door derives its id from the base, and it is how an administrator's customization of that app moves between environments. The exemption is read from the door's registry and holds only when the base is under `com.objectstack.` itself, installed, not authored, and not a kernel package (scope `system` or `cloud`); `com.objectstack.custom` is never exempt, and the publish doors and `os doctor`, which hold no registry, exempt nothing. The pair's namespace and scope are still judged. ADR-0146 D3 also fixes the organization customization package's id, `com.objectstack.organization-customization`; it is refused until its own ensure door (#40333) admits it. A kernel base's pair an earlier version's ensure door created stays installed and served, and the boot does not report it.
+  
+  A package that was installed before this change keeps loading; `os doctor` reports it under `Installed packages` with its markers and the remedy, and the boot logs one warning for each `sys_packages` row that carries a marker. The `os init --template plugin` scaffold now writes `com.example.plugin-<name>` instead of a `com.objectstack.` id, and the REST and client SDK docs use an author's id in their install examples.
+  
+  `@objectstack/metadata-core` exports `platformReservedMarkerRefusal(manifest, { packageId?, action?, installed? })`, the one predicate the doors, doctor and the boot hydration share, and `@objectstack/metadata-protocol` re-exports it; `platformReservedMarkerError(refusal)` and `isPlatformReservedMarkerError(err)` are its thrown carrier, which an HTTP door recognises to answer the markers in `details`. Fix: `namespace: 'sys'` (or `base`, `system`) → a namespace of your own; `scope: 'system'` → `scope: 'project'`; `id: 'com.objectstack.helpdesk'` → an id under your own reverse domain (`com.acme.helpdesk`). Rebuild the package and install or publish it again. `os migrate meta --from 18` lists the entry `package-platform-reserved-markers-refused`.
+
+### Patch Changes
+
+- e4763ed: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The deployment's one organization customization package (ADR-0146 D3) can now be created, and is held as the ADR says.
+  
+  - **Its ensure door.** `POST /api/v1/packages/ensure-organization-customization` creates the package on the first ask (`201`, `created: true`) and answers it unchanged after (`200`): id `com.objectstack.organization-customization`, namespace `org_customization` (declared, never derived), name "Organization customization", a writable, authored package in the registry and in `sys_packages`. The door reads no body and no query. It is gated like the install door: `manage_metadata`, and under a wall the platform operator alone. A package already installed under the id with another namespace is refused `409` and never adopted. The namespace held by another package is refused `422 NAMESPACE_CONFLICT`. The protocol verb is `ensureOrganizationCustomizationPackage` (`@objectstack/metadata-protocol`), and the SDK method is `client.packages.ensureOrganizationCustomization()`.
+  - **Five refused acts.** The package is never disabled, never uninstalled or deleted, never the source of a duplicate, its manifest is never edited over the API, and it is never installed disabled. Each door refuses the act `409 RESOURCE_CONFLICT` before anything is written. The protocol's uninstall guards and the install primitive refuse it too, and a durable disable record for it is not replayed at boot.
+  - **A third served verdict.** Package rows (`GET /packages`, `GET /packages/:id`) now carry `uninstallable` beside `writable` and `disableable`. It is the uninstall door's own verdict: `true` for a writable package, and `false` for a read-only one and for the organization customization package, which is writable. Offer Delete from `uninstallable`, never from `writable`. `disableable` is now `false` for that package.
+  - **Which doors admit its id.** `POST /api/v1/packages`, the ensure door and the `sys_packages` boot hydration admit the id under `com.objectstack.` only with the namespace `org_customization`. `POST /api/v1/packages` also takes only the manifest the ensure door writes, unchanged: any other name, version, type, dependency or key is refused `400`, and an install over an installed package under the id (`overwrite: true`) is refused `409` as a manifest edit. The marketplace's local install admits it too, writing an export of the package into the deployment's own (see the type-gate changeset). The publish doors, `os doctor`, a duplicate's target and the unmanaged import still refuse it, and their refusal names the ensure door. `@objectstack/metadata-core` exports the predicates (`isOrganizationCustomizationManifest`, `isInstalledOrganizationCustomizationPackage`) and the refusal sentences. The reserved-marker predicate takes `admitOrganizationCustomization`.
+  
+  "The package" always means the id AND the namespace. A package installed by hand under the id with any other namespace keeps every act it had.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [2db81e2]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+  - @objectstack/spec@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/core@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

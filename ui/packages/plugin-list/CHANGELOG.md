@@ -1,5 +1,445 @@
 # @object-ui/plugin-list
 
+## 19.1.0
+
+### Patch Changes
+
+- 02487c5: fix(ui): views whose filter, sort or date binding names a field a disabled package withholds load their records
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  When a package that adds a field to an object is disabled, the served object leaves the field out and lists it under `_withheldFields`, and the data API refuses any read that names it (`400 INVALID_FIELD`). A view saved while the package was on can still name that field. Before, such a view failed: a calendar whose filter, sort or start date named the field showed an error instead of events, and a standalone kanban, gallery, gantt, timeline, map or grid whose authored filter or sort named it showed no records; a grid's export failed the same way.
+  
+  Each of these views now reads its records without the comparisons and sort entries that name a withheld field, and keeps the rest of its filter and sort. A calendar whose start or end date field is withheld reads without a date window on that field, and a calendar that opens on its first or next record (`initialDate: first_record` / `next_record`) opens on today when its start date field is withheld. A list view whose kanban lane, calendar, gallery, timeline, gantt or map binding names a withheld field says so in its notice line, as it already did for the filter and sort. A gantt search leaves the withheld field out of its search fields; when every search field it names is withheld, it sends the term without search fields, so the server searches its default fields. A kanban asked to page its lanes whose lane field is withheld reads its records in one query instead of one query per lane. The view's saved definition is not changed: enabling the package again brings the field back into every read.
+  
+  `@object-ui/core` exports the helpers the views share: `withoutWithheldFilterFields`, `withoutWithheldSort`, `omitFilterFieldsNamed` and `viewBindingFieldRefs`. No prop or metadata changed. Nothing to migrate.
+- 3625b39: fix(lint)!: refuse a kanban or gallery list view grouped by a dotted path
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up owed — skills/objectstack-ui/rules/list-views.md
+  
+  <!-- adr-0087: registered publish-refuses-kanban-gallery-grouping-by-a-dotted-path -->
+  
+  `list-view-field-dotted` now also judges a `kanban` list view's first grouping level (its swimlane) and every grouping level of a `gallery` list view, in `os validate` / `build` and at the runtime publish gate. Both views read the grouping name as a flat key of each fetched record, so a dotted name such as `account.name` dropped every card into one "Uncategorized" swimlane or one "(empty)" group, with no warning. A grid of the same grouping was already refused (#38654); the three kinds now agree. Group by the lookup itself (`account`) instead.
+  
+  A grouping name with an empty head (`.name`) is now refused on a grid too, as the engine already refused it.
+  
+  A gallery grouped by a lookup now names each group by the referenced record (and keys it by the record's id) instead of drawing one "[object Object]" group.
+- adff987: feat(spec): more zod-free `data` helpers on `@objectstack/spec/browser-safe`; the console reads its `data` helpers there
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `emptyGroupValueFor`, `CONTROLLED_BY_PARENT_MASTER_INVALID`, `controlledByParentMasterOf`, `provisionPrimary`, `EXTENSION_FIELD_SUFFIX`, `readFieldGroupMembership`, `isVirtualSearchField`, `PLAIN_TEXT_READING_OF_TYPE`, `fieldValuePlainText`, `htmlToPlainText` and `markdownToPlainText`, with their parameter and result types. Each is the same object `@objectstack/spec/data` serves, and the entry's built graph still links no `zod`.
+  - **`isAggregateCompatibleWithFieldType`** builds its "every field type" rows from `FIELD_TYPES`, the array `FieldType` is built from, instead of `FieldType.options`, so its module no longer imports the field schema. The rows list the same types. It is still served from `@objectstack/spec/data` only for now.
+  - **The console** reads those helpers, and the ones the entry already served, from `@objectstack/spec/browser-safe` wherever a first-load module imported them from `@objectstack/spec/data`. The field type lists in the picklist binding, the object field editor and `ACTION_PARAM_FIELD_TYPES` come from `FIELD_TYPES`; `ACTION_PARAM_FIELD_TYPES` is now that array itself, with the same members, and keeps its published type `ActionParamFieldType[]`.
+  - No schema, parse, accepted value, default or refusal text changes.
+- d4ff527: perf(ui): the console's first load reads the `system` and `kernel` names and the client's value imports through `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`system/i18n-resolver.ts` is zod-free.** Its page-component walk now reads `PAGE_COMPONENT_SLOT_POSITIONS`, a frozen list in the new `ui/page-component-slot-positions.ts` that a test pins equal to `pageComponentSlotPositions()` (the zod derivation stays the authority; `conversions/walk.ts` reads the same list). The resolver's first-load names (`translateFlow`, `resolveMetadataFormLabels`, `resolveBundleLocale`, `resolveLocaleAmong`, `resolveFlowApprovalStepLabel`, `resolveFlowScreenFieldOptions`, `FLOW_SCREEN_FIELD_COPY_KEYS`, `TRANSLATABLE_METADATA_TYPES`, with the `FlowScreenFieldLike` and `FlowScreenFieldOptionLike` types) are re-exported on `./browser-safe`.
+  - **Kernel names on `./browser-safe`:** the address grammar (`ENVIRONMENT_ADDRESS_SEGMENT`, `NAMESPACE_PATTERN`, `NAMESPACE_POSITION_LITERALS`), `customizationNamespace`, `isOverridableMetadataType`, `FIELD_SUMMARY_WITHOUT_OPERATIONS`, `checkFieldCompleteness`, `listMetadataCreateSeedTypes`, and three new zod-free names: `isManifestPackageId` (the manifest `id` pattern as a predicate, pinned to `ManifestSchema.shape.id` over a corpus), and `METADATA_PROTECTION_FIELD_KEYS` / `OVERRIDE_DECLARATION_FIELD_KEYS` (frozen key lists, each pinned equal to its zod shape's keys).
+  - **`WELL_KNOWN_CAPABILITY_KEYS`** now lives in the zod-free `api/well-known-capability-keys.ts` (pinned to `WellKnownCapabilitiesSchema.shape`); `./api` re-exports the same object, and `./browser-safe` serves it too.
+  - **`@objectstack/client`** takes its spec values (`isFilterAST`, `WELL_KNOWN_CAPABILITY_KEYS`, the address grammar, the data-event type lists) from `./browser-safe`; its other spec imports are `import type`. The realtime event schemas stay a static `./api` import for now.
+  - **ui:** first-load readers of `./system` and `./kernel` take those values from `./browser-safe`. The override-declaration parse in the Studio loads `OverrideDeclarationSchema` on demand, so `overrideDraftBody` and the in-place metadata save body are now async (every caller awaits them).
+  - No schema, parse, accepted value, default or refusal text changes.
+- 4bdc4d4: perf(ui): the remaining ui value imports of zod-free spec helpers read `@objectstack/spec/browser-safe`, and a lint guard keeps them there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **ui imports switched.** Every ui source file that value-imported a name `@objectstack/spec/browser-safe` serves from another spec entry (`@objectstack/spec`, `/ui`, `/data`, `/kernel`, `/shared`) now takes exactly those names from `./browser-safe`; its other spec imports stay where they were, and a declaration left holding only types became `import type`. Same objects, so no behaviour changes. The console's app shell is among them and ships in `@object-ui/console`.
+  - **Guard.** The ui lint config refuses such an import in ui source (tests and stories excepted). The name lists are derived from `packages/spec/src/browser-safe/index.ts` when the config loads, never copied, and a type-only import is never refused.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 83b3d03: perf(ui): the console's packages read zod-free spec helpers from `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`** (re-exports only, each already declared in a zod-free module and the same object its home subpath serves): `isCustomizationPackage`; the field value-type families `BOOLEAN_VALUE_TYPES`, `SINGLE_OPTION_TYPES`, `CALENDAR_DATE_TYPES`, `CLOCK_TIME_TYPES`, `COMPUTED_VALUE_TYPES`, `FILE_REFERENCE_TYPES`, `INSTANT_TYPES`, `STRING_VALUE_TYPES`; `isExtensionFieldName`, `BASE_FIELD_DISPLAY_WHITELIST`, `resolveFieldHistory`; `BUILTIN_MEMBERSHIP_ROLE_OPTIONS`; `PAGE_TEMPLATE_OPEN_GRID`, `EXPRESSION_BINDABLE_TEXT_KEYS`, `formExplicitlyWithdraws`; `recordChangeTriggerHookEvents`; `getMetadataCreateSeed`; `isPublicFormServedField`; and the list-view grouping helpers `compileListViewGroupRowsQuery`, `COLUMN_SUMMARY_AGGREGATION`, `LIST_VIEW_GROUP_COUNT_ALIAS`, `columnSummaryAlias`, `columnSummaryNodeFunctions`, with the `QueryInput` type the last of them returns a query of. The entry's built graph still links no `zod`.
+  - **ui imports switched.** 160 ui source files whose every spec value import is served by `./browser-safe` now take those values from it (type imports stay on their home subpaths as `import type`). Same objects, so no behaviour changes; a file no longer reaches a protocol subpath's schema graph through a plain helper.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 465d011: fix(plugin-sharing): the "In a queue" filter list is worked out from assignment rules only, so `/auth/me/permissions` no longer reads every object that can hold queued records
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /api/v1/auth/me/permissions` carries `objectsUsingQueues`: the objects on which the Console's list toolbar offers the **In a queue** toggle. The Console's first screen waits on this response. It used to name an object when an active assignment rule routes its new records into a queue, or when a record of the object sits in a queue now. The second half cost one query per object that has the platform `queue` column, eight at a time. An organization with queues and 80 such objects paid about 80 extra queries and 10 extra store rounds on every Console load.
+  
+  The answer now comes from assignment rules only: the organization's own `sys_assignment_rule` rows, and the declared rules the activation ledger leaves on. The two reads it makes run side by side, in one store round, however many objects the stack has.
+  
+  What changes for users: an object that no assignment rule routes into a queue, and whose records are only moved into a queue by hand, no longer shows the **In a queue** toggle. To get it back, add an active assignment rule that routes the object's records into a queue. The response keeps the same keys and types. `hasAnyQueue` is unchanged.
+  
+  `@objectstack/spec`: the description of `MePermissionsAuthenticatedResponseSchema.objectsUsingQueues` and the `IOwnershipQueueService.objectsUsingQueues` contract text now state the rules-only answer. No schema shape changes.
+  
+  `@object-ui/permissions` and `@object-ui/plugin-list`: the doc comments on `PermissionContextValue.objectsUsingQueues` and on the exported `objectUsesQueues` now state the rules-only answer. `@objectstack/plugin-hono-server`: the comment on the `/auth/me/permissions` route states it too. `@objectstack/verify`: its end-to-end test pins that an object whose records are only moved into a queue by hand is not named. No code path changes in these four packages.
+- c0f588e: fix(plugin-list): a gallery grouped by a lookup names each group by the target's nameField, and an address or other structured cell is no longer an empty group
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A gallery view grouped by a lookup now reads the referenced object's definition and names each group the way the lookup's own cell, the kanban swimlanes and the grouped grid name it: the lookup's `displayField`, then the target object's declared `nameField`. Before, a target that names its records by a field outside the usual name keys (`code`, say) showed the record id as the group heading.
+  
+  Only a reference field's cell is grouped as a referenced record now. A structured value of another field type, such as an address, used to fold every card into the "(empty)" group; it now groups by its value and the heading draws it with the field's own display (an address reads `1 Main St, Springfield`). Cards with no value still group under "(empty)".
+- c678858: fix(ui): a standalone view says when it leaves out a filter or sort on a field a disabled package withholds
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, a view reads its records without the filter comparisons and sort entries that name that field, because the data API refuses the name. A list view already says so in a notice line above its records. A kanban, calendar, gallery, gantt, timeline, map or grid placed on its own (a page or dashboard element) left them out silently, so it showed more records than its filter selects, or in a different order, and nothing on screen said why.
+  
+  Each of these views now draws the list view's notice line, in the same words, naming the fields its own read left out; a kanban also names a lane field it cannot page on. The line is not drawn when the package is enabled, and not drawn by a view whose records come from a list view, which draws its own. What the view reads is unchanged.
+  
+  `@object-ui/core` exports `withheldNamesLeftOut` (the withheld names a read leaves out of a filter, sort and other references) and `NO_WITHHELD_NAMES_LEFT_OUT`; `@object-ui/components` exports `WithheldFieldsNotice`. No prop or metadata changed. Nothing to migrate.
+- d6ea164: feat(console): members delete their own tasks and notes through the owner's delete doors
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member holds no delete permission on tasks and notes, so the console offered them no Delete on a task or note they wrote. It now offers Delete on the member's own tasks and notes and sends it to the owner's delete door, `DELETE /api/v1/work/tasks/:id` or `/api/v1/work/notes/:id`. This applies to the record page's menu, a list row's menu and the list's selection. Another member's row still offers no Delete, and the door refuses it if it is asked anyway. A caller who has the delete permission deletes through the data door as before, and so does everyone on any other object. The confirmation says the delete cannot be undone, which is true: these rows never enter the recycle bin.
+  
+  What is added, with nothing existing removed or re-typed:
+  
+  - `@objectstack/client`: `client.work.tasks.delete(id)` and `client.work.notes.delete(id)`. Each resolves to `{ id, deleted: true }`. A refusal rejects with the door's `code` and `httpStatus`: `PERMISSION_DENIED` / 403 for another member's row, and `RECORD_NOT_FOUND` / 404 for a row the caller cannot read. The `WorkApi`, `WorkOwnRowDoor` and `WorkRowDeleteResult` types are exported.
+  - `@object-ui/core`: the affordance-to-grant map adds the rows `recordDeleteOwn`, `rowDeleteOwn` and `listBulkDeleteOwn`, each asked of the create grant. It also adds `OWN_ROW_DELETE_DOORS`, `resolveOwnRowDelete` and `ownsOwnRowDoorRow`. `recordDelete.run` takes an optional `deleteOwn` dependency, which sends every row of the request through the door.
+  - `@object-ui/app-shell`, `@object-ui/plugin-grid` and `@object-ui/plugin-list` read these rows; their public exports do not change.
+- d606018: fix(ui): a kanban keeps its lane totals, and standalone views name every field they leave out, while a package whose field they use is disabled
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, the data API refuses any read that names the field. A kanban placed on its own (a page or dashboard element) asked its lane totals and swimlane counts with its full filter, so when the filter named such a field those reads were refused and the lanes showed no totals. They now leave that comparison out, as the board's own record read already does, and a board whose lane field is withheld asks for no lane totals.
+  
+  The notice line a standalone kanban, calendar, gallery, gantt, timeline or map draws now also names a withheld field the view itself is bound to (a calendar's or timeline's start date, a map coordinate, a gallery cover, a kanban's card fields and similar), and a gantt or grid names a withheld field in its `searchableFields`, as the list view's notice already does. The view's saved definition is not changed: enabling the package again brings everything back.
+  
+  No prop or metadata changed. Nothing to migrate.
+- 7006365: Clause-②: no
+  Metadata-protocol: none
+  
+  A list's phone card now shows the name of a person or record in its body lines and title when the view shows no column for that field. The card reads the object's highlight fields and its name field whether or not a column shows them, but the list only asked the server to resolve the references among its shown columns, so a task's assignee on the "Assigned to Me" list read as a raw user id with the unresolved marker. Both the list's fetch and the grid's own fetch now resolve those fields as well. A reference the reader is not allowed to see still shows the restricted face, not the id.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [149c4cb]
+- Updated dependencies [ea79a94]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [038c0ac]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [564d8c1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [07f2676]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [efee40a]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [9da2e1e]
+- Updated dependencies [0cb0179]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [e7bb065]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [ba3541a]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [e7d8393]
+- Updated dependencies [d606018]
+- Updated dependencies [3918944]
+- Updated dependencies [7006365]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [0a52984]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [c026b92]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [9405c19]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [fde89f6]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [673116b]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [f5fbdc9]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [bcf1c62]
+- Updated dependencies [476ab74]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [0403382]
+- Updated dependencies [3b87790]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [2db81e2]
+- Updated dependencies [470e10d]
+- Updated dependencies [0bcb6f3]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [1360a4b]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [60780c1]
+- Updated dependencies [9b4e347]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [f1b75cc]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [5acb0c1]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [f157d8d]
+- Updated dependencies [bcef343]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [78f9776]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [b69b98c]
+- Updated dependencies [6b7df39]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [dba4d70]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [efb89e7]
+- Updated dependencies [fc4dffa]
+- Updated dependencies [1381b97]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [3e77fec]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [45648b8]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [90a72b3]
+- Updated dependencies [a48a98a]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [98f5dbd]
+- Updated dependencies [844f2b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/plugin-grid@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/fields@19.1.0
+  - @object-ui/plugin-detail@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/permissions@19.1.0
+  - @object-ui/mobile@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

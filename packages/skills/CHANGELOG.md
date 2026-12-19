@@ -1,5 +1,668 @@
 # @objectstack/skills
 
+## 19.1.0
+
+### Patch Changes
+
+- a1c1949: fix(skills): objectstack-query's aggregation and pagination rules no longer carry an unchecked copy of an example they already check
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/aggregation.md` and `rules/pagination.md` of `objectstack-query` each ended in "common mistake" blocks that paired a wrong query with a right one. The right half repeated an example the same file already type-checks, and the pair as a whole was left out of the example check, so an agent could copy it with nothing holding it to the contract. Each mistake is now one or two sentences with the wrong spelling inline, pointing at the checked example above it:
+  
+  - **`rules/aggregation.md`.** A missing `alias`, `where` on an aggregation alias, and `sum` / `avg` on a non-numeric field. Every fenced example in the file is now type-checked against `@objectstack/spec`.
+  - **`rules/pagination.md`.** A keyset filter on a field that is not the sort key, a page with no `orderBy`, a large `offset`, and a list query with no `limit`. The `top` / `limit` equivalence is now a type-checked example.
+  
+  `rules/pagination.md`'s REST pattern also showed a route and a response the platform does not serve (`/api/v1/posts`, answering `data` plus a `pagination` object). It now shows the list route as it is: `GET /api/v1/data/post?limit=20&offset=40&sort=-created_at`, answering `{ object, records, total, hasMore }`, with `total` left out when the request sends `count=false`.
+  
+  No rule is removed, and both files are shorter. Nothing an author can write changes.
+- 50c3c69: docs(skills): the data-hooks reference says an update whose every caller field is dropped writes nothing and runs no `afterUpdate`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: this change is the skills text itself — `skills/objectstack-data/references/data-hooks.md`
+  
+  An update whose every caller-supplied key a strip took (static `readonly`, a TRUE `readonlyWhen`, `formula`, primary key) is a no-op: no write, no stamp, no `afterUpdate`, roll-up or realtime event; by id it answers the current record, by predicate 0, and the drops are still reported. The data-hooks reference and the data-engine contract page now say so. Nothing in the platform changes.
+- e460caf: fix(lint): a lookup into another package's object is refused with the route that builds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A package whose child object looks up an object another package defines (an extension package's child list on `crm_account`, say) is refused by `os validate`, `os build` and `os lint` with `object-reference-unknown` when it is built on its own. The verdict is unchanged. Its fix line used to offer only "point it at one of this stack's objects, or at a platform object", which is no fix for a lookup that is meant to cross packages.
+  
+  - **`@objectstack/lint`.** On a build, the fix line of a `lookup` or `master_detail` target that resolves to no object now also names the route that builds: both packages composed into one artifact with `composeStacks(stacks, { manifest: 'preserve' })`. It says that a manifest `dependencies` entry does not resolve the name at build. Every other site of the rule, the publish doors and a platform-shaped miss keep their fix lines.
+  - **`@objectstack/skills`.** `objectstack-data` § Object Extension Model says the same of `os validate` / `os build` beside its `place` example, whose child list `acme_contract` sits on another package's `crm_account`.
+  
+  No build that passed fails, and none that failed passes.
+- b81e996: docs(skills): objectstack-ai teaches a knowledge source's `affinity` and `expand` (`window`, `follow`)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  New `skills/objectstack-ai/references/knowledge-sources.md`, routed from § Knowledge Sources of the entry: a checked example that orders hits by the asker's business unit (`affinity` with `mode: 'nearest'`) and brings each hit's neighbouring passages and the record a lookup points at (`expand: { window: 1, follow: ['product'] }`). It says that `affinity` only re-orders (an asker matching nothing keeps the store's order, no hit is dropped), that the save refuses an affinity `field` not pointing at what its `caller` names, that `expand.window` is refused on a `whole` split, and that `expand.follow` brings only the listed lookups' object, id and display title, one hop, read as the asker, outside `topK`. The entry's sentence on an app that cuts its own passages (`documentBy`) moves to the same page, so the entry stays inside its router size. The eval set gains case 17.
+- dece78f: docs(skills): objectstack-ui teaches the rest of the selection bar
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The actions rule now says three things about the selection bar that were visible or refused at authoring time but not taught: with the object's `actionLayout.selection` set, a view's `bulkActionDefs` and the built-in Delete go to the bar's menu too; on a list page the bar draws `selection` actions from two ticked rows (one ticked row offers that record's own actions); and `execution: 'aggregate'` on an action placed at `selection` is refused (`action-dispatch-contract-mismatch`). The `bulkActionDefs` sentence names the action it runs.
+  
+  Nothing an author can write changes.
+- 37e8ceb: docs(skills): the automation skill points a page at the data layer's lock read, which also answers a closed record
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-automation`'s § Reading the lock taught only the approvals lock read, which knows nothing of closed states, so a page built from it still offered Edit on a closed record that the server refuses with `409 RECORD_LOCKED`. It now points a page at `client.data.getRecordLock` (`GET /api/v1/data/:object/:id/lock`), which answers `locked` with `lockReason` (`closed_state` or `approval`) and `lockSource`, at `client.data.getRecordLocks` for a list, and at the record page's `dataLock` part, and says when to hide Edit and Delete. The approvals read stays as the pending-request answer, and the request row is still taught as served to a participant, or to any reader under `enable.approvalsVisibleToReaders`. The matching eval now expects the data read. Nothing an author can write changes.
+- 829d15f: fix(skills): objectstack-data says a losing queue claim gets 409, 404 or 403, not 409 alone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Claim paragraph now states the promise (one claimant ends up the owner) and that a loser gets `409 CONCURRENT_UPDATE`, `404` or `403` by timing, all meaning reload; a transfer-grant holder's write is a transfer and the last writer wins. The skill taught `409` alone, so code written from it could treat the other two as errors.
+- dece78f: docs(skills): objectstack-ui teaches the `datetime` answer-field format
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action's `resultDialog` field (and a table cell or the dialog-level `format`) may declare `format: 'datetime'`: the value is an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and the display language; any other value draws as `json`. The actions rule listed only the older six formats, so an agent showing an expiry timestamp reached for `text` and the dialog showed the raw ISO string. The rule now names `datetime` beside the others and among the cells drawn without a copy control.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- ec7f51d: fix(skills): objectstack-data teaches option values in validation conditions, the `__c` name of a customer rule on an installed package's object, and `closedStates`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three things `objectstack-data` did not say, each already enforced by the platform:
+  
+  - **`rules/validation.md`, Expression Syntax.** A validation condition compares a choice field with its option `value`. A label is refused by `os validate` and at publish (`validation-condition-option-label`), and a stored rule that compares one blocks the object's next publish until the value is written or the rule is switched off with `active: false`.
+  - **`rules/validation.md`, Validation Properties.** A validation rule that a `.custom` package adds to an installed package's object ends in `__c` and never takes a package rule's name. The package's rule keeps running, and save, publish, `os validate` and `os build` refuse either mistake.
+  - **`rules/validation.md`, Closing a Record.** The object key `closedStates`: the declaration, the `409 RECORD_LOCKED` refusal, the field and value rules, lines closed with their master, what a system context still writes and how a document is reopened, the write order, and that publishing a declaration closes stored records at once. `SKILL.md` points at it.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- 62c7d13: docs(spec,skills): three published texts state what the platform does about package-addressed names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  Skills-docs: updated here
+  
+  Text only; no behaviour changes and nothing an author can write changes.
+  
+  - **`ToolSchema.name` and `SkillSchema.name`** (`@objectstack/spec/ai`): the declaration comment said the name is "globally unique". A tool or skill name is held per package namespace (ADR-0150): packages of two namespaces may each hold the same name, and a by-name read that names no package refuses a name two packages hold, `409 RESOURCE_CONFLICT` naming both. The published description of each `name` follows: "Tool unique identifier (snake_case)" and "Skill unique identifier (snake_case)" now read "Tool identifier (snake_case), unique within its package namespace (ADR-0150)" and the same for a skill, in the JSON schema and in the generated reference pages `tool.mdx` and `skill.mdx`.
+  - **`DiffMetaItemRequestSchema`** (`@objectstack/spec/api`): the `fromVersion` and `toVersion` descriptions said a named version is refused `404 VERSION_NOT_FOUND` when it has no history row of the holder `packageId` names, and that the default `to` side is that holder's own active row. Both are also true of a request naming no package where one row slot holds the name, and where the read naming no package serves the row-held base and the base's slot is addressed (the case the `packageId` description already gives). The generated reference `docs/references/api/protocol.md` follows.
+  - **`objectstack-platform`** (`references/bootstrap.md`, Customizing an installed package): the sentence that a pre-D11 unbound Setup row wins over the base's until `os migrate packageless-overlays` moves it now carves out a `doc` one enabled package ships. There the package-less stored row is that package's unserved leftover, and every read naming no package answers the package's doc. To keep such a row's wording, save it as a declared override in the package's paired customization package.
+- 256e410: docs(skills): objectstack-ui and objectstack-data teach a field group's `columns`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A field group may declare `columns: 1` or `2`, the ceiling on how many columns its fields take on the record page. The skills did not name the key, so an agent could not learn it from them. Two places now teach it, with no file growing:
+  
+  - **`objectstack-ui/SKILL.md`, trap 5 (the object declares its record page).** A group's `columns: 2` sets its section to at most two columns: a narrow surface draws one, a wide field takes the row, the forms ignore it, and it is refused beside `relatedList`.
+  - **`objectstack-data/references/examples-objects.md`, Field Groups.** One bullet for the key, and the example's first group declares `columns: 2`. The section's heading drops its "(MVP)" suffix, so its anchor is now `#field-groups`.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- a0ecb1d: fix(skills): objectstack-data says an app's permission set does not grant `sys_business_unit`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/security.md` of `objectstack-data` now states that internal members of an organization read that organization's business units by default, read only, and that no app permission set grants the table. The platform's member baseline carries that read, so an app that grants the table adds nothing; who reads it is the platform's default and not an app's decision.
+  
+  Two restatements in the same file pay for the sentence (the intro line above the first example, and the long form of the "Recipe" label under the platform-global heading), so the file's token count does not grow. Nothing an author can write changes.
+- 863a591: docs(skills): objectstack-ui's pages rules name `onSuccess` on a page button's action
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/pages.md`'s component catalogue now says that an `element:button` action of type `api`, `script` or `flow` may add `onSuccess: { navigate }`, whose template reads `${result.*}`, and points to `rules/actions.md` for the rules. Before, only registered actions were taught the hop, so an agent building a page did not learn that a page button can land on the record it created. Nothing an author can write changes.
+- a074958: fix(skills): objectstack-data's validation rules list a row formatting rule that compares an option label as refused
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/validation.md` § Option Values of `objectstack-data` still listed a view's or page block's `conditionalFormatting` among the positions that accept an option label with no finding. `os validate` and publish refuse it since `conditional-formatting-option-label` landed, so the item moves to the refused list: a list view's `conditionalFormatting`, in a view or an `object-grid`, `object-kanban` or `list-view` page block, except over rows the view or block is handed itself (a `value` provider, `staticData`, a board's `data`).
+  
+  The file is no longer than before: the new item is paid for by cutting comments and clauses that restated the line beside them (the "no other type" sentence under the complete type table, two comments of the format example, the two single-event comments and the first clause of the delete note under Events). No rule is removed. Nothing an author can write changes.
+- 7b1efe4: fix(skills): objectstack-data's validation rules list an option label in a form's and a page's predicates as refused
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/validation.md` § Option Values of `objectstack-data` still listed "a form's or page's `visibleWhen`" among the positions that accept an option label with no finding. `os validate` and publish refuse most of them under `display-rule-option-label` since that rule reached the `form` and `page` doors, so they move to the refused list: a `form`'s section and field `visibleWhen`; a page component's `visibleWhen` on a page with one row object (a record page's `object`, an app page's `record` binding); and the `visibleWhen` / `readonlyWhen` / `requiredWhen` of an `object-form` block's `customFields`.
+  
+  Still listed as accepted, each now named: a page with no row object; the components under a block that binds a row of its own (`dataSource`, `parentDataSource`); a comparison of a field the form re-declares (a form entry with its own `options` or `type`) or of a `customFields` member; an `object-form` bound to no object; a bare form in `views[]`; and `parent.F` in any of these positions.
+  
+  The `uiReadonlyWhen` item is exact now: the header read as `parent.F` is refused in a FIELD's `uiReadonlyWhen`. In an object's `uiReadonlyWhen` it is accepted, as it is on a line with no single header, which includes a line whose one `master_detail` declares a `relatedList` other than `'primary'`.
+  
+  The file is no longer than before. The new items are paid for in the same file: the JSON Schema example keeps one property; the `events` and `priority` code blocks are one sentence each; two lines are gone, each restating text that stays elsewhere (the note that unmarked blocks are fragments; the pointer from § Conditional Field Rules back to § Script Validation's tool choice, which keeps the rule); and a few sentences are shorter. One of them is the last bullet of § Conditional Field Rules, which still says that a field-rule predicate is CEL, never brace-wrapped (`{field}`) and never in a Salesforce spelling (`AND`, `IN (...)`), and still sends complex predicates to `objectstack-formula`. Nothing an author can write changes.
+- 3f75982: fix(skills): objectstack-data's validation rules list an option label in three more object positions as refused
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/validation.md` § Option Values of `objectstack-data` still listed three positions among those that accept an option label with no finding. `os validate` and publish refuse each under `display-rule-option-label` since that rule was widened, so they move to the refused list: a line field's `uiReadonlyWhen` reading the header as `parent.F`; the `visibleWhen` / `disabledWhen` of a `userActions` `edit`, `delete` or `transfer` override; and the `inlineColumns` of a `relatedList: 'primary'` lookup, where a column that declares its own type is judged by its own `options`.
+  
+  Still listed as accepted, each now named exactly: a `userActions` `create` or `import` override, the `inlineColumns` of any other lookup, the `options` an untyped column carries, a `parent.F` in `uiReadonlyWhen` where the line has no single header, and a form's or page's `visibleWhen`.
+  
+  The file is no longer than before: the new items are paid for by tightening sentences elsewhere in it (the lead-in under the type table, the `P` tag and `record` / `previous` sentence, the unique index note, the `fields` line, the conditional shape paragraph and the delete note under Events). No rule is removed. Nothing an author can write changes.
+- c4a80a9: docs(skills): a select comparison in any condition uses the stored option value
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-data` and `objectstack-formula` taught only that a field rule
+  refuses a select label. Each entry now says that any condition, a line's
+  header read as `parent.F` too, compares a `select` with its option `value`,
+  and that a label is refused or silently unmatched depending on where the
+  condition sits. `objectstack-data/rules/validation.md` gains § Option Values:
+  the positions where `os validate` and publish refuse a label, with the rule
+  id each answers (`validation-condition-option-label`,
+  `field-rule-option-label`, `display-rule-option-label`), and the positions
+  that accept a label with no finding and never match it.
+  
+  Text only: no rule, schema or runtime behaviour changes.
+- 4186711: fix(skills): objectstack-automation says what an approval's reject leaves on the record, and adds the requested-value recipe
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `references/state-machines-and-approvals.md`, § Branching, side-effects & rejection:
+  
+  - **What a reject leaves on the record.** The old bullet told authors to route `reject` back to an earlier node so the submitter could revise; revising is send-back (ADR-0044). The bullet now says that a reject, a recall or an abandonment of an approval started by an update puts back the fields that save changed and those first changed in a revise window (`restorePriorValues`, default on), what it skips or could not write (`moved`, `closed_value`, `not_landed`), where the outcome is recorded, that a refusal leaves the transition standing, that it starts no run of its own flow, and what stays the author's (approve, send-back, create-started and manual approvals).
+  - **A value reports must not count while pending.** The `requested_<field>` recipe: the flow starts on a change of the requested field and not while the mirrored status is `returned` (the field must declare it), so the status mirror's writes and revise-window edits open no second request; on `approve` a `get_record` reads the live value and an `update_record` copies it to the real field and clears it; a reject's restore clears it; who the approve branch writes as, and `runAs: 'system'` after an `auto_approve` escalation.
+  - § Node Config gains the `restorePriorValues` row.
+  
+  Two restatements are cut to pay for it: the send-back lint note and Best Practice 3.
+- 256e410: docs(skills): objectstack-ui and objectui name what a navigation `url` may open
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `type: 'url'` navigation entry's `url` takes an `http://` or `https://` URL, a `mailto:` address or an in-app path that starts with a single `/`; publish refuses anything else and the console draws a stored one as no link. Three places did not state it (the ui skill's row said "External or custom URL", the objectui route table "external", the navigation rule named the key only) and now do, with no file growing:
+  
+  - **`objectstack-ui/SKILL.md`, Navigation Item Types.** The `url` row names the set.
+  - **`objectstack-ui/rules/navigation.md`, keys by type.** `url` carries the set and what is refused (another scheme, `//host`, a `./` path, a template), and the entry's `target` (`'_blank'` for a new tab) is named.
+  - **`objectui/guides/app-composition.md`, the route table.** The `url` row says the address opens as written, names the set, and that any other value draws no link.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- edfd553: docs(skills): the skills name "Save as new", the picklist_extension pair item and the package PATCH body keys
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three corrections to the published skills, text only.
+  
+  - The objectstack-automation and objectstack-platform skills called Studio's copy action "new similar". Studio, the server's refusals and the docs name it "Save as new"; the skills and the two eval cases that assert the name now do too.
+  - `skills/objectstack-data/references/examples-objects.md`, § Object Extension Model: a customer adds a value to an installed package's shared option list with a `picklist_extension` item of the package's paired `.custom` package, stored under the list's name. Every value it adds ends in `__c`, and an unsuffixed value is refused `400 VALIDATION_ERROR` at its `options.N.value`. The skill taught neither, so an agent asked to add a value edited the package's list or wrote an unsuffixed value and was refused.
+  - `skills/objectstack-platform/SKILL.md` trap 2 and `references/bootstrap.md` § Customizing an installed package: `PATCH /api/v1/packages/:id` reads `name`, `description`, `version` and `dependencies` (flat or all under `manifest`) and refuses any other body key `400 VALIDATION_ERROR`; a package's metadata is saved as items through `PUT /api/v1/meta/:type/:name?package=ID`.
+- 5458ef3: fix(skills): objectstack-data shows how a record enters an ownership queue, the `count` roll-up literal and a person field on a junction
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three lines of `objectstack-data` now carry what an agent had to guess, with no file growing:
+  
+  - **`rules/security.md`, Ownership queues.** The `defineQueue` example says how a record gets into the queue: an assignment-rule entry whose `assignTo` is `{ type: 'queue', value }` with no `strategy` parks it for a claim (the rule itself is taught in `objectstack-automation`). Before, the example only pointed at the other skill, and an agent wrote the `queue` column on insert, which the platform refuses for a caller outside that queue.
+  - **`rules/field-types.md`, `summary` row.** The row writes `function: 'count'` and that a count names no `field`.
+  - **`rules/relationships.md`, junction example.** The junction's attribute is now a person, `assigned_by: { type: 'user' }`, so "who added it" on a junction reads as a `user` field.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- 5bfc6b0: docs(skills): the objectstack-i18n key map names `description` on a picklist translation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-i18n/SKILL.md`, one line of the key map: `picklists.{picklist}: label, options.{value}` becomes `picklists.{picklist}: label, description, options.{value}`. The contract declares `picklists.{picklist}.description`, the translated text of the picklist's own `description`; the skill listed `label` and the option labels alone, so an agent authoring a bundle left that string in the source language.
+- 1578f1d: docs(skills): the objectstack-formula date trap names a date ordered against a number
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-formula/SKILL.md`, trap 5, one sentence: "The build refuses date arithmetic (`end - start`, `date + n`)" becomes "The build refuses date arithmetic (`end - start`, `date + n`) and a date ordered against a number". The build refuses `record.due_date > 5` and `record.due_date > record.amount` wherever a record or flow expression is judged (`date-number-ordering`), and the skill named date arithmetic alone, so an agent kept writing a condition the build rejects. The two rewrites the sentence already lists are the ones the refusal prescribes: a day count ordered against the number (`daysBetween(today(), record.due)`), or the date ordered against a date (`daysFromNow(n)`).
+- 58079fa: fix(skills): objectstack-data teaches the roll-ups that may declare `currencyMode: 'dynamic'` as the build admits them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/field-types.md` of `objectstack-data` said `defineStack` refuses `currencyMode: 'dynamic'` on every roll-up except one over a child's `homeAmount.field`. The build admits more than that, so an agent following the skill left a currency off roll-ups that may carry one. The paragraph now states the rule as it is:
+  
+  - a `sum` / `min` / `max` / `avg` summary may declare `currencyMode: 'dynamic'` (no `defaultCurrency`) over a child `currency` field in `dynamic` mode, a stored home amount included, or over a child summary declared the same way;
+  - a chain of such summaries ends at a `currency` field: a summary that rolls up itself, or a chain that returns to where it started, is refused;
+  - `dynamic` on any other roll-up, and any `currencyConfig` on a `count`, are refused as before.
+  
+  Nothing an author can write changes; only the skill text moves.
+- 22fbd34: docs(skills): the objectstack-i18n key map says `options` is required on a picklist translation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-i18n/SKILL.md`, the key map's picklist row: `picklists.{picklist}: label, description, options.{value}` gains `(options required, {} if none)`. The contract refuses a picklist entry that carries `label` or `description` alone (`invalid_type` at `picklists.{picklist}.options`) and accepts `options: {}`; the skill listed `options.{value}` beside the two optional keys with no word that it must be present, so an agent translating only a list's name was refused and had to guess why. The file does not grow: four sentences elsewhere in it are reworded shorter with their meaning kept. One eval case in `evals/bundles-locales-coverage.json` grades the label-only answer.
+- 8115364: feat(platform-objects): a task or a note can name the one record it is about
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sys_task` and `sys_note` gain an optional primary record: `object_name` (the object's machine name) and `record_id` (the record's id, `referenceVia: 'object_name'`), indexed together. A task or note names at most one record, or none; there is no multi-attach.
+  
+  The platform keeps the pair on every write:
+  
+  - Both halves or neither. A row with one half is refused with `400 VALIDATION_FAILED`, the empty half named (`required`). An update that leaves one half out reads it from the stored row; a predicate update writes both halves or neither.
+  - Only a record the writer can read. Setting or changing the pointer asks the writer's own read of that record; a record they cannot read, a missing record and an unknown object are one refusal, `reference_not_found` at `record_id`. A write that leaves the pointer as it was is not asked again, so a task whose record was deleted keeps its pointer and stays editable.
+  
+  Who may write the pair is who may edit the task or note. The pointer grants nothing on the record it names, and does not change who reads the task or note. Seeds resolve `record_id` against the object `object_name` names, as for the platform's other record pointers, including a target seeded later in the same load, on a new row or on a row an earlier load landed.
+  
+  The platform catalog in the `objectstack-project` skill no longer says the two objects link to no record.
+- 938acf0: fix(skills): objectstack-formula's date trap shows the refused date-against-number ordering
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Trap 5 of `objectstack-formula` named a date ordered against a number among the expressions the build refuses, with the two arithmetic shapes spelled out beside it and none for the ordering. It now shows that shape too (`date > 5`), next to the rewrites it already gave: `daysBetween(today(), record.due)` for a span in days, `daysFromNow(n)` for a date to order against. The sentence is paid for in the same paragraph, so the skill is no longer than it was.
+  
+  Nothing an author can write changes.
+- 63e3c14: docs(skills): the UI skill's dashboards page teaches the save-time refusal of a total over a per-record currency or unit
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `skills/objectstack-ui/rules/dashboards.md` said only that a `currencyMode: 'record'` amount refuses `sum` / `avg` / `min` / `max` unless grouped by its code field. An AI author who followed it wrote the plain sum and met a refusal the page never named. The dataset `currency` paragraph now teaches the rule as the platform ships it:
+  
+  - A `sum` / `avg` / `min` / `max` over a record-currency amount, or over a `unitMode: 'record'` quantity, with no declared dimension over its code or unit field is refused by `os validate` and at save or publish (422, `measure-record-mode-ungrouped-refused`), and the whole dataset stops answering.
+  - The two fixes: add that dimension and select it with the measure, or measure the amount's `homeAmount` field. A parent-path `currencyField` admits only the home field or the parent's `summary`.
+  - Along an `include` path both fixes carry the path: `order.amount` takes a dimension over `order.currency_code`, not the base object's `currency_code`, or the measure over `order.amount_home`.
+  - A derived sum or difference of a record-unit quantity and a measure outside its unit field is refused too (`measure-derived-unit-mixed-refused`); a ratio, a product and a count operand are not judged.
+  - An object save that newly leaves a stored dataset's total ungrouped is refused 422, naming the dataset: add the dimension to the dataset first. A package's "Publish all" and a package-bound draft's verdict do not refuse it, so publish that object on its own, or run `os validate` first.
+  
+  The new text is paid for inside the file by deleting comments and sentences that restated a rule the page states elsewhere, so the page costs the same as before. Five eval cases in `evals/analytics-inline-vs-dataset.json` cover the two raw totals, the derived unit twin, the joined amount and the field switched to per-record currency. Nothing an author can write changes.
+- 92c8314: docs(skills): objectstack-upgrade passes the release to `os migrate meta --from`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os migrate meta --from` takes a release (`18.2`, `18.2.1`) as well as a bare major, and a bare major skips its own step. The upgrade skill taught the major only (`'^18'` gives `--from 18`), so an agent upgrading an app on 18.2 never listed the notes and rewrites that later 18.x releases added to step 18.
+  
+  - **`SKILL.md`, First checks step 1.** `--from` is the floor of `manifest.engines.protocol` with the minor it names: `'^18.2.0'` gives `--from 18.2`, `'^18'` still gives `--from 18`. It also says what to do when a bare-major run prints the line counting entries that may have been missed: rerun with the app's last 18.x release.
+  - **`references/examples-upgrade.md`, 0 · Preflight.** The three spellings (`N`, `N.m`, `N.m.p`), what a bare major skips, what a release replays, where the minor comes from when the range names none (the lockfile history), and that the line is printed by the human run only, never under `--json`.
+  - **`references/examples-upgrade.md`, Failure modes.** `invalid_from` joins the `--json` error codes: a `--from` that is not one of the three spellings, such as `^18` or `18.x`.
+  
+  Both files stay at their size. The new text is paid for by removing sentences the skill states elsewhere: the entry's one-line banner and three Quickstart comment tails (the First checks and the Quickstart steps say the same), and in the reference the opening line, the first sentence about `.upgrade/`, the opening line of 3 · Acceptance, and the "Data migrations are not metadata migrations" section. Its anchor `#data-migrations-are-not-metadata-migrations` no longer exists, and the entry's "Where to go" row no longer names data gates.
+  
+  - **`SKILL.md`, trap 4** now carries what that section said: the run names each per-deployment gate, what leaving it un-run costs, and its only writing mode, `--apply`; read that output, do not re-derive it. Its words are paid for in the same file: trap 1 loses its pointer to trap 2 and trap 2 its pointer to the Quickstart's step 3 (trap 2 still orders the replay, and step 3 still shows it), trap 3 spells `os migrate meta` once instead of three times, the Quickstart's `REPORT.md` pointer reads `(3.4)`, and the "Where to go" row for 3 · Acceptance no longer repeats the reverse check the Quickstart names.
+  
+  No command, flag or behaviour changes. Nothing an author can write changes.
+- 1fbcf1a: docs(skills): objectstack-ai teaches a package's own agent: `description`, `writeBack` and the optional `role`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `objectstack-ai` skill no longer says that the `agent` type is closed and that third parties never author `*.agent.ts`. Since ADR-0164 an administrator may build an agent in a package the customer writes, and the skill told an AI building that customer's app the opposite, so it refused the agent or wrote one without the new keys.
+  
+  `skills/objectstack-ai/SKILL.md` lists `*.agent.ts` among the files the skill is for and says that chat agents (`ask` / `build`) are the platform's and skills extend them. One bullet routes a package's own agent to the new `skills/objectstack-ai/references/agents.md`, which carries:
+  
+  - an example `defineAgent` with `description` and `writeBack`;
+  - `description` is display text for administrators and never the prompt, and only `name`, `label` and `instructions` are required, so `role` may be omitted;
+  - `writeBack: { object, field }` names where a run's final answer is written. The target must be an existing `text`, `textarea` or `markdown` field. Publish refuses any other with the reason, and so do `os validate` and `os build` for an object they can see (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`);
+  - what a package's agent may not declare, refused at build, publish and install (`agent-authoring-withdrawn`): a platform name (`ask`, `build`, their retired aliases), `surface: 'build'`, and a skill off the `ask` surface; `access` and `permissions` are retired from the agent and refused by its schema;
+  - an agent is never overridden, is not a chat agent, and no action, page button or flow step runs one.
+  
+  The entry file's size does not change: the pointer is paid by the sentences it replaces. `content/docs/ai/skills-reference.mdx` is regenerated from the new description.
+- 45ef86f: fix(skills): objectstack-formula teaches the day-offset refusal and the injected columns the null-guard check judges
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two refusals the build already makes are now taught in `objectstack-formula`:
+  
+  - Trap 5: `daysFromNow(n)` and `daysAgo(n)` take whole days as an int, never a field. A number-valued field handed to either is refused as `day-offset-number-field`; write `daysFromNow(int(record.n))` or `addDays(today(), record.n)` (`-record.n` for `daysAgo`). Any other field is refused as `day-offset-field`; pass an int literal or a number read through `int(…)`.
+  - Trap 1: the null-guard refusal also covers a `requiredWhen` predicate, and it judges the injected system columns a write can hold null in (`organization_id`, `owner_id`, `created_by`, `updated_by`, `owning_business_unit_id`, `queue`) beside the declared fields. An ordering or arithmetic read of one needs a `!= null` test in the same branch.
+  
+  To pay for the new text, three sentences that repeated teaching found elsewhere in the same file are gone (the nullable clause of first check 2, the spelled insert guard in trap 3, the `timestamp(s)` sentence in trap 5), and one flow sentence in trap 1 is shorter. The entry file ends a little longer than it was.
+  
+  Nothing an author can write changes.
+- 66346ff: docs(skills): objectstack-data's lint rule table names `action-caller-write-ungranted`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os validate` and `os lint` warn `action-caller-write-ungranted` when an action writes a record as its caller (a declarative `operation: 'update'` action, or a `type: 'flow'` action whose flow runs `runAs: 'user'`, the default) on an object where no permission set that can invoke the action grants the verb. The rule table in `skills/objectstack-data/references/lint-rules.md` had no row for it, so an agent that met the warning found no entry for it in the skill it reads.
+  
+  The table now carries the row: the rule id, its `warning` severity, what it catches, the two remedies its hint gives (grant the verb, or perform the write elevated through a script action or a `runAs: 'system'` flow), and a pointer to `os explain action-caller-write-ungranted` for what the rule does not judge. To stay inside the file's token ceiling, the note on `code` and title derivation under the table is shortened: it no longer repeats the name-like list the table already carries, and drops its framing sentences. Nothing in the platform changes.
+- b52d602: docs(skills): the data-hooks reference says a `beforeFind` / `afterFind` hook `condition` reads only the request
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A read event carries no row, so on `beforeFind` / `afterFind` a hook `condition` binds the read's request as `record` and leaves `previous` unbound: only `record.ast` and `record.options` evaluate, and validation accepts them on `object: '*'`, not on a named object. Any other `record.` or `previous` read is refused at validation and publish; decide in the hook body (`ctx.input`, `ctx.user`) or split the read event into its own hook. The data-hooks reference and the hooks guide now say so. Nothing in the platform changes.
+- db8c15a: fix(skills): the objectui guide states the fault direction of a row action's `disabled` as the console draws it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `guides/schema-expressions.md` of the `objectui` skill said a row action's `disabled` "fails soft (not disabled, warns)" when its predicate cannot be evaluated. The console draws the action disabled in that case, the direction the record header takes, so an action gated on `disabled: !current_user.can(…)` cannot be pressed before the permissions payload has loaded. The guide now says both keys fail closed, each in its own direction: a `visible` that faults hides the action, a `disabled` that faults greys it out, and each is reported once in the console. A field-level `visibleWhen` still fails open.
+  
+  An agent that followed the old sentence expected a broken `disabled` predicate to leave the action usable. The guide is no longer than it was. Nothing an author can write changes.
+- 67d5678: docs(skills): the platform catalog and objectstack-ask say the AI read tools serve `sys_task` and `sys_note`
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  The platform already lets an agent read tasks and notes: `sys_task` and `sys_note` declare `enable.aiReadable: true`, and a member who can read the record a task or a note points at can read that task or note. The skills still read as if neither was reachable, so "which of my tasks are overdue?" went unanswered from their guidance.
+  
+  - `objectstack-project`'s platform catalog (`references/platform-catalog.md`, regenerated): the `sys_task` row says the AI read tools (list, describe, query, get, aggregate) serve it under the caller's own access, that the raw `object_name` + `record_id` pointer never resolves past the caller's read, and that an agent writes through actions declared `ai.exposed`. Both rows name readers of the pointed record beside the creator (and, for a task, the assignee); the `sys_note` row takes the AI reads by its reference to the `sys_task` row. The intro says `list_objects` hides most system objects, since it lists these two.
+  - `objectstack-ask`, step 4 (object queries), names `sys_task` / `sys_note` as the objects that hold tasks and notes, of any owner: a query also returns other people's tasks and notes on records the caller can read, so a question about the user's own filters on assignee or owner. The entry does not grow: the line is paid for by removing three restatements in the same file. No rule is removed.
+  - `@objectstack/mcp`: the ask skill page the MCP server serves (`GET /mcp/skill`) is generated from that `SKILL.md` and carries the same text.
+  
+  Nothing an author can write changes.
+- 37e8ceb: docs(skills): the automation skill says what a rejected or recalled approval's answer reports about the restore
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-automation`'s approvals reference already taught `restorePriorValues` (default on) and what a reject, a recall or an abandonment puts back. It now also says what the reject or recall answer's `restore` reads: its `restored` and `skipped` name each field, and `status` is `restored`, `unchanged`, `not_recorded` or `refused` (with the refusing rule's or hook's `refusal`), and `restore` is absent where nothing is restored, the key switched off included. Two new evals reject an update-started approval, one with the key on (the submitted value goes back) and one with `restorePriorValues: false` (it stays). Nothing an author can write changes.
+- c879f57: fix(skills): objectstack-data teaches naming a record-pointer child (`sys_task`, `sys_note`) in `relatedLists`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-data` `rules/relationships.md`, Detail-page related lists, now says what a parent's `relatedLists` does with a child's record pointer (a `text` field declaring `referenceVia`, as `record_id` on `sys_task` and `sys_note`):
+  
+  - The pointer is an inbound relationship of every object. Naming the child (`relatedLists: ['sys_task']`) lists its rows whose pointer names this record, in the child's own columns and default sort, and New prefills the pointer. The list shows only where an entry names it, never by default.
+  - A child that also has a `lookup` / `master_detail` to the parent: the bare name is its FK lists, and the pointer list is named as `child.field`.
+  - No field group places a pointer list, because it is never a body table: the refusal is `related-list-group-not-body`, and the fix is to remove the group's `relatedList` and name the list in `relatedLists`.
+  - The sentence on a child the stack refuses now reads "with no inbound FK or pointer": a child whose only relationship to the parent is a record pointer is accepted.
+  
+  The file does not grow. The new text is paid for by cutting restatement from the same file: the `lookup` object example (the junction example and `rules/field-types.md` spell a `lookup` field), the parent half of the `master_detail` example, the "Using lookup When master_detail is Needed" entry (the Relationship Types table says it) and a lead-in sentence.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- 37e8ceb: docs(skills): the automation skill's main approval example starts on a change of the amount, so an approval no longer opens a second request
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-automation`'s approvals reference started its main approval example on `record.amount != null && record.amount > 100000` and mirrored the request status onto `approval_status`. The mirror's writes are updates of the record, so the threshold was met again on every decision and an author who copied the example got a second pending request after each approve or reject. The start condition now also asks `record.amount != previous.amount`, a list item above the example says why, and a new eval asks for the start node of such a flow. Nothing an author can write changes.
+- 7b23090: fix(skills): objectstack-ui says what `${result.*}` reads after an `api` or `script` action
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/actions.md` of `objectstack-ui` showed `onSuccess.navigate` reading a flow's `isOutput` variable and nothing else, so an agent writing a "create and open" button had to guess the binding after an `api` action. The sentence over the Examples now names the read for each executor the hop is declared beside: an `api` call's response (`${result.id}` after a `POST /api/v1/data/task` create), a `script`'s return, a flow's `isOutput` variable.
+  
+  A new eval case covers a page button that creates a record and lands on it. Nothing an author can write changes.
+- 58322fc: docs(skills): objectstack-ui teaches the toast tone of each action outcome (`outcomeSeverity`)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/actions.md` of `objectstack-ui` named `outcomeMessages` only in passing and did not mention `outcomeSeverity`, so an agent building an app had every handler outcome shown in the green success toast, a failed one included. One bullet now teaches the pair on a registered `api` or `script` action: the sentence and the tone per outcome, the four tones (`info`, `success`, `warning`, `error`), that an outcome with no tone is shown as `success`, that any other value or an entry naming no `outcomeMessages` entry is refused at validate and publish, and that the tone changes the toast's style only. The example is the webhook Send Test action's three outcomes.
+  
+  The skill's evals gain one case for the same action. Nothing an author can write changes.
+- 104e8e1: docs(skills): the objectstack-platform operations reference says a `createHonoApp` host passes its own rate limit
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `createHonoApp` from `@objectstack/hono` takes an optional `rateLimit: { budget }`, in the shape of `server.security.rateLimit`: `{ enabled, windowMs, maxRequests }`. `budget.enabled: true` arms it; without it nothing is installed and nothing is logged. The stack's `server.security.rateLimit` meters the server the CLI runs (`os dev`, `os serve`, `os start`) and does not reach an app a host builds with `createHonoApp`, so that app is unmetered until the host passes the budget itself. `references/operations.md` § HTTP Layer (Hono) of `objectstack-platform` now says so in one sentence, with the budget spelled armed. The CLI-served path is unchanged.
+  
+  The sentence is paid for in the same file. Four restatements are gone: the "Rule of thumb" line under Verify your work (the skill's entry file already says it and links to that section), the package name in the HTTP-level tests bullet (the HTTP Layer table names it), the lead-in above the port-conflict table (the table says what each mode does) and the SQL driver's package name under Wiring a driver yourself (the driver table above it names it). The file is four lines shorter and its token count is unchanged. Nothing in the platform changes.
+- f650233: fix(cli): `os g agent` no longer tells you agents are platform-internal
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os g agent` stays retired, and its refusal now gives the reason that is true today. Since ADR-0164 a package may declare its own agent: a job that runs its `instructions` on one record and writes the answer to the field `writeBack` names. The refusal used to say that agents are platform-internal (ADR-0063 §2) and that an agent you author "never appears". It now says:
+  
+  - **Why the command is gone.** No scaffold is maintained for a package agent, so the command writes nothing.
+  - **What to write instead.** A `defineAgent` file by hand, listed under `agents` in your stack, with `name`, `label` and `instructions`.
+  - **What `os validate` refuses on it.** A platform name (`ask`, `build`, `data_chat`, `metadata_assistant`), `surface: 'build'`, `access` or `permissions`, and a `build`-surface skill your stack declares.
+  - **What a run needs.** The AI service. An edition without it answers 501.
+  - **Where skills fit.** The chat agents `ask` and `build` stay the platform's, and `os g skill <name>` is still how you extend chat.
+  
+  The comment at the top of the file `os g skill` writes drops the same "agents are platform-internal" sentence. The CLI reference, the AI overview and the opening of the AI agents page in the docs say the same as the command. In `@objectstack/skills`, the `objectstack-platform` operations reference now says on its `os generate` row that `agent` is retired and written by hand with `defineAgent`. The skill's eval for "scaffold an object, a flow and an AI agent" expects that answer; eval files are not shipped in the package.
+  
+  The command still exits 1 and still writes nothing. A script that greps its output for `ADR-0063` or `platform-internal` no longer matches.
+- 6293af2: docs(skills): the AI skill's agent page says what happens to an agent's `access` and `permissions`
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `skills/objectstack-ai/references/agents.md` listed `access` and `permissions` among the keys refused on a package's agent under `agent-authoring-withdrawn`. Since both keys were retired from the agent, that rule no longer judges them. The page now says that both are removed in 19.1.0, that the parse refuses each with its own message, that `os migrate meta --from 18 --write` deletes them, and that a package whose `engines.protocol` floor is below 19.1.0 still installs with both deleted from its top-level `agents`. An agent acts as the person who runs it, under that person's permission sets.
+- 5253ab7: docs(skills): objectstack-data says a kernel object takes no pair extension
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `objectstack-data` skill taught that an installed package's object is extended from its paired `.custom` package, with no exception. An `object_extension` item whose target a kernel package owns (a package of scope `system` or `cloud`: `sys_user`, `sys_session`) is refused `400 VALIDATION_ERROR` at `extend` on save, publish and restore, so an agent following the skill wrote metadata the platform refuses.
+  
+  Trap 3 of `SKILL.md` and § Object Extension Model of `references/examples-objects.md` now name the exception, the refusal, and the route the refusal prescribes: keep the data in an object of your own with a lookup to the kernel object. The reference also says `sys_task` is not a kernel object, since the `sys_` prefix does not decide it. Nothing in the platform changes.
+- 6b0fedf: fix(skills): objectstack-data and objectstack-ui say that a child object without `bulk` in `apiMethods` gets no Add on a related tab
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Since 19.0.0 the console offers a related tab's **Add** (link existing records) only when the object that link writes serves `bulk`, because the link is one `/api/v1/batch` write. The skills named `bulk` only for the atomic parent-and-lines save, so an agent that copied a five-method `apiMethods` whitelist shipped an object whose related tabs had no Add, with nothing telling it why.
+  
+  - **`objectstack-data` `rules/relationships.md`, § Detail-page related lists.** Teaches the rule: a child declaring `enable.apiMethods` without `'bulk'` gets no Add on a parent's tab.
+  - **`objectstack-data` `references/examples-objects.md`.** The `apiMethods` row of § Object Capabilities names what leaving `bulk` out costs and points at the rule.
+  - **`objectstack-ui` `rules/list-views.md`, § Master-Detail Forms.** The `'bulk'` sentence names the lost Add beside the refused save.
+  
+  One case is added to the `objectstack-ui` eval set. Platform behaviour does not change, and nothing an author can write changes.
+- 9af4221: docs(skills): objectstack-data trap 3 names the doors that refuse a kernel-object extension
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Trap 3 of the `objectstack-data` skill said a kernel object (`sys_user`) is not extended, "`400` at `extend`", with no door named, so a reader of `SKILL.md` alone learned that every extension of a kernel object is refused. The refusal is asked only where an `object_extension` item is saved, published or restored, and a pair's install is such a save (it writes each of the pair's items through the save door); a package shipped as code that lists such an extension in `objectExtensions` is registered at boot and is not judged there. Trap 3 now says "`400` at `extend` on save, publish, restore and pair install"; § Object Extension Model of `references/examples-objects.md`, which the trap links, keeps the full qualifier.
+  
+  Paid inside the same file: the first row of § Where to go no longer lists "an extension", which trap 3 links by anchor, and the `sharingModel` bullet no longer says a `controlled_by_parent` child is "inherited from its master", which the value's name and `rules/relationships.md` state. The entry is 9000 bytes, its token row unchanged. Nothing in the platform changes.
+- f00e443: fix(skills): objectstack-ui and objectstack-data teach three refusals the platform already makes; `form-required-in-gated-section` says what a hidden user cannot do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Text only. Nothing an author can write changes, and no rule accepts or refuses anything it did not before.
+  
+  **Skills.**
+  
+  - **A related tab's bulk delete needs `bulk`.** The bulk delete on a related tab is one batch write, offered only when the child object serves `bulk`, exactly as the tab's Add is. `objectstack-data` `rules/relationships.md` names it beside Add, says each row's own delete stays, and says an object declaring no `apiMethods` keeps both. `objectstack-ui` `rules/list-views.md` names the lost bulk delete beside the lost Add.
+  - **A dotted grouping path on a kanban or a gallery.** `list-view-field-dotted` refuses a dotted path at a gallery's grouping levels and at a kanban's first level (its swimlane), as it does on a grid. `rules/list-views.md` says so and gives the way out: group by the lookup itself, one group per related record under its title.
+  - **A required field hidden from some users on a form.** `rules/list-views.md` teaches `form-required-in-gated-section`: a field the object requires with no default must not sit under a `visibleWhen` that reads the acting user (`current_user`, `user`, `ctx`, `os`), on its section or on its own `{ field, visibleWhen }` member entry. It names the four remedies and says why `requiredWhen` is not one.
+  
+  Each sentence is paid for by deleting restatement in the same file, so no token ceiling moves.
+  
+  **`@objectstack/lint`.** The `form-required-in-gated-section` message and its `os explain` text said a user the predicate hides the field from "cannot submit" the form. That was wider than the hazard: such a user cannot create a record with the form, while an edit of a record that already holds the value is not refused, because an update may leave a required field alone. Both texts now say that. The refusal, its location and its remedies are unchanged.
+  
+  **Docs.** `content/docs/ui/forms.mdx` no longer says that any placement in a section not gated on the user clears the refusal: the placement counts only when its own member entry is not gated on the user either, and the `{ field, visibleWhen }` entry is described as a refused shape with its remedies. The `form-required-in-gated-section` row of `content/docs/deployment/validating-metadata.mdx` names the member-entry shape.
+- f82f08f: docs(skills): the platform skill's bootstrap reference shows the barrels `os generate` and `os init` write
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-platform/references/bootstrap.md` taught three shapes the scaffolders no longer write: a barrel line that re-exports a file's default (`export { default as task } from './task.object'`), a barrel written as `export * from './task.object'`, and config imports of a bare directory (`'./src/objects'`). A generated metadata file has no default export, so a barrel copied from the skill did not compile beside generated files.
+  
+  The reference now shows what the scaffolders write, text only:
+  
+  - a metadata file exports its item by name, the PascalCase of the item's name: `export const PmTask = ObjectSchema.create({ name: 'pm_task', … })`;
+  - the barrel re-exports that name with a `.js` specifier: `export { PmTask } from './pm_task.object.js';`;
+  - `objectstack.config.ts` imports each barrel as `'./src/objects/index.js'`.
+  
+  The bytes are paid inside the same file: the Barrel Import Pattern example drops its `apps` import and key (one more repetition of the `objects` line), and the Scaffolding Command paragraph drops its list of the Blank template's barrels, which named eight of the directories the template wires.
+  
+  The object files the data skill shows follow the same shape, so one copied from there compiles behind that barrel line: `skills/objectstack-data/references/examples-objects.md` (two examples) and `skills/objectstack-data/rules/security.md` (one) now declare `export const Account = ObjectSchema.create({ … })`, `SupportCase` and `AccountMember` in place of a default export. The examples in `rules/relationships.md` are not part of this change.
+  
+  Two statements in `bootstrap.md` about the scaffolders are corrected from their source. The Blank template scaffolds no object (its `src/objects/index.ts` is `export {};`), declares `requires: ['automation', 'triggers', 'approvals']` and lists no `plugins:`; the reference said one example object, two capabilities and the generic connector executors. The Complete Working Example pointed at a `note.object.ts` no scaffolder writes; it now names `os generate object task`.
+  
+  These bytes are paid in each file too: `examples-objects.md` shortens its pointer to `data-hooks.md`, and `security.md` drops the word "Roster" from a comment above the object that is now named `AccountMember`.
+- 0de113f: docs(skills): objectstack-ui teaches the `${ctx.browserTimeZone}` target hole
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The actions rule now names `${ctx.browserTimeZone}` in an action `target`: the viewer's IANA time zone (for example `Asia/Singapore`), which the console sends with the click. It says that a call whose body carries no `browserTimeZone` member (an agent, a plain REST call) is refused 400, and that a misspelt hole such as `${ctx.timezone}` or `${ctx.tz}` fails `os validate`, on a page's action blocks too. Before, an agent following the skill did not know the hole and could write a spelling the platform refuses.
+  
+  The new sentence is paid for inside the same file, which stays at its size ceiling: two headline restatements, a pointer back to the skill's own table, one example comment, one example `icon` line, one sub-heading and some emphasis marks are gone. No rule was removed.
+  
+  Nothing an author can write changes.
+- 9b0d444: fix(skills): the objectui guides state that a page node whose `visible` or `hidden` reads an unpublished root is not rendered
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two guides of the `objectui` skill said a page node whose `visible` reads a root nothing published is shown: `guides/schema-expressions.md` ("fails soft to `true`", "now shown on every row") and `guides/auth-permissions.md` ("the node is shown to everyone"). The renderer withholds such a node: a declared `visible` that cannot be evaluated fails closed, and a `hidden` that cannot be evaluated hides the node as it did before, so the node is absent under either key, with one console warning. Both guides now say so. What they say about a text key is unchanged and still true: `content` built from a missing root prints the template's own source characters.
+  
+  An agent that followed the old sentences expected a node gated on a missing root to be on screen and looked for the wrong fault when it was not. Neither guide is longer than it was. Nothing an author can write changes.
+- f3c7e09: fix(skills): the objectui data-root table states a node gate's outcome per spelling
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In `guides/schema-expressions.md` of the `objectui` skill, the table for a gate reading `data.status == 'draft'` had one predicate column, and its caption said the values were measured on the built evaluator and wrote the predicate without its `${…}` wrapper. The `false` in its first two rows (a `data` that is present and holds no `status`) is what the `${…}` template answers. The same source as a bare string is CEL, which faults on that read, so the node is not rendered under `visible` or under `hidden`. The table now has one column per spelling, the caption says the outcomes were measured on a rendered node, and the text under it says what each outcome does: `false` hides a `visible` node and shows a `hidden` one, and a fault leaves the node unrendered under either key, with a console warning that says `visible` WITHHELD it or `hidden` REMOVED it.
+  
+  An agent that read the old table expected a bare-string `hidden` gate over such a `data` to show its node. The guide is no longer than it was. Nothing an author can write changes, and the renderer is unchanged.
+- b9218fb: docs(skills): the data, UI and automation skills teach where a child's table sits as the parent's layout, and three behaviours that ship alongside it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The skills still told an AI author to place a child's table from the child's relationship field (`relatedList: 'primary'`) and to title it there (`inlineTitle`, `relatedListTitle`, `inlineColumns`). Those keys are on their way out, and the skills now teach the parent's side, which already works: a field group of the parent names the child (`fieldGroups[].relatedList`), the group's `label` heads the grid, and a `relatedLists` entry's `label` names the tab. Nothing an author can write changes, and metadata written the old way keeps working until the keys retire.
+  
+  - **`objectstack-data` `rules/relationships.md`.** § Inline Editing opens with the rule "where a child's table sits is the parent's layout, never a key on the child's field" and one example. It names three shipped behaviours: a field tab may name the placing group, which draws the table in that tab so the record page keeps its details | tabs layout; `initialRows` on a placing group opens the New form on that many blank lines (a grid only: a child entered through a per-row form starts empty), and untouched ones are not saved; a grid's total is drawn only where `inlineAmountField` declares it, never derived from the child's columns. § Detail-page related lists teaches `relatedLists[].label` and the bare `'*'` entry.
+  - **`objectstack-ui` `rules/list-views.md`, § Master-Detail Forms.** Names `initialRows`, and says the totals line and the Subtotal, Tax, Total stack are drawn only where declared (`inlineAmountField`, or the page block entry's `amountField`).
+  - **`objectstack-ui` `rules/record-page.md`.** A field tab may name a group that places a child; the lifted refusal is gone from the refused list.
+  - **`objectstack-automation` `references/state-machines-and-approvals.md`.** The approval-lock line no longer names `relatedList: 'primary'`.
+  
+  Three eval cases are added (two in `objectstack-data`, one in `objectstack-ui`). `relatedListColumns` stays in the data skill until its replacement ships, and the i18n skill's `inlineTitle` / `relatedListTitle` keys are not yet removed.
+- b04c106: docs(skills): the option-label rule's scope in `objectstack-data` names the parent's field group, where it still named the retired `relatedList: 'primary'`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-data/rules/validation.md` § Option Values lists where `os validate` and publish refuse a choice label written in place of the option value. Three of its lines still described the line-grid part of `display-rule-option-label` by the child field's `relatedList: 'primary'`, which no longer says where a list sits. They now say what the rule reads: the `inlineColumns` of a `master_detail` or lookup field are judged where a field group of the parent places the child (`fieldGroups[].relatedList`), an unplaced relationship's columns are accepted and never matched, and `parent.F` in a field's `uiReadonlyWhen` is left unjudged when two placed relationships name different parents or none is placed. The file is two bytes shorter. Nothing in the platform changes.
+- 94650e7: docs(skills): objectstack-ui's page-type table says `home`, `app` and `utility` are column pages, no longer three widths
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The table in `rules/pages.md` called `home` the widest region page, `app` a page at app width and `utility` a narrow one. Under ADR-0167 the three render alike, in one centred column 720px wide, or 960px when the page holds a table. The rows now say "Column page", and one sentence under the table gives the two widths. The file's token ceiling drops by one.
+- 184551e: docs(skills): objectstack-ui and objectui teach the type scale, the status tones and source-page headings
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The UI skills now teach the platform's one UI spec, with no file growing:
+  
+  - **`objectstack-ui/rules/pages.md`.** Font sizes in `responsiveStyles` are the scale tokens `var(--font-size-3xl|2xl|base|sm|xs|2xs)` (the `$29` price example used `40px` / `32px`; it now writes `var(--font-size-3xl)` / `var(--font-size-2xl)`), and a status colour is a tone pair token, never its hex. A source page (`kind: 'html'` / `'react'`) on a column type (`home` / `app` / `utility`) gets its `h1` from the frame, drawn from the page's `label`, so its own headings start at `h2`; the `kind: 'html'` example no longer writes a 32px `h1`. The component catalogue names `badge` with `tone`, `alert` with `severity` and the `row-table` badge column with `tones`.
+  - **`objectui/rules/styling.md`.** A type-scale rule (`text-3xl` … `text-2xs`; never `text-[Npx]`, `text-lg`, `text-xl` or `text-4xl` and up; no hand-written `h1` in a page) and the `bg-TONE-subtle text-TONE-subtle-foreground` status pairs.
+  - **`objectui/rules/composition.md`.** A callout in a schema writes `severity`; the JSX `Alert` takes its colours from `ALERT_SEVERITY_CLASSES`. A status `Badge` takes `tone`.
+  - **`objectui/guides/mobile.md`.** The iOS input-zoom example writes `var(--font-size-base)` instead of `16px`.
+  - **`objectui/guides/plugin-development.md`.** The widget example's heading writes `text-base` instead of `text-lg`, which is off the scale.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- 8a2a7f3: docs(skills): the AI skill's agent page teaches the agent `trigger` key
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `skills/objectstack-ai/references/agents.md` taught a package's own agent with no `trigger`, so an AI author never learned that a record save can start one. The page now teaches the key as the platform ships it: `trigger: { on, condition? }` starts a background run after a committed save of a record of the agent's `writeBack` object; `on` is `'create'`, `'update'` or `'write'`, with no `object` key, no `delete` and no schedule; `condition` is CEL over `record` and `previous`, a string or a `P` literal. A trigger with no `writeBack`, and a condition that is not valid CEL, are refused at build, publish and install (`agent-authoring-withdrawn`). An update that changed only the write-back field starts no run, and no other chain bound exists yet, so two agents triggered by updates of one object each need a condition the other's answer leaves false. The open edition saves a trigger and runs nothing: a host provides the runner.
+  
+  The sentence "it acts as the person who runs it" now covers only a run a person starts: a triggered run acts as the AI service account its host binds to the agent, with that account's grants, never as whoever saved the record.
+  
+  `SKILL.md` names the trigger in its pointer to the page. Nothing an author can write changes.
+- 97a0948: docs(skills): the AI skill's agent page names the agent chain's bounds
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `skills/objectstack-ai/references/agents.md` said of an agent's record trigger that "no other chain bound exists yet", so an AI author was told that only a `condition` on each stops two agents on one object from starting each other without end. The platform bounds a chain now (ADR-0165 D6), and the page says what it ships: what a run writes, directly or through a hook, flow or approval step, does not start that agent again; it may start another agent, up to five runs in a chain; and a save that a bound stops is handed to the host as a refusal in place of a run. A decision that names a person (signed-in session or action link) ends the chain, so the count restarts; one made with an API key keeps it.
+  
+  What still needs a `condition` stays on the page. The cap is per chain, and a person's edit starts a chain for each agent it triggers, so two agents whose triggers include updates of one object answer each other for up to ten runs on each edit; no bound in open code stops a chain that spreads across records (the rate on one record and any budget are the host's), so each needs a `condition` the other's answer leaves false.
+  
+  "Every other key may be omitted" is cut from the page's **Required** line, which says it by listing the three required keys. Nothing an author can write changes.
+- c37597b: feat(data)!: batch upsert matches rows by the request's `matchFields`; the unread `records[].externalId` is retired
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered batch-record-external-id-retired -->
+  
+  **BREAKING** `POST /data/:object/batch` refuses a row that carries `externalId` (`400`, at `records[N].externalId`, naming `matchFields`). The key was accepted and never read: an `upsert` row without an `id` was always created, so a sync sending the same row twice made two records.
+  
+  **FROM → TO.** `{ "operation": "upsert", "records": [{ "externalId": "INV-0042", "data": { … } }] }` → `{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [{ "data": { "erp_ref": "INV-0042", … } }] }`. Fix: delete the per-row key, name the field that identifies the record once on the request, and carry that field's value in each row's `data`.
+  
+  What `matchFields` does. A batch `upsert` with `matchFields` (the import door's shape: one list of fields forming a key, or a list of such lists tried in order) looks each row up by its key values, in the caller's organization and with the caller's own read access, inside the batch's transaction when `options.atomic` is set. One visible match is updated, no match is created; the create or the update is the engine's ordinary `insert` / `update` as the caller, so create and edit permission, field security and validation judge it as on the single-record routes, and the row's result is what that write returned. The match rule is the import's, now one shared module in `@objectstack/core` (`matchKeySetsOf`, `keySetOf`, `matchScopeOf`, `findExisting`, `rowsSharingKey`, `multiValueMatchKeyRefusal`, `matchRowRefusal`), and the import's behaviour is unchanged. In the batch, a row matching more than one visible record fails `409 AMBIGUOUS_MATCH`; rows of one request sharing a key fail `DUPLICATE_MATCH_KEY` and none of them is written (under `continueOnError` each fails; otherwise the first fails, naming the others, and the run stops); a row with an empty key fails `BLANK_MATCH_KEY`, with one key set as well, where the import creates such a row. Each key set must be declared unique on the object (a field with `unique` set, or exactly the fields of a unique index, in any order), or the request is refused `400 INVALID_REQUEST` before any row is written; the import does not require this, so a retried row can never create a second record. Matching needs read access to the object: a caller without it gets one `403 PERMISSION_DENIED` for the request, before the key is checked against the object and before any row runs, and nothing is written. The request is refused `400` when `matchFields` comes with any other operation, is empty, names a field the object does not declare or a field holding several values, and a row carrying both `matchFields` and an `id` is refused. An `upsert` without `matchFields` is keyed by `id` exactly as before.
+  
+  `MatchFieldsSchema` (and its type `MatchFields`) is exported from `@objectstack/spec/api`; `ImportRequestSchema.matchFields` reads the same schema, unchanged in shape.
+  
+  `@objectstack/skills`: `objectstack-api`'s derived-`upsert` sentence now names `/batch` `upsert` keyed by `matchFields`, where it said to query by the external ID and then create or update.
+  
+  `@objectstack/plugin-security` and `@objectstack/rest`: tests only. `plugin-security` gains the batch upsert's permission, row-level and field-level pins on a real engine; `rest`'s canonical-query pin follows the import's lookup, now built by the shared match rule. Nothing they ship changes.
+- ecb2c80: docs(skills): the AI skill's agent page says what a background run needs and how a skipped run reads
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `skills/objectstack-ai/references/agents.md` taught an agent's record `trigger` but not what makes a triggered run happen, so an author following it got runs that never started and no pointer to why. The page now says that, where the host serves `GET` / `PUT /api/v1/ai/agents/:agentName/background`, an organization administrator binds an AI service account (kind `agent`, never a person) on the agent's **Background** tab in Studio and turns background runs on; the switch starts off, a save made while it is off never runs, and the binding grants nothing. `notRunningReason` names the first blocker from a closed list in fixing order: `not_configured` also where the route is not served, `no_trigger` also when no trigger is published, and `free_plan` and `no_seat` only on a host that has plans and seats. The `access` / `permissions` bullet now says a triggered run acts as "the AI service account bound to the agent", leaving who binds it to the new bullet.
+  
+  It also says how the Runs tab reads a background run: its `trigger` is `record_create` or `record_update`; a run a check stopped is `skipped`, called no model and carries a `skipReason`; and a run a chain bound stopped (`same_agent`, `chain_cap`, `rate`) carries a `chainRootRunId` that names the chain's first run. Nothing an author can write changes.
+- 7bdbb3d: docs(skills): the data skill's `place` paragraph teaches the list of a lookup the package adds, and how the target's own entry takes the placement's label and columns
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-data/references/examples-objects.md` § Object Extension Model now says two things an object extension's `place` already does, text only:
+  
+  - a lookup to the extended object that the package's own extension adds to another package's object is a list the package may place, named `child.field`: `{ list: 'crm_case.vendor', label: 'Vendor cases' }`;
+  - where the extended object's `relatedLists` has an entry of that exact name, the entry keeps its place and takes the placement's `label` / `columns` for a key it leaves out.
+  
+  The bytes are paid inside the same file by deleting restatement: the Metadata Protection opening said twice that the block is stripped at load, and listed file suffixes the section's last paragraph names as metadata types; the Schema excerpt carried a note about a repository check; the Search Fields paragraph repeated that `searchableFields` chooses the set; the related-title paragraph said twice that search resolves no dotted path; and the mirror paragraph repeated the link to `data-hooks.md` the Lifecycle Hooks section carries.
+- 85e7588: docs(skills): the data skill's relationship examples export each object by name, as `os g object` writes it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-data/rules/relationships.md` showed its three object examples (the `master_detail` line item, the junction object, the `tree` category) as `export default ObjectSchema.create({ … })`. `os init` and `os g object` write a named export in PascalCase and no default, and the barrel re-exports that name (`export { InvoiceLineItem } from './invoice_line_item.object.js';`), so a file copied from those examples did not compile behind the generated barrel. The three examples now read `export const InvoiceLineItem`, `export const ProjectAssignment` and `export const Category`.
+  
+  The file is no longer: the `Optional master` heading lost its subtitle, which the paragraph under it states, and a second `owner_id` gloss is gone. Nothing in the platform changes.
+- 7df350d: docs(skills): objectstack-mcp-build answers a permission question with `describe_object_access`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The objectstack-mcp-build skill now names `describe_object_access` among the MCP draft door's tools, and its description also triggers on a question about who may do what on an object ("who can delete accounts?", "can sales reps see contracts?"). A new closing section tells an assistant to call the tool on the first ask instead of answering from documentation or reading permission sets one by one; to read a `baseline` set as held beside the positions and counts its row shows; and to say every part listed under `notRead` as not read, with its reason, never as no access.
+  
+  Wording fix in the tool's description and in the `baseline` documentation of `ObjectAccessPermissionSet`: a `member` baseline set is held by every member who is not external. An external member holds the `external` baseline instead of the member baseline. Text only: no behaviour or type changes.
+- 0a5017b: docs(skills): `objectstack-data` teaches the guard for a validation rule that reads through an optional reference
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A validation rule whose `condition` or `when` reads through a reference the object does not declare `required` (`record.invoice.amount`, `record.owner_id.name`) is refused at build and publish unless an enclosing `conditional` rule's `when` proves the reference set. `skills/objectstack-data/rules/validation.md` taught no read through a reference in a rule, so an agent following it wrote the refused shape. § Expression Syntax now says a read through a reference that is not `required` is refused, that a `!= null` test in the same predicate does not guard it, and names the two repairs: make the rule the `then` of a `conditional` whose `when` is `record.<reference> != null`, or make the reference `required: true`. The § Conditional Validation example is now that guard. The file stays at its size: the new lines are paid by wording trims elsewhere in it that drop no rule. Nothing in the platform changes.
+- 034b8be: docs(skills): the data-hooks reference says a hook condition binds only `record` and `previous`, and which `previous` reads are refused on an insert event
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `condition` section of `skills/objectstack-data/references/data-hooks.md` and the hooks guide now state what build and publish refuse: a condition that reads any root other than `record` / `previous`, the acting user included (`current_user`, `user`, `ctx.user`; read the user in the hook body as `ctx.user`), and an unguarded `previous.<field>` read on a hook with an insert event (`previous != null && …`, `previous == null || …`, `has(previous.<field>)` and `previous.?<field>.orValue(…)` are safe, `previous.<field> != null` is not a guard). Nothing in the platform changes.
+- 297a245: docs(skills): objectstack-automation's `runAs` section states the organization rule for a run a guest's write fires
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `objectstack-automation`'s `SKILL.md`, § Failure routing & `runAs`, gains one bullet for the rule the platform already enforces:
+  
+  - A `runAs: 'system'` record-change run that a guest's write fires (a public form submission, or a write through an anonymous door) stays in that guest's organization, before and after an approval or screen decision. The decider does not widen that boundary.
+  - Such a run starts no `runAs: 'system'` child from a `subflow` or `map` step.
+  - What to write instead: start cross-organization work from a schedule, and declare a child started after the decision `runAs: 'user'`, so it runs as the decider.
+  
+  The entry does not grow: the bullet is paid for by removing sentences the bundle states elsewhere (the node table's `notify` pointer row and the `script` row's gloss, a clause of § Filter operands, one word of item 3 and the second sentence of item 4 under § Valid-but-silently-wrong, and the closing pointer of § Integrations). No rule is removed. Nothing an author can write changes.
+
 ## 19.0.0
 
 ### Patch Changes

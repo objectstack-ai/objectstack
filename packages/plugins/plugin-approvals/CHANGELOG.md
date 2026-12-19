@@ -1,5 +1,609 @@
 # @objectstack/plugin-approvals
 
+## 19.1.0
+
+### Minor Changes
+
+- 1555f9c: feat(approvals): a request that ends without its approval puts the record back to its values before the save that started it (`restorePriorValues`, default on)
+  
+  Clause-②: yes
+  Metadata-protocol: semantic — the default of a new key changes what every published update-started approval does.
+  
+  **Behaviour change for update-started approvals:** with the default `restorePriorValues: true`, an approval started by an update of a record now puts back the fields that save changed when the approval ends without being approved. Set `restorePriorValues: false` on the approval node to keep the submitted values, as before.
+  
+  What is new (ADR-0019 amendment R1 to R8):
+  
+  - **The node key.** An `approval` node may declare `restorePriorValues` (boolean, default `true`), beside `lockRecord`. The flow designer's approval panel offers it as a checkbox, checked by default, with its Chinese label and help.
+  - **When the record is put back.** A reject at any step (by an approver, by the revision limit's automatic reject, by an escalation's `auto_reject`), a recall (by the submitter, by an administrator's override, from the revise window), and an approval the platform abandons (the dead-run sweep, the close of a request whose run the engine ended, an approval abandoned between two steps). Never on an approve, a send-back or a cancel.
+  - **What is put back.** Every field the starting save changed, as the approval holds them, earliest value first. A field another writer changed while the request was pending is kept. A value the object declares closed is not written. A value already there is not written again. Values are compared as stored, so a date, a datetime, a decimal or a multi-select read back in another spelling is not taken for a change. A recall from the revise window also puts back the window's first changes.
+  - **How it is written.** One update of the record, attributed as the status mirror's write is, conditional on the values it decided on (an edit in between is read again). The object's rules and hooks run as on any update, and other flows bound to the object start off it. A refusal puts nothing back and the reject or recall stands.
+  - **It is the approval's own write.** The restore does not start a run of the approval's own flow, the flow the triggering save started: an approved 30% discount raised to 40% and rejected goes back to 30% without opening a new approval. Every other flow bound to the object, every hook, the audit log and every recompute see an ordinary update (the restore does not use `skipTriggers`). The update carries, as provenance, the request it restores and the approval's own flow, read off the approval's root run as the restore is written: `ExecutionContext.approvalRestoreRequestId` and `approvalRestoreFlowName`, surfaced to hooks as `HookContext.provenance.approvalRestoreRequestId` and `approvalRestoreFlowName`, in-process and in lowered hook bodies alike. Only the approvals plugin sets them, and they grant nothing; a write a hook makes through its `ctx.api` while the restore runs does not carry them. Where the root run cannot be read, no flow is held back and the plugin logs a warning.
+  - **What it tells.** One `restore` row on the request's trail (no actor), naming the fields put back and the fields skipped with their reason (`moved`, `closed_value`, `not_landed`) and any refusal. The decide, recall and send-back answers carry `restore` (additive). Where nobody is at the door, the organization's administrators are told of a refused restore. A request opened before prior values were recorded, or whose values could not be read, restores nothing and says which.
+  - **New contract members.** The audit kind `restore` (`APPROVAL_ACTION_KINDS`), `ApprovalRestoreOutcome`, `APPROVAL_RESTORE_SKIP_REASONS`, `APPROVAL_RESTORE_NOT_RECORDED_REASONS`, and the `restore_outcome` column of `sys_approval_action`. The field names a request's answer and trail row carry are served only to a reader who may read those fields.
+  - **The pre-image is the engine's.** The approval node now reads the pre-image of the starting save from the run's context, never from the flow variable `previous`, so no node of the flow changes what is put back.
+- 2f0afd3: feat(agents): an agent started by a record change stops before it loops (ADR-0165 D6)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #41531 — skills/objectstack-ai/references/agents.md (chain bounds: same agent, cap 5, a session or action-link decision restarts the count; replaces the "no chain bound exists yet" sentence from PR #41515)
+  
+  An agent whose trigger watches a record can now no longer start itself again, directly or through other agents and flows, without end. Every write an agent run makes carries an **agent chain**: which run started the series (`rootRunId`), the run that made this write (`runId`, `agentId`) and how many agent runs the series holds (`length`). A run started by a record-change trigger continues the chain of the write that started it; any other run starts a new chain of length 1.
+  
+  The chain rides the write wherever it goes: on the record hook's `provenance.agentChain` (a hook body built to run in the sandbox reads it there too, frozen, when it is a well-formed chain), into a record-change flow's run context, through a pause and a cold resume, into `subflow` children and `map` items, and onto every data operation the flow makes, whether it runs as the user or as the system. An approval step the flow pauses at keeps the chain with its request, and the approval's own writes to the record carry it: the approval status field it sets when the step opens, is decided, recalled or sent back, and the values it puts back after a reject or a recall. Jobs, outbound calls and scheduled flows carry none.
+  
+  Before an agent trigger starts a run off a write, it asks two bounds, after every other check:
+  
+  1. **Not the same agent.** If the write's chain says the nearest run was this same agent, no run starts. Only the nearest run counts, so agent A, then B, then A again is a hand-over back and is allowed.
+  2. **At most 5 runs.** If the chain already holds 5 runs (`AGENT_CHAIN_MAX_RUNS`), no run starts.
+  
+  When a bound stops a run, the trigger hands the host's agent-run dispatcher a **refusal** in place of the run, after the write commits: the same message, plus the chain and which bound stopped it (`'same_agent'` or `'chain_cap'`). `IAgentRunDispatcher` gains a required `refuse(refusal)` member for it. A chain that is present but unreadable starts nothing and is logged; it is never read as no chain.
+  
+  A person's decision ends the chain. When a paused flow resumes on an approval decision, the steps after it, and the approval's own writes for that decision, carry no chain if the decision was admitted in person: a signed-in session at the REST approve or reject route, or an action link redeemed from a notification. A decision admitted by an API key keeps the chain, and so do automatic, timed-out and delegated decisions, and any decision whose door did not say how it was admitted. The admitting door states this on the decision itself, server-set (`ResumeSignal.deciderCredential`); a request body cannot set it. The rule is one function, `decisionEndsAgentChain` in `@objectstack/core`, which the flow engine and the approvals service both ask.
+  
+  ```ts
+  // A host's dispatcher answers both hand-overs.
+  const dispatcher: IAgentRunDispatcher = {
+    async dispatch(message) {
+      // message.chain is the triggering write's chain, when there is one.
+    },
+    async refuse(refusal) {
+      // refusal.bound is 'same_agent' or 'chain_cap'; record it where people can see it.
+    },
+  };
+  ```
+  
+  Nothing an author writes changes: the chain is stamped by the platform and cannot be set by a request.
+- 8c1b17e: feat(spec,approvals,console): an action param may declare its own `lookupFilters`, and the Reassign and Set manager pickers no longer offer a person the server refuses
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up owed — skills/objectstack-ui/rules/actions.md, skills/objectstack-data/rules/field-types.md
+  
+  An action param may now declare `lookupFilters`, the entry shape of `FieldSchema.lookupFilters` (`{ field, operator, value, orEmpty }`). On a field-backed param the entries apply after the borrowed field's own, so a param narrows the picker it borrows and never widens it. A `{ $record: 'path' }` value reads the one row the action's dialog was opened on (a record page's header or a list row), as the server served it, so the path may also name a leaf of the object's `attachedOnRead` block (`viewer.reassign_refused_user_id`). With no single row (a bulk action) or an empty value, the entry is left out. The key is refused on a param that draws no picker (a `type` other than `lookup`, `master_detail`, `user` or `tree`, or an inline param with no `type`).
+  
+  ```ts
+  params: [
+    {
+      field: 'submitter_id',
+      name: 'to',
+      lookupFilters: [
+        { field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } },
+      ],
+    },
+  ],
+  ```
+  
+  The approval request row now serves `viewer.reassign_refused_user_id`: the submitter's user id when the step sets `excludeSubmitter`, or when the viewer may reassign only through the administrator override; `null` otherwise. The Reassign action's picker filters on it, so it no longer offers the person the reassign door refuses, and still offers the submitter where the door accepts them. The Set manager action's picker leaves out the user being edited. The door's refusals are unchanged; the pickers only stop offering what they refuse.
+  
+  New export from `@objectstack/spec/data`: `LookupFilterEntrySchema` with its `LookupFilterEntry` and `LookupFilterEntryParsed` types, the one entry schema both `FieldSchema.lookupFilters` and `ActionParamSchema.lookupFilters` use. In `@object-ui/fields`, `resolveActionParams` resolves a param's own entries against the dialog's row and no longer names `lookupFilters` as a resolved-only key; `@object-ui/types`' `ActionParam` admits the key by reference to the spec. Nothing to migrate.
+
+### Patch Changes
+
+- 2fdfb52: feat(plugin-approvals): a platform administrator finds, opens and decides the platform administrators' requests of every organization
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A request whose step routes to the platform administrators (`{ type: 'platform_admin' }`) lives in the organization of the record under review, which a platform administrator is usually not a member of. The approvals door now serves those requests to a caller in platform-administrator standing whichever organization the caller is working in: in the list and the count (`GET /api/v1/approvals/requests`), on the request by id with its timeline and attachments, and in a decision's answer. Requests already acted on under that slot (decided, or commented on as the slot) stay in sight too, each row names its organization, and a search term (`q`) finds them by the text the row shows, as it finds the caller's own organization's requests. Before, such a request was missing from the list, answered as missing by id, and a decision by id was recorded and then answered `500 READ_BACK_FAILED` without continuing the run; the decision is now answered and the run resumes. The steps after it act as the deciding administrator, who holds no permissions in the request's organization: a flow that declares `runAs: 'system'` completes, and under the default `runAs: 'user'` a step that changes that organization's records is refused, answered `500 RESUME_FAILED` with the decision kept and the run stranded and repairable, as for any approver who lacks the permission.
+  
+  The `approverId` filter also reads the caller's own user id as every identity the caller acts under: the email on their account, the positions they hold, and the platform administrators' slot when they have that standing. `approverId=<your user id>` alone lists everything waiting on you; other values match as before.
+  
+  Nothing else crosses organizations: other requests, the record itself, the generic data door and MCP (`GET /api/v1/data/sys_approval_request`, `query_records`), and the administrators' override are unchanged.
+- a6e397f: fix: the approval Slack DM and the approval e-mail link the request under one deployment-level public origin
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host that set only plugin-approvals' `publicBaseUrl` option got an absolute link in the approval e-mail and a Slack DM with no link at all: the e-mail read the option, the DM read only `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`. With both set to different addresses the two messages pointed at different hosts. And where both read the same environment variable they wrote that address differently: the e-mail kept the value as typed (host case, a default port), the DM normalised it. Both now read one origin, normalised once.
+  
+  - `@objectstack/core`: new public exports for the deployment's public origin (`packages/core/src/public-origin.ts`). `publicOriginService(ctx)` answers the kernel's resolver on the `public-origin` service slot, creating it on first ask. A plugin that owns a setting naming the deployment's address calls `register(registrant, origin)` in its `init()`; whoever builds a link that leaves the Console calls `resolve()` when it builds it. The answer is the registered origin, else `OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, then `OS_BASE_URL`, normalised once (`normalizePublicOrigin`: scheme and host lower-cased; default port, credentials, query and fragment dropped; sub-path kept; no trailing slash), and never a guessed `localhost`. Also exported: `createPublicOriginService`, `resolveEnvPublicOrigin`, `PublicOriginRegistrationError`, `PUBLIC_ORIGIN_SERVICE`, `PUBLIC_ORIGIN_ENV_NAMES` and the types.
+  - A deployment has one public origin. `register` throws `PublicOriginRegistrationError` when a second registrant names a different origin (`reason: 'conflict'`, naming both), when the value is not an absolute `http(s)` URL (`'invalid'`), or when it arrives after the origin was already read and would change that answer (`'late'`). Thrown from a plugin's `init()` it fails the boot. Registering the same origin again, in any spelling, is accepted.
+  - `@objectstack/service-messaging`: `MessagingServicePlugin` mounts the Slack channel with the resolver as its origin, asked on every delivery. A DM's link therefore follows a registered origin, and is absolute where only a registered origin exists. `deploymentOrigin` stays exported and answers what it answered before (the environment's address alone), now through core's chain; a host that mounts `mountSlackChannel` itself and passes no `getPublicOrigin` is unchanged.
+  - `@objectstack/plugin-approvals`: the `publicBaseUrl` option is registered as the deployment's public origin in `init()`, and the plugin builds its e-mail and action links under the resolver's answer from `start()` on.
+  
+  What an existing deployment can notice:
+  
+  - `publicBaseUrl` set, no address in the environment: the Slack DM now carries the link the e-mail carries. Before, it carried the title only.
+  - `publicBaseUrl` set beside a different `OS_AUTH_URL` / `OS_BASE_URL`: the DM link moves from the environment's address to the option's, the one the e-mail already used.
+  - The origin in approval e-mail links is now normalised: `https://App.Example.com:443/` is written `https://app.example.com`, and a query string or fragment on the configured value is dropped. A value already written as a plain origin, with or without a sub-path, is unchanged.
+  - A `publicBaseUrl` that is not an absolute `http(s)` URL used to force relative links even when the environment named an address. It now registers nothing, the plugin warns once at start, and the links fall back to the environment's address, or stay relative when there is none. The warning no longer repeats the rejected value.
+  
+  Nothing to migrate. Folding plugin-email's and the auth service's own origin chains into the resolver is a separate change.
+- 26ecc96: refactor(plugin-approvals): the approval service names a request's subjects and lookup targets through its one internal display module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The display composites are now in the same internal display module each `ApprovalService` builds once. They cover a subject's title and object label on an inbox row and for each notification recipient, the lookup fields a payload names, which of their target objects the reader is admitted to, and whether a free-text search may match inside a snapshot. The module reads the service's object-level read admission when it asks, so an admission attached after the service is built is the one used. In `@objectstack/spec`, the translation liveness ledger's evidence pointer for the reader-locale labels now names the file that declares them. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 942eff4: refactor(plugin-approvals): the approval service shows a request through its one internal display module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. How the approval service shows a request to a reader, at its leaves, now lives in an internal display module that each `ApprovalService` builds once. That covers the fields a reader is served and the snapshot redacted to them, a record's title, the names behind user ids and approver slots, an action row, object and field labels, the reader-locale labels, a position's declared label and a notification recipient's context. The module reads the service's field-visibility source and tenancy posture when it asks, so a source attached after the service is built is the one used, and it makes its system reads with the service's one system context. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- fefeb16: refactor(plugin-approvals): the approval service decorates inbox rows and renders action rows through its one internal display module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The inbox row's display fields (record title, submitter and approver names, object label, `payload_display` and `payload_labels`) are now attached by the internal display module each `ApprovalService` builds once, together with the check of whether a lookup target's declared exposure serves `get`. The same module renders an action row's step label and the platform's notes in the reader's language. `ApprovalService.localizeActionRows` keeps its signature and hands the rows to that module. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 45b8630: refactor(plugin-approvals): the approval service sends its notifications through one internal notifier module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The one notification fan-out every approval door sends through, the submitter's notice of how their approval ended, and the action-link pages' link to the Console's inbox now live in an internal notifier module that each `ApprovalService` builds once. The module reads the service's messaging slot when it sends, so a messaging service attached after the service is built is the one used, and it names records through the service's one display module. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 378fcff: refactor(plugin-approvals): the approval service cancels and wakes the runs around a voided request through its one internal runs module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The runs a request leaves behind when it ends with no decision (the batch above a revise-window item and its wake once a recall cancels the item, and the cancel of the run a record delete voided together with the subflow chain above it) are now handled by the same internal runs module each `ApprovalService` builds once. It reads the service's automation engine when it asks, so an engine attached after the service is built is the one used. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 259b4e6: fix(approvals): a next step opened in the same millisecond as the decision counts as later
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `flow_route.outcome` reads where a decided request's approval went from the requests its run opened after the decision. A request opened in the same millisecond as the decision's `completed_at` used to be dropped, so once the run ended the decided request read "the approval ended here" although a later step had opened. A tie with the decision time now counts as later. A sibling opened while the request was pending cannot tie, because it was opened before the decision. A row that records no decision time is still read from its opening, where a tie can be a sibling, so that reading stays strict. Only a decide, resume and open inside one millisecond reaches this, which in practice means the in-memory driver.
+  
+  The `outcome.ended` contract text and the approvals guide now name every kind of run that records no body checksum after a failed resume: a run that failed after its own resume, an ancestor whose pause a stranded descendant's failure consumed, and a run whose pause was too large to keep. Each of these was already answered `false`, and the answer does not change.
+- 259b4e6: fix(approvals): the record lock holds a by-id write that spells the record's id differently
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A by-id update of a record held by a pending, record-locking approval is refused `RECORD_LOCKED`. The lock looked up the request by the id as the writer spelled it, while the database can match a row more loosely: a numeric key asked as `"07"` reaches row `7`, and a case-insensitive collation lets `"ABC"` reach `abc`. Such a write could change a held record. The lock now also asks by the id of the stored row the write is about to change, which the engine has already read. A request filed under either spelling holds the write. Writes the lock already refused are still refused, and nothing it allowed before is refused unless the record is held.
+- c1c6f1d: fix(plugin-approvals): an approval step in a child run opens no request once its parent or root run has ended
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening: the exported `ApprovalAutomationSurface` gains an optional member, `hasSuspendedRun?: ApprovalResumeSurface['hasSuspendedRun']`, the pause read the approval step makes for a run above its own (a host that passes an engine without it judges such a run by its log alone, as described below).
+  
+  An approval step already refused to open a request on its own run once that run had ended while another branch of it went on. A step inside a child run (a `subflow` body or a `map` item) read only the child's run, which is live. So when a parent fanned out and one branch failed and ended the parent, a child run on another branch still reached its approval step after that: it opened a request and notified the step's approver, for a run tree nothing will resume. The engine then cancelled the child and the request was closed `recalled`, but the approver had already been asked.
+  
+  The step now also reads its run's parent and its root run. Where one of them has already ended (completed, failed, cancelled, timed out, refused or missed) and either logged a step after that end or holds no pause a decision could resume, the step refuses as it does on its own ended run: no request, no notice, nothing left pending; the step is logged as failed with a sentence naming the run that ended; that run keeps the status and error it ended with. Where an earlier step of the approval was already decided, the record ends `recalled` as on the step's own ended run, and the put-back names the run that ended.
+  
+  A parent or root that is still running, being resumed, or parked on the child opens the step as before. So does one whose log reads an end while it still holds its pause (a restored strand that parked again on this child, read on another replica or after a restart), and one whose pause cannot be asked (an engine without `hasSuspendedRun`, or a read that throws). A run between the parent and the root, in a tree three or more levels deep, is not read.
+- c019c17: fix(plugin-approvals): an SLA auto-decision that cannot be applied tells the approvers and the submitter instead of failing silently
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an approval step's SLA escalation is `auto_approve` or `auto_reject` and the decision is refused before it is recorded, the request stays pending. This covers a refusal by the decision admission of the service that owns the flow, and an approve missing a required decision output. Until now nobody was told: the escalation fires once, so no later sweep tried again, and the timeline showed only the configured action, as if it had been applied. Now the sweep takes the `notify` action instead. The pending approvers receive `approval.sla_breached`, and so does the submitter unless `notifySubmitter: false`; the submitter's notice names `notify` as the action taken. After the `escalate` row, the timeline gains a system line saying the automatic decision was not applied and why. The escalation still fires at most once, and its `escalate` row is still written first and left unchanged. A decision that was recorded before its flow failed to resume is decided and keeps its current behaviour.
+- 334088b: feat(approvals): members set their own out-of-office delegation from Account → Inbox → Out of Office
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Every member already reads, creates and edits their own `sys_approval_delegation` rows (no delete). They can now reach them: `@objectstack/plugin-approvals` contributes an **Out of Office** entry into the Account app's Inbox group (`nav_account_approval_delegations`), shown only where the object is registered. It opens a new `mine` list view of `sys_approval_delegation`, the caller's own rows (`delegator_id` is the caller).
+  
+  Setup → Routing & Approvals → *Delegations (OOO)* is unchanged for administrators and now names its `active` view explicitly, so it keeps opening every delegation; `mine` is declared after `active`, so a link that names no view also still opens the full list. The object's description, shown on both pages, gains one sentence saying each person sets up their own under Account → Inbox → Out of Office.
+  
+  New translation keys in every shipped locale: `apps.account.navigation.nav_account_approval_delegations` (`@objectstack/platform-objects`) and `objects.sys_approval_delegation._views.mine` (`@objectstack/plugin-approvals`); the description is re-translated.
+- 0a131f8: feat(approvals): a pending request says when it waits only on the administrators because its step named no one
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A served approval request (`ApprovalRequestRow`) gains `admin_rescue: true` while it waits only on the organization's administrators because its step's approvers named no one: `onEmptyApprovers: 'admin_rescue'` (the default), or a `'fallback'` whose `fallbackApprovers` named no one either. The request is pending, and every slot still pending is one of the administrators it opened on. A client can now tell the submitter and the administrators at the time that the step's own approvers were not found (for example, a position nobody holds), instead of a record header that reads as if the step's approver had the request. Why the slate named no one stays the request's timeline note, in the reader's language.
+  
+  The flag is absent everywhere else: when the step named someone, on a decided request, once the request is reassigned or escalated to anyone who is not one of those administrators, and on a request whose step named no one and that has no administrator to open on. Every reader of the request is served the same value.
+  
+  To tell a request still waiting on the administrators from one handed on, an `admin_rescue` request now records in its node-config snapshot the administrators it opened on (`__adminRescueNote.opened_on`). A request opened before this release has no such record, so it is never flagged: the flag is not guessed. Nothing else a request stores, and nothing an author writes, changes.
+- 7d8a50a: feat(approvals): an approval request carries the prior values and the reading of the record as it opened, served as the snapshot is
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `sys_approval_request` gains `prior_values_json` (ADR-0019 R3 and R8): the values the fields the run's triggering update changed held before that update, the record as the request opened, and the record as the request was sent back. The approval request row (`ApprovalRequestRow`) serves them as `prior_values`, `opening_reading` and `send_back_reading`. `prior_values` is `null` when the request holds none (the run was not started by an update of this record) and absent on a request opened before the column; `{}` is an update that changed nothing the set holds, or, as served, a set every field of which is withheld from the reader. Each value is narrowed per reader by the same field-level answer as the snapshot (`payload`), on the generic data door as on the approvals door: `prior_values_json` is served under the reader's field-level redaction on every read, whatever columns the read projects. Prior values are withheld whenever the reader's field answer is unavailable: on both doors, a reader for whom no field-level answer can be had, or whose redaction fails, is served none of the three; a system read is served them whole.
+  
+  The description of `payload_json` now says what it is: the run's own copy of the record, taken when the run started and the same on every request of the run. At a later step or round the record as that request opened is `opening_reading`.
+  
+  Every place that guarded the snapshot column alone now guards `prior_values_json` with it. On the generic data door, a reader withheld a field of the subject record who filters, sorts, searches or groups requests by `prior_values_json` is refused with `PERMISSION_DENIED` / 403, as for `payload_json`; the refusal names the column the query named. A query over the prior values follows the same withholding rule as their serving: a non-system reader for whom no field-level answer can be had is refused it the same way, while a query naming only `payload_json` is judged as before and a system read is not judged. The approvals door's `listRequests` and `getRequest` narrow the three readings per reader with the snapshot. `@objectstack/plugin-audit` omits `prior_values_json` from the audit log and activity copies of a request, as it omits `payload_json` (`SIDE_COPY_COLUMNS`).
+  
+  What a request writes, and when. The first request of an approval takes the prior values from the update that started its run: the fields that save changed, without the status field the approval mirrors onto, formula, summary and autonumber fields, credential-class and `internal` fields, and the engine's stamps. A request opened in a `subflow` under that run holds them too. A run started by a create, a manual submit, an action, an API call, a schedule, or a `map` item over another record holds none (`null`). Every later step and every later round of the same approval carries the set: each opening carries the sets of every earlier request of the approval merged, a field held on more than one keeping its earliest-held value, so a revision's growth reaches the next round whichever step the resubmission re-enters. Each request keeps its own reading of the stored record as it opens. A send-back keeps the reading as the revise window opens, and a resubmit or a recall from the window adds each field first changed inside the window, with the value it held when the window opened. A value the set already holds never changes. Nothing is restored yet: these values are recorded and served only.
+- df9fddd: feat(approvals,lint): `validate` reports a `restorePriorValues` that cannot act and a restoring reject that leads to another approval; a refused restore names its cause; the record's activity names the fields a restore put back
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - **Two flow-lint findings, both warnings that refuse nothing** (ADR-0019 amendment R6). `flow-approval-restore-cannot-act`: an approval node that writes `restorePriorValues: true` in a flow whose start is not a record update; the finding names the start. A node that leaves the key out is not reported. `flow-approval-restore-reject-reapproves`: an approval node whose restore is on (written or by default), in a flow a record update starts, whose `reject` edge reaches an approval node, itself included; the finding names the two ways out, a `revise` edge into an `approval_revise` node, or `restorePriorValues: false` on that node. Both rule ids are exported from `@objectstack/lint`, and `os explain` has an entry for each.
+  - **A refused restore names its cause.** The administrators' notice, the trail row's fixed sentence and the record's activity entry now tell a refusal by a rule or a hook of the app apart from the platform's three causes: the record could not be read, it kept changing through three attempts, or, on an object without `updated_at`, a value to put back was a list or an object the platform does not write without a condition. Each has its own sentence in every locale the plugin ships.
+  - **The record's activity entry of a restore, as served, names the restored fields narrowed per reader** (ADR-0019 amendment R5). The restored field names are never stored where a predicate can reach them: the stored entry names no field, and a read resolves them from the restore's own outcome. A reader is served, in the entry's metadata, `restored_fields`, the names (never the values) of the fields put back that they may read, and a reader with a locale reads the line naming them by their labels in that locale, as `GET /meta/object` serves the object's fields ("Restored to the values before submission: Amount, Note", 「已恢复为提交前的值：金额、备注」). A reader who may read none of them reads the plain line, and a field they may not read is absent the way a field never recorded is. A refused entry and one that put back no field name none.
+  - **An approval that put back no field is not drawn as restored.** Its activity entry reads "No value was put back to before submission".
+  - **A list's order counts outside multi-value fields.** A `json` or `text` value that differs from its value before submission only in order is now put back; a multi-select, checkboxes, tags or a `multiple: true` field still compares without regard to order.
+  - **Side-by-side steps whose revise windows overlap** put back the reading taken earliest, not the reading of the request that opened first. A send-back now stamps when its reading was taken (`send_back_read_at`, beside `send_back_reading` in `prior_values_json`).
+  - **An empty set outside the revise window is decided before the record is read**: no trail row, no answer, no notice, even where the record cannot be read.
+  - **`ScriptContext.provenance`** (`@objectstack/runtime`) declares `approvalRestoreRequestId` and `approvalRestoreFlowName`, which lowered hook bodies were already handed.
+  - The approvals door logs a warning where a restore row's fields cannot be read, instead of serving the row without them silently.
+  - `@objectstack/spec`: the contract's jsdoc names the three platform causes and the refused row's comment; the upgrade note of the changed default no longer lists a value already there among the skipped fields (it counts as put back).
+- d72d51c: Clause-②: no
+  Metadata-protocol: none
+  
+  A `user` approver named by email is now rerouted by that approver's out-of-office delegation. The delegation lookup matches the delegator by user id, so the email is first resolved to the id of the account that carries it; before, an email-valued approver never matched a delegation and the request stayed with the absent approver. With no delegation the slot still names the email as written, and id-valued and `field` approvers are unchanged.
+- 1645420: fix(plugin-approvals): the "no public base URL" warning comes with the first approval e-mail, not at every boot of a stack that sends none
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With no public address configured (none of `OS_AUTH_URL`, `OS_BASE_URL`, or the plugin's `publicBaseUrl` option), every boot warned that approval e-mails would carry a relative link, including every new project's `pnpm run dev` and `pnpm test`, which open no approval request and send no approval e-mail. That warning now comes once, when the first approval e-mail with a relative link is sent. An address that is set but is not an absolute `http(s)` URL is still warned of at boot, naming the variable. Links are built exactly as before.
+- 991b30e: fix(approvals): a recall tells the approvers and clears their bell; a returned request whose run ends is closed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **A recall tells the approvers it was waiting on.** Recalling a pending approval request used to tell nobody: the approvers heard nothing, and the "awaiting your approval" item in their notification bell stayed unread, pointing at a request that no longer waits on anyone. Now each approver on the request's pending slate receives one `approval.recalled` notification, in their own language, naming the record and the person who recalled it. The notifications that asked them to act on that request (the request itself, a hand-over, an out-of-office cover, a reminder, an escalation) are marked read for each of them, so the request no longer counts in their badge. `approval.recalled` is a new topic, registered with its label and description, so a notification preference or template can name it. A recall from the revise window waits on no approver and tells no one, as before.
+  
+  **A request left `returned` when its flow run ends is closed.** A run that ended while its request stood in the revise window (an operator cancelled it, a branch failed it, the process died under it) used to leave the request `returned` for ever, since no resubmit or recall could act on it without the parked run. It is now closed as a pending request of a dead run is: `recalled`, with an audit row that records nobody and names the run and how it ended, and the record's approval status field put back. The revise-window node closes it at once when the engine ends the run; the periodic dead-run sweep closes it where no end was told. Neither touches a round a resubmit superseded, a request whose last step was its resubmit, or one whose stranded continuation is kept for repair.
+  
+  **Widening on the package entry.** `ApprovalService.closeReturnedForEndedRun` and the optional `closer` parameter of `registerApprovalReviseNode` are new on the package entry.
+- 5edf1d2: feat(approvals): a restore row on the actions route says whether it put back nothing (`restore_unchanged`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `ApprovalActionRow` gains an optional `restore_unchanged?: boolean`. On a `restore` row, `GET /approvals/requests/:id/actions` now serves `true` when the restore put back no field (every field was skipped, or the write was refused) and `false` when it put back at least one. It is absent on every other kind, and on a restore row whose stored outcome could not be read ("not recorded", the same convention as `via_override`).
+  
+  Before, a restore that put fields back and one that put back none were written alike, with no comment, and the actions route served nothing that told them apart; only the record's activity feed did (its `unchanged` entry). The flag is read off the whole stored outcome in the same batched read that already serves the row's `restore` member, so it costs no extra query, and the activity feed and the actions route now judge "nothing put back" by one shared rule. It names no field, so it is not narrowed to the reader as `restore` is: it is the fact the activity feed already tells every approval reader. Nothing to migrate.
+- 5e170d4: fix(plugin-approvals): reassigning a request to someone already pending on its step is refused in the reader's language, naming the person
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An administrator who reassigned a pending approval request to a person already pending on that step was refused with an English sentence naming the person's raw user id, in every console language. The refusal is unchanged (`400 VALIDATION_FAILED`, the request and its approvers untouched) and its English `message` keeps its wording for developers and logs. It now also carries a `userMessage` in the reader's language that names the person by display name (a position by its label), says they are already a pending approver on this step, and asks to choose someone else, for example 「周静已是该步骤的待审批人，请选择其他人。」. When the name cannot be read, the sentence says "the person you chose" and never shows an id or an address. The texts ship in all eleven locales the approvals messages carry.
+- 2db81e2: feat(approvals): a manager who sends an AI-drafted record back can have the drafting agent redraft it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  ADR-0165 D6 says a person who sends a draft back may start the agent that wrote it. Before, a send-back (revise) kept the run's agent chain, so an agent that drafted a record and is started by the `returned` status was refused `same_agent`.
+  
+  Now a send-back made in a signed-in session ends the chain, as an approve or reject decision does (the engine also honours an action-link credential, but no send-back door marks one today):
+  
+  - The `returned` status write carries no agent chain, so the drafting agent starts as the first run of a new chain.
+  - The revise window's segment carries none either: the writes the run makes after the resubmission, and the resubmitted step's `pending` write, start agents afresh.
+  - The run keeps its identity: the segment still runs as the submitter, with the same grants.
+  - At the revision limit, such a send-back's automatic reject is read as the reject it records: the sender is its decider, and the chain ends.
+  
+  A send-back made with an API key, or by a caller no door marked, keeps the chain, as before. A recall is unchanged.
+  
+  `ResumeSignal` (`@objectstack/spec/contracts`) gains one optional member, `chainEndedBy` (a `DeciderCredential`): the credential of a person whose act ends the chain without naming a decider. The owning service sets it; it is read only on a signal that carries `RESUME_AUTHORITY_SERVICE` and names no `resumedBy`, so a value a caller supplies changes nothing. `decisionEndsAgentChain` (`@objectstack/core`) reads it the same way. The REST send-back route (`POST /api/v1/approvals/requests/ID/revise`) now marks the credential that admitted the caller, as the approve and reject routes do.
+  
+  The `HookContext.provenance.agentChain` description now says that a hook body run in the sandbox is handed a well-formed chain or none, never a malformed one.
+- 7a981f7: fix(recycle-bin): a record deleted while its approval was in progress is refused on restore with `409 RESTORE_APPROVAL_CANCELLED`
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A record can be deleted while its approval is pending; the approvals plugin then cancels the request with reason `record_deleted`. Restoring that record from the recycle bin brought it back still reading the in-approval status (for example `approval_status: 'pending'`), with no request left for anyone to decide, so the record could never leave that status through approval.
+  
+  The restore (`POST /api/v1/data/OBJECT/recycle-bin/ENTRY/restore`, `ObjectQL.restore`) now refuses such an entry with `409 RESTORE_APPROVAL_CANCELLED` and writes nothing; the entry stays in the bin. The refusal's `details` name the row (`object`, `recordId`), the approval's status field (`field`) and the entry (`entryId`). Every row of the entry is judged, so a detail row with its own approval refuses its master's entry too, and the Console's sentence names the record the restore would bring back. A delete that lands between two steps of an approval whose object closes on its outcome, where the decision is held back and the status still reads pending, is refused the same way. The Console shows the reason in the user's language.
+  
+  A recycle-bin entry's `deleted_at` is now the instant the delete started, before its cascade walk, rather than the instant the entry was written after the walk; `purge_after` follows it. The two differ by the walk's duration. An entry written before this release keeps the later instant, so on such an entry a cascade member whose approval the walk ended can read as ended before the delete and is not refused; the entry's root row is judged as above, and the gap closes as those entries are purged.
+  
+  Only a row that would come back reading `pending` in the status field the approval's node names (`approvalStatusField`) is refused: the platform judges only the status it writes. An approval whose node names no `approvalStatusField` is not judged, and its record restores as the delete left it. An app that keeps the approval's status in a field it writes itself leaves the record true before the delete starts, writing it back to a value that holds without the approval, such as Draft, in the `beforeDelete` of the record the delete names: the record's own when it is deleted itself; when it leaves through a cascade, the hook of the record that delete names, however many levels above it, because the recycle bin snapshots every cascade member before any member's own `beforeDelete` runs. A record the app wrote back to a non-approval value before the delete restores as before, and so does a record whose request was cancelled by an earlier delete of the same id. With no approvals plugin in the composition there is no such refusal.
+  
+  `RESTORE_APPROVAL_CANCELLED` is a new member of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` and of the error-code ledger under `@objectstack/objectql`. A client that branches on the restore refusal codes adds one case; a client that does not know it treats it as one more 409 refusal. Nothing to migrate. The `@objectstack/client` `restore` JSDoc now names `RESTORE_APPROVAL_CANCELLED` among the refusal codes.
+- aa69d0c: feat(messaging, approvals): a channel declares itself a chat channel, and an approval request goes to every chat channel the deployment mounts
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An approval request used to go by chat message only on the one chat channel the approval notifier named by its id. A chat channel another package adds was never asked. Now the channel says what it is, and the notifier asks every channel that says so:
+  
+  - **`MessagingChannel.kind`** (`@objectstack/service-messaging`). A new optional member. `'chat'` means the channel delivers to a person's own account in a chat product, a direct message to a user the person linked. The type of its values is exported as `MessagingChannelKind`. A channel that does not set it is not a chat channel and is asked for exactly what it was asked for before. The Slack channel declares `kind: 'chat'`.
+  - **`MessagingService.getChatChannels()`** (`@objectstack/service-messaging`). A new method. It answers the ids of the chat channels mounted right now, read per call like `getRegisteredChannels()`: a channel provider whose transport is absent is not listed.
+  - **An approval request reaches every mounted chat channel** (`@objectstack/plugin-approvals`). An `approval.requested` notice goes to the inbox, by e-mail, and to each id `getChatChannels()` answers. The approvals plugin's messaging view (`ApprovalMessagingSurface`) gains the optional `getChatChannels?()` it reads. As before, a recipient with no link on a chat channel is skipped there, not failed, and a chat channel that is not mounted is not asked, so nothing is refused or logged on every request.
+  
+  With no chat channel mounted, the request goes to the inbox and by e-mail, as before. With Slack mounted, it also goes by Slack DM, as before.
+  
+  To have a chat channel you ship receive approval requests, add `kind: 'chat'` to the channel object you register.
+  
+  A messaging service without `getChatChannels()` (another implementation of the view) is asked for no chat channel. `ApprovalMessagingSurface.getChannel?()` is no longer read by the notifier; it stays on the type, so a surface that spells it still matches.
+- 32cf777: Clause-②: no
+  Metadata-protocol: none
+  
+  Two administrator-facing messages are now in the reader's language and say what to do.
+  
+  - **Reassigning a request to its submitter.** When an administrator reassigns a pending approval to the person who submitted it, and the step sets `excludeSubmitter` or the reassignment goes through the administrator override, the refusal now carries a `userMessage` in the caller's language (en, zh-CN, ja-JP, es-ES and the other shipped locales). It names the submitter by display name instead of a user id, says why, and asks for someone else. The `VALIDATION_FAILED` code, the 400 status and the English `error` text are unchanged.
+  - **The upgrade-impact notice.** The notification raised after an upgrade (`system.upgrade_impact`) now lists each affected item itself: what kind, which item, what changed, and the suggested step. Its title and body are keyed text, rendered per recipient in their language from `@objectstack/plugin-security`'s own catalog, and the body no longer points to server log lines. When nothing in it needs the administrator's action, it says so. The payload's `counts` and `findings` are unchanged, and the server log still carries every finding for the operator.
+- 26ffcb1: feat(approvals): a refused restore row on the actions route names its cause (`restore_refused_cause`) and the refusing rule (`restore_refused_rule`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `ApprovalActionRow` gains an optional `restore_refused_cause?: 'app' | 'unreadable' | 'kept_changing' | 'unguarded'`. On a refused `restore` row, `GET /approvals/requests/:id/actions` now serves why the write was refused: `app` when a rule or hook of the app refused it, otherwise the platform's own cause (the record could not be read, it kept changing, or a value could not be written safely). It is absent on every other kind and on a restore that was not refused.
+  
+  Beside it, `ApprovalActionRow` gains an optional `restore_refused_rule?: string`: on a restore refused by the app, the name of the rule that refused the write, where the refusal names one. It is absent on every other row, on a platform cause, and on an app refusal that named no rule.
+  
+  Before, the cause was only in the row's `comment`, a fixed English sentence, so a client could not tell it to a reader in their own language. The cause and the rule are read off that same sentence in the existing restore-row pass, with no added query. Neither names a field or a value, and every reader of the row is already served the sentence, so neither is narrowed to the reader. Nothing to migrate.
+- dc4a308: fix(approvals): an approval request's snapshot is served under the reader's field-level redaction whatever the read projects
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An approval request's value-bearing snapshot columns are served under the reader's field-level redaction on every read of the generic data door (`GET /api/v1/data/sys_approval_request`, the by-id read, exports and the data tools), whatever columns the read selects. The snapshot of the submitted record now follows the same rule as the prior values and readings beside it: a reader is served only the subject fields they may read and are not served masked, under any projection; and when the redaction fails on a read, the snapshot is not served on it. Readers served every field, and system reads, see the snapshot as before. Nothing an author can write changes.
+- 1061c61: fix(approvals)!: the values a request holds of its record are served only where the reader's field answer can be had
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, stored row or metadata shape changes; what narrows is what a read serves a reader, and a value withheld from a reader has no rewritten form -->
+  
+  An approval request's values of its record (the snapshot, the prior values and the readings, and every member derived from them: `payload_display`, `payload_labels`, a title picked from the record) follow the record's own door. Where a field-visibility service is installed but cannot say which fields of the record a reader may see, none of them is served to that non-system reader, on the generic data door (`GET /api/v1/data/sys_approval_request`) and on the approvals door alike, and a query over them by that reader is refused (`403 PERMISSION_DENIED`). The record lock's refusal and a notification name the record without its title then. The generic data door withholds them without a sign.
+  
+  **BREAKING**: FROM: the approvals read served the values a request holds of its record whole when no field answer could be had for the reader. TO: they are withheld from a non-system reader when a field-visibility service is installed but cannot answer for that reader, and the approvals read serves `payload_withheld: true` on such a row.
+  
+  `ApprovalRequestRow` gains one optional member, `payload_withheld: true`, served on such a row so a client can say the values are unavailable for now instead of rendering an empty record. It is absent whenever any value is served, and on a system read.
+  
+  Unchanged: a reader with a field answer is served the values narrowed to it, a system read is served them whole, whether or not the service can answer for it, and with no field-visibility service installed the values are served whole, as the record is, on every read the last release served them on.
+  
+  `ApprovalService.attachFieldVisibility` (and the `fieldVisibility` option) also accepts a resolver asked on every read; a resolver that answers `undefined` means no field-visibility service is installed. A host that attaches its own source to `ApprovalService` whose field answer is `undefined` to mean "do not narrow" is now read as installed with no answer, and its non-system readers are withheld the values. Migration: attach a resolver that answers `undefined` instead (`attachFieldVisibility(() => undefined)`).
+- 4a20148: Clause-②: no
+  Metadata-protocol: none
+  
+  An elevated write made for a named person no longer carries empty `positions` / `permissions` beside that person's id, so a `runAs: 'user'` hook the write fires resolves the person's own grants instead of the member baseline the empty arrays used to leave it on. The write itself is authorized exactly as before.
+  
+  - Connector connection writes (connect, reconnect, revoke) also name the connection's organization, so the hook runs on the person's grants in that organization, with its members as peers. The organization scopes the write at the driver too; every row it addresses is already that organization's.
+  - An approval decision made through an emailed action link names the request's organization the same way, as the status mirror already did.
+  - Connector credential writes and the flow activation ledger write belong to no organization, so there the hook resolves the person's organization-less envelope: each of the person's memberships still lends its role name as a position, but no position or permission-set grant stored for an organization applies (what a role confers stays inside its own organization), the person is alone as peer, and platform standing applies where the person holds it.
+  
+  Hand-built contexts follow the same rule: carried arrays are kept as they are, even empty ones; leave them off, and name the organization as `tenantId`, to have the person's grants in it resolved.
+- bbc8b00: fix(storage,approvals): a file keeps the holder that took it first; approval action rows act in the request's organization
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  At the doors that hand a file to a record field — a record write's file fields, `IFieldFileService.claimFiles`, and the seed loader that claims through it — a file an attachment holds keeps that holder. A record write that names, in a file field, a file an attachment holds now gives that field its own copy, as it already does for a file another field owns; the attached file stays the attachment's. `IFieldFileService.claimFiles` refuses such a file with `409 RESOURCE_CONFLICT`, the answer it already gives for a file another field owns, and its published refusal list in `@objectstack/spec` now names both.
+  
+  An approval decision or comment that carries attachments is written in its request's organization, so a file copy made for it is stamped with that organization, as the action row is.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [083506e]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [1645420]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [2db81e2]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [4f9d413]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+  - @objectstack/spec@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

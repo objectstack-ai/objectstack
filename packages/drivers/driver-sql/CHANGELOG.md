@@ -1,5 +1,345 @@
 # @objectstack/driver-sql
 
+## 19.1.0
+
+### Patch Changes
+
+- f93438b: fix(driver-sql): MySQL column changes keep the rest of the column; TEXT column defaults follow the declaration; a PostgreSQL `NOW()` text default stores the UTC instant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three fixes to the SQL driver's schema sync.
+  
+  - **MySQL: a column change keeps the rest of the column.** Making a column nullable or NOT NULL (`storage.notNull` changed, applied by a publish or `os migrate apply`), or changing a `varchar` length, rewrites the column with `ALTER TABLE … MODIFY`, which drops whatever it does not repeat. It used to repeat only the base type, a character length and the nullability. A column lost its DEFAULT, so an insert that omitted the field stored NULL or was refused; a `currency` or other decimal column became `decimal(10,0)` and its stored values were rounded to whole numbers; a `datetime(3)` column lost its milliseconds; and a `varchar` length change made a NOT NULL column nullable. The column is now rewritten from what MySQL reports for it: its full type, character set and collation, DEFAULT, `ON UPDATE` and comment. Only the change asked for is applied. On a MariaDB server, which reports column defaults in a different form, the column is not rewritten this way: the change runs as before and logs a warning that the column's DEFAULT is dropped.
+  - **MySQL: a TEXT column's DEFAULT follows the field's declared `defaultValue`.** When the declared default changed or was removed, nothing reported it, and inserts kept storing the old value. A TEXT column created by an earlier release with no DEFAULT was not reported either, even when the field declares one. A changed default, a default removed from a nullable column, and a missing DEFAULT are now reported as `safe` and applied by the boot's safe reconcile, a publish or `os migrate apply`. A default removed from a NOT NULL column is handled like on any other column: `needs_confirm` or `destructive`. MySQL refuses `ALTER COLUMN … SET DEFAULT` on TEXT, so the column is rewritten with `MODIFY … DEFAULT ('value')`.
+  - **PostgreSQL: a `NOW()` default on a text column stores the canonical UTC instant.** A `text` or `varchar` column whose field declares `defaultValue: 'NOW()'` used to store the server's local timestamp as text (`2026-12-17 06:42:53.747569+08`). It now stores `2026-12-17T06:42:53.747Z`, the same text SQLite and MySQL store. This applies to columns created from now on. An existing column keeps its old DEFAULT, and rows already stored are not rewritten.
+- ccce3f1: fix(driver-sql): a `NOW()` default on a textual MySQL column stores the current instant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On MySQL, a field whose column is `varchar(n)` or TEXT (the string and text families) and whose `defaultValue` is `'NOW()'` now gets a working column DEFAULT: the current instant as canonical UTC text, `2026-12-16T22:41:49.647Z`, the same text the SQLite driver stores for such a field. Before:
+  
+  - a `varchar(n)` column (a `string`, `email`, `url`, `phone` or `password` field) was declared `DEFAULT CURRENT_TIMESTAMP`, which MySQL refuses on a non-temporal column, so `CREATE TABLE` failed with "Invalid default value" and the object had no table;
+  - a TEXT column got no DEFAULT at all: an insert that omitted the field stored NULL, and under `storage: { notNull: true }` it was refused ("Field … doesn't have a default value").
+  
+  The DEFAULT is an expression, which MySQL 8.0.13+ and MariaDB 10.2+ accept on TEXT. A column added to a table that already holds rows fills those rows with the instant of the change. Tables created before this release keep the column they have; PostgreSQL, SQLite, temporal columns and literal defaults are unchanged.
+- b3f4664: feat(spec): a field declares the field its value is suggested from on a create form (`suggestFrom`)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A field can now declare `suggestFrom: { field, transform }`: a record create form may suggest this field's value from another field of the same object, through a transform from a closed set. A Setup object's machine `name` declares `suggestFrom: { field: 'label', transform: 'slugify' }`, so typing the display name fills the API name, the way Studio's own create doors already do.
+  
+  - **The transform set is closed** and opens with `slugify` only: Chinese characters romanised as pinyin first, accents dropped, lowercased, every run of other characters one `_`, no leading or trailing `_`, a leading digit prefixed `n_`, at most 64 characters (`Sales Order` → `sales_order`).
+  - **A suggestion, not a rule.** The form stops suggesting once the person edits the field, it never runs when a record is edited, and no server door reads it. An import, an API write or a flow that omits the field gets nothing, and the object's own validations still judge the value saved.
+  - **Refused at parse** (every door: `defineStack`, `os validate`, the metadata save): an unknown transform or key; the key on a field a person does not write (`readonly`, `uiReadonly`, or computed: `formula`, `summary`, `autonumber`, or a field with an `expression`) or on any field type but `text`; a source that is the field itself or no declared field of the same object.
+  - **Field-level security:** a served object schema drops a field's `suggestFrom` when the caller cannot read its source field (`@objectstack/metadata-core`). `@objectstack/driver-sql` classifies the key as presentation: no column changes.
+  
+  No create form reads the key yet; the console half ships in a follow-up. Until then the declaration is checked and stored, and suggests nothing. Nothing to do for existing metadata.
+- e2cda71: fix(driver-sql): a read through a `controlled_by_parent` master in the legacy `namespace__name` form returns its rows instead of failing with `no such table`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A composed `ReadableIds` leaf names its parent object, and the SQL driver used that name as the table. An object in the legacy `namespace__name` form is stored in a table without the namespace (`crm__account` is stored in `account`). So a subquery over such a parent named a table that does not exist, and the whole statement failed. For example, a member listing the details of a `controlled_by_parent` object whose master is legacy-named got a database error instead of the rows its master grants.
+  
+  The driver now addresses the parent by its storage name, the name every other read of that object already uses. This covers the leaf's subquery, the related table of a grouped aggregate over a relation, and the catalog readings primed before either compiles (the PostgreSQL key type, SQL Server GUID columns and Oracle `RAW(16)` uuid columns), so a prime and its compile read the same table. Objects whose name is their table answer exactly as before.
+- 98b8f4f: feat(objectql): a by-id update can be made conditional on the values the caller read (`expect`, compare-and-set)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `IDataEngine.update` takes a new in-process option on a by-id update, `expect: { <field>: <value as read> }` (`UpdatePreconditionOptions` in `@objectstack/spec/contracts`). The write lands only if the stored record still holds those values, and the comparison is in the driver's own UPDATE statement, so an edit that lands between your read and your write is not overwritten, to the grain of the values you compare (an instant compares at 1 ms, below):
+  
+  ```ts
+  const row = await engine.findOne('account', { where: { id } }, { context });
+  // … work that takes a while …
+  await engine.update('account', { id, summary }, { context, expect: { updated_at: row.updated_at } });
+  ```
+  
+  - A match writes as any by-id update does: hooks, field security, read-only strips, `strictReadonlyWrites`, validation, formulas and the event are unchanged.
+  - No match writes nothing, runs no `after*` hook and throws `409 CONCURRENT_UPDATE` (`ConcurrentUpdateError`, branch on `code`), the code the data door's `expectedVersion` already answers. Its message reads "The record changed since it was read". Read the record again and decide whether to retry.
+  - Pass the value an engine read returned. Each key must be a stored field the object declares (or `id`, `created_at`, `updated_at`), and each value a string, finite number, boolean or `null` (stored empty). An empty `expect`, an operator, an array, a `Date` (pass its `toISOString()`), `undefined`, an undeclared field, a `formula` field, or `expect` on a `where` / `multi` update is refused before anything runs.
+  - An instant compares at 1 ms. On a `datetime` field and on `created_at` / `updated_at` the value is the ISO string a read returned (or epoch milliseconds), and it matches any stored value in that millisecond. PostgreSQL stores microseconds and a read presents milliseconds, so this is what makes `expect: { updated_at }` match there at all. Two writes inside one millisecond can leave `updated_at` reading the same; compare another field as well when that matters.
+  - `expect` is judged like a filter: a non-system caller cannot compare a `secret` or `password` field (`400 INVALID_FIELD` at `expect`), and with `@objectstack/plugin-security` mounted a field the caller cannot read is refused `403`, as a `where` on it is.
+  - In-process only, like `strictReadonlyWrites`: it is not part of the serializable `EngineUpdateOptionsSchema`, and no REST body can set it. A driver without a conditional `updateMany` writes unconditionally and logs a warning once, so the protection is only as strong as the driver under the object.
+  
+  Nothing changes for an update that does not pass `expect`.
+- 0a746e1: fix(driver-sql): a filter on a date-time value you read back now finds the row on PostgreSQL
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A read presents a `datetime` value to the millisecond, but PostgreSQL stores it to the microsecond, so a filter such as `where: { updated_at: <the value a read returned> }` matched no row there. The same applied to `$eq`, `$in`, `$ne` and `$nin`, and to any value the database stamped itself (`updated_at` on every update, a `NOW()` default). SQLite and MySQL store the millisecond itself, so they already matched.
+  
+  `driver-sql` now compares an instant on a declared `datetime` column at the millisecond a read presents, on every dialect:
+  
+  - `$eq`, and the bare `{ field: value }` form, match the whole millisecond: `col >= t AND col < t + 1 ms`.
+  - `$in` matches any of its members' milliseconds.
+  - `$ne` and `$nin` are the exact complements. As with every negative operator, a row with no value matches them.
+  
+  On SQLite and MySQL the rows returned do not change. A comparand that is not an instant (`null`, or text that is not a date-time) compiles as it did before. `$gt`, `$gte`, `$lt`, `$lte` and `$between` are not changed.
+- 03104b0: fix(cli, driver-sql): `os migrate organization-ownership --apply` finishes on a MySQL database created by 17.x
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a MySQL database a 17.x release created, the ceremony stopped at its column-drops step with 13 of 14 drops done: `sys_metadata.organization_id` was refused with "Column 'organization_id' has a generated column dependency", and the server then refused to start because the ceremony had not finished. The 17.x schema carried the overlay uniqueness of `sys_metadata` (`idx_sys_metadata_overlay_active`) on a STORED generated hash column that hashed `organization_id`, and MySQL does not drop a column such a column reads. The blocker also told the operator to run `os migrate apply --allow-destructive`, which refuses that drop.
+  
+  - **`@objectstack/cli`.** Before it drops a column, the column-drops step reads the generated columns that read it (MySQL) and applies the schema-drift entry for the index each one carries first, in its own call: the overlay index is rebuilt from today's declaration, `(type, name, package_id, bundle_member)`, with no `organization_id`. A column some generated column still reads is not dropped, and its blocker names that column. A failed drop's blocker no longer names `os migrate apply --allow-destructive`; it names the cause and says to re-run `--apply`. Re-running a stopped apply resumes it.
+  - **`@objectstack/driver-sql`.** Rebuilding a hash-shadow-carried index into a plain one (its new key fits MySQL's key length) now drops the old shadow column, which no index keys any more. It was left behind before, recomputed on every write and blocking the drop of every column it read.
+  
+  Upgrading a MySQL database from 17.x: run `os migrate organization-ownership --out PLAN`, review it, then `os migrate organization-ownership --apply --plan-file PLAN --backup-taken`. A database a previous attempt left with an unkeyed `idx_sys_metadata_overlay_active__hash` column gets a blocker naming the `ALTER TABLE sys_metadata DROP COLUMN idx_sys_metadata_overlay_active__hash` that clears it; then re-run `--apply`.
+- f5a9bd6: fix(driver-sql)!: tables created on MySQL and MariaDB compare text exactly
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is which rows a text equality or membership filter answers, and which values a unique text field and a text grouping treat as one, on MySQL-family tables the SQL data driver creates from this release, a database-side collation with no rewritten metadata form -->
+  
+  **BREAKING** for text comparison on MySQL and MariaDB. A table the SQL data driver creates there now gives its text columns a binary collation: `utf8mb4_0900_bin` on MySQL 8.0.17 and later, `utf8mb4_nopad_bin` on MariaDB 10.2.2 and later. When the table is created the driver reads the server's version and asks the server whether it has the name; a server that does not list it keeps the default (see below). On those tables text compares the way it does on SQLite and PostgreSQL: two values are equal only when they are identical, so case, accents and trailing spaces count. No switch restores the old behaviour: a deployment that chose a linguistic database collation for its sort order gets code-point order on new tables.
+  
+  - `$eq`, implicit equality, `$in`, `$ne`, `$nin` and `?field=value` on text stop folding case and accents. `{ status: 'ACTIVE' }` no longer matches `active`; `{ name: { $ne: 'northwind' } }` now keeps `Northwind`.
+  - A unique text field accepts values that differ only by case or accent (`Acme` beside `acme`), and a count grouped by a text field keeps them apart.
+  - Sorting on a text column becomes code-point order (`Z` before `a`, `Wonka` before `northwind`), as on SQLite. The spec has never promised an order for text.
+  
+  Not changed:
+  
+  - **Tables that already exist.** A table created before this release keeps the collation it was created with (the server default folds case and accents) until it is converted; nothing is converted at startup, and the operator-run conversion of existing tables comes with #41874's PR 2. Until then one database can hold both kinds: filters on an old table still fold, filters on a new one do not. A relation filter from an old table into a new one answers the right rows but cannot use the old table's index on that column, so it is slower until the old table is converted.
+  - **Databases that are not `utf8mb4`** (`latin1`, `utf8mb3`), a connection configured with another character set, MySQL older than 8.0.17, MariaDB older than 10.2.2, TiDB, and any server whose `information_schema.COLLATIONS` does not list the name: tables are created as before, and the driver logs one warning the first time it creates a table there, naming the reason and what to change. A server at 8.0.17 or later that lists `utf8mb4_0900_bin` takes it, whatever it calls itself, unless its version text names TiDB or MariaDB.
+  - **`sys_packages`.** The package service creates this table with its own DDL, not through the data driver. Its `id` and `version` columns name `utf8mb4_bin` there, and its other columns take the database's default collation; #41874's PR 2 covers it.
+  - **External datasources** on MySQL: tables the platform does not create follow the remote database's collation.
+  - `$contains`, `$startsWith`, `$endsWith`, `$like` and the other string operators were already case-exact on MySQL and are unchanged; `$icontains`, `$ilike` and search still fold ASCII case.
+- 5ba042d: fix(driver-sql): on PostgreSQL, a text column that still carries the old `NOW()` default is reported as drift and its default restated
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A field that declares `defaultValue: 'NOW()'` on a non-temporal type (`text`, `string`, `textarea`, …) gives a new PostgreSQL column a default that stores the UTC instant as text, `YYYY-MM-DDTHH:MM:SS.sssZ`, as SQLite and MySQL do. A table an earlier release built kept `DEFAULT CURRENT_TIMESTAMP` on that column, which stores the database server's local time as text (such as `2026-12-17 14:51:43.445089+08`) for every insert that omits the field, and the schema differ reported nothing.
+  
+  The differ now reports that column as a `safe` `set_column_default` entry: `os migrate plan` lists it, and a boot with `autoMigrate: 'safe'`, a publish of the object or `os migrate apply` restates the default. Rows already stored in the server-zone spelling are not rewritten.
+  
+  The recognition is exact: PostgreSQL only, the field declares `NOW()` on a single-valued non-temporal type, the column is `text` or `character varying`, and its default reads `CURRENT_TIMESTAMP` or `now()` in the catalog. A `timestamptz` column under a `datetime` field, and any other expression default, are left alone. SQLite and MySQL are unchanged.
+- 3306328: fix(driver-sql, driver-turso): a boolean filter on SQLite answers a cell stored as text by the boolean it reads as
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On SQLite (`SqlDriver`, both faces of `TursoDriver`, `SqliteWasmDriver`), every filter on a `Field.boolean` / `Field.toggle` now selects a cell holding the text `'true'`, `'false'`, `'1.0'` or `'0.0'` as the boolean that spelling names: `=`, `$ne`, `$in`, `$nin` and `$not`, on `find` and `count` alike. The row read (`find`, `distinct`, an aggregate group key) presents each of these cells as that same boolean, so a read and a filter always agree.
+  
+  Writes have stored these fields as `1` / `0` for some releases, and the local boot convergence rewrites older text cells. A cell could still hold the text where no convergence ran over it: the Turso remote face has none, and a boot that skips schema sync runs none on either face. Correctness no longer depends on a convergence having run (ADR-0053 D-B3, read for booleans); no stored row is rewritten by this change.
+  
+  A boolean column keeps its plain, indexable comparison once a boot proves it holds no such text: the local convergence proves it as before, and the remote face proves it with a read-only check at schema sync. Until then its filters read each cell as the boolean it spells. A numeric `1` / `0` comparand on a boolean field is bound like `true` / `false`, and selects the same rows as before. Nothing to migrate.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [2db81e2]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/observability@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

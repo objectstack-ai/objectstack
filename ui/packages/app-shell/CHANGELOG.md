@@ -1,5 +1,1906 @@
 # @object-ui/app-shell — Changelog
 
+## 18.7.0
+
+### Minor Changes
+
+- 37a76a9: feat(sharing): Setup's record shares name the sharing rule behind a rule grant (`widget: 'sharing-rule-ref'`)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A rule grant in Setup → Record Shares now shows the rule that made it, by its label: "Open deals to sales" instead of a rule's row id or machine name. Since each rule writes its own grant rows, an admin asking "why can this person see this record?" can now tell two rules apart and knows which one to edit. The All list now has the rule column next to Source, Rule Grants already had one, and on a phone each share's card names its rule too.
+  
+  A text field opts in with `widget: 'sharing-rule-ref'`. Its stored value can be a declared rule's name or an organization rule's `sys_sharing_rule` row id, and the console looks for both. A value that neither list holds is drawn as "Deleted rule", with the stored value in the tooltip. A row whose `source` is not `rule`, or a list that cannot be read, shows the stored text as before. `sys_record_share.source_id` declares the key, with `dependsOn: ['source']` so every list fetches the row's source. The column stays a text column, so nothing is stored or migrated.
+- 473dc1c: Clause-②: yes
+  Metadata-protocol: added
+  
+  A translation bundle can now translate a shared picklist's description: `picklists.NAME.description`, beside `label` and `options`. Before, the picklist node accepted only `label` and `options`, so a bundle carrying `description` was refused and the list's description stayed in the package's source language for every reader.
+  
+  - `@objectstack/spec`: the bundle schema accepts `picklists.NAME.description` (a string). `translatePicklist` applies it to the served picklist the way it applies `label`, along the locale chain, and a locale without it keeps the source description.
+  - `@objectstack/lint`: the translation walk records `picklists.NAME.description`, seeded from the list's authored `description`, so `os i18n extract` scaffolds it, `os i18n check` counts it, and Studio's translation table lists it. A list with no description scaffolds no row.
+  - `@object-ui/i18n`: `useObjectLabel()` gains `picklistDescription(picklistName, fallback)`, which reads `picklists.NAME.description` across the language chain and every app namespace.
+  - `@object-ui/app-shell`: Studio's picklist page draws the reader's translated description beside the source description, as it does for the label. Nothing is drawn where the bundle has no translation or it equals the source.
+- 103c54b: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A record page can now show the tasks and notes attached to its record. An object's `relatedLists` may name a child that points at records through a record pointer, a `text` field declaring `referenceVia` (the `object_name` + `record_id` pair `sys_task` and `sys_note` carry): `relatedLists: ['sys_task', 'sys_note']` draws a Tasks tab and a Notes tab listing the rows whose pointer names this record, read through the ordinary data path, with the child's own columns and the order of the child's default list view; done tasks are included. Such a tab appears only where an entry names it; an object with no `relatedLists`, or one that leaves it out, shows none, and there is no per-object switch. Name the child bare, or `child.field` when it holds more than one pointer; a bare name of a child that also has a `lookup` / `master_detail` field to the object keeps naming those lists alone, as before, so name its pointer as `child.field`. An object entry's `label` and `columns` work as for any list.
+  
+  `defineStack` (`os validate`, `os build`) and the metadata write door (`@objectstack/lint` `validate-related-list-refs`) now count a record pointer as an inbound relationship of every object, so such an entry is accepted; their refusal for a name that matches nothing says so and lists the pointer children among the relationships that exist. A field group's `relatedList` that names only a pointer list is refused with its own sentence (it used to get the unknown-name one): a pointer list is never a body table, so remove the group's `relatedList` and name the list in `relatedLists`. A field group naming a child's `lookup` / `master_detail` is judged exactly as before, whether or not that child also holds a pointer. A pointer whose `referenceVia` names no other field of its child is not counted. The built-in tab names (`sys_attachment`, `sys_approval_request`, `sys_activity`) and the activity-stream parts (`sys_comment`, `sys_audit_log`) keep their meaning. `@objectstack/spec/data` exports what both readers use: `isRecordPointerRelationship`, `isPointerRelatedListChild` and `fieldGroupPointerListRefusal`.
+  
+  On the record page, "New" from such a tab opens the task or note form with the pointer prefilled to this record and locked: the record is shown read-only, by name, with the read-only note under it, and the object-name half is not shown. Changing or clearing the link from that form is not offered.
+  
+  Tasks now have a default list, **By Due Date** (`sys_task` view `by_due_date`): every task you can see, done ones included, the soonest due first. It is the first view, so the Tasks list opens on it instead of Assigned to Me, and a record page's Tasks tab lists its rows in that order. Assigned to Me, Created by Me and All Tasks are unchanged, and Workbench's Tasks entry still opens on Assigned to Me.
+  
+  Behaviour change for every object: a related list inherits its order from the child's default list view. That default is the view item marked `isDefault` for the child; when there is none, it is now the first view the child's own object declares in `listViews` (as the `relatedList` field documentation already said), ahead of any view item that is not the default, so a view a tenant saves and shares does not reorder the child's related lists. A child with no inline `listViews` falls back to its first view item. A child that declares inline `listViews` and no default view item used to list its related rows in record-id order; its related tabs now follow its own first view's sort (for example, a user's Sessions, API Keys and Members tabs, newest first, and a record's Notes tab, most recently updated first). A child whose first view declares no sort is unchanged, and objects whose views come from a view file (`defineView`) already had a default and are unchanged.
+- baf4e8c: feat(ai): a customer agent's Background tab binds its AI service account, switches background runs on and off, and says why a run did not happen
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #41616 — skills/objectstack-ai/references/agents.md
+  
+  **Contract (`@objectstack/spec/api`).** A new pair of routes, `GET` and `PUT /api/v1/ai/agents/:agentName/background` (`ai-agent-background.zod.ts`):
+  
+  - `GET` answers `AiAgentBackgroundSchema`: the bound AI service account (or `null`) with its state (`ok`, `suspended`, `retired`, `no_seat`), owner and permission sets; the background switch with who changed it and when; `notRunningReason` when no background run would start now; the latest run, the count over the last 24 hours, and the latest refusal by the chain cap or the rate; `canChange`, the host's answer to whether the caller may change any of it; and optional `links` to the host's plan and seat pages.
+  - `notRunningReason`, in precedence order: `not_configured`, `free_plan`, `agent_disabled`, `agent_inactive`, `no_trigger`, `no_account`, `account_suspended`, `account_retired`, `no_seat`, `paused`.
+  - `PUT` takes a closed body, `{ accountId?, enabled? }`, with at least one of the two. Only an administrator of the agent's organization may send it; anyone else is refused 403 `PERMISSION_DENIED`. A refusal names its reason in `error.details.reason`: `account_not_found` (404), `account_not_agent` (422), `account_suspended` and `account_retired` (409), `free_plan` (409). Binding grants the account nothing.
+  
+  The run record (`AiAgentRunSchema`) now says what started a run, `trigger` (`test_panel`, `record_create`, `record_update`; absent reads as `test_panel`), and has a `skipped` status for a background run a check stopped before the model was called, with `skipReason`: `no_account`, `account_suspended`, `account_retired`, `agent_disabled`, `agent_inactive`, `agent_changed`, `paused`, `record_not_readable`, `same_agent`, `chain_cap`, `rate`, `free_plan`, `no_seat`, `budget_exhausted` or `check_unavailable`. `chainRootRunId` names the first run of the chain a run belongs to. `startedBy` is now optional: a run skipped for `no_account` ran as nobody. The runs list query (`AiAgentRunsQuerySchema`, still closed) gains `trigger` (`background` or `test_panel`), `status`, `writeBack` and `chainRootRunId`, applied by the server before paging.
+  
+  **Console.** The agent page has a fourth tab, Background, after Runs and shown to the same people. Its label reads "Not running" while no background run would start. The tab shows one status line for the reason with one next step (bind an account, resume, bind another account, manage seats, see plans, set it in the form), the account card with Change and a link to assign permissions, the switch, and the published trigger, marking a draft that changed it. When `canChange` is false the tab is read-only and says who can change it. The Runs list adds "Started by" and "Run as" columns, a Skipped status with its reason under the row, a chain-start link for a run the chain cap or the rate stopped, and Background and Skipped filter chips. Every chip, the existing ones included, is now the route's own filter.
+- 6cb499d: feat(spec,ui): an action declares the toast tone of each outcome (`outcomeSeverity`), so bad news is no longer a green success toast
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  An `api` or `script` action that declares `outcomeMessages` may now declare `outcomeSeverity` beside it: a map from the same outcome name to one of `info`, `success`, `warning`, `error`. The toast that shows the outcome's sentence takes that tone; an outcome left out, and every action that declares no map, is shown as a success toast exactly as before.
+  
+  ```ts
+  outcomeMessages: {
+    delivered: 'Test delivered: the receiving system answered {{ result.responseCode }}.',
+    not_delivered: 'Test not delivered. Reason: {{ result.error }}',
+    sending: 'Test sent, but the receiving system has not answered yet.',
+  },
+  outcomeSeverity: { not_delivered: 'error', sending: 'info' },
+  ```
+  
+  The tone changes the toast's style only. An outcome means the work was done and says how it went, so refresh, `onSuccess`, chains, Undo and the returned result run as for any success; when the work was not done, the handler answers a refusal, which shows the failure toast and stops a chain. The console reads only the outcome name the handler answered, never another field of the answer.
+  
+  Publishing refuses a value outside the four, an entry that names no `outcomeMessages` entry, and the key wherever `outcomeMessages` is refused: on a `url`, `modal`, `flow` or `form` action, beside `resultDialog`, and beside `operation: 'update'`. `outcomeTone` is answered with the rename to `outcomeSeverity`.
+  
+  - `@objectstack/spec`: `ActionSchema.outcomeSeverity`; the `outcomeMessages` describe now calls the map result copy. The Studio action form offers the key as JSON next to `outcomeMessages`.
+  - `@object-ui/core`: the runner's success toast takes the declared tone (`declaredOutcomeSeverity`); `ActionDef` declares the key, derived from the spec.
+  - `@object-ui/components`: `action:button`, `action:icon`, `action:group` and `action:menu` forward the key to the runner. `@object-ui/types`: `UIActionSchema` declares it.
+  - `@object-ui/app-shell`: the console's error and info toasts keep the description and Undo a success toast carries, so a toned outcome loses neither; switching an action's type in Studio clears the key with `outcomeMessages`.
+  - First users: the webhook "Send Test" shows "Test not delivered" as an error toast and "still sending" as an info toast; the five invite actions show an invitation created on a server with no mail (`link_only`) as a warning toast.
+  
+  Nothing to migrate.
+- b9e6c45: feat(actions)!: a page action can send the viewer's browser time zone, `${ctx.browserTimeZone}`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41330
+  
+  <!-- adr-0087: registered action-target-browser-time-zone-misspelling-refused -->
+  
+  An action `target` may now carry `${ctx.browserTimeZone}`: the viewer's IANA time zone as the browser reports it (for example `Asia/Singapore`), percent-encoded like every other `${ctx.X}` hole. A create action can hand it to its endpoint, `target: '/api/v1/auth/organization/create?timezone=${ctx.browserTimeZone}'`, so the record it creates starts in the creator's zone rather than UTC.
+  
+  - **Console.** The action runner fills the hole for a target the browser calls or opens itself (`@object-ui/core`, `readBrowserTimeZone()`). A same-origin declared `api` action goes through the action door, which rebuilds the request from the declaration, so the console sends the zone with the click as a new optional `browserTimeZone` member of the `POST /api/v1/actions/:object/:action` body (`createServerActionHandler`'s new `browserTimeZone` option; `@object-ui/app-shell` sends it on every api door click). A zone the browser reports that is not shaped like an IANA name (an offset such as `+01:00`) is withheld, so the door never refuses an unrelated action for it.
+  - **Action door.** `@objectstack/runtime` fills `${ctx.browserTimeZone}` from that member. A call that sends none (an agent over MCP, a REST call without it) is refused 400 naming the hole, as for any hole the door cannot fill, and the target is never called. A `browserTimeZone` that is not an IANA-shaped name is refused as an invalid body, as the refusal states. The zone is never added to the forwarded body.
+  - **Spec.** `ACTION_TARGET_CONTEXT_MEMBERS` / `ACTION_TARGET_CONTEXT_DESCRIPTIONS` (`@objectstack/spec/ui`) document the `${ctx.X}` scope both engines fill; `misspeltBrowserTimeZoneHole()` names a near miss.
+  
+  **BREAKING** accept-set narrowing of the action schema (every authoring door and `os validate`): a `${ctx.X}` hole whose X misspells `browserTimeZone` (`timezone`, `timeZone`, `time_zone`, `tz`, `browserTimezone`, `browser_time_zone`, `browserTz`, `browserZone`, `userTimeZone`, `userTz`, `clientTimeZone`, `localTimeZone`, `ianaTimeZone`, in any case and with or without `_`) is refused at parse, naming `${ctx.browserTimeZone}`. It is held on an action's `target`, an `element:button`'s inline action `target`, and the `target` of a page's `action:button` / `action:icon` block and of an `action:group` / `action:menu` member. Before, unless a host supplied its own `context.ctx` member of that name, such a hole was blanked by the console (an empty value, silently on a page block) or refused by the action door at the click. A host's own `ctx` member of one of these names is refused too and must be renamed; every other `ctx` hole is untouched, a host member of any other name (`zone`, `region`) included. No first-party stack carries one.
+  
+  Fix: write `${ctx.browserTimeZone}`. `os migrate meta --from 18` lists the entry `action-target-browser-time-zone-misspelling-refused`.
+  
+  It is not the organization's reference time zone (`ExecutionContext.timezone`), which the server reads from its localization settings.
+- 05a5cfc: feat(spec,ui): a field group that places a related list declares how many blank lines it starts with on the create form
+  
+  Clause-②: yes (widening: a new optional key on `ObjectFieldGroupSchema` and on the `object-master-detail-form` details entry)
+  Metadata-protocol: added
+  
+  **The key.** A `fieldGroups` entry with `relatedList` takes `initialRows`, a whole number of at least 1. The parent's create form then opens that table with as many blank lines, so a sales order starts with a line ready to fill instead of "No items yet" and an Add click. It is refused at `fieldGroups[i].initialRows` on a group without `relatedList`, and absent means no starting lines, as before.
+  
+  **How a starting line behaves.** It is the line Add makes: every column empty, the child object's static defaults over them, and untouched until someone edits a cell. An untouched line is not saved and its empty required cells are not flagged; the save's notice counts it with the other blank lines it skipped. The edit form shows the stored lines and adds none. A table drawn as a list with a per-row form (`inlineEdit: 'form'`) starts empty, and the count is capped at the collection's `maxRows`. After "create another", the next record opens on its starting lines again.
+  
+  **The block entry.** The `object-master-detail-form` details entry gains the same `initialRows`, with the same meaning; the console fills it from the placing group, and a page author can write it on the block. `@object-ui/types`' `ObjectFormSchema.subforms` entries carry it too.
+  
+  **Studio.** The object metadata form's field-group repeater offers it as an Initial Rows row, labelled and explained in every translated locale.
+  
+  Nothing changes for metadata that does not write the key.
+- 71acf59: fix(app-shell): with no `relatedLists`, a record page's related-list tabs follow the order the lists are declared in, not "master-detail children first"
+  
+  Clause-②: yes
+  Metadata-protocol: semantic
+  
+  Who sees it: anyone opening the record page of an object that declares no `relatedLists` and has both `master_detail` and `lookup` children.
+  
+  - **Before:** the tabs were ordered by the type of the relationship: every `master_detail` child first, then every `lookup` child.
+  - **Now:** the tabs follow one declaration order: the child objects in the order the stack serves them, and each child's relationship fields in its field order, whatever their type. A `lookup` child declared before a `master_detail` child now has its tab first.
+  - **Unchanged:** a declared `relatedLists` keeps its own order. Which lists show, their titles, columns and body-table placement are unchanged. Lists that a declared `relatedLists` does not name but still keeps (body tables, another package's lists) follow the named ones in the same declaration order.
+  - **To keep a particular order**, declare it on the parent: `relatedLists: ['task', 'note']`. A reader who rearranged the related tabs keeps their arrangement; the page offers to restore the new default order.
+- c979ba5: feat(spec): `relatedLists` accepts the bare entry `'*'`, "the remaining lists here, in default order", so naming one list no longer takes over the record page's tab list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An object's `relatedLists` may now hold `'*'` once. Every related list the page would show with no `relatedLists` that no other entry names is drawn at `'*'`, in registration order, as it is drawn with the key absent: a group-placed table keeps its tab, and a list another package brings and does not place lands there. A built-in tab no entry names keeps its absent-key place (attachments still only where the object enables files). A record pointer list still shows only where an entry names it, and `relatedList: false` on the FK still hides a list.
+  
+  - `['*']` draws the page an absent `relatedLists` draws, except that a list another package places with its extension's `place` entry is placed (placement applies only to a declared `relatedLists`): right before `'*'` when it has no anchor or a missing one, with the entry's `label` / `columns`.
+  - `[{ list: 'opportunity', label: 'Deals' }, '*']` titles one list and puts it first without hiding the others, also a list a child adds later.
+  
+  `'*'` is written only bare, only in an object's own `relatedLists`, at most once. A second `'*'`, `{ list: '*' }`, `'*'` as a field group's `relatedList`, as an extension's `place` anchor, or in the paired `.custom` package's `relatedLists` is refused, naming its location.
+  
+  Readers: the record page's derivation and tab row, the server folds (an extension's unanchored list placement goes right before `'*'`; the `.custom` arrangement carries the owner's `'*'`), Studio's object settings (a 「Remaining lists」 row) and record-tabs editor (keeps `'*'` unless the draft hides a tab), whose hint strings now name the default order as registration order.
+- 7ad933a: feat(ui): the badge takes a `tone` — neutral, info, success, warning or danger — also from page metadata
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A status chip picks its colour pair with one prop instead of a run of colour classes. `tone` is drawn from the status pair tokens (a subtle background and its text colour, light and dark), on the badge's own 12px text, 16px line, weight 500 and pill shape. When `tone` is set it alone decides the colours; `variant` keeps its meaning when it is not.
+  
+  - **`Badge` component** (`@object-ui/components`): `tone` prop, also on `badgeVariants`.
+  - **`badge` block**: a `tone` input, declared on the strict authoring face; any other word, `error` included, is refused at the parse.
+  - **`hero` block**: `statusTone` gains `info` and draws through the badge's `tone`, so its five colours are the same tokens.
+  
+  No existing badge is restyled; a page that sets neither key draws as before, except the hero status chip, whose four existing tones now use the status pair tokens instead of 15% tints of the theme colours.
+- 94650e7: feat(ui): `utility`, `home` and `app` pages draw a centred content column with the page title inside it (ADR-0167 D2, D3, D7)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A metadata page of type `utility`, `home` or `app` is now a column page. Its title, its description and every region sit in one centred column whose content box is 720px wide, or 960px when the page holds a table anywhere in its tree (a grid, a list view, a data table, a related list, line items or a row table, a hidden tab included). The width is derived from the page's blocks; no key picks it. The renderer draws the page's `label` as the page's one `h1`, first in the column, at 24px with a 32px line (20px with a 28px line below 768px), semibold, with the `description` under it at 14px in the muted colour. A titled `page:header` in a region takes the title's place at the same size and is no longer stepped down to an `h2`. Side padding is 16px below 768px and 24px from 768px up. The title's size is one stylesheet rule, `.page-title`, in both the console sheet and the library sheet.
+  
+  The console's page route no longer draws the title or the description in its header on a column page. Its 44px bar shows the page's name as plain text, not a heading, with the actions and the button group on the right (`PageHeader` `posture="column"`, which also outranks Setup's posture). List and record pages, dashboards and reports are unchanged.
+  
+  `@object-ui/components` exports `pageColumnWidth`, `PAGE_TABLE_BLOCK_TYPES`, `PAGE_COLUMN_TYPES` and the type `PageColumnWidth`. `PAGE_TABLE_BLOCK_TYPES` names the table, pivot, grid, list-view, related-list, line-item, row-table, tree, object-view, report and timesheet blocks. The Studio page designer reads them, so its canvas is as wide as the column the page will draw.
+  
+  What changes on a page nobody edits:
+  
+  - **Region pages that narrow.** Every region page of type `utility`, `home` or `app` that does not declare `width: 'full'` on its `main` region is now drawn at 720px or 960px, down from 896px (`utility`), 1536px (`home`) or 1280px (`app`). To keep the full width, add the one existing key: `regions: [{ name: 'main', width: 'full', … }]`. A source page (`kind: 'html'` / `'react'`) keeps the cap its type had.
+  - **The title and the description are drawn inside every column page on a desktop.** Until now, from 768px up, the console's header held them and the page drew neither. A page that built its own heading from other blocks, or a source page whose source writes its own `h1`, now shows the name twice until that heading is removed or made an `h2`. The showcase's three React pages that wrote one (Task Desk, Renewals Pipeline, CRM Workbench) no longer do.
+  - **The page's name is on screen twice from 768px up**: small, as plain text, in the 44px bar, and as the title in the column. The bar stays put while the page scrolls, so it still names the page once the title has scrolled away. A phone draws no bar and shows the name once.
+- a9ed809: feat(ui): a `row-table` column draws its value as a status badge — `format: 'badge'` with a `tones` map
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `row-table` column can now set `format: 'badge'`: each cell is drawn as a status chip in one of the five badge tones (neutral, info, success, warning, danger), so a status column such as an invitation's state no longer needs hand-assembled colour classes.
+  
+  - `tones: { value: tone }` picks each value's colour; a value the map does not name is drawn `neutral`.
+  - The chip's text is the value's label from the column's optional `enum` map (a string or an inline translation map), else the value as written. A missing, `null` or empty value draws "—" and no chip.
+  - A tone outside the five words, `error` included, is refused at the parse; `tones` on a column that is not `badge` is refused too.
+- 0403382: feat(ui): a `row-table` row action can mark itself destructive with `variant: 'danger'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `row-table` row action takes `variant: 'danger'`, the object action's own key and value (`ActionSchema.variant`), for an action that destroys or revokes something, such as removing a member from an organization. Its menu entry is drawn in the destructive colour, as the list view row menu draws a danger action, and its `confirmText` confirmation asks with a destructive confirm button, as the record page's Delete does. A row action without `variant` draws and asks exactly as before.
+  
+  `danger` is the one value taken: every row action is an entry in the row's "⋮" menu, so the button styles `primary`, `secondary`, `ghost` and `link` would draw nothing different. Any other value, `destructive` included, is refused by the zod arm at `variant` and by the block's error panel naming the key.
+- 048f5b5: feat(ui): a `row-table` row action collects inputs in its dialog, a column draws a second line, and each row is a card on a phone
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  Three additions to the page `row-table` block, so a page that lists rows from an API answer (an AI employees page, say) can turn a row off with a reason, show who did it, and be used on a phone.
+  
+  - **Row action inputs.** An `api` row action may declare `params: [{ name, label, type, required?, placeholder?, helpText?, defaultFrom? }]`, with `type` one of `text`, `textarea` or `tags` (a list of strings, sent as a list). The inputs are drawn in one dialog headed by the action's `confirmText` (no separate yes/no question first), an empty required input keeps the dialog open with a sentence naming it, and what was typed is sent beside the action's `values`. `label`, `placeholder` and `helpText` take a string or an inline translation map, like `label` and `confirmText` already do. An input may start from a row value: `defaultFrom` is a dotted path into the row (a `tags` input takes the strings of a list there, so a dialog that edits an AI's grants opens with its current ones). Under a host whose action runner has no param-collection handler the dialog cannot be drawn, so the block does not run such an action and the row shows that it failed, instead of sending it without its inputs. An input on a `url` action, an input type outside the three, an input named like a `values` key or `recordId`, and a repeated input name are refused, by the zod arm and by the block's error panel.
+  - **A second line in a cell.** A column may declare `secondary: [{ path, label?, format? }]` (1 to 4 parts): a muted line under the value, its parts joined by " · ", each a row value led by its optional word and drawn as text or, with `format: 'datetime'`, as an instant. A part whose value is missing is left out, and the line is drawn only when one part has a value.
+  - **Phone layout (every `row-table`).** Below `md` each row is a stacked card: the first column with the row's "⋮" menu in the corner (a 44 px target), then every other column as its label and value; a row that offers no action draws `rowActionsFallback` on its own line under the first column. Before, the table kept its columns in a sideways scroller, so a row's status and its menu were off the first screen.
+  - A `row-table` that declares none of the new keys draws as before from `md` up; below `md` it draws the cards, which is why this is declared `semantic`.
+- 71b10e5: feat(ai): binding an AI service account that already serves another agent is refused with a named reason, and the Background tab warns when the bound account cannot do the write-back
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #41616 — skills/objectstack-ai/references/agents.md
+  
+  **Contract (`@objectstack/spec/api`, `ai-agent-background.zod.ts`).** Two optional widenings of the background routes; a host that answers neither still parses.
+  
+  - `AiAgentBackgroundRefusalReasonSchema` gains `account_bound_elsewhere` (409 `RESOURCE_CONFLICT`): the account already serves another agent, on a host that holds each account to one agent. It ranks after `account_retired` and before `free_plan`. Binding the account the agent already has is not refused. `error.details.boundAgent` (`{ name, label? }`) names the other agent only when this caller would be admitted by `GET` on that agent's own background route, judged in the scope that agent lives in; otherwise it is absent and the host names that agent nowhere in the answer, `message` included.
+  - `AiAgentBackgroundSchema` (the `GET` answer and the answer to a `PUT`) gains optional `writeBackAccess` (`AiAgentBackgroundWriteBackAccessSchema`): `ok`, `cannot_read_object` or `cannot_edit_field`, the host's check of the bound account's own object and field grants against the object and field of the published definition's `writeBack`, given whether or not a trigger is published. It never covers record-level access: under `ok`, a record the account's sharing or row rules hide is still skipped as `record_not_readable`. Absent when the host made no check. The set is closed, so a value added later is a change clients see.
+  
+  **Console (`@object-ui/app-shell`, `@object-ui/i18n`).** The bind dialog says why the account was refused, naming the other agent when the host does (en and zh-CN). Under the bound account, the Background tab warns when the host reports that the account cannot read the write-back object or cannot edit its field, beside the existing "Assign permissions" link; a viewer who cannot change the binding reads that an organization administrator must assign them. Nothing is drawn for `ok`, for no reading, or when the page does not know both write-back names. The console drops a `writeBackAccess` value it does not know instead of refusing the answer. While the Background tab is shown, it reads the state again when the person comes back to the page (window focus or the page becoming visible); a re-read that fails keeps the state shown, and a re-read that started before the latest change was saved is dropped.
+- 13d304a: fix(console): the list deep link follows the page-address rule: an address opens a dialog or a confirmation, never runs an action directly
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  - **A nav entry's `runAction` opens the action's dialog or confirmation on arrival.** Landing on an object list whose address names one of its toolbar actions (`?runAction=NAME`, which a nav `runAction` writes) opens what a press would put in front of the person first: the action's parameter dialog or its confirmation. The person still fills in the dialog or confirms, and cancelling runs nothing. An action that asks nothing first (no `params` and no `confirmText`) is not run and nothing opens; the list draws as usual, and a development build says on the console that the link opens nothing. A disabled or hidden action, and a name no toolbar action carries, open nothing. The environment list's create link is unchanged in what a person sees: the create action asks for a name, so its dialog opens as before. To keep a link that lands on an action, give the action a `confirmText` or its `params`.
+  - `@objectstack/spec`, `@object-ui/types`: the `runAction` description and its docs say what it does: it opens the action's dialog or confirmation on arrival.
+  - `@object-ui/components`: the `autoTrigger` flag that `action:button`, `action:icon` and `action:menu` consume now opens only. Each renderer builds the payload a click would hand to `execute` and executes it only when `addressOpens` answers true for that payload: `asksBeforeRunning` from core, counting the parameter dialog only when the runner has a param collection handler to show it. A host `onClick` callback is never called from the flag, and a disabled action does not open (it opens once if it becomes enabled while the flag is still set). A click is unchanged.
+  - `@object-ui/core`: exports `asksBeforeRunning(action)`, the runner's own test for whether `execute` asks before it runs (a confirmation, or a parameter dialog), and adds `ActionRunner.hasParamCollectionHandler()`.
+
+### Patch Changes
+
+- a3369f4: fix(console): a screen flow dialog over a record page keeps its step when the page changes under it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A multi-step screen flow opened from a record page now stays on the step it is on, with the values typed into it, when the page changes under the dialog: the browser's Back or Forward to another record, or any other navigation the dialog did not make.
+  
+  Before, the dialog went back to the flow's first screen, with its inputs and a live Next, over a run that had already moved past it. The record page draws a loading state on every record change, and the dialog was drawn inside the page, so it was rebuilt from the step the run first paused on. Pressing Next then sent the first screen's values to a run that was already on a later step.
+  
+  The record page now draws the dialog beside the page rather than inside it, so the page's own redraws no longer touch it. Following a record link on the dialog's result screen still closes the dialog and completes the run, as before. No prop or metadata changed. Nothing to migrate.
+- 5118dcd: fix(studio): an item created on the metadata create page no longer replaces a same-name item another writer published first
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The metadata area's create page (used to create a permission set and every other type that is created there) now publishes the new item as a create (`If-None-Match: *`, beside the existing pin on the draft the create wrote). An item another writer published under the same name in the same package, between the create's draft write and its publish, is refused instead of being replaced. The create's own draft is taken back, the page stays on the create form, and the author is told the name is taken, in the same sentence a taken name gets when the draft write itself is refused. No prop or metadata changed. Nothing to migrate.
+- ab7df9d: fix(studio): a new object or automation whose name another writer publishes first is told the name is taken
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The metadata list's create dialog for an object and for an automation already publishes the new item as a create (`If-None-Match: *`), so a same-name item another writer published in the same package between the create's draft write and its publish is refused, not replaced, and the create's own draft is taken back. The dialog now says that refusal as the name being taken, in the same notice a taken name gets before anything is written (with Open when the other item is in the list's package), instead of showing the server's refusal text. Any other publish refusal is shown as before. No prop or metadata changed. Nothing to migrate.
+- c892b37: fix(studio): a new app's publish no longer replaces a same-name app another writer published first
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The two doors that create an app and make it live at once, the create-package dialog's "Also create an app" and the console's create-app wizard, now publish the new app as a create (`If-None-Match: *`, beside the existing pin on the draft the create wrote). An app another writer published under the same name between the draft write and the publish is refused instead of being replaced by the new, empty app. The create's own draft is taken back, and the author is told the name is taken, in the same sentence a taken name gets when the draft write itself is refused. No prop or metadata changed. Nothing to migrate.
+- 1645420: fix(app-shell): a refresh of a record's approvals beside a pending request keeps which approval holds the record
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `useRecordApprovals` reports `lockSource`, which approval holds the record (its own, or a master-detail line's master). The record page's read answers it beside a pending request too, but a `refresh()` does not ask the lock door beside one, and dropped the kind to `null`: a self-held line under a held master read as held by nothing in particular until the next page read. The kind the last answer named is now kept while the request stays pending; a read with no pending request asks the door and takes its answer. The record page's Delete already reads the data lock read, which every refresh asks, so no button changes.
+- 2052180: fix(setup): the header badge reads Editable or Read-only, from what the page lets an administrator do
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The badge beside a Setup object's title used four words (在此配置 / Configured here, 系统管理 / System-managed, 平台预置 · 可编辑 / Built in · editable, 由账号系统维护 / Via identity service, plus 只读 · 审计日志) whose meaning was unclear, and 用户 said 由账号系统维护 while offering 创建用户. It now reads 可编辑 / Editable or 只读 / Read-only. Editable means the object's resolved affordance allows create or edit, or the page offers a primary list action (Create team, Invite user); otherwise Read-only. The tooltip keeps the bucket's explanation as the reason. New keys `managedByBadge.editable.short` and `managedByBadge.readOnly.short` in every language pack; the bucket `short` labels are kept, no longer read.
+- d5bf219: fix(console): Setup → Datasources draws the console page header; zh 「为 null」 filter chips read 「无值」
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Datasources now draws the same page header as every other Setup page: the title with its description under it, refresh as the header's icon button, New datasource on the right, and the shell's help button at the end. It used to be a hand-made heading with its own Refresh button and no help button.
+  
+  In Simplified and Traditional Chinese the "is empty" and "is not empty" filter operators read 「无值 / 有值」 (「無值 / 有值」) instead of the developer wording 「为 null / 不为 null」, on the filter panel and on the chips under a list's view bar (for example Sessions' 「撤销时间：无值」). No prop or metadata changed. Nothing to migrate.
+- 41974a3: fix(service-print, console): a print's `app` with a lone surrogate is refused 400, and a saved file's name is read as RFC 6266 parameters
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Print: an `app` that is not well-formed text is refused `VALIDATION_ERROR` / 400.** `printRecordToPdf` (and so `POST /api/v1/print/records`) now refuses a request whose `app` holds a lone UTF-16 surrogate when it validates the request, before the record is read or anything is minted. It used to answer `500 INTERNAL_ERROR`, because building the print page's URL threw. `VALIDATION_ERROR` / 400 is the code this door already answers for a `filename` with a lone surrogate. Any other `app` prints as before.
+  - **Console: a downloaded file's name is read as RFC 6266 parameters.** When an action's answer is a file, the console reads the file name from `Content-Disposition` respecting quoted strings. A quoted `filename` whose own text holds `; filename*=` now names that text. Before, it was read as a second parameter: a print requested as `报价; filename*=UTF-8''evil.exe; y.pdf` was saved as `evil.exe`. A real `filename*` parameter still wins over `filename`.
+  - **Docs:** the print page guide has a `defineAction` sample for a print action again. It also says that MCP `run_action` and the host door `dispatchAction` both answer such an action `502`, and it names the two console roads that do not save the file under its name yet: an api click the record page fetches itself, and a console served from another origin than the API.
+- 8053007: feat(marketplace): granting a package's suggested permission set to Everyone asks first
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On an app's Marketplace page, Grant on a pending "suggests granting … to all signed-in users (the Everyone position)" row now opens a dialog before anything is granted. The dialog names the position in words and the package, and says every signed-in user in the environment gets the permission set at once. Cancel grants nothing; Grant to everyone runs the same accept as before. New keys `marketplace.suggestedBindings.grantConfirmTitle`, `grantConfirmBody` and `grantConfirmAction` in every marketplace language pack. Dismiss, Revoke and Reconsider are unchanged. The three keys widen the published `@object-ui/i18n` `./namespaces/marketplace` key face. No prop or metadata changed. Nothing to migrate.
+- 662dcf5: Clause-②: no
+  Metadata-protocol: none
+  
+  The marketplace package page names an install over an older version as the update it is.
+  
+  When this runtime holds a loaded install of a package at a version older than the catalog's latest, the page's button now reads "Update → v<latest>" instead of "Reinstall", and its confirm is titled as the update, opens with a line naming both versions ("Updating installs v<latest> over the installed v<installed>…", new key `marketplace.install.preview.updateIntro` in all eleven packs) and its action reads "Update". An install at the latest version, one that was not loaded (the repair), and a version that does not compare keep Reinstall as before. The confirm's sentence on kept customizations now says "installing over it" rather than "reinstalling", so it reads true for an update as well as a reinstall.
+- c4da115: feat(identity): Setup's Invite User offers business unit and positions, narrowed to the issuer's delegable scope
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup's Invite User, on all four of its entries (Users, Members, Invitations and an organization's record page), now asks for an optional business unit and positions besides email and role. The person who accepts the invitation lands in that unit holding those positions, so records, approvals and sharing that hang on positions reach them on the first day. The console lists only the units the inviter may place people into and the positions they may assign, read from their delegable scope, and leaves both inputs out when the inviter has nothing to delegate. Unit and positions go together or not at all: the dialog marks the missing half instead of sending half a placement. The invite door is unchanged and still refuses a unit or position outside the inviter's scope. The Members page dialog and this one now share one rule for when placement is offered.
+- 776182d: fix: area:build sweep — an interrupted `os skills` write is undone on the next run; count-named-lookup stays silent on a lookup named after its target; the console's last reads of the retired view `columnState` key go
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `os skills install` / `update`: a run killed while it swaps skill directories (SIGKILL, power loss, Ctrl+C) no longer leaves a mix of versions that only `--force` repairs. The swap journals its renames before the first one, and the next write undoes an interrupted swap before it plans, restoring the moved-aside copies instead of deleting them; a plain `os skills update` then lands the new version whole.
+  - `field/count-named-lookup` (an advisory) no longer fires on a `lookup` / `master_detail` whose quantity word is also in the target object's name (`own_total` → object `own_total`).
+  - Console: the list renderer reads the reader's own column layout only, and `VIEW_OVERLAY_OWNED_KEYS` no longer lists `columnState`, which a stored view row has not carried since protocol 19. No behaviour change against a server on this protocol.
+- 452e0ab: fix(studio): an object-level save no longer re-sends a stray field `reference`, and a retype to `user` drops a target other than `sys_user`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `dropServedPicklistOptions`, the served-to-authored conversion every object save path applies to its body, now also drops a `reference` from a field whose declared type reads none (every type but `lookup`, `master_detail`, `user`, `tree` and `summary`). Studio already dropped that key when a field edit wrote the object's fields back, but an object-level edit (sharing model, object label) re-sent the stored field as served, and the publish gate refused it with `field/reference-on-non-reference-type`, naming a key the designer does not show. On those types the key linked no record, so nothing is lost. A `user` field that names another object is left as it is: the spec leaves that repair to the author.
+  
+  In the field inspector, retyping a field to `user` now also removes a `reference` other than `sys_user`. A `user` field's target is fixed to `sys_user`, the parse refuses any other name, and the inspector draws no target picker on `user`, so the old target could neither be seen nor cleared and the save was refused. Choosing `user` is the author choosing a person field, the second of the two repairs the spec names; a link to another object stays a `lookup`.
+- 259b4e6: refactor(studio): the flow simulator reads the spec's default-branch word
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Studio flow simulator spelled the branch a decision reports when no condition matched as its own `'default'`. It now reads the spec's `FLOW_DECISION_DEFAULT_BRANCH_LABEL`, the same constant the automation engine reads, so the simulator and a real run cannot spell that branch differently. The value is unchanged, and so is every simulated run.
+- 9f815db: fix: reinstalling a marketplace app over the sample rows an earlier install left no longer fails them, and a restart no longer seeds a restored app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Seed loader.** Under `upsert` or `ignore`, a record whose insert is refused as a unique violation on a single column other than the dataset's `externalId` (a product seeded again in another language, its `sku` unique) is now matched to the row that holds that value, when that row was not written by the same dataset: it is counted as `skipped`, the row is left as it is, and this load's references to the record resolve to that row. A refusal that names no single column (a composite key, an index name), two records of one dataset that share a unique value (an authoring error), and an `update` dataset are unchanged.
+  - **Install (`POST /api/v1/marketplace/install-local`).** A managed install accepts `earlierSampleData: 'ask' | 'keep'`. Absent, or `keep`, loads the package's sample data beside any rows an earlier install left, as before. With `ask`, a first install that finds such rows holds its sample load and answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: { count, locales } }`, so the installer can keep them and load (the reseed door), clear them (the purge door) and load, or have no sample data. Any other value, or the key beside `installMode: 'unmanaged'`, answers `400 INVALID_REQUEST` before anything is written.
+  - **Restart.** A package the install ledger restores into a database that holds none of its rows (`os dev --fresh`, a deleted database) is restored without its sample data; it is no longer seeded at boot. The listing answers `sampleDataNotLoaded: { reason }` for such an install while the caller's scope holds none of its rows (the same holds for an install that held its load), and the reseed door loads the sample data in the organization's language and clears it.
+  - **Console (marketplace package page).** A first managed install sends `earlierSampleData: 'ask'`. When rows from an earlier install are found, a dialog names their count and languages and offers: keep them and load the new sample data, delete them and load (the button names the count it deletes), or no sample data. A restored install whose sample data was not loaded shows "Sample data not loaded" with a one-click load in the organization's language. The strings are in the `marketplace` namespace of every locale pack.
+- 9b7cedc: fix(console): first-run copy and accessibility on Installed Apps, the marketplace and settings
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator's first run through Setup met developer words and a few small defects. This change fixes these:
+  
+  - **Installed Apps** is now the page title, matching the menu. It replaces "Packages", and the description and search say "apps".
+  - The **uninstall confirm** names the app ("HotCRM") instead of its package id, and its Uninstall button is drawn as destructive.
+  - A **marketplace card** is now a real link. It opens in a new tab on a middle or modified click and takes keyboard focus as a link. Before, it was a `div` with a click handler.
+  - The **install confirm** names a suggested permission set by its label instead of its machine name (`crm_user`). Once the runtime has said which language the samples load in, it counts the samples for that language, using the seed loader's rule. Before, it said only "depends on the language used at install".
+  - The **"installed without a compatibility check" notice** names the app and says it in plain words, with no `engines.protocol` or protocol version. The install note's object list names each object by its label instead of `sys_activity`.
+  - The **toast close button** is announced in the reader's language ("关闭通知" / "Close notification"), not sonner's English "Close toast".
+  - The settings page's **unsaved-changes bar** sticks to the bottom of the settings pane instead of spanning the viewport, so it no longer covers the sidebar's account footer.
+- 942e6de: feat(spec): two more first-load names on `@objectstack/spec/browser-safe`; the console's eager readers of `@objectstack/spec/ui` read zod-free names, or load the schema where they already wait or before they render
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `DASHBOARD_DATE_RANGE_DEFAULT_RANGE`, the preset a dashboard's `dateRange` takes when it names none, and `matchesInlineLocaleMap`, the schema-free verdict of `InlineLocaleMapSchema`. Each is the same object `@objectstack/spec/ui` serves, and the entry's built graph still links no `zod`.
+  - **One declaration.** `DashboardSchema`'s `dateRange.defaultRange` default reads the new constant. `InlineLocaleMapSchema` is built from the key grammar declared beside `matchesInlineLocaleMap`, and a test holds the two verdicts equal over a corpus that covers every arm. Both new modules ship beside the `*.zod.ts` files that import them.
+  - **The console.** `isInlineLocaleMap` asks `matchesInlineLocaleMap`. The dashboard date-range default, the `action:group` location list (`PAGE_COMPONENT_ACTION_LOCATIONS`), `ACTION_LOCATIONS`, the AI chat component ref, the view round-trip keys, the view filter group test and the record highlights count are read from `@objectstack/spec/browser-safe`. A form's redirect verdict (`FormViewSchema`) and an action's declared `preflight` judgement (`ActionSchema`) load their schema with `import()` after the step they already wait on, so `checkSubmitRedirectUrl`, `resolveSubmitRedirect`, `judgeActionPreflight` and `resolveParamDialogCompanion` now return promises.
+  - **Schemas a render parses with load at boot, off the first load.** A page element's and a navigation entry's API binding (`ElementApiDataSourceSchema`), the AI inquiry page's copy (`AiChatNavParamsSchema`) and the list state a URL carries (`ViewFilterRuleSchema`, `ListViewSchema`, `GroupingConfigSchema`) are judged while a component renders. Those schemas now sit behind one module of `@object-ui/react` loaded with `import()`, which the console starts loading at boot. New on `@object-ui/react`: `loadSpecUiRenderSchemas`, `loadedSpecUiRenderSchemas`, `useSpecUiRenderSchemas` and `useSpecUiRenderSchemasWhen`, the hooks suspending until the schemas have loaded, and `judgeElementApiDataSourceWith`, the API-binding verdict with the schema handed in (it replaces `judgeElementApiDataSource`, retired in its own changeset). A node without an API binding, navigation without one, and an AI inquiry entry without `params` never wait; a list page, and anything that does need a schema, may show its route's loading placeholder for one chunk load on a cold first visit. Each value is still judged by the same schema before anything is shown.
+  - No schema, parse, accepted value, default or refusal text changes, and no validation is dropped.
+- 76ea6ac: perf(ui): the console's first load no longer carries `@objectstack/spec/data`, `@objectstack/spec/security` or zod through the formula engine; `current_user.can(...)` waits for its adapter instead of answering from an unbound scope
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `celAuthoring` loaded `@objectstack/formula` with `import()` and handed the whole namespace on. The console's first load imports the same module statically, so the namespace kept every formula export on every page load. It now reads `validateExpression`, `introspectScope`, `inferExpressionType` and `ExpressionEngine` one by one, and loads `inferFormulaReturn` from `@objectstack/formula/formula-return`. Nothing the editors show changes; if that entry fails to load, the other four keep working, the currency stamp is skipped (as it is for an engine that does not offer it), and the console says so once.
+  - `ExpressionProvider` binds `current_user.can(object, verb)` and `hasCapability(name)` through `toEvalPermissions` from `@objectstack/formula/eval-permissions`, loaded with `import()`. The console starts that load at boot (`loadEvalPermissionsAdapter`, exported by `@object-ui/app-shell`). The console holds its shell behind the permissions loading fallback until the adapter has landed too (`EvalPermissionsAdapterGate`, exported by `@object-ui/app-shell`, mounted directly under `MePermissionsProvider`), so no gate is withheld, opened or reported in that window; a failed load shows the error splash with its Retry, and is loaded again by that Retry or by the next mount. A mount with no such gate suspends to the nearest `<Suspense>` while a binding is owed, and throws a failed load to the nearest error boundary. With no permissions answer to bind, nothing waits.
+  - `@objectstack/objectql` imports `toEvalPermissions` from `@objectstack/formula/eval-permissions`. Nothing it does changes.
+- f4df3a1: feat(spec): more first-load names on `@objectstack/spec/browser-safe`; the formula engine and the console read them there, and the api answer schemas load when an answer arrives
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `PACKAGE_SLOTTED_METADATA_TYPES`, `isPackageSlottedMetaType`, `RECORD_LOCKS_MAX_RECORD_IDS`, `RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES`, `RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE`, `FILTER_OPERATORS`, `RETIRED_FILTER_OPERATORS`, `asciiCaseInsensitiveContains`, `matchesLikePattern`, `crossFieldComparisonVerdict`, `nextUtcCalendarDay`, `wallClockToUtcMs`, `zonedWallClockToUtcMs`, the four work-calendar refusal codes and weekday fields, `OBJECT_PERMISSION_VERB_NAMES` and `resolveObjectPermissionVerb`, with their result types. Each is the same object its home subpath serves, and the entry's built graph still links no `zod`.
+  - **One declaration, moved.** The LIKE and case-folding text matchers and the filter operator vocabulary left `filter.zod.ts`, the object permission verbs left `permission.zod.ts`, and three api constants left `record-lock.zod.ts`, `record-page.zod.ts` and `protocol.zod.ts`. Each moved unchanged into a zod-free module beside it, and the old module re-exports it, so every existing import keeps working and gets the same object. The six new modules ship beside the `*.zod.ts` files that import them.
+  - **`@objectstack/formula`** reads its zod-free spec values from `@objectstack/spec/browser-safe`. `matchesFilter` names its `INVALID_FILTER` code as a typed constant instead of reading it off the error-code schema. Four parses still read a spec schema synchronously (`normalizeExpression`, the `Expression` checks, `toEvalPermissions`, and the currency read of `inferFormulaReturn`), so the engine still reaches zod.
+  - **The console.** Where an api answer is already awaited (the impersonation banner, stopping an AI turn, the metadata client's list, layered and references reads, the public form's thank-you fields and native push registration), the answer schema is loaded with `import()` at the parse, and the same schema still judges the answer. A small module per package holds those schemas, and only `import()` reaches it. The console build gives the `data-objectstack` one a chunk of its own, because the `data-adapter` group would otherwise place it in that eager chunk. Constants these modules read (feed vocabularies, sortability reasons, record lock and timeline constants, dashboard date-range presets, field key guidance) come from `@objectstack/spec/browser-safe`.
+  - A metadata list loads its schemas only when the answer carries flow registrations or change times to judge. If they cannot load, the list still answers with its items and leaves those two maps out, the same as an entry it cannot judge.
+  - No schema, parse, accepted value, default or refusal text changes. At every other site, a load that fails is handled the same way as a failed request.
+- 564d8c1: perf(client, console): the remaining api answer schemas and the realtime event schemas load when they are needed, so `@objectstack/spec/api` leaves the console's first load
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`@objectstack/client` realtime.** The metadata, data and bulk data event schemas load with the first subscription instead of with the SDK. The poll holds buffered events until they have loaded, so every payload is still parsed by the same schema before any callback sees it, and nothing is dropped while they load. A failed load is logged and asked for again on the next tick.
+  - **The data adapter.** The dropped-fields reasons and the dataset query batch limit come from `@objectstack/spec/browser-safe`. The validate-data issue schema loads only when a write answer carries warnings; if it cannot load, the warnings are skipped with a console warning and the write still succeeds.
+  - **Draft pins in the console.** The readers of a draft's version pin (`draftPinOf`, `publishedPinOf`, `pinOfConflict` and their wrappers) take the loaded schemas as their first parameter, from `loadDraftPinSchemas()`. Called without them, they throw a `TypeError` that names `loadDraftPinSchemas`, so no pin is ever read unchecked.
+  - **Package customization and record stage reads** load their answer schemas with `import()` at the parse, through the same small per-package modules that only `import()` reaches.
+  - No schema, parse, accepted value, default or refusal text changes.
+- adff987: feat(spec): more zod-free `data` helpers on `@objectstack/spec/browser-safe`; the console reads its `data` helpers there
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `emptyGroupValueFor`, `CONTROLLED_BY_PARENT_MASTER_INVALID`, `controlledByParentMasterOf`, `provisionPrimary`, `EXTENSION_FIELD_SUFFIX`, `readFieldGroupMembership`, `isVirtualSearchField`, `PLAIN_TEXT_READING_OF_TYPE`, `fieldValuePlainText`, `htmlToPlainText` and `markdownToPlainText`, with their parameter and result types. Each is the same object `@objectstack/spec/data` serves, and the entry's built graph still links no `zod`.
+  - **`isAggregateCompatibleWithFieldType`** builds its "every field type" rows from `FIELD_TYPES`, the array `FieldType` is built from, instead of `FieldType.options`, so its module no longer imports the field schema. The rows list the same types. It is still served from `@objectstack/spec/data` only for now.
+  - **The console** reads those helpers, and the ones the entry already served, from `@objectstack/spec/browser-safe` wherever a first-load module imported them from `@objectstack/spec/data`. The field type lists in the picklist binding, the object field editor and `ACTION_PARAM_FIELD_TYPES` come from `FIELD_TYPES`; `ACTION_PARAM_FIELD_TYPES` is now that array itself, with the same members, and keeps its published type `ActionParamFieldType[]`.
+  - No schema, parse, accepted value, default or refusal text changes.
+- e23ad9b: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(console): the home page's My-work columns (the workbench tasks column, approvals, notifications) and the activity feed draw a grey skeleton row in the row's place while their read is in flight, instead of a "Loading…" line that flashed for a few frames under the greeting. The 40 px notice keeps its height, a failed read and an answered empty column still say so in words, and the skeleton keeps "Loading…" as its accessible name for screen readers.
+- 41a591b: fix(app-shell): on an installed package's shared picklist, the package notices name Add option instead of sending the admin to another package, and a read-only row table offers no Add row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator in Studio on the page of a picklist that an installed (read-only) package owns.
+  
+  - **The notices agree with Add option.** Where the page offers Add option (the list names its owning package and the customization door is open to the caller), the package banner, the Properties pane's read-only reason and the header badge's title now say that the list's own options stay as installed and that another value is added with Add option under Extensions, saved in this environment's customization package. They used to say "switch to or create a writable package", the route Add option replaced. Where the page offers no Add option, the old sentence stays.
+  - **No row write on a read-only table.** A read-only array-of-objects table in a metadata form (the Properties pane of a package-owned picklist, any item of a read-only package, any form before Edit) no longer draws Add row or Remove row; the rows themselves are still shown, read-only.
+  - `@object-ui/i18n` `studio` namespace (en, zh): new `engine.studio.pkg.picklistAddOptionHint` key.
+- 54774e8: feat(app-shell): a page address opens one of the page's own buttons; a hosted `/organizations?create=1` ends with the host's create dialog open
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A link can open a page's button.** `/apps/APP/page/PAGE?runAction=NAME` draws the page and then opens what a press of the `element:button` whose inline action is named `NAME` would put in front of the person first: its parameter dialog or its confirmation. The address opens, it never runs: an action that asks nothing first (no `params` and no `confirmText` with text in the reader's language, judged by the runner's own test, now exported from `@object-ui/core` as `asksBeforeRunning`) answers nothing. The name then leaves the address, so Back and a reload do not open it again; each new address carries its own request. A name no drawn button carries, a button hidden by its `visibleWhen`, and a disabled button open nothing and show nothing beyond the page. Only a page's own buttons are reachable this way, not actions declared on an object.
+  - **Hosted create-organization links open the dialog.** On a host that serves its own organizations page, an old `/organizations?create=1` link now arrives on that page with `?runAction=create_organization`, so the host's create button of that name opens its dialog. A host page without such a button simply draws. Self-hosted deployments keep the built-in organizations pages, unchanged.
+- 6122d95: fix(app-shell): the Disable package confirmation lists the positions and permission sets that go out of service and how many people lose the access they grant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup › Installed apps › Disable said only that the package stops serving every user. A package that holds positions or permission sets (a self-built one that Setup made to hold a position, for example) took them out of service with it, and every holder silently lost that access. The confirmation now lists each position and permission set the package holds, read from `GET /packages/:id/export`, and says how many people lose the access, counted by the rules of the single-item deactivation confirm, each person once:
+  
+  - holders of the package's positions;
+  - for each of its permission sets, the direct grants the resolver reads as this package's set (a grant bound to another package's set of the same name is not counted, nor is an unbound grant on a name two packages hold), and the holders of every position, of any package, whose definition lists the set and reaches this package's set;
+  - a set the `everyone` anchor lists says every signed-in member loses that access, rather than a count;
+  - a read longer than one page says "at least N people"; a read that is refused says the count could not be read, never `0`.
+  
+  Expired assignments and grants are not counted. A package that holds neither shows the dialog as before. No server route or answer changes.
+- 3018e1d: Account and sign-in pages from the owner walkthrough (#40303), and the invitation page's brand colour (#40877):
+  
+  - Profile: saving your name, applying a cropped photo and removing the photo each show a success toast, like every settings form.
+  - Invitation page: names the person who invited you by their name (from the public invitation preview), falling back to their email.
+  - Invitation page: takes the brand colour set in Setup › Branding as its primary colour, the same rule as the sign-in pages, so the colour no longer changes at set-password. `@object-ui/app-shell` now exports that rule (`authBrandPrimary`, `AUTH_BRAND_PRIMARY_CLASSES`, `servedAuthBrandPrimaryProps`); the console's sign-in layout reads it from there.
+  - Register page with self sign-up closed: the title reads "Registration is by invitation" instead of "Create an account" (new key `auth.register.byInvitationTitle`).
+  - Forgot-password page on a deployment that sends no mail: says so before you submit, instead of promising a link.
+  - New keys `profile.avatar.updated` and `profile.avatar.removed`.
+  
+  Clause-②: yes (widening: new `@object-ui/app-shell` exports and new i18n keys)
+  Metadata-protocol: none
+- 5a715a8: fix(setup): the work calendar opens on its business fields, an untitled public form is named by its object, and the teams-by-organization view sorts by team name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A work calendar's record page lists Code and Name first and the record id last, instead of leading with the id.
+  - A public form with no label or title is listed in Setup → Public forms and in the form designer by its object's label (e.g. "Inquiry"), not by the label of its first section.
+  - Setup → Teams → By Organization still groups teams by organization, and sorts them by name inside each group; its sort chip no longer reads "by Organization (by ID)".
+- ae81901: fix(studio): Studio's sidebar no longer shows a Package management item
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Studio app's Overview group no longer ships `nav_packages` (`componentRef: 'developer:packages'`). That item opened the Packages page's development face, which was retired, so clicking it took a Setup administrator out of Studio to Setup → Packages and sent everyone else back to Studio's entry. App Builder, the first item in the same group, already opens the current package's 概览 Overview, and Setup → Packages remains the package list.
+  
+  The console's sidebar no longer rewrites a Studio `developer:packages` item into a "Package management" link. The `sidebar.packageManagement` string stays in `@object-ui/i18n`, unread, so nothing published is removed. The Studio translation bundles drop the `apps.studio.navigation.nav_packages` label. Old `/component/developer/packages` bookmarks still redirect as before.
+- ae81901: fix(setup): Setup → Packages lists packages as cards on a phone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below the 768 px app breakpoint, the list on Setup → Packages now shows each package as a card instead of a table that scrolled sideways and cut off the Source column. Each card shows the package name, then its version, status, source and update, each labelled with its column name, with the row's actions at the bottom. Module rows are indented under their app. The table is unchanged on wider screens.
+- 0fff1bb: feat(console): Setup › Public forms says where each form's submissions go, with a link to the routing recipe
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A submission to a public form arrives with no owner and tells nobody unless the object's automation routes it, and the page never said so. Each row now carries a 提交后 / After submit line: the assignment rules the evaluator runs on the form's object (a package's declared rules minus those the activation ledger switches off, plus the organization's own Setup › Assignment Rules records), and the running flows started by the record's creation that send a `notify` (as `GET /automation/_status` reports them, never by the definition's status alone). It reads 「无分配规则 · 无提醒流程」 when there are none, names them otherwise, and links the recipe ("Queues and assignment rules → Tell the person who received it") while either half is missing. A failed read says 「无法读取」, never "none", and leaves the rest of the page working. Seven `publicFormsSetup.afterSubmit*` keys in every pack. The blank template's README gains "Route form submissions to an owner".
+- 819c4d7: fix(branding): the brand colour is named for what it colours, and the sign-in pages follow it
+  
+  Clause-②: yes (widening: `@object-ui/app-shell` exports `getServedBrandColor`)
+  Metadata-protocol: none
+  
+  Setup › Branding's colour read 「主题色」 / "Accent colour", which an owner took for the system's colour; a save that changed nothing in the console then looked broken.
+  
+  - `@objectstack/service-settings`: the `accent_color` setting is labelled "Browser and sign-in colour" (「浏览器与登录页颜色」, and in every built-in language), its help says what it colours, and it sits after the logo. The key is unchanged, so stored values and the runtime config's `brandColor` keep working.
+  - `@object-ui/app-shell`: `getServedBrandColor()` answers the brand colour the runtime served, or `undefined` when it served none (`getBrandColor()` keeps its default).
+  - `@object-ui/console`: the sign-in, sign-up and password pages, which belong to no app, take the served brand colour as their primary colour (button, links, brand tile, glow), lifted for dark mode, with a contrasting text colour. Nothing else is re-coloured, and with no brand colour the pages are unchanged. A colour setting nobody saved now shows an empty swatch instead of black.
+- 49a5c8c: feat(console): a first working calendar no longer starts from an empty form
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Creating a working calendar in Setup → Working Calendars now gets three helpers:
+  
+  - **Fill standard week** under Monday fills Monday to Friday with 09:00-18:00 in one click. Saturday and Sunday are left as they are. The weekdays are never filled in on their own: a calendar saved with a blank weekday still treats it as a day off, for the form and for every API, seed and import writer alike.
+  - **Code** is filled from the name while you have not typed a code of your own, for example "China Standard" gives `china_standard`. A name with characters outside the code's alphabet, such as a Chinese name, fills nothing, and you type the code yourself.
+  - **Maintained From / Through** open on the current year, 1 January to 31 December. Within 60 days of the year's end the range runs to the end of next year instead, so a new calendar does not appear under "Needs Maintenance" on the day it is made.
+  
+  Editing a saved calendar is unchanged.
+  
+  **Holidays & Workday Swaps** (`sys_work_calendar_exception`) is now named as Setup's menu names it, instead of "Calendar Exception". Its Calendar field now offers to create a calendar from the picker, so an organization entering its first holiday can make the calendar in place.
+  
+  For authors of custom forms: two field widget hints are new, `work-calendar-code` and `work-calendar-week`. Both are drawn as a plain text box everywhere except a create form, and nothing stored or accepted by the server changes.
+- 0214814: Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's positions and permission-set dialogs now take the organization customization package's id from `@objectstack/spec/browser-safe` (`ORGANIZATION_CUSTOMIZATION_PACKAGE_ID`) instead of spelling it themselves. The value is unchanged, so nothing a user sees moves.
+- 1555f9c: feat(approvals): a request that ends without its approval puts the record back to its values before the save that started it (`restorePriorValues`, default on)
+  
+  Clause-②: yes
+  Metadata-protocol: semantic — the default of a new key changes what every published update-started approval does.
+  
+  **Behaviour change for update-started approvals:** with the default `restorePriorValues: true`, an approval started by an update of a record now puts back the fields that save changed when the approval ends without being approved. Set `restorePriorValues: false` on the approval node to keep the submitted values, as before.
+  
+  What is new (ADR-0019 amendment R1 to R8):
+  
+  - **The node key.** An `approval` node may declare `restorePriorValues` (boolean, default `true`), beside `lockRecord`. The flow designer's approval panel offers it as a checkbox, checked by default, with its Chinese label and help.
+  - **When the record is put back.** A reject at any step (by an approver, by the revision limit's automatic reject, by an escalation's `auto_reject`), a recall (by the submitter, by an administrator's override, from the revise window), and an approval the platform abandons (the dead-run sweep, the close of a request whose run the engine ended, an approval abandoned between two steps). Never on an approve, a send-back or a cancel.
+  - **What is put back.** Every field the starting save changed, as the approval holds them, earliest value first. A field another writer changed while the request was pending is kept. A value the object declares closed is not written. A value already there is not written again. Values are compared as stored, so a date, a datetime, a decimal or a multi-select read back in another spelling is not taken for a change. A recall from the revise window also puts back the window's first changes.
+  - **How it is written.** One update of the record, attributed as the status mirror's write is, conditional on the values it decided on (an edit in between is read again). The object's rules and hooks run as on any update, and other flows bound to the object start off it. A refusal puts nothing back and the reject or recall stands.
+  - **It is the approval's own write.** The restore does not start a run of the approval's own flow, the flow the triggering save started: an approved 30% discount raised to 40% and rejected goes back to 30% without opening a new approval. Every other flow bound to the object, every hook, the audit log and every recompute see an ordinary update (the restore does not use `skipTriggers`). The update carries, as provenance, the request it restores and the approval's own flow, read off the approval's root run as the restore is written: `ExecutionContext.approvalRestoreRequestId` and `approvalRestoreFlowName`, surfaced to hooks as `HookContext.provenance.approvalRestoreRequestId` and `approvalRestoreFlowName`, in-process and in lowered hook bodies alike. Only the approvals plugin sets them, and they grant nothing; a write a hook makes through its `ctx.api` while the restore runs does not carry them. Where the root run cannot be read, no flow is held back and the plugin logs a warning.
+  - **What it tells.** One `restore` row on the request's trail (no actor), naming the fields put back and the fields skipped with their reason (`moved`, `closed_value`, `not_landed`) and any refusal. The decide, recall and send-back answers carry `restore` (additive). Where nobody is at the door, the organization's administrators are told of a refused restore. A request opened before prior values were recorded, or whose values could not be read, restores nothing and says which.
+  - **New contract members.** The audit kind `restore` (`APPROVAL_ACTION_KINDS`), `ApprovalRestoreOutcome`, `APPROVAL_RESTORE_SKIP_REASONS`, `APPROVAL_RESTORE_NOT_RECORDED_REASONS`, and the `restore_outcome` column of `sys_approval_action`. The field names a request's answer and trail row carry are served only to a reader who may read those fields.
+  - **The pre-image is the engine's.** The approval node now reads the pre-image of the starting save from the run's context, never from the flow variable `previous`, so no node of the flow changes what is put back.
+- 9da2e1e: fix(studio): the sharing-rule list names its object by label, and a phone's card face draws the host's label cells as the table does
+  
+  Clause-②: no
+  Metadata-protocol: none
+- b9d0043: fix(app-shell): the Studio tool binding picker offers the targets the binding gate accepts, a base app's member packages included
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a Studio admin editing an AI tool record in an app's customization pair (`<app id>.custom`) whose app is made of several packages.
+  
+  - **Before:** the binding picker offered the pair's own actions and flows plus those of the package named by cutting `.custom` off the pair's id. The tool-record door and the publish check accept more than that: every package of the app (its member packages too). So a member package's actions and flows were missing from the picker, and a tool already bound to one reopened marked "(not declared in this package)".
+  - **Now:** the picker reads the installed package list and asks the same pair relation the door and the publish check ask. It offers the record's own package and every package the pair customizes, each target marked with the package it comes from. A platform package (scope `system` or `cloud`) is never offered, nor is a declared dependency of the app or another app. A tool bound to a member package's action or flow reopens with its target selected and no flag.
+  - **Unchanged:** the door still decides what a tool record may run. A record of a package that is not a pair is offered its own package's targets only. With no package in the editor's address, the picker lists every action and flow, as before. If the package list cannot be read, the picker shows its load failure instead of a partial list.
+  
+  Nothing to do on upgrade.
+- 554e827: Clause-②: no
+  Metadata-protocol: none
+  
+  Opening an app through its name alias (`/apps/setup`, an old bookmark or a typed address) now lands in one redirect, straight to the app's landing on its one address. The app root used to move onto the address and then redirect to its landing from a location the browser had already left, passing through a landing on the alias that needed a move of its own; a command palette opened in that half second was dropped, or moved the page back to the app's root. An alias root that opens no landing (an empty state, a phone's app home) still moves to the address's root. What any address shows once settled is unchanged.
+- b39923a: fix(console): an invitee who reopens an invitation they already accepted sees they joined, with a way in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The console's accept-invitation page now reads the server's `409 INVITATION_ALREADY_ACCEPTED` answer by its code. It says the invitation was already accepted and that the invitee joined the organization, by the name the answer carries, with an "Open organization" button. The button makes that organization the active one and opens the console root, the same way Continue does after accepting.
+  
+  Before, the page showed its generic "This invitation has already been used, has expired, or was revoked" sentence. Every other refusal reads as before, including the not-found answer for an unknown, expired or revoked invitation, or one whose recipient has since left the organization.
+  
+  `@object-ui/auth` now carries `organizationId`, `organizationName` and `organizationSlug` from a refusal's body on the thrown error, as strings only. `@object-ui/i18n` adds the three new strings in every shipped language. No prop or metadata changed. Nothing to migrate.
+- 9b22928: fix(console): a phone list offers its toolbar actions
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Below the `sm` width a list page drew neither its page bar nor the view bar's acts, and the phone's top row carried only 「Select」, Import and the favorites entry. So every toolbar action an object declares (`locations: ['list']`) had no way in on a phone: at 390 px an administrator found no Invite User on Users, Members or Invitations.
+  
+  The phone's top row now carries the list's toolbar. The declared primary toolbar action (the one authored `variant: 'primary'`, e.g. Invite User) keeps one inline button unless the page's New leads as the phone 「+」; every other toolbar action is in the toolbar's one ⋯ menu, and the phone's own entries end that same menu, so the row shows one menu, not two. The actions keep the toolbar's capability, `visible` and `disabled` gates and run the same way as on desktop. A list with no toolbar action, and the environment list, keep the ⋮ More as before.
+- 307f74f: fix(console): a list page draws one "more" menu, not two
+  
+  Clause-②: yes (widening: `@object-ui/components` exports `ActionBarHostMenuContext`)
+  Metadata-protocol: none
+  
+  A list page with toolbar actions used to draw two overflow menus side by side: the toolbar's ⋯ for the actions that did not fit (or were placed in its menu), and the page's own ⋮ for Object settings, the object's description, Import / Export and Add to favorites. An administrator had to look in both.
+  
+  - `@object-ui/components`: `action:bar` reads a new `ActionBarHostMenuContext`. A host puts its own menu entries there and the bar draws them at the end of its one overflow menu, behind a separator. With host entries the bar draws its menu even when none of its own actions land there, and still draws it when its `visible` gate hides the bar or no action is left. Without a provider the bar is unchanged.
+  - `@object-ui/app-shell`: the object list hands the ⋮ entries to the toolbar's bar and draws no ⋮ beside it. The entries, the description included, keep their test ids. A list with no toolbar action, the environment list, and the phone's top row keep their ⋮.
+- d9a2e95: fix(studio): on a phone's card face, a metadata list's API-name line keeps its regular weight instead of inheriting the card title's semibold
+- 2a744ef: fix(setup): the two Setup assignment pages are headed with the names of the entries that open them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's Position Members and Permission Set Grants entries were renamed in #39204, but their pages still read "Position holders" and "Permission set assignment" in English and in eight other languages. The page headings (`setupAssignments.positionsTitle` / `setsTitle`), their English defaults and the component registry labels now carry the entry names; each non-Chinese pack takes its own translation of the entry label. Chinese already matched and is unchanged. The section that lists who holds one position, on that position's own page, keeps its heading.
+- 1fbe7cf: feat(console): an empty instance's sign-in page leads to the first-run owner wizard, never under a walled tenancy posture
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  On a deployment nobody has an account on yet, the sign-in page's "Create the owner account" now opens the first-run owner wizard at `/setup` instead of the generic register form. The lead and its "Set up this deployment" copy are drawn only while the server reports no owner, and never under a walled tenancy posture (`group`, `isolated`), where the first registrant is not promoted; there the card reads "Sign in to your account" (the pack's existing `auth.login.title` / `description`) and welcomes nobody back. The register page draws its owner copy under the same rule and keeps its ordinary sign-up copy under a walled posture. `/setup` follows the same rule: under a walled posture a fresh deployment's `/setup` is the platform-settings deep link, not the wizard, and nothing is decided before the posture is read.
+  
+  `@object-ui/app-shell` now exports `postureHasOrgWall`, the console's one spelling of the walled-posture rule, so the console's sign-in page and `/setup` read the same predicate the shell already uses.
+- bd0b854: feat(studio): a customer agent's page gets a test-run panel and a run history
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An administrator who can author metadata (`manage_metadata`) now sees three tabs on the page of an agent built in a customer package: Overview (the summary as before), Test run and Runs. The panels call the run routes `@objectstack/spec` declares in `api/ai-agent-run.zod.ts`.
+  
+  - **Test run.** Pick a record of the object the agent's `writeBack` names (type its id or choose it), and run the agent on it. The panel opens on "preview only"; turning that off shows which field will be overwritten before the button reads "Run and write". Choosing the draft runs the saved draft, preview only, with the switch locked. The result shows the reply and where it was written, or why the run failed (a refused write leaves the record unchanged), or, for a request refused before the model call, the reason in words. An answer the panel cannot read as either (a gateway timeout, a server error) is shown as "outcome unknown", with a button to the Runs tab: the model may have been called and the record written, so check there before running again.
+  - **Runs.** Who ran the agent, on which record, which version, what it wrote and how long it took, newest first, filterable by written, preview and failed; a failed row shows why. A list never shows a reply or record content.
+  - **No AI service.** When the deployment serves no AI (the open edition's default), both tabs say so as soon as they open and the run button is greyed.
+  - **No write-back field.** The panel asks for one first; such an agent cannot be test-run, not even as a preview.
+  
+  "Try in chat" is now drawn only for the platform agents (`ask`, `build`), since chat does not offer a customer agent. No prop or metadata changed. Nothing to migrate.
+- 65705a2: fix(studio): a new AI skill takes its instructions, context pack and answer sources on the create page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's AI Skill → New form now shows every row the edit form shows: Instructions, Tools, Context pack and Answers from in the AI Instructions section, and Trigger conditions in the Triggers section, which still opens collapsed. Before, the create form showed only the keys the served schema marks required plus the label, name and description it always keeps, so Instructions, Context pack, Answers from and Trigger conditions were hidden and an administrator had to save a skill with no instructions and reopen it to write them.
+  
+  The Surface row's help text no longer names an internal design record or says "resolve time". It now reads "Which agent can use this skill: Ask answers questions in conversation, Build creates and changes the app, or choose Both. Defaults to Ask." in English, with a matching translation in every shipped locale (zh-CN, zh-Hant, ja-JP, ko, es-ES, pt-BR, fr, de, ru, ar).
+  
+  The skill schema and the rules that decide which skills an agent loads are unchanged.
+- 7b53ba1: fix(studio): a metadata-form row that declares a multi-line text box draws one even while it is empty
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A Studio metadata form row whose form declares a multi-line text box (`widget: 'textarea'`, or a `type` the form draws as one, such as `textarea` or `markdown`) now draws a multi-line text box whatever it holds. Before, the control followed the current value: an empty or short value drew a one-line input, and a one-line input drops the line breaks typed into it. A skill created without instructions, for example, opened with a one-line instructions box, and rules written one per line were saved run together on one line.
+  
+  A row whose form declares no control keeps the choice it had: a one-line input for an empty or short value, a multi-line box for a long one. No metadata or schema changed. Nothing to migrate; instructions already saved without their line breaks keep the text they were saved with.
+- d6ea164: feat(console): members delete their own tasks and notes through the owner's delete doors
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member holds no delete permission on tasks and notes, so the console offered them no Delete on a task or note they wrote. It now offers Delete on the member's own tasks and notes and sends it to the owner's delete door, `DELETE /api/v1/work/tasks/:id` or `/api/v1/work/notes/:id`. This applies to the record page's menu, a list row's menu and the list's selection. Another member's row still offers no Delete, and the door refuses it if it is asked anyway. A caller who has the delete permission deletes through the data door as before, and so does everyone on any other object. The confirmation says the delete cannot be undone, which is true: these rows never enter the recycle bin.
+  
+  What is added, with nothing existing removed or re-typed:
+  
+  - `@objectstack/client`: `client.work.tasks.delete(id)` and `client.work.notes.delete(id)`. Each resolves to `{ id, deleted: true }`. A refusal rejects with the door's `code` and `httpStatus`: `PERMISSION_DENIED` / 403 for another member's row, and `RECORD_NOT_FOUND` / 404 for a row the caller cannot read. The `WorkApi`, `WorkOwnRowDoor` and `WorkRowDeleteResult` types are exported.
+  - `@object-ui/core`: the affordance-to-grant map adds the rows `recordDeleteOwn`, `rowDeleteOwn` and `listBulkDeleteOwn`, each asked of the create grant. It also adds `OWN_ROW_DELETE_DOORS`, `resolveOwnRowDelete` and `ownsOwnRowDoorRow`. `recordDelete.run` takes an optional `deleteOwn` dependency, which sends every row of the request through the door.
+  - `@object-ui/app-shell`, `@object-ui/plugin-grid` and `@object-ui/plugin-list` read these rows; their public exports do not change.
+- 4e78608: fix(app-shell): the sign-in page's invitation hint holds its line from the first paint, so the dev-admin button and the footer no longer jump
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a deployment whose sign-up is by invitation only, the sign-in page drew the line "Have an invitation? Open the link in the invitation email to accept it." only once the owner check answered, a moment after the form, the "Sign in as dev admin" button and the footer were already on screen. The line pushed them down, so a first click on the button could land on empty space. While that check is in flight the line's space is now held with the same text drawn invisible, so its arrival moves nothing. Where the check finds no account yet, the held space is released and, as before, no hint is shown there.
+- 28c1117: feat(console): a related list's header action runs with the parent record in scope
+  
+  Clause-②: no (contract-free route: no published schema key is added; a route that needs one stops and reports)
+  Metadata-protocol: none
+  
+  A child object's `list` action, drawn in a related list's header next to New, now knows the record the list sits in. Before, it ran with no context at all, so an action that works on the parent (for example "add indicator rows to this customer" on an account's related tab) could not be offered there without the user picking the same account again.
+  
+  From a related list on a record page:
+  
+  - A `lookup` or `master_detail` param whose target is the parent object opens prefilled with the parent's id. A param that already has a default keeps it, and a picker to any other object is still asked.
+  - A `flow` or `script` action that declares no `params` receives the parent in its run params: the relationship field with the parent's id (for example `crm_account`), plus `parentObjectName` and `parentRecordId`. A flow reads them as input variables.
+  - An action that declares `params` gets no extra keys, because the server refuses a key such an action does not declare. Declare a lookup param to the parent object instead: it is prefilled, and the flow receives it as an input.
+  
+  On a custom page, each related list uses its own parent: the relationship field's target object and the list's parent id.
+  
+  On the child object's own list page there is no parent in scope, and nothing changes: the param is asked, and the run params carry no parent keys. No metadata key was added. Nothing to migrate.
+- a7c69a1: fix(studio): creating a package with its app no longer warns that the app it just created has no navigation entry
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The create-package dialog with 「同时创建应用」 / "Also create an app" ticked publishes the new package's app before the package has any object, so the publish answers the `app-navigation-empty` advisory. That publish now declares the finding as expected, the way Studio's new dashboard declares its empty canvas, so the admin sees only the success toast. Any other finding on that publish is still shown, and a later publish of an app that is still empty (API, CLI or AI) still reports it. The server's check is unchanged. No prop or metadata changed. Nothing to migrate.
+- 55d276c: fix(app-shell): the app made by 「同时创建应用」 carries the package description the author typed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Creating a package in Studio with 「同时创建应用」 ticked made the app with a label but no description, so Studio · 应用 listed the new app with an empty description and its editor's description field was blank, although the author had just typed one for the package. The app is now created with the package's description. With no description typed, the app is created without one, as before.
+- 23085e9: fix(studio): a Chinese-speaking admin's first package reads in Chinese in Studio and Installed Apps
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  What an admin saw in a zh-Hans Console while building a first package, and what each place shows now:
+  
+  - **Package type.** The New Package dialog's 类型 select and the Installed Apps detail panel showed the raw value (`app`). Every package type the spec declares now has a Chinese label (应用, 插件, 模块, …); English keeps the value.
+  - **Empty lists.** Studio lists read 「暂无 对象 条目」 and 「点击上方"新建"创建第一个 对象。」, with the spaces English puts around the type name. They read 「暂无对象」 and 「点击上方"新建"创建第一个对象。」 now.
+  - **No project packages.** Studio's lists and the metadata directory said "No project packages installed" in English in every language. The title and its explanation are translated now (two new Studio catalogue keys, en and zh).
+  - **Tab title.** Every Studio page's browser tab read only the product name. It reads `App Studio — ObjectOS` (`应用搭建 — ObjectOS` in Chinese) now, the shape Console pages use, and gives the previous title back when you leave Studio.
+  
+  Nothing an author writes changes.
+- 8799680: fix(studio): a new object's record-title field is required, and the field list marks it with a link to where it is changed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object created from Studio's New object now declares its `name` field `required: true`, as `os generate object` does. Before, the field was optional: a record saved without it was titled with the object label and its id, and the list's first column, the one that opens the record, read empty.
+  
+  On the object's Field layout tab, the card of the field that titles the records carries a "Record title" badge (「记录标题」). Clicking it opens the object's Settings tab, where the title field is chosen; it does not select or drag the card. Objects that already exist are not changed.
+- 5edf1d2: fix(console): the approval timeline names the restore entry, and tells put back, nothing put back and refused apart
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When a reject, recall or abandonment puts a record back to its values before submission, the approval timeline on the record page and on the request's own page now shows that entry as "Restored to the values before submission", with its own teal dot, in every shipped language. Before, it showed the raw word `restore`, in English, with a grey dot.
+  
+  When the restore ran but put back no field (every field had moved, was closed or did not land), the entry reads "No value was put back to before submission", with a lighter teal dot. The console reads this from the actions route's new `restore_unchanged` member on the restore row.
+  
+  When the record could not be put back (a rule or hook of the app refused the write, or the platform held it back), the entry reads "The values before submission were not put back", with an orange dot, and the server's sentence naming the cause stays below it as before.
+  
+  `@object-ui/i18n` gains three `approvalsInbox` keys, `actRestore`, `actRestoreUnchanged` and `actRestoreRefused`, in all eleven packs; their wording is the server's own activity-feed wording for the same outcomes. No prop or metadata changed. Nothing to migrate.
+- c026b92: fix(record-page): a record-pointer tab sits at the entry that names it, not at its child's bare entry
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A record page whose `relatedLists` names a child twice, once bare and once as its record pointer (`['call', 'x', 'call.record_id']`, for a child `call` holding both a lookup to the object and a `referenceVia` pointer), now draws its tabs in the order written: `call`'s lookup list, `x`, then the pointer list. Before, the pointer tab was drawn right after the bare `call` entry, ahead of `x`, although the bare name does not name the pointer list anywhere else. The tab strip and the record-tabs editor now read an entry exactly as the related-list derivation does.
+  
+  `relatedListEntryNames` accepts an optional `byFieldOnly` on the list it is asked about, and the record page's `related` option accepts the same flag; a list carrying it is named only by `child.field`. Both are optional additions: every existing caller keeps its behaviour. Nothing to migrate.
+- 16d12a6: feat(studio): on a deployment started from a code project, Studio says a package it creates lives in this database and leaves through `os package export`
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A developer running `os dev` (or `os start` / `os serve`) in a project could create a package in Studio and build objects and apps in it with nothing saying where that work lives. It is stored in this deployment's database only: it is not in the project's `src/`, not in the `os build` artifact, and it reaches another deployment only through `os package export`. The developer found out when the deploy came up without it.
+  
+  Studio now says so in one persistent line, in two places: the New package dialog, and the header of a package's Overview page for a package created in Studio. A package that comes from the project's source, or from the marketplace, shows no line. On a hosted environment the package is the deliverable, and nothing is shown.
+  
+  The Console learns which deployment it is on from a new top-level field of `GET /api/v1/runtime/config`, `codeProject: boolean`. `RuntimeConfigPlugin` serves it from what the boot did, not from an option: the CLI's serve boot registers the `deployment.code-project` kernel service (`CODE_PROJECT_SERVICE`, exported from `@objectstack/cloud-connection` with `isCodeProjectDeployment`) when the project's `objectstack.config.ts` takes part in the boot and the boot is not the cloud distribution's host kernel. Every other boot, and every runtime older than this release, serves no `true`, and the Console then shows nothing. A host policy hook (`resolveFeatures`) cannot set it.
+  
+  The new sentence is the `preview.changes.packageEnvironment` key, in every shipped locale; the command is always the literal `os package export`. No metadata changed. Nothing to migrate.
+- b33faa7: feat(studio): the package ⋯ menu disables, enables and deletes the package it is on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's ⋯ menu on a package's 概览 Overview gains three rows, so a developer no longer leaves for Setup → Packages to switch off or remove their own package:
+  
+  - **Disable**, on an enabled package the server says can be disabled, behind the confirmation Setup → Packages shows: the positions and permission sets that go out of service, and how many people hold them ("could not count" when the count cannot be read, never 0). In Studio the confirmation also says how many unpublished drafts the package has. Studio then stays on 概览, which reads 已停用 Disabled, and the row turns to **Enable**.
+  - **Enable**, on a disabled package. It runs at once.
+  - **Delete package**, only on a package authored in this environment, behind the confirmation Setup → Packages shows: structure only or structure and data, what the package holds, and the package's name typed. After the delete Studio opens the package the person was last in that is still listed. When there is none, it opens Setup → Packages for a person who holds both Setup Access (`setup.access`) and Manage Platform Settings (`manage_platform_settings`), and Studio's list of loose flows for anyone else, because Studio has no page that lists packages.
+  
+  An installed or marketplace package draws no Delete in Studio, and Disable only where the server offers it. Installing, importing, upgrading and uninstalling stay in Setup → Packages, as does the list of all packages; 「在设置中管理…」 Manage in Setup… still leads there.
+  
+  Setup → Packages' detail sheet now offers Disable, Enable and Delete only to a person who holds the "Manage Metadata" permission, and says why when it does not. Before, an organization administrator without it was shown buttons that the server answered with a refusal.
+  
+  No request, verdict or stored value changes: the same three package doors are called, and the server decides as before.
+- 7bc744f: fix(console): a skill created before the type list loads saves with an empty tool list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The metadata admin's skill create form now starts its save body with an empty `tools` list, the same starting point the platform's skill create seed uses.
+  
+  Before, the console's own create defaults for a skill carried no `tools`, while the create form lists the row and the skill schema requires the array. A save made before the server's type list supplied its seed omitted `tools` and was refused with "tools: expected array, received undefined". Once the seed is served the body already carried `tools: []`, so most saves were unaffected.
+  
+  The create-form conformance check now registers the console's default resource settings itself, so its skill and tool cases run on every shard instead of only when an earlier test file had registered them.
+- b86b000: fix(console): an approval request whose submitted values are withheld for now says so
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When the approvals read serves a request with `payload_withheld: true` (its submitted values are not served to this reader for now), the request page's "As submitted" card now says the submitted values are temporarily unavailable, in place of the values, instead of drawing no values and no word. The approval decisions stay as they are. The inbox's detail pane and list drawer open the same request page, so they show the same notice. A request served without the member is drawn exactly as before. New key `approvalsInbox.snapshotWithheld` in every language pack. No prop or metadata changed. Nothing to migrate.
+- b87b451: fix(console): Invite User on a phone asks for the email address again
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a phone, Setup › Users › Invite User (and the same action on Members and Invitations) now draws the email input, and Confirm sends the invitation. Before, at phone width the dialog showed "This parameter cannot be shown … .email" in place of the email input and Confirm stayed disabled, so an administrator could not invite anyone from a phone. The desktop dialog was not affected.
+  
+  The list's actions on a phone sit on the page's top row, which the app bar draws outside the list page. A press there ran through the console's page-wide action runner, which knows no object, so a param backed by one of the object's fields (`{ field: 'email' }`) could not find it. The row's actions now run through the list's own runner, as the desktop toolbar's do, so field-backed params resolve, the warnings the action declares (such as "Mail is not configured on this server") show, and the list refreshes after the action. No prop or metadata changed. Nothing to migrate.
+- d7a992b: fix(studio): a metadata form row declared as one-line text stays a one-line input however long its value
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Studio's metadata forms, a text row turned into a multi-line box as soon as its value passed 80 characters, even when the form declares it as one-line text (`type: 'text'`, `'email'`, `'url'` and the other types that resolve to the text input, or `widget: 'text'`). An administrator could then type line breaks into a value that must stay on one line, such as an object label, a flow's success message or an action's new-tab path. Such a row now stays a one-line input at any length. If its saved value already holds a line break, it still opens as a multi-line box, so editing it cannot silently drop the break.
+  
+  A row that declares nothing keeps today's behaviour: a value over 80 characters opens a multi-line box. Rows declared as a textarea are unchanged.
+- c266f88: fix(studio): the References tab no longer calls a permission set or position that people hold "safe to delete"
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The References tab reads what in the metadata graph points at an item. For a permission set or a position that is not the whole answer: the `everyone` audience binding, positions' `permissionSets` lists and direct assignments hold a permission set, and assignment rows hold a position, and none of them is a metadata edge. The tab now also reads who holds these two types. When nothing points at the item, it names the holders (every signed-in member through Everyone, every visitor through Guest, the distributing positions, the number of people) or says that no one holds it, and in neither case says "safe to delete". When the holders cannot be read the tab shows the failed-check state, and a host with no data adapter says the holders were not checked. Other types keep their copy. New keys `engine.edit.refsEmptyDescHeld`, `refsEmptyDescUnheld`, `refsEmptyDescUnchecked`, `refsHeldTitle`, `refsHeldEveryone`, `refsHeldGuest`, `refsHeldPositions` and `refsHeldPeople` in the Studio namespace (en and zh). No prop or metadata changed. Nothing to migrate.
+- 6c47af9: fix(record-page): Configure tabs offers the Tasks and Notes tabs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a record page, 「…」 → Configure tabs now lists the Tasks and Notes tabs (a record pointer's list, such as `sys_task.record_id` and `sys_note.record_id`). One the page shows sits in the editor where the page draws it, and can be moved, renamed or hidden like any other tab; one the page does not show waits in the Hidden area, and restoring it adds the tab to the page.
+  
+  Before, the editor never listed either tab, so an administrator could not arrange, rename or hide a Tasks tab the page drew, and could not add one. Saving kept a tab the editor did not list, but on an installed app the preview drew the page without it while the editor was open.
+  
+  A Tasks or Notes tab nobody named is still no tab, and saving writes nothing for it: on an installed app it is not written hidden, so a later version of the app can still add it. Studio now spells a record pointer list beside a lookup of the same object `child.field`, as the derivation reads the bare name.
+- d0e8e5c: fix(studio): a Studio reader without "Manage Metadata" is no longer offered writes the server refuses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Inside App Studio, the actions that need the "Manage Metadata" permission (`manage_metadata`) now ask the permission set Studio's entry check already loaded. Before, Studio had no answer to read there and offered every such action to anyone who could open Studio, so a person holding only App Studio access (`studio.access`) saw them and was refused on use.
+  
+  For that person Studio now withholds, among others: the package ⋯ menu (Edit package info, Duplicate) and Export on a package's 概览 Overview, New similar on a flow and on a permission set (greyed out), and rollback in an item's History. They still read everything they could read before, History and Audit included. A person who holds "Manage Metadata" sees no change.
+  
+  Outside Studio nothing changes. No request, verdict or stored value changes: the server refuses the same writes as before.
+- 9844d41: fix(studio): a disabled "New similar" says why in visible text, not only in a tooltip
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Studio, the ⋯ menu of a flow and of a permission set offers "New similar". When the reader may not author that item (a `studio.access` reader without `manage_metadata`, or a catalog the platform operator defines), the item is drawn disabled. Its reason used to live only in the item's tooltip, which a disabled menu item never shows: it takes no hover, and a touch screen has none. The reason is now drawn as small muted text under the disabled item, aligned with its label, and the item names that text as its accessible description. The enabled item, its tooltip and every other item in the menu are unchanged. No prop or metadata changed. Nothing to migrate.
+- a0d7fa7: fix(studio): a Studio reader is no longer offered flow and permission set edits the server refuses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In App Studio, a person who may open Studio (`studio.access`) but does not hold "Manage Metadata" (`manage_metadata`) was offered writes on a writable package's flows and permission sets, and each one was refused when used.
+  
+  For that person the designer now draws the flow read-only, as it already did on a read-only package: Delete flow is gone from the flow's ⋯ menu; the Enabled switch shows the flow's state but is disabled, and its tooltip says why; the canvas offers no Add node and no insert-node or add-connected-node handles; the node and connection panels open read-only with the same reason; and Customize is not offered on a read-only package's flow. A list of a writable package's items (flows, objects and the rest) offers no New, in its header or its empty state. A permission set's page offers no Edit name / label in its ⋯ menu (and draws no empty ⋯), its header no longer says "This app's objects · live on save", and a pending draft of the set is offered no Discard draft, nor a Discard on the AI-written draft's notice (the notice itself still shows). A person who holds "Manage Metadata" sees no change, except that Edit name / label is no longer offered on a permission set that cannot be saved there (a read-only or walled package's set, or one in an environment that does not let Studio write permission sets), where it used to open the name and label fields drawn disabled.
+  
+  No request, verdict or stored value changes: the server refuses the same writes as before.
+- 3681ab9: fix(record-page): Configure tabs puts a restored tab where the record page draws it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the record page's design mode, restoring a hidden tab from the Hidden area of Configure tabs now places it right after the related tabs already shown, ahead of the Approvals and Activity tabs. That is where the record page draws it, so the editor and the page show the same order while you edit, after you save and when you reopen the editor.
+  
+  Before, a restored tab was added after Approvals and Activity. On an installed app the saved tab list kept that order, so the reopened editor listed the tab after Activity while the page drew it before Activity. A restored attachments tab now also sits after the related tabs, where the page draws it. Moving, hiding and renaming a tab are unchanged.
+- f4d6831: feat(app-shell): Setup has its own positions list and a page for each position
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Positions and permissions → Positions used to show the generic metadata list, and opening a position left Setup for Studio. It is now Setup's own page:
+  
+  - **The list.** Every position in one searchable table: 全体成员 and 访客 first, then the positions apps ship, the organization's own and the platform's. Each row shows where the position comes from, how many people hold it, and the permission sets it uses. The search reads names, apps and permission sets, so there is no package switcher. The people count is the server's own count: each person counted once, expired assignments left out. When the server does not give a count, the row shows "—" instead of 0.
+  - **A position's page.** A frame of tabs, each at its own address: 权限集, 成员 and 能做什么. 成员 shows the existing holder list for now, and 能做什么 is a placeholder.
+  - **Permission sets on a position.** An app's position is read-only: it has no 移除 or 添加权限集, and it cannot be edited or deleted. A position the organization owns can add and remove sets, be edited and be deleted.
+  - **全体成员.** An app's suggestion to give a set to everyone is accepted or declined right on 全体成员's page, and the decision is stored on the suggestion record. An accepted set can be removed again. Declined suggestions sit in a folded section where each can be reconsidered.
+  - **Without the authoring capability.** An admin can see the same pages, with every write control absent and one line saying they can view but not change.
+  
+  A save the server refuses shows the server's reason, and an edit that loses a race with another person's says so and reads the position again. An edit changes the position as its author wrote it, so a translated name or description is never saved as the definition. When a change to the position is waiting to be published (left in Studio, or by the assistant), Setup does not add or remove sets, edit or delete it: it says that a change is pending and is published or discarded under Studio → Changes, and nothing is written, so that change is never published unseen; one this admin may not read is not written over either, and neither is one Setup cannot tell from none because reading it failed. Studio's item editor does the same when it opens an item: when the draft read fails and the server does not say whether a draft is pending, it opens nothing to edit and says the load failed. A permission set the server does not give holders now, because the set or the position is switched off, is marked not in force. A new position cannot take the system name `new`, which is the address of the create form. Studio's position pages are unchanged. One address changes: a position's history address under Setup (`…/position/NAME/history`) used to open Studio's history of that position, and now opens the position's page on Setup (its first tab), so a bookmark to it lands there. The words are in Chinese and English.
+- 4b64171: feat(app-shell): a position's Members tab replaces the Position holders page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A position's page in Setup gets a Members tab (成员) that lists who holds the position, and the separate Position holders page now opens that tab.
+  
+  - **Filters and search.** Four filters with counts: current (当前有效, which includes rows that start on a later day and show their start date), ending in 30 days (30 天内到期), delegation (代理) and ended (已结束). A search box matches name, email and department.
+  - **Each row.** The person, their validity (长期, or the last day with the days left), their department (their own, or the department pinned for this position), a note, and who added the row and when. A delegation row is marked 代理 and names who it covers.
+  - **Adding people.** Add members (添加成员) opens a dialog. You pick people of the active organization who do not hold the position yet, then choose:
+    - how long they hold it: open-ended, or until the end of a chosen day in the organization's time zone;
+    - their department: their own, or a pinned one;
+    - an optional note.
+  - **Removing.** A current holder can be removed (移除), which deletes the row as before. A delegation row can only be ended early (提前结束). Ended rows have no action.
+  - **Who can write.** Add and remove appear only when the signed-in user may create or delete position rows. A delegated admin sees them only for positions and departments in their scope. This does not depend on whether the user may edit positions themselves. Everyone else reads the tab with no write controls and one line saying they can view the members but not add or remove them.
+  
+  For an admin who can open Studio (`studio.access`), the old Position holders address and its `?position=` deep link open the position's Members tab. A Setup admin without `studio.access` keeps the old Position holders page and still manages holders there, because the position page asks for that capability. On a phone the list is drawn as cards. The holder rows are read and written through the existing data routes: no server route, schema or authorization rule changes.
+- 43d8b41: feat(security): Setup's position page shows what holders of the position can do, per object, computed by the server
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A position's 能做什么 / "What they can do" tab in Setup now lists, for each object, whether its holders can read, create, edit, delete, export and transfer records, the record scope for viewing and for editing, and which permission sets each grant comes from. A 「包含全体成员的权限」 / "Include what every member has" checkbox adds the sets bound to everyone and the member baseline, marked as such.
+  
+  The numbers come from one new server read, so the page and the access overview that follows it cannot disagree:
+  
+  - **`ISecurityService.describePositionObjectAccess(position, { includeEveryone? }, context?)`** (optional member, `@objectstack/spec/contracts`, with the `PositionObjectAccess` types). It takes the position's sets in force exactly as `describePositionGrants` lists them, runs them through the one effective object-permission merge (`buildEffectiveObjectPermissions`, the map `/auth/me/permissions` serves), and reads the record depth and the per-set attribution from the permission evaluator, as `explain` does. Nothing in it is a second copy of an authorization rule, and nothing about who holds the position is read.
+  - **`GET /api/v1/security/positions/:name/object-access`**, closed query set `includeEveryone` (`true` / `false`; anything else is `400 VALIDATION_ERROR`). It admits only callers holding `studio.access`, the capability the Setup access pages already ask; anyone else, an organization administrator with `setup.access` alone included, is refused `403 PERMISSION_DENIED`, because the answer lists objects a caller's own registry read may withhold. It answers `501` when the security service lacks the member.
+  - **`client.security.describePositionObjectAccess(position, { includeEveryone })`** in `@objectstack/client`.
+  
+  A record scope no permission set declares reads 「按对象默认」 / "Object default": the object's own default record visibility decides. The department levels carry a note that they need the enterprise edition's hierarchy resolver.
+- a509018: feat(setup): permission sets get their own list and editor in Setup
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup → 访问 → 权限集 now opens a searchable list and a page for each set, in place of the generic list and Studio's matrix.
+  
+  - **List.** Each set shows its source, the positions that use it, how many people it reaches and how many hold it as a personal exception. Sets that hold system functions, view all or modify all, delete, transfer or export carry a 高权限 tag.
+  - **Set page.** It has tabs for object permissions (with record scopes and per-field limits), system functions, record access rules, app visibility and usage. An app's set is read-only and offers 新建相似, which saves an editable copy in the app's customization package (`<app>.custom`), where Studio's 另存为新权限集 puts it too. Your own sets are edited in place. One save bar covers every tab, says how many people the change reaches at once, and asks before you leave with unsaved changes.
+  - **High-privilege guard.** A set that 全体成员 or 访客 holds cannot be saved with something that audience may not have, and the bar says what to remove. Before, such a save went through and the runtime dropped the forbidden part with only a server warning.
+  - **Server.** `GET /meta/permission?include=usage` adds `_usedByPositions`, `_holderCount` and `_directHolderCount` to each set. The positions and people are counted where the authorization resolver counts them, and the counts are `null` for a caller who may not read who holds what. `ISecurityService.describePermissionSetUsage` is a new optional member. `@objectstack/spec/security` adds `highPrivilegeBitOf`, `anchorForbiddenBitOf` and `describeAnchorBit`, which return which bit made a set high privilege. The existing `describe…` functions still return the same English sentences.
+  - **Clone door.** `POST /security/permission-sets/:name/clone` accepts an optional `description` for the copy. An empty string leaves the copy with none.
+  
+  Studio's copy flow (objectstack#41215):
+  
+  - 另存为新权限集 asks for a description, so a copy no longer carries the source's description untranslated.
+  - The menu count now includes the items the customization package adds.
+  - An open customization package is named after its app, for example 「入门应用（定制）」.
+  - The lock and copy hints are rewritten for admins, without ADR numbers, HTTP statuses or key names.
+- 7eada78: fix(setup): a permission set's usage tab prints a count only where one is known, and a refused re-add says the ended exception is gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The 使用情况 tab printed （0） for a reader the server gives no count (the served exception count is `null`). It now reads 使用情况 with no number there.
+  - Giving a person a set again over their ended personal exception deletes the ended record first, then writes the new one. When the server admits the delete and refuses the write, the dialog now says the earlier record (its end date, reason and who added it) is no longer stored, instead of a bare 没有保存.
+- da58113: feat(setup): personal exceptions on a permission set's usage tab
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A permission set's 使用情况 tab in Setup now lists 个人例外: the people the set is given to directly, not through a position, with the end date, the reason and who added it.
+  
+  - **给某个人单独开** gives the set to one person. An end date and a reason are both required, and a missing one is said in the dialog. A high-privilege set asks the admin to make sure it is needed.
+  - **补填到期** appears on an exception added earlier with no end date, which is marked. Nothing is cut off automatically.
+  - **提前结束** asks first, then ends the exception now. The record is kept with its end date, not deleted. Giving the same person the set again later replaces that ended record: it is deleted, because one grant per person and organization is a unique key, and the new record takes its place. An ended record the platform maintains is never replaced this way; that add is refused with a sentence.
+  - **Grants the platform maintains** (the first administrator's, the organization-administrator grants, seed data) are listed as 长期（系统授予）, offer no change and are not counted as exceptions. A grant reads as the platform's when it names no granter, or when it is an organization-administrator set whose reason carries the reconcile's marker (the marker typed on any other set is just text). A grant an administrator gave by hand before 18.0.0 may also name no granter; it reads as the platform's too. `@objectstack/spec/security` gains `isSystemPermissionSetGrant` and the `AUTO_ORG_ADMIN_GRANT_REASON_PREFIX` marker it reads; `@objectstack/plugin-security` still exports the marker.
+  - **Counts.** The personal-exception count Setup shows (`directHolderCount` of `describePermissionSetUsage`) now leaves those platform grants out. They still count in the people a set reaches.
+  - An admin who may add but not edit these rows (the organization administrator) keeps 给某个人单独开 and is told on the page that ending one or setting its end date needs the edit permission.
+  - An admin who may read but not write these rows sees the same list with every button gone and one line saying so. An admin who may not read them sees only the refusal.
+- 7a1efc8: feat(security): Setup's access overview shows, per object, who can use it and who sees its records by default
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A new Setup page, 访问总览 / "Access Overview", first under Access & Sharing, lists every object with the positions whose holders can read it (each with its people count), how many other people read it through a personal exception (「另有 N 人（个人例外）」), and its default record visibility, read-only. Objects no position reads are marked 「仅管理员」 / "Admins only" and have their own filter; what every member reads of the platform folds under 「另有 N 个系统对象」. 「按岗位查看」 and each position chip open that position's 能做什么 tab, with a crumb back to the overview, and 「查某个人能否访问」 opens the existing explain panel. The entry needs `studio.access`, as the positions directory does.
+  
+  The chips and counts come from one new server read, built on the computation behind the position page's tab, so a chip and the tab it opens cannot disagree:
+  
+  - **`ISecurityService.describeAccessOverview(context?)`** (optional member, `@objectstack/spec/contracts`, with the `AccessOverview` types). Each position's objects are `describePositionObjectAccess`'s `allowRead` rows for it. The holder counts are `describePositionGrants`' counts, served only to a caller who may read `sys_user_position`. The exception count covers people whose personal exceptions read the object while they hold none of its listed positions: the same hand-given grants the permission-set list's `directHolderCount` counts, by the same one rule (`isSystemPermissionSetGrant`), so a grant the platform maintains is in neither count. Members of the organization only, platform administrators and AI service accounts excluded, served only to a caller who may read `sys_user_permission_set`. Any count the caller may not see, or that could not be read whole, is `null`, never `0`.
+  - **`GET /api/v1/security/access-overview`**, with an empty closed query set. It admits only callers holding `studio.access`, as the per-position read does; anyone else, an organization administrator with `setup.access` alone included, is refused `403 PERMISSION_DENIED`. Each count is further served only to a caller who may read the rows it counts. It answers `501` when the security service lacks the member.
+  - **`client.security.describeAccessOverview()`** in `@objectstack/client`.
+  - **`describePermissionSetReach(ql, tenantId, { exceptionPeople: true })`** in `@objectstack/core` also answers, per person its `directHolders` counts who is a member, neither an AI service account nor a platform administrator, the positions they hold and the sets their personal exceptions confer, read for the whole organization in a fixed number of reads. The overview groups people by their exceptions and resolves each combination once.
+- 7a897d6: feat(studio): Access → permission sets get their own list and page in Studio
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Studio, 访问 → 权限集 on a package now opens the package's own permission sets, in place of the generic metadata list and the older matrix.
+  
+  - **List.** Each set shows its description, the package's positions that use it, whether it is suggested for everyone, a 高权限 tag, and 未发布 while a draft is pending. 新建权限集 creates a draft with a name, a description and a system name under the package's namespace.
+  - **Set page.** It reuses Setup's editor tabs (object permissions, system functions, record rules, app visibility). 「添加对象」 offers only objects the package may grant, and app visibility lists only the package's own apps. Two Studio tabs are added: 委派管理, the set's delegated-admin scope, and 使用情况, the package's positions that name the set.
+  - **建议给全体成员.** The set's install-time suggestion for everyone. It cannot be turned on while the set holds something members may not hold, and an edit that adds such a bit turns it off and says so. The runtime would withhold such a set from members anyway.
+  - **Drafts.** Saving writes a draft that the top bar's Publish publishes. A pending draft is shown with 放弃草稿. A save that another author got to first is not written over: the page says so and reads the set again. Leaving with unsaved edits asks first.
+  - **Read-only.** An installed package, a package declared in code, or a user who may not author sees the same pages with no write controls and one line saying why.
+- c8cc0ae: feat(studio): Access → 访问总览 and 岗位 get their own pages in Studio
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  In Studio, a package's 访问 group now reads 访问总览 / 权限集 / 岗位, each listing only the open package's own items.
+  
+  - **访问总览 (new menu row, first in 访问).** One row per object in the package.
+    - 谁能用 lists the package's positions whose holders may read the object. This comes from the server's access overview, the same computation as each position's 能做什么 tab. Each chip opens that position's 能做什么.
+    - 建议给全体成员 appears when a set the package suggests reads the object. 仅管理员 appears when neither applies.
+    - 默认谁能看到记录 shows the object's declared default. 修改 opens the package's record-sharing page on that object, which saves a draft.
+    - An object that is not published yet says so.
+    - New i18n key: `engine.studio.menu.accessOverview`.
+  - **岗位.**
+    - The list shows each position's default permission sets and whether it may be delegated. 新建岗位 creates a draft.
+    - The position page has two tabs. 定义 edits the name, description, 允许代理 and default sets, and the set picker offers only sets the position does not name yet. 能做什么 shows the server's per-object answer for the position's own sets.
+    - There is no members tab. Who holds a position is each company's own data, managed in Setup.
+  - Saves are drafts published by the top bar's Publish, as on the permission-set pages. Installed packages, packages declared in code, and users who may not author see the pages read-only.
+- e9c44f7: feat(auth, console): Setup → Users on a cloud-managed environment shows the roster state its host reports, 「邀请已失效」 and 「已移出组织 · 已停用」, with the row actions each one needs
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host of the environment-user seam (`EnvironmentUserHost`) can now report each person's roster state through a new optional member, `readRosterStates(userIds)`, answering `{ <userId>: { state, since } }` for the people that have one. The two states are `invitation_lapsed` (added here, never signed in, and the invitation was cancelled, declined or expired) and `removed_from_organization` (no longer a member of the hosting organization). The framework asks it through the new `POST /api/v1/auth/admin/roster-states` (`{ userIds }`, at most 500, platform-admin gated), once per page of rows the Users list draws. The read fails open: a host that throws, answers after 2.5 seconds, answers a non-object or one that throws when read, or names any other value gives those people no state, and the list still draws. Off a managed environment, or with no host or a host without the member, the answer is empty and no host is asked. `readEnvironmentUserRosterStates`, `isEnvironmentUserRosterStateName` and the state types are exported for hosts.
+  
+  On a managed environment the Users list draws the reported state as a badge beside the name, in place of the "Not authorized" marker: "Invitation lapsed", or "Removed from organization · Deactivated". The second is drawn only on a row that is deactivated (`banned` true or `1`): a row reactivated before its new invitation is accepted, or kept active as the last administrator, draws no roster badge. A state the console cannot read draws nothing, never "Removed from organization". `sys_user` gains three actions for those rows, managed only and for platform administrators, as the doors require:
+  
+  - **Resend Invitation** (`resend_sso_invitation`) on a pending row: the re-add of `admin/add-sso-user`, which tells the host again so it sends a new invitation. Its result says when the invitation was not sent.
+  - **Deactivate User** (`deactivate_managed_user`) on a person's row, posting to `admin/ban-user`: its confirmation says the person is also removed from the hosting organization and that reactivating sends a new invitation.
+  - **Reactivate (Resend Invitation)** (`reactivate_managed_user`) on a deactivated person's row, pending or not, posting to `admin/unban-user`, behind a confirmation.
+  
+  On a managed environment a person's row no longer offers Ban User / Unban User (the managed pair replaces them; an AI service account's row keeps them), and a pending row offers Resend Invitation and Remove Pending User but no deactivation; a pending person already deactivated is offered Reactivate (Resend Invitation) and Remove Pending User. A self-hosted environment is unchanged: no host, no states, the same actions. `@object-ui/i18n` gains four `console.objectView.managedUsers` keys in every pack (`invitationLapsed`, `invitationLapsedHint`, `removedDeactivated`, `removedHint`). The managed invite line above the list is shortened in every pack (`inviteLine`), and no longer says people appear only once they sign in. Nothing to migrate.
+- 329d0b9: feat(console): on a host that serves its own organization pages, a legacy member, invitation or settings address can open the page of its own kind
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a cloud-managed environment and on the cloud console, the legacy organization addresses already open the host's organizations page. A host can now also say which of its pages the member, invitation and settings addresses open: it contributes a group per kind into the Account app's organization section, `grp_account_menu_organization_members`, `grp_account_menu_organization_invitations` or `grp_account_menu_organization_settings`, holding the row of that page. The first row of the group the console can open is the target, by the same rule as the organizations page: a row that leads back under `/organizations` is never taken. The bare `/organizations/:slug` counts as members, as its old index route opened members.
+  
+  The page of a kind belongs to the active organization, while the legacy address names one by slug. So the kind's page is opened only when the slug names this session's active organization and the page opens in this session (a console route, a server path, or an address on this console's origin). Otherwise the person lands on the host's organizations page and picks the organization there. The console never switches the active organization to follow a slug. A legacy create request (`?create=1`) still rides on the organizations page only.
+  
+  The account menu draws no row of these groups: they say where a legacy address goes, not what the menu shows. A host that declares no such group behaves exactly as before, and self-hosted deployments, which draw the legacy pages, are unchanged. No metadata key changed: the group ids are values, beside the section's other reserved ids. Nothing to migrate.
+  
+  A console older than this one draws every row of the organization section, kind groups included, and takes the first openable row as the organizations page; a host that declares its organizations row before its kind groups keeps that answer right on older consoles.
+- dc0caa1: fix(app-shell): Configure tabs on an object of a self-built app moves Attachments, Approvals and Activity, and shows each where the record page draws it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The record page draws a built-in tab (`sys_attachment`, `sys_approval_request`, `sys_activity`) where the object's `relatedLists` names it. On an installed object the Configure tabs editor already moved the built-in tabs and showed them there. On an object of a self-built app it still showed them fixed at the end of the row, with the tooltip "The platform draws this tab last", so an object whose list placed a built-in among its related lists looked different in the editor and on the page.
+  
+  The editor now opens each built-in tab where the page draws it, and lets the administrator drag it among the related tabs. The save writes it by name at that place in the object's `relatedLists`. Approvals and Activity cannot be hidden; leaving one out of the list never hides it. Attachments can still be hidden, and when shown again it comes back after the related tabs. An unlisted Approvals tab or Activity tab that stays at the end is not written, because the page already draws it there, so Activity stays last when the list does not name it. The Attachments tooltip now reads "A built-in tab can be moved or hidden, not renamed." in every language pack.
+- b8d0cc5: fix(app-shell): a failed draft read no longer lets the metadata editor or the permission matrix save over a pending draft
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When the read of an item's pending draft failed (a network fault, a 5xx), the metadata item page and the permission matrix's package door could still take that failure for "no draft" and send the next save with no version pin, landing it over another administrator's pending draft without a word. A failed read now stands for "no draft" only where the layered read at the same package says no draft is pending (`draft: null`); the save is then pinned to "no draft row" (`If-None-Match: *`), so a draft that lands in between is refused, not overwritten. Every other failed read installs nothing and shows the load's failure with the server's sentence:
+  
+  - **Metadata item page, load.** The layers serving a pending draft, or read at another package than the draft (`?package=all`), no longer open an editable buffer.
+  - **Metadata item page, after a Save and after a Publish.** A failed re-read beside a pending draft closes the editor onto the failure instead of reopening it unpinned.
+  - **Permission matrix, package door.** The load's failed draft read beside a pending draft opens no matrix, so the autosave sends nothing; the strip is worded as a load failure, not as a draft withheld from the author.
+  
+  A draft read that answers is pinned exactly as before.
+- 13b3c0b: feat(console): a marketplace install shows how long it has been running, and an install into another environment says when that environment serves it
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An install from the marketplace package page used to show only a busy button (**Working…** for an install into this runtime, **Installing…** for a hosted one) for the 20 to 40 seconds it can take. No install door reports phases, so the page now says what it can measure itself:
+  
+  - **While the install request is open**, the page shows the time it has been running (`Elapsed: 0:12`). After ten seconds it adds that installing can take a while and that the page updates on its own when the install finishes, so the admin does not leave or click again.
+  - **After the control plane's console installs into another environment**, it no longer answers "installed" at once. It reads that environment's served state from `GET /api/v1/cloud/environments/:id/packages/:manifestId` (the SDK's `environments.packages.get`): **Installed. Waiting for the environment to load it…**, then **Live**, or **Installed, but the environment failed to load it** with the reason the environment reported. A wait that runs out says the environment has not loaded it yet and offers **Check again**. A control plane whose answer carries no `served` state gets the old sentence.
+  
+  An install into this environment still waits for its app to appear, and an install into this runtime still answers once the running kernel has loaded the package, as before.
+  
+  The six new strings are in every shipped language, under `marketplace.install` of the marketplace namespace.
+- f53f5a6: feat(console): a Linked Accounts page where a person links and unlinks their own sign-in methods
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The Account app's Linked Accounts entry now opens a page instead of the `sys_account` list (framework ADR-0166 D5). It lists every way the signed-in person can sign in:
+  
+  - Their password, shown as "Password". It is not a linked account, so it has no Unlink button; the password is managed on the profile page.
+  - Each identity linked to their account, with an Unlink button. Unlinking asks first, naming the method and the account. The last way in is not offered. A session older than the server's fresh age is asked to sign in again, and the page says nothing changed.
+  - Each sign-in method the deployment serves that they have not linked, with a Link button. Linking goes to that service to confirm and comes back to the page, whether it was linked or refused. A refusal is said on the page.
+  
+  The page also reads `?link=<provider id>`. It asks the person whether to link that method, and the link starts only when they press the button. An empty `?link=` points at the list. A method the deployment does not serve says no link was started, and the value is not shown.
+  
+  A sign-in refused with `signup_disabled` (the method is linked to no account here and signing up through it is off) now has its own sentence on the login page. When the address names a method the deployment serves, the sentence names it, and after the person signs in another way the console takes them to Linked Accounts to link it. When that method is the only way in, the sentence says to ask an administrator.
+  
+  `@object-ui/auth` adds `listLinkedAccounts`, `unlinkAccount` and `linkSocialAccount` to the client and the auth context (optional members, supplied by `createAuthClient`), the `LinkedAccount` and `LinkSocialAccountOptions` types, `CREDENTIAL_PROVIDER_ID`, `LINK_PROVIDER_PARAM` and `refusalReturnURL`. `SocialSignInButtons` now sends a refused sign-in back with the pressed provider as `?link=`. `@object-ui/i18n` adds the page's copy and the three `signup_disabled` sentences in all eleven language packs.
+- 0aaa3a4: feat(spec)!: a field group may place a lookup child; the FK's `relatedList: 'primary'` and `true` retire, so `relatedList` only says `false`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41416 — skills/objectstack-data/rules/validation.md (its line on a `relatedList: 'primary'` lookup's `inlineColumns`)
+  
+  <!-- adr-0087: registered field-related-list-placement-removed, field-related-list-placement-retired -->
+  
+  **BREAKING** FROM `field.relatedList: false | true | 'primary'` TO `field.relatedList: false`. Where a child's table sits is the parent's layout (ruling 7732150933 on #41407), so the FK's two layout values leave and a parent field group now places any inbound `lookup` or `master_detail` list. No switch restores the old values.
+  
+  - **Placement.** `isGroupPlaceableRelationship` is true for every `lookup` / `master_detail` FK not declaring `relatedList: false`, and `isBodyTableRelationship` only where a field group of the parent names the list (`fieldGroups[].relatedList`). A group naming a plain lookup child draws its table at the group on the record page and inlines it in the parent's create and edit forms, as a `master_detail` child already was. A group-placed table keeps its tab, also on a parent that declares no `relatedLists`.
+  - **Refused.** `relatedList: 'primary'` and `relatedList: true` fail `tsc` and the parse with a prescription: delete the key, and for a table in the record's body add `{ key, label, relatedList: '<child object>.<field>' }` to the parent's `fieldGroups`. `relatedList: false` keeps its meaning: this relationship derives no related list (not a permission switch); a group naming such a list is refused as before, with the refusal text now naming `relatedList: false`.
+  - **Conversion** (protocol 19, `field-related-list-placement-removed`, `os migrate meta --from 18`): `true` is deleted; `'primary'` is deleted, and where the parent is in the same stack and no group of it names the child, a group `{ key, label, relatedList: 'child.field' }` is inserted into the parent's `fieldGroups`, before its trailing run of collapsed groups. Either value on a field that is not a relationship is deleted too, since the parse refuses it on every field type. Where the parent is not in the stack the key stays and a TODO is reported.
+  - **What else changes at a converted `'primary'` site** (the added group's notice says it): the table keeps a tab; the child is inlined in the parent's New and Edit forms; and on a parent with fields no group holds, the table now draws above those fields (they draw after every group), where the `'primary'` table drew after them. Add a group for those fields to keep them first.
+  - **Stored rows.** The stored-row door converts each row alone, so a runtime-authored child's `'primary'` is deleted with no group even when its parent lives in the same environment: the list shows as a tab until a field group of the parent names it. The notice says so and names that group.
+  - **Studio.** The field inspector's related-list control offers two modes, shown and hidden (`relatedList: false`); a stored retired value reads as shown and is cleared on the next pick. The group inspector offers every lookup and master-detail list the FK does not hide.
+  - **Lint.** The line grid's parent-header checks judge a lookup child only where a field group of the target object places it.
+  - **Comment- and test-only packages.** `@object-ui/plugin-detail` and `@objectstack/platform-objects` change doc comments only; `@objectstack/metadata-protocol` and `@objectstack/scenarios` change tests only. No behaviour of theirs changes.
+- 0814ebe: feat(ui): Setup's settings pages draw their title in a centred content column under the 44px bar (ADR-0167 D1, D3, D7)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A hand-built console page that stands in for a settings or landing page is now a column page, like a metadata `utility`, `home` or `app` page. The console page header is its 44px bar: the page's icon and name as plain text, never a heading, then the page's actions and the button group, sticky while the page scrolls. The page's title is its one `h1`, drawn first in a centred column at 24px with a 32px line (20px with a 28px line below 768px, the same `.page-title` rule the page renderer uses), with the description at 14px in the muted colour under it and any kind badge beside it. The column's content box is 720px for a form and 960px for a page that holds a table. Side padding is 16px below 768px and 24px from 768px up. A phone draws no bar: the title is the page's only name and the page's actions sit in a row under its description.
+  
+  `@object-ui/app-shell` exports the frame as `ConsoleColumnPage` (props `ConsoleColumnPageProps`, widths `ConsoleColumnPageWidth`): the console page header's props plus `width` (`720` or `960`), `children`, `bodyClassName` and `footer`.
+  
+  The pages now on the frame: Settings and each settings namespace, Profile, Preferences, Integrations & APIs, the mobile app, notification settings, linked accounts, Slack, connector connections, connector credentials, public forms, datasources and packages. Setup's list pages (an object's records, a metadata type, positions, permission sets) keep the header's Setup posture, unchanged.
+  
+  What changes on these pages:
+  
+  - **The page's name is on screen twice from 768px up**: small, as plain text, in the bar, and as the title in the column. A phone shows it once.
+  - **The content is narrower or wider than before.** Each page had its own width (672px to 1152px, several full width); it is now 720px or 960px, centred.
+  - **Tests that found one of these pages by the header's `h1`** find the column's `h1` instead; the header holds no heading on these pages.
+- c9cf377: feat(ui): `app`, `home` and `utility` pages keep the current tab in the address as `?tab=` (ADR-0167 D4)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console's page route now reads `?tab=` into every `page:tabs` block of an `app`, `home` or `utility` page and writes the user's choice back, with the record page's semantics. The value is the tab item's `value`. Opening a page at `?tab=VALUE` opens that tab, so a reload or a shared link lands on it. A value that names no tab, or a tab the viewer cannot see, opens the first visible tab without an error. A switch replaces the history entry and keeps its state, so Back leaves the page instead of stepping through tabs. Returning to another entry of the same page with Back or Forward, or opening a `page` navigation entry with `params: { tab: 'VALUE' }` while the page is showing, opens that entry's tab.
+  
+  Every strip the page reaches through `regions`, `components` and `children` is addressed, and each honours the value only when it names one of its own tabs. A strip inside another tab's content is not addressed. A page that wants an addressable strip gives its tabs explicit `value`s, unique on the page. No key and no block is added. Record, list and interface pages are unchanged.
+- b03a7df: feat(security): a position's 能做什么 tab shows field access and system functions
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup → positions → a position → 能做什么 (What they can do) now shows the two parts the approved mockup draws beside the per-object table:
+  
+  - **字段 (Fields) column.** For each object, how many fields a holder of the position is not served whole (「N 个受限」 / "N restricted"), or 全部 (All) when there are none. A field counts when it is hidden, served masked by its masking rule, or locked on an object the position can create or edit.
+  - **系统功能 (System functions) list.** Under the table, each capability the position's permission sets grant, with the sets it comes from. Sets that reach the position through everyone are marked, as in the 来自 (From) column.
+  
+  Both come from the server's per-position answer (`GET /api/v1/security/positions/:name/object-access`, `ISecurityService.describePositionObjectAccess`). The answer gains two fields, and nothing is removed:
+  
+  - `objects[].fields`: the object's fields a holder is not simply served by the object grant, as `{ field, read, editable }` sorted by field name. `read` is `readable`, `masked` (the key is served with its value replaced by the field's masking rule) or `hidden`. The states come from the compositions the access explanation's field layer reads, for a principal holding exactly these sets: the permission evaluator's field merge (row-blind) with per-field capability requirements folded in, the masking rules the read path serves, and computed fields withheld for reading a hidden or masked field on the same record. A computed field withheld only for what it reads through a reference is not reported: that depends on the reader's grants on the other object, which the access explanation reports for a named user. A field not listed follows the object grant.
+  - `capabilities`: the union of the sets' `systemPermissions` the evaluator reads, as `{ name, grantedBy }`.
+  
+  The new contract types are `PositionObjectAccessField` and `PositionCapabilityAccess` in `@objectstack/spec/contracts`. Who may read the answer is unchanged (`studio.access` holders and system callers), and authorization itself is unchanged.
+- 25bfa26: fix(app-shell): Studio's 「Configure tabs」 offers no tab for a child a field tab draws
+  
+  Clause-②: no (designer reads an existing key)
+  Metadata-protocol: none
+  
+  Since a record-page field tab (`fieldTabs`) can name a field group that places a child (`fieldGroups[].relatedList`), the record page draws that child's table inside the field tab and draws no related-list tab of its own. The record-tabs editor still listed a separate tab for the child, one the page never draws. The editor now asks the record page's own tab synthesis which lists sit in a field tab and leaves them out; a parent with no `fieldTabs` is unchanged.
+- a8521bb: feat(studio): an agent's run list shows how many web searches each run ran, and a test run refused for web search says why
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Runs tab of a customer agent's page has a new "Web searches" column, read from the run record's `webSearches` count. On a phone the same count is on each stacked row. A run recorded before the count existed, or by a producer that does not record one, shows an empty cell rather than 0. The number is written in the display locale.
+  
+  A test run refused with reason `web_search_unavailable` used to show only "Not run: the request was refused". It now says that the agent is set to search the web and that this environment cannot give the run a web search. It also names the two ways out: the Allow web search switch in Setup › AI agents together with a model whose provider offers web search, or turning web search off in the form's Capabilities section. Every refusal reason the run contract names now has words of its own in the panel, in English and Chinese.
+- cdd87bf: fix(app-shell): a Studio repeater draws each row from its own union member
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A metadata form repeater whose item schema is a union (an app's `navigation`: object, page, url, action and other entries) resolved that union against the first row and drew every row from it, so each row of a mixed menu showed the first entry's inputs. Each row now resolves its own member from its discriminator (`type`), and the discriminator's select, drawn first in the row, offers every member, so a row can be moved to another kind; a new, empty row takes the first member. Moving a row to another kind keeps only the keys the new kind declares (a page entry turned into a group drops its page name and parameters, and switching back does not restore them), so the save accepts the row.
+  
+  In the same rows:
+  
+  - a sub-field's `visibleWhen` is evaluated against that row's values;
+  - a sub-field the form does not enumerate shows no schema description as help (that text is developer documentation, in English in every locale); curated localized help still shows;
+  - a sub-field the row's schema requires (with no default) shows the required marker;
+  - an optional object sub-field left empty (a navigation entry's Data Source block) no longer marks the sub-fields it would require once filled in.
+- 8b8621f: Clause-②: no
+  Metadata-protocol: none
+  
+  A child table whose relationship declares `inlineColumns` offers its per-row form again under the `'grid'` default. The parent form's inline collection keeps the authored columns exactly as declared and, in `'grid'` mode, now also carries the child's row-form fields. The row form is offered when the child has more row-form fields than the grid has columns (the renderer compares the two counts), and the fields it adds can then be entered from the parent form again. A relationship that declares `inlineEdit: 'form'` is unchanged: its row editor is still the child's full form. Comments that still described a form factor picked by the child's shape now say that an absent `inlineEdit` means `'grid'`.
+- 3e477bd: feat(setup): "Check if someone can access" answers in plain words, and explain reports three read-only fields it already computes
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Setup's Access Overview now opens its own dialog for "Check if someone can access" instead of Studio's explain drawer. Pick a person, an object (by its label, grouped under its app), an operation (view, create, edit or delete) and optionally one record. The dialog says whether they can, which position and permission set the access comes from (or that it is a personal exception), and which records it reaches. When the answer is no, it says why. It shows no API name, no ADR id and no OWD jargon, in English or Chinese. Studio's explain drawer is unchanged.
+  
+  The dialog reads three new optional, read-only output fields on the explain response (`POST /api/v1/security/explain`). Each reports a value the engine already computed. No authorization path, no `allowed` verdict and no existing field changes:
+  
+  - `layers[].contributors[].source` on the `object_crud` and `vama_bypass` layers: `{ kind: 'position' | 'direct' | 'baseline' | 'external_baseline', position? }`. This is the channel the `via` string names, as structure, and it appears only where the engine established that channel. It is left out when the user's direct grants were not read (they could not be read, or the caller is an agent, guest or system principal whose context carries no split), when the position definitions could not be read, and when no channel the engine reads names the set (`via` is the bare `resolved`).
+  - `layers[].scope` on the `depth` layer: the effective record depth (`own` … `org`). It is present when the depth axis applies and the depth is one of the five canonical values.
+  - `layers[].owd` on the `owd_baseline` layer: `{ model, effect }`. `model` is the declared org-wide default, or `null` when the object declares none. `effect` is the baseline this principal meets for this operation.
+  
+  On the Access Overview page, a "View by position" entry whose label two positions share now names where each comes from. While the sidebar is collapsed, its expand button sits on the title row and no longer covers the title.
+- f63dcab: feat(setup): Access & Sharing opens Positions and Permission Sets directly; the Position Members, Permission Set Grants and directory-hub entries are gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's Access & Sharing group now reads Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details (in Chinese 访问总览 / 岗位 / 权限集 / 共享规则 / 共享明细), as the approved phase-1 design draws it. Positions and Permission Sets open their lists directly, behind the same `studio.access` gate the directory had; the four-tile "Positions and Permissions" hub is no longer an entry, and capabilities are listed in Studio and on a permission set's system-functions tab only.
+  
+  The Position Members and Permission Set Grants entries are removed for every administrator, including one who holds `setup.access` but not `studio.access`. Who holds a position is that position's Members tab; who carries a permission set is the set's Usage tab, where a personal grant asks for an expiry and a reason. The old grants page, which asked for neither, no longer renders a grant control. Two generic paths still grant without them: the permission matrix editor at environment scope and the generic user-permission-set list; the server-side check for those is a later change.
+  
+  Old addresses keep working and replace the history entry, so Back does not loop:
+  
+  - `…/component/security/position-holders?position=NAME` opens NAME's Members tab; with no position, the positions list.
+  - `…/component/security/permission-set-assignment?set=NAME&package=PKG` opens NAME's Usage tab with `?package=` carried; with no set, the permission-set list.
+  - `…/component/security/access-directory` opens the positions list.
+  
+  Studio's link from a position or a permission set to its people in Setup now opens the Members or Usage tab directly. The removed navigation ids (`nav_access_directory`, `nav_position_holders`, `nav_permission_set_assignment`) are tombstoned in the Setup translation bundles; the new ones are `nav_access_positions` and `nav_access_permission_sets`.
+  
+  App Studio's access refusal now sends the reader to Setup → Access & Sharing → Permission Sets (each language in its own words: 系统设置 → 权限与共享 → 权限集, …) instead of the removed grants entry. The Setup app's guides (access, go-live) and the permissions docs name the Positions and Permission Sets entries, and the position's Members tab or the set's Usage tab, where they named the removed entries.
+- c625d6a: fix(console): the Setup position and permission-set pages carry the sidebar's expand button in their crumb row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With the sidebar collapsed, a position's page and a permission set's page under Setup now draw the sidebar's expand button as the first item of their crumb row, the way the list pages and the record page already do.
+  
+  Before, these two pages drew their own header, so the shell placed the button at the content's top corner, where it takes no room of its own. It sat over the start of the crumbs, so the crumb "岗位 /" read "位 /". The crumbs and the title are now fully visible. With the sidebar open, and on a phone, the pages look as before. No prop or metadata changed. Nothing to migrate.
+- ece5013: fix(console): a position's people count follows member edits, and the guest row says why it has no count
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a position's page under Setup, adding a member, removing one or ending a delegation early now reads the page's positions again together with the Members tab's rows. The people count in the page header and the count in the 成员 / Members tab label move at once, without a reload, and the tab keeps its active filter and search.
+  
+  In the positions list, the guest row's "—" in the People column now says why it has no number: guests are visitors who are not signed in, so nobody holds that position by name. Any other position served without a count keeps the reason it gave before (you may not read who holds positions, or no organization is active). Both sentences are in English and Chinese.
+  
+  No prop or metadata changed. Nothing to migrate.
+- 3c70482: fix(console): the position page's What they can do tab names the app that owns each object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a position's page under Setup, the 能做什么 / What they can do table now shows a smaller line under each object's name with the app that owns it, as the access overview does. Two objects that share a label, such as two 产品 from two apps, can be told apart, and rows with the same label sort by app. The platform's own objects say 平台 / Platform. While the package list cannot be read, the line shows the package id; an object that names no package shows no line.
+  
+  No prop or metadata changed. Nothing to migrate.
+- 52053fc: fix(console): Setup's permission-set list says when a head count is a platform grant, and the personal-exception picker marks the chosen person
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Setup → Permission sets, a set that no position uses and that has no personal exception, but still has holders, now reads "N (system grant)" (「N（系统授予）」 in Chinese) in the People column, with a tooltip explaining that the platform grants it directly. On a fresh environment this is the administrator holding the full-access admin set: the row used to show "Not used" next to a bare 1, which read as a contradiction. Every other row is unchanged.
+  
+  In the dialog that adds a personal exception, the chosen person is now tinted in the primary colour and carries a check mark, in light and dark themes; before, the selection was barely distinguishable from the hover shade. Keyboard handling and `aria-selected` are unchanged. No prop or metadata changed. Nothing to migrate.
+- 60b5919: Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's left menu no longer draws a type as empty while the open package holds a pending, never-published draft of it. The menu counts published items only, so after creating a draft permission set or position its row still read "None yet" and was dimmed, and an author could think the draft was gone. A type the package's pending-drafts ledger lists is now drawn as any type that holds items: not dimmed, no "None yet" hint, and no "0" beside it. Discarding the draft makes it empty again. Published counts are unchanged, and the cross-package menu is unaffected.
+- 60780c1: fix(console): Setup describes platform capabilities in the console's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The permission-set system-functions tab showed each platform capability's description in English in every locale. Every shipped locale pack now carries `capability.description.*` for the twelve platform capabilities, `@object-ui/fields` exports `capabilityDescriptionOf` and `useCapabilityDescription` beside the label resolver, and the tab and the capability picker's hover text read it. A capability an app declares keeps its own description.
+- 9b4e347: fix(console): Setup names platform capabilities in the console's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A permission set's system-functions tab (in Setup and in Studio) and a position's capability list now name each platform capability in the console's language, the way the capability picker already did. Before, both showed the English label the capability registry serves, so an administrator in a Chinese console read "Manage Users" beside Chinese text. A capability an app or an administrator declares keeps the label its declaration carries, and a granted name the registry does not serve still reads as itself.
+  
+  `@object-ui/fields` gains two published exports, so its public surface widens: the one resolver all three surfaces use, `capabilityLabelOf(t, name, registryLabel)` and its hook form `useCapabilityLabel()`. A new test reads every shipped locale pack and fails when a platform capability has no label there, or carries the English text as its translation.
+  
+  Capability descriptions are unchanged: they still show the registry's English text. No prop or metadata changed. Nothing to migrate.
+- f825ae5: fix(app-shell): the object form names the relatedLists remainder entry in words
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The metadata-admin object form's `relatedLists` chip row drew the bare `'*'` entry (the remaining lists) as a lone `*`. Its chip now reads "Remaining lists" beside the `*`, and its remove button is named by those words. The words come from a new `designer.relatedListsRemainder` key in all eleven shipped locale packs. The stored entry is unchanged: the chip still keeps and writes `'*'` as it is.
+- 7ff5408: chore(console): the AI usage indicator no longer carries the retired 5-hour window
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The control plane retired the rolling 5-hour AI usage window: the usage answer's `resetKind` is now always `weekly`, and no 5-hour refusal is sent. The console's AI usage indicator drops the branch that drew a reset line for that window, and `AiUsageResetKind` no longer lists `fiveHour`. A control plane that still answered `fiveHour` would now get no reset line, the same as any other window this build does not know; the ring and the used figure still render. Weekly, daily and monthly reset lines are unchanged. Nothing to migrate.
+- 099fb6a: feat(setup): "Check if someone can access" offers Export, and a personal exception shows when it ends
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Setup's "Check if someone can access" dialog now offers a fifth operation, Export (导出), after Delete. A personal exception in the answer now says when it ends: 「个人例外（至 2027-01-15）」, or 「个人例外（长期）」 when the grant has no end date. The day is the grant's last day in the organization's calendar, as the permission set's personal-exceptions list shows it.
+  
+  The explain response (`POST /api/v1/security/explain`) gains one optional, read-only output field, `layers[].contributors[].source.until`, on a `direct` source only. It is the end (`valid_until`, the exclusive bound, as an ISO-8601 instant) of the user's own window-active grant rows that confer the set in the organization explained, counted as the resolver counts them. When several rows confer the set, it is the latest end, and it is `null` when any of those rows is open-ended. It is left out when the engine did not read the user's grant rows (a principal explaining itself), could not read a bound from them, or holds the set through no row of that organization (the Default Organization's platform-standing anchor). No authorization path, no `allowed` verdict and no existing field changes.
+  
+  `client.security.explain` now types `operation` as the spec's `ExplainOperation`, so `export` type-checks. The server already accepted it.
+- 5acb0c1: fix(app-shell): a page's row-table draws the object grid's compact 36px rows
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A `row-table` block on a page drew its rows with the base table's spacing, about 52px a row under a 48px header, while an object list beside it draws compact 36px rows under a 36px header. The block now draws the list's compact row: every body cell, the row-actions cell included, takes the grid's compact cell classes (36px floor, 12px side inset, 14px text) and every header cell the grid's compact header (36px, 12px text). Badge chips and the row-actions menu stay vertically centred. On a phone, a row still grows to fit text that wraps and the row-actions menu's 44px touch target.
+  
+  `@object-ui/plugin-grid` exports the classes as `OBJECT_GRID_COMPACT_CELL_CLASS` and `OBJECT_GRID_COMPACT_HEAD_CLASS`, from the package root and from the side-effect-free `@object-ui/plugin-grid/core` subpath. The object grid's own compact row reads the same cell class, so the grid's rendered classes do not change. Nothing an author can write changes.
+  
+  `@object-ui/console` takes the new module into its `plugin-grid-core` chunk group in `vite.config.ts`, so the eager shell still does not pull the whole grid chunk into every first load; no behaviour of the console changes.
+- 086205a: fix(setup): the "check a person's access" object picker lists the apps first and the platform's internal objects last
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Setup → Access Overview → "Check if someone can access", the object picker now groups its objects the way the overview table classifies them. The apps come first, ordered by app name. Next comes a "Platform" group (平台) with only the platform objects the table lists among the others: those a position other than every member's baseline reads, or someone reads through a personal exception. Last comes "Other system objects (N)" (其他系统对象（N）) with exactly the platform objects the table folds under "N more system objects". Objects are sorted by label inside each group, and the group order no longer depends on the order the server lists objects in.
+  
+  Before, the platform group (well over a hundred objects on a typical deployment) could sit between the app groups. Every object is still offered, and nothing about who may access what, or about the explain answer, changed. No prop or metadata changed. Nothing to migrate.
+- 67aaba9: fix(studio): a new AI agent is written in one sitting, with no stand-in instructions
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's New AI Agent page now offers the Skills and Write-back rows before the first save, beside name, role, description, active and instructions, so an agent is named, instructed, given skills and a write-back target in one sitting. The Instructions box starts empty with an example shown as a placeholder (translated in every shipped locale of the platform form pack); the create template's English sentence is no longer filled in as a real value or saved, and a blank Instructions refuses the save, naming the row. The Role row no longer shows a required star: the key is optional and defaults to "A helpful assistant.", as its help text says. A form row's declared `placeholder` is now drawn in Studio's text and multi-line inputs. Every object picker in a metadata form (`ref:object`) lists the platform's own objects (served `isSystem: true`) after the other objects, under a "System objects" heading; they stay pickable. The agent schema and what publish accepts are unchanged.
+- 161d77f: feat(spec): the agent run record names five more skip reasons, and says when `startedBy` is absent
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `AiAgentRunSkipReasonSchema` (the closed set a skipped background run names its reason from) gains five words:
+  
+  The first three are checks a host may make when a queued run starts; only a host that makes one records its word.
+  
+  - `condition_not_met`: the trigger's `condition` no longer held on the record when the queued run started. A condition that reads `previous` is not judged again (a later run has no `previous`).
+  - `field_locked`: the write-back field was read-only on that record when the run started (`readonly`, or `readonlyWhen`), so the write would have been refused.
+  - `expired`: the run was not started within the host's window after its save (a queue backlog, a host restart or a sleep). The window is the host's.
+  - `agent_run_cap`: the host's cap on one agent's background runs across records, in a window, was reached. The window and the number are the host's. It is not `rate`, which stays ADR-0165 D6's bound 3 on one record.
+  - `web_search_unavailable`: the agent asks for web search and the host cannot provide it for this run. Why (no provider, a setting off, a model without it) is the host's. It is the background-run spelling of the refusal reason #41736 adds for a test-panel run.
+  
+  `AiAgentRunSchema.startedBy` now says it is absent until the account was entered: a queued run (listed as `running`), and a run skipped before the entrance (`no_account` among them). Before, it said "only on a run skipped with no_account", which a run skipped as `agent_inactive` already contradicted.
+  
+  The agent's runs panel in Studio shows a sentence for each new word, in English and Chinese.
+  
+  A reader that switches over the skip reasons exhaustively must handle the five new values. A reader that parses runs with an older copy of the schema refuses a run (and a list that holds it) carrying a new word, so a producer sends a new word only to readers on this version or later. A producer that records none of them is unaffected.
+- a60e32d: feat(studio): granting a package's suggested permission set to every member asks first on Studio's permission-set page
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  In Studio, on a package's permission set page, Grant on a pending "every member gets … by default" suggestion now opens a dialog before anything is granted, as the app's Marketplace page already does. The dialog names the permission set by its label, says every signed-in user in the environment gets it at once (and new members automatically), and names the package. Cancel grants nothing; Grant to every member runs the same accept as before. Dismiss, Revoke and Reconsider are unchanged. New keys `engine.studio.access.suggestGrantConfirmTitle`, `suggestGrantConfirmBody` and `suggestGrantConfirmAction` in the `en` and `zh` catalogues of the published `@object-ui/i18n` `./namespaces/studio` entry, which widen its key face; Cancel reuses `engine.studio.cancel`. No prop or metadata changed. Nothing to migrate.
+- f157d8d: Clause-②: no
+  Metadata-protocol: none
+  
+  Studio no longer shows a schema's English developer description as help under any repeater row. A row whose inputs the form lists (an app's areas, a dashboard's widgets, a flow's nodes and the rest) showed that description under every input that had no help of its own, and under every input of an object it nests, in every locale. Every repeater row, card or grid, now follows the rule rows built from the schema already followed: an input shows the form's own help, translated by the locale bundles, or no help. Help a form declares is unchanged.
+  
+  An area's navigation items in the app editor are now named and explained in the console's language, like the app's own navigation items: the app form declares one list of row inputs and both lists use it, and the platform translation bundles carry them in all ten translated locales. The view form now declares a column's prefix inputs (field and display, with a badge or text choice), named and translated for any console that draws column rows; Studio's column inspector does not yet. What an app or a view can declare, and how it is parsed, is unchanged.
+- 22af953: Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's view column inspector now draws a column's inputs from the rows the view form declares for a column, in the Studio's language. A Chinese author editing a list column read every input by its English name (Width (px), Alignment, Prefix and the rest) with the schema's English developer description under it. The inspector now shows the translated names, the column prefix as its own field and display inputs with their translated help and the Badge / Text choice, and, like every other repeater row, no schema description as help in any locale. What a column can declare, and how a view is saved, is unchanged.
+- 2012a98: fix(console): the agent runs list shows every run when one carries a skip word newer than the console
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An agent's runs list now shows the whole page when one skipped run carries a skip reason the console does not know yet, which happens when the host is newer than the console bundle in the browser tab. That run is listed as skipped with no reason line under it; every other run reads as before.
+  
+  Before, the console checked the page against the skip reasons it was built with, and one unknown reason made it refuse the whole page: an administrator saw the generic "could not load runs" failure instead of the list. The console now drops only a skip reason it does not know, and only on a run whose status is skipped, before it checks the page. Any other answer the run contract does not describe still reads as a failure. No prop, route or metadata changed. Nothing to migrate.
+- 5d4917b: fix(app-shell): a saved view's Details tab draws its list settings instead of "missing from schema" notices
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Studio, the Details tab of a saved view in a writable package showed "Field … declared in form layout but missing from schema. Skipping." in place of Description, Type, Data, Columns, Filter, Sort and Searchable Fields. A stored view keeps its list settings under `config`, while the view form names those settings directly, so the form looked for them on the wrong level.
+  
+  The Details form now draws a view's Name and Label from the view itself and every other row from its `config`, and writes each edit back where it lives: a Description or Columns edit lands in `config`, a Label edit on the view, and the list's own `config.label` is kept as stored. A validation issue under `config` is shown on the row that edits it. Types without a body keep the form they had.
+- 585275d: feat(spec): the customer agent run contract carries a host's allowance refusal when the weekly AI allowance is spent
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  The run routes of a customer agent (`POST /api/v1/ai/agents/:agentName/run`) can now answer the same refusal chat answers when the caller's AI allowance for the week is spent: a 429 with the host's own allowance code, the host's sentence in `message`, and `details: { messageEn, upgrade?, topUp?, resetsTonight?, resetsAt }`.
+  
+  - **`AiAgentRunAllowanceDetailsSchema`** (new, `@objectstack/spec/api`): those details. `messageEn` and `resetsAt` (ISO 8601, UTC, `Z`: the moment the allowance frees up by itself) are required; the other three are optional booleans. A credit pack (`topUp`) or an upgrade (`upgrade`) can free the week sooner.
+  - **`makeAiAgentRunErrorSchema(allowanceCodes)`** (new): the run error with the host's allowance refusal beside the named ones. The host passes the codes its own error-code ledger registers, as with `makeApiErrorSchema`; a code that is neither the run contract's nor named there still fails the parse, and a named code is accepted only with the allowance details. A caller code that is empty, not SCREAMING_SNAKE_CASE, or already a run-contract or standard code throws when the schema is built. The host's codes are not written into the spec.
+  - **`AiAgentRunErrorSchema`** is unchanged: no host code and no allowance details parse with it.
+  
+  A host that answers this refusal parses it in its tests with `makeAiAgentRunErrorSchema([...its allowance codes])`.
+  
+  Studio's agent test panel shows such an answer as "Not run": the host's sentence (`message` in a Chinese UI, `details.messageEn` otherwise), when the allowance frees up by itself (from `resetsAt`), and that no usage was counted. As in chat, only a refusal with neither `topUp` nor `upgrade` keeps the run button off until `resetsAt`; with either, Run stays available (a retry against a still-spent week is refused before the model, at no cost). The panel cannot know a host's codes in advance, so it recognises the refusal by a 429 whose code is neither the run contract's nor a standard one and whose `details` read as the allowance details. Any other 429 still reads as "outcome unknown".
+  
+  Nothing to migrate.
+- cb2b7c3: fix(console): the Background panel's "Register a new AI service account" link opens the registration dialog
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In an agent's Background tab, the bind dialog's "Register a new AI service account" link now opens Setup's users list with the Register AI Service Account action's own dialog already open, in a new tab. Before, it opened the plain users list, and the action sat in the list's toolbar menu for the administrator to find. The link uses the list's existing action deep link, so the action's visibility rule and the server's checks apply as they did before.
+  
+  When the administrator comes back to the tab with the bind dialog, the dialog reads the AI service accounts again, so the account just registered can be picked without closing and reopening it. The account already picked stays picked, and a failed read keeps the accounts already shown. No prop or metadata changed. Nothing to migrate.
+- 6cd9a00: perf(console): a full load of an app page downloads the app's metadata bundle once, not twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console's `index.html` asks the app's metadata bundle during parse, by the app segment in the URL, which is the app's package id (`/apps/app.objectstack.hotcrm/…`). The console then asked the same bundle by the app's name (`crm_enterprise`), which only the app list knows. The two URLs differed, so the parse-time answer was never used and every full load downloaded the bundle twice (720 KB each on HotCRM).
+  
+  Now the console keeps, per app segment it entered, the name it asked the bundle under (`localStorage` key `os:boot:app-bundle`, at most 20 segments). The next load's parse-time read asks by that name and the console adopts its answer: one bundle request per full load. The first load of a segment, a segment that is the app's own name, and blocked storage ask as before. A stale entry costs one request, never a wrong answer: the console only adopts a parse-time read for the exact same URL and headers. The key is cleared on sign-out with the rest of the user's client state.
+  
+  Revalidation is unchanged by this release. Measured on local Chromium against `examples/app-crm`, a warm reload and a load after a browser restart revalidated the bundle and the translations through the browser's HTTP cache (`If-None-Match` → `304`), before and after this change. A reload on staging that downloaded the bundle again (`200`) was not reproduced locally; it is re-measured there after this release.
+  
+  Nothing to do on upgrade.
+- e7b5f35: feat(rest): the record page asks its access verdicts together, and can answer them as verdicts alone
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: none — `skills/objectstack-automation` (references/state-machines-and-approvals.md, evals/flows-triggers-approvals.json) teaches `client.data.recordPage` only for its `dataLock` part; `explainForm` is optional and the default answer is unchanged, so nothing taught there changes; the generated reference page carries the new key and schema
+  
+  The `explain` part of the record page payload asked its operations (`update`, `delete`, `transfer`) one after another, so the part took the sum of three explains, the slowest part of the page. It now asks them together; each operation keeps its own answer and its own refusal.
+  
+  The request takes a new key, `explainForm`: `decision` (the default, today's answer) or `verdict`. With `verdict`, each operation answers `RecordPageExplainVerdictSchema`: `allowed`, `object`, `operation` and the record verdict (`record.visible`, `record.decidedBy`) as the whole decision carries them, without the principal, the per-layer trace or the read filter. On a `transfer` it also carries `queueClaim`: whether a layer's record attribution reports the `queue_claim` rule with effect `admits` (ADR-0142 D4), the one fact of the trace the console's Claim button reads.
+  
+  The console's record page now asks the verdict form. Edit, Delete, Change Owner and Claim read the same facts as before (`useRecordEditable` reads `allowed` and `record.visible`; the Claim button reads `queueClaim`, and still reads the trace from `POST /security/explain` where it asks on its own).
+- 78f9776: fix(console): a record page draws its fields off the record, its field access and its lock, and asks the slower parts after
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Opening a record used to ask one `POST /api/v1/data/OBJECT/ID/page` payload carrying every part the page draws (the record, its field access and lock, the Edit/Delete/transfer verdicts, approvals, related lists, the discussion, activity, attachments and the 动态 count), and drew the fields only once the whole payload had answered. The page now asks two payloads through the same endpoint. The first names only the record (with its expand), its field access and its data lock, and the fields draw as soon as it answers. The second asks every other part once the first has answered, and each panel, the related-list counts, the verdict cache, approvals, the comments panel and the 动态 stream read their parts from it with no extra read. A record the first payload finds no row for is asked nothing more. The request body still names the parts it carries, so no API shape changes.
+  
+  Edit, Delete and inline editing in the record header now stay disabled, with a reason ("Checking whether this record can be edited…" / "Checking with the server…"), until the server's verdict and the approval state have answered. Before, they briefly showed as enabled and then refused. `useRecordEditable` takes an optional fifth argument `'checking'` that returns `'checking'` while its verdict is first being asked. Callers that pass four arguments keep the old fail-open answer.
+  
+  The record route now starts that first request itself, before the page mounts: as soon as the record's object definition is in hand (the list the record was opened from already holds it), the console asks the same request through the adapter's `prefetchRecordPage`, and the page takes it when it mounts, so one first request goes out. It no longer waits behind the page list (`GET /api/v1/meta/page`) that the route reads before it draws the page.
+- d997a45: fix(console): stepping to the next record opens from its prefetched page after a record open's recent-items write
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a record drawer or the record pane, the previous and next records' pages are asked ahead so a step opens with no request. Three things threw that work away:
+  
+  - **A write to the per-user UI state store dropped every held record page.** `ObjectStackAdapter` dropped all record page payloads, prefetched or on the wire, on any write. A write to `sys_user_preference` (favourites, recent items and the like) no longer does, unless the page's request names that store (its own page, or a page listing it as a related list). Every other write still drops them.
+  - **The recent-items write raced the page it records.** A debounced user-state write (`createDebouncedFlush`) now waits, once its delay is up, until the page's own requests have gone quiet (at most 8 s), so it no longer shares a slow link with the record being opened. An explicit flush still writes at once.
+  - **A neighbour prefetched before the object list loaded was asked with a stale request.** The page's history source is known only once the object list naming `sys_audit_log` arrives; the step then asked a different request than the one prefetched. The neighbours are now asked again when the page's stream parts change, with the request their open sends.
+  
+  Nothing an author can write changes.
+- c596704: feat(setup): the access overview sets who sees each object's records by default
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Access Overview now reads the "who sees records by default" column from the object default visibility door (`GET /security/object-default-visibility`) for an administrator who holds metadata management, and each row whose object takes an adjustment offers **Change**. The dialog lists the three values (only the owner; everyone can see, the owner edits; everyone can see and edit), marks the current one and the app's, and says what the change does. A widening says so, says that external members and guests are not affected, and saves only after an explicit confirmation, sent as `confirmWidening`; when the door asks for that confirmation itself, the dialog shows its confirm step instead of the server's sentence. The page writes the one key through `PUT /security/object-default-visibility/:object` and nothing else.
+  
+  An adjusted object is marked **Adjusted** with the app's value beside it and **Restore app default**, applied in place without a reload. The door restores without a confirmation, so a restore that widens says on the link that members will see more records. An object that takes no adjustment says why instead of offering a change: a detail follows its master (the link moves to the master's row), an object with no owner field is controlled with permission sets, a platform object cannot be changed. A caller without metadata management sees the values and no picker. Under the `isolated` or `group` tenancy posture the door refuses the read to an organization's administrator, and the page says in one sentence that only the platform operator can change it.
+  
+  The default-visibility door is now reachable over HTTP: `@objectstack/runtime` mounts `GET /api/v1/security/object-default-visibility`, `GET …/:object` and `PUT …/:object`, which answered `404 ENDPOINT_NOT_FOUND` before.
+  
+  The dialog has no change-note field yet. No prop or metadata changed. Nothing to migrate.
+- 1500984: feat(app-shell): Setup's position page adjusts an installed app's position in place — add or remove permission sets, add a single permission, marked 已调整, compared with and restored to the app's default
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an installed app's position, an admin who may author metadata now gets the controls an own position has, written as the app pair's `position_extension` row (ADR-0168 D3.2), never as the app's `position` item:
+  
+  - **添加权限集** searches every package's permission sets in one list (no package switcher) and writes the chosen set with its package (`addSets[].package`). **移除** on a set the organization added drops its entry; on one of the app's own sets it records it in `removeSets`, and a grey line 「〈权限集〉 — 已从这个岗位移除」 offers **恢复**.
+  - **添加权限** (能做什么 tab, and 「或者只加单项权限」 in the picker): one object, its operations and a record scope. It writes the position's supplemental set 「〈岗位名〉· 补充权限」 (`position_NAME_extra`, one per position), then the extension entry that adds it. Later single permissions go into the same set. Removing the last one drops the reference and then deletes the set. When the second write fails after the first landed, the dialog says the set grants nothing yet and offers a retry of that write alone.
+  - An adjusted position is marked **已调整** in the list and on its page, with a line comparing it to the app's default. **更多 → 对照应用默认** shows the two columns (now / app default), differences only. **更多 → 恢复为应用默认** deletes the row; it offers to delete a supplemental set no position uses any more.
+  - Every change goes through a save dialog that says what it adds and removes and which delegated administrators lose reach over the position (a set off their allowlist, ADR-0168 M3), with the two ways back. The dialog carries typed slots for the people holding each delegate set and for the per-person impact; nothing fills them yet.
+  - Writes use the position edit's pins: start from the row as authored, never over a draft pending from elsewhere, the first write pinned `If-None-Match: *`, an edit's publish pinned to the row read. The pair's id comes from the ensure door's answer.
+  
+  The anchors (everyone, guest), platform positions and a caller without the authoring capability see no new control. A read-only caller sees the adjusted lists.
+- 748db3a: feat(console): edit a position member in place, and move a person to another position in one all-or-nothing request
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On Setup's position page, the Members tab now lets an administrator change a member row in place. A current row that is not a delegation offers Edit (its end date, department and note), Move to another position, and Remove. An ended row offers Add again.
+  
+  - Edit writes one update of the columns that changed, so the row keeps its id, who added it and when.
+  - Move is one request: the person's row of this position is removed and their row of the new position is written, or nothing changes. Before, a move was a remove and a separate add, and a failure between the two left the person in neither position. If the server refuses either step, the dialog says which step was refused, in the server's words.
+  - Adding a person whose row has ended, from Add again or from Add members, is one request too: the ended row is replaced by the fresh one, or nothing changes.
+  
+  The server judges each step on its own, as before: a delegated administrator can only change and move rows inside their own departments and positions. Edit is not offered to an organization administrator, whose right is to add and remove members, never to edit a row in place; Move and Add again stay available to them. Delegation rows still offer only End early. No metadata changed. Nothing to migrate.
+- 4f6bbb0: fix(console): an object's create page, edit page and bare data list no longer download every object's metadata
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Opening `OBJECT/new`, `OBJECT/record/ID/edit` or `OBJECT/data` in an app used to read the whole object registry (`GET /api/v1/meta/object`, 741 KB on the dev CRM app) to draw one object's form or list. These routes now read what the object's list route reads: the app's package objects (the route's object straight from the app bundle when it holds it) and the object's lookup targets in one batched `?names=` read. On the dev CRM app the create page's object metadata fell from 741 KB in one request to 122 KB.
+  
+  `RecordFormPage` takes an optional `objects` prop, which the console passes; a host that mounts it without one reads the registry as before. No metadata changed. Nothing to migrate.
+- 45eca0c: fix(console): a record page no longer reads its history and reaction objects' metadata one request each
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record page with no declared record page read `sys_audit_log` (for a tracked object's field-change history) and `sys_comment_reaction` (for the discussion's reactions) by name, each in its own `GET /api/v1/meta/object/NAME` request, beside the one batched `?names=` read that already asks the record object's lookup targets. Both now ride that batched read: the route asks them in it, and the discussion joins it. On the dev CRM app a tracked record's full reload sends two fewer object-metadata requests (7 to 5). An object that read leaves out, absent or one the caller may not read, is no longer asked by name: its history stays off and the reactions take the path an absent object takes, as before. No metadata changed. Nothing to migrate.
+- b69b98c: fix(console): list and record pages no longer read the app's whole package object list, and the account menu reads its objects only when reached for
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app's list and record pages, its sidebar, its navigation menu block and its view picker read the definitions of the objects they name, in one batched `?names=` request, instead of the whole `GET /api/v1/meta/object?package=ID` list of the app's package (314 KB on a large CRM). The account menu no longer reads its rows' objects (an extra package list and a `?names=` read of four platform objects, 46 KB) on every page: it reads them the first time the pointer or focus reaches its button. The check for an optional platform object (the bell's activity feed, a record's comment reactions) asks for that one object by name, with no views and not batched with the others: a name not already in a served batch goes out as its own `GET /api/v1/meta/object/NAME` request. An object route also asks the children its field groups place (`fieldGroups[].relatedList`, one level), without views, so a create or edit form draws a placed child as a line grid. A lookup cell and its hover card take the target object's definition from what the page has already read, instead of a `GET /api/v1/meta/object/NAME` request of their own. On the dev CRM app a list page's full reload sends 1 object-metadata request instead of 4 (42 KB instead of 123 KB), and a record page 1 instead of 5 (55 KB instead of 179 KB). Owner names and hover cards show as before. No metadata changed. Nothing to migrate.
+- 7b4cafc: fix(studio): the Background tab offers no step the free plan refuses or does not draw
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When the host answers `free_plan`, the "When it runs" card no longer offers "Change in the form" (a host that answers `free_plan` may refuse saving the agent; the cloud free plan does), and the "No account bound" empty state no longer points at a "Bind account" button the status strip does not draw. Under `free_plan` it says an account is bound after upgrading to a paid plan (new key `engine.agentBackground.account.noneHintFreePlan`, en and zh-CN). The same rule holds for every reason: the empty state names the Bind button only when the strip draws it (`no_account` for someone who may change the agent), and otherwise keeps the identity sentence alone. Every reason other than `free_plan` keeps the trigger card's edit link.
+- 1f3ee64: fix(console): Design mode's Save holds an unfinished dashboard or report instead of sending it and losing every other edit
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Design mode, a dashboard or report with a part left half filled is now held at Save, as App Studio held it. Examples: a global filter added and left empty, a filter whose Options From names its object but not its value and label fields, a card with no dataset or no measures, an Order item left empty, a chart with no axes. Before, Save sent it, the server refused it with a validation error, and every other edit in that item was lost with it, a changed label included.
+  
+  Now nothing of the held item is written, and no customization package is created for it. The bar's result list names what it still needs, as a muted line and not an error ("Not ready to save: … Your changes are kept here; fill it in, then Save."). The item stays staged with all its edits. The other items in the same save are still saved, except one that points at the held item (the app menu opening it), which waits with it. Finish or remove the half-filled part, then press Save again.
+  
+  Nothing an author can write changes: the check is the spec's own verdict on the item as edited, the one App Studio already applied.
+- 04846a6: fix(studio): a flow condition that is not CEL is flagged before it is saved
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A flow predicate that is not CEL, such as an edge condition with a dangling operator (`record.name ==`), is now flagged when the author leaves the box: under the condition in the edge inspector, and as an error in the flow's Problems panel. Before, the Studio check for a condition looked only for a wrong dialect, single-brace references and unbalanced brackets, so such a condition passed without a word and was refused only when Save published it, after which no message stayed at the condition.
+  
+  The condition is now judged by the same CEL parse the publish refuses it with, and the message is that refusal's own sentence. When a held draft's server verdict already quotes that sentence, the edge inspector draws it once. Value slots and text templates keep the checks they had. No prop or metadata changed. Nothing to migrate.
+- ceb4163: fix(console): the audit log names import jobs and setting changes by their labels, not by their api names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: none — the sibling title faces object-ref and sharing-rule-ref are taught nowhere in skills/**, only in content/docs/data-modeling/field-types.mdx, where this PR teaches setting-ref in the same way; the face names a settings key on a platform object's title field, so an app author has no use for it
+  
+  In Setup → Audit Log, the Record column of an import job's rows now reads the label of the object that was imported into ("Task"), and a setting change reads the setting's label as its settings page shows it, in the reader's language ("Fiscal year start", "财年起始月"). Before, those rows read `showcase_task` and `fiscal_year_start` while the rows around them read real names. Nothing is stored or migrated: the labels are looked up when the row is drawn, so a renamed object or a translated setting reads right on old rows too.
+  
+  How it works: a record whose title field declares a `widget` face is titled through that face wherever the console points at it, as the phone card and the record heading already did. `sys_import_job.object_name` declares the existing `object-ref` face. `sys_setting.key` and `sys_platform_setting.key` declare a new face, `widget: 'setting-ref'`, with `dependsOn: ['namespace']`: it names a settings key within the row's namespace from the settings manifest list (`GET /api/settings`) and translates it the way the settings pages do. A key no manifest the reader may read declares is drawn as the key, muted; if the list cannot be read, the stored key is drawn as before.
+- e904ab7: fix(console): a menu entry's Badge, and every other text-or-number setting, is a plain text box on the item page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an app's item page, a navigation entry's Badge now shows its text as typed (`NEW`, not `"NEW"`), and plain text typed there is saved. Before, the box only accepted a quoted JSON literal: typing `HOT` left Save saying there was nothing to save, and nothing was written.
+  
+  A setting that takes either text or a number, such as Badge, is served as one schema node with a list of types, and the item form had no box for that, so it fell back to its JSON editor. It now draws a text box: text that is a number in its usual spelling (`3`, `-2.5`) is saved as a number, and any other text (`NEW`, `007`) as the text itself. No metadata or prop changed. Nothing to migrate.
+- 4cbf301: fix(studio): a dashboard card bound to a dataset just made with New dataset keeps the measures and dimensions that dataset offers, instead of losing them all
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 7658dc8: Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's view column inspector now names the choices of its Alignment, Pinned and Summary pickers in the Studio's language. A Chinese author designing a list column picked from `left`, `center`, `right` and `count`, `count_empty`, `percent_filled` and the rest, in English, beside an otherwise Chinese inspector; the pickers now read 左对齐 / 居中 / 右对齐, 左侧 / 右侧 and 计数 / 空值数 / 非空占比 and so on, with the same names in all eleven shipped languages. The view authoring form declares the three option lists (exactly the column's allowed values), so the values a view stores are unchanged. A column whose summary is stored as `{ type, field }` keeps its nested inputs; the named choices apply to the plain function form only.
+- d312da9: fix: the retired agent `access` and `permissions` keys have one prescription, the agent schema's own
+  
+  Clause-②: no
+  
+  Metadata-protocol: none
+  
+  `agent.access` and `agent.permissions` are retired from the agent (`@objectstack/spec`). What follows from that outside the spec:
+  
+  - **`@objectstack/lint`.** `agent-authoring-withdrawn` no longer reports `access` or `permissions` on a package's agent, and `customerAgentBoundViolations` no longer returns them. The agent parse refuses both keys before the rule reads the agent, with the retirement's own message, so the rule's second refusal of the same keys is gone. Its other bounds are unchanged: no platform agent name, no `surface: 'build'`, and only `ask`-surface skills that exist. `os explain agent-authoring-withdrawn` says so.
+  - **`@objectstack/cloud-connection`.** The install-local door (`POST /api/v1/marketplace/install-local`, managed and unmanaged) judges a package's agents on the body converted forward, the body that registers. A package built before the keys were retired (its `engines.protocol` floor below 19.1.0) whose agent carries `access` or `permissions` installs with both keys deleted; in 19.0.0 it installed with both keys kept on the agent. One shape is refused at such a floor instead: an agent under a body's `plugins[].agents` (the conversion does not reach `plugins[]`, so it is refused like the next case). An agent that still carries one after the conversion (a floor of 19.1.0 or later, or no declared range) is refused, `422 VALIDATION_ERROR`, one row per key in `details.refusals` with the retirement's own message and no rule; nothing is installed or written. Fix: delete the keys from the agent and rebuild the package.
+  - **`@objectstack/platform-objects`.** The title of the agent form's safeguards section reads "Safety" ("Safeguards and content policies the agent applies on every run.") instead of "Access & Security", in English and in each of the ten translated locales.
+  - **Studio.** The agent preview no longer shows a `permissions` list in its side rail.
+- db9f817: feat(console): the record page says when an approval went to the administrators because its step named no one
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  When an approval step's approvers name no one (a position nobody holds, for one), the request goes to the organization's administrators and the server marks it `admin_rescue: true`. The record page now reads that mark. The approvals panel shows a notice where it says who the request waits on: the step's approvers could not be found, so the request went to the administrators, and the activity below says why. A reader who may hand the request on (an administrator on the request, or one who may override it) also reads what to do: give the step its approvers so later requests reach them, and hand this one to the right person with Reassign. The record header's approval tag reads "In approval · Sales Manager Review · passed to administrators" for the submitter and every other reader, and "Awaiting your approval · approvers not found" for the administrator who acts on it. Before, both read as an ordinary pending approval. A request without the mark, or a server that does not send it, shows as before.
+  
+  `@object-ui/i18n` gains five keys in every pack: `detail.approvalAdminRescue`, `detail.approvalAdminRescueStep` (with a `{{step}}` placeholder), `detail.approvalAdminRescueYours`, `approvalsInbox.adminRescueNotice` and `approvalsInbox.adminRescueHint`. No prop or metadata changed. Nothing to migrate.
+- 26ffcb1: fix(console): the approval timeline labels cancelled and out-of-office rows, and reads a refused restore's cause in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  On the record page and the request's own page, the approval timeline now shows a request the platform voided as "Approval request cancelled" (the server's own wording for it) and an approver slot handed to an out-of-office cover as "Routed to an out-of-office cover", each with its own dot, in every shipped language. Before, both showed their raw kind, `cancel` and `ooo_substitute`, in English with a grey dot.
+  
+  When a restore to the values before submission was refused, the line under it now names the cause in the reader's language ("A rule or hook of the app refused the write", "The record could not be read", "The record kept changing" or "A value could not be written safely"), read from the actions route's new `restore_refused_cause`. When the app's refusal names a rule, the line names it too ("Rule 'lock_amount' of the app refused the write"), read from the new `restore_refused_rule`, so the rule an administrator acts on stays visible on a phone and to a screen reader. Before, it showed the server's English sentence in every language; it is still shown as before when a server does not send the cause.
+  
+  `@object-ui/i18n` gains seven `approvalsInbox` keys in all eleven packs: `actCancel`, `actOooSubstitute`, `restoreRefusedCause{App,Unreadable,KeptChanging,Unguarded}` and `restoreRefusedCauseAppRule` (with a `{{rule}}` placeholder). Every action kind the platform writes now has a timeline label, and a test fails for a new kind that has none. No prop or metadata changed. Nothing to migrate.
+- b1c9ff5: fix(console): an audit or activity row served without its recorded details says "Details not shown for now"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A record write's row that the server serves without its before/after values (an audit-log row with neither `old_value` nor `new_value`, an activity row with neither `summary` nor `metadata`) now says so instead of drawing an empty line, a guessed "updated", or nothing at all. The notice reads "Details not shown for now", in all eleven console languages, and is read from the served row alone: no API or protocol member changes.
+  
+  - Audit log (Setup): the table row carries the notice under its object, and the drawer reads "The values recorded on this row are not shown for now. They remain stored in the audit log." in place of the Change payload. The drawer used to say the row's object "is not available in this environment", and only when the console's object list lacked it; the sentence now names no cause, and shows for every such row.
+  - The audit log's entry page (`sys_audit_log` record page): the banner over such a row reads the same cause-neutral sentence.
+  - Record page: the activity stream keeps such an entry (an audit entry used to be dropped) and reads the notice on its line, or where the values sit on an activity row paired with it; such an entry is not folded into a run of edits. The history tab reads the notice in place of the entry's summary and changes.
+  - The organization's activity feed (the bell's Activity tab, Home's activity card, the activity panel) keeps such a row, which it used to drop for saying nothing, and reads the notice.
+  
+  `@object-ui/core` exports the two readings, `auditRowDetailsWithheld` and `activityRowDetailsWithheld`; `FeedItem` gains an optional `detailsWithheld`. A row whose columns are present (stored empty as `null`, or emptied for a reader served no field of the record) is served as before, with no notice.
+- 45648b8: feat(plugin-chatbot): a live, permission-checked result table in a chat answer
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An assistant answer can now carry a `data-table` stream part beside `data-chart`. The part carries the query and never its rows: `{ object, filter?, sort?, columns, total, askedAt }`, where `filter` is the list link's Filter panel envelope (`{ logic, conditions }`), `columns` names 1 to `CHAT_TABLE_MAX_COLUMNS` (6) fields, `total` is the match count when the answer was produced and `askedAt` is that time. The chat draws it with the platform grid (`ObjectGrid` from `@object-ui/plugin-grid`, now a dependency of `@object-ui/plugin-chatbot`), ten rows a page, reading every page through the host's data source as the person viewing the chat. A viewer who may not read the object sees the platform's refusal in the table and no rows. The table's header shows when its rows were read and a "View all N records" link that opens the filtered list through the chat's `onOpenList`.
+  
+  The part is closed at every level: a part with a key the contract does not name (rows among them), a `filter` envelope with any key but `logic` and `conditions`, a condition with any key but `field`, `operator` and `value` (its `field` in the field-name grammar, its `value` a scalar or a list of strings and numbers), more columns than the cap, or no valid ask time is dropped whole, with a dev-mode console warning naming why. A table whose read was refused hides its "View all" link, and its read time carries an accessible name (the new `chatbot.tableReadAt` string in every `@object-ui/i18n` locale). It is kept, as the query alone, by every rebuild that keeps the chart part: the `/ai` page's history rebuild, the browser message cache and the `useObjectChat` store rebuild, so a reloaded conversation draws the table again and it reads its rows afresh.
+  
+  New exports of `@object-ui/plugin-chatbot`: `extractTables`, `TABLE_PART_TYPE` and `CHAT_TABLE_MAX_COLUMNS` from the package root and from `@object-ui/plugin-chatbot/core`, the `ChatTable` type from the package root, `tables` on `ChatbotEnhancedMessage` and on `StoredAnswerData`, and `tables: 'data-table'` in `STORED_ANSWER_DATA_PARTS`. Type changes an importer can see: the `StoredAnswerPart` union (package root and `/core`) gains a `data-table` member, so an exhaustive `switch` over it stops compiling until it handles that member; `SeamChatMessage` accepts `tables`; and the return of `storedAnswerData()` carries `tables`.
+- 0b23774: feat(studio): the agent form's Skills row offers only the skills the agent's runs can use
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Skills row of Studio's AI agent form was a free tag box. It is now a picker (`widget: 'ref-multi:skill'`) that offers the skills resolving for the agent's package by the same rule the publish door and the hosted run use (`resolveAgentSkillName`): the agent's own package, a skill held by exactly one declared dependency, or a built-in skill. Each offer says where it comes from ("From Acme Base", "Built-in skill"). A name already stored that does not resolve stays listed, with its label, and is flagged in plain words: switched off, not available to this app, several skills share this name, not for agents, not found. Under the list, each flagged skill gets one line saying what to do about it (switch it back on, add the app that ships it as a dependency, keep one of the same-named skills, pick another skill). With no skill list (or a failed read) the row still takes typed names, which the publish door judges. The row's help text now describes the picker in every shipped locale. English and Chinese text.
+  
+  The picker loads the rule from `@objectstack/metadata-core` lazily. That import now also links in a browser dev server: the package's `node:module` import is a namespace import, so the empty stand-in a dev server serves for it no longer fails the module at link time.
+- 16bd86f: fix(console): New Package no longer defaults to an id under `com.objectstack.`, and opens in place instead of jumping to 「已安装应用」
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In an organization whose slug is `objectstack`, the create-package dialog derived the default id `com.objectstack.<name>` from the display name. Every install door refuses ids under that prefix as the platform's own, so Create failed with a long `INVALID_REQUEST` banner on the default the dialog had offered. The dialog now leaves such an organization slug out of the derived id (giving `com.<name>`, as with no organization), and an id typed under `com.objectstack.` is flagged under the ID field and keeps Create disabled instead of being sent.
+  
+  The console's new-package doors outside Setup (Home's 「New blank app」, 「Add app」 in the sidebar, workbench, Home's empty state and the marketplace's empty state, and the `/ai` screen) used to navigate to Setup → Packages (「已安装应用」) with the dialog open. For an author who may open that page they now open the same dialog over the current page; a created package still lands in Studio on its Overview. A new-tab click, and an author who may not open Setup → Packages, keep the existing link. No prop or metadata changed. Nothing to migrate.
+- c01e9fd: fix(console): an out-of-office substitution on the approval timeline names both people
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an approver is out of office and the approval goes to their cover, the approval timeline's row for it now names both people, "from Amy Lee to Bob Chen", with the reason below it as the row's note. Before, the row showed the stored note as written: two user ids and the reason.
+  
+  The names come from the same directory read of users that names approvers elsewhere on the record page and the approval request page. The stored note is unchanged and still shows on hover. When the note is not in the shape the approvals service writes, or a person cannot be read (no user row, or the read is refused), the row keeps the stored note, as before. No prop or metadata changed. Nothing to migrate.
+- b01945c: fix(studio): a preview test request carries credentials to this server alone
+  
+  The test request an `api` action's preview sends from Studio now goes out the way the action's click does in the running app: it carries the session credentials only when its target resolves to this server (the page's own origin, or the configured server's), and a request to any other origin carries no Authorization header. Nothing to migrate.
+- d9e45be: fix(app-shell): a delegated security admin is not offered Add or Remove on a position outside their scope
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Setup position page's holders section offered Add and Remove on every position, and the server's delegated-administration gate refused each one outside the caller's scope (`DELEGATION_SCOPE_VIOLATION`). It now reads the caller's own `my-delegable-scope` report, as the permission set page's holders section does since #34741: where the report names delegated scopes and the position is not among its `assignablePositions`, the holders are listed with no Add and no Remove. A tenant-level administrator, a caller holding no delegated scope, and a missing, loading or failed report keep the controls; the server still decides.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [e460caf]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [149c4cb]
+- Updated dependencies [ea79a94]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [7dd7de8]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [776182d]
+- Updated dependencies [1173b82]
+- Updated dependencies [452e0ab]
+- Updated dependencies [019209c]
+- Updated dependencies [038c0ac]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [564d8c1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [07f2676]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [b9e92a9]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [efee40a]
+- Updated dependencies [ec9d781]
+- Updated dependencies [b943379]
+- Updated dependencies [ad6f17c]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [9da2e1e]
+- Updated dependencies [0cb0179]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [9f146f9]
+- Updated dependencies [473dc1c]
+- Updated dependencies [4f13eb9]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [1645420]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [e7bb065]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [ba3541a]
+- Updated dependencies [c0f588e]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [e7d8393]
+- Updated dependencies [52779b6]
+- Updated dependencies [d606018]
+- Updated dependencies [3918944]
+- Updated dependencies [7006365]
+- Updated dependencies [63416b1]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [0a52984]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [c026b92]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [9405c19]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [f00e443]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [fde89f6]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [673116b]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [cbb1894]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [f5fbdc9]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [bcf1c62]
+- Updated dependencies [476ab74]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [bf49cae]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [d095f51]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [0403382]
+- Updated dependencies [3b87790]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [439bde1]
+- Updated dependencies [2db81e2]
+- Updated dependencies [470e10d]
+- Updated dependencies [0bcb6f3]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [1360a4b]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [6f8b480]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [60780c1]
+- Updated dependencies [9b4e347]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [f1b75cc]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [5acb0c1]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [6231c90]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [f157d8d]
+- Updated dependencies [bcef343]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [78f9776]
+- Updated dependencies [d997a45]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [4d9adbb]
+- Updated dependencies [b69b98c]
+- Updated dependencies [6b7df39]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [dba4d70]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [6e19f1c]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [c3a8421]
+- Updated dependencies [ecacb34]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [efb89e7]
+- Updated dependencies [fc4dffa]
+- Updated dependencies [1381b97]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [8fdd228]
+- Updated dependencies [3e77fec]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [45648b8]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [6856c69]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [e14bd11]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [90a72b3]
+- Updated dependencies [a48a98a]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [7fdd5e5]
+- Updated dependencies [98f5dbd]
+- Updated dependencies [98f5dbd]
+- Updated dependencies [844f2b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+  - @objectstack/lint@19.1.0
+  - @objectstack/spec@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/plugin-list@19.1.0
+  - @object-ui/plugin-kanban@19.1.0
+  - @object-ui/plugin-calendar@19.1.0
+  - @object-ui/plugin-grid@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @objectstack/formula@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/fields@19.1.0
+  - @object-ui/data-objectstack@19.1.0
+  - @object-ui/plugin-form@19.1.0
+  - @object-ui/plugin-detail@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/plugin-chatbot@19.1.0
+  - @object-ui/plugin-report@19.1.0
+  - @object-ui/plugin-designer@19.1.0
+  - @object-ui/plugin-view@19.1.0
+  - @object-ui/auth@19.1.0
+  - @object-ui/layout@19.1.0
+  - @object-ui/permissions@19.1.0
+  - @object-ui/plugin-dashboard@19.1.0
+  - @object-ui/mobile@19.1.0
+  - @object-ui/plugin-charts@19.1.0
+  - @object-ui/plugin-editor@19.1.0
+  - @object-ui/collaboration@19.1.0
+
 ## 18.6.0
 
 ### Minor Changes

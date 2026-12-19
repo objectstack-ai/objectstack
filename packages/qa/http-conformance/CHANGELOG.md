@@ -1,5 +1,40 @@
 # @objectstack/http-conformance
 
+## 0.1.16
+
+### Patch Changes
+
+- Updated dependencies [a6e397f]
+- Updated dependencies [1d6694e]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [1555f9c]
+- Updated dependencies [ead82c3]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [3918944]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [29f54dd]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [2db81e2]
+- Updated dependencies [c37597b]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [394c4bb]
+- Updated dependencies [7097146]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [8654050]
+- Updated dependencies [6f97086]
+- Updated dependencies [df50f34]
+- Updated dependencies [2a60d89]
+- Updated dependencies [7ba9931]
+  - @objectstack/core@19.1.0
+
 ## 0.1.15
 
 ### Patch Changes
