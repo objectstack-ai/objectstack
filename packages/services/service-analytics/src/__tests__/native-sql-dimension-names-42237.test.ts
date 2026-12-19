@@ -216,9 +216,17 @@ describe('[#42237] the statement text: every declared name is one quoted identif
 });
 
 /** A logger that keeps every line it is handed, by level. */
-const recordingLogger = () => {
-  const lines: { level: string; message: string }[] = [];
-  const logger: any = {
+interface RecordingLogger {
+  lines: { level: string; message: string }[];
+  debug(): void;
+  info(): void;
+  warn(message: string): void;
+  error(message: string): void;
+  child(): RecordingLogger;
+}
+const recordingLogger = (): RecordingLogger => {
+  const lines: RecordingLogger['lines'] = [];
+  const logger: RecordingLogger = {
     lines,
     debug() {},
     info() {},
@@ -226,7 +234,7 @@ const recordingLogger = () => {
     error(message: string) { lines.push({ level: 'error', message }); },
     child() { return logger; },
   };
-  return logger as typeof logger & { lines: typeof lines };
+  return logger;
 };
 
 /**
