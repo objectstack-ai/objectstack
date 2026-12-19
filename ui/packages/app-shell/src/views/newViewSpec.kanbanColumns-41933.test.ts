@@ -21,7 +21,11 @@
  * On the tree before the fix: the kanban rows and the gallery row whose block
  * carries no `visibleFields` go RED (objects in a string list, refused by the
  * installed `KanbanConfigSchema` / `GalleryConfigSchema`); the string-column
- * controls, the grid control and the fallback row stay GREEN in both worlds.
+ * controls, the grid control and the card's shared Gallery row stay GREEN in
+ * both worlds: on that path `buildInPlaceViewConfig` has already written
+ * `gallery.visibleFields` as names, and the gallery mirror keeps a list the
+ * payload carries. The kanban mirror overwrites, which is why only Kanban
+ * failed from the card.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -111,6 +115,20 @@ describe('the dropdown card\'s shared Kanban body parses (objectstack#41933)', (
     const spec = buildAddViewSpec(body, TASK);
     expect((spec.kanban as Record<string, unknown>).columns).toEqual(['title', 'project', 'status']);
     expectParses(KanbanConfigSchema, spec.kanban);
+    expectParses(ListViewSchema, spec);
+  });
+
+  it('builds the shared Gallery body from the same open view (the mirror keeps the names the card already wrote)', () => {
+    const activeView = { id: 'showcase_task.default', name: 'default', label: 'All tasks', type: 'grid', columns: COLUMN_OBJECTS };
+    const built = buildInPlaceViewConfig(TASK.name, activeView, { type: 'gallery', block: { coverField: 'title' } }, { preference: undefined });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    const body: Record<string, unknown> = { ...built.config, type: 'gallery', label: 'QA Shared Gallery', name: 'qa_shared_gallery' };
+    delete body.id;
+
+    const spec = buildAddViewSpec(body, TASK);
+    expect((spec.gallery as Record<string, unknown>).visibleFields).toEqual(['title', 'project', 'status']);
+    expectParses(GalleryConfigSchema, spec.gallery);
     expectParses(ListViewSchema, spec);
   });
 });
