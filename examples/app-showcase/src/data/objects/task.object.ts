@@ -37,15 +37,13 @@ export const Task = ObjectSchema.create({
     // read side). Inline master-detail entry is reserved for true header+line
     // shapes like Invoice + Invoice Line (see invoice.object.ts).
     //
-    // `inlineEdit: 'form'` picks the form factor where a task IS placed: the
-    // "New Project + Tasks" workspace page (`project-workspace.page.ts`) draws
-    // a read-only Tasks list whose rows open the task's full form. It places
-    // nothing by itself; an undeclared form factor is the editable grid,
-    // whatever the task's fields (objectstack#41410).
+    // The "New Project + Tasks" workspace page (`project-workspace.page.ts`)
+    // picks its own form factor for the Tasks it draws (`inlineMode: 'form'`
+    // on its detail entry): the form factor is the placement's, never the
+    // relationship's (objectstack#41414).
     project: Field.masterDetail('showcase_project', {
       label: 'Project',
       required: true,
-      inlineEdit: 'form',
       relatedListTitle: 'Tasks',
       relatedListColumns: ['title', 'status', 'priority', 'assignee', 'due_date'],
     }),

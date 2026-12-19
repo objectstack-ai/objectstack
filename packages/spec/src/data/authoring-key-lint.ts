@@ -165,7 +165,7 @@ export const FIELD_KEY_GUIDANCE: Readonly<
   // that never parse. A form view's `fields` sub-rows are a different schema.
   fields: { why: `\`fields\` is not a field key: a field declares no sub-fields. ${EMBEDDED_JSON_TYPED_LIST}` },
   subFields: { why: `\`subFields\` is not a field key: a field declares no sub-fields. ${EMBEDDED_JSON_TYPED_LIST}` },
-  columns: { why: `\`columns\` is not a field key. A lookup's picker columns are \`lookupColumns\`; a \`master_detail\` field's related-list columns are \`relatedListColumns\` and its inline-grid columns \`inlineColumns\`. ${EMBEDDED_JSON_TYPED_LIST}` },
+  columns: { why: `\`columns\` is not a field key. A lookup's picker columns are \`lookupColumns\`; a \`master_detail\` field's related-list columns are \`relatedListColumns\`, and the columns of the grid the parent's form draws for the child are the parent's placing field group's \`formColumns\`. ${EMBEDDED_JSON_TYPED_LIST}` },
 });
 
 /**

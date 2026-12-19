@@ -55,7 +55,7 @@ import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
 
 /**
  * One grid column — `@objectstack/spec`'s inline grid column
- * (`InlineGridColumn`, the element of `FieldSchema.inlineColumns`), BY
+ * (`InlineGridColumn`, the element of a placing field group's `formColumns`), BY
  * REFERENCE (objectui#11070). The spec declares that shape as the strict
  * mirror of this widget's column, so the widget's type IS the spec's: one
  * declaration, the same one `GridFieldMetadata.columns` and

@@ -142,7 +142,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.formColumns": {
         label: "Colunas do formulário",
-        helpText: "As colunas da grade que os formulários de criação e edição do pai desenham para o filho, na ordem de exibição. Uma entrada que nomeia só um campo herda dele o tipo, as opções e as regras; as demais chaves de coluna são escritas no código-fonte. Não definido: as colunas do campo de relacionamento do filho, senão as derivadas dos campos do filho. Permitido somente com Lista relacionada."
+        helpText: "As colunas da grade que os formulários de criação e edição do pai desenham para o filho, na ordem de exibição. Uma entrada que nomeia só um campo herda dele o tipo, as opções e as regras; as demais chaves de coluna são escritas no código-fonte. Não definido: as derivadas dos campos do filho. Permitido somente com Lista relacionada."
       },
       "fieldGroups.formColumns.name": {
         label: "Nome",
@@ -162,7 +162,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.inlineEdit": {
         label: "Edição em linha",
-        helpText: "Como os formulários do pai editam o filho: uma grade editável, ou uma lista cujas linhas abrem o formulário completo do filho. Não definido: o que o campo de relacionamento do filho define, senão a grade. Permitido somente com Lista relacionada.",
+        helpText: "Como os formulários do pai editam o filho: uma grade editável, ou uma lista cujas linhas abrem o formulário completo do filho. Não definido: a grade. Permitido somente com Lista relacionada.",
         options: {
           grid: "Grade — editar as linhas na tabela",
           form: "Formulário — abrir cada linha no formulário do filho"
@@ -170,7 +170,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.amountField": {
         label: "Campo de valor",
-        helpText: "O campo do filho (numérico ou de moeda) que a tabela totaliza abaixo das linhas, nos formulários do pai e no estado de edição da página do registro. Não definido: o que o campo de relacionamento do filho define, senão nenhum total. Permitido somente com Lista relacionada."
+        helpText: "O campo do filho (numérico ou de moeda) que a tabela totaliza abaixo das linhas, nos formulários do pai e no estado de edição da página do registro. Não definido: nenhum total. Permitido somente com Lista relacionada."
       },
       "fieldGroups.collapse": {
         label: "Recolher",
@@ -1044,41 +1044,9 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Colunas da lista relacionada",
         helpText: "Colunas da lista relacionada deste relacionamento na página de detalhes do pai, como nomes de campos deste objeto (o filho), por exemplo name, status. Não definido: derivadas do objeto filho. Apenas nomes — rótulos, tipos de célula e formatação vêm das definições de campo do filho."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "Grade (editar linhas em uma tabela)",
-          form: "Formulário (abrir cada linha em seu formulário completo)"
-        }
-      },
       inlineTitle: {
         label: "Título embutido",
         helpText: "Título da grade mestre-detalhe embutida no registro pai."
-      },
-      inlineColumns: {
-        label: "Colunas embutidas",
-        helpText: "Colunas da grade embutida no formulário do pai, na ordem de exibição; usadas apenas quando um grupo de campos do pai nomeia este objeto filho (fieldGroups[].relatedList). Não definido: derivadas dos campos editáveis deste objeto, e a partir da sexta as demais começam no seletor de colunas da grade. Uma entrada que nomeia apenas um campo herda dele o tipo, as opções e as regras; as outras chaves de coluna, a começar por type, são escritas no código-fonte."
-      },
-      "inlineColumns.name": {
-        label: "Nome",
-        helpText: "Campo deste objeto (o filho) que a coluna exibe e edita (por exemplo quantity). Nada o verifica quando você salva ou publica: um nome que não seja um campo deste objeto gera uma coluna de texto simples."
-      },
-      "inlineColumns.label": {
-        label: "Rótulo",
-        helpText: "Cabeçalho da coluna. Não definido: o próprio rótulo do campo."
-      },
-      "inlineColumns.width": {
-        label: "Largura",
-        helpText: "Largura fixa da coluna em pixels. Não definido: dimensionada pelo tipo de célula, com as colunas de texto flexíveis e as colunas de número, data e seleção estreitas."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Oculta por padrão",
-        helpText: "Iniciar a coluna no seletor de colunas da grade em vez de na tela; o usuário pode exibi-la. Uma coluna cujo campo é obrigatório é sempre exibida."
-      },
-      inlineAmountField: {
-        label: "Campo de valor embutido",
-        helpText: "Campo numérico do filho somado para o total da grade embutida."
       },
       expression: {
         label: "Expressão",

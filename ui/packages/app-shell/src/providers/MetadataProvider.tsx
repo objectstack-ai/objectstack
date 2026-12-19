@@ -768,12 +768,12 @@ const declaredInlineMode = (value: unknown): 'grid' | 'form' | undefined =>
  * `master_detail` FK not declaring `relatedList: false`, objectstack#41413). That is the same
  * test that puts its table into the record page's body, so the record page,
  * its forms and the record page's edit state carry the same tables.
- * `inlineEdit` on the FK no longer pulls a child in by itself: it only picks
- * the form factor (`'grid'` / `'form'`; absent, or anything else, is
- * `'grid'` — ruling Q2 of 7732150933 on objectstack#41407).
+ * The form factor never pulls a child in by itself: it only picks
+ * `'grid'` / `'form'` (absent, or anything else, is `'grid'` — ruling Q2 of
+ * 7732150933 on objectstack#41407).
  *
- * objectstack#41561 — a relationship that authors `inlineColumns` keeps them
- * as the grid's `columns`, exactly as authored. When the resolved mode is
+ * objectstack#41561 — a placement that authors `formColumns` keeps them as
+ * the grid's `columns`, exactly as authored. When the resolved mode is
  * `'grid'` its entry also carries the child's row-form fields
  * (`@objectstack/spec`'s `deriveInlineRowFormFields`, the rule
  * `deriveFormFields` reads). The renderer keeps an authored entry's own
@@ -785,9 +785,11 @@ const declaredInlineMode = (value: unknown): 'grid' | 'form' | undefined =>
  *
  * objectstack#41414 (ruling 7732150933 Q4/Q5) — the grid's layout is the
  * placement's: the placing group's `formColumns`, `inlineEdit` and
- * `amountField` win over the FK's `inlineColumns`, `inlineEdit` and
- * `inlineAmountField`, each key on its own; a key the group leaves out falls
- * back to the FK's, as before.
+ * `amountField` are the only place they are read. The FK's `inlineColumns`,
+ * `inlineEdit` and `inlineAmountField` were retired in spec 19.1.0 (the
+ * ADR-0087 conversion `field-inline-grid-keys-to-placing-group` moved each
+ * onto this group); a key the group leaves out takes the default: derived
+ * columns, the grid, no total.
  */
 export function attachInlineSubforms(objects: any[]): any[] {
   if (!objects?.length) return objects;
@@ -823,30 +825,29 @@ export function attachInlineSubforms(objects: any[]): any[] {
       // the form as the collection's `initialRows` (read on create only).
       const initialRows = placingGroupInitialRows(group);
       // Resolve the inline-edit form factor (grid vs per-row form) from the
-      // declared value: the placing group's `inlineEdit`, else the FK's
-      // (objectstack#41414); absent = 'grid' (ruling Q2 of 7732150933 on
-      // objectstack#41407). It is never inferred from the child's shape.
+      // declared value: the placing group's `inlineEdit` (objectstack#41414);
+      // absent = 'grid' (ruling Q2 of 7732150933 on objectstack#41407). It is
+      // never inferred from the child's shape.
       const inlineMode = resolveInlineMode(
         child,
-        declaredInlineMode(group?.inlineEdit) ?? declaredInlineMode(d.inlineEdit),
+        declaredInlineMode(group?.inlineEdit),
         { relationshipField: fname },
       );
       // objectstack#41414 — the entry columns and the totals column: the
-      // placing group's `formColumns` / `amountField` win over the FK's
-      // `inlineColumns` / `inlineAmountField`.
+      // placing group's `formColumns` / `amountField`.
       const columns = Array.isArray(group?.formColumns) && group.formColumns.length > 0
         ? group.formColumns
-        : Array.isArray(d.inlineColumns) ? d.inlineColumns : undefined;
+        : undefined;
       const amountField = typeof group?.amountField === 'string' && group.amountField
         ? group.amountField
-        : typeof d.inlineAmountField === 'string' ? d.inlineAmountField : undefined;
+        : undefined;
       (inlineByParent[parent] ||= []).push({
         childObject: child.name,
         relationshipField: fname,
         inlineMode,
         ...(d.inlineTitle ? { title: d.inlineTitle } : {}),
-        // objectstack#41561 — authored columns (the group's `formColumns`, else
-        // the FK's `inlineColumns`) stay exactly as authored. In
+        // objectstack#41561 — authored columns (the group's `formColumns`)
+        // stay exactly as authored. In
         // 'grid' mode the entry also carries the child's row-form fields,
         // which the renderer derives for no authored entry, so the row form
         // is offered when any row-form field is missing from the grid's

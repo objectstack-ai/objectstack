@@ -404,13 +404,16 @@ describe('resolveInlineMode (declared, else grid)', () => {
     expect(resolveInlineMode(withTextarea, false, { relationshipField: 'parent' })).toBe('grid');
   });
 
-  it('deriveDetail draws a placed textarea / twelve-field child as a grid unless its FK writes form', () => {
+  it('deriveDetail draws a placed textarea / twelve-field child as a grid unless its placing group writes form', () => {
     const fk = { type: 'master_detail', reference: 'order' };
+    const placing = [{ key: 'lines', label: 'Lines', relatedList: 'order_line', inlineEdit: 'form' }];
     for (const fields of [{ notes: { type: 'textarea' } }, twelve.fields]) {
       const child = { fields: { ...fields, order: fk } };
       expect(deriveDetail('order_line', child, 'order', { booleanLabel }).mode).toBe('grid');
-      const declared = { fields: { ...fields, order: { ...fk, inlineEdit: 'form' } } };
-      expect(deriveDetail('order_line', declared, 'order', { booleanLabel }).mode).toBe('form');
+      expect(deriveDetail('order_line', child, 'order', { booleanLabel, parentFieldGroups: placing }).mode).toBe('form');
+      // The child FK's `inlineEdit` (retired in spec 19.1.0, objectstack#41414) is not read.
+      const stored = { fields: { ...fields, order: { ...fk, inlineEdit: 'form' } } };
+      expect(deriveDetail('order_line', stored, 'order', { booleanLabel }).mode).toBe('grid');
     }
   });
 });
@@ -421,7 +424,7 @@ describe('deriveDetail', () => {
     expect(d.relationshipField).toBe('project');
     expect(d.columns.map((c) => c.name)).toContain('estimate_hours');
     // A currency and a number column are present, and neither is a total:
-    // only a declared `inlineAmountField` names one (ruling 7720512413).
+    // only a placing group's declared `amountField` names one (ruling 7720512413).
     expect(d.amountField).toBeUndefined();
   });
 
@@ -690,7 +693,8 @@ describe('line-item columns and the hand lock (#36806)', () => {
 });
 
 // Ruling 7720512413: a totals line is drawn only where the metadata declares
-// one (the child FK's `inlineAmountField`, or a page `subforms[].amountField`
+// one (the placing group's `amountField` — the child FK's `inlineAmountField`
+// before spec 19.1.0, objectstack#41414 — or a page `subforms[].amountField`
 // handed in as the `amountField` override). Nothing is derived from columns.
 describe('deriveDetail draws a total only where it is declared', () => {
   const lineSchema = (fk: Record<string, unknown> = {}) => ({
@@ -725,18 +729,25 @@ describe('deriveDetail draws a total only where it is declared', () => {
     expect(d.amountField).toBeUndefined();
   });
 
-  it("the FK's inlineAmountField is the total, on the derived and the authored-columns paths", () => {
-    const schema = lineSchema({ inlineAmountField: 'unit_price' });
-    expect(deriveDetail('inv_line', schema, 'inv', { booleanLabel }).amountField).toBe('unit_price');
+  const placing = [{ key: 'lines', label: 'Lines', relatedList: 'inv_line', amountField: 'unit_price' }];
+
+  it("the placing group's amountField is the total, on the derived and the authored-columns paths", () => {
+    const schema = lineSchema();
+    expect(deriveDetail('inv_line', schema, 'inv', { booleanLabel, parentFieldGroups: placing }).amountField).toBe('unit_price');
     expect(deriveDetail('inv_line', schema, 'inv', {
       booleanLabel,
       relationshipField: 'invoice',
       columns: [{ name: 'unit_price' }] as any,
+      parentFieldGroups: placing,
     }).amountField).toBe('unit_price');
   });
 
-  it('a declared amountField override (a page subforms entry) wins over the FK declaration', () => {
-    const d = deriveDetail('inv_line', lineSchema({ inlineAmountField: 'unit_price' }), 'inv', { booleanLabel, amountField: 'amount' });
+  it("a stored FK inlineAmountField (retired in spec 19.1.0, objectstack#41414) is not read", () => {
+    expect(deriveDetail('inv_line', lineSchema({ inlineAmountField: 'unit_price' }), 'inv', { booleanLabel }).amountField).toBeUndefined();
+  });
+
+  it('a declared amountField override (a page subforms entry) wins over the group declaration', () => {
+    const d = deriveDetail('inv_line', lineSchema(), 'inv', { booleanLabel, amountField: 'amount', parentFieldGroups: placing });
     expect(d.amountField).toBe('amount');
     expect(deriveDetail('inv_line', lineSchema(), 'inv', { booleanLabel, amountField: 'line_total' }).amountField).toBe('line_total');
   });
@@ -769,23 +780,23 @@ describe('placingGroupOverrides — the placing group\'s form factor and totals 
     expect(placingGroupOverrides([{ key: 'lines', relatedList: 'inv_line', inlineEdit: true, amountField: '' }], 'inv_line', 'invoice')).toEqual({});
   });
 
-  it('as deriveDetail overrides, the group wins over the FK\'s inlineEdit and inlineAmountField', () => {
+  it('as deriveDetail overrides, the group answers, and a stored FK inlineEdit / inlineAmountField is not read', () => {
     const d = deriveDetail('inv_line', lineSchema({ inlineEdit: 'grid', inlineAmountField: 'unit_price' }), 'inv', {
       booleanLabel,
       relationshipField: 'invoice',
-      ...placingGroupOverrides(groups, 'inv_line', 'invoice'),
+      parentFieldGroups: groups,
     });
     expect(d.mode).toBe('form');
     expect(d.amountField).toBe('amount');
   });
 
-  it('a key the group leaves out still reads the FK\'s', () => {
+  it('a key the group leaves out is absent: the grid, and no total', () => {
     const d = deriveDetail('inv_line', lineSchema({ inlineEdit: 'form', inlineAmountField: 'unit_price' }), 'inv', {
       booleanLabel,
       relationshipField: 'invoice',
-      ...placingGroupOverrides([{ key: 'lines', relatedList: 'inv_line' }], 'inv_line', 'invoice'),
+      parentFieldGroups: [{ key: 'lines', relatedList: 'inv_line' }],
     });
-    expect(d.mode).toBe('form');
-    expect(d.amountField).toBe('unit_price');
+    expect(d.mode).toBe('grid');
+    expect(d.amountField).toBeUndefined();
   });
 });

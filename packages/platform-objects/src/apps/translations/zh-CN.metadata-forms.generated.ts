@@ -142,7 +142,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.formColumns": {
         label: "表单列",
-        helpText: "父记录的新建和编辑表单为子对象绘制的表格列，按显示顺序排列。只写字段名的列，其类型、选项和规则取自该字段；其他列属性在源码中填写。未设置：用子对象关联字段设置的列，否则从子对象的字段推导。只能与「相关列表」一起使用。"
+        helpText: "父记录的新建和编辑表单为子对象绘制的表格列，按显示顺序排列。只写字段名的列，其类型、选项和规则取自该字段；其他列属性在源码中填写。未设置：从子对象的字段推导。只能与「相关列表」一起使用。"
       },
       "fieldGroups.formColumns.name": {
         label: "名称",
@@ -162,7 +162,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.inlineEdit": {
         label: "行内编辑",
-        helpText: "父记录的表单如何编辑子对象：可编辑的表格，或每行打开子对象完整表单的列表。未设置：用子对象关联字段的设置，否则用表格。只能与「相关列表」一起使用。",
+        helpText: "父记录的表单如何编辑子对象：可编辑的表格，或每行打开子对象完整表单的列表。未设置：用表格。只能与「相关列表」一起使用。",
         options: {
           grid: "表格 — 在表格里直接编辑各行",
           form: "表单 — 每行在子对象的表单中打开"
@@ -170,7 +170,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.amountField": {
         label: "金额字段",
-        helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：用子对象关联字段的设置，否则不显示合计。只能与「相关列表」一起使用。"
+        helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：不显示合计。只能与「相关列表」一起使用。"
       },
       "fieldGroups.collapse": {
         label: "折叠",
@@ -1044,41 +1044,9 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "相关列表列",
         helpText: "父记录详情页上此关系的相关列表的列，写作本对象（即子对象）的字段名，例如 name、status。未设置：从子对象推导。只写名称——标签、单元格类型和格式都来自子对象的字段定义。"
       },
-      inlineEdit: {
-        label: "内嵌编辑方式",
-        helpText: "父对象的字段分组指向此子对象（fieldGroups[].relatedList）时，父对象表单编辑此子对象各行的方式。未设置：表格，与本对象的字段无关。",
-        options: {
-          grid: "表格（在表格中编辑各行）",
-          form: "表单（在完整表单中打开每行）"
-        }
-      },
       inlineTitle: {
         label: "内嵌表格标题",
         helpText: "父记录上内嵌主从表格的标题。"
-      },
-      inlineColumns: {
-        label: "内嵌表格列",
-        helpText: "父记录表单上内嵌表格的列，按显示顺序排列；仅当父对象的某个字段分组指向这张子表（fieldGroups[].relatedList）时才使用。未设置：从本对象的可编辑字段推导，超过六列时其余列起初收在表格的列选择器中。只写字段名的条目会从该字段获取类型、选项和规则；其他列设置（首先是 type）在源码中编写。"
-      },
-      "inlineColumns.name": {
-        label: "名称",
-        helpText: "该列显示和编辑的本（子）对象字段（例如 quantity）。保存或发布时不会检查它：不是本对象字段的名称会显示为普通文本列。"
-      },
-      "inlineColumns.label": {
-        label: "标签",
-        helpText: "列标题。未设置：使用该字段自身的标签。"
-      },
-      "inlineColumns.width": {
-        label: "宽度",
-        helpText: "固定列宽，单位为像素。未设置：按单元格类型确定宽度，文本列自适应伸展，数字、日期和选择列保持较窄。"
-      },
-      "inlineColumns.defaultHidden": {
-        label: "默认隐藏",
-        helpText: "让该列起初收在表格的列选择器中，而不是显示在屏幕上；用户可以将其显示出来。字段为必填的列始终显示。"
-      },
-      inlineAmountField: {
-        label: "内嵌合计字段",
-        helpText: "用于内嵌表格合计行求和的子对象数值字段。"
       },
       expression: {
         label: "表达式",

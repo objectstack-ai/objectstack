@@ -483,7 +483,7 @@ describe('#39722 — a field rule comparing a choice field with an option label'
 /**
  * [#39792] Ruling 7500722162, option A. A display rule (object and field
  * `uiReadonlyWhen`, `settledWhen`, `fieldGroups[].visibleWhen`, a
- * `master_detail` field's `inlineColumns[].readonlyWhen` / `.requiredWhen`)
+ * placing field group's `formColumns[].readonlyWhen` / `.requiredWhen`)
  * comparing a choice field with an option label is refused as
  * `display-rule-option-label`; a field rule's `parent.F` is judged against the
  * header's options under `field-rule-option-label`.
@@ -534,6 +534,8 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
   // [#41714] The header places the line's master_detail with a field group: after #41413 that, not the
   // field type, is what draws the line grid whose columns (and the header bound as `parent`) are judged.
   const PLACING = { ...ORDER, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'fx_line.order' }] };
+  /** [#41414] The header placing the line with the grid columns on its group (`formColumns`). */
+  const placing = (formColumns: unknown[]) => ({ ...ORDER, fieldGroups: [{ ...PLACING.fieldGroups[0], formColumns }] });
 
   const atDoor = (item: unknown, objects: unknown[] = [PLACING]) =>
     runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
@@ -546,8 +548,10 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
         due: { type: 'date', label: 'Due', dueLike: true, settledWhen: pred },
         note: { type: 'text', label: 'Note', group: 'more', uiReadonlyWhen: pred },
       },
-      { inlineColumns: [{ name: 'note', readonlyWhen: pred, requiredWhen: parentPred }] },
     );
+  /** The header carrying the column positions of {@link everyPosition}. */
+  const everyPositionHeader = (pred: string, parentPred: string) =>
+    [placing([{ name: 'note', readonlyWhen: pred, requiredWhen: parentPred }])];
 
   describe('#39792 — the doors that save objects run the label check on display rules', () => {
     it('rides the #39441 entry: on the object and object_extension publish doors, and on all three CLI commands', () => {
@@ -561,7 +565,10 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
     });
 
     it('⭐ each ruled position comparing a choice field with an option label is REFUSED at the object door, naming the value', () => {
-      const result = atDoor(everyPosition("record.status == 'Closed'", "parent.status == 'Draft'"));
+      const result = atDoor(
+        everyPosition("record.status == 'Closed'", "parent.status == 'Draft'"),
+        everyPositionHeader("record.status == 'Closed'", "parent.status == 'Draft'"),
+      );
 
       const errs = displayFindings(result.errors);
       expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
@@ -569,8 +576,8 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
         ["object 'fx_line' · field group 'more' visibleWhen", 'objects.fx_line.fieldGroups[0].visibleWhen'],
         ["object 'fx_line' · field 'due' settledWhen", 'objects.fx_line.fields.due.settledWhen'],
         ["object 'fx_line' · field 'note' uiReadonlyWhen", 'objects.fx_line.fields.note.uiReadonlyWhen'],
-        ["object 'fx_line' · field 'order' · column 'note' readonlyWhen", 'objects.fx_line.fields.order.inlineColumns[0].readonlyWhen'],
-        ["object 'fx_line' · field 'order' · column 'note' requiredWhen", 'objects.fx_line.fields.order.inlineColumns[0].requiredWhen'],
+        ["object 'fx_order' · field group 'lines' · column 'note' readonlyWhen", 'objects.fx_order.fieldGroups.lines.formColumns[0].readonlyWhen'],
+        ["object 'fx_order' · field group 'lines' · column 'note' requiredWhen", 'objects.fx_order.fieldGroups.lines.formColumns[0].requiredWhen'],
       ]);
       for (const f of errs) expect(f.severity).toBe('error');
       // The record root reads the line's own options; the parent root the header's.
@@ -590,13 +597,19 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
     });
 
     it('the VALUE comparand saves, in every ruled position', () => {
-      const result = atDoor(everyPosition("record.status == 'closed'", "parent.status == 'draft'"));
+      const result = atDoor(
+        everyPosition("record.status == 'closed'", "parent.status == 'draft'"),
+        everyPositionHeader("record.status == 'closed'", "parent.status == 'draft'"),
+      );
       expect(displayFindings(result.errors), dump(result)).toEqual([]);
       expect(fieldFindings(result.errors)).toEqual([]);
     });
 
     it('⭐ the negated comparands are refused with the opposite consequence named', () => {
-      const errs = displayFindings(atDoor(everyPosition("!(record.status in ['Closed'])", "parent.status != 'Draft'")).errors);
+      const errs = displayFindings(atDoor(
+        everyPosition("!(record.status in ['Closed'])", "parent.status != 'Draft'"),
+        everyPositionHeader("!(record.status in ['Closed'])", "parent.status != 'Draft'"),
+      ).errors);
       expect(errs.map((f) => f.message.split('and with `!=` or a negated `in` ')[1])).toEqual([
         'every field with no lock rule of its own is locked by hand on every record',
         'it is shown on every record',
@@ -633,10 +646,10 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
         { name: 'c', readonlyWhen: "record.status == 'Confirmed'" }, // the HEADER's label, not the line's
         { name: 'd', requiredWhen: "record.status in ['Open', 'closed']" }, // the line's label beside a value
       ];
-      const errs = displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, line({}, {}, { inlineColumns: columns })] }));
+      const errs = displayFindings(validateValidationRuleOptionLabels({ objects: [placing(columns), line()] }));
       expect(errs.map((f) => [f.path, f.hint])).toEqual([
-        ['objects.fx_line.fields.order.inlineColumns[0].readonlyWhen', "Compare with the option's value: write 'confirmed' in place of 'Confirmed'"],
-        ['objects.fx_line.fields.order.inlineColumns[3].requiredWhen', "Compare with the option's value: write 'open' in place of 'Open'"],
+        ['objects.fx_order.fieldGroups.lines.formColumns[0].readonlyWhen', "Compare with the option's value: write 'confirmed' in place of 'Confirmed'"],
+        ['objects.fx_order.fieldGroups.lines.formColumns[3].requiredWhen', "Compare with the option's value: write 'open' in place of 'Open'"],
       ]);
     });
 
@@ -669,25 +682,22 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
 
     it('a `parent.F` with no master_detail header (a lookup, or a header the stack does not carry) is not judged', () => {
       const lookup = line({}, {
-        order: { type: 'lookup', label: 'Order', reference: 'fx_order', inlineColumns: [{ name: 'note', readonlyWhen: "parent.status == 'Confirmed'" }] },
+        order: { type: 'lookup', label: 'Order', reference: 'fx_order' },
         note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" },
       });
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, lookup] })).toEqual([]);
-      const orphan = line({}, { note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" } }, {
-        inlineColumns: [{ name: 'note', readonlyWhen: "parent.status == 'Confirmed'" }],
-      });
+      const orphan = line({}, { note: { type: 'text', label: 'Note', readonlyWhen: "parent.status == 'Confirmed'" } });
       expect(validateValidationRuleOptionLabels({ objects: [orphan] })).toEqual([]);
     });
-    it('a lookup field that draws no line grid has its `inlineColumns` left unjudged on either root (#40293: a `relatedList: \'primary\'` one is judged)', () => {
+    it('[#41414] a group naming a relationship no group may place draws no line grid: its `formColumns` are left unjudged on either root', () => {
       // Both roots carry a label of the object they would read: the line's `Open`, the header's `Confirmed`.
       const columns = [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Confirmed'" }];
-      const lookup = line({}, { order: { type: 'lookup', label: 'Order', reference: 'fx_order', inlineColumns: columns } });
-      expect(validateValidationRuleOptionLabels({ objects: [ORDER, lookup] })).toEqual([]);
-      // Control: the same columns on the master_detail field are refused on both roots.
-      const master = line({}, {}, { inlineColumns: columns });
-      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, master] })).map((f) => f.path)).toEqual([
-        'objects.fx_line.fields.order.inlineColumns[0].readonlyWhen',
-        'objects.fx_line.fields.order.inlineColumns[0].requiredWhen',
+      const unplaceable = line({}, {}, { relatedList: false });
+      expect(validateValidationRuleOptionLabels({ objects: [placing(columns), unplaceable] })).toEqual([]);
+      // Control: the same columns on the group of a placeable master_detail are refused on both roots.
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [placing(columns), line()] })).map((f) => f.path)).toEqual([
+        'objects.fx_order.fieldGroups.lines.formColumns[0].readonlyWhen',
+        'objects.fx_order.fieldGroups.lines.formColumns[0].requiredWhen',
       ]);
     });
 
@@ -1174,21 +1184,36 @@ describe('#40293 — object-door display positions comparing a choice field with
       },
       {
         note: { type: 'text', label: 'Note', uiReadonlyWhen: spell('parent.status', header) },
-        dossier: {
-          type: 'lookup',
-          label: 'Dossier',
-          reference: 'fx_order',
-          inlineColumns: [{ name: 'note', readonlyWhen: spell('record.status', own), requiredWhen: spell('parent.status', header) }],
-        },
+        dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order' },
       },
-      { inlineColumns: [SIZE_COLUMN, { name: 'note', readonlyWhen: spell('record.size', size) }] },
     );
   };
+  /**
+   * [#41414] The header of {@link everyPosition}, carrying its grid columns:
+   * one placing group per relationship, each with its own `formColumns`.
+   */
+  const everyPositionHeader = (spell: (read: string, literal: string) => string, labels: boolean) => {
+    const [header, own, size] = labels ? ['Draft', 'Closed', 'Large'] : ['draft', 'closed', 'lg'];
+    return {
+      ...ORDER,
+      fieldGroups: [
+        { key: 'orders', label: 'Orders', relatedList: 'fx_line.order', formColumns: [SIZE_COLUMN, { name: 'note', readonlyWhen: spell('record.size', size) }] },
+        {
+          key: 'dossiers',
+          label: 'Dossiers',
+          relatedList: 'fx_line.dossier',
+          formColumns: [{ name: 'note', readonlyWhen: spell('record.status', own), requiredWhen: spell('parent.status', header) }],
+        },
+      ],
+    };
+  };
+  /** [#41414] The line under a header placing it with `formColumns` (the bare child name: both relationships). */
+  const placedWith = (formColumns: unknown[]) => ({ ...ORDER, fieldGroups: [{ ...PLACING.fieldGroups[0], formColumns }] });
   const EQ = (read: string, literal: string) => `${read} == '${literal}'`;
   const NE = (read: string, literal: string) => `${read} != '${literal}'`;
 
   it('⭐ each position comparing a choice field with an option label is REFUSED at the object door, naming the value', () => {
-    const result = atDoor(everyPosition(EQ, true));
+    const result = atDoor(everyPosition(EQ, true), [everyPositionHeader(EQ, true)]);
     const errs = displayFindings(result.errors);
     expect(errs.map((f) => [f.where, f.path]), dump(result)).toEqual([
       ["object 'fx_line' · userActions.edit visibleWhen", 'objects.fx_line.userActions.edit.visibleWhen'],
@@ -1196,9 +1221,9 @@ describe('#40293 — object-door display positions comparing a choice field with
       ["object 'fx_line' · userActions.transfer visibleWhen", 'objects.fx_line.userActions.transfer.visibleWhen'],
       ["object 'fx_line' · userActions.transfer disabledWhen", 'objects.fx_line.userActions.transfer.disabledWhen'],
       ["object 'fx_line' · field 'note' uiReadonlyWhen", 'objects.fx_line.fields.note.uiReadonlyWhen'],
-      ["object 'fx_line' · field 'order' · column 'note' readonlyWhen", 'objects.fx_line.fields.order.inlineColumns[1].readonlyWhen'],
-      ["object 'fx_line' · field 'dossier' · column 'note' readonlyWhen", 'objects.fx_line.fields.dossier.inlineColumns[0].readonlyWhen'],
-      ["object 'fx_line' · field 'dossier' · column 'note' requiredWhen", 'objects.fx_line.fields.dossier.inlineColumns[0].requiredWhen'],
+      ["object 'fx_order' · field group 'orders' · column 'note' readonlyWhen", 'objects.fx_order.fieldGroups.orders.formColumns[1].readonlyWhen'],
+      ["object 'fx_order' · field group 'dossiers' · column 'note' readonlyWhen", 'objects.fx_order.fieldGroups.dossiers.formColumns[0].readonlyWhen'],
+      ["object 'fx_order' · field group 'dossiers' · column 'note' requiredWhen", 'objects.fx_order.fieldGroups.dossiers.formColumns[0].requiredWhen'],
     ]);
     for (const f of errs) expect(f.severity).toBe('error');
     for (const i of [0, 1, 2, 3, 6]) {
@@ -1220,12 +1245,12 @@ describe('#40293 — object-door display positions comparing a choice field with
   });
 
   it('the stored VALUE saves, in every position', () => {
-    const result = atDoor(everyPosition(EQ, false));
+    const result = atDoor(everyPosition(EQ, false), [everyPositionHeader(EQ, false)]);
     expect(result.errors.filter((f) => f.rule.endsWith('-option-label')), dump(result)).toEqual([]);
   });
 
   it('⭐ the negated comparands are refused with the opposite consequence named', () => {
-    const errs = displayFindings(atDoor(everyPosition(NE, true)).errors);
+    const errs = displayFindings(atDoor(everyPosition(NE, true), [everyPositionHeader(NE, true)]).errors);
     expect(errs.map((f) => f.message.split('and with `!=` or a negated `in` ')[1])).toEqual([
       'it is shown on every record',
       'it is disabled on every record',
@@ -1240,8 +1265,9 @@ describe('#40293 — object-door display positions comparing a choice field with
 
   it('the build and validate commands refuse the same positions with the door\'s findings', () => {
     const body = everyPosition(EQ, true);
-    const door = displayFindings(atDoor(body).errors);
-    const stack = { objects: [PLACING, body] };
+    const head = everyPositionHeader(EQ, true);
+    const door = displayFindings(atDoor(body, [head]).errors);
+    const stack = { objects: [head, body] };
     for (const command of ['build', 'validate'] as const) {
       expect(displayFindings(runAuthoringRules(command, { normalized: stack, parsed: stack })), command).toEqual(door);
     }
@@ -1250,21 +1276,21 @@ describe('#40293 — object-door display positions comparing a choice field with
   describe('#40293 — what is not judged', () => {
     it('a comparison with a field that is not a choice field is untouched, in every position', () => {
       const text = (read: string, literal: string) => `${read.split('.')[0]}.name == '${literal}'`;
-      expect(validateValidationRuleOptionLabels({ objects: [PLACING, everyPosition(text, true)] })).toEqual([]);
+      expect(validateValidationRuleOptionLabels({ objects: [everyPositionHeader(text, true), everyPosition(text, true)] })).toEqual([]);
     });
 
     it('a column\'s own options are read only on a column that declares a choice `type`', () => {
       const flag = { name: 'size', type: 'boolean', options: [{ label: 'Large', value: 'true' }, { label: 'Small', value: 'false' }] };
       const untyped = { name: 'size', options: [{ label: 'Large', value: 'lg' }] };
       for (const column of [flag, untyped]) {
-        const body = line({}, {}, { inlineColumns: [column, { name: 'note', readonlyWhen: "record.size == 'Large'" }] });
-        expect(validateValidationRuleOptionLabels({ objects: [PLACING, body] }), JSON.stringify(column)).toEqual([]);
+        const head = placedWith([column, { name: 'note', readonlyWhen: "record.size == 'Large'" }]);
+        expect(validateValidationRuleOptionLabels({ objects: [head, line()] }), JSON.stringify(column)).toEqual([]);
       }
     });
 
     it('a column\'s own options answer for its own name only: another column\'s child field keeps the child\'s options', () => {
-      const body = line({}, {}, { inlineColumns: [SIZE_COLUMN, { name: 'note', readonlyWhen: "record.status == 'Open' && record.size == 'sm'" }] });
-      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, body] })).map((f) => f.hint)).toEqual([
+      const head = placedWith([SIZE_COLUMN, { name: 'note', readonlyWhen: "record.status == 'Open' && record.size == 'sm'" }]);
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [head, line()] })).map((f) => f.hint)).toEqual([
         "Compare with the option's value: write 'open' in place of 'Open'",
       ]);
     });
@@ -1280,12 +1306,11 @@ describe('#40293 — object-door display positions comparing a choice field with
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).toEqual([]);
     });
 
-    it('a lookup that draws no line grid (no field group of its target places it, #41413) has its `inlineColumns` left unjudged on either root', () => {
+    it('[#41414] a group\'s `formColumns` over a lookup no group may place (`relatedList: false`) are left unjudged on either root', () => {
       const columns = [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Confirmed'" }];
-      for (const relatedList of [undefined, true, false]) {
-        const body = line({}, { dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList, inlineColumns: columns } });
-        expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] }), String(relatedList)).toEqual([]);
-      }
+      const head = { ...ORDER, fieldGroups: [{ key: 'dossiers', label: 'Dossiers', relatedList: 'fx_line.dossier', formColumns: columns }] };
+      const body = line({}, { dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList: false } }, { relatedList: false });
+      expect(validateValidationRuleOptionLabels({ objects: [head, body] })).toEqual([]);
     });
 
     it('a field\'s `uiReadonlyWhen` `parent.F` is not judged where the grid has no single header', () => {
@@ -1563,7 +1588,13 @@ describe('#41714 — a line grid is judged where a served group of the header pl
       status: { type: 'select', label: 'Status', options: [{ label: 'Confirmed', value: 'confirmed' }, { label: 'Draft', value: 'draft' }] },
     },
   };
-  const LINES_GROUP = { key: 'lines', label: 'Lines', relatedList: 'fx_line.order' };
+  // [#41414] The grid's columns are the placing group's `formColumns`.
+  const LINES_GROUP = {
+    key: 'lines',
+    label: 'Lines',
+    relatedList: 'fx_line.order',
+    formColumns: [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Draft'" }],
+  };
   /** A line under `fx_order` whose grid columns and hand lock compare with labels on both roots. */
   const LINE = {
     name: 'fx_line',
@@ -1573,18 +1604,13 @@ describe('#41714 — a line grid is judged where a served group of the header pl
       name: { type: 'text', label: 'Name' },
       status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }, { label: 'Closed', value: 'closed' }] },
       note: { type: 'text', label: 'Note', uiReadonlyWhen: "parent.status == 'Confirmed'" },
-      order: {
-        type: 'master_detail',
-        label: 'Order',
-        reference: 'fx_order',
-        inlineColumns: [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Draft'" }],
-      },
+      order: { type: 'master_detail', label: 'Order', reference: 'fx_order' },
     },
   };
   const GRID_PATHS = [
     'objects.fx_line.fields.note.uiReadonlyWhen',
-    'objects.fx_line.fields.order.inlineColumns[0].readonlyWhen',
-    'objects.fx_line.fields.order.inlineColumns[0].requiredWhen',
+    'objects.fx_order.fieldGroups.lines.formColumns[0].readonlyWhen',
+    'objects.fx_order.fieldGroups.lines.formColumns[0].requiredWhen',
   ];
   const gridPaths = (stack: Record<string, unknown>) =>
     validateValidationRuleOptionLabels(stack)

@@ -7,9 +7,10 @@
  * parent's form inlines a child, and `true` and `false` both read as an absent
  * key at every reader, so the boolean arm leaves the vocabulary.
  *
- * - §1 THE REFUSAL: `true` and `false` are refused with the prescription, at
- *   the key, through both channels (`tsc` and the parse); `'grid'`, `'form'`
- *   and absence still parse, and an unknown string keeps zod's own message.
+ * - §1 THE REFUSAL: `true` and `false` are refused at the key, through both
+ *   channels (`tsc` and the parse). Since 19.1.0 (#41414) the whole key is a
+ *   tombstone, so `'grid'` and `'form'` are refused with it, and only absence
+ *   parses.
  * - §2 THE REGISTRATION: the conversion's delete, and the ADR-0087 entries the
  *   upgrade path reads.
  *
@@ -37,23 +38,28 @@ function issues(result: z.ZodSafeParseResult<unknown>): { code: string; path: st
 const PRESCRIPTION =
   /^`field\.inlineEdit: true` and `field\.inlineEdit: false` were removed in @objectstack\/spec 19\.0\.0 \(ADR-0049 enforce-or-remove\) — .*`fieldGroups\[\]\.relatedList`.*Delete the key for an editable line-item grid \(absent is `'grid'`.*or write `'form'`.*Run `os migrate meta --from 18`/s;
 
-describe('§1 the boolean arm of `inlineEdit` is refused', () => {
-  for (const value of [true, false]) {
-    it(`refuses inlineEdit: ${value} with the prescription, at the key`, () => {
+/**
+ * [#41414] 19.1.0 retired the key whole: `inlineEdit` is a `retiredKey()`
+ * tombstone on the relationship field, and the value lives on the parent's
+ * field group that places the child. So the boolean arm is still refused, by
+ * the tombstone, and so are the two values this pin used to keep.
+ */
+const TOMBSTONE = /^`field\.inlineEdit` was removed in @objectstack\/spec 19\.1\.0 \(ADR-0049 enforce-or-remove\) — .*field group of the parent that places the child/s;
+
+describe('§1 the boolean arm of `inlineEdit` is refused (by the 19.1.0 tombstone since #41414)', () => {
+  for (const value of [true, false, 'grid', 'form', 'table']) {
+    it(`refuses inlineEdit: ${JSON.stringify(value)} at the key, with the tombstone's prescription`, () => {
       const r = FieldSchema.safeParse({ ...FK, inlineEdit: value });
       expect(r.success).toBe(false);
-      expect(issues(r)).toEqual([{ code: 'invalid_value', path: 'inlineEdit' }]);
-      expect(r.success ? '' : r.error.issues[0]!.message).toMatch(PRESCRIPTION);
+      expect(issues(r).map((i) => i.path)).toEqual(['inlineEdit']);
+      expect(r.success ? '' : r.error.issues[0]!.message).toMatch(TOMBSTONE);
     });
   }
 
-  for (const value of ['grid', 'form'] as const) {
-    it(`keeps inlineEdit: '${value}' (control)`, () => {
-      const r = FieldSchema.safeParse({ ...FK, inlineEdit: value });
-      expect(issues(r)).toEqual([]);
-      expect(r.success && r.data.inlineEdit).toBe(value);
-    });
-  }
+  it('the 19.0.0 boolean prescription is no longer what an author meets', () => {
+    const r = FieldSchema.safeParse({ ...FK, inlineEdit: true });
+    expect(r.success ? '' : r.error.issues[0]!.message).not.toMatch(PRESCRIPTION);
+  });
 
   it('keeps an absent key absent (control)', () => {
     const r = FieldSchema.safeParse({ ...FK });
@@ -61,14 +67,8 @@ describe('§1 the boolean arm of `inlineEdit` is refused', () => {
     expect(r.success && r.data).not.toHaveProperty('inlineEdit');
   });
 
-  it("answers an unknown string with zod's own message, not the prescription", () => {
-    const r = FieldSchema.safeParse({ ...FK, inlineEdit: 'table' });
-    expect(issues(r)).toEqual([{ code: 'invalid_value', path: 'inlineEdit' }]);
-    expect(r.success ? '' : r.error.issues[0]!.message).not.toMatch(/was removed/);
-  });
-
-  it('is refused by tsc as well (the input type admits only the two form factors)', () => {
-    // @ts-expect-error — the boolean arm is retired: `inlineEdit` takes 'grid' | 'form'.
+  it('is refused by tsc as well (the input type admits no value)', () => {
+    // @ts-expect-error — the key is retired: the tombstone's input type is `never`.
     const field: Field = { ...FK, inlineEdit: true };
     expect(FieldSchema.safeParse(field).success).toBe(false);
   });
@@ -93,9 +93,16 @@ describe('§2 the conversion and the ADR-0087 entries', () => {
     }
   }
 
+  // This conversion alone: on the full chain at rest, the 19.1 move of the
+  // relationship field's grid keys (#41414) runs after it and takes the
+  // surviving value off the field too.
   for (const value of ['grid', 'form']) {
     it(`leaves inlineEdit: '${value}' untouched`, () => {
-      expect(convert({ ...FK, inlineEdit: value })).toStrictEqual({ field: { ...FK, inlineEdit: value }, notices: [] });
+      const conversion = ALL_CONVERSIONS.find((c) => c.id === CONVERSION_ID)!;
+      let fired = 0;
+      const stack = conversion.apply({ objects: [{ name: 'order_line', fields: { order: { ...FK, inlineEdit: value } } }] }, () => { fired += 1; });
+      expect((stack.objects as Array<{ fields: Record<string, unknown> }>)[0]!.fields.order).toStrictEqual({ ...FK, inlineEdit: value });
+      expect(fired).toBe(0);
     });
   }
 
