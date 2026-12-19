@@ -111,6 +111,7 @@ import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { CreateOnlyTaken, createOnlyConflict, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
@@ -362,6 +363,8 @@ export class ProtocolSaveFacet {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
+        // [ADR-0168 D3.3] …and the permission-set adjustment door's, the same way.
+        const adjustmentPass = isPermissionSetAdjustmentWrite(request);
         // [ADR-0131 D6] FIRST, before every other gate and every read: an
         // organization-scoped write is refused for every type, draft or
         // publish. See {@link organizationScopedWriteRefusal}.
@@ -1566,6 +1569,14 @@ export class ProtocolSaveFacet {
                     registry: (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
                 });
                 if (permissionExtensionRefusal) throw permissionExtensionRefusal;
+                // [ADR-0168 D3.3] …and, against the published row's, any change
+                // at all: only the Setup door writes an app set's adjustment.
+                // See {@link permissionSetAdjustmentDoorRefusal}.
+                const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(host, {
+                    type: singularType, name: request.name, binding: await host.saveWriteBinding(singularType, request, mode),
+                    next: request.item, door: mode === 'draft' ? 'draft' : 'save', pass: adjustmentPass,
+                });
+                if (adjustmentRefusal) throw adjustmentRefusal;
             }
             // [harden] …and a permission set whose NAME another owner already
             // holds, with `NAMESPACE_CONFLICT` / 422: a set's name is its

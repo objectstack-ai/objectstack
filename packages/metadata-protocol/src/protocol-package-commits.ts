@@ -107,6 +107,7 @@ import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredP
 import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
 import { objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1594,6 +1595,14 @@ export class ProtocolPackageCommitsFacet {
                         ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
                     if (visibilityChange) {
                         const refusal = objectDefaultVisibilityChangeRefusal('revert', it.name, commitPackageId, visibilityChange);
+                        failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
+                        continue;
+                    }
+                    // [ADR-0168 D3.3] …and removing a permission extension's row
+                    // removes an app permission set's adjustment, which only the
+                    // Setup door writes: refused the same way.
+                    if (current && singularPlanType(it) === 'permission_extension' && permissionSetAdjustmentChanges(undefined, current.body)) {
+                        const refusal = permissionSetAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }

@@ -73,6 +73,7 @@ import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import type { PackageClosureRegistry } from '@objectstack/metadata-core';
 
 /**
@@ -168,6 +169,10 @@ export function restoredBodyDerivation(
  * visibility differs from the published row's is refused
  * ({@link objectDefaultVisibilityDoorRefusal}): only the Setup door moves it.
  *
+ * [ADR-0168 D3.3] …and a `permission_extension` version that differs from the
+ * published row is refused ({@link permissionSetAdjustmentDoorRefusal}): only
+ * the Setup door writes an app permission set's adjustment.
+ *
  * @param type The canonical (singular) type the row is restored under.
  * @param name The name the row is restored under.
  * @param binding The package binding of the active row the version is restored into (`null`: none).
@@ -209,6 +214,11 @@ export function restoredBodyWriter(
             registry: (this.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
         });
         if (permissionExtensionRefusal) throw permissionExtensionRefusal;
+        // …and any change to it at all, against the published row's: only the Setup door writes an app set's adjustment.
+        const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(this, {
+            type: pluralToSingular(type), name, binding, next: historyBody, door: 'restore', pass: false,
+        });
+        if (adjustmentRefusal) throw adjustmentRefusal;
         // [ADR-0159 card ② items 5 and 7] …and the save door's two `form`-type
         // refusals: a package-less view whose restored body would store a list
         // at the name a read-only package authors as a `form`

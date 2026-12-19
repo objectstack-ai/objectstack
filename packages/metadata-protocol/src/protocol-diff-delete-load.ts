@@ -78,6 +78,7 @@ import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-ove
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 
 /**
  * [#33308] The row slot a `sys_metadata` row is: its bound package, or `null`
@@ -500,6 +501,8 @@ export class ProtocolDiffDeleteLoadFacet {
         }> {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it entered.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
+        // [ADR-0168 D3.3] …and the permission-set adjustment door's, the same way.
+        const adjustmentPass = isPermissionSetAdjustmentWrite(request);
         // [ADR-0131 D6] FIRST: an organization-scoped delete is refused.
         // See {@link organizationScopedWriteRefusal}.
         host.refuseOrganizationScopedWrite(
@@ -709,6 +712,8 @@ export class ProtocolDiffDeleteLoadFacet {
             let dropRefusal: Error | undefined;
             // [ADR-0168 D3.1] The refusal of a removal that moves a default visibility: rethrown as it is.
             let visibilityRefusal: Error | undefined;
+            // [ADR-0168 D3.3] The refusal of a removal of an app set's adjustment: rethrown as it is.
+            let adjustmentRefusal: Error | undefined;
 
             try {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
@@ -917,6 +922,13 @@ export class ProtocolDiffDeleteLoadFacet {
                     ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
                 if (visibilityChange) {
                     throw (visibilityRefusal = objectDefaultVisibilityChangeRefusal('delete', request.name, packageId ?? '', visibilityChange));
+                }
+                // [ADR-0168 D3.3] Removing the published row of a permission
+                // extension removes the adjustment of an app's permission set:
+                // only the Setup door does that. Discarding a draft is not judged.
+                if (targetState === 'active' && current && singularTypeForRepo === 'permission_extension' && !adjustmentPass
+                    && permissionSetAdjustmentChanges(undefined, current.body)) {
+                    throw (adjustmentRefusal = permissionSetAdjustmentDoorRefusalError('delete', request.name, packageId ?? ''));
                 }
                 // [#21899] An origin-gated code-defined item with NO stored row:
                 // the delete would remove nothing, and the item itself is not
@@ -1238,6 +1250,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     || (addressRefusal !== undefined && err === addressRefusal)
                     || (dropRefusal !== undefined && err === dropRefusal)
                     || (visibilityRefusal !== undefined && err === visibilityRefusal)
+                    || (adjustmentRefusal !== undefined && err === adjustmentRefusal)
                 ) throw err;
                 if (err instanceof ConflictError) {
                     // [#21207] Keyed values or none in the text and attributes.

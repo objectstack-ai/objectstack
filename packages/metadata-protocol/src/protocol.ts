@@ -392,6 +392,7 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
 import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteOutcome, type ObjectDefaultVisibilityWriteRequest } from './protocol-object-default-visibility-write.js';
+import { writePermissionSetAdjustment, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
 // [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
 import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
 // [#25467 cut 35] The unmanaged import: the names it would collide with, and the rollback of a failed one.
@@ -11481,6 +11482,10 @@ export class ObjectStackProtocolImplementation implements
     /** [ADR-0168 D3.1] The Setup door's audited write of an object's default visibility: `protocol-object-default-visibility-write.ts`. */
     writeObjectDefaultVisibility(request: ObjectDefaultVisibilityWriteRequest): Promise<ObjectDefaultVisibilityWriteOutcome> {
         return writeObjectDefaultVisibility.call(protocolHost(this), request);
+    }
+    /** [ADR-0168 D3.3] The Setup door's audited write of an app permission set's adjustment: `protocol-permission-set-adjustment-write.ts`. */
+    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> {
+        return writePermissionSetAdjustment.call(protocolHost(this), request);
     }
     /**
      * [#40333] ADR-0146 D3 (as amended 2026-12-09) — ensure the deployment's
