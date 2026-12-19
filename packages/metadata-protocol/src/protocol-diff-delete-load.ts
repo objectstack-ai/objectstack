@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -1456,6 +1457,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 state: 'active',
             };
             const records = await host.findEnvironmentRows('sys_metadata', { where });
+            const objectBatch = storedObjectRowsBatch(records); // [#41414] child FK grid keys land on the parent row's group
             // Asked even when no row came back: the verdict on a migrated or
             // fresh store ("no column") is remembered for the process, so the
             // reads and writes after boot — some inside a transaction — never
@@ -1548,7 +1550,7 @@ export class ProtocolDiffDeleteLoadFacet {
                         }
                         if (normalizedType === 'object') continue;
                     }
-                    const data = host.convertStoredItem(
+                    const data = servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(
                         String(record.type),
                         typeof record.metadata === 'string'
                             ? JSON.parse(record.metadata)
