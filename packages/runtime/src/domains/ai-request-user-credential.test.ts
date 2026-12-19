@@ -216,3 +216,50 @@ describe('[#34184] AI route req.user — at the handler', () => {
         expect('impersonatedBy' in user).toBe(false);
     });
 });
+
+/**
+ * #42197 — `req.user` carries the principal kind and the delegation link
+ * (`AIRouteUser.principalKind` / `.onBehalfOf`), `ExecutionContext`'s own, as
+ * is, so a host's AI route copies them onto the tool execution context instead
+ * of re-deriving the kind. Absent, never `undefined`, when the context states
+ * none.
+ */
+describe('[#42197] AI route req.user — principal kind and delegation', () => {
+    it('a person\'s session through dispatch(): `human`, no onBehalfOf key', async () => {
+        const { result, user } = await approveThroughDispatch({ cookie: `session=${OWN_TOKEN}` });
+        expect(result.response?.status).toBe(200);
+        expect(user).toMatchObject({ id: PERSON, principalKind: 'human' });
+        expect('onBehalfOf' in user).toBe(false);
+    });
+
+    it('an agent acting for a person: `agent` with onBehalfOf naming the person', async () => {
+        const user = await approveAtHandler({
+            executionContext: {
+                userId: PERSON,
+                principalKind: 'agent',
+                onBehalfOf: { userId: PERSON, principalKind: 'human' },
+            } as any,
+        });
+        expect(user).toMatchObject({
+            id: PERSON,
+            principalKind: 'agent',
+            onBehalfOf: { userId: PERSON, principalKind: 'human' },
+        });
+    });
+
+    it('an AI service account acting for itself: `agent`, no onBehalfOf key', async () => {
+        const user = await approveAtHandler({
+            executionContext: { userId: 'u_agent_account', principalKind: 'agent' } as any,
+            admission: { credential: 'api_key', authGate: undefined },
+        });
+        expect(user).toMatchObject({ id: 'u_agent_account', principalKind: 'agent', credential: 'api_key' });
+        expect('onBehalfOf' in user).toBe(false);
+    });
+
+    it('a context that states no kind adds neither key', async () => {
+        const user = await approveAtHandler({ executionContext: { userId: PERSON } as any });
+        expect(user).toMatchObject({ id: PERSON });
+        expect('principalKind' in user).toBe(false);
+        expect('onBehalfOf' in user).toBe(false);
+    });
+});

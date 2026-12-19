@@ -1082,6 +1082,30 @@ export interface AIRouteUser extends EvalUser {
      * included, as not that session.
      */
     credential?: AIRouteCredentialKind;
+    /**
+     * What KIND of principal {@link AIRouteUser.id} is:
+     * `ExecutionContext.principalKind`, carried as is, in the same words and
+     * value set as the tool execution context's `principalKind`. A person is
+     * `'human'`; an AI service account (ADR-0151) acting for itself is
+     * `'agent'` with no {@link AIRouteUser.onBehalfOf}; an agent acting for a
+     * person is `'agent'` with {@link AIRouteUser.onBehalfOf} naming that
+     * person.
+     *
+     * The value a host's AI route copies onto the tool execution context when
+     * it builds the tool actor from this user, so the kind has one spelling
+     * from the identity step to the tool door and no route re-derives it from
+     * the credential or the user record. Absent when the request's execution
+     * context stated none; a consumer whose rule depends on the kind treats
+     * that as unknown, never as a person.
+     */
+    principalKind?: ExecutionContext['principalKind'];
+    /**
+     * The principal an agent {@link AIRouteUser.id} acts for — the ADR-0090
+     * D10 delegation link: `ExecutionContext.onBehalfOf`, carried as is, in
+     * the same shape as the tool execution context's `onBehalfOf`. Absent when
+     * the caller acts for itself.
+     */
+    onBehalfOf?: ExecutionContext['onBehalfOf'];
 }
 
 // ---------------------------------------------------------------------------
