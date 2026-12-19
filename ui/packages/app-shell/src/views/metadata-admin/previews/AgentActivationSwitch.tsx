@@ -16,8 +16,10 @@
  * every run of the agent, background runs included.
  *
  * ⛔ So the state shown is the LEDGER's, never the definition's own `active`
- * key (the preview's pill shows that one, the authoring half): an agent can
- * read `active: true` in its definition and still be switched off here.
+ * key: an agent can read `active: true` in its definition and still be
+ * switched off here. The page reads the ledger once ({@link useAgentActivation})
+ * and the persona pill above the switch shows the same state, so the page
+ * never says "Active" for an agent switched off here.
  *
  * ## Who sees it
  *
@@ -62,27 +64,32 @@ const STATE_TONE = {
   off: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
 } as const;
 
-type LedgerState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; on: boolean };
+export type LedgerState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; on: boolean };
 
-export function AgentActivationSwitch({
-  agentName,
-  label,
-  locale,
-}: {
-  /** The saved agent's name: the ledger row's and the door's address. */
-  agentName: string;
-  /** The agent's label, for the confirm; the name when it has none. */
-  label?: string;
-  locale?: string;
-}): React.ReactElement {
+/** The ledger's state for one agent and its write: one read, shared by the switch and the persona pill. */
+export interface AgentActivation {
+  state: LedgerState;
+  busy: boolean;
+  switchError: string | null;
+  write: (enabled: boolean) => Promise<void>;
+}
+
+/**
+ * Reads the agent's ledger row once per name and holds the state the door last
+ * reported. The page calls it once and hands it to the switch, so the switch
+ * and the persona pill above it read one state and can never disagree.
+ * `enabled: false` (no switch on this page) reads nothing.
+ */
+export function useAgentActivation(agentName: string, enabled: boolean): AgentActivation {
   const [state, setState] = React.useState<LedgerState>({ status: 'loading' });
   const [busy, setBusy] = React.useState(false);
   const [switchError, setSwitchError] = React.useState<string | null>(null);
-  const [confirmOff, setConfirmOff] = React.useState(false);
-  const shownLabel = label || agentName;
 
   React.useEffect(() => {
-    // One read per mount: the host keys this component by the agent's name.
+    if (!enabled) return;
+    // One read per agent name: a new name starts over from "reading".
+    setState({ status: 'loading' });
+    setSwitchError(null);
     const controller = new AbortController();
     readAgentActivation(agentName, controller.signal)
       .then((on) => {
@@ -93,14 +100,14 @@ export function AgentActivationSwitch({
         setState({ status: 'error', message: err instanceof Error ? err.message : String(err) });
       });
     return () => controller.abort();
-  }, [agentName]);
+  }, [agentName, enabled]);
 
   const write = React.useCallback(
-    async (enabled: boolean) => {
+    async (next: boolean) => {
       setBusy(true);
       setSwitchError(null);
       try {
-        const now = await writeAgentActivation(agentName, enabled);
+        const now = await writeAgentActivation(agentName, next);
         setState({ status: 'ready', on: now });
       } catch (err: unknown) {
         setSwitchError(err instanceof Error ? err.message : String(err));
@@ -110,6 +117,27 @@ export function AgentActivationSwitch({
     },
     [agentName],
   );
+
+  return { state, busy, switchError, write };
+}
+
+export function AgentActivationSwitch({
+  activation,
+  agentName,
+  label,
+  locale,
+}: {
+  /** The page's {@link useAgentActivation} for this agent: the one ledger state. */
+  activation: AgentActivation;
+  /** The saved agent's name: the ledger row's and the door's address. */
+  agentName: string;
+  /** The agent's label, for the confirm; the name when it has none. */
+  label?: string;
+  locale?: string;
+}): React.ReactElement {
+  const { state, busy, switchError, write } = activation;
+  const [confirmOff, setConfirmOff] = React.useState(false);
+  const shownLabel = label || agentName;
 
   let hint: string;
   if (state.status === 'loading') hint = tr('engine.agentActivation.reading', locale);

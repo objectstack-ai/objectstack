@@ -183,6 +183,49 @@ describe('#41034 who gets no switch', () => {
   });
 });
 
+describe('#41034 the persona pill shows the same state as the switch', () => {
+  const pill = () => screen.getByTestId('agent-persona-active');
+
+  it('flips from Active to Disabled when the agent is switched off, from the one ledger read', async () => {
+    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    await shownSwitch('true');
+    expect(pill().textContent).toBe('Active');
+    expect(pill().querySelector('.text-emerald-700')).not.toBeNull();
+
+    fireEvent.click(screen.getByTestId('agent-activation-switch'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await shownSwitch('false');
+    expect(pill().textContent).toBe('Disabled');
+    expect(pill().querySelector('.text-emerald-700')).toBeNull();
+    // The pill and the switch share the switch's read: the ledger was read once.
+    expect(ledgerReads).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId('agent-activation-switch'));
+    await shownSwitch('true');
+    expect(pill().textContent).toBe('Active');
+  });
+
+  it('reads Disabled for an agent the ledger has off, though its definition says active', async () => {
+    ledgerRows = [{ metadata_type: 'agent', name: 'invoice_checker', active: false }];
+    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    await shownSwitch('false');
+    expect(pill().textContent).toBe('Disabled');
+  });
+
+  it("reads Disabled for a definition saying active: false, whatever the ledger says", async () => {
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('true');
+    expect(pill().textContent).toBe('Disabled');
+  });
+
+  it("shows the definition's key when the ledger cannot be read", async () => {
+    ledgerRefusal = { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed.' } } };
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    await waitFor(() => expect(screen.getByTestId('agent-activation-hint').textContent).toContain('Not allowed.'));
+    expect(pill().textContent).toBe('Active');
+  });
+});
+
 describe("#41034 the ledger's reading of an agent (core's agentSwitchedOff)", () => {
   it('no row is on; any row of the name that is off switches it off; other types and names are skipped', () => {
     expect(isAgentActive([], 'a')).toBe(true);
