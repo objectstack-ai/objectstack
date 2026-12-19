@@ -1737,7 +1737,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.skillRefused.unreadable': '（暂时无法检查）',
   'engine.form.skillFlagged': '{skill}：{hint}',
   'engine.form.skillRefusedHint.not-found': '本环境中没有这个技能。请先创建或发布它，或把它从列表中移除。',
-  'engine.form.skillRefusedHint.inactive': '这个技能在本应用中已停用，AI 智能体运行时会失败。请重新启用它，或把它移除。',
+  'engine.form.skillRefusedHint.inactive': '这个技能在智能体所属的应用中已停用（不属于任何应用的智能体，则是在本环境中停用），AI 智能体运行时会失败。请重新启用它，或把它移除。',
   'engine.form.skillRefusedHint.outside-closure': '本应用用不到这个技能：它不在本应用、本应用依赖的应用或内置技能里。如果它来自另一个应用，请让本应用依赖那个应用；否则请改选本应用能用的技能。',
   'engine.form.skillRefusedHint.ambiguous-in-closure': '本应用能用的范围里有不止一个同名技能，运行时无法确定用哪一个。请只保留一个，或改选其他技能。',
   'engine.form.skillRefusedHint.wrong-surface': '这个技能只用于搭建应用，AI 智能体只能使用问答类技能。请改选其他技能。',
@@ -5089,6 +5089,11 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.envCustomizations.type.report': '报表',
   'engine.studio.landing.envCustomizations.type.action': '动作',
   'engine.studio.landing.envCustomizations.rowTitle': '在 {app} 里打开 {name}',
+  // AI 员工联网搜索(agent 的 webSearch):运行列表的搜索次数与测试运行的拒绝原因。
+  'engine.agentRun.runs.col.webSearches': '搜索次数',
+  'engine.agentRun.runs.webSearchesN': '联网搜索 {count} 次',
+  'engine.agentRun.reason.webSearchUnavailable': '这个 AI 员工设为联网搜索，但当前环境无法为这次运行提供联网搜索',
+  'engine.agentRun.reason.webSearchUnavailableHint': '联网搜索需要在「设置 › AI 智能体」中打开「允许联网搜索」，且所用模型的供应商支持联网搜索。若不需要，可在表单的能力区关闭联网搜索后再运行。',
 };
 
 export default STUDIO_ZH;

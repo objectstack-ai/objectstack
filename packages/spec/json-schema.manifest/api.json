@@ -35,6 +35,8 @@
     "api/AiAgentRunsResponse",
     "api/AiAgentRunsTriggerFilter",
     "api/AiAgentSummary",
+    "api/AiAgentWebSearchAvailability",
+    "api/AiAgentWebSearchUnavailableCause",
     "api/AiAgentsResponse",
     "api/AiAnswerArtifactDraft",
     "api/AiAnswerArtifactError",

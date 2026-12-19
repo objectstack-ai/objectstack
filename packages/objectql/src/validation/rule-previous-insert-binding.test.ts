@@ -172,3 +172,29 @@ describe('[#23910] an update without its prior row keeps `previous` UNBOUND', ()
     expect(run(schema, { starts: 11 }, 'insert')).not.toThrow();
   });
 });
+
+describe('[#42000] an unguarded `previous` column read on insert refuses the write as unevaluable', () => {
+  // Measured here, and refused at authoring by `@objectstack/lint`
+  // (`validate-validation-rule-insert-reads.ts`): the null-guard rule judges a
+  // nullable column only, so a required one and any equality reached both
+  // doors until then.
+  const required = { ...FIELDS, starts: { ...FIELDS.starts, required: true } };
+  const ruleOn = (condition: string, events?: Mode[]) => ({
+    fields: required,
+    validations: [{ name: 'r', type: 'script', condition, message: 'bad', severity: 'error', ...(events ? { events } : {}) }],
+  });
+
+  for (const condition of ["previous.code == 'x'", 'previous.starts > 5']) {
+    it(`NEGATIVE — \`${condition}\` on the default events refuses the insert, naming the read`, () => {
+      const r = refusalOf(run(ruleOn(condition), { starts: 3, ends: 5 }, 'insert'));
+      expect([r.status, r.code]).toEqual([400, 'VALIDATION_FAILED']);
+      expect(r.fields[0].constraint?.reason).toBe('unevaluable');
+      expect(r.fields[0].message).toContain(`'${condition.split(' ')[0]}'`);
+    });
+  }
+
+  it('CONTROL — the guarded read admits the insert; the unguarded one on `update` alone never runs on it', () => {
+    expect(run(ruleOn("previous != null && previous.code == 'x'"), { starts: 3, ends: 5 }, 'insert')).not.toThrow();
+    expect(run(ruleOn("previous.code == 'x'", ['update']), { starts: 3, ends: 5 }, 'insert')).not.toThrow();
+  });
+});

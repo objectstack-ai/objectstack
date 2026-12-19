@@ -415,8 +415,13 @@ export const SkillSchema = lazySchema(() => strictObject({
       + "what that person's permission sets grant; gate the underlying tools' actions to narrow it.",
   },
 }, {
-  /** Machine name (snake_case, globally unique) */
-  name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Skill unique identifier (snake_case)'),
+  /**
+   * Machine name (snake_case). Held per package namespace (ADR-0150):
+   * packages of two namespaces may each hold the same name, and a by-name
+   * read that names no package refuses a name two packages hold,
+   * `409 RESOURCE_CONFLICT` naming both.
+   */
+  name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Skill identifier (snake_case), unique within its package namespace (ADR-0150)'),
 
   /** Human-readable display name */
   label: z.string().describe('Skill display name'),

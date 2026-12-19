@@ -1965,7 +1965,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.skillRefused.unreadable': '(could not be checked)',
   'engine.form.skillFlagged': '{skill}: {hint}',
   'engine.form.skillRefusedHint.not-found': 'No skill of this name exists here. Create or publish it first, or remove it.',
-  'engine.form.skillRefusedHint.inactive': "This skill is switched off in this app, so the agent's runs fail. Switch it back on, or remove it.",
+  'engine.form.skillRefusedHint.inactive': "This skill is switched off in the agent's own app (for an agent in no app, in this environment), so the agent's runs fail. Switch it back on, or remove it.",
   'engine.form.skillRefusedHint.outside-closure': "This app cannot use this skill: it is not in this app, an app this app depends on, or the built-in skills. If another app ships it, add that app as a dependency of this app; otherwise pick a skill this app can use.",
   'engine.form.skillRefusedHint.ambiguous-in-closure': "More than one skill of this name is within this app's reach, so a run cannot tell which to use. Keep one, or pick another skill.",
   'engine.form.skillRefusedHint.wrong-surface': 'This skill is for building apps; an agent can use only question-answering skills. Pick another skill.',
@@ -5619,6 +5619,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.landing.envCustomizations.type.report': 'Report',
   'engine.studio.landing.envCustomizations.type.action': 'Action',
   'engine.studio.landing.envCustomizations.rowTitle': 'Open {name} in {app}',
+  // Agent web search (the agent's webSearch): the Runs list's count and the test run's refusal.
+  'engine.agentRun.runs.col.webSearches': 'Web searches',
+  'engine.agentRun.runs.webSearchesN': 'Web searches: {count}',
+  'engine.agentRun.reason.webSearchUnavailable': 'this agent is set to search the web, and this environment cannot give the run a web search',
+  'engine.agentRun.reason.webSearchUnavailableHint': 'Web search needs the Allow web search switch on in Setup › AI agents, and a model whose provider offers web search. To run without it, turn web search off in the Capabilities section of the form.',
 };
 
 export default STUDIO_EN;

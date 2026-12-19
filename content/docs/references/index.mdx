@@ -1,7 +1,7 @@
 ---
 title: Protocol reference — every schema by module
 navTitle: Protocol Reference
-description: Every schema published by @objectstack/spec — 1809 schemas across 14 protocol modules
+description: Every schema published by @objectstack/spec — 1817 schemas across 14 protocol modules
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
@@ -23,7 +23,7 @@ counts are sums of the rows they head. Regenerate with
 | Module | Pages | Schemas | Description |
 | :--- | ---: | ---: | :--- |
 | [AI Protocol](/docs/references/ai) | 18 | 110 | Agents, tools, skills, RAG and knowledge sources, model registry, conversations. |
-| [API Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/api) | 43 | 577 | REST contracts, endpoints, routing, realtime, batch, discovery. |
+| [API Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/api) | 43 | 579 | REST contracts, endpoints, routing, realtime, batch, discovery. |
 | [Automation Protocol](/docs/references/automation) | 16 | 82 | Flows and their nodes, approvals, ETL pipelines, webhooks, state machines, execution records. |
 | [Data Protocol](/docs/references/data) | 35 | 199 | Objects, fields, queries, filters, datasources and drivers — the ObjectQL layer. |
 | [Identity Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/identity) | 6 | 29 | Users and accounts, organizations, positions, SCIM provisioning. |
@@ -31,12 +31,12 @@ counts are sums of the rows they head. Regenerate with
 | [Kernel Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/kernel) | 30 | 154 | Plugin lifecycle and manifests, capabilities and security, metadata loading, service registry. |
 | [Marketplace Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/marketplace) | 5 | 34 | The package & marketplace format — package identity and versions, listing, publish, review, search, install, template manifests. |
 | [QA Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/qa) | 1 | 8 | Declarative test suites — scenarios, steps, actions and assertions. |
-| [Security Protocol](/docs/references/security) | 7 | 41 | Permission sets, row-level security, sharing rules, tenancy posture. |
+| [Security Protocol](/docs/references/security) | 8 | 47 | Permission sets, row-level security, sharing rules, tenancy posture. |
 | [Shared Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/shared) | 10 | 31 | Primitives used across every protocol — identifiers, HTTP, expressions, error maps, enums. |
 | [Studio Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/studio) | 3 | 35 | Studio designer metadata — the authoring surfaces for the protocols above. |
 | [System Protocol](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/system) | 40 | 298 | The runtime environment — logging, jobs, cache, metrics, notifications, i18n and compliance. |
 | [UI Protocol](/docs/references/ui) | 17 | 188 | Apps, pages, views, dashboards, reports, actions and themes — the ObjectUI layer. |
-| **Total** | **232** | **1809** | 14 protocol modules |
+| **Total** | **233** | **1817** | 14 protocol modules |
 
 ---
 
@@ -71,7 +71,7 @@ Agents, tools, skills, RAG and knowledge sources, model registry, conversations.
 
 ## API Protocol
 
-**Source:** `packages/spec/src/api/` · **Import:** `@objectstack/spec/api` · **43 pages, 577 schemas**
+**Source:** `packages/spec/src/api/` · **Import:** `@objectstack/spec/api` · **43 pages, 579 schemas**
 
 REST contracts, endpoints, routing, realtime, batch, discovery.
 
@@ -79,7 +79,7 @@ REST contracts, endpoints, routing, realtime, batch, discovery.
 | :--- | :--- |
 | [`activation-api.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/activation-api.md) | `ActivationRequest` |
 | [`ai-agent-background.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/ai-agent-background.md) | `AiAgentBackground`, `AiAgentBackgroundAccount`, `AiAgentBackgroundAccountState`, `AiAgentBackgroundError`, `AiAgentBackgroundErrorCode`, `AiAgentBackgroundLastRun`, `AiAgentBackgroundLinks`, `AiAgentBackgroundNotRunningReason`, `AiAgentBackgroundRefusal`, `AiAgentBackgroundRefusalReason`, `AiAgentBackgroundSwitch`, `AiAgentBackgroundUpdateRequest`, `AiAgentBackgroundWriteBackAccess` |
-| [`ai-agent-run.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/ai-agent-run.md) | `AiAgentRun`, `AiAgentRunAllowanceDetails`, `AiAgentRunError`, `AiAgentRunErrorCode`, `AiAgentRunRefusalReason`, `AiAgentRunRequest`, `AiAgentRunResponse`, `AiAgentRunSkipReason`, `AiAgentRunStatus`, `AiAgentRunTrigger`, `AiAgentRunVersion`, `AiAgentRunWriteOutcome`, `AiAgentRunsQuery`, `AiAgentRunsResponse`, `AiAgentRunsTriggerFilter` |
+| [`ai-agent-run.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/ai-agent-run.md) | `AiAgentRun`, `AiAgentRunAllowanceDetails`, `AiAgentRunError`, `AiAgentRunErrorCode`, `AiAgentRunRefusalReason`, `AiAgentRunRequest`, `AiAgentRunResponse`, `AiAgentRunSkipReason`, `AiAgentRunStatus`, `AiAgentRunTrigger`, `AiAgentRunVersion`, `AiAgentRunWriteOutcome`, `AiAgentRunsQuery`, `AiAgentRunsResponse`, `AiAgentRunsTriggerFilter`, `AiAgentWebSearchAvailability`, `AiAgentWebSearchUnavailableCause` |
 | [`ai-answer.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/ai-answer.md) | `AiAnswerArtifactDraft`, `AiAnswerArtifactError`, `AiAnswerArtifactErrorCode`, `AiAnswerArtifactKind`, `AiAnswerArtifactRefusalReason`, `AiAnswerFeedback`, `AiAnswerFeedbackError`, `AiAnswerFeedbackErrorCode`, `AiAnswerRating`, `AiSavedQuestion`, `AiSavedQuestionError`, `AiSavedQuestionErrorCode`, `AiSavedQuestionRefusalReason`, `CreateAiAnswerArtifactRequest`, `CreateAiAnswerArtifactResponse`, `CreateAiSavedQuestionRequest`, `CreateAiSavedQuestionResponse`, `GetAiAnswerFeedbackResponse`, `ListAiSavedQuestionsResponse`, `RunAiSavedQuestionResponse`, `SetAiAnswerFeedbackRequest`, `SetAiAnswerFeedbackResponse` |
 | [`ai-turn-stop.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/ai-turn-stop.md) | `AiTurnStopError`, `AiTurnStopErrorCode`, `AiTurnStopOutcome`, `StopAiTurnResponse` |
 | [`analytics.zod.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/api/analytics.md) | `AnalyticsEndpoint`, `AnalyticsMetadataResponse`, `AnalyticsQueryRequest`, `AnalyticsResultResponse`, `AnalyticsSqlResponse`, `DatasetCompareTo`, `DatasetQueryBatchEntry`, `DatasetQueryBatchRequest`, `DatasetQueryBatchResponse`, `DatasetSelection`, `DatasetTotals`, `GetAnalyticsMetaRequest` |
@@ -296,7 +296,7 @@ Declarative test suites — scenarios, steps, actions and assertions.
 
 ## Security Protocol
 
-**Source:** `packages/spec/src/security/` · **Import:** `@objectstack/spec/security` · **7 pages, 41 schemas**
+**Source:** `packages/spec/src/security/` · **Import:** `@objectstack/spec/security` · **8 pages, 47 schemas**
 
 Permission sets, row-level security, sharing rules, tenancy posture.
 
@@ -308,6 +308,7 @@ Permission sets, row-level security, sharing rules, tenancy posture.
 | [`permission-extension.zod.ts`](/docs/references/security/permission-extension) | `PermissionExtension`, `PermissionExtensionFieldCells`, `PermissionExtensionObjectCells`, `PermissionExtensionSystemPermissions` |
 | [`queue.zod.ts`](/docs/references/security/queue) | `DeclaredQueueMember`, `Queue`, `QueueMemberType` |
 | [`rls.zod.ts`](/docs/references/security/rls) | `DefaultRowScope`, `MembershipKey`, `MembershipKeyName`, `MembershipKeys`, `RLSEvaluationResult`, `RLSOperation`, `RLSUserContext`, `RowLevelSecurityPolicy` |
+| [`set-adjustment-door.zod.ts`](/docs/references/security/set-adjustment-door) | `PermissionSetAdjustmentAnswer`, `PermissionSetAdjustmentCell`, `PermissionSetAdjustmentChange`, `PermissionSetAdjustmentContent`, `PermissionSetAdjustmentHolders`, `PermissionSetAdjustmentRequest` |
 | [`sharing.zod.ts`](/docs/references/security/sharing) | `CriteriaSharingRule`, `OWDModel`, `ShareRecipientType`, `SharingLevel`, `SharingRule`, `SharingRuleType` |
 
 ---

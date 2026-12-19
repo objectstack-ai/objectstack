@@ -22,6 +22,8 @@ import {
   AiAgentRunSchema,
   AiAgentRunsQuerySchema,
   AiAgentRunsResponseSchema,
+  AiAgentWebSearchAvailabilitySchema,
+  AiAgentWebSearchUnavailableCauseSchema,
 } from './index';
 
 const run = {
@@ -302,5 +304,62 @@ describe('AiAgentRunSchema.webSearches (cloud#5791)', () => {
     expect(parsed).not.toHaveProperty('webSearchQueries');
     expect(parsed).not.toHaveProperty('webSearchResults');
     expect(Object.keys(AiAgentRunSchema.shape).filter((k) => k.startsWith('webSearch'))).toEqual(['webSearches']);
+  });
+});
+
+describe('AiAgentWebSearchAvailabilitySchema', () => {
+  const unavailable = (cause: string) => ({
+    asks: true,
+    available: false,
+    cause,
+    message: 'Web search cannot run for this agent here.',
+  });
+
+  /** Every issue path of a parse, the arms of a union included, dot-joined. */
+  const issuePaths = (r: { error?: { issues: readonly unknown[] } }): string[] => {
+    const out: string[] = [];
+    const walk = (issues: readonly unknown[]) => {
+      for (const raw of issues) {
+        const issue = raw as { path: PropertyKey[]; errors?: unknown[][] };
+        out.push(issue.path.map(String).join('.'));
+        for (const arm of issue.errors ?? []) walk(arm);
+      }
+    };
+    walk(r.error?.issues ?? []);
+    return out;
+  };
+
+  it('takes an available answer, with or without the agent asking', () => {
+    expect(AiAgentWebSearchAvailabilitySchema.safeParse({ asks: true, available: true }).success).toBe(true);
+    expect(AiAgentWebSearchAvailabilitySchema.safeParse({ asks: false, available: true }).success).toBe(true);
+  });
+
+  it('takes each cause the producer answers', () => {
+    for (const cause of ['setting_off', 'setting_unreadable', 'provider_unsupported']) {
+      expect(AiAgentWebSearchAvailabilitySchema.safeParse(unavailable(cause)).success, cause).toBe(true);
+    }
+    expect(AiAgentWebSearchUnavailableCauseSchema.options).toEqual([
+      'setting_off',
+      'setting_unreadable',
+      'provider_unsupported',
+    ]);
+  });
+
+  it('refuses a cause outside the closed set', () => {
+    const r = AiAgentWebSearchAvailabilitySchema.safeParse(unavailable('quota_exhausted'));
+    expect(r.success).toBe(false);
+    expect(issuePaths(r)).toContain('cause');
+  });
+
+  it('refuses an answer without available', () => {
+    const r = AiAgentWebSearchAvailabilitySchema.safeParse({ asks: true, cause: 'setting_off', message: 'Off.' });
+    expect(r.success).toBe(false);
+    expect(issuePaths(r)).toContain('available');
+  });
+
+  it('refuses an unavailable answer that does not say why', () => {
+    expect(AiAgentWebSearchAvailabilitySchema.safeParse({ asks: true, available: false }).success).toBe(false);
+    expect(AiAgentWebSearchAvailabilitySchema.safeParse({ asks: true, available: false, cause: 'setting_off' }).success)
+      .toBe(false);
   });
 });

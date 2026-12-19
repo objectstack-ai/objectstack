@@ -157,12 +157,16 @@ export function delegatedContinuationRefusal(what: string): Error & { code: 'PER
 
 /**
  * [ADR-0090 D10] Refuse an approver's send-back an OAuth-delegated agent asks
- * for. The segment a send-back starts (the revise window, or past the revision
- * budget the rejection's steps) runs as the run's submitter, never as the
- * approver the agent acts for, so it cannot be bounded as that delegation: the
- * door refuses it instead, and one whose delegation cannot be read the same
- * way. A send-back the approver makes herself, an AI
- * service account's and a system context's are not judged here.
+ * for. The segment a send-back starts never runs as that delegation: the
+ * revise window runs as the run's submitter, and past the revision budget the
+ * rejection's steps run as the sender only when a person sent it back in a
+ * signed-in session or through an action link (ADR-0165 D6). A delegated
+ * agent's send-back is neither, so its rejection's steps would run as the
+ * submitter, as a key-admitted, AI service account's or unmarked send-back's
+ * do. It cannot be bounded as the delegation, so the door refuses it instead,
+ * and one whose delegation cannot be read the same way. A send-back the
+ * approver makes herself, an AI service account's and a system context's are
+ * not judged here.
  */
 export function refuseDelegatedSendBack(context: ExecutionContext | undefined): void {
   const what = 'send an approval request back for revision';
