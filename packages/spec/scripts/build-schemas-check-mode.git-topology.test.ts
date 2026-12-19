@@ -12,11 +12,19 @@
 // `build-schemas-check-mode.fixture.ts`.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RETIRED_DEFS_BY_MAJOR } from '../src/migrations/registry';
-import { AUTHORABLE_SURFACE_DIR_NAME, SCHEMA_MANIFEST_DIR_NAME } from './lib/sharded-artifacts';
+import {
+  AUTHORABLE_SURFACE_DIR_NAME,
+  BLOB_PREFETCH_ATTEMPTS,
+  SCHEMA_MANIFEST_DIR_NAME,
+  ensureCommitPresent,
+  type GitRun,
+  type GitRunResult,
+} from './lib/sharded-artifacts';
 import {
   createSandbox,
   git,
@@ -862,8 +870,11 @@ describe('build-schemas.ts — a shallow checkout re-anchors the deletion gate, 
       const { status, output } = run(['--check']);
 
       expect(status).toBe(1);
-      expect(output).toContain('is not in this checkout, and the remote did not');
+      expect(output).toContain('is not in this checkout, and fetching it failed');
       expect(output).toContain(`git fetch --depth=1 origin ${unreadable}`);
+      // The reason is git's own, carried into the refusal: here, that there is no
+      // remote. A refusal with no reason is how a timeout used to read.
+      expect(output).toMatch(/Why: .*origin/);
       expect(output).not.toContain('anchors on the origin/main TIP');
       expect(output).not.toContain('deleted without proof');
       expect(output).not.toContain(MAIN_ADDED_KEY);
@@ -979,4 +990,83 @@ describe('build-schemas.ts — a shallow checkout re-anchors the deletion gate, 
       }
     },
   );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The shallow path's one-commit fetch, retried when it timed out.
+//
+// A shallow CI job reaches the anchor through `ensureCommitPresent`'s
+// `git fetch --depth=1 origin <rev>`. One attempt killed at the runner's time
+// limit used to refuse the build with no reason given, while sibling jobs on the
+// same commit fetched it in seconds. These cases drive the function with a fake
+// runner, because the real limit is a minute per attempt.
+describe('ensureCommitPresent — the --depth=1 anchor fetch', () => {
+  const REV = 'a'.repeat(40);
+
+  /** A result spawnSync's own time limit produced: ETIMEDOUT, a signal, no status. */
+  function timedOutRun(): GitRunResult {
+    const run = spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {
+      encoding: 'utf-8' as const,
+      timeout: 50,
+    });
+    return { ...run, timeoutMs: 50 };
+  }
+
+  /**
+   * A checkout that holds nothing until a fetch lands. `fetchOutcome(n)` answers
+   * the n-th fetch (1-based): a result, or 'lands' to make the commit readable.
+   */
+  function fakeGit(
+    fetchOutcome: (n: number) => GitRunResult | 'lands',
+    heldAlready = false,
+  ): { git: GitRun; fetches: () => number } {
+    let fetches = 0;
+    let held = heldAlready;
+    const git: GitRun = (...args) => {
+      if (args[0] === 'cat-file') return { status: held ? 0 : 1, stdout: '', stderr: '' };
+      if (args[0] === 'fetch') {
+        expect(args).toEqual(['fetch', '--quiet', '--depth=1', 'origin', REV]);
+        const outcome = fetchOutcome(++fetches);
+        if (outcome === 'lands') {
+          held = true;
+          return { status: 0, stdout: '', stderr: '' };
+        }
+        return outcome;
+      }
+      throw new Error(`unexpected git call: ${args.join(' ')}`);
+    };
+    return { git, fetches: () => fetches };
+  }
+
+  it('sends no fetch when the commit is already here', () => {
+    const { git, fetches } = fakeGit(() => 'lands', true);
+    expect(ensureCommitPresent(git, REV)).toEqual({ present: true });
+    expect(fetches()).toBe(0);
+  });
+
+  it('retries a fetch that timed out, and is present once a retry lands', () => {
+    const stalled = timedOutRun();
+    const { git, fetches } = fakeGit((n) => (n === 1 ? stalled : 'lands'));
+    expect(ensureCommitPresent(git, REV)).toEqual({ present: true });
+    expect(fetches()).toBe(2);
+  });
+
+  it('names the timeout, its limit and the attempts when every fetch timed out', () => {
+    const stalled = timedOutRun();
+    const { git, fetches } = fakeGit(() => stalled);
+    const presence = ensureCommitPresent(git, REV);
+    expect(fetches()).toBe(BLOB_PREFETCH_ATTEMPTS);
+    expect(presence.present).toBe(false);
+    const why = (presence as { why: string }).why;
+    expect(why).toContain(`timed out on all ${BLOB_PREFETCH_ATTEMPTS} attempts`);
+    expect(why).toContain('git timed out after 0.05 s');
+  });
+
+  it('does not retry a fetch git answered, and carries git\'s own reason', () => {
+    const refused = { status: 128, stdout: '', stderr: "fatal: couldn't find remote ref " + REV + '\n' };
+    const { git, fetches } = fakeGit(() => refused);
+    const presence = ensureCommitPresent(git, REV);
+    expect(fetches()).toBe(1);
+    expect(presence).toEqual({ present: false, why: "fatal: couldn't find remote ref " + REV });
+  });
 });
