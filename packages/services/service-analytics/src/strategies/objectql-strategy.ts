@@ -72,7 +72,14 @@ import {
 // of an offset-only window per dialect, shared with the native face.
 // [#25907] `orderClauseSql` likewise for the order and its NULL placement.
 import { aggregateOfMeasure, orderClauseSql, windowClauseSql, windowTopSql } from './native-sql-strategy.js';
-import { lowerIdentifierQuotes } from '../sql-identifier-quote.js';
+import { lowerIdentifierQuotes, quoteSqlIdentifier } from '../sql-identifier-quote.js';
+
+/**
+ * [#42237] `name` as ONE ANSI identifier in the echo, its `"` doubled: the
+ * rule the native face's statement writes its declared names by, so the echo's
+ * exit lowering reads each as that one name on MySQL too.
+ */
+const echoIdentifier = (name: string): string => quoteSqlIdentifier(name, 'unknown');
 import { answerWholeGrid, groupCountRequestOf } from '../dataset-group-count.js';
 
 /**
@@ -1098,9 +1105,10 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       const cd = crossByDim.get(dim);
       if (cd) {
         joinClauses.push(
-          `LEFT JOIN "${cd.refObject}" ON "${tableName}"."${cd.fkField}" = "${cd.refObject}"."id"`,
+          `LEFT JOIN ${echoIdentifier(cd.refObject)} ON ${echoIdentifier(tableName)}.${echoIdentifier(cd.fkField)} = ` +
+            `${echoIdentifier(cd.refObject)}."id"`,
         );
-        return `"${cd.refObject}"."${cd.attr}"`;
+        return `${echoIdentifier(cd.refObject)}.${echoIdentifier(cd.attr)}`;
       }
       const col = this.resolveFieldName(cube, dim, 'dimension');
       const gran = gransByDim.get(dim)?.[0];
@@ -1118,7 +1126,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     if (query.dimensions) {
       for (const dim of query.dimensions) {
         const expr = dimExpr(dim);
-        selectParts.push(`${expr} AS "${dim}"`);
+        selectParts.push(`${expr} AS ${echoIdentifier(dim)}`);
         groupByParts.push(expr);
       }
     }
@@ -1127,7 +1135,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     for (const [dim] of gransByDim) {
       if (query.dimensions?.includes(dim)) continue;
       const expr = dimExpr(dim);
-      selectParts.push(`${expr} AS "${dim}"`);
+      selectParts.push(`${expr} AS ${echoIdentifier(dim)}`);
       groupByParts.push(expr);
     }
     // [#10413 phase 2] A measure carrying its own `filter` renders as a
@@ -1149,7 +1157,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
             : method === 'count_distinct'
               ? `COUNT(DISTINCT ${field})`
               : `${method.toUpperCase()}(${field})`;
-        selectParts.push(`${aggSql} AS "${m}"`);
+        selectParts.push(`${aggSql} AS ${echoIdentifier(m)}`);
       }
     }
 
@@ -1287,7 +1295,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // [#31626] On SQL Server a lone limit is the `TOP (n)` after `SELECT` that
     // driver-sql's find path runs (`windowTopSql`, below with the rest).
     const dialect = sqlDialectFor(ctx, tableName);
-    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${selectParts.join(', ')} FROM "${tableName}"`;
+    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${selectParts.join(', ')} FROM ${echoIdentifier(tableName)}`;
     if (joinClauses.length > 0) sql += ' ' + joinClauses.join(' ');
     if (whereParts.length > 0) {
       sql += ` WHERE ${whereParts.join(' AND ')}`;
@@ -1319,7 +1327,13 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // so on MySQL it prints backtick identifiers throughout rather than a
     // backtick scope inside an ANSI statement; every other dialect gets its
     // text back unchanged. A rendering only: nothing executed changes.
-    return { sql: lowerIdentifierQuotes(sql, dialect), params };
+    // [#42237] A refusal here writes the server line the native exit writes,
+    // naming the object and the cube.
+    const refusalLog = {
+      logger: (ctx as DatasetScopedStrategyContext).fixedReadLeafRefusal?.logger,
+      subject: `the echo for object "${tableName}" (cube "${query.cube}")`,
+    };
+    return { sql: lowerIdentifierQuotes(sql, dialect, refusalLog), params };
   }
 
   // ── Helpers ──────────────────────────────────────────────────────

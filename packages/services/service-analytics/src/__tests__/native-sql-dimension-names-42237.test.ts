@@ -26,15 +26,21 @@
  *   keys carry a quote, two quotes, or a space answers rows keyed by exactly
  *   the declared names, no other column, sorted by an odd selected key, and the
  *   native and ObjectQL faces agree.
+ * - **The ObjectQL face's echo text, per dialect** (`/analytics/sql` for a cube
+ *   served on the engine path): the same rule for the dimension alias, the
+ *   measure alias and the `FROM` table, so the echo's exit lowering hands MySQL
+ *   a backtick identifier holding the quote; a plain name echoes byte-identical
+ *   to before; and a refusal at that exit writes the server line naming the
+ *   object and the cube.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { Cube } from '@objectstack/spec/data';
-import type { AnalyticsService } from '../analytics-service.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import { NativeSQLStrategy, orderClauseSql } from '../strategies/native-sql-strategy.js';
+import { AnalyticsService } from '../analytics-service.js';
 import type { DatasetScopedStrategyContext } from '../strategies/types.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -206,6 +212,127 @@ describe('[#42237] the statement text: every declared name is one quoted identif
     expect(await sqlFor(CUBE, { dimensions: ['status'], measures: ['count'], order: { status: 'asc' } })).toBe(
       `SELECT "status" AS "status", COUNT(*) AS "count" FROM "${ITEM}" GROUP BY "status" ORDER BY "status" ASC NULLS LAST`,
     );
+  });
+});
+
+/** A logger that keeps every line it is handed, by level. */
+const recordingLogger = () => {
+  const lines: { level: string; message: string }[] = [];
+  const logger: any = {
+    lines,
+    debug() {},
+    info() {},
+    warn(message: string) { lines.push({ level: 'warn', message }); },
+    error(message: string) { lines.push({ level: 'error', message }); },
+    child() { return logger; },
+  };
+  return logger as typeof logger & { lines: typeof lines };
+};
+
+/**
+ * The ObjectQL face's echo for `dialect`, through the service a host builds
+ * from authored cubes; the engine is never asked to run anything.
+ */
+const echoFor = async (
+  cube: Cube,
+  query: Record<string, unknown>,
+  dialect: string,
+  logger = recordingLogger(),
+  relationships?: Set<string>,
+) => {
+  const svc = new AnalyticsService({
+    cubes: [cube],
+    queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }),
+    sqlDialect: () => dialect as never,
+    executeAggregate: async () => [],
+    ...(relationships ? { getAllowedRelationships: () => relationships } : {}),
+    logger,
+  } as any);
+  return (await svc.generateSql({ cube: cube.name, ...query } as any)).sql;
+};
+
+/** The backtick identifier MySQL reads, its own quote doubled. */
+const tick = (name: string) => `\`${name.replace(/`/g, '``')}\``;
+
+describe('[#42237] the ObjectQL echo: every declared name is one quoted identifier', () => {
+  const query = { dimensions: [DIM_ONE], measures: [MEASURE_ONE], order: { [DIM_ONE]: 'asc' } };
+
+  it.each(['sqlite', 'postgres'])('%s: the dimension and measure aliases carry the quote doubled', async (dialect) => {
+    expect(await echoFor(CUBE, query, dialect)).toBe(
+      `SELECT status AS ${ansi(DIM_ONE)}, SUM(amount) AS ${ansi(MEASURE_ONE)} FROM "${ITEM}" `
+        + `GROUP BY status ORDER BY ${ansi(DIM_ONE)} ASC NULLS LAST`,
+    );
+  });
+
+  it('mysql: each alias is a backtick identifier holding the quote as a plain character', async () => {
+    expect(await echoFor(CUBE, query, 'mysql')).toBe(
+      `SELECT status AS ${tick(DIM_ONE)}, SUM(amount) AS ${tick(MEASURE_ONE)} FROM ${tick(ITEM)} `
+        + `GROUP BY status ORDER BY ${tick(DIM_ONE)} ASC`,
+    );
+  });
+
+  it('mysql: one odd key alone echoes text, for a dimension and for a measure', async () => {
+    expect(await echoFor(CUBE, { dimensions: [DIM_ONE], measures: ['count'] }, 'mysql')).toBe(
+      `SELECT status AS ${tick(DIM_ONE)}, COUNT(*) AS \`count\` FROM ${tick(ITEM)} GROUP BY status`,
+    );
+    expect(await echoFor(CUBE, { dimensions: ['status'], measures: [MEASURE_TWO] }, 'mysql')).toBe(
+      `SELECT status AS \`status\`, SUM(amount) AS ${tick(MEASURE_TWO)} FROM ${tick(ITEM)} GROUP BY status`,
+    );
+  });
+
+  it('the cube table is the FROM identifier, its quote doubled', async () => {
+    const table = `odd${Q}table`;
+    const cube = { ...CUBE, name: 'os42237_echo_table_cube', sql: table } as unknown as Cube;
+    expect(await echoFor(cube, { measures: ['count'] }, 'sqlite')).toBe(`SELECT COUNT(*) AS "count" FROM ${ansi(table)}`);
+    expect(await echoFor(cube, { measures: ['count'] }, 'mysql')).toBe(`SELECT COUNT(*) AS \`count\` FROM ${tick(table)}`);
+  });
+
+  it('CONTROL: plain names echo byte-identical to the undoubled spelling', async () => {
+    const plain = { dimensions: ['status'], measures: ['count'], order: { status: 'asc' } };
+    expect(await echoFor(CUBE, plain, 'sqlite')).toBe(
+      `SELECT status AS "status", COUNT(*) AS "count" FROM "${ITEM}" GROUP BY status ORDER BY "status" ASC NULLS LAST`,
+    );
+    expect(await echoFor(CUBE, plain, 'mysql')).toBe(
+      `SELECT status AS \`status\`, COUNT(*) AS \`count\` FROM \`${ITEM}\` GROUP BY status ORDER BY \`status\` ASC`,
+    );
+  });
+
+  it('CONTROL: a cross-object dimension echoes its join byte-identical, under an odd alias too', async () => {
+    const cube = {
+      name: 'os42237_echo_join_cube',
+      title: 'Echo join cube',
+      sql: 'opportunity',
+      public: true,
+      measures: { revenue: { type: 'sum', sql: 'amount', label: 'Revenue' } },
+      dimensions: { [DIM_ONE]: { type: 'string', sql: 'account.region', label: 'Region' } },
+    } as unknown as Cube;
+    expect(await echoFor(cube, { dimensions: [DIM_ONE], measures: ['revenue'] }, 'sqlite', undefined, new Set(['account']))).toBe(
+      `SELECT "account"."region" AS ${ansi(DIM_ONE)}, SUM(amount) AS "revenue" FROM "opportunity" `
+        + `LEFT JOIN "account" ON "opportunity"."account" = "account"."id" GROUP BY "account"."region"`,
+    );
+  });
+
+  it('a refusal at the echo exit writes the server line naming the object and the cube', async () => {
+    const cube = {
+      name: 'os42237_echo_expression_cube',
+      title: 'Echo expression cube',
+      sql: ITEM,
+      public: true,
+      measures: { count: { type: 'count', sql: '*', label: 'Rows' } },
+      dimensions: { odd_key_3: { type: 'string', sql: 'status /*', label: 'Open comment' } },
+    } as unknown as Cube;
+    const logger = recordingLogger();
+    const err = await echoFor(cube, { dimensions: ['odd_key_3'], measures: ['count'] }, 'mysql', logger).then(
+      () => { throw new Error('expected a refusal, got a statement'); },
+      (e) => e as Error & { code?: string; status?: number },
+    );
+    expect(err.code).toBe('INTERNAL_ERROR');
+    expect(err.status).toBe(500);
+    const refusals = logger.lines.filter((l) => l.message.includes('identifier-quote refusal'));
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0].level).toBe('error');
+    expect(refusals[0].message).toContain(`object "${ITEM}" (cube "os42237_echo_expression_cube")`);
+    expect(refusals[0].message).toContain('has an unterminated comment');
   });
 });
 
