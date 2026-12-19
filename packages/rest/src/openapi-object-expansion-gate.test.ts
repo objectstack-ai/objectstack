@@ -21,6 +21,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The reconciliation case drives handlers whose source loads objectql lazily;
+// pay that load during collection, not inside a case's clocked window.
+import '@objectstack/objectql';
 import { RestServer } from './rest-server';
 import { OBJECT_DATA_ROUTE_API_GATES } from './discovery-routes';
 import { toTemplatePath } from './openapi-builtin-paths';
