@@ -136,7 +136,8 @@ export class HomeCurrencyBoot {
   /** `start()` asked for its refusal: this boot is judged at `kernel:bootstrapped`. */
   private started = false;
   private refusal: Error | undefined;
-  private early: { bound: boolean; verdict: Promise<Error | undefined> } | undefined;
+  /** The judgement in flight; `detached`: its read runs outside the units open when it started. */
+  private early: { bound: boolean; detached: boolean; verdict: Promise<Error | undefined> } | undefined;
   private unsubscribe: (() => void) | undefined;
   /** Keys whose change the settings door admitted, read again at the next change event ({@link noteAdmitted}). */
   private readonly admitted = new Set<string | null>();
@@ -315,8 +316,14 @@ export class HomeCurrencyBoot {
    * uses no currency does not wait for that judgement: the write goes on,
    * and the judgement's read is started outside every unit open then
    * (`runOutsideOpenUnits`), so it neither joins the write's unit nor fails
-   * when that unit commits under it. A write of a home amount or a rate
-   * awaits the judgement, its read inside the write's own unit.
+   * when that unit commits under it. On an engine without
+   * `runOutsideOpenUnits` that read starts where the write is, and joins its
+   * unit when one is ambient. A write of a home amount or a rate awaits a
+   * judgement whose read runs inside the write's own unit: one it starts, or
+   * one in flight that was started awaited. It never awaits a read started
+   * outside the units: on a pool of one connection (SQLite) that read waits
+   * for the connection the write's own unit holds, so the write starts its
+   * own read instead.
    */
   private raiseGuard(): void {
     const engine = this.engine;
@@ -352,13 +359,17 @@ export class HomeCurrencyBoot {
    * is in force before it binds. A read that throws is that read's error, not
    * a verdict: it is answered to whoever awaits it and not kept, so the next
    * held write or `start()` asks again. `detached`: the caller does not await
-   * it, so the read starts outside every open unit.
+   * it, so the read starts outside every open unit. A caller that awaits is
+   * never handed a read started detached: it starts its own, in its own
+   * unit, and that one is the judgement in flight from then on. The guard
+   * cannot tell whether that caller is in a unit, so one outside every unit
+   * (`start()`, a write with no unit) starts its own too: one read more.
    */
   private earlyVerdict(detached = false): Promise<Error | undefined> {
     if (this.refusal) return Promise.resolve(this.refusal);
     const engine = this.engine;
     if (!engine) return Promise.resolve(undefined);
-    if (this.early && this.early.bound === this.bound) return this.early.verdict;
+    if (this.early && this.early.bound === this.bound && (detached || !this.early.detached)) return this.early.verdict;
     const bound = this.bound;
     const judge = async (): Promise<Error | undefined> => {
       if (!bound && !this.pinned()) return undefined;
@@ -374,14 +385,13 @@ export class HomeCurrencyBoot {
       }
       return undefined;
     };
-    const started = detached && typeof engine.runOutsideOpenUnits === 'function'
-      ? engine.runOutsideOpenUnits(judge)
-      : judge();
+    const outside = detached && typeof engine.runOutsideOpenUnits === 'function';
+    const started = outside ? engine.runOutsideOpenUnits!(judge) : judge();
     const verdict: Promise<Error | undefined> = started.catch((err: unknown) => {
       if (this.early?.verdict === verdict) this.early = undefined;
       throw err;
     });
-    this.early = { bound, verdict };
+    this.early = { bound, detached: outside, verdict };
     return verdict;
   }
 }

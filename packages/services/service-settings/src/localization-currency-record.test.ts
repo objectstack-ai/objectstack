@@ -1214,10 +1214,28 @@ describe('SettingsServicePlugin — a boot that suppresses start() and still rea
  * already complete"), so a read that enrolled in a unit and ran after it
  * fails, as it does on a real database. The record reads
  * (`sys_platform_setting`) report the handle they were given, and wait for
- * `open()` when `held`.
+ * `open()` when `held`. `oneConnection`: a pool of one connection, as on
+ * SQLite: a read that carries no handle waits while a unit is open, since the
+ * unit holds the only connection; `release()` lets such reads through.
  */
-function withUnits(driver: any, opts: { held?: boolean; failFirstRecordRead?: boolean } = {}) {
+function withUnits(driver: any, opts: { held?: boolean; failFirstRecordRead?: boolean; oneConnection?: boolean } = {}) {
   const finished = new WeakSet<object>();
+  let unitsOpen = 0;
+  let released = false;
+  let connectionFree: Array<() => void> = [];
+  const freeConnection = () => {
+    const waiting = connectionFree;
+    connectionFree = [];
+    for (const go of waiting) go();
+  };
+  const connection = (options: any) =>
+    !opts.oneConnection || released || options?.transaction || unitsOpen === 0
+      ? Promise.resolve()
+      : new Promise<void>((r) => { connectionFree.push(r); });
+  const release = () => {
+    released = true;
+    freeConnection();
+  };
   const begun: object[] = [];
   const recordReads: unknown[] = [];
   let open!: () => void;
@@ -1231,12 +1249,19 @@ function withUnits(driver: any, opts: { held?: boolean; failFirstRecordRead?: bo
   driver.beginTransaction = async () => {
     const handle = { unit: begun.length + 1 };
     begun.push(handle);
+    unitsOpen++;
     return handle;
   };
-  driver.commit = async (h: object) => { finished.add(h); };
-  driver.rollback = async (h: object) => { finished.add(h); };
+  const finish = (h: object) => {
+    if (finished.has(h)) return;
+    finished.add(h);
+    if (--unitsOpen === 0) freeConnection();
+  };
+  driver.commit = async (h: object) => { finish(h); };
+  driver.rollback = async (h: object) => { finish(h); };
   const find = driver.find;
   driver.find = async (o: string, ast: unknown, options: any) => {
+    await connection(options);
     if (o === 'sys_platform_setting') {
       recordReads.push(options?.transaction);
       await gate;
@@ -1248,7 +1273,7 @@ function withUnits(driver: any, opts: { held?: boolean; failFirstRecordRead?: bo
     use(options);
     return find(o, ast, options);
   };
-  return { begun, recordReads, open };
+  return { begun, recordReads, open, release };
 }
 
 describe('SettingsServicePlugin — the pin judgement a write starts without awaiting it', () => {
@@ -1278,7 +1303,8 @@ describe('SettingsServicePlugin — the pin judgement a write starts without awa
     await insertRate(db.engine);
     expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
     await expect.poll(() => hooked(db.engine, 'beforeUpdate', 'note')).toBe(false);
-    expect(units.recordReads, 'the read took no handle of the unit').toEqual([undefined]);
+    // The detached read, and the rate write's own read after the commit: neither took a handle of the unit.
+    expect(units.recordReads, 'no read took a handle of the unit').toEqual([undefined, undefined]);
     await kernel.shutdown();
   });
 
@@ -1291,6 +1317,57 @@ describe('SettingsServicePlugin — the pin judgement a write starts without awa
     expect(units.recordReads).toHaveLength(2);
     expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
     expect(hooked(db.engine, 'beforeInsert', EXCHANGE_RATE_OBJECT)).toBe(false);
+    await kernel.shutdown();
+  });
+
+  it('on one connection, a rate write in the unit whose earlier write started the read does not wait on that read', async () => {
+    const { db, kernel } = await pinnedDeclarationBoot();
+    const units = withUnits(db.driver, { oneConnection: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stalled = new Promise<'stalled'>((r) => { timer = setTimeout(() => r('stalled'), 2000); });
+    try {
+      const unit = db.engine.transaction(async () => {
+        await updateNote(db.engine, 'b');
+        await insertRate(db.engine);
+      }).then(() => 'committed' as const);
+      expect(await Promise.race([unit, stalled]), 'the unit committed rather than waiting on its own connection').toBe('committed');
+    } finally {
+      clearTimeout(timer);
+      units.release();
+    }
+    expect(units.begun, 'a unit really opened').toHaveLength(1);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
+    expect(units.recordReads[0], 'the held write read inside its own unit').toBe(units.begun[0]);
+    await expect.poll(() => hooked(db.engine, 'beforeInsert', EXCHANGE_RATE_OBJECT)).toBe(false);
+    await kernel.shutdown();
+  });
+
+  it('a held write whose own read throws is refused, and the next one asks again', async () => {
+    const { db, kernel } = await pinnedDeclarationBoot();
+    const units = withUnits(db.driver, { failFirstRecordRead: true });
+    await expect(insertRate(db.engine)).rejects.toThrow('record read failed once');
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(1);
+    await insertRate(db.engine);
+    expect(units.recordReads).toHaveLength(2);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
+    await kernel.shutdown();
+  });
+});
+
+describe('SettingsServicePlugin — start() after a held write whose read threw', () => {
+  it('start() asks again rather than keep the throw, and the boot completes on its answer', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const units = withUnits(db.driver, { failFirstRecordRead: true });
+    const writer = new RateWriterPlugin(db.engine);
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(writer);
+    kernel.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'USD' }));
+    await kernel.bootstrap();
+    expect(writer.outcome).toBe('refused: Error');
+    expect(units.recordReads.length).toBeGreaterThanOrEqual(2);
+    await insertRate(db.engine);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
     await kernel.shutdown();
   });
 });
