@@ -84,6 +84,7 @@ import { logError } from './log.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { mayReadPendingDrafts, metaItemPackageBinding, type RestServer } from './rest-server.js';
 import { metaCallerPackageQuery, metaItemCallerPackageRefusalMessage } from './meta-item-read-gate.js';
+import { isPreviewDraftValue, metaPreviewValueRefusalMessage } from './meta-item-state-value.js';
 import { admitRefusedDatasetHolders, isPackageScopedRefusal } from './analytics-dataset-admission-order.js';
 
 /**
@@ -222,6 +223,13 @@ export function registerAnalyticsEndpoints(this: AnalyticsRouteHost, basePath: s
                 const callerArmRefusal = metaItemCallerPackageRefusalMessage(req.query ?? {}, 'dataset');
                 if (callerArmRefusal !== undefined) {
                     return sendError(res, 400, 'VALIDATION_ERROR', callerArmRefusal);
+                }
+                // [#42057] …and the batch URL's `?preview=` value: any value
+                // but `draft` (any case) refuses the whole batch, in the single
+                // door's words, before any query runs — it depends on no query.
+                const previewValueRefusal = metaPreviewValueRefusalMessage(req.query ?? {});
+                if (previewValueRefusal !== undefined) {
+                    return sendError(res, 400, 'VALIDATION_ERROR', previewValueRefusal);
                 }
 
                 // The caller's own objects, never the parse output: the single
@@ -544,13 +552,22 @@ async function answerDatasetQuery(
         if (callerArmRefusal !== undefined) {
             return { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: callerArmRefusal } } };
         }
+        // [#42057] The value of `?preview=`: `draft` in any case, as the
+        // `/meta` reads match it, or refused — never read as an absent switch
+        // (published data, answered as if it were the preview). The batch door
+        // asks the same question over its own URL before any query runs, so
+        // for a batch this finds nothing.
+        const previewValueRefusal = metaPreviewValueRefusalMessage(req.query ?? {});
+        if (previewValueRefusal !== undefined) {
+            return { status: 400, body: { error: { code: 'VALIDATION_ERROR', message: previewValueRefusal } } };
+        }
         // [#20338] …for a caller who may read drafts: both halves
         // serve unpublished work (a draft definition, a pending
         // seed's rows). Anyone else runs over the published
         // dataset and live rows, as if the flag were absent — a
         // draft-only `datasetName` is this door's own 404 —
         // {@link mayReadPendingDrafts} says why that, and not a refusal.
-        const previewDrafts = (body.previewDrafts === true || req.query?.preview === 'draft')
+        const previewDrafts = (body.previewDrafts === true || isPreviewDraftValue(req.query?.preview))
             && mayReadPendingDrafts(context);
 
         // Resolve the dataset definition: inline draft (Studio

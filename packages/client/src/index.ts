@@ -1246,9 +1246,10 @@ export interface DeleteMetaItemOptions {
      * still-active overlay serving.
      *
      * `'active'` is the explicit spelling of the default and deliberately
-     * sends NOTHING: the door acts on `state=draft` alone and treats every
-     * other value as active, so emitting `?state=active` would put a value on
-     * the wire the server ignores. Same shape as
+     * sends NOTHING: the door reads an absent `state` as active, so emitting
+     * `?state=active` would only spell out the default. Any value outside
+     * `active` / `draft` is refused `400 VALIDATION_ERROR` by the door
+     * (#42057), never read as active. Same shape as
      * {@link SaveMetaItemOptions.mode}, and the same vocabulary the spec
      * declares (`DeleteMetaItemRequest.state`: `'active' | 'draft'`).
      *
