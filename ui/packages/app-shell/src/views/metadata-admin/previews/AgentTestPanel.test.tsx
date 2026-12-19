@@ -11,7 +11,7 @@
  * (frame 3), no AI service (frame 4), and no write-back field (ruling F6).
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import {
   ApiErrorSchema,
@@ -105,6 +105,11 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AgentTestPanel>>
   );
   return { onRunEnded };
 }
+
+// The panel reads web-search availability when it opens: a test that fakes no route meets the open edition's answer.
+beforeEach(() => {
+  fakeRunEndpoint(WEB_SEARCH_NOT_SERVED.status, WEB_SEARCH_NOT_SERVED.body);
+});
 
 const runButton = () => screen.getByTestId('agent-test-run') as HTMLButtonElement;
 const typeRecord = (id: string) => fireEvent.change(screen.getByLabelText(/record of support_ticket/i), { target: { value: id } });
@@ -575,7 +580,7 @@ describe('#42089 AgentTestPanel — web search, said before the run (ruling A)',
   const availability = (data: unknown) => ({ status: 200, body: { success: true, data: AiAgentWebSearchAvailabilitySchema.parse(data) } });
   const unavailable = (cause: string, asks = true) =>
     availability({ asks, available: false, cause, message: 'Web search is off in this environment, so the run was refused.' });
-  const runOk = ok({ run: baseRun({ dryRun: true, writeBack: 'skipped' }) });
+  const runOk = ok({ run: baseRun({ dryRun: true, writeBack: 'preview' }) });
 
   const EN: Record<string, RegExp> = {
     setting_off: /Turn on the Allow web search switch in Setup › AI agents/,
