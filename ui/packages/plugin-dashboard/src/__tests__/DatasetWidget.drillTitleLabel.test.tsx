@@ -40,6 +40,7 @@ import {
   NULL_CATEGORY_LABEL,
   buildChartSeries,
   chartRowBucketId,
+  formatMonthBucketLabel,
   type ChartSegmentClickEvent,
 } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
@@ -363,5 +364,91 @@ describe('buildChartSeries — key and label diverge only on collision (objectui
       VALS,
     );
     expect(series.every((s) => s.dataKey === s.label)).toBe(true);
+  });
+});
+
+/**
+ * objectstack#41941 — a month bucket's drill heading reads the face its axis
+ * tick shows.
+ *
+ * The dataset answers a `month`-granularity date dimension with the bucket KEY
+ * (`2026-11`); the chart axis draws it through `formatMonthBucketLabel` as
+ * `Nov 2026`, and the click hands the drill handler the key. The heading used
+ * to print that key, so the dialog said `2026-11` over a bucket the user had
+ * just clicked as `Nov 2026`. The filter still drills by the key.
+ *
+ * DIRECTIONS: the month case is RED before the change (title `2026-11`); the
+ * label case is GREEN on both sides (a status label is no month key).
+ */
+describe('DatasetWidget — a month bucket drill heading reads the axis label (objectstack#41941)', () => {
+  const renderMonthly = (rows: Array<Record<string, unknown>>, rawRows: Array<Record<string, unknown>>) =>
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false, resources: {} }}>
+        <DatasetWidget
+          widget={{
+            type: 'line',
+            dataset: 'tasks_created_monthly',
+            dimensions: ['created_at'],
+            values: ['count'],
+            drillDown: { enabled: true },
+          }}
+          dataSource={{
+            queryDataset: vi.fn(async () => ({
+              rows,
+              fields: [
+                { name: 'created_at', type: 'text', label: 'Created' },
+                { name: 'count', type: 'number', label: 'Count' },
+              ],
+              object: 'proj_task',
+              dimensionFields: { created_at: 'created_at' },
+              drillScopes: { count: {} },
+              drillRawRows: rawRows,
+            })),
+          } as any}
+        />
+      </I18nProvider>,
+    );
+
+  it('heads the dialog of the clicked month bucket with the tick text, not the key', async () => {
+    installMetaRouter();
+    renderMonthly(
+      [{ created_at: '2026-10', count: 2 }, { created_at: '2026-11', count: 3 }],
+      [{ created_at: '2026-10' }, { created_at: '2026-11' }],
+    );
+    await waitFor(() => expect(chartData().length).toBe(2));
+    // The chart carries the KEY; the axis formats it. Stated, not assumed.
+    expect(chartData()[1][capturedChartProps.schema.xAxisKey]).toBe('2026-11');
+
+    capturedChartProps.onSegmentClick({
+      category: '2026-11',
+      categoryId: chartRowBucketId(chartData()[1]),
+      series: 'count',
+      seriesLabel: 'Count',
+    });
+
+    await waitFor(() => expect(drawerProps.length).toBeGreaterThan(0));
+    // What the axis tick of this bucket reads, by the formatter the axis uses.
+    expect(lastDrawer().title).toBe(formatMonthBucketLabel('2026-11', 'en'));
+    expect(lastDrawer().title).toBe('Nov 2026');
+    // The drill still scopes by the bucket key.
+    expect(lastDrawer().filter).toEqual({ created_at: '2026-11' });
+  });
+
+  it('BOUNDARY — a category that is no month key keeps its text', async () => {
+    installMetaRouter();
+    renderMonthly(
+      [{ created_at: 'In Review', count: 4 }],
+      [{ created_at: 'in_review' }],
+    );
+    await waitFor(() => expect(chartData().length).toBe(1));
+
+    capturedChartProps.onSegmentClick({
+      category: 'In Review',
+      categoryId: chartRowBucketId(chartData()[0]),
+      series: 'count',
+    });
+
+    await waitFor(() => expect(drawerProps.length).toBeGreaterThan(0));
+    expect(lastDrawer().title).toBe('In Review');
   });
 });

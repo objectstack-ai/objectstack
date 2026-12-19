@@ -16,12 +16,17 @@
  * words, and an absent locale reads them. The code spans inside a message are
  * code and read the same in every locale.
  *
- * NOTE: this is an intentionally small client-side check (no CEL parser in the
- * browser). Once `@objectstack/formula` is published, swap the body of
- * {@link validateExpressionClient} for a call to its shared `validateExpression`
- * so the GUI, SDK, and CLI share one validator verbatim.
+ * A predicate that passes those shape checks is then judged by
+ * `@objectstack/formula`'s `validateExpression` — the parse the server's
+ * publish refuses an `expression-invalid` with — so a source that is not CEL
+ * (a dangling operator: `record.name ==`) is flagged before it is saved, at the
+ * condition and in the Problems panel. That refusal is the formula package's
+ * own words and passes through as it is in every locale, as the screen
+ * `visibleWhen` parse refusal does. The `value` and `template` roles keep the
+ * shape checks only.
  */
 
+import { validateExpression } from '@objectstack/formula';
 import { tFormat } from '../i18n.js';
 
 export type ExprFieldRole = 'predicate' | 'value' | 'template';
@@ -86,6 +91,10 @@ export function validateExpressionClient(role: ExprFieldRole, raw: unknown, loca
   }
   if (!balanced(source, '[', ']')) {
     return { message: tFormat('engine.flowExpr.unbalancedBrackets', locale, { source }) };
+  }
+  if (role === 'predicate') {
+    const verdict = validateExpression('predicate', dialect ? { dialect, source } : source);
+    if (verdict.errors.length > 0) return { message: verdict.errors.map((e) => e.message).join(' ') };
   }
   return null;
 }
