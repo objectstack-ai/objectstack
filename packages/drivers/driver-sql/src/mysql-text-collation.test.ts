@@ -22,7 +22,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import knexFactory from 'knex';
 import type { Knex } from 'knex';
-import type { DriverOptions } from '@objectstack/spec/data';
+import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
+import type { DriverQuery } from '@objectstack/spec/contracts';
 import { SqlDriver } from './sql-driver.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 import {
@@ -205,8 +206,8 @@ function declareExactTextSweep(cell: DialectCell): void {
       await driver?.disconnect?.();
     });
 
-    const ids = async (where: Record<string, unknown>): Promise<string[]> =>
-      (await driver.find(EXACT, { where } as any, BYPASS)).map((r) => String(r.id)).sort();
+    const ids = async (where: FilterCondition): Promise<string[]> =>
+      (await driver.find(EXACT, { where }, BYPASS)).map((r) => String(r.id)).sort();
 
     it('stored every variant with its case, accent and trailing space intact', async () => {
       const rows = await driver.find(EXACT, {}, BYPASS);
@@ -254,11 +255,9 @@ function declareExactTextSweep(cell: DialectCell): void {
     });
 
     it('a grouped count separates values that differ only by case, accent or a trailing space', async () => {
-      const groups = await driver.aggregate(EXACT, {
-        groupBy: ['name'],
-        aggregations: [{ function: 'count', alias: 'n' }],
-      } as any);
-      const byName = new Map(groups.map((g: any) => [String(g.name), Number(g.n)]));
+      const query: DriverQuery = { groupBy: ['name'], aggregations: [{ function: 'count', alias: 'n' }] };
+      const groups = await driver.aggregate(EXACT, query);
+      const byName = new Map(groups.map((g) => [String(g.name), Number(g.n)]));
       expect(byName).toEqual(new Map(ROWS.map((r) => [r.name, 1])));
     });
 
