@@ -1,0 +1,96 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#39920] AuthPlugin serves the calendar subscription doors on its
+ * `calendar-feeds` slot, for a kernel with no `http.server` (the runtime
+ * dispatcher's `/calendar-feeds` domain forwards there), with the same answers
+ * the self-hosted mount gives.
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { PluginContext } from '@objectstack/core';
+import type { ICalendarFeedDoorsService } from '@objectstack/spec/contracts';
+import { HonoHttpServer } from '@objectstack/plugin-hono-server';
+import { AuthPlugin } from './auth-plugin';
+import { registerCalendarFeedRoutes, type CalendarFeedRoutesDeps } from './calendar-feed-routes';
+import { createMemoryEngine } from './impersonation-bearer-rotation.test';
+
+const SECRET = 'test-secret-at-least-32-chars-long!!';
+const ORIGIN = 'http://localhost:3000';
+
+beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function compose() {
+  const engine = createMemoryEngine();
+  const ctx = {
+    registerService: vi.fn(),
+    getService: vi.fn((name: string) => {
+      if (name === 'data') return engine;
+      if (name === 'manifest') return { register: vi.fn() };
+      return undefined;
+    }),
+    getServices: vi.fn(() => new Map()),
+    hook: vi.fn(),
+    trigger: vi.fn(),
+    logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
+    getKernel: vi.fn(),
+  } as unknown as PluginContext;
+  const plugin = new AuthPlugin({ secret: SECRET, baseUrl: ORIGIN, registerRoutes: false } as never);
+  await plugin.init(ctx);
+  const calls = (ctx.registerService as ReturnType<typeof vi.fn>).mock.calls;
+  const slot = calls.find(([name]) => name === 'calendar-feeds')?.[1] as ICalendarFeedDoorsService | undefined;
+  return { plugin, ctx, slot, calls };
+}
+
+const request = (path: string, method: string, body?: unknown) =>
+  new Request(`${ORIGIN}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+async function snapshot(res: Response) {
+  return { status: res.status, type: res.headers.get('content-type'), body: await res.text() };
+}
+
+describe('[#39920] AuthPlugin serves the calendar subscription doors on its calendar-feeds slot', () => {
+  it('init() registers the slot with handleCalendarFeedDoor, once, under registerRoutes: false', async () => {
+    const { slot, calls } = await compose();
+    expect(typeof slot?.handleCalendarFeedDoor).toBe('function');
+    expect(calls.map(([name]) => name).filter((name) => name === 'calendar-feeds')).toHaveLength(1);
+  });
+
+  it('the member answers what the self-hosted mount answers, byte for byte', async () => {
+    const { plugin, ctx, slot } = await compose();
+    const server = new HonoHttpServer(0);
+    const deps = (plugin as unknown as { calendarFeedDoorDeps(c: PluginContext): CalendarFeedRoutesDeps }).calendarFeedDoorDeps(ctx);
+    registerCalendarFeedRoutes(server, deps);
+    const cases: Array<[string, string, unknown?]> = [
+      ['/api/v1/calendar-feeds', 'POST', { object: 'task', view: 'calendar' }],
+      ['/api/v1/calendar-feeds/f_1/reset', 'POST'],
+      ['/api/v1/calendar-feeds/f_1', 'DELETE'],
+      ['/api/v1/calendar-feeds/osc_not-a-token/calendar.ics', 'GET'],
+    ];
+    for (const [path, method, body] of cases) {
+      const viaMember = await snapshot(await slot!.handleCalendarFeedDoor!(request(path, method, body)));
+      const viaMount = await snapshot(await server.getRawApp().fetch(request(path, method, body)));
+      expect(viaMember, `${method} ${path}`).toEqual(viaMount);
+      expect(viaMember.status, `${method} ${path}`).toBe(method === 'GET' ? 404 : 401);
+    }
+  });
+
+  it('a method or path that is not a door: 404 ENDPOINT_NOT_FOUND', async () => {
+    const { slot } = await compose();
+    for (const r of [request('/api/v1/calendar-feeds/f_1', 'GET'), request('/api/v1/calendar-feeds', 'GET'), request('/api/v1/calendar-feeds/f_1/other', 'POST')]) {
+      const res = await slot!.handleCalendarFeedDoor!(r);
+      expect(res.status, `${r.method} ${new URL(r.url).pathname}`).toBe(404);
+      expect((await res.json())?.error?.code).toBe('ENDPOINT_NOT_FOUND');
+    }
+  });
+});

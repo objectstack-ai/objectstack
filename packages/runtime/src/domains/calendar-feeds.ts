@@ -47,7 +47,9 @@ export const CALENDAR_FEEDS_BRIDGE: OwnDoorBridge = Object.freeze({
 
 /** The feed door's clean path (API prefix stripped), environment-scoped spelling included. */
 export function isCalendarFeedReadPath(path: string): boolean {
-    return /(^|\/)calendar-feeds\/[^/]+\/calendar\.ics$/.test(path);
+    // Exactly the route, or its environment-scoped spelling: never the same
+    // segments under another prefix.
+    return /^\/calendar-feeds\/[^/]+\/calendar\.ics$/.test(path.replace(/^\/environments\/[^/]+(?=\/)/, ''));
 }
 
 export function createCalendarFeedsDomain(deps: DomainHandlerDeps): DomainRoute {
