@@ -21,6 +21,7 @@ DDL, the same forms and list views, the same API.
 | You need extra data on a kernel object (`sys_user`, `sys_session`) from Studio, the draft door or MCP | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
 | You need a new business entity of your own | Define your own [object](/docs/data-modeling/objects) |
 | Your deployment needs a field on an object an installed package ships | An object extension in that package's paired `.custom` package, the field named `<name>__c` — [below](#customizing-an-installed-packages-object) |
+| Your deployment needs an installed package's object to be private, or more open, by default | Set it in Setup → Access Overview. The value is stored on the pair's extension, and you do not copy the object — [below](#default-visibility) |
 | You need an action, hook, view or page on someone else's object | Declare that artifact at the top level and bind it to the target object — [see below](#what-an-extension-may-not-contribute) |
 
 ---
@@ -73,6 +74,7 @@ check that spelling first.
 | `place` | **Applied once, after every extension's fields are merged.** Says where the fields, groups and child lists this extension brings go on the target — [below](#placing-what-you-bring). |
 | `fieldGroups`, `relatedLists` | **Only in a base's paired `.custom` package. Each replaces, whole.** The complete field arrangement and the complete tab list of the target, applied last — [below](#arranging-the-whole-record-page). In any other package they are refused, and `place` is the key to use. |
 | `actionLayout` | **Only in a base's paired `.custom` package. Applied arm by arm, last.** Each `list` or `record` arm it writes (`{ pinned, more }`) replaces the arm the target serves for that scope whole; an arm it leaves out stays. In any other package it is refused, and an action the package brings is placed by its own `locations` and `order`. See [choosing the header's buttons](/docs/ui/actions#choose-the-headers-buttons). |
+| `sharingModel` | **Only in a base's paired `.custom` package, and changed only in Setup.** The customer's default record visibility of the target: `private`, `public_read` or `public_read_write`. The pair's value is served whatever the target declares, and `priority` does not order it — [below](#default-visibility). |
 | `priority` | Not merged — it *orders* the merge. `0`–`999`, default `200`. |
 
 Added fields are ordinary fields, so everything on the
@@ -295,6 +297,9 @@ D10). The object is extended, never replaced:
 - **The pair may arrange the whole record page.** Its extension, and no other package's,
   writes `fieldGroups` and `relatedLists` — [below](#arranging-the-whole-record-page) —
   and `actionLayout`, the order of the object's actions and which are header buttons.
+- **The pair holds the object's default visibility.** `sharingModel` on its extension is
+  who sees the object's records by default in this deployment. Setup writes it, and no
+  other door changes it — [below](#default-visibility).
 
 {/* os:check */}
 ```typescript
@@ -403,6 +408,67 @@ vendor's, another package's extension's, the pair's own `__c` fields. A group's
   - **Do not use it for a `required` field that has no default.** The create form no
     longer shows the field while the save still requires it, so the form cannot be
     submitted: the save is refused naming a field the user cannot see.
+
+### Default visibility
+
+An object declares who sees its records by default with `sharingModel`
+([organization-wide defaults](/docs/permissions/sharing-rules#organization-wide-defaults-owd)).
+On an object an installed package ships, the customer sets a value of their own, tighter
+or wider than the app's, and that value is served
+([ADR-0168](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
+D3.1). It is stored as one key on the pair's extension. This is the row as the pair holds
+it, and as an export of the pair carries it:
+
+{/* os:check */}
+```typescript
+import { defineObjectExtension } from '@objectstack/spec/data';
+
+// In `hotcrm.custom`: opportunities are private in this deployment, whatever HotCRM declares.
+export const OpportunityVisibilityExtension = defineObjectExtension({
+  extend: 'crm_opportunity',
+  sharingModel: 'private',
+});
+```
+
+- **It is changed in Setup, and by no other door.** Setup → Access Overview writes this
+  key alone, asks for a confirmation before a value wider than the app's, and re-evaluates
+  the object's sharing rules afterwards — the
+  [administrator guide](/docs/permissions/administrator-guide#change-who-sees-an-apps-records-by-default)
+  has the page and its API. Every other door compares the `sharingModel` of the body it
+  is given with the one the pair's published row holds, and refuses a body that differs,
+  tighter or wider alike: the save (`PUT /api/v1/meta/object_extension/…`, draft and
+  publish), the publish of a draft, a restore of an earlier version, the delete of the
+  row, and the revert of the package commit that created it. A save replaces the row
+  whole, so a body that leaves the key out differs too.
+  Studio saves the row it read with the key unchanged, so adding a field or arranging the
+  page keeps working.
+- **Installing the pair does not change it either.** An install of a pair whose
+  extension carries a value different from the one this environment holds for the object
+  is refused whole, naming the objects. Set the value in Setup first, then install: the
+  row above installs into an environment where `crm_opportunity` is already `private`.
+- **Three values.** `private`, `public_read` or `public_read_write`.
+  `controlled_by_parent` is not one of them. An object the app declares
+  `controlled_by_parent` follows its master and takes no value of its own; neither does a
+  platform object (`sys_…`), nor an object with no owner field, where a default visibility
+  would change nothing. On those three the key is refused and never applied.
+- **Only the object's pair sets it**, by the rule the arrangement keys follow
+  ([above](#arranging-the-whole-record-page)): in a package that is not a `.custom`
+  package it is refused at save and publish, by `os validate` and `os build`, and at
+  install; a `.custom` package that is not the object's pair is refused at save, publish
+  and install. What reaches a running environment past those doors is not applied, and
+  the boot log names the package and the object.
+- **A value equal to the app's is not stored.** Setup takes the key off instead, and a
+  row left with nothing but its target is deleted. The object then follows the app again,
+  its later versions included. Restoring the app's value is the same act: there is no
+  separate restore.
+- **An unreadable value serves the object `private`.** A stored `sharingModel` that is
+  none of the three never falls back to the app's value, which could be wider: the object
+  is served `private` until the row is repaired or deleted (ADR-0168 D4.7).
+- **Disabling the pair serves the app's value**, and enabling it again serves the
+  customer's.
+
+An object of your own package is not this case: its default visibility is the
+`sharingModel` on its own definition, edited like any other key.
 
 ---
 
