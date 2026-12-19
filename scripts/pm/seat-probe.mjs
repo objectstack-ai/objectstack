@@ -35,6 +35,16 @@
  *   2. held    open issues labelled `pm:dispatched` and assigned to the seat's account — the ruling's own definition.
  *   3. PRs     open pulls, mailboxes excluded, assigned to the seat's account (the relay's `pr_create` sets the claim's
  *              `Account:`) or naming a held card on a closing or `Part of` line.
+ *   3a. idle   each PR of leg 3 whose CI finished long ago with nobody acting since: every check run on its head
+ *              completed (`filter=latest`, so a re-run replaces its name's run), the newest completion more than
+ *              `IDLE_AFTER_CI_MINUTES` ago, and no L1 record (`## 席位核对`), no L2 record (`## Contract review`) and no
+ *              comment signed by this seat on the PR since then, by an author inside the record fence
+ *              (`MAILBOX_KNOCK_AUTHORS`). A push since then is read as the head itself: the runs are read on the head
+ *              the PR carries NOW, and a head with no run yet (a push CI has not reached) is not listed. Each listed PR
+ *              names its head, its red check names, how long it has idled, and the owning zone from the `Area:` line of
+ *              the newest claim on the card it names (`zone-scope.mjs` `claimZoneReading`). When it lists a PR the seat
+ *              wakes that zone the same round (`references/area-lease.md` 〈区内规则〉). A read that fails is a named
+ *              gap and that PR's reading is not taken, ⛔ never read as "not idle".
  *
  * The verdict: anything on any leg ⇒ WORK. Nothing, and every leg read ⇒ IDLE: end this fire, and keep the patrol —
  * back-off lengthens the interval and ⛔ never stops it (`references/seat-lifecycle.md`: no stop after N quiet runs).
@@ -64,11 +74,23 @@
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { DEFAULT_SWEEP_REPO, labelNames, readSignatureLine } from './check-half-states.mjs';
-import { ghApi, readAllPages } from './gh-pages.mjs';
+import {
+  CLAIM_COMMENT_MARKER,
+  CONTRACT_REVIEW_HEADING_MARKER,
+  DEFAULT_SWEEP_REPO,
+  SEAT_RECORD_MARKER,
+  labelNames,
+  latestMarkedComment,
+  markerMatches,
+  readSignatureLine,
+  signedSeatId,
+  yieldedClaimIndexes,
+} from './check-half-states.mjs';
+import { MAX_PAGES, PER_PAGE, ghApi, pagePath, readAllPages } from './gh-pages.mjs';
 import { mailboxOwner, openMailboxesOf, seatKey } from './mailbox-open.mjs';
-import { mailboxEvents, seatSessionRoster } from './record-recognisers.mjs';
+import { MAILBOX_KNOCK_AUTHORS, mailboxEvents, seatSessionRoster } from './record-recognisers.mjs';
 import { postReadings, seatOfPostTitle } from './round-open.mjs';
+import { claimZoneReading } from './zone-scope.mjs';
 
 export const EXIT_IDLE = 0;
 export const EXIT_SELF_TEST_FAILED = 1;
@@ -85,7 +107,14 @@ export const UNREAD_LEGS = Object.freeze([
   'decision-box answers, and owed L1/L2 reviews beyond the PR list above',
   'cards and pulls in another repository, and a held card whose assignee was never set (the claim thread is not read)',
   "a card thread's knock: the claim threads that list its session are not read, so it reads `unlisted` here",
+  "for the idle-after-CI row, a PR's GitHub reviews and its card's thread: only the PR's comments reset it, so a record left on the card alone still lists the PR (an over-report, never a silence)",
 ]);
+
+/** Leg 3a's threshold: CI on an awaited PR's head finished more than this many minutes ago with nobody acting since. */
+export const IDLE_AFTER_CI_MINUTES = 60;
+
+/** The completed conclusions that are not red; every other conclusion is named as a red. */
+const NOT_RED = new Set(['success', 'neutral', 'skipped']);
 
 /** A pull body line that ties it to a card: a closing keyword or `Part of`, then `#N`. */
 const CARD_REF = /\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|part of)[ \t:]+#([1-9][0-9]*)\b/giu;
@@ -129,8 +158,97 @@ export function awaitingPulls(pulls, account, heldNumbers) {
     .map(({ pr, cards, assigned }) => ({ number: pr.number, title: String(pr.title ?? ''), draft: pr.draft === true, head: String(pr.head?.sha ?? '').slice(0, 9), assigned, cards }));
 }
 
+/**
+ * Every check run on `sha`, latest per name, through `get`. The listing is an object (`{ total_count, check_runs }`),
+ * not a list page, so `readAllPages` cannot read it; the paging is `gh-pages.mjs`'s own `pagePath`. Same answer
+ * shape as `ghApi`; a page with no `check_runs` list is an error, ⛔ never an empty head.
+ */
+export function readCheckRuns(repo, sha, get = ghApi) {
+  const runs = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const p = pagePath(`/repos/${repo}/commits/${sha}/check-runs?filter=latest`, page);
+    const r = get(p);
+    if (!r.ok) return r;
+    const list = r.value?.check_runs;
+    if (!Array.isArray(list)) return { ok: false, error: `GET ${p} answered no \`check_runs\` list` };
+    runs.push(...list);
+    if (list.length < PER_PAGE || runs.length >= Number(r.value.total_count ?? 0)) return { ok: true, value: runs };
+  }
+  return { ok: false, error: `GET check-runs of ${sha} still returned full pages after ${MAX_PAGES}; refusing a partial read` };
+}
+
+/**
+ * What a head's check runs say: `none` (no run yet), `running` (one is not completed), or `done` with the newest
+ * completion (`at`, ms; null when no run carries a readable `completed_at`) and the red check names, sorted. Pure.
+ */
+export function ciReading(runs) {
+  const list = Array.isArray(runs) ? runs : [];
+  if (list.length === 0) return { state: 'none', at: null, reds: [] };
+  if (list.some((run) => run?.status !== 'completed')) return { state: 'running', at: null, reds: [] };
+  const ats = list.map((run) => stamp(run.completed_at)).filter((a) => a !== null);
+  const reds = [...new Set(list.filter((run) => !NOT_RED.has(String(run.conclusion ?? ''))).map((run) => String(run.name ?? '')))].sort();
+  return { state: 'done', at: ats.length > 0 ? Math.max(...ats) : null, reds };
+}
+
+/**
+ * The first PR comment after `at` that shows someone acting on it — an L1 record, an L2 record, or a comment signed by
+ * `seatName` — by an author inside the record fence, as `{ id, kind }`; null when none. Pure.
+ */
+export function actedSince(rows, seatName, at) {
+  const fence = new Set(MAILBOX_KNOCK_AUTHORS.map((a) => a.toLowerCase()));
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const t = stamp(row?.created_at);
+    if (t === null || t <= at || !fence.has(String(row?.user?.login ?? '').toLowerCase())) continue;
+    const body = String(row?.body ?? '');
+    if (markerMatches(SEAT_RECORD_MARKER, body)) return { id: row.id ?? null, kind: 'L1 record' };
+    if (markerMatches(CONTRACT_REVIEW_HEADING_MARKER, body)) return { id: row.id ?? null, kind: 'L2 record' };
+    const sig = readSignatureLine(body);
+    if (sig && signedSeatId(sig).toLowerCase() === seatName) return { id: row.id ?? null, kind: 'seat comment' };
+  }
+  return null;
+}
+
+/** The zone of a card's newest claim (a yielded claim skipped), from its `Area:` line: `{ zone, claim }`. Pure. */
+export function claimZone(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const yielded = yieldedClaimIndexes(list);
+  const claims = list.filter((_, i) => !yielded.has(i));
+  const newest = latestMarkedComment(claims, CLAIM_COMMENT_MARKER);
+  if (newest === null) return { zone: null, claim: null };
+  const row = claims[newest.index];
+  return { zone: claimZoneReading(row?.body)?.zone ?? null, claim: row?.id ?? null };
+}
+
+const span = (ms) => `${Math.floor(ms / 3_600_000)}h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, '0')}m`;
+
+/**
+ * Leg 3a for one awaited PR: `{ listed }` (an idle row, or null when it is not idle) or `{ gap }` when a read
+ * failed. `held` is the PR's held cards from leg 3; the zone's card is the first of them, else the first card the
+ * body names.
+ */
+export function readIdlePull({ repo, pull, held = [], seatName, now, get = ghApi }) {
+  const sha = String(pull?.head?.sha ?? '');
+  const checks = readCheckRuns(repo, sha, get);
+  if (!checks.ok) return { gap: `PR #${pull.number}'s check runs on head ${sha.slice(0, 9)} (${checks.error}) — its idle reading was not taken` };
+  const ci = ciReading(checks.value);
+  if (ci.state !== 'done') return { listed: null };
+  if (ci.at === null) return { gap: `PR #${pull.number}'s check runs carry no readable \`completed_at\` — its idle reading was not taken` };
+  if (now - ci.at <= IDLE_AFTER_CI_MINUTES * 60_000) return { listed: null };
+  const thread = readAllPages(`/repos/${repo}/issues/${pull.number}/comments?since=${iso(ci.at)}`, { get });
+  if (!thread.ok) return { gap: `PR #${pull.number}'s comments since ${iso(ci.at)} (${thread.error}) — its idle reading was not taken` };
+  if (actedSince(thread.value, seatName, ci.at) !== null) return { listed: null };
+  const card = held[0] ?? cardRefs(pull.body)[0] ?? null;
+  const row = { number: pull.number, head: sha.slice(0, 9), reds: ci.reds, idle: span(now - ci.at), ciDone: iso(ci.at), card, zone: null, zoneRead: 'none — the PR names no card' };
+  if (card === null) return { listed: row };
+  const claims = readAllPages(`/repos/${repo}/issues/${card}/comments`, { get });
+  if (!claims.ok) return { listed: { ...row, zoneRead: `NOT READ — card #${card}'s thread (${claims.error})` }, gap: `card #${card}'s thread (${claims.error}) — PR #${pull.number}'s zone was not read` };
+  const z = claimZone(claims.value);
+  if (z.claim === null) return { listed: { ...row, zoneRead: `none — card #${card} carries no claim` } };
+  return { listed: { ...row, zone: z.zone, zoneRead: z.zone === null ? `none — the claim on #${card} (${z.claim}) carries no \`Area:\` line` : `the claim on #${card} (${z.claim})` } };
+}
+
 /** The probe: every leg read through `get`, which is the only I/O. Returns `{ prerequisite }` or the readings. */
-export function readProbe({ repo, post, since = null, get = ghApi }) {
+export function readProbe({ repo, post, since = null, now = Date.now(), get = ghApi }) {
   let reads = 0;
   const counted = (path) => {
     reads++;
@@ -187,7 +305,17 @@ export function readProbe({ repo, post, since = null, get = ghApi }) {
   else held = heldRead.value.filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: String(i.title ?? ''), priority: labelNames(i).find((l) => /^priority:p[0-3]$/u.test(l))?.slice(9) ?? null }));
   if (pulls.ok) prs = awaitingPulls(pulls.value, account, (held ?? []).map((h) => h.number));
   if (pulls.ok && held === null) gaps.push('the PR leg matched assignees only: the held cards were not read');
-  return { seat: key.key, account, post: postRow.number, signer: readSignatureLine(String(postRow.body ?? ''))?.session ?? null, mark, mailbox, held, prs, gaps, reads };
+  let idle = null;
+  if (prs !== null) {
+    idle = [];
+    const rowOf = new Map(pulls.value.map((pr) => [pr.number, pr]));
+    for (const p of prs) {
+      const r = readIdlePull({ repo, pull: rowOf.get(p.number), held: p.cards, seatName, now, get: counted });
+      if (r.gap) gaps.push(r.gap);
+      if (r.listed) idle.push(r.listed);
+    }
+  }
+  return { seat: key.key, account, post: postRow.number, signer: readSignatureLine(String(postRow.body ?? ''))?.session ?? null, mark, mailbox, held, prs, idle, gaps, reads };
 }
 
 /** The verdict over the readings. Pure. */
@@ -195,7 +323,7 @@ export function verdict(r) {
   const unread = r.mailbox.unread.length;
   const held = r.held?.length ?? 0;
   const prs = r.prs?.length ?? 0;
-  const counts = { unread, held, prs };
+  const counts = { unread, held, prs, idle: r.idle?.length ?? 0 };
   if (unread + held + prs > 0) return { exit: EXIT_WORK, word: 'work', counts };
   if (r.gaps.length > 0) return { exit: EXIT_INCOMPLETE, word: 'incomplete', counts };
   return { exit: EXIT_IDLE, word: 'idle', counts };
@@ -204,8 +332,8 @@ export function verdict(r) {
 const cut = (s, n = 100) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function verdictLine(v) {
-  const { unread, held, prs } = v.counts;
-  const tally = `${unread} unread knock(s), ${held} held card(s), ${prs} PR(s) awaiting the seat`;
+  const { unread, held, prs, idle = 0 } = v.counts;
+  const tally = `${unread} unread knock(s), ${held} held card(s), ${prs} PR(s) awaiting the seat${idle > 0 ? ` (${idle} idle after CI: wake its zone this round)` : ''}`;
   if (v.exit === EXIT_WORK) return `VERDICT: work — ${tally}`;
   if (v.exit === EXIT_INCOMPLETE) return `VERDICT: incomplete — ${tally}, but a leg was not read; ⛔ not idle: read the gap by hand`;
   return 'VERDICT: idle — nothing waits on the seat: end this fire; the patrol stays armed (back off the interval, never stop it)';
@@ -220,6 +348,8 @@ export function renderText(r, v, repo) {
   for (const h of r.held ?? []) L.push(`     · #${h.number} · ${h.priority ?? 'p?'} · ${cut(h.title, 80)}`);
   L.push(`  3. PRs awaiting the seat (assigned ${r.account}, or naming a held card): ${r.prs === null ? 'NOT READ' : r.prs.length}`);
   for (const p of r.prs ?? []) L.push(`     · #${p.number} · ${p.draft ? 'draft' : 'ready'} · head ${p.head}${p.cards.length > 0 ? ` · cards ${p.cards.map((n) => `#${n}`).join(' ')}` : ''} · ${cut(p.title, 70)}`);
+  L.push(`  3a. idle after CI (every check run on the head done > ${IDLE_AFTER_CI_MINUTES} min ago; no push, L1/L2 record or seat comment since): ${r.idle === null ? 'NOT READ' : r.idle.length}`);
+  for (const p of r.idle ?? []) L.push(`     · #${p.number} · head ${p.head} · reds ${p.reds.length > 0 ? p.reds.join(', ') : 'none'} · idle ${p.idle} (CI done ${p.ciDone}) · zone ${p.zone ?? '?'} (${p.zoneRead}) — wake that zone this round, naming the PR, the head and the reds`);
   for (const g of r.gaps) L.push(`  gap: ${g}`);
   L.push('  Not read here (the seat reads these itself when it opens a round):');
   for (const leg of UNREAD_LEGS) L.push(`  · ${leg}`);
@@ -228,7 +358,7 @@ export function renderText(r, v, repo) {
 }
 
 export function renderJson(r, v, repo) {
-  return { verdict: v.word, seat: r.seat, account: r.account, repo, post: r.post, reads: r.reads, mark: { at: iso(r.mark.at), source: r.mark.source }, mailbox: r.mailbox, held: r.held, prs: r.prs, gaps: r.gaps, unread_legs: UNREAD_LEGS, line: verdictLine(v) };
+  return { verdict: v.word, seat: r.seat, account: r.account, repo, post: r.post, reads: r.reads, mark: { at: iso(r.mark.at), source: r.mark.source }, mailbox: r.mailbox, held: r.held, prs: r.prs, idle_prs: r.idle, gaps: r.gaps, unread_legs: UNREAD_LEGS, line: verdictLine(v) };
 }
 
 // ---------------------------------------------------------------------------
@@ -284,7 +414,7 @@ export function main(argv, deps = {}) {
     console.log(USAGE);
     return EXIT_IDLE;
   }
-  const r = readProbe({ repo: o.repo, post: o.post, since: o.since, get: deps.get ?? ghApi });
+  const r = readProbe({ repo: o.repo, post: o.post, since: o.since, now: deps.now ?? Date.now(), get: deps.get ?? ghApi });
   if (r.prerequisite) {
     console.error(`seat-probe: PREREQUISITE NOT MET — ${r.prerequisite}. ⛔ No verdict: nothing was judged.`);
     return EXIT_PREREQUISITE;
@@ -303,10 +433,11 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'leg 1: the mailbox found by its seat, read after the mark, behind the author fence': 6,
   'leg 2: held cards are open pm:dispatched issues assigned to the account': 3,
   'leg 3: PRs assigned to the account or naming a held card, mailboxes excluded': 4,
+  'leg 3a: an awaited PR idle after CI — every run done over an hour ago, nobody acting since — is listed with its head, reds, idle time and zone': 10,
   'the verdict: any leg ⇒ work; nothing and every leg read ⇒ idle; a gap is never idle': 5,
   'the CLI: usage, exits, the verdict line, and GET paths only': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 6;
+const SELF_TEST_BATTERY_FLOOR = 7;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const batteryCases = new Map();
 let openBattery = null;
@@ -341,6 +472,11 @@ export function fixtureGet(fx, repo, seen = []) {
     const q = new URLSearchParams(query);
     if (fx.down?.some((d) => path.includes(d))) return { ok: false, error: 'HTTP 502' };
     if (bare === `/repos/${repo}/pulls`) return { ok: true, value: page(fx.pulls ?? [], q) };
+    const runs = /^\/repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)\/check-runs$/u.exec(bare);
+    if (runs) {
+      const rows = q.get('filter') === 'latest' ? (fx.checks?.[runs[1]] ?? []) : [];
+      return { ok: true, value: { total_count: rows.length, check_runs: page(rows, q) } };
+    }
     if (bare === `/repos/${repo}/issues`) {
       const labels = q.get('labels');
       const who = q.get('assignee');
@@ -383,8 +519,8 @@ export function selfTest() {
   const knock = (min, line = 'Notify: landed · #12') => c(`${sig(OTHER, 'repo:cloud@os-other', 'os-other')}\n\nTo: ${SEAT}\n${line}`, min);
   const card = (number, extra = {}) => ({ number, state: 'open', title: `card ${number}`, labels: [{ name: HELD_LABEL }, { name: 'priority:p2' }], assignees: [{ login: 'os-mickey' }], ...extra });
   const pull = (number, extra = {}) => ({ number, state: 'open', title: `pull ${number}`, draft: true, head: { ref: `claude/issue-${number}-x`, sha: '1234567890ab' }, assignees: [], body: '', labels: [], ...extra });
-  const board = (over = {}) => ({ issues: [POST, ...(over.cards ?? [])], pulls: [BOX, ...(over.pulls ?? [])], comments: { 900: over.post ?? [c(`${sig(ME)}\n\nSeated · round-open marker.`, 0)], 901: over.box ?? [] }, down: over.down });
-  const probe = (fx, opts = {}) => readProbe({ repo: REPO, post: 900, since: opts.since ?? null, get: fixtureGet(fx, REPO, opts.seen) });
+  const board = (over = {}) => ({ issues: [POST, ...(over.cards ?? [])], pulls: [BOX, ...(over.pulls ?? [])], comments: { 900: over.post ?? [c(`${sig(ME)}\n\nSeated · round-open marker.`, 0)], 901: over.box ?? [], ...over.comments }, checks: over.checks, down: over.down });
+  const probe = (fx, opts = {}) => readProbe({ repo: REPO, post: 900, since: opts.since ?? null, now: Date.parse(at(opts.now ?? 300)), get: fixtureGet(fx, REPO, opts.seen) });
 
   battery('the mark: --since, else the later of a seat-signed comment and a refresh no comment explains');
   {
@@ -429,6 +565,35 @@ export function selfTest() {
     t('⛔ the mailbox pull itself is never a PR awaiting the seat', r.prs.some((p) => p.number === 901), false);
     t('a closing keyword reads, a bare mention does not', [cardRefs('Fixes #5\ncloses: #6\nResolved #7\nPart of #8'), cardRefs('see #9; fixing #10 later')], [[5, 6, 7, 8], []]);
     t('a draft is marked draft, its head shortened', [r.prs[0].draft, r.prs[0].head], [true, '123456789']);
+  }
+
+  battery('leg 3a: an awaited PR idle after CI — every run done over an hour ago, nobody acting since — is listed with its head, reds, idle time and zone');
+  {
+    const HEAD = 'aaaa1111bbbb2222';
+    const run = (name, conclusion, min, status = 'completed') => ({ name, status, conclusion: status === 'completed' ? conclusion : null, completed_at: status === 'completed' ? at(min) : null });
+    const DONE = [run('Build Core', 'success', 100), run('Check Changeset', 'failure', 120), run('Live E2E UI', 'skipped', 90)];
+    const CLAIM = c(`${sig(ME)}\n\nClaim: PM loop round 2\nBranch: \`claude/issue-11-x\`\nArea: ot-fleet\nGrade: priority:p2`, -100);
+    const idleBoard = (over = {}) => board({ cards: [card(11)], pulls: [pull(31, { assignees: [{ login: 'os-mickey' }], body: 'Fixes #11', head: { ref: 'claude/issue-11-x', sha: over.head ?? HEAD } })], checks: { [HEAD]: DONE, ...over.checks }, comments: { 11: over.claims ?? [CLAIM], 31: over.pr ?? [] }, down: over.down });
+    const listed = (r) => r.idle.map((p) => [p.number, p.head, p.reds, p.idle, p.zone]);
+    const r = probe(idleBoard());
+    t('⭐ every run on the head done 3 h ago and nobody acting since ⇒ listed: the PR, its head, its reds, the idle time, the zone from the claim\'s `Area:` line', [listed(r), r.gaps], [[[31, 'aaaa1111b', ['Check Changeset'], '3h 00m', 'ot-fleet']], []]);
+    t('⛔ CI still running on the head (one run not completed) ⇒ not listed, and no gap', [probe(idleBoard({ checks: { [HEAD]: [...DONE, run('Test Core', null, 0, 'in_progress')] } })).idle, probe(idleBoard({ checks: { [HEAD]: [...DONE, run('Test Core', null, 0, 'queued')] } })).gaps], [[], []]);
+    t('⛔ the newest completion under an hour old ⇒ not listed; exactly an hour is not over it, a minute more is', [probe(idleBoard(), { now: 150 }).idle.length, probe(idleBoard(), { now: 180 }).idle.length, probe(idleBoard(), { now: 181 }).idle.length], [0, 0, 1]);
+    const seen = [];
+    const pushed = probe(idleBoard({ head: 'cccc3333dddd4444' }), { seen });
+    t('⛔ a push since: the runs are read on the head the PR carries NOW — a new head CI has not reached yet is not listed and is no gap, ⛔ the old head\'s finished runs are never read', [pushed.idle, pushed.gaps, seen.some((p) => p.includes('/commits/cccc3333dddd4444/check-runs')), seen.some((p) => p.includes(HEAD))], [[], [], true, false]);
+    t('⛔ a push since whose CI finished minutes ago ⇒ not listed', probe(idleBoard({ head: 'cccc3333dddd4444', checks: { cccc3333dddd4444: [run('Build Core', 'success', 280)] } })).idle, []);
+    const after = (body, min = 200, login) => probe(idleBoard({ pr: [c(body, min, login)] })).idle.length;
+    t('⛔ an L1 record, an L2 record or a comment signed by this seat after the completion ⇒ not listed', [after(`${sig(OTHER, 'repo:cloud@os-other', 'os-other')}\n\n## 席位核对\n**ACCEPT** · head \`aaaa1111\``), after(`${sig(OTHER, 'l2-review@os-r', 'os-r')}\n\n## Contract review\n\n**VERDICT: PASS**`), after(`${sig(OTHER)}\n\nRework round dispatched.`)], [0, 0, 0]);
+    t('⭐ …but the same seat comment BEFORE the completion, another seat\'s plain comment, or a seat signature by an author outside the record fence still lists it', [after(`${sig(OTHER)}\n\nRework round dispatched.`, 110), after(`${sig(OTHER, 'repo:cloud@os-other', 'os-other')}\n\nA note`), after(`${sig(OTHER)}\n\n## 席位核对\n**ACCEPT**`, 200, 'someone-else')], [1, 1, 1]);
+    t('⭐ reds are named: every completed conclusion but success, neutral and skipped, each name once, sorted', ciReading([run('b', 'failure', 1), run('a', 'cancelled', 1), run('c', 'timed_out', 1), run('d', 'success', 1), run('e', 'neutral', 1), run('f', 'skipped', 1), run('a', 'failure', 1)]).reds, ['a', 'b', 'c']);
+    const downRuns = probe(idleBoard({ down: ['/check-runs'] }));
+    const downCard = probe(idleBoard({ down: ['/issues/11/comments'] }));
+    const downPulls = probe(idleBoard({ down: ['/pulls'] }));
+    t('⛔ a read that fails is NOT READ, never "not idle": the runs ⇒ a gap naming the PR; the card thread ⇒ listed, its zone NOT READ and a gap; the pulls ⇒ the row itself NOT READ', [downRuns.idle, downRuns.gaps.some((g) => g.startsWith('PR #31') && g.includes('not taken')), listed(downCard)[0]?.[4], downCard.idle[0]?.zoneRead.startsWith('NOT READ'), downCard.gaps.some((g) => g.includes('#31')), downPulls.idle, renderText(downPulls, verdict(downPulls), REPO).includes('3a. idle after CI') && renderText(downPulls, verdict(downPulls), REPO).split('\n').some((l) => l.startsWith('  3a.') && l.endsWith('NOT READ'))], [[], true, null, true, true, null, true]);
+    const text = renderText(r, verdict(r), REPO);
+    const older = c(`${sig(ME)}\n\nClaim: an older round\nArea: ot-other`, -300);
+    t('the row prints the PR, head, reds, idle time and zone, the verdict tally names it, --json carries it; the zone is the NEWEST claim\'s, and a claim with no `Area:` line names none', [text.includes('· #31 · head aaaa1111b · reds Check Changeset · idle 3h 00m (CI done 2026-12-06T14:00:00Z) · zone ot-fleet'), verdictLine(verdict(r)).includes('(1 idle after CI: wake its zone this round)'), renderJson(r, verdict(r), REPO).idle_prs.length, probe(idleBoard({ claims: [older, CLAIM] })).idle[0]?.zone, probe(idleBoard({ claims: [c(`${sig(ME)}\n\nClaim: no zone`, -100)] })).idle[0]?.zoneRead.startsWith('none')], [true, true, 1, 'ot-fleet', true]);
   }
 
   battery('the verdict: any leg ⇒ work; nothing and every leg read ⇒ idle; a gap is never idle');
