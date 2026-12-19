@@ -200,6 +200,16 @@ export interface HttpDelivery {
 export interface EnqueueHttpInput {
     source: string;
     refId: string;
+    /**
+     * [#40712] The stored `sys_webhook` row this delivery is sent for, written
+     * to the row's `webhook_id` lookup so the webhook's record page lists its
+     * deliveries. Set by the webhook producers only (the auto-enqueuer, the
+     * test-send door) and only for a webhook that HAS a row: a declared
+     * webhook's `declared:…` slot and a flow call leave it absent, and the
+     * column lands NULL. Never derived from {@link refId}: that anchor is
+     * polymorphic text, and only the producer knows whether it names a row.
+     */
+    webhookId?: string;
     dedupKey: string;
     label?: string;
     url: string;

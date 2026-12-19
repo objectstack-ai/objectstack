@@ -69,6 +69,8 @@ interface DeliveryRow {
     id: string;
     source: string;
     ref_id: string;
+    /** [#40712] The producer's `webhookId` (a `sys_webhook` lookup), written at insert; never read back. */
+    webhook_id?: string | null;
     dedup_key: string;
     label?: string | null;
     /** [#39526] {@link httpDeliveryEventOf} of `label`, written at insert; never read back. */
@@ -191,6 +193,9 @@ export class SqlHttpOutbox implements IHttpOutbox {
             id,
             source: input.source,
             ref_id: input.refId,
+            // [#40712] The webhook's lookup, as the producer passed it; NULL
+            // for a flow call and a declared webhook (no `sys_webhook` row).
+            webhook_id: input.webhookId ?? null,
             dedup_key: input.dedupKey,
             label: input.label,
             // [#39526] The label's data event, as the select Setup translates;
