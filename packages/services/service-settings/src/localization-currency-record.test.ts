@@ -696,6 +696,74 @@ describe('home currency record — a rate written while the last one is deleted'
   });
 });
 
+describe('home currency record — a record dropped anywhere is recorded again at the next first use', () => {
+  it('dropped through the Settings door: the next first use in this process records the new currency', async () => {
+    const db = database({ objects: [] });
+    await boot(db).set('localization', 'currency', 'USD', { tenantId: ORG });
+    const svc = boot(db);
+    const homeCurrency = new HomeCurrencyBoot({ host: svc, env: {}, write: true });
+    registerLocalizationCurrencyLock(svc, db.engine, undefined, { onChangeAdmitted: homeCurrency.noteAdmitted });
+    homeCurrency.arm(db.engine);
+    homeCurrency.bind(true);
+    await homeCurrency.judgeAtBoot();
+    // First use: a row of an object that declares a home amount.
+    db.objects.push(INVOICE);
+    await fire(db, 'afterInsert', { object: 'invoice', result: { organization_id: ORG } });
+    expect(db.recordOf(ORG)).toBe('USD');
+    // The object no longer declares one, so nothing uses the currency, and
+    // Settings changes it: the lift drops the record.
+    db.objects.splice(0);
+    await svc.set('localization', 'currency', 'EUR', { tenantId: ORG });
+    await expect.poll(() => db.recordOf(ORG)).toBeUndefined();
+    db.addRate(ORG);
+    await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
+    expect(db.recordOf(ORG)).toBe('EUR');
+    homeCurrency.dispose();
+  });
+
+  it('dropped by another replica over the same store: the next first use here records again', async () => {
+    const db = database({ objects: [NOTE] });
+    const env = { OS_LOCALIZATION_CURRENCY: 'USD' };
+    bindHomeCurrencyRecordHooks(db.engine, boot(db, env));
+    // The other replica: the same tables, its own hook registry.
+    const peerHooks: Hook[] = [];
+    const peer = {
+      ...db.engine,
+      registerHook: (event: string, handler: Hook['handler'], options?: { object?: string; packageId?: string }) => {
+        peerHooks.push({ event, handler, object: options?.object, packageId: options?.packageId });
+      },
+      unregisterHooksByPackage: () => 0,
+    } as typeof db.engine;
+    bindHomeCurrencyRecordHooks(peer, boot(db, env));
+
+    db.addRate(ORG);
+    await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
+    expect(db.recordOf(ORG)).toBe('USD');
+    // The peer deletes the last rate, and its hook drops the record.
+    const last = db.table(EXCHANGE_RATE_OBJECT).splice(0, 1)[0];
+    for (const h of peerHooks.filter((x) => x.event === 'afterDelete')) {
+      await h.handler({ object: EXCHANGE_RATE_OBJECT, previous: last });
+    }
+    expect(db.recordOf(ORG)).toBeUndefined();
+    db.addRate(ORG);
+    await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
+    expect(db.recordOf(ORG)).toBe('USD');
+  });
+
+  it('CONTROL: a record that stays is read, not written again, at each later use', async () => {
+    const db = database({ objects: [NOTE] });
+    bindHomeCurrencyRecordHooks(db.engine, boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' }));
+    db.addRate(ORG);
+    await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
+    db.calls.splice(0);
+    for (let i = 0; i < 3; i++) {
+      await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
+    }
+    expect(db.calls.filter((c) => c.startsWith('insert'))).toEqual([]);
+    expect(db.table('sys_platform_setting')).toHaveLength(1);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The plugin itself, over the real `ObjectQL` on a driver of plain Maps (the
 // shape `settings-prebind-read-warning.test.ts` uses): when the boot judges,
@@ -1016,6 +1084,124 @@ describe('SettingsServicePlugin — a boot that suppresses its start()', () => {
     db.calls.splice(0);
     await db.engine.update('note', { body: 'b' }, { where: { body: 'a' }, multi: true, context: { isSystem: true } } as never);
     expect(db.calls.filter((c) => c.endsWith(' note'))).toEqual(['updateMany note']);
+    await kernel.shutdown();
+  });
+});
+
+/** `engine` has a hook bound for `event` on `object`. */
+const hooked = (engine: ObjectQL, event: string, object: string): boolean =>
+  (engine as unknown as { hasHooksFor(e: string, o: string): boolean }).hasHooksFor(event, object);
+
+/**
+ * The settings plugin composed the way the CLI composes it for a schema
+ * command (`composeProviderForDeclarations` and `composeForDeclarations` in
+ * `packages/cli/src/utils/schema-migration-plugins.ts`): `start()` never runs,
+ * and `init()` gets a context whose `hook()` registers nothing (a platform
+ * provider) or declines the phases after the declarations (a host mount).
+ */
+function declarationsOnly<T extends object>(plugin: T, withheld: 'every-hook' | 'post-declaration'): T {
+  const declining = (ctx: PluginContext): PluginContext => new Proxy(ctx, {
+    get(target, prop) {
+      if (prop === 'hook') {
+        return (name: string, ...rest: unknown[]) => {
+          if (withheld === 'every-hook' || name === 'kernel:bootstrapped' || name === 'kernel:listening') return undefined;
+          return (target.hook as (...a: unknown[]) => unknown)(name, ...rest);
+        };
+      }
+      const value = (target as unknown as Record<string | symbol, unknown>)[prop];
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  return new Proxy(plugin, {
+    get(target, prop) {
+      if (prop === 'start') return async () => {};
+      const value = (target as Record<string | symbol, unknown>)[prop];
+      if (prop === 'init' && typeof value === 'function') {
+        return (ctx: PluginContext) => (value as (c: PluginContext) => unknown).call(target, declining(ctx));
+      }
+      return typeof value === 'function' && prop !== 'constructor' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+const insertRate = (engine: ObjectQL) =>
+  engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 150, effective_date: '2026-01-01' }, { context: { isSystem: true } } as never);
+
+describe.each(['every-hook', 'post-declaration'] as const)('SettingsServicePlugin — the CLI declaration boot (%s withheld)', (withheld) => {
+  async function declarationBoot(env: Record<string, string>) {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    db.engine.registry.registerObject(NOTE as any, 'com.objectstack.test.home-currency');
+    db.rowsOf('note').set('n1', { id: 'n1', body: 'a' });
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(declarationsOnly(settingsPlugin(env), withheld));
+    await kernel.bootstrap();
+    return { db, kernel };
+  }
+  const updateNote = (engine: ObjectQL, body: string) =>
+    engine.update('note', { body }, { where: {}, multi: true, context: { isSystem: true } } as never);
+
+  it('pinned: the first write has the pin judged, and on a clean verdict the guard leaves the engine', async () => {
+    const { db, kernel } = await declarationBoot({ OS_LOCALIZATION_CURRENCY: 'USD' });
+    expect(hooked(db.engine, 'beforeUpdate', 'note')).toBe(true);
+    await updateNote(db.engine, 'b');
+    await expect.poll(() => hooked(db.engine, 'beforeUpdate', 'note')).toBe(false);
+    db.calls.splice(0);
+    await updateNote(db.engine, 'c');
+    expect(db.calls.filter((c) => c.endsWith(' note'))).toEqual(['updateMany note']);
+    await insertRate(db.engine);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
+    await kernel.shutdown();
+  });
+
+  it('pinned to another currency: a rate write is refused, and still refused once the guard has judged', async () => {
+    const { db, kernel } = await declarationBoot({ OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await updateNote(db.engine, 'b');
+    await expect(insertRate(db.engine)).rejects.toThrow(REFUSAL);
+    await expect(insertRate(db.engine)).rejects.toThrow(REFUSAL);
+    expect(hooked(db.engine, 'beforeInsert', EXCHANGE_RATE_OBJECT)).toBe(true);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(1);
+    await kernel.shutdown();
+  });
+
+  it('unpinned: no guard is armed, since nothing converts before the settings engine binds', async () => {
+    const { db, kernel } = await declarationBoot({});
+    expect(hooked(db.engine, 'beforeUpdate', 'note')).toBe(false);
+    db.calls.splice(0);
+    await updateNote(db.engine, 'b');
+    expect(db.calls.filter((c) => c.endsWith(' note'))).toEqual(['updateMany note']);
+    await kernel.shutdown();
+  });
+});
+
+describe('SettingsServicePlugin — a boot that suppresses start() and still reaches kernel:bootstrapped', () => {
+  /** The settings plugin with `start()` replaced and the kernel's own context. */
+  const startSuppressed = (plugin: SettingsServicePlugin) => new Proxy(plugin, {
+    get: (target, prop, receiver) => (prop === 'start' ? async () => {} : Reflect.get(target, prop, receiver)),
+  });
+
+  it('a changed pin keeps the guard: kernel:bootstrapped judges before it lets the guard go', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(startSuppressed(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'EUR' })));
+    await kernel.bootstrap();
+    await expect(insertRate(db.engine)).rejects.toThrow(REFUSAL);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(1);
+    await kernel.shutdown();
+  });
+
+  it('a guard that refused a write during the boot is still there after kernel:bootstrapped', async () => {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    const writer = new RateWriterPlugin(db.engine);
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(writer);
+    kernel.use(startSuppressed(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'EUR' })));
+    await kernel.bootstrap();
+    expect(writer.outcome).toBe('refused: HomeCurrencyChangedError');
+    await expect(insertRate(db.engine)).rejects.toThrow(REFUSAL);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(1);
     await kernel.shutdown();
   });
 });
