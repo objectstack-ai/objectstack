@@ -1329,9 +1329,10 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
     globs: [
       'packages/spec/src/security/**', 'packages/spec/src/identity/**',
       'packages/core/src/**', 'packages/rest/src/**', 'packages/runtime/src/**',
-      'packages/metadata-protocol/src/**', 'packages/plugins/*/src/**',
+      'packages/metadata-protocol/src/**', 'packages/objectql/src/**', 'packages/plugins/*/src/**',
     ],
     heldBy: {
+      'packages/objectql/src/**': ['packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts'],
       // The architecture pin seeds each root with a recognised expression and
       // then descends with `readdirSync` on a LOOP VARIABLE, so the escape
       // verdict resolves and the NAME does not.
