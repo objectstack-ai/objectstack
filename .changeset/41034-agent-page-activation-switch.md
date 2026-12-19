@@ -1,0 +1,13 @@
+---
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
+---
+
+feat(studio): an administrator switches a customer agent on and off from its page
+
+Clause-②: no
+Metadata-protocol: none
+
+A customer agent's page in Studio now carries an Agent switch on its Overview for a person who holds `manage_metadata`. It shows whether the agent is switched on in this deployment, read from the activation ledger (`sys_metadata_activation`, the rows of type `agent`), and writes the existing activation door, `POST /api/v1/security/_activation/agent/{name}` with `{ enabled }`. It works the same for an agent that came sealed inside an installed package and for one the customer authored. Switching off asks first and says what stops: every run of the agent is refused until it is switched back on, background runs included; the definition is not changed. Switching on writes at once.
+
+The switch shows the ledger's state, not the definition's own `active` key, which stays on the page as before. A refusal from the door (for example two packages holding the same agent name) is shown as the server sent it. A ledger that cannot be read is said in words and offers no switch. The platform agents (`ask`, `build` and their older names) get no switch, nor does a person without `manage_metadata`, nor an agent that is not saved yet. The words are in English and Chinese.

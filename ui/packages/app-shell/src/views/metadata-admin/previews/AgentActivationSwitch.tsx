@@ -72,9 +72,8 @@ export function AgentActivationSwitch({
   const shownLabel = label || agentName;
 
   React.useEffect(() => {
+    // One read per mount: the host keys this component by the agent's name.
     const controller = new AbortController();
-    setState({ status: 'loading' });
-    setSwitchError(null);
     readAgentActivation(agentName, controller.signal)
       .then((on) => {
         if (!controller.signal.aborted) setState({ status: 'ready', on });
@@ -125,7 +124,7 @@ export function AgentActivationSwitch({
         <Switch
           checked={state.on}
           disabled={busy}
-          onCheckedChange={(next) => {
+          onCheckedChange={(next: boolean) => {
             if (next) void write(true);
             else setConfirmOff(true);
           }}
@@ -138,7 +137,7 @@ export function AgentActivationSwitch({
           {tFormat('engine.agentActivation.failed', locale, { message: switchError })}
         </div>
       )}
-      <AlertDialog open={confirmOff} onOpenChange={(open) => !open && setConfirmOff(false)}>
+      <AlertDialog open={confirmOff} onOpenChange={(open: boolean) => !open && setConfirmOff(false)}>
         <AlertDialogContent data-testid="agent-activation-confirm">
           <AlertDialogHeader>
             <AlertDialogTitle>{tFormat('engine.agentActivation.confirmTitle', locale, { name: shownLabel })}</AlertDialogTitle>

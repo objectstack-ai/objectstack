@@ -344,7 +344,7 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
             </div>
 
             {/* The activation ledger's switch: the same gate as the run surface. */}
-            {runTabs && <AgentActivationSwitch agentName={agentName} label={label} locale={locale} />}
+            {runTabs && <AgentActivationSwitch key={agentName} agentName={agentName} label={label} locale={locale} />}
 
             {/* System prompt */}
             <Section title={tr('engine.agentPreview.instructions', locale)} icon={ScrollText}>
