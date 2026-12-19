@@ -854,6 +854,44 @@ export async function runAdminCreateUser(
   const join = await settleCurrentOrganizationJoin(deps);
   if (join && 'status' in join) return join;
 
+  // The phone number is a sign-in identifier, so it is settled BEFORE the
+  // account exists too: a host with no data engine cannot store it, and a
+  // number another user already signs in with is refused, both with nothing
+  // created (see `storeSignInPhoneNumber` for why the engine writes it).
+  if (phoneNumber) {
+    const engine = deps.getDataEngine();
+    if (!engine) {
+      return {
+        status: 501,
+        body: {
+          success: false,
+          error: {
+            code: 'NOT_IMPLEMENTED',
+            message:
+              'This server cannot store a phone number while creating a user, so no user was created. '
+              + 'Create the user with an email address instead.',
+          },
+        },
+      };
+    }
+    if (engine.find) {
+      const holders = await engine.find(
+        'sys_user',
+        { where: { phone_number: phoneNumber }, fields: ['id'], limit: 1 },
+        { context: SYSTEM_CTX },
+      );
+      if (Array.isArray(holders) && holders.length > 0) {
+        return {
+          status: 409,
+          body: {
+            success: false,
+            error: { code: 'USER_ALREADY_EXISTS', message: 'Another user already signs in with this phone number' },
+          },
+        };
+      }
+    }
+  }
+
   // [#25338] Everything the grant needs is settled BEFORE the account exists,
   // so a host that cannot judge the grant refuses with nothing created.
   let grant: { seam: AdminCreateGrantSeam; engine: AdminUserDataEngine; context: Record<string, unknown> } | undefined;
@@ -904,9 +942,9 @@ export async function runAdminCreateUser(
           name,
           password: resolved.password,
           ...(role ? { role } : {}),
-          // phoneNumber is a user-model field contributed by the phoneNumber
-          // plugin's schema; `data` is better-auth's carrier for such fields.
-          ...(phoneNumber ? { data: { phoneNumber } } : {}),
+          // ⛔ No `data: { phoneNumber }`: the phoneNumber plugin's
+          // `user.create.before` hook replaces an unverified number with
+          // null, so the number is stored below instead.
         },
       });
     } catch (error) {
@@ -920,6 +958,10 @@ export async function runAdminCreateUser(
         body: { success: false, error: { code: 'INTERNAL_ERROR', message: 'better-auth returned no user id' } },
       };
     }
+
+    const storedPhoneNumber = phoneNumber
+      ? await storeSignInPhoneNumber(deps, userId, phoneNumber, atomic)
+      : undefined;
 
     const stamped = mustChangePassword
       ? await stampMustChangePassword(deps, userId, true)
@@ -957,11 +999,14 @@ export async function runAdminCreateUser(
       }
     }
 
-    return { created, userId, stamped, membership };
+    return { created, userId, stamped, membership, storedPhoneNumber };
   };
 
   let account: CreatedAccount | EndpointResult;
-  const unitOfWork = grant?.seam ?? join?.seam;
+  // A phone number rides the account's unit of work too, where the host
+  // offers one, so a number that cannot be stored leaves no account behind.
+  const unitOfWork = grant?.seam ?? join?.seam ?? (phoneNumber ? deps.createGrant : undefined);
+  const atomic = unitOfWork !== undefined;
   if (unitOfWork) {
     try {
       // A creation that fails answers without throwing: nothing landed, so
@@ -972,10 +1017,15 @@ export async function runAdminCreateUser(
       throw error;
     }
   } else {
-    account = await createAccount();
+    try {
+      account = await createAccount();
+    } catch (error) {
+      if (error instanceof CreationRefused) return error.result;
+      throw error;
+    }
   }
   if ('status' in account) return account;
-  const { created, userId, stamped, membership } = account;
+  const { created, userId, stamped, membership, storedPhoneNumber } = account;
 
   // The decisions only. The values this call wrote into the user's fields —
   // the identity, the role scalar, the must-change-password stamp — are on
@@ -1002,7 +1052,9 @@ export async function runAdminCreateUser(
           id: userId,
           email: created?.user?.email ?? email.toLowerCase(),
           name,
-          ...(phoneNumber ? { phoneNumber } : {}),
+          // What the row holds, read back after the write: a number that was
+          // not stored is never answered as if it had been.
+          ...(storedPhoneNumber ? { phoneNumber: storedPhoneNumber } : {}),
         },
         placeholderEmail: !hasEmail,
         mustChangePassword: stamped,
@@ -1054,6 +1106,74 @@ interface CreatedAccount {
   userId: string;
   stamped: boolean;
   membership: { organizationId: string | null; membershipCreated: boolean };
+  /** The phone number the stored row holds, when one was asked for. */
+  storedPhoneNumber?: string;
+}
+
+/**
+ * Store an administrator-created user's sign-in phone number, and answer what
+ * the row now holds.
+ *
+ * Not through better-auth's create: its phoneNumber plugin's
+ * `user.create.before` hook replaces any number not marked verified with null
+ * (so a self-registering visitor cannot claim someone else's number), and
+ * marking it verified would record a verification nobody performed. The number
+ * is written the way the identity import's upsert writes it (ADR-0092 D1,
+ * Tier 2: an admin-surface-only identifier): the engine under the system
+ * context, which the column's `readonly` admits because it binds only callers,
+ * never the system. `phone_number_verified` stays false.
+ *
+ * A write that fails, or a row that does not read back the number, refuses
+ * the creation: inside the unit of work the account rolls back with it.
+ */
+async function storeSignInPhoneNumber(
+  deps: AdminUserEndpointDeps,
+  userId: string,
+  phoneNumber: string,
+  atomic: boolean,
+): Promise<string> {
+  const engine = deps.getDataEngine() as AdminUserDataEngine;
+  const refuse = (cause: unknown): never => {
+    deps.logger?.warn(
+      `[AuthPlugin] create-user: the phone number for user ${userId} was not stored: ${
+        (cause as Error)?.message ?? cause
+      }`,
+    );
+    throw new CreationRefused({
+      status: 500,
+      body: {
+        success: false,
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: atomic
+            ? 'The phone number could not be stored, so no user was created.'
+            : 'The user was created, but the phone number could not be stored. Add it on the user, or remove the '
+              + 'user and create it again.',
+        },
+      },
+    });
+  };
+  try {
+    await engine.update('sys_user', { id: userId, phone_number: phoneNumber }, {
+      context: { ...SYSTEM_CTX, ...(await authSystemWriteContext()) },
+    });
+  } catch (error) {
+    return refuse(error);
+  }
+  if (!engine.find) return phoneNumber;
+  let rows: unknown;
+  try {
+    rows = await engine.find(
+      'sys_user',
+      { where: { id: userId }, fields: ['id', 'phone_number'], limit: 1 },
+      { context: SYSTEM_CTX },
+    );
+  } catch (error) {
+    return refuse(error);
+  }
+  const stored = Array.isArray(rows) ? (rows[0] as { phone_number?: unknown } | undefined)?.phone_number : undefined;
+  if (stored !== phoneNumber) return refuse(new Error(`the row reads back ${JSON.stringify(stored ?? null)}`));
+  return stored;
 }
 
 /** [#25338] Thrown out of the unit of work so it rolls back; carries the refusal the caller answers. */
