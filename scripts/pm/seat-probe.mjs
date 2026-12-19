@@ -219,9 +219,12 @@ export function actedSince(rows, seatName, at) {
   return null;
 }
 
-/** The zone of a card's newest claim (a yielded claim skipped), from its `Area:` line: `{ zone, claim }`. Pure. */
+/** The zone of a card's newest claim (a yielded claim skipped), from its `Area:` line: `{ zone, claim }`; claim rows by an author inside the record fence only. Pure. */
 export function claimZone(rows) {
-  const list = Array.isArray(rows) ? rows : [];
+  // Claim rows are read through the record readers' author fence (`MAILBOX_KNOCK_AUTHORS`), as `actedSince` reads the
+  // PR thread: a card comment from outside it is neither a claim nor a yield here.
+  const fence = new Set(MAILBOX_KNOCK_AUTHORS.map((a) => a.toLowerCase()));
+  const list = (Array.isArray(rows) ? rows : []).filter((row) => fence.has(String(row?.user?.login ?? '').toLowerCase()));
   const yielded = yieldedClaimIndexes(list);
   const claims = list.filter((_, i) => !yielded.has(i));
   const newest = latestMarkedComment(claims, CLAIM_COMMENT_MARKER);
@@ -444,7 +447,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'leg 1: the mailbox found by its seat, read after the mark, behind the author fence': 6,
   'leg 2: held cards are open pm:dispatched issues assigned to the account': 3,
   'leg 3: PRs assigned to the account or naming a held card, mailboxes excluded': 4,
-  'leg 3a: an awaited PR idle after CI — every run done over an hour ago, nobody acting since — is listed with its head, reds, idle time and zone': 11,
+  'leg 3a: an awaited PR idle after CI — every run done over an hour ago, nobody acting since — is listed with its head, reds, idle time and zone': 12,
   'the verdict: any leg ⇒ work; nothing and every leg read ⇒ idle; a gap is never idle': 5,
   'the CLI: usage, exits, the verdict line, and GET paths only': 7,
 });
@@ -600,6 +603,7 @@ export function selfTest() {
     t('⭐ …but the same seat comment written BEFORE the completion (edited after it, so the `since` read returns it), another seat\'s plain comment, or a seat signature by an author outside the record fence still lists it', [probe(idleBoard({ pr: [edited] })).idle.length, after(`${sig(OTHER, 'repo:cloud@os-other', 'os-other')}\n\nA note`), after(`${sig(OTHER)}\n\n## 席位核对\n**ACCEPT**`, 200, 'someone-else')], [1, 1, 1]);
     t('⭐ reds are named: every completed conclusion but success, neutral and skipped, each name once, sorted', ciReading([run('b', 'failure', 1), run('a', 'cancelled', 1), run('c', 'timed_out', 1), run('d', 'success', 1), run('e', 'neutral', 1), run('f', 'skipped', 1), run('b', 'failure', 2)]).reds, ['a', 'b', 'c']);
     t('⛔ a name run twice on one head (a second check suite) is judged by its NEWEST run: red then green names no red, green then red names it, in either list order', [ciReading([run('x', 'failure', 1), run('x', 'success', 2)]).reds, ciReading([run('x', 'success', 2), run('x', 'failure', 1)]).reds, ciReading([run('x', 'success', 1), run('x', 'failure', 2)]).reds], [[], [], ['x']]);
+    t('⛔ claim rows are read through the record readers\' author fence: a newer Claim: by an outside author, with another Area: or with none, does not move the zone', [probe(idleBoard({ claims: [CLAIM, c(`${sig(ME)}\n\nClaim: PM loop\nArea: ot-other`, -50, 'someone-else')] })).idle[0]?.zone, probe(idleBoard({ claims: [CLAIM, c(`${sig(ME)}\n\nClaim: no zone`, -50, 'someone-else')] })).idle[0]?.zone], ['ot-fleet', 'ot-fleet']);
     const downRuns = probe(idleBoard({ down: ['/check-runs'] }));
     const downCard = probe(idleBoard({ down: ['/issues/11/comments'] }));
     const downPulls = probe(idleBoard({ down: ['/pulls'] }));
