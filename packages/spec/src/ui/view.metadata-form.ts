@@ -59,14 +59,53 @@ export const viewForm = defineMetadataForm({
             { field: 'field', label: 'Field' },
             { field: 'label', label: 'Label' },
             { field: 'width', label: 'Width (px)' },
-            { field: 'align', label: 'Alignment' },
+            // A select's options are declared, so each gets a catalog key
+            // (`columns.<key>.options.<value>`) and the column inspector names
+            // them in the Studio's language (#42078); values stay the enum's.
+            {
+              field: 'align',
+              label: 'Alignment',
+              options: [
+                { value: 'left', label: 'Left' },
+                { value: 'center', label: 'Center' },
+                { value: 'right', label: 'Right' },
+              ],
+            },
             { field: 'hidden', label: 'Hidden' },
             { field: 'sortable', label: 'Sortable' },
             { field: 'resizable', label: 'Resizable' },
             { field: 'wrap', label: 'Wrap Text' },
             { field: 'type', label: 'Renderer Type' },
-            { field: 'pinned', label: 'Pinned' },
-            { field: 'summary', label: 'Summary' },
+            {
+              field: 'pinned',
+              label: 'Pinned',
+              options: [
+                { value: 'left', label: 'Left' },
+                { value: 'right', label: 'Right' },
+              ],
+            },
+            // The function arm of `summary` (`ColumnSummarySchema`); a column
+            // whose summary is the `{ type, field }` object keeps its nested
+            // form, the options name the scalar arm only.
+            {
+              field: 'summary',
+              label: 'Summary',
+              options: [
+                { value: 'none', label: 'None' },
+                { value: 'count', label: 'Count' },
+                { value: 'count_empty', label: 'Count empty' },
+                { value: 'count_filled', label: 'Count filled' },
+                { value: 'count_unique', label: 'Count unique' },
+                { value: 'percent_empty', label: 'Percent empty' },
+                { value: 'percent_filled', label: 'Percent filled' },
+                { value: 'count_true', label: 'Count of Yes' },
+                { value: 'count_false', label: 'Count of No' },
+                { value: 'sum', label: 'Sum' },
+                { value: 'avg', label: 'Average' },
+                { value: 'min', label: 'Min' },
+                { value: 'max', label: 'Max' },
+              ],
+            },
             // An object with its own properties, so its face is a nested form,
             // which named its inputs by property name in every locale (#41738).
             // Declared as a composite, its inputs get catalog keys
