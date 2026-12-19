@@ -104,7 +104,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 /** What the record view double saw when its first effect ran (objectstack#42128). */
 const viewMount = vi.hoisted(() => ({
   prefetchesAtFirstEffect: undefined as number | undefined,
-  prefetchCalls: () => 0,
+  prefetchCalls: (): number => 0,
 }));
 
 /** The adapter the route hands its views: the record page's two doors, recorded. */
