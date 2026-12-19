@@ -4319,6 +4319,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           } : {}),
         }, { context: SYSTEM_CTX });
         await this.syncApproverIndex(requestId, stillPending, org, now, platformAdminSlotOpened(config));
+        // [#40977] Whoever this decision took off the slate leaves the bell; the decider's own notices stay with the caller.
+        await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, stillPending, [actorId, slot]);
         const fresh = await this.readBackRequest(requestId, context);
         return { request: fresh, runId, nodeId, finalized: false, decision: input.decision };
       }
@@ -4353,6 +4355,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
+    // [#40977] The decision ended the step: no other approver can act on it now.
+    await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, [], [actorId, slot]);
     if (config.approvalStatusField && !this.holdsBackDecision(raw, config.approvalStatusField)) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, finalStatus,
@@ -5659,6 +5663,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         title: 'approvalReassignedTitle', body: 'approvalReassignedBody', params: subject,
       }),
     });
+    // [#40977] The approver the slot moved away from can no longer act on it.
+    await this.notifier.clearActNoticesOfLeavers(requestId, pending, next);
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
