@@ -29,7 +29,7 @@ SERVICE_UNAVAILABLE before the AI routes are published. A deployment whose
 AI service predates these routes answers 404 ROUTE_NOT_FOUND (the
 dispatcher's code), which the panel reads the same way as 501.
 
-**Who may call.** Both routes are for the people who may author the agent
+**Who may call.** All three routes are for the people who may author the agent
 (ADR-0164 D3: the `manage_metadata` capability). Anyone else is refused 403
 PERMISSION_DENIED. A run acts as the person who called it (ADR-0164 D5): their
 grants decide every read and the write, and the agent holds none of its own.
@@ -416,7 +416,7 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **asks** | `boolean` | ✅ | Whether the agent's published definition sets webSearch; false when never published |
+| **asks** | `boolean` | ✅ | Whether the agent's published definition sets webSearch; false when there is none to read: never published, a published record that no longer parses, or no agent of that name |
 | **available** | `true` | ✅ | A run of this agent can search the web in this environment |
 
 ---
@@ -427,10 +427,10 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **asks** | `boolean` | ✅ | Whether the agent's published definition sets webSearch; false when never published |
+| **asks** | `boolean` | ✅ | Whether the agent's published definition sets webSearch; false when there is none to read: never published, a published record that no longer parses, or no agent of that name |
 | **available** | `false` | ✅ | A run of this agent cannot search the web in this environment |
 | **cause** | `Enum<'setting_off' \| 'setting_unreadable' \| 'provider_unsupported'>` | ✅ | Why not: which fix applies |
-| **message** | `string` | ✅ | Why not, as one sentence from the host that a client may show as it stands; it names no model |
+| **message** | `string` | ✅ | The host's English sentence for the cause, worded for a refused run; for logs and as a fallback. A client words its own line from cause instead. It names no model |
 
 ---
 

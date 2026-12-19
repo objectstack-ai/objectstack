@@ -34,7 +34,7 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  * AI service predates these routes answers 404 ROUTE_NOT_FOUND (the
  * dispatcher's code), which the panel reads the same way as 501.
  *
- * **Who may call.** Both routes are for the people who may author the agent
+ * **Who may call.** All three routes are for the people who may author the agent
  * (ADR-0164 D3: the `manage_metadata` capability). Anyone else is refused 403
  * PERMISSION_DENIED. A run acts as the person who called it (ADR-0164 D5): their
  * grants decide every read and the write, and the agent holds none of its own.
@@ -387,16 +387,27 @@ export const AiAgentWebSearchUnavailableCauseSchema = lazySchema(() => z.enum([
  * here, the same as the run routes'.
  *
  * `asks` and `available` are separate answers. `asks` is whether the agent's
- * published definition sets `webSearch` (false when the agent was never
- * published). `available` is this environment's answer for the model a run of
+ * published definition sets `webSearch`. It is false whenever there is no
+ * published definition to read that from: the agent was never published, its
+ * published record no longer parses, or no agent has that name (answered 200,
+ * not 404). `available` is this environment's answer for the model a run of
  * the agent would use, whether or not the agent asks, so a client can also say
  * what turning web search on would do. A run of an agent that asks while it is
  * not available is refused before the model is called
  * (`AiAgentRunRefusalReasonSchema`'s `web_search_unavailable`).
  *
- * The body is one of two shapes, so the rule is in the published JSON Schema
- * too: when available, nothing else is answered; when not, `cause` and
- * `message` are both answered. The answer names no model.
+ * The body is one of two shapes. The host answers nothing else when available,
+ * and both `cause` and `message` when not. The published JSON Schema states
+ * this exactly (each shape closes its keys). Parsing here enforces the second
+ * half and the shape of every answered key; like the other response schemas in
+ * this file it does not refuse an unknown key, it drops it. The answer names
+ * no model.
+ *
+ * `message` is the host's English sentence for the cause, written for a run
+ * that was refused ("…so the run was refused"). That wording is wrong before a
+ * run and when `asks` is false, which is when the test panel reads this. So the
+ * panel words its own line from `cause`, and `message` is for logs and as a
+ * fallback.
  *
  * Who may call: the callers the run routes admit (ADR-0164 D3: the
  * `manage_metadata` capability); anyone else is refused 403 PERMISSION_DENIED.
@@ -405,15 +416,19 @@ export const AiAgentWebSearchUnavailableCauseSchema = lazySchema(() => z.enum([
  */
 export const AiAgentWebSearchAvailabilitySchema = lazySchema(() => z.union([
   z.object({
-    asks: z.boolean().describe('Whether the agent\'s published definition sets webSearch; false when never published'),
+    asks: z.boolean().describe(
+      'Whether the agent\'s published definition sets webSearch; false when there is none to read: never published, a published record that no longer parses, or no agent of that name',
+    ),
     available: z.literal(true).describe('A run of this agent can search the web in this environment'),
   }),
   z.object({
-    asks: z.boolean().describe('Whether the agent\'s published definition sets webSearch; false when never published'),
+    asks: z.boolean().describe(
+      'Whether the agent\'s published definition sets webSearch; false when there is none to read: never published, a published record that no longer parses, or no agent of that name',
+    ),
     available: z.literal(false).describe('A run of this agent cannot search the web in this environment'),
     cause: AiAgentWebSearchUnavailableCauseSchema.describe('Why not: which fix applies'),
     message: z.string().min(1).describe(
-      'Why not, as one sentence from the host that a client may show as it stands; it names no model',
+      'The host\'s English sentence for the cause, worded for a refused run; for logs and as a fallback. A client words its own line from cause instead. It names no model',
     ),
   }),
 ]));
