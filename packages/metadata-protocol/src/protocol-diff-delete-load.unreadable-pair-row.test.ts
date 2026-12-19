@@ -20,7 +20,6 @@ import './lint-root-preload.testkit.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { positionGrantedSets, readPositionAdjustment } from '@objectstack/core';
 import { extensionAccessKeys, isCustomSharingModel } from '@objectstack/spec/data';
-import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { resyncStoredPositionExtensions } from './protocol-position-extension-item.js';
 
@@ -85,12 +84,12 @@ function boot(rows: Row[]) {
     const { registry, contributors, items } = standIn();
     const store = { rows };
     const engine: any = {
-        async find(table: string, query?: { where?: Record<string, unknown> }) {
+        async find(table: string, query?: { where?: Record<string, unknown>; limit?: number }) {
             if (table !== 'sys_metadata') return [];
             const where = query?.where ?? {};
-            return store.rows.filter((r) => Object.entries(where).every(([k, v]) => (r as Record<string, unknown>)[k] === v));
+            const rows = store.rows.filter((r) => Object.entries(where).every(([k, v]) => (r as Record<string, unknown>)[k] === v));
+            return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
         },
-        async findOne(object: string, query?: EngineFindOneQueryInput) { assertEngineFindOnePredicate(object, query); return null; },
         registry,
     };
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), undefined) as any;
