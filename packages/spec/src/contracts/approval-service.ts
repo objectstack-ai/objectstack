@@ -1076,14 +1076,17 @@ export interface ApprovalDecisionInput {
 
 /**
  * The verbs a decision admission is asked about
- * ({@link ApprovalDecisionAdmission}): the approver's verdicts that finalise a
- * request (or, for `approve` under a co-sign behaviour, count toward it) and
- * move the owning flow — an `approve`, a `reject`, and an ADR-0044 send-back
- * (`revise`). Spelled as the {@link ApprovalActionKind} each one records: a
+ * ({@link ApprovalDecisionAdmission}): every act that ends a step's open
+ * request (or, for `approve` under a co-sign behaviour, counts toward ending
+ * it) and moves the owning flow — the approver's verdicts, an `approve`, a
+ * `reject` and an ADR-0044 send-back (`revise`), and the withdrawal, a
+ * `recall` (ruling record 7447207335, letter A). A recall is no approver's
+ * verdict, but it ends the step as surely as a rejection does, so the name
+ * covers it. Spelled as the {@link ApprovalActionKind} each one records: a
  * send-back past the step's revision budget records a `reject` (and resumes
  * the reject edge), so it is asked as `reject`, never as `revise`.
  */
-export type ApprovalDecisionVerb = Extract<ApprovalActionKind, 'approve' | 'reject' | 'revise'>;
+export type ApprovalDecisionVerb = Extract<ApprovalActionKind, 'approve' | 'reject' | 'revise' | 'recall'>;
 
 /**
  * What a decision admission check is asked
@@ -1121,6 +1124,9 @@ export interface ApprovalDecisionAdmissionInput {
    * `true` when the decider holds no slot on the request and is admitted only
    * by the administrator override — the fact `sys_approval_action.via_override`
    * records. Always `false` for a send-back, which the override does not reach.
+   * On a `recall` it is `true` only when the override arm admitted someone who
+   * is not the request's submitter (a system context among them); always
+   * `false` on a `returned` request, which the override does not reach.
    * It is an audit fact about the arm this decision took, ⛔ not the decider's
    * standing: an override actor who reassigned the request to themselves
    * decides as a slot holder, `false` here. Judge a rule about WHO decides on
@@ -1170,14 +1176,19 @@ export interface ApprovalDecisionRefusal {
  *   action link, the SLA sweep's auto-decision), for a slot holder and for
  *   the administrator override alike — after the service's own refusals and
  *   before the first write. A send-back is asked as what it records: `revise`,
- *   or `reject` past the step's revision budget. ⛔ {@link IApprovalService.recall}
- *   is not asked — a recall is a withdrawal, not a decision, and it reaches a
- *   pending request through the submitter, a system context and the
- *   administrator override alike.
+ *   or `reject` past the step's revision budget. {@link IApprovalService.recall}
+ *   is asked too, as `recall` (ruling record 7447207335, letter A), for the
+ *   submitter, a system context and the administrator override alike, on a
+ *   `pending` request and on a `returned` one: a withdrawal ends the step as
+ *   surely as a rejection does, so the service that owns the flow decides
+ *   whether it may be withdrawn, and by whom. A check written for the other
+ *   verbs reads {@link ApprovalDecisionAdmissionInput.decision} and admits a
+ *   `recall` it does not mean to judge.
  * - **Refusal:** {@link check} answers an {@link ApprovalDecisionRefusal}. The
  *   decision answers `403 FORBIDDEN` with its `userMessage`; nothing is
- *   recorded, the request stays pending, its approvers and the approver index
- *   are unchanged, the run stays parked and no one is notified.
+ *   recorded, the request stays pending (a recall from the revision window:
+ *   `returned`), its approvers and the approver index are unchanged, the run
+ *   stays parked and no one is notified.
  * - **Admission:** {@link check} answers `undefined` (or `null`). Any other
  *   answer refuses — fail closed: a value that is not a refusal object
  *   (`false`, a string) refuses with no `userMessage`.
@@ -1711,7 +1722,8 @@ export interface IApprovalService {
   /**
    * Attach a decision admission ({@link ApprovalDecisionAdmission}): the check
    * the service that owns an approval step's flow runs before any decision on
-   * that step is recorded — {@link decide} and {@link sendBack} alike.
+   * that step is recorded — {@link decide}, {@link sendBack} and
+   * {@link recall} alike.
    *
    * One owner per flow: registering a second admission for a flow name that
    * already holds one throws, and nothing is replaced. Returns the function
@@ -1750,6 +1762,12 @@ export interface IApprovalService {
    * {@link resubmit}, which opens the next round `pending`, again with no
    * submitter, where the `pending` arm's system context or override actor may
    * recall it.
+   *
+   * Every recall is asked of the decision admission the owning flow's
+   * service registered ({@link registerDecisionAdmission}), as `recall`,
+   * after the refusals above and before anything is written: a refusal
+   * answers `403 FORBIDDEN` and the request stays as it was (ruling record
+   * 7447207335, letter A).
    */
   recall(requestId: string, input: ApprovalRecallInput, context: ExecutionContext): Promise<ApprovalRecallResult>;
 
