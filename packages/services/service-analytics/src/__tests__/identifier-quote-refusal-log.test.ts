@@ -135,19 +135,19 @@ describe('a refused identifier-quote lowering logs the refused text next to the 
 
   it('the native statement exit names the object and the cube', async () => {
     const logger = recordingLogger();
-    // A dimension key with a double quote in it: its `AS "<key>"` alias leaves a quote open.
+    // An authored expression `sql` that opens a comment and never closes it.
     const cube = {
       name: 'os42035_cube',
       sql: 'os42035_object',
       measures: { count: { type: 'count', sql: 'id' } },
-      dimensions: { 'os42035"dim': { type: 'string', sql: 'status' } },
+      dimensions: { os42035_dim: { type: 'string', sql: 'status /*' } },
     } as unknown as Cube;
     const ctx = {
       getCube: (name: string) => (name === cube.name ? cube : undefined),
       sqlDialect: () => 'mysql',
       fixedReadLeafRefusal: { logger, state: { logged: false } },
     };
-    const query = { cube: cube.name, measures: ['count'], dimensions: ['os42035"dim'] };
+    const query = { cube: cube.name, measures: ['count'], dimensions: ['os42035_dim'] };
     const err = await refusalOf(() => new NativeSQLStrategy().generateSql(query as never, ctx as never));
     expect(err.code).toBe('INTERNAL_ERROR');
     expect(err.status).toBe(500);
@@ -157,6 +157,7 @@ describe('a refused identifier-quote lowering logs the refused text next to the 
     const { level, message } = logger.lines[0];
     expect(level).toBe('error');
     expect(message).toContain('the statement for object "os42035_object" (cube "os42035_cube")');
+    expect(message).toContain('has an unterminated comment');
     expect(message).toMatch(/offset \d+ of \d+/);
     expect(message).toContain('GROUP BY');
   });
