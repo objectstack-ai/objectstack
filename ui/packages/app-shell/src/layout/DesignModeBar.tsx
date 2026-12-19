@@ -10,10 +10,15 @@
  * Two things join it only while they hold (objectstack#39369): while a change
  * is staged, that a reload drops it (the mode keeps nothing across one); and
  * after a save that stopped, the save's result list, every item it held with
- * its outcome (saved, not saved and why, not sent), opened under the bar from
+ * its outcome (saved, not saved and why, held, not sent), opened under the bar from
  * a button that stays until the list is put away. And while the mode was
  * entered from a Studio list (objectstack#39375), a × back to that list after
  * 「Save」, which asks first while anything is staged (`DesignModeStudioReturn`).
+ *
+ * A held item (objectstack#41934: unfinished, so its commit sent nothing) is
+ * listed with the line its commit gave, what it still needs and that the
+ * change is kept, drawn muted as a not-sent one is: only a refusal is drawn
+ * as an error.
  */
 
 import * as React from 'react';
@@ -88,6 +93,9 @@ function SaveResults({ results, onDismiss }: { results: readonly DesignModeItemR
         return t('designMode.results.saved', { defaultValue: 'Saved' });
       case 'failed':
         return t('designMode.results.failed', { reason: result.reason ?? '', defaultValue: 'Not saved: {{reason}}' });
+      case 'held':
+        // The commit's own line, already in the viewer's language.
+        return result.reason ?? '';
       default:
         return result.reason
           ? t('designMode.results.waited', { name: result.reason, defaultValue: 'Not sent: it points at {{name}}, which was not saved.' })

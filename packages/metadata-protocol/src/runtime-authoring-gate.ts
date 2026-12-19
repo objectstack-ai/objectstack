@@ -92,6 +92,8 @@ import {
     // [#29025] The one judge of an undeclared flow cycle (ADR-0044), the
     // function the engine's registration calls.
     findUndeclaredFlowCycle,
+    // [ADR-0150 D3] The package an agent's batch skill drafts belong to.
+    agentSkillPackageOf,
 } from '@objectstack/metadata-core';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
 
@@ -936,6 +938,40 @@ export function mergePendingDeclarations(
 }
 
 /**
+ * [ADR-0150 D3] The deployment's skills with this batch's skill drafts folded
+ * in, for an agent write judged by package: a draft is the WRITTEN package's
+ * own skill (stamped `_packageId` with it; a write bound to no package leaves
+ * it package-less, the environment's own), and it replaces only that holder's
+ * live skill of its name. Another package's skill of the same name stays, so
+ * the rule still sees every holder ({@link mergePendingDeclarations}, which
+ * drops every live row of a pending name, is right only where a name is one
+ * item).
+ */
+export function mergePendingAgentSkills(
+    live: readonly unknown[],
+    pending: readonly unknown[] | undefined,
+    writtenPackageId: string | null | undefined,
+): readonly unknown[] {
+    if (!pending || pending.length === 0) return live;
+    const holder = agentSkillPackageOf(writtenPackageId);
+    const drafts: Record<string, unknown>[] = [];
+    const redrafted = new Set<string>();
+    for (const entry of pending) {
+        if (!isRec(entry)) continue;
+        const name = entry.name;
+        if (typeof name === 'string' && name !== '') redrafted.add(name);
+        drafts.push(holder !== undefined ? { ...entry, _packageId: holder } : entry);
+    }
+    const kept = live.filter((entry) => {
+        if (!isRec(entry) || typeof entry.name !== 'string' || !redrafted.has(entry.name)) return true;
+        const liveHolder = agentSkillPackageOf(entry._packageId) ?? agentSkillPackageOf(entry.package_id);
+        if (holder !== undefined) return liveHolder !== holder;
+        return liveHolder !== undefined || entry._provenance === 'platform';
+    });
+    return [...kept, ...drafts];
+}
+
+/**
  * [#33152] `objects` with this batch's pending `object_extension` drafts folded
  * onto their targets: each target is a copy whose `fields` are its own with
  * the extension's `fields` merged in by name, a later writer replacing the
@@ -1567,7 +1603,17 @@ export function evaluateRuntimeAuthoringGate(args: {
      * exist or is not an `ask`-surface skill. Ignored on every other write
      * type. Absent, an unknown skill name is not judged.
      */
-    agentSkills?: { readonly skills: readonly unknown[]; readonly complete: boolean };
+    agentSkills?: {
+        readonly skills: readonly unknown[];
+        readonly complete: boolean;
+        /**
+         * [ADR-0150 D3] The written agent's package and the registry its
+         * closure is read from: with them the shared rules judge each skill
+         * name by the rule the run resolves it with, and the batch's skill
+         * drafts are the written package's own (see {@link mergePendingAgentSkills}).
+         */
+        readonly packages?: NonNullable<Parameters<typeof runRuntimeAuthoringRules>[0]['agentSkills']>['packages'];
+    };
     /**
      * [#33378] On an `object` write: the fields the WRITTEN package's
      * published extension of the written object adds, as the registry holds
@@ -1687,8 +1733,11 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...(args.type === 'agent' && args.agentSkills !== undefined
             ? {
                 agentSkills: {
-                    skills: mergePendingDeclarations(args.agentSkills.skills, args.pending?.skills),
+                    skills: args.agentSkills.packages !== undefined
+                        ? mergePendingAgentSkills(args.agentSkills.skills, args.pending?.skills, args.agentSkills.packages.callerPackageId)
+                        : mergePendingDeclarations(args.agentSkills.skills, args.pending?.skills),
                     complete: args.agentSkills.complete,
+                    ...(args.agentSkills.packages !== undefined ? { packages: args.agentSkills.packages } : {}),
                 },
             }
             : {}),

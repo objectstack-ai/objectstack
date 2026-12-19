@@ -20,6 +20,7 @@
     "api/AiAgentCapabilities",
     "api/AiAgentChatRequest",
     "api/AiAgentRun",
+    "api/AiAgentRunAllowanceDetails",
     "api/AiAgentRunError",
     "api/AiAgentRunErrorCode",
     "api/AiAgentRunRefusalReason",

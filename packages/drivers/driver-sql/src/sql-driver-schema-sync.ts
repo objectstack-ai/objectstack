@@ -173,9 +173,10 @@ import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
-import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
+import { declaresPgNowTextDefault } from './pg-now-text-default.js';
 import { isJsonColumnType, mediaColumnMoveDialect, mediaColumnMovePlan, type MediaColumnMovePlan, type MediaColumnMoveRefusal, type MediaColumnMoveScan } from './media-column-move.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { recoverUnencodedJsonText } from './unencoded-json-text.js';
@@ -477,10 +478,36 @@ export async function applyIndexDriftOp(this: Pick<SchemaSyncHost, 'dropIndexIfE
       }
       const present = (await this.getExistingIndexNames(op.table)).has(op.indexName);
       if (!present && nullSafe) await this.restoreBareIndexAfterFailedTighten(op, undefined);
+      // A shadow-carried index rebuilt as a PLAIN one (its new key fits the
+      // dialect's key length) leaves the old hash shadow keyed by nothing: a
+      // STORED generated column still recomputed on every write, over a key
+      // nothing declares, which on MySQL also blocks dropping any column it
+      // reads. Collected here, and only when the rebuilt index does not key it.
+      const shadow = hashShadowColumnFor(op.indexName);
+      if (present && physicalColumns.has(shadow) && !(await rebuiltIndexKeys(this.knex, op.table, op.indexName, shadow))) {
+        await this.dropOrphanedHashShadowColumn(op.table, op.indexName);
+      }
       return present;
     }
     default:
       return false;
+  }
+}
+
+/**
+ * Does the index `indexName` on `table` key the column `column`? Read from
+ * MySQL's catalog, the only dialect a hash shadow exists on; a failed read
+ * answers `true`, so a shadow is never collected on a guess.
+ */
+async function rebuiltIndexKeys(knex: SchemaSyncHost['knex'], table: string, indexName: string, column: string): Promise<boolean> {
+  try {
+    const rows = await knex
+      .select('COLUMN_NAME')
+      .from('information_schema.STATISTICS')
+      .where({ TABLE_SCHEMA: knex.client.database(), TABLE_NAME: table, INDEX_NAME: indexName, COLUMN_NAME: column });
+    return rows.length > 0;
+  } catch {
+    return true;
   }
 }
 
@@ -536,8 +563,17 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
       case 'drop_column_default':
         await this.knex.raw('ALTER TABLE ?? ALTER COLUMN ?? DROP DEFAULT', [table, column]);
         return true;
-      case 'set_column_default':
+      case 'set_column_default': {
+        // [#41904] A `NOW()` declaration on a non-temporal column: restate
+        // the DEFAULT a fresh column of that type gets, from the one source
+        // `createColumn` reads. Stored rows are not touched.
+        const field = this.managedObjectFields.get(table)?.[column];
+        if (declaresPgNowTextDefault(field)) {
+          await this.knex.raw(`ALTER TABLE ?? ALTER COLUMN ?? SET DEFAULT ${this.nowColumnDefault(String(field.type)).toQuery()}`, [table, column]);
+          return true;
+        }
         return setDeclaredColumnDefault.call(this, table, column);
+      }
     }
   }
   if (this.isMysql) {

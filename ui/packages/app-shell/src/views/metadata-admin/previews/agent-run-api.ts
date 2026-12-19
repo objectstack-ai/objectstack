@@ -23,7 +23,11 @@
  *   - `refused`        a failure envelope whose `error` reads as the contract's
  *                      `AiAgentRunErrorSchema` AND carries one of the refusal
  *                      codes the contract names: the request was turned away
- *                      before the model was called;
+ *                      before the model was called. On the run route, also a
+ *                      host's allowance refusal (`makeAiAgentRunErrorSchema`):
+ *                      a 429 whose code is outside the contract's set and whose
+ *                      `details` read as `AiAgentRunAllowanceDetailsSchema`
+ *                      ({@link readAllowanceRefusal});
  *   - `unknown`        any other answer: a code outside the contract (a gateway's
  *                      TIMEOUT, a limiter's RATE_LIMIT_EXCEEDED), a server error,
  *                      a 5xx with no envelope, or a 2xx whose `data` the contract
@@ -41,14 +45,19 @@ import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
   AiAgentBackgroundWriteBackAccessSchema,
+  AiAgentRunAllowanceDetailsSchema,
+  AiAgentRunErrorCodeSchema,
   AiAgentRunErrorSchema,
   AiAgentRunResponseSchema,
   AiAgentRunSkipReasonSchema,
   AiAgentRunsResponseSchema,
+  StandardErrorCode,
+  makeAiAgentRunErrorSchema,
   type AiAgentBackground,
   type AiAgentBackgroundError,
   type AiAgentBackgroundUpdateRequest,
   type AiAgentRun,
+  type AiAgentRunAllowanceError,
   type AiAgentRunError,
   type AiAgentRunRequest,
   type AiAgentRunResponse,
@@ -80,6 +89,38 @@ const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'RESOURCE_CONFLICT',
   'QUOTA_EXCEEDED',
 ]);
+
+/** What the run route's `refused` answer carries: a named refusal, or a host's allowance refusal. */
+export type AgentRunRefusal = AiAgentRunError | AiAgentRunAllowanceError;
+
+/** An error code as ADR-0112 spells one (SCREAMING_SNAKE). */
+const ERROR_CODE_SPELLING = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * A host's allowance refusal of a run (objectstack#41765), or `null`.
+ *
+ * The allowance codes are the host's, registered in its own ledger, so this
+ * bundle cannot list them. It recognises the refusal by what the contract
+ * fixes instead: the status is 429, the code is spelled as a code and is
+ * neither one of the run contract's own (`AiAgentRunErrorCodeSchema`) nor a
+ * standard code (`StandardErrorCode`: a host registers its own), and the whole
+ * `error` parses with `makeAiAgentRunErrorSchema` for that code, so its
+ * `details` are the allowance details (`messageEn`, `resetsAt`, …). A 429 with
+ * anything else, a limiter's RATE_LIMIT_EXCEEDED included, is not one.
+ */
+export function readAllowanceRefusal(status: number, raw: Record<string, unknown> | null): AiAgentRunAllowanceError | null {
+  if (status !== 429 || !raw) return null;
+  const code = raw.code;
+  if (typeof code !== 'string' || !ERROR_CODE_SPELLING.test(code)) return null;
+  if (AiAgentRunErrorCodeSchema.safeParse(code).success || StandardErrorCode.safeParse(code).success) return null;
+  return makeAiAgentRunErrorSchema([code]).safeParse(raw).success ? (raw as AiAgentRunAllowanceError) : null;
+}
+
+/** Whether a `refused` run answer is a host's allowance refusal (its details are the allowance details). */
+export function isAllowanceRefusal(error: AgentRunRefusal | null | undefined): error is AiAgentRunAllowanceError {
+  const details = error?.details as Record<string, unknown> | undefined;
+  return !!details && !('reason' in details) && AiAgentRunAllowanceDetailsSchema.safeParse(details).success;
+}
 
 interface ParseableSchema {
   safeParse(value: unknown): { success: boolean };
@@ -128,6 +169,7 @@ async function classify<T, E = AiAgentRunError>(
   dataSchema: ParseableSchema,
   errorSchema: ParseableSchema = AiAgentRunErrorSchema,
   readData: (data: unknown) => unknown = (data) => data,
+  readHostRefusal?: (status: number, raw: Record<string, unknown> | null) => E | null,
 ): Promise<AgentRunCallResult<T, E>> {
   const body = (await res.json().catch(() => null)) as
     | { success?: boolean; data?: T; error?: unknown }
@@ -147,6 +189,8 @@ async function classify<T, E = AiAgentRunError>(
   if (raw && REFUSAL_CODES.has(String(raw.code)) && errorSchema.safeParse(raw).success) {
     return { kind: 'refused', status: res.status, error: raw as E };
   }
+  const hostRefusal = readHostRefusal?.(res.status, raw);
+  if (hostRefusal) return { kind: 'refused', status: res.status, error: hostRefusal };
   const message = typeof raw?.message === 'string' && raw.message ? raw.message : undefined;
   return { kind: 'unknown', status: res.status, ...(message ? { message } : {}) };
 }
@@ -156,7 +200,7 @@ export async function runAgent(
   agentName: string,
   request: AiAgentRunRequest,
   signal?: AbortSignal,
-): Promise<AgentRunCallResult<AiAgentRunResponse>> {
+): Promise<AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>> {
   try {
     const res = await authFetch(`${agentPath(agentName)}/run`, {
       method: 'POST',
@@ -165,7 +209,13 @@ export async function runAgent(
       body: JSON.stringify(request),
       signal,
     });
-    return await classify<AiAgentRunResponse>(res, AiAgentRunResponseSchema);
+    return await classify<AiAgentRunResponse, AgentRunRefusal>(
+      res,
+      AiAgentRunResponseSchema,
+      AiAgentRunErrorSchema,
+      undefined,
+      readAllowanceRefusal,
+    );
   } catch {
     return { kind: 'offline' };
   }
