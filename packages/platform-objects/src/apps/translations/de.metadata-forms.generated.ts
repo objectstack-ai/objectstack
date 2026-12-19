@@ -145,7 +145,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Die Spalten des Rasters, das die Erstellungs- und Bearbeitungsformulare des übergeordneten Datensatzes für das untergeordnete Objekt zeichnen, in Anzeigereihenfolge. Ein Eintrag, der nur ein Feld nennt, übernimmt Typ, Optionen und Regeln von diesem Feld; die übrigen Spaltenschlüssel werden im Quelltext geschrieben. Nicht gesetzt: die Spalten des Beziehungsfelds des untergeordneten Objekts, sonst aus dessen Feldern abgeleitete. Nur zusammen mit Verwandte Liste erlaubt."
       },
       "fieldGroups.formColumns.name": {
-        label: "Name",
+        label: "Feldname",
         helpText: "Feld des untergeordneten Objekts, das die Spalte anzeigt und bearbeitet (z. B. quantity)."
       },
       "fieldGroups.formColumns.label": {
