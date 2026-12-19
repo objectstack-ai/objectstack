@@ -41,7 +41,6 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 const Q = '"';
 
 const ITEM = 'os42237_item';
-const OWNER = 'os42237_owner';
 
 const ITEM_OBJECT = {
   name: ITEM,
@@ -180,6 +179,27 @@ describe('[#42237] the statement text: every declared name is one quoted identif
       `SELECT \`status\` AS \`${DIM_ONE}\`, COALESCE(SUM(\`amount\`), 0) AS \`${MEASURE_TWO}\` FROM \`${ITEM}\` `
         + `GROUP BY \`status\` ORDER BY \`${DIM_ONE}\` ASC`,
     );
+  });
+
+  it('CONTROL: an authored expression `sql` is still written verbatim, so an unlowerable one is still refused on MySQL', async () => {
+    const cube = {
+      name: 'os42237_expression_cube',
+      title: 'Member name expression cube',
+      sql: ITEM,
+      public: true,
+      measures: { count: { type: 'count', sql: '*', label: 'Rows' } },
+      dimensions: { odd_key_3: { type: 'string', sql: 'status /*', label: 'Open comment' } },
+    } as unknown as Cube;
+    const query = { dimensions: ['odd_key_3'], measures: ['count'] };
+    expect(await sqlFor(cube, query, 'sqlite')).toBe(
+      `SELECT status /* AS "odd_key_3", COUNT(*) AS "count" FROM "${ITEM}" GROUP BY status /*`,
+    );
+    const err = await sqlFor(cube, query, 'mysql').then(
+      () => { throw new Error('expected a refusal, got a statement'); },
+      (e) => e as Error & { code?: string; status?: number },
+    );
+    expect(err.code).toBe('INTERNAL_ERROR');
+    expect(err.status).toBe(500);
   });
 
   it('CONTROL: a plain name compiles byte-identical to the undoubled spelling', async () => {
