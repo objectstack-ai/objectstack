@@ -2451,9 +2451,13 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
   const catalog = offeredOptions(fieldsState, NO_OBJECT_FIELDS);
   // objectstack#41517 — a row that declares `acceptedFieldTypes` offers only
   // the fields of those types. The stored value is never filtered away: one of
-  // another type stays shown, marked, like one the object lacks.
+  // another type stays shown, marked, like one the object lacks. A column the
+  // platform injects and hides (`__search`) is not offered either, by the same
+  // predicate `field-multi` applies to its add picker.
   const accepted = acceptedFieldTypesOf(fieldSpec);
-  const fields = catalog.filter((f) => fieldTypeAccepted(accepted, f));
+  const fields = catalog.filter(
+    (f) => fieldTypeAccepted(accepted, f) && !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden }),
+  );
   const stored = current ? catalog.find((f) => f.name === current) : undefined;
   const inCatalog = !current || !!stored;
   const storedRefused = !!stored && !fieldTypeAccepted(accepted, stored);

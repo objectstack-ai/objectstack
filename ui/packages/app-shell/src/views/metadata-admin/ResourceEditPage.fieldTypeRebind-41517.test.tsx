@@ -41,6 +41,8 @@ const TICKET = {
     ai_summary: { type: 'markdown', label: 'Ticket AI summary' },
     opened_at: { type: 'datetime', label: 'Ticket opened at' },
     owner: { type: 'lookup', reference: 'sys_user', label: 'Ticket owner' },
+    // A column the platform injects and hides: text, but never a write-back target.
+    __search: { type: 'text', system: true, hidden: true, label: 'Ticket search index' },
   },
 };
 const TASK = {
@@ -175,7 +177,7 @@ describe('the declared accepted field types, read off the row (objectstack#41517
 });
 
 describe('MetadataResourceEditPage — the agent write-back Field picker lists only writable fields (objectstack#41697)', () => {
-  it('offers the text and markdown fields of the write-back object, not its date or lookup fields', async () => {
+  it('offers the text and markdown fields of the write-back object, not its date or lookup fields, nor a hidden platform column', async () => {
     renderAgent({ object: 'acme_ticket', field: 'ai_summary' });
     await waitFor(() => expect(mockClient.get).toHaveBeenCalledWith('object', 'acme_ticket'), { timeout: 8000 });
     const listbox = await openListbox(/^Field/);
@@ -183,6 +185,7 @@ describe('MetadataResourceEditPage — the agent write-back Field picker lists o
     expect(within(listbox).getByText('Ticket AI summary')).toBeInTheDocument();
     expect(within(listbox).queryByText('Ticket opened at')).toBeNull();
     expect(within(listbox).queryByText('Ticket owner')).toBeNull();
+    expect(within(listbox).queryByText('Ticket search index')).toBeNull();
   });
 
   it('a stored field of another type stays shown, marked, and is not offered as a choice beside the accepted ones', async () => {
