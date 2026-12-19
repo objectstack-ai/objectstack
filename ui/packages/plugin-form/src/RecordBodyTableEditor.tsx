@@ -50,7 +50,7 @@ import {
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
 import { applyColumnPermissions } from './fieldWriteGate';
-import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds, placingGroupOverrides } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
@@ -270,16 +270,24 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     return () => { cancelled = true; };
   }, [dataSource, objectName]);
 
+  // objectstack#41414 — the table's totals column and form factor are the
+  // placing group's when it declares them (`fieldGroups[].amountField` /
+  // `inlineEdit`), else the FK's: the same precedence the parent's forms read.
+  const parentFieldGroups = (record?.objectSchema as { fieldGroups?: unknown } | undefined)?.fieldGroups;
   const derived = useMemo(() => {
     if (!childSchema || !parentObject) return null;
     try {
-      return deriveDetail(objectName, childSchema as any, parentObject, { booleanLabel, relationshipField });
+      return deriveDetail(objectName, childSchema as any, parentObject, {
+        booleanLabel,
+        relationshipField,
+        ...placingGroupOverrides(parentFieldGroups, objectName, relationshipField),
+      });
     } catch {
       return null;
     }
     // Keyed on the two WORDS, not on `booleanLabel` (a new function each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [childSchema, parentObject, objectName, relationshipField, booleanTrue, booleanFalse]);
+  }, [childSchema, parentObject, parentFieldGroups, objectName, relationshipField, booleanTrue, booleanFalse]);
 
   // The lines as stored, read once per edit session (the editor mounts with it).
   useEffect(() => {
