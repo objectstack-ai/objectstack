@@ -31,6 +31,7 @@ import {
 } from './mysql-text-collation-drift.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import { SqlDriver } from './sql-driver.js';
+import { MYSQL_CELL } from './live-dialect-matrix.testkit.js';
 
 const BIN = 'utf8mb4_0900_bin';
 
@@ -142,7 +143,9 @@ describe('diffTableTextCollation', () => {
   });
 });
 
-const URL = process.env.OS_TEST_MYSQL_URL;
+// The cell's URL, never the env var itself (`live-dialect-matrix.isolation.test.ts`): this
+// block works in databases of its own, created and dropped below.
+const URL = MYSQL_CELL.url;
 const rowsOf = (res: any): any[] => (Array.isArray(res?.[0]) ? res[0] : (res?.rows ?? res ?? []));
 
 describe.skipIf(!URL)('[#41874] collation drift on a live MySQL-family server', () => {
