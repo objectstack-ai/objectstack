@@ -298,11 +298,13 @@ export class SettingsServicePlugin implements Plugin {
       logger: ctx.logger,
     });
     this.armHomeCurrency(ctx);
-    // A boot that suppresses `start()` (the CLI's declaration boot) never
-    // judges, and the guard armed here leaves the engine at
-    // `kernel:bootstrapped` all the same.
+    // A boot that suppresses `start()` and still dispatches this phase: the
+    // pin is judged here, and the guard raised above leaves the engine only
+    // when it differs from no record. The CLI's declaration boot withholds
+    // this hook from the plugin; there the guard has the pin judged at the
+    // first write itself (`localization-currency-boot.ts`).
     ctx.hook('kernel:bootstrapped', async () => {
-      this.homeCurrency?.standDownUnjudged();
+      await this.homeCurrency?.standDownUnjudged();
     });
     ctx.logger?.info?.(
       `SettingsServicePlugin: registered (manifests=${this.opts.manifests?.length ?? 0})`,
@@ -341,7 +343,8 @@ export class SettingsServicePlugin implements Plugin {
     // currency stops the boot here (`localization-currency-boot.ts`). A kernel
     // that tolerates a failed `start()` goes on to its boot-phase hooks, so
     // the refusal is handed to `kernel:bootstrapped` first, which fails the
-    // boot before `kernel:listening` whatever the kernel's options.
+    // boot before `kernel:listening` on a kernel that dispatches it. A pin
+    // that differs from no record takes the guard off the engine here.
     this.armHomeCurrency(ctx);
     const homeCurrencyRefusal = await this.homeCurrency?.refusalBeforeBind();
     if (homeCurrencyRefusal) {

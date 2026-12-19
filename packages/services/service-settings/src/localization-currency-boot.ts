@@ -17,21 +17,41 @@
  *    holds on a kernel that withholds its boot-phase hooks, too: such a kernel
  *    never binds the settings engine, so no stored value is ever in force there
  *    and a pin is the only code a write can convert with.
- *  - **Ahead of every write of a home amount or a rate** until the boot has
- *    been judged: a `beforeInsert` / `beforeUpdate` hook on the engine, armed
- *    in `init()` where the engine is up, judges once (against a pin before the
- *    settings engine binds, against every value in force after) and refuses
- *    the write on a mismatch. So a writer that starts before this plugin is
- *    held too, whatever the plugin order. The guard is the boot's alone: it is
- *    unregistered once `kernel:bootstrapped` has judged, so no write after the
- *    boot passes through it.
+ *  - **Ahead of every write of a home amount or a rate**, while a write can
+ *    still convert under a code that differs from a record: a `beforeInsert`
+ *    / `beforeUpdate` hook on the engine (the guard) judges once and refuses
+ *    the write on a mismatch. Before the settings engine binds, only a pin
+ *    converts anything (no stored value is in force and the setting has no
+ *    default), so the guard is raised in `init()`, where the engine is up,
+ *    only under a pin, and a writer that starts before this plugin is held
+ *    whatever the plugin order. A pin answers every organization alike,
+ *    before the settings engine binds and after, so once it is judged and
+ *    differs from no record the guard leaves the engine: in `start()`, or at
+ *    the first write of any object on a boot that never starts this plugin.
+ *    Unpinned, the guard is raised when the settings engine binds, judges
+ *    against every value in force, and leaves once `kernel:bootstrapped` has
+ *    judged. On a mismatch it stays, refusing those writes, and so does the
+ *    refusal.
  *
  * A refusal found in `start()` is thrown there and, before that, handed to a
  * `kernel:bootstrapped` handler that throws it again; a refusal the guard
  * finds is kept and thrown at `kernel:bootstrapped` too. A throw there fails
- * `bootstrap()` before `kernel:listening` on every kernel, so a kernel that
- * tolerates a failed `start()` (`ObjectKernel` with `rollbackOnFailure:
- * false`) still never serves.
+ * `bootstrap()` before `kernel:listening`, so a kernel that tolerates a
+ * failed `start()` (`ObjectKernel` with `rollbackOnFailure: false`) still
+ * never serves. Two boots complete all the same, each with the guard still
+ * refusing the writes it holds: one that tolerates a failed `start()` and
+ * also withholds its boot-phase hooks (`bootPhaseHooks: false`), and one in
+ * which the read the judgement makes in `start()` fails, which is that
+ * read's error and not a refusal, so it is not handed on (the guard rethrows
+ * it at each write it holds).
+ *
+ * The CLI composes this plugin for a schema command's declarations
+ * (`os migrate plan`, `apply` and their siblings) with `start()` suppressed
+ * and its lifecycle hooks withheld. There nothing binds the settings engine,
+ * so nothing converts but under a pin: under one, the guard has it judged at
+ * the first write and leaves, or stays and refuses every write of a home
+ * amount or a rate when it differs from a record; unpinned, no guard is
+ * raised. The boot itself is not refused there.
  *
  * An engine that is published after this plugin's `start()` is armed when
  * `kernel:ready` finds it, and judged at `kernel:bootstrapped` like any other.
@@ -106,6 +126,12 @@ export class HomeCurrencyBoot {
   private bound = false;
   /** `kernel:bootstrapped` has judged and found nothing: the guard stands down. */
   private settled = false;
+  /** A verdict the pin decides found nothing: no write in this process can differ, so the guard is not raised again. */
+  private cleared = false;
+  /** Before the settings engine binds, a verdict found no pin in force: nothing converts until it binds. */
+  private quietUntilBound = false;
+  /** The guard is on the engine's hook set. */
+  private guardRaised = false;
   /** `start()` asked for its refusal: this boot is judged at `kernel:bootstrapped`. */
   private started = false;
   private refusal: Error | undefined;
@@ -119,32 +145,31 @@ export class HomeCurrencyBoot {
 
   /**
    * `init()`, `start()`, or `kernel:ready` for an engine published after this
-   * plugin started: arm the guard ahead of every write of a home amount or a
-   * rate. Idempotent; nothing is armed once the boot has been judged.
+   * plugin started: take the engine, and raise the guard ahead of every write
+   * of a home amount or a rate where a write can convert under a code that
+   * differs from a record: under a pin from the start, and once the settings
+   * engine binds, under a stored value too. Before it binds, an unpinned boot
+   * converts nothing (no code is in force), so it holds nothing. Idempotent;
+   * nothing is raised once the boot has been judged.
    */
   arm(engine: unknown): void {
-    if (this.settled || this.engine || this.engineUnjudgeable || !isRecord(engine)) return;
-    if (!judgeable(engine)) {
-      this.engineUnjudgeable = true;
-      return;
+    if (this.settled || this.engineUnjudgeable) return;
+    if (!this.engine) {
+      if (!isRecord(engine)) return;
+      if (!judgeable(engine)) {
+        this.engineUnjudgeable = true;
+        return;
+      }
+      this.engine = engine;
     }
-    this.engine = engine;
-    if (typeof engine.registerHook !== 'function') return;
-    engine.unregisterHooksByPackage?.(HOME_CURRENCY_GUARD_HOOK_PACKAGE);
-    const guard = async (context: unknown) => {
-      if (this.settled) return;
-      const object = isRecord(context) ? context.object : undefined;
-      if (!usesHomeCurrency(engine, object)) return;
-      const refusal = await this.earlyVerdict();
-      if (refusal) throw refusal;
-    };
-    engine.registerHook('beforeInsert', guard, { packageId: HOME_CURRENCY_GUARD_HOOK_PACKAGE });
-    engine.registerHook('beforeUpdate', guard, { packageId: HOME_CURRENCY_GUARD_HOOK_PACKAGE });
+    if (this.cleared || (!this.bound && (this.quietUntilBound || !this.pinned()))) return;
+    this.raiseGuard();
   }
 
   /**
    * `start()`: the refusal when a pin in force differs from a record, kept so
-   * `kernel:bootstrapped` throws it again; `undefined` when none does.
+   * `kernel:bootstrapped` throws it again; `undefined` when none does. A pin
+   * that differs from no record takes the guard off the engine here.
    */
   async refusalBeforeBind(): Promise<Error | undefined> {
     this.started = true;
@@ -152,14 +177,30 @@ export class HomeCurrencyBoot {
   }
 
   /**
-   * `kernel:bootstrapped` of a boot whose `start()` never ran (the CLI's
-   * declaration boot suppresses it): nothing judges there, so the guard
-   * leaves the engine as it does after a judgement.
+   * `kernel:bootstrapped` of a boot whose `start()` never ran (a boot that
+   * suppresses it and still dispatches the phase): nothing else judges there,
+   * so the pin is judged now. On a pin that differs from a record, or a
+   * refusal the guard already found, the guard stays and keeps refusing the
+   * writes it holds; otherwise it leaves the engine. Never fails the boot: a
+   * read that fails leaves the guard in place, and the guard rethrows it at
+   * the next write it holds.
+   *
+   * The CLI's declaration boot withholds this phase from the settings plugin
+   * (every hook, or the phases after the declarations), so there the guard
+   * itself has the pin judged at the first write of any object
+   * ({@link raiseGuard}), and leaves the same way.
    */
-  standDownUnjudged(): void {
-    if (this.started) return;
-    this.settled = true;
-    this.engine?.unregisterHooksByPackage?.(HOME_CURRENCY_GUARD_HOOK_PACKAGE);
+  async standDownUnjudged(): Promise<void> {
+    if (this.started || this.refusal) return;
+    if (!this.guardRaised) {
+      this.settled = true;
+      return;
+    }
+    try {
+      await this.earlyVerdict();
+    } catch {
+      // Kept: the guard rethrows it at the next write it holds.
+    }
   }
 
   /**
@@ -175,6 +216,7 @@ export class HomeCurrencyBoot {
     if (this.engineUnjudgeable) throw this.keep(new HomeCurrencyUnjudgeableError());
     if (!this.engine) return;
     this.bound = true;
+    this.arm(this.engine);
     if (!this.opts.write) return;
     this.unsubscribe?.();
     this.unsubscribe = this.opts.host.subscribe('localization', (event) => {
@@ -219,14 +261,14 @@ export class HomeCurrencyBoot {
     // The guard held the boot's own writers and would pass every later write
     // untouched, so it leaves the engine's hook set now: an object-wide
     // update hook sends every predicate update down the per-row path.
-    this.engine?.unregisterHooksByPackage?.(HOME_CURRENCY_GUARD_HOOK_PACKAGE);
+    this.lowerGuard();
   }
 
   /** Teardown: stop listening for changes of the currency, and take every hook this boot registered. */
   dispose(): void {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
-    this.engine?.unregisterHooksByPackage?.(HOME_CURRENCY_GUARD_HOOK_PACKAGE);
+    this.lowerGuard();
     this.engine?.unregisterHooksByPackage?.(HOME_CURRENCY_RECORD_HOOK_PACKAGE);
   }
 
@@ -257,11 +299,52 @@ export class HomeCurrencyBoot {
     return this.refusal;
   }
 
+  /** Is `OS_LOCALIZATION_CURRENCY` set at all (whether its value is a currency is the verdict's to read)? */
+  private pinned(): boolean {
+    return typeof this.opts.env[HOME_CURRENCY_ENV] === 'string';
+  }
+
+  /**
+   * The guard: an object-wide `beforeInsert` / `beforeUpdate` hook that
+   * refuses a write of a home amount or a rate while the verdict finds a
+   * record that differs. Before the settings engine binds it is raised only
+   * under a pin, and any write it sees has that pin judged, off the write's
+   * own path where the object uses no currency, so the guard leaves the
+   * engine at the first write once nothing differs, on a boot that never
+   * reaches `kernel:bootstrapped` too.
+   */
+  private raiseGuard(): void {
+    const engine = this.engine;
+    if (this.guardRaised || !engine || typeof engine.registerHook !== 'function') return;
+    engine.unregisterHooksByPackage?.(HOME_CURRENCY_GUARD_HOOK_PACKAGE);
+    const guard = async (context: unknown) => {
+      if (!this.guardRaised) return;
+      const object = isRecord(context) ? context.object : undefined;
+      if (!usesHomeCurrency(engine, object)) {
+        if (!this.bound) this.earlyVerdict().catch(() => undefined);
+        return;
+      }
+      const refusal = await this.earlyVerdict();
+      if (refusal) throw refusal;
+    };
+    engine.registerHook('beforeInsert', guard, { packageId: HOME_CURRENCY_GUARD_HOOK_PACKAGE });
+    engine.registerHook('beforeUpdate', guard, { packageId: HOME_CURRENCY_GUARD_HOOK_PACKAGE });
+    this.guardRaised = true;
+  }
+
+  private lowerGuard(): void {
+    this.guardRaised = false;
+    this.engine?.unregisterHooksByPackage?.(HOME_CURRENCY_GUARD_HOOK_PACKAGE);
+  }
+
   /**
    * The refusal half, judged once per binding state: before the settings
    * engine binds, against a pin alone (asked only where the variable is set,
    * so an unpinned boot reads no setting early); after, against every value in
-   * force.
+   * force. A refusal is kept, and the guard with it. Nothing differing takes
+   * the guard off the engine for good where the pin decided (no write in this
+   * process can then differ), and until the settings engine binds where no pin
+   * is in force before it binds.
    */
   private earlyVerdict(): Promise<Error | undefined> {
     if (this.refusal) return Promise.resolve(this.refusal);
@@ -270,9 +353,18 @@ export class HomeCurrencyBoot {
     if (this.early && this.early.bound === this.bound) return this.early.verdict;
     const bound = this.bound;
     const verdict = (async (): Promise<Error | undefined> => {
-      if (!bound && typeof this.opts.env[HOME_CURRENCY_ENV] !== 'string') return undefined;
-      const mismatches = await findHomeCurrencyMismatches(this.opts.host, engine, { pinOnly: !bound });
-      return mismatches.length > 0 ? this.keep(new HomeCurrencyChangedError(mismatches)) : undefined;
+      if (!bound && !this.pinned()) return undefined;
+      const { mismatches, pinDecides } = await findHomeCurrencyMismatches(this.opts.host, engine, { pinOnly: !bound });
+      if (mismatches.length > 0) return this.keep(new HomeCurrencyChangedError(mismatches));
+      if (pinDecides) {
+        this.cleared = true;
+        this.lowerGuard();
+      } else if (!bound) {
+        this.quietUntilBound = true;
+        // Raised again by `bind()`, unless it has bound while this was read.
+        if (!this.bound) this.lowerGuard();
+      }
+      return undefined;
     })();
     this.early = { bound, verdict };
     return verdict;

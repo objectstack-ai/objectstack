@@ -48,11 +48,14 @@
  *
  *  - **A boot that repairs nothing.** The CLI's one-shot boot that starts
  *    the settings service declares `runPlatformMigrations: false`: it writes
- *    only the change its operator confirmed (`os migrate plan` / `apply`
- *    compose the service without starting it, and are not judged). There the check still judges, and still refuses a mismatch
- *    against a record that exists, but it records nothing
- *    ({@link HomeCurrencyJudgeOptions.write}), and the first-use hooks are not
- *    bound: the next serving boot records.
+ *    only the change its operator confirmed. There the check still judges,
+ *    and still refuses a mismatch against a record that exists, but it
+ *    records nothing ({@link HomeCurrencyJudgeOptions.write}), and the
+ *    first-use hooks are not bound: the next serving boot records. The
+ *    schema commands (`os migrate plan`, `apply` and their siblings) compose
+ *    the service without starting it: there only a pin converts, and a write
+ *    of a rate or a home amount is refused under one that differs from a
+ *    record (`localization-currency-boot.ts`).
  *
  *  - **A table not there yet.** A boot that defers its DDL (the CLI's
  *    read-only commands) meets a database whose `sys_platform_setting`,
@@ -398,6 +401,18 @@ async function mismatchesOf(
   return mismatches;
 }
 
+/** The refusal half's answer ({@link findHomeCurrencyMismatches}). */
+export interface HomeCurrencyRefusalVerdict {
+  mismatches: HomeCurrencyMismatch[];
+  /**
+   * A pin in force answered every record, or the host carries no
+   * `localization.currency` at all: the same answer before the settings
+   * engine binds and after, so it holds for the rest of the process (only a
+   * record can change it, and this process records nothing but the pin).
+   */
+  pinDecides: boolean;
+}
+
 /**
  * Judge every record against the value in force: the refusal half, which
  * reads no usage. `pinOnly`: judge only against a pin in force (before the
@@ -408,10 +423,11 @@ export async function findHomeCurrencyMismatches(
   host: HomeCurrencyRecordHost,
   engine: HomeCurrencyRecordEngine,
   options: { pinOnly?: boolean } = {},
-): Promise<HomeCurrencyMismatch[]> {
+): Promise<HomeCurrencyRefusalVerdict> {
   const pin = await pinOrNoSetting(host);
-  if (pin === undefined || (pin === null && options.pinOnly)) return [];
-  return mismatchesOf(host, await readRecords(engine), pin);
+  if (pin === undefined) return { mismatches: [], pinDecides: true };
+  if (pin === null && options.pinOnly) return { mismatches: [], pinDecides: false };
+  return { mismatches: await mismatchesOf(host, await readRecords(engine), pin), pinDecides: pin !== null };
 }
 
 /** How one boot judges the home currency. */
@@ -650,12 +666,20 @@ export function usesHomeCurrency(engine: CurrencyUsageEngine, objectName: unknow
  * currency in force (once: `recordOnce` keeps the first); after an exchange
  * rate row is deleted, drop the record if nothing uses the currency any more.
  *
- * No update hook: a row is inserted before it is updated, so its insert, or
- * the boot that found it in use, has recorded its organization already, and
- * an object-wide update hook would send every predicate update of every
- * object down the engine's per-row path and its row ceiling. The insert hook
- * is object-wide because an object can come to declare a home amount after
- * the boot; the insert path reads no row set for a hook.
+ * No update hook: an object-wide update hook would send every predicate
+ * update of every object down the engine's per-row path and its row ceiling.
+ * So an update that is itself the first use is recorded at that
+ * organization's next insert, or at the next boot: an object that comes to
+ * declare a home amount at run time over rows it already holds, and rows
+ * inserted while no currency was in force and updated after one was set. The
+ * insert hook is object-wide because an object can come to declare a home
+ * amount after the boot; the insert path reads no row set for a hook.
+ *
+ * Each use reads the organization's record by key, and records only where
+ * there is none: a record is dropped from outside these hooks too (the
+ * Settings lift, another replica), so nothing this process remembers can
+ * stand in for the read. Uses of one organization that land while its read
+ * runs share it, and one more read follows them.
  *
  * The work runs once the writer's unit commits (`runAfterOpenUnitsCommit`), so
  * it never joins, waits on or fails the business write. A failure leaves the
@@ -670,8 +694,11 @@ export function bindHomeCurrencyRecordHooks(
 ): boolean {
   if (typeof engine.registerHook !== 'function') return false;
   engine.unregisterHooksByPackage?.(HOME_CURRENCY_RECORD_HOOK_PACKAGE);
-  // The organizations recorded by this process: past the first, a write pays one lookup.
-  const recordedHere = new Set<string>();
+  // The record each key's existing row was last held against the value in
+  // force, by row id: a row dropped and recorded again has a new id.
+  const heldAgainst = new Map<string, unknown>();
+  // The key whose use is being judged, and whether another landed meanwhile.
+  const judging = new Map<string, { again: boolean; done: Promise<void> }>();
   const afterCommit = async (work: () => Promise<void>): Promise<void> => {
     if (typeof engine.runAfterOpenUnitsCommit === 'function') {
       engine.runAfterOpenUnitsCommit(() => {
@@ -682,6 +709,14 @@ export function bindHomeCurrencyRecordHooks(
     await work();
   };
 
+  const reportDiffering = (organizationId: string | null, recorded: string, inForce: InForce): void => {
+    reportError(
+      logger,
+      `SettingsServicePlugin: ${mismatchLine({ organizationId, recorded, inForce: inForce.value, source: inForce.source })} ` +
+        'The next boot will refuse to start until the two agree.',
+    );
+  };
+
   const recordFirstUse = async (organizationId: string | null): Promise<void> => {
     const key = homeCurrencyRecordKey(organizationId);
     try {
@@ -689,14 +724,7 @@ export function bindHomeCurrencyRecordHooks(
       // No code in force: nothing can be converted, so there is nothing to record.
       if (inForce.value === null) return;
       const recorded = await host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, key, inForce.value);
-      recordedHere.add(key);
-      if (recorded !== inForce.value) {
-        reportError(
-          logger,
-          `SettingsServicePlugin: ${mismatchLine({ organizationId, recorded: String(recorded), inForce: inForce.value, source: inForce.source })} ` +
-            'The next boot will refuse to start until the two agree.',
-        );
-      }
+      if (recorded !== inForce.value) reportDiffering(organizationId, String(recorded), inForce);
     } catch (err: any) {
       reportError(
         logger,
@@ -706,17 +734,58 @@ export function bindHomeCurrencyRecordHooks(
     }
   };
 
-  const liftIfUnused = async (organizationId: string | null): Promise<void> => {
+  /** One use: read the key's record; record where there is none, and hold a row not yet held against the value in force. */
+  const judgeUse = async (organizationId: string | null): Promise<void> => {
     const key = homeCurrencyRecordKey(organizationId);
+    let record: StoredRecord | undefined;
     try {
-      // Forgotten first: a use that lands from here on records afresh rather
-      // than trusting a record this may be about to drop.
-      recordedHere.delete(key);
+      record = await readRecord(engine, organizationId);
+      if (record && heldAgainst.get(key) === record.id) return;
+      if (record) {
+        const inForce = await inForceOf(host, organizationId);
+        if (inForce.value !== null && inForce.value !== record.value) reportDiffering(organizationId, record.value, inForce);
+        heldAgainst.set(key, record.id);
+        return;
+      }
+    } catch (err: any) {
+      reportError(
+        logger,
+        `SettingsServicePlugin: the home-currency record of ${whoOf(organizationId, false)} was not read at its use ` +
+          `(${err?.message ?? err}). Until the next boot records it, a change of ${HOME_CURRENCY_ENV} would not be refused at boot.`,
+      );
+      return;
+    }
+    await recordFirstUse(organizationId);
+  };
+
+  const onUse = (organizationId: string | null): Promise<void> => {
+    const key = homeCurrencyRecordKey(organizationId);
+    const running = judging.get(key);
+    if (running) {
+      running.again = true;
+      return running.done;
+    }
+    const entry = { again: false, done: Promise.resolve() };
+    entry.done = (async () => {
+      try {
+        do {
+          entry.again = false;
+          await judgeUse(organizationId);
+        } while (entry.again);
+      } finally {
+        judging.delete(key);
+      }
+    })();
+    judging.set(key, entry);
+    return entry.done;
+  };
+
+  const liftIfUnused = async (organizationId: string | null): Promise<void> => {
+    try {
       if (await isKeyUsed(engine, organizationId)) return;
       const record = await readRecord(engine, organizationId);
       if (!record) return;
       await dropRecord(engine, record, logger, 'its last exchange rate was deleted');
-      recordedHere.delete(key);
       // A use that landed while the record was read and dropped found it still
       // there and recorded nothing: if the currency is used again, record it.
       if (await isKeyUsed(engine, organizationId)) await recordFirstUse(organizationId);
@@ -736,9 +805,8 @@ export function bindHomeCurrencyRecordHooks(
     const said = organizationOfRow(ctx.result) ?? organizationOfRow(isRecord(ctx.input) ? ctx.input.data : undefined);
     // An inserted row that names no organization belongs to none.
     const organizationId = said === undefined ? null : said;
-    if (recordedHere.has(homeCurrencyRecordKey(organizationId))) return;
     if (!usesHomeCurrency(engine, ctx.object)) return;
-    await afterCommit(() => recordFirstUse(organizationId));
+    await afterCommit(() => onUse(organizationId));
   };
   engine.registerHook('afterInsert', onInsert, { packageId: HOME_CURRENCY_RECORD_HOOK_PACKAGE });
   if (typeof engine.delete === 'function') {
