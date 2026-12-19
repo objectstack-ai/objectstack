@@ -152,12 +152,13 @@ describe('ObjectFieldInspector — the related list on the parent (relatedList /
   });
 
   it.each([
+    // The inline-edited row (the FK's `inlineEdit: 'grid'`) left with the key
+    // in spec 19.1.0 (objectstack#41414): the form factor is the parent's
+    // placing group's now, so the FK has nothing left to vary here.
     ['a plain master_detail', {}],
-    ['an inline-edited master_detail', { inlineEdit: 'grid' }],
   ])('%s with no relatedList reads as shown; 「不显示」 writes false, 「显示」 clears it (objectstack#35889, #41413)', (_name, keys) => {
-    // A `master_detail` FK that declares no `relatedList` is a tab,
-    // `inlineEdit` or not; only a field group of the parent makes it a body
-    // table.
+    // A `master_detail` FK that declares no `relatedList` is a tab; only a
+    // field group of the parent makes it a body table.
     const drafts: Row[] = [];
     render(<Designer initial={taskWith({ type: 'master_detail', label: 'Lead', reference: 'lead', ...keys })} drafts={drafts} />);
     expect(radio('shown').getAttribute('aria-checked')).toBe('true');
