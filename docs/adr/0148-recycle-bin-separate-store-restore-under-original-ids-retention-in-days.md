@@ -405,9 +405,13 @@ of days and a default; the plan that maps to those days lives in the host that c
 - **One extra read and one extra write per delete** (the snapshot), visible on hosted Turso. Bounded by one snapshot
   write per operation; bulk delete is a later item with its own cap.
 - **Bin storage** is real storage until purge, counted and shown separately.
-- **Restore is best-effort by design**: the three refusals are permanent for that entry (a taken unique value, a
-  purged parent, an uninstalled package) and the person is told why rather than given a forced write. The fourth, a
-  parent that is in the bin, is not: it names the parent's entry, and restoring that entry first clears it.
+- **Restore is best-effort by design**: of D2's five refusals, the first three are permanent for that entry (a taken
+  unique value, a purged parent, an uninstalled package) and the person is told why rather than given a forced write.
+  The fourth, a parent that is in the bin, is not: it names the parent's entry, and restoring that entry first clears
+  it. The fifth, an approval the delete ended (`RESTORE_APPROVAL_CANCELLED`, added by the maintainer's rulings on
+  #41580, records [`7837998442`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7837998442)
+  and [`7853980586`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7853980586)), is
+  permanent for that entry like the first three: it names the row whose snapshot still reads `pending`.
 - **Forward-only**: nothing deleted before the engine slice lands is in the bin.
 - A restore brings a record back without its secret-channel values until the later item holds them.
 
