@@ -47,6 +47,7 @@ import type { ObjectAccessScope, ObjectPermission, FieldPermission } from '@obje
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
+import { readFieldRow } from '../field-row-bits.js';
 
 /**
  * Boolean capabilities, in matrix-column order.
@@ -296,28 +297,32 @@ export function PermissionPreview({ name, draft, locale }: MetadataPreviewProps)
                   <div key={obj} className="px-2.5 py-2">
                     <div className="font-mono text-[11px] mb-1">{obj}</div>
                     <ul className="flex flex-wrap gap-1">
-                      {entries.map(({ field, perm }) => (
-                        <li
-                          key={field}
-                          className="inline-flex items-center gap-1 rounded border bg-muted/30 px-1.5 py-0.5"
-                          title={`readable=${perm.readable !== false}, editable=${!!perm.editable}${perm.when ? `, when=${perm.when}` : ''}`}
-                        >
-                          <span className="font-mono">{field}</span>
-                          {perm.readable === false ? (
-                            <span className="text-[9px] uppercase text-red-700">
-                              {tr('engine.permissionPreview.fls.hidden', locale)}
-                            </span>
-                          ) : perm.editable === true ? (
-                            <span className="text-[9px] uppercase text-emerald-700">
-                              {tr('engine.permissionPreview.fls.editable', locale)}
-                            </span>
-                          ) : (
-                            <span className="text-[9px] uppercase text-amber-700">
-                              {tr('engine.permissionPreview.fls.readOnly', locale)}
-                            </span>
-                          )}
-                        </li>
-                      ))}
+                      {entries.map(({ field, perm }) => {
+                        // The bits as the runtime's field merge reads the stored row.
+                        const bits = readFieldRow(perm);
+                        return (
+                          <li
+                            key={field}
+                            className="inline-flex items-center gap-1 rounded border bg-muted/30 px-1.5 py-0.5"
+                            title={`readable=${bits.readable}, editable=${bits.editable}${perm.when ? `, when=${perm.when}` : ''}`}
+                          >
+                            <span className="font-mono">{field}</span>
+                            {!bits.readable ? (
+                              <span className="text-[9px] uppercase text-red-700">
+                                {tr('engine.permissionPreview.fls.hidden', locale)}
+                              </span>
+                            ) : bits.editable ? (
+                              <span className="text-[9px] uppercase text-emerald-700">
+                                {tr('engine.permissionPreview.fls.editable', locale)}
+                              </span>
+                            ) : (
+                              <span className="text-[9px] uppercase text-amber-700">
+                                {tr('engine.permissionPreview.fls.readOnly', locale)}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ))}

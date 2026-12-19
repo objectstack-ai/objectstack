@@ -53,6 +53,7 @@ import {
   objectGrantGroups,
   orderPositions,
   otherPositionsUsing,
+  peopleCountReasonOf,
   sourceOf,
   type PackageFacts,
   type ServedPosition,
@@ -400,5 +401,15 @@ describe('the delegated administrators who lose reach (delegatesLosingReach, ADR
     expect(delegatesLosingReach(before, after, sets)).toEqual([
       { delegateSet: 'showcase_field_ops_delegate', offList: ['showcase_manager'] },
     ]);
+  });
+});
+
+describe('why a position has no people count, by its kind (peopleCountReasonOf)', () => {
+  it('the guest anchor, the platform administrator and every other position each have their own reason', () => {
+    expect(peopleCountReasonOf('guest')).toBe('guest');
+    expect(peopleCountReasonOf('platform_admin')).toBe('platform');
+    for (const name of ['everyone', 'org_admin', 'sales_rep', 'platform_admin_x']) {
+      expect(peopleCountReasonOf(name), name).toBe('unknown');
+    }
   });
 });

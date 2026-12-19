@@ -1834,6 +1834,11 @@ const STUDIO_EN: Record<string, string> = {
     'This list did not load, so it is not a statement that no options exist. Reload the editor to ask again.',
   'engine.form.none': '— None —',
   'engine.form.notInObject': '(not in object)',
+  // objectstack#41517 — a field picker row that declares accepted field types:
+  // the flag on a stored field of another type, and the empty placeholder when
+  // the bound object has fields but none of those types.
+  'engine.form.fieldTypeNotAccepted': '(type not accepted here)',
+  'engine.form.noAcceptedField': 'No field of an accepted type',
   // The flags a designer picker puts on a STORED value its roster does not
   // offer (objectui#9652). Each is a bare suffix, like `notInObject` above,
   // which `widgets.tsx` draws in a muted span of its own. A picker that shows
@@ -5624,6 +5629,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.runs.webSearchesN': 'Web searches: {count}',
   'engine.agentRun.reason.webSearchUnavailable': 'this agent is set to search the web, and this environment cannot give the run a web search',
   'engine.agentRun.reason.webSearchUnavailableHint': 'Web search needs the Allow web search switch on in Setup › AI agents, and a model whose provider offers web search. To run without it, turn web search off in the Capabilities section of the form.',
+  // Before a run: the agent's published definition asks for web search, and this environment cannot give it.
+  'engine.agentRun.webSearch.unavailableTitle': 'Web search is not available to this agent here, so a run cannot start',
+  'engine.agentRun.webSearch.cause.settingOff': 'Web search is switched off for this environment. Turn on the Allow web search switch in Setup › AI agents.',
+  'engine.agentRun.webSearch.cause.settingUnreadable': 'Whether this environment allows web search could not be read just now. Try again.',
+  'engine.agentRun.webSearch.cause.providerUnsupported': 'The model this agent runs on comes from a provider that offers no web search here. Choose a model whose provider offers web search.',
+  'engine.agentRun.webSearch.runWithout': 'To run without it, turn web search off in the Capabilities section of the form and publish, or test the saved draft.',
+  'engine.agentRun.webSearch.recheck': 'Check again',
 };
 
 export default STUDIO_EN;

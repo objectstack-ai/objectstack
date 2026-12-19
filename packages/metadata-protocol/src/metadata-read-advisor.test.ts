@@ -172,8 +172,8 @@ function stubAdvisor(advise?: (input: MetadataReadAdvisorInput) => Promise<reado
     return { advisor, inputs };
 }
 
-/** The served advisory: `path` and `message`; the warnings entry admits no `code` yet. */
-const SERVED = { path: ADVISORY.path, message: ADVISORY.message };
+/** The served advisory: `path`, `message` and its `code`, as the warnings entry admits one. */
+const SERVED = { path: ADVISORY.path, message: ADVISORY.message, code: ADVISORY.code };
 
 async function publishedSkill(services: Map<string, unknown>) {
     const h = harness(services);
@@ -335,6 +335,29 @@ describe('a host read advisor is fail-open', () => {
         expect(advisorWarnings()).toHaveLength(1);
     });
 
+    it('an entry\'s code is served when it is a non-empty string, left off otherwise; extra keys never reach the read', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        const { advisor } = stubAdvisor(async () => [
+            { path: 'tools.0', message: 'coded', code: 'rule_a', severity: 'error' },
+            { path: 'tools.1', message: 'uncoded' },
+            { path: 'tools.2', message: 'numeric code', code: 7 },
+            { path: 'tools.3', message: 'blank code', code: '  ' },
+        ]);
+        services.set(METADATA_READ_ADVISOR_SERVICE, advisor);
+
+        expect((await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP })).item._diagnostics).toEqual({
+            valid: true,
+            warnings: [
+                { path: 'tools.0', message: 'coded', code: 'rule_a' },
+                { path: 'tools.1', message: 'uncoded' },
+                { path: 'tools.2', message: 'numeric code' },
+                { path: 'tools.3', message: 'blank code' },
+            ],
+        });
+        expect(advisorWarnings()).toHaveLength(0);
+    });
+
     it('a hang serves the read as before once the bound passes, and no later', async () => {
         const services = new Map<string, unknown>();
         const { protocol } = await publishedSkill(services);
@@ -421,6 +444,23 @@ describe('withReadAdvisories folds as the publish advisories fold', () => {
         expect(withReadAdvisories(prior, [ADVISORY, ADVISORY])).toBe(prior);
         const other = { path: 'tools.0', message: 'another' };
         expect(withReadAdvisories(prior, [other, other])).toEqual({ ...prior, warnings: [SERVED, other] });
+    });
+
+    it('an advisory without a code is served without one', () => {
+        const bare = { path: 'tools.0', message: 'no rule id' };
+        const folded = withReadAdvisories(undefined, [bare]);
+        expect(folded).toEqual({ valid: true, warnings: [bare] });
+        expect(folded!.warnings![0]).not.toHaveProperty('code');
+    });
+
+    it('dedupe stays on path and message: the first entry wins as it is, its code and all', () => {
+        const recoded = { ...ADVISORY, code: 'another_rule' }; // adr0112-ok: D6c read-advisory warning code inside a 200
+        // Two advisories differing only in code: the first is served, the second dropped.
+        expect(withReadAdvisories(undefined, [ADVISORY, recoded])).toEqual({ valid: true, warnings: [SERVED] });
+        // A protocol warning without a code already carries the path and message:
+        // it is kept as it was, and the advisory's code is not merged into it.
+        const uncoded = { valid: true, warnings: [{ path: ADVISORY.path, message: ADVISORY.message }] };
+        expect(withReadAdvisories(uncoded, [ADVISORY])).toBe(uncoded);
     });
 
     it('no verdict and an advisory: valid:true with the entry; no advisories: the verdict itself', () => {

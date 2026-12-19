@@ -25,6 +25,7 @@
  * not move.
  */
 
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { ImportUnmanagedPackageRequestSchema } from '@objectstack/spec/api';
 import type {
@@ -1858,6 +1859,15 @@ export class ProtocolPackageCommitsFacet {
                         'rollback',
                     );
                     if (namedBase) throw namedBase;
+                    // [#40333] …and the type gate, as {@link rollbackMetaItem}
+                    // asks it: into `failed[]`, nothing written, the commit's
+                    // other items still revert.
+                    const wrongType = organizationCustomizationTypeRefusal(
+                        host.engine,
+                        { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: restorePackageId },
+                        'rollback',
+                    );
+                    if (wrongType) throw wrongType;
                     // [#33564] The version this restore replaces, or none when
                     // the row was deleted since and the restore writes it
                     // again: reverting the revert then removes it.
@@ -2390,6 +2400,15 @@ export class ProtocolPackageCommitsFacet {
                 'rollback',
             );
             if (namedBase) throw namedBase;
+            // [#40333, ADR-0146 D3 merge question 18] …and the type gate: a
+            // rollback writes the row its binding names, so a leftover item of
+            // another type in the organization customization package is not
+            // restored there — it stays delete-only. See
+            // `organizationCustomizationTypeRefusal`.
+            const wrongType = organizationCustomizationTypeRefusal(
+                host.engine, { type: singularType, name: request.name, packageId: rollbackPackageId }, 'rollback',
+            );
+            if (wrongType) throw wrongType;
         }
         // [ADR-0150 D3, the 2026-11-26 note] A rollback naming no package
         // that restores the package-unbound row of a name only disabled

@@ -79,15 +79,22 @@ import { RestrictionProfileNodeType, type RestrictionProfile } from '@objectstac
 import { handleRouteError, sendDeclaredFault, sendThrownError } from './error-response.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { logError } from './log.js';
+// [#41937] The object list the API-exposure gate reads, read the same way.
+import { loadObjectItems } from './meta-item-read-gate.js';
 // [#5040 E6] The `api`-metadata endpoints the OpenAPI document folds in.
 import { enrichOpenApiWithEndpoints } from './openapi-endpoints.js';
 // [#5588] The built-in route section, produced from this server's own mounted
 // routes rather than inherited from the static artifact.
-import { buildBuiltinPaths } from './openapi-builtin-paths.js';
+import { buildBuiltinPaths, toTemplatePath } from './openapi-builtin-paths.js';
 // [#5224] Enumerated is not served: the matcher's own verdict on which declared
 // endpoints the document describes.
 import { selectServedEndpoints } from './served-endpoints.js';
-import { DISCOVERY_ROUTE_KEY_TO_SERVICE_SLOTS, type RestProtocol, type RestServer } from './rest-server.js';
+import {
+    apiAccessDenialFromEnable,
+    DISCOVERY_ROUTE_KEY_TO_SERVICE_SLOTS,
+    type RestProtocol,
+    type RestServer,
+} from './rest-server.js';
 
 /**
  * The `RestServer` members {@link registerDiscoveryEndpoints} reads — every
@@ -120,6 +127,7 @@ export interface OpenApiRouteHost {
     loadOpenApiSpec: RestServer['loadOpenApiSpec'];
     getRoutes: RestServer['getRoutes'];
     resolveProtocol: RestServer['resolveProtocol'];
+    metaListSource: RestServer['metaListSource'];
     resolveEndpointMatchAuthority: RestServer['resolveEndpointMatchAuthority'];
     notifyMissingEndpointAuthority: RestServer['notifyMissingEndpointAuthority'];
     overlayDocumentationInfo: (typeof RestServer)['overlayDocumentationInfo'];
@@ -548,6 +556,88 @@ function openRestrictionProfile(spec: string): RestrictionProfile {
     };
 }
 
+/**
+ * One way a `/data/:object…` route asks the exposure gate: the operation it
+ * hands `enforceApiAccess`, and the refinement it adds.
+ */
+type ObjectRouteApiGate = {
+    readonly operation: string;
+    readonly opts?: Parameters<typeof apiAccessDenialFromEnable>[3];
+};
+
+/**
+ * [#41937] The exposure question each `/data/{object}…` operation asks at
+ * request time, keyed `METHOD suffix` where the suffix follows `/{object}`.
+ *
+ * Each row is the `enforceApiAccess(…, operation, …, opts)` call of the
+ * route's handler, copied, so the OpenAPI document leaves out exactly the
+ * operations that call refuses. A row with several gates is a route whose
+ * refinement comes from the request body: the batch route's `bulkChild` is
+ * the body's `operation`, so it is served when ANY child is.
+ * `openapi-object-expansion-gate.test.ts` drives every documented operation
+ * of a gated object through its handler and holds the two together. A
+ * `/data/{object}…` route absent here asks no exposure question, and is
+ * documented for every object.
+ */
+export const OBJECT_DATA_ROUTE_API_GATES: Readonly<Record<string, readonly ObjectRouteApiGate[]>> = {
+    'GET ': [{ operation: 'list' }],
+    'POST ': [{ operation: 'create' }],
+    'POST /query': [{ operation: 'list' }],
+    'GET /{id}': [{ operation: 'get' }],
+    'PATCH /{id}': [{ operation: 'update' }],
+    'DELETE /{id}': [{ operation: 'delete' }],
+    'POST /batch': ['create', 'update', 'upsert', 'delete'].map((bulkChild) => ({ operation: 'bulk', opts: { bulkChild } })),
+    'POST /createMany': [{ operation: 'bulk', opts: { bulkChild: 'create' } }],
+    'POST /updateMany': [{ operation: 'bulk', opts: { bulkChild: 'update' } }],
+    'POST /deleteMany': [{ operation: 'bulk', opts: { bulkChild: 'delete' } }],
+    'POST /{id}/clone': [{ operation: 'create' }],
+    'GET /{id}/field-access': [{ operation: 'get' }],
+    'POST /import': [{ operation: 'import' }],
+    'POST /import/jobs': [{ operation: 'import' }],
+    'GET /export': [{ operation: 'export' }],
+    'GET /change-owner/cascades': [{ operation: 'update' }],
+    'POST /change-owner': [{ operation: 'update' }],
+    'POST /{id}/change-owner': [{ operation: 'update' }],
+    'GET /{id}/lock': [{ operation: 'get' }],
+    'POST /locks': [{ operation: 'list' }],
+    'POST /{id}/page': [{ operation: 'get' }],
+    'GET /recycle-bin': [{ operation: 'restore' }],
+    'DELETE /recycle-bin': [{ operation: 'purge' }],
+    'POST /recycle-bin/{entryId}/restore': [{ operation: 'restore' }],
+    'DELETE /recycle-bin/{entryId}': [{ operation: 'purge' }],
+};
+
+const OPENAPI_OPERATION_KEYS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
+
+/**
+ * [#41937] The path item of `/data/{object}{suffix}` for one object, with the
+ * operations its exposure gate refuses left out — `undefined` when none is
+ * left. `enable` is the object's `enable` block as the object list carries
+ * it; the verdict is {@link apiAccessDenialFromEnable}'s, the function the
+ * request-time gate answers with.
+ */
+export function servedObjectRouteOperations(
+    def: unknown,
+    objectName: string,
+    enable: unknown,
+    suffix: string,
+): Record<string, unknown> | undefined {
+    const item = (def ?? {}) as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    let operations = 0;
+    for (const [key, value] of Object.entries(item)) {
+        if (OPENAPI_OPERATION_KEYS.has(key)) {
+            const gates = OBJECT_DATA_ROUTE_API_GATES[`${key.toUpperCase()} ${suffix}`];
+            if (gates && !gates.some((g) => apiAccessDenialFromEnable(enable, objectName, g.operation, g.opts) === null)) {
+                continue;
+            }
+            operations += 1;
+        }
+        out[key] = value;
+    }
+    return operations > 0 ? out : undefined;
+}
+
 let servedSpecVersionCache: Promise<string | undefined> | undefined;
 
 /** [#34774] The `@objectstack/spec` this process resolves, read once, as `loadOpenApiSpec` reads its manifest. */
@@ -653,13 +743,33 @@ export function registerOpenApiEndpoints(this: OpenApiRouteHost, basePath: strin
             //    templates it expands are the real ones (`/api/v1/data/
             //    {object}` and its siblings), not the phantom `/api/
             //    {object}`.
+            //
+            //    [#41937] A concrete copy carries only the operations the
+            //    object's exposure gate admits: an operation of a `/data`
+            //    route the request-time gate refuses (404
+            //    `OBJECT_API_DISABLED`, 405 `OBJECT_API_METHOD_NOT_ALLOWED`)
+            //    is left out, and a path left with no operation is not
+            //    emitted. The verdict is `apiAccessDenialFromEnable`'s —
+            //    the function `enforceApiAccess` answers with — asked with
+            //    the operation each route gates under
+            //    ({@link OBJECT_DATA_ROUTE_API_GATES}).
             try {
                 const items = await protocol?.getMetaItems?.({ type: 'object' }).catch(() => null) as any;
-                const objects: string[] = Array.isArray(items?.items)
-                    ? items.items.map((i: any) => i?.name).filter(Boolean)
-                    : Array.isArray(items)
-                      ? items.map((i: any) => i?.name).filter(Boolean)
-                      : [];
+                const list: any[] = Array.isArray(items?.items)
+                    ? items.items
+                    : Array.isArray(items) ? items : [];
+                const objects: string[] = list.map((i: any) => i?.name).filter(Boolean);
+                // The `enable` blocks come from the list the gate itself reads
+                // (`metaListSource` → `loadObjectItems`, the execution face),
+                // not from the served list above. An object that list does not
+                // carry is judged as the gate judges an unknown one: served.
+                const enableByName = new Map<string, unknown>();
+                if (objects.length > 0 && protocol) {
+                    for (const item of await loadObjectItems(this.metaListSource(protocol, environmentId))) {
+                        if (item && typeof item.name === 'string') enableByName.set(item.name, item.enable);
+                    }
+                }
+                const objectDataTemplate = `${toTemplatePath(`${basePath}${this.config.crud.dataPrefix}`)}/{object}`;
                 if (objects.length > 0 && enriched.paths) {
                     const expanded: Record<string, unknown> = {};
                     for (const [p, def] of Object.entries(enriched.paths)) {
@@ -668,8 +778,14 @@ export function registerOpenApiEndpoints(this: OpenApiRouteHost, basePath: strin
                             // that wants the generic shape, and emit one
                             // concrete copy per registered object.
                             expanded[p] = { ...(def as object), 'x-template': true };
+                            const suffix = p.startsWith(objectDataTemplate)
+                                ? p.slice(objectDataTemplate.length)
+                                : undefined;
                             for (const obj of objects) {
-                                expanded[p.replace('{object}', obj)] = def;
+                                const served = suffix === undefined || !enableByName.has(obj)
+                                    ? def
+                                    : servedObjectRouteOperations(def, obj, enableByName.get(obj), suffix);
+                                if (served) expanded[p.replace('{object}', obj)] = served;
                             }
                         } else {
                             expanded[p] = def;

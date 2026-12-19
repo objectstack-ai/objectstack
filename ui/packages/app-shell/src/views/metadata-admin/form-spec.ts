@@ -190,6 +190,13 @@ export interface FormFieldSpec {
    * not a free widening here.
    */
   dependsOn?: string | string[];
+  /**
+   * The spec's `FormField.acceptedFieldTypes` (objectstack#41517): the field
+   * types a `field-ref` / `field-multi` row offers. Absent, every field of the
+   * bound object is offered. `string`, like `type` above: the picker compares
+   * it with the served catalog's field type, a string.
+   */
+  acceptedFieldTypes?: readonly string[];
   maxLength?: number;
   minLength?: number;
   min?: number;

@@ -36,6 +36,7 @@ const EN = {
   'list.new': 'New position',
   'people.unknown': 'No count: you may not read who holds positions, or no organization is active.',
   'people.guest': 'No count: guests are visitors who are not signed in, so nobody holds this position by name.',
+  'people.platform': 'No count: the platform administrator is a platform operations identity, not a position members of this organization hold.',
 
   'source.builtin': 'Built-in',
   'source.own': 'Own',
@@ -286,6 +287,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'list.new': '新建岗位',
   'people.unknown': '无法统计：你不能查看谁担任岗位，或当前没有组织。',
   'people.guest': '不计人数：访客是未登录的访问者，没有具体的人担任这个岗位。',
+  'people.platform': '不计人数：平台管理员是平台运维身份，不由本组织的成员担任。',
 
   'source.builtin': '内置',
   'source.own': '自建',

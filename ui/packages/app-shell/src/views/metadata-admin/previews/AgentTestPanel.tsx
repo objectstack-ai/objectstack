@@ -40,10 +40,21 @@
  * button off until `resetsAt`; with either, a credit pack or an upgrade can free
  * the week sooner, so Run stays available (a retry against a still-spent week
  * is refused before the model, at no cost).
+ *
+ * Web search, said before the run (ruling A on objectstack#42089): the panel
+ * reads `GET .../web-search` (`AiAgentWebSearchAvailabilitySchema`). When the
+ * published definition asks for web search and this environment cannot give
+ * it, a published run is not offered: the panel says which fix applies,
+ * worded from `cause` (the answer's `message` is worded for a refused run), and
+ * how to run without it. Only an answer the contract describes is acted on: a
+ * read that fails or does not parse keeps nothing off, because the run route
+ * still refuses such a run with `web_search_unavailable`. A draft run is never
+ * held here: the answer is about the published definition, and the route
+ * judges the draft's own setting when it runs.
  */
 
 import * as React from 'react';
-import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Globe, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
 import { Button, Input, Switch, cn } from '@object-ui/components';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
@@ -55,6 +66,7 @@ import {
   type AiAgentRunRequest,
   type AiAgentRunResponse,
   type AiAgentRun,
+  type AiAgentWebSearchUnavailableCause,
 } from '@objectstack/spec/api';
 import { t as tr, tFormat } from '../i18n.js';
 import { isZhLocale } from '../schema-field-label.js';
@@ -62,6 +74,9 @@ import {
   formatRunSeconds,
   isAllowanceRefusal,
   runAgent,
+  useAgentWebSearch,
+  useReloadOnReturn,
+  webSearchUnavailableCause,
   type AgentRunCallResult,
   type AgentRunRefusal,
   type AgentRunsState,
@@ -122,7 +137,15 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
   const isDraft = version === 'draft';
   const previewOnly = isDraft || previewSwitch;
   const notConfigured = runsState.status === 'not_configured';
-  const canRun = !!writeBack && !notConfigured && !running && spentUntil == null && recordId.trim().length > 0;
+  // Bumped to re-read web-search availability: after a run, on "Check again", and on coming back to the page.
+  const [webSearchReload, setWebSearchReload] = React.useState(0);
+  const webSearchState = useAgentWebSearch(agentName, !!writeBack && !notConfigured, webSearchReload);
+  const webSearchCause = isDraft ? null : webSearchUnavailableCause(webSearchState);
+  const recheckWebSearch = React.useCallback(() => setWebSearchReload((n) => n + 1), []);
+  // The fixes are made elsewhere (Setup, the form), so a held run re-reads when the person comes back.
+  useReloadOnReturn(webSearchCause != null, recheckWebSearch);
+  const canRun =
+    !!writeBack && !notConfigured && !running && spentUntil == null && webSearchCause == null && recordId.trim().length > 0;
 
   const onRun = async () => {
     if (!canRun) return;
@@ -133,7 +156,10 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
     setRunning(false);
     setOutcome({ result, recordId: id });
     setSpentUntil(result.kind === 'refused' ? allowanceSpentUntil(result.error) : null);
-    if (result.kind !== 'offline') onRunEnded?.();
+    if (result.kind !== 'offline') {
+      onRunEnded?.();
+      recheckWebSearch();
+    }
   };
 
   if (!writeBack) {
@@ -243,6 +269,10 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
         )}
       </div>
 
+      {webSearchCause && !notConfigured && (
+        <WebSearchUnavailableNotice cause={webSearchCause} onRecheck={recheckWebSearch} locale={locale} />
+      )}
+
       {/* Run */}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <Button type="button" className="h-11 gap-2 sm:h-10" disabled={!canRun} onClick={onRun} data-testid="agent-test-run">
@@ -349,6 +379,43 @@ export function NotConfiguredNotice({ locale }: { locale?: string }) {
       title={tr('engine.agentRun.notConfigured.title', locale)}
       body={tr('engine.agentRun.notConfigured.body', locale)}
     />
+  );
+}
+
+const WEB_SEARCH_CAUSE_KEY: Record<AiAgentWebSearchUnavailableCause, string> = {
+  setting_off: 'engine.agentRun.webSearch.cause.settingOff',
+  setting_unreadable: 'engine.agentRun.webSearch.cause.settingUnreadable',
+  provider_unsupported: 'engine.agentRun.webSearch.cause.providerUnsupported',
+};
+
+/** The panel's own words for why web search is not available, from `cause` (never the host's refusal `message`). */
+export function webSearchCauseText(cause: AiAgentWebSearchUnavailableCause, locale?: string): string {
+  return tr(WEB_SEARCH_CAUSE_KEY[cause], locale);
+}
+
+/** Before a run: the published definition asks for web search and this environment cannot give it. */
+function WebSearchUnavailableNotice({
+  cause,
+  onRecheck,
+  locale,
+}: {
+  cause: AiAgentWebSearchUnavailableCause;
+  onRecheck: () => void;
+  locale?: string;
+}) {
+  return (
+    <Notice
+      testId="agent-test-web-search-unavailable"
+      icon={Globe}
+      tone="amber"
+      title={tr('engine.agentRun.webSearch.unavailableTitle', locale)}
+      body={webSearchCauseText(cause, locale)}
+    >
+      <p className="text-sm leading-relaxed text-muted-foreground">{tr('engine.agentRun.webSearch.runWithout', locale)}</p>
+      <Button type="button" variant="outline" size="sm" className="mt-1 h-9" onClick={onRecheck}>
+        {tr('engine.agentRun.webSearch.recheck', locale)}
+      </Button>
+    </Notice>
   );
 }
 
