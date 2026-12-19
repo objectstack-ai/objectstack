@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 40 |
-| Object name statically decidable | 34 |
+| Write call sites | 41 |
+| Object name statically decidable | 35 |
 | Object name chosen at run time | 6 |
 | Object name spelled inline | 0 |
-| Object name spelled through a `const` | 34 |
+| Object name spelled through a `const` | 35 |
 | Object name is an `object: string` parameter | 1 |
 | Object name is some other run-time expression | 5 |
-| Against a tenancy-enabled object | 34 |
+| Against a tenancy-enabled object | 35 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 40 |
+| Threading a tenant context | 41 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 31 |
+| Threading a decidably elevated (`isSystem`) context | 32 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 9 |
-| Receiver carried a readable engine type | 30 |
+| Receiver carried a readable engine type | 31 |
 | Receiver erased, placed by the object NAME | 10 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -67,7 +67,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/services/service-automation/src/flow-dispatch-store.ts` | `insert` | `sys_flow_dispatch` | enabled | elevated | 1 |
 | `packages/services/service-automation/src/flow-dispatch-store.ts` | `update` | `sys_flow_dispatch` | enabled | elevated | 1 |
 | `packages/services/service-automation/src/stored-reference-package-backfill.ts` | `update` | `object` | undecidable | elevated | 1 |
-| `packages/services/service-automation/src/suspended-run-store.ts` | `delete` | `sys_automation_run` | enabled | elevated | 3 |
+| `packages/services/service-automation/src/suspended-run-store.ts` | `delete` | `sys_automation_run` | enabled | elevated | 4 |
 | `packages/services/service-automation/src/suspended-run-store.ts` | `insert` | `sys_automation_run` | enabled | elevated | 2 |
 | `packages/services/service-automation/src/suspended-run-store.ts` | `update` | `sys_automation_run` | enabled | elevated | 2 |
 | `packages/services/service-automation/src/sync-run-ledger.ts` | `insert` | `sys_sync_run` | enabled | elevated | 1 |

@@ -595,7 +595,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
 
   private probeCountedMultiDelete(): Promise<CountedMultiDeleteCapability> {
     const pending = (async (): Promise<CountedMultiDeleteCapability> => {
-      const affected = await this.engine.delete!(TABLE, {
+      const affected = await this.engine.delete(TABLE, {
         where: {
           id: CLAIM_CAPABILITY_PROBE_SENTINEL,
           node_id: CLAIM_CAPABILITY_PROBE_SENTINEL,
@@ -848,7 +848,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
    */
   private async pruneFlowOverflow(flowName: string): Promise<void> {
     const max = this.maxTerminalRunsPerFlow;
-    if (!(max > 0) || typeof this.engine.delete !== 'function') return;
+    if (!(max > 0)) return;
     // [#38303] One prune in flight per flow. Terminal writes that finish
     // together (a bulk import firing a flow per row) each used to read the
     // same overflow and repeat each other's deletes: 202 writes ran 6888
@@ -860,13 +860,19 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     // converges within the same per-write bound. Failures reach the one
     // caller that runs the prune, so a failing delete warns once, not once
     // per write.
-    const inFlight = this.pruneInFlight.get(flowName);
-    if (inFlight) {
-      inFlight.owed += 1;
+    let prune = this.pruneInFlight.get(flowName);
+    if (prune?.running) {
+      prune.owed += 1;
       return;
     }
-    const prune = { owed: 1 };
-    this.pruneInFlight.set(flowName, prune);
+    // One entry per flow name, kept between prunes (a flow's count, never a
+    // row's), so the census of write call sites sees no map removal here.
+    if (!prune) {
+      prune = { running: false, owed: 0 };
+      this.pruneInFlight.set(flowName, prune);
+    }
+    prune.running = true;
+    prune.owed = 1;
     try {
       while (prune.owed > 0) {
         prune.owed -= 1;
@@ -874,15 +880,18 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
         if (deleted < OVERFLOW_PRUNE_BATCH) prune.owed = Math.min(prune.owed, 1);
       }
     } finally {
-      this.pruneInFlight.delete(flowName);
+      prune.running = false;
+      prune.owed = 0;
     }
   }
 
-  /** The flows with a {@link pruneFlowOverflow} running, and the passes writes asked of it since. */
-  private readonly pruneInFlight = new Map<string, { owed: number }>();
+  /** Per flow: whether a {@link pruneFlowOverflow} runs, and the passes writes asked of it since. */
+  private readonly pruneInFlight = new Map<string, { running: boolean; owed: number }>();
 
   /** One read-and-delete pass of {@link pruneFlowOverflow}; answers how many rows it set out to delete. */
   private async pruneFlowOverflowPass(flowName: string, max: number): Promise<number> {
+    // No delete door: nothing to prune (and 0 ends the caller's loop).
+    if (typeof this.engine.delete !== 'function') return 0;
     const rows = await this.engine.find(TABLE, {
       where: { flow_name: flowName },
       limit: max * 2 + OVERFLOW_PRUNE_BATCH,
@@ -894,7 +903,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       .slice(max, max + OVERFLOW_PRUNE_BATCH);
     for (const row of overflow) {
       try {
-        await this.engine.delete!(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
+        await this.engine.delete(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
       } catch (err) {
         // [#38303] A prune elsewhere (another process over the same table;
         // within this store the prunes of a flow are serialised above) can
