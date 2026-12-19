@@ -19,7 +19,7 @@
  * order, the search, and the words of each permission set's one-line summary.
  */
 
-import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
+import { BUILTIN_IDENTITY_PLATFORM_ADMIN, EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
 import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 
@@ -82,6 +82,33 @@ export function isEveryone(name: string): boolean {
 
 export function isGuest(name: string): boolean {
   return name === GUEST_POSITION;
+}
+
+/**
+ * Whether the position is the platform administrator: held through derived
+ * standing (the deployment's administrator list or an unscoped full-access
+ * grant, ADR-0095 D3), never by assignment to a member of the organization.
+ */
+export function isPlatformAdmin(name: string): boolean {
+  return name === BUILTIN_IDENTITY_PLATFORM_ADMIN;
+}
+
+/**
+ * Why a position served with no people count has none (`PositionGrantSummary.holderCount`
+ * of `@objectstack/spec/contracts` is `null` for each):
+ *  - `guest`: the anonymous principal holds it, so nobody holds it by name;
+ *  - `platform`: it is held through derived standing ({@link isPlatformAdmin}),
+ *    so the organization's assignments never count it;
+ *  - `unknown`: anything else, the caller may not read the holders, no
+ *    organization is active, or the read came back truncated.
+ */
+export type PeopleCountReason = 'guest' | 'platform' | 'unknown';
+
+/** The reason a `null` people count is drawn with, by the position's kind. */
+export function peopleCountReasonOf(name: string): PeopleCountReason {
+  if (isGuest(name)) return 'guest';
+  if (isPlatformAdmin(name)) return 'platform';
+  return 'unknown';
 }
 
 function packageIdOf(item: { _packageId?: string | null }): string | null {
