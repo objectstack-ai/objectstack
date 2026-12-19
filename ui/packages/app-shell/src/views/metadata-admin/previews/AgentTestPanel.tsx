@@ -411,7 +411,7 @@ function WebSearchUnavailableNotice({
       title={tr('engine.agentRun.webSearch.unavailableTitle', locale)}
       body={webSearchCauseText(cause, locale)}
     >
-      <p className="text-[13px] leading-relaxed text-muted-foreground">{tr('engine.agentRun.webSearch.runWithout', locale)}</p>
+      <p className="text-sm leading-relaxed text-muted-foreground">{tr('engine.agentRun.webSearch.runWithout', locale)}</p>
       <Button type="button" variant="outline" size="sm" className="mt-1 h-9" onClick={onRecheck}>
         {tr('engine.agentRun.webSearch.recheck', locale)}
       </Button>
