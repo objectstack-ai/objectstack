@@ -135,3 +135,46 @@ describe('[ADR-0139 D3] InMemoryDriver — ReadableIds conformance', () => {
     });
   });
 });
+
+/**
+ * A parent in the legacy `namespace__name` form is stored under the name its
+ * namespace is dropped from (`StorageNameMapping.resolveTableName`): the name
+ * the engine hands this driver for every other read and write of the object
+ * (`ObjectQL#resolveObjectName`). The leaf carries the object's NAME; the
+ * parent's rows are read from its storage name, as a CONTROL parent whose name
+ * is its storage name reads. Before, the read addressed the name, found no
+ * rows, and the detail read answered none: no error, an empty page.
+ */
+describe('[ADR-0139 D3] InMemoryDriver — a ReadableIds parent in the legacy namespace__name form', () => {
+  const LEGACY_TABLE = 'rid_legacy_parent';
+  const LEGACY_OBJECT = `rid_ns__${LEGACY_TABLE}`;
+  const PLAIN = 'rid_plain_parent';
+  const CHILD = 'rid_legacy_child';
+  const scoped = (parent: string) => seamed({ record_id: { $in: ReadableIds.compose(ReadableIds.of(parent), { owner: 'reader' }) } });
+  let driver: InMemoryDriver;
+
+  beforeAll(async () => {
+    driver = new InMemoryDriver({ persistence: false });
+    await driver.connect();
+    // The stores as the engine syncs and writes them: under the storage name.
+    for (const parent of [LEGACY_TABLE, PLAIN]) {
+      await driver.syncSchema(parent, { fields: PARENT_FIELDS });
+      await driver.create(parent, { id: 'lp1', owner: 'reader', organization_id: 'org_a' });
+      await driver.create(parent, { id: 'lp2', owner: 'someone_else', organization_id: 'org_a' });
+      await driver.create(parent, { id: 'lp3', owner: 'reader', organization_id: 'org_a' });
+    }
+    await driver.syncSchema(CHILD, { fields: CHILD_FIELDS });
+    for (const [i, p] of ['lp1', 'lp2', 'lp3'].entries()) {
+      await driver.create(CHILD, { id: `lc${i + 1}`, object_name: 'x', record_id: p, label: 'x', organization_id: 'org_a' });
+    }
+  });
+
+  it('find, count and aggregate answer the rows the CONTROL answers', async () => {
+    const control = sortedIds(await driver.find(CHILD, { where: scoped(PLAIN) }));
+    expect(control).toEqual(['lc1', 'lc3']);
+    expect(sortedIds(await driver.find(CHILD, { where: scoped(LEGACY_OBJECT) }))).toEqual(control);
+    expect(await driver.count(CHILD, { where: scoped(LEGACY_OBJECT) })).toBe(control.length);
+    const out = await driver.aggregate(CHILD, { where: scoped(LEGACY_OBJECT), aggregations: [{ function: 'count', alias: 'n' }] });
+    expect(Number((out[0] as any).n)).toBe(control.length);
+  });
+});
