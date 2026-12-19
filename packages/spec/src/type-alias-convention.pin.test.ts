@@ -460,6 +460,8 @@ export type Iso_api_aiAgentRun__AiAgentRunVersionSchema = Assert<Eq< z.input< ty
 export type Iso_api_aiAgentRun__AiAgentRunWriteOutcomeSchema = Assert<Eq< z.input< typeof M209.AiAgentRunWriteOutcomeSchema >, z.infer< typeof M209.AiAgentRunWriteOutcomeSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunsResponseSchema = Assert<Eq< z.input< typeof M209.AiAgentRunsResponseSchema >, z.infer< typeof M209.AiAgentRunsResponseSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunsTriggerFilterSchema = Assert<Eq< z.input< typeof M209.AiAgentRunsTriggerFilterSchema >, z.infer< typeof M209.AiAgentRunsTriggerFilterSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentWebSearchAvailabilitySchema = Assert<Eq< z.input< typeof M209.AiAgentWebSearchAvailabilitySchema >, z.infer< typeof M209.AiAgentWebSearchAvailabilitySchema > >>;
+export type Iso_api_aiAgentRun__AiAgentWebSearchUnavailableCauseSchema = Assert<Eq< z.input< typeof M209.AiAgentWebSearchUnavailableCauseSchema >, z.infer< typeof M209.AiAgentWebSearchUnavailableCauseSchema > >>;
 
 // api/ai-answer.zod.ts
 export type Iso_api_aiAnswer__AiAnswerArtifactDraftSchema = Assert<Eq< z.input< typeof M207.AiAnswerArtifactDraftSchema >, z.infer< typeof M207.AiAnswerArtifactDraftSchema > >>;
