@@ -62,34 +62,40 @@ export const ACCESS_IMPACT_NOTICE_CODES = Object.freeze([
   'added_set_not_found',
 ] as const);
 
-/** The body of `POST /security/access-impact`: exactly one proposed change, and the page. */
-export const AccessImpactRequestSchema = lazySchema(() => z.object({
-  positionExtension: PositionExtensionSchema.optional().describe(
-    'A proposed position_extension body for an installed app\'s position; `extend` names the position',
-  ),
-  permissionSet: z.object({
-    name: z.string().min(1).describe('The installed app\'s permission set'),
-    package: z.string().min(1).optional().describe('The package that ships it, when two packages ship one name'),
-    content: PermissionSetAdjustmentContentSchema.describe('The set\'s adjustable content as edited, whole — the adjustment door\'s `permissionSet` body'),
-  }).strict().optional().describe('An installed app\'s permission set as edited, whole'),
-  sharingModel: z.object({
-    object: z.string().min(1).describe('The installed app\'s object'),
-    sharingModel: z.enum(CUSTOM_SHARING_MODELS).nullable().describe('The proposed default visibility; null: the app\'s value'),
-  }).strict().optional().describe('A proposed default visibility for an installed app\'s object'),
+/** The page a request asks for: `limit` people after `offset`. */
+const PAGE = {
   limit: z.number().int().min(1).max(ACCESS_IMPACT_MAX_LIMIT).optional().describe('How many people the page lists (default 50)'),
   offset: z.number().int().min(0).optional().describe('How many people the page skips'),
-}).strict().superRefine((body, ctx) => {
-  const named = (['positionExtension', 'permissionSet', 'sharingModel'] as const).filter((k) => body[k] !== undefined);
-  if (named.length !== 1) {
-    ctx.addIssue({
-      code: 'custom',
-      path: named.length > 1 ? [named[1]] : [],
-      message: named.length === 0
-        ? 'Name one proposed change: positionExtension, permissionSet or sharingModel.'
-        : `Name one proposed change per request; this one names ${named.join(' and ')}.`,
-    });
-  }
-}).describe('A proposed access change, not saved, and the page of people to answer'));
+};
+
+/**
+ * The body of `POST /security/access-impact`: exactly one proposed change —
+ * one of three closed shapes, so a body naming two changes, or none, matches
+ * none of them — and the page.
+ */
+export const AccessImpactRequestSchema = lazySchema(() => z.union([
+  z.object({
+    positionExtension: PositionExtensionSchema.describe(
+      'A proposed position_extension body for an installed app\'s position; `extend` names the position',
+    ),
+    ...PAGE,
+  }).strict(),
+  z.object({
+    permissionSet: z.object({
+      name: z.string().min(1).describe('The installed app\'s permission set'),
+      package: z.string().min(1).optional().describe('The package that ships it, when two packages ship one name'),
+      content: PermissionSetAdjustmentContentSchema.describe('The set\'s adjustable content as edited, whole — the adjustment door\'s `permissionSet` body'),
+    }).strict().describe('An installed app\'s permission set as edited, whole'),
+    ...PAGE,
+  }).strict(),
+  z.object({
+    sharingModel: z.object({
+      object: z.string().min(1).describe('The installed app\'s object'),
+      sharingModel: z.enum(CUSTOM_SHARING_MODELS).nullable().describe('The proposed default visibility; null: the app\'s value'),
+    }).strict().describe('A proposed default visibility for an installed app\'s object'),
+    ...PAGE,
+  }).strict(),
+]).describe('A proposed access change, not saved — exactly one of positionExtension, permissionSet or sharingModel — and the page of people to answer'));
 
 export type AccessImpactRequest = z.input<typeof AccessImpactRequestSchema>;
 /** Post-parse shape of {@link AccessImpactRequest} (ADR-0122). */

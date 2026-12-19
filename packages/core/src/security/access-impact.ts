@@ -1,0 +1,896 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0168, epic phase 2] THE IMPACT OF A PROPOSED ACCESS CHANGE — who
+ * actually loses or gains what, before the change is saved — and the
+ * provenance explain reads for an answer that comes from the organization's
+ * own adjustment.
+ *
+ * ## Why (the union)
+ *
+ * A person's access is the union of every set they hold: through each held
+ * position, through their own grant (a personal exception), through the
+ * everyone baseline. Taking a set off a position therefore takes nothing from
+ * a holder who still gets it another way, and hiding a field in one set leaves
+ * it readable for a holder of a set whose entry says readable. An
+ * administrator who reads only the edited definition cannot see that; this
+ * answers it per person.
+ *
+ * ## How — one composition, one position function, one resolution (risk R1)
+ *
+ * Nothing here composes a set or reads a position's sets on its own:
+ *
+ *  - a position's sets, before and after, are {@link positionGrantedSets}'
+ *    answer; the proposed `position_extension` is handed to that same
+ *    function through a catalog view whose `positionAdjustment` answers the
+ *    proposal for the one position ({@link proposedPositionGrantedSets});
+ *  - a permission set's definition is the catalog's (`resolve`, composed with
+ *    the stored adjustment where the catalog composes it); the edited set's
+ *    "after" is the adjustment door's derivation (`derivePermissionSetAdjustment`),
+ *    handed in by the caller;
+ *  - each person's sets and where each comes from are the resolver's
+ *    (`resolveUserAuthzGrants` with `withPermissionOrigins`) and the set
+ *    bodies the data plane evaluates (the caller's `resolveSets`, the security
+ *    service's `resolvePermissionSetsForContext`).
+ *
+ * Each person is resolved ONCE, as they are now. The change is a set-level
+ * difference worked out once — the sets a position stops or starts
+ * distributing, or one set's definition before and after — and applied to
+ * that person's sets: a removed set stays when another of its sources
+ * remains. Then the person's effective object cells, field cells, apps and
+ * feature permissions are folded before and after with the merges the
+ * platform serves (`buildEffectiveObjectPermissions`,
+ * `buildEffectiveFieldPermissions`, the highest-rank tab merge) and compared.
+ *
+ * ## What it never does
+ *
+ * It writes nothing — no metadata row, no history row, no cache entry. The
+ * resolution bypasses the grants cache (`withPermissionOrigins` implies it),
+ * so it neither reads a stale envelope nor fills one.
+ *
+ * Row-level rules are not evaluated: the answer names the changed sets that
+ * carry some (`rowLevelRules`), nothing more.
+ */
+
+import { AUDIENCE_ANCHOR_POSITIONS, BUILTIN_IDENTITY_NAMES } from '@objectstack/spec/identity';
+import type {
+  AccessImpactAnswerParsed,
+  AccessImpactDeltaParsed,
+  AccessImpactPersonParsed,
+  ExplainAdjustment,
+} from '@objectstack/spec/security';
+import type { PermissionSetCellSummary } from '@objectstack/spec/contracts';
+import { isCustomSharingModel } from '@objectstack/spec/data';
+import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
+import {
+  positionGrantedSets,
+  type PositionAdjustmentRead,
+  type PositionGrantedSet,
+  type PositionGrantedSets,
+} from './position-granted-sets.js';
+import { securityCatalogReaderOf, type SecurityCatalogEntry, type SecurityCatalogReader } from './security-catalog.js';
+import { describePermissionSetAdjustment } from './permission-set-adjustment.js';
+import { describePermissionSetHolders } from './permission-set-adjustment-diff.js';
+import {
+  catalogEntryAddress,
+  permissionSetSwitchedOff,
+  readDisabledCatalogNames,
+  resolveUserAuthzGrants,
+  type UserAuthzGrants,
+} from './resolve-authz-context.js';
+import { contextOfUserGrants } from './user-security-context.js';
+import {
+  buildEffectiveFieldPermissions,
+  buildEffectiveObjectPermissions,
+  holdsSuperuserBypass,
+  type EffectiveObjectPermissionsSchemaSource,
+} from './effective-object-permissions.js';
+
+type Definition = Record<string, unknown>;
+type AnyRecord = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is AnyRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const SYSTEM = { isSystem: true } as const;
+
+/** The rows the holder reads ask per page (keyset paging by id). */
+export const ACCESS_IMPACT_READ_PAGE_ROWS = 1000;
+/** The most people one answer resolves; past it the counts are a floor (`holdersComplete: false`). */
+export const ACCESS_IMPACT_HOLDER_CEILING = 5000;
+/** How many people are resolved at once. */
+const RESOLVE_CONCURRENCY = 16;
+
+// ───────────────────────────────────────────────────────────────────────────
+// The proposed change, at set level
+// ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * {@link positionGrantedSets} for `position` with the proposed
+ * `position_extension` in place of the stored one — the one position function,
+ * asked through a catalog view that answers the proposal for this position and
+ * the catalog's own answer for every other. Nothing is stored.
+ */
+export async function proposedPositionGrantedSets(
+  catalog: SecurityCatalogReader,
+  position: SecurityCatalogEntry,
+  proposal: { readonly packageId: string; readonly addSets?: readonly { name: string; package?: string }[]; readonly removeSets?: readonly string[] },
+): Promise<PositionGrantedSets> {
+  const proposed: PositionAdjustmentRead = {
+    status: 'adjusted',
+    packageId: proposal.packageId,
+    addSets: (proposal.addSets ?? []).map((s) => ({ name: s.name, ...(s.package !== undefined ? { package: s.package } : {}) })),
+    removeSets: [...(proposal.removeSets ?? [])],
+    skipped: [],
+  };
+  const view: SecurityCatalogReader = {
+    resolve: (type, name, scope) => catalog.resolve(type, name, scope),
+    list: (type) => catalog.list(type),
+    ...(catalog.resolveReference ? { resolveReference: (type, name, scope) => catalog.resolveReference!(type, name, scope) } : {}),
+    ...(catalog.permissionExtensionFindings ? { permissionExtensionFindings: () => catalog.permissionExtensionFindings!() } : {}),
+    positionAdjustment: (entry) => (entry.name === position.name
+      ? proposed
+      : (catalog.positionAdjustment ? catalog.positionAdjustment(entry) : { status: 'none', skipped: [] })),
+  };
+  return positionGrantedSets(view, position);
+}
+
+/**
+ * The proposed change as the impact computation reads it:
+ *
+ *  - `position_extension` — the position's sets now and as proposed (both
+ *    {@link positionGrantedSets}' answers);
+ *  - `permission_set` — one set's definition now (the catalog's) and as
+ *    edited (the adjustment door's derivation);
+ *  - `sharing_model` — one object's default visibility now and as proposed.
+ */
+export type AccessImpactPlan =
+  | {
+      readonly kind: 'position_extension';
+      readonly position: SecurityCatalogEntry;
+      readonly package?: string;
+      readonly before: PositionGrantedSets;
+      readonly after: PositionGrantedSets;
+    }
+  | {
+      readonly kind: 'permission_set';
+      readonly name: string;
+      readonly packageId: string | null;
+      readonly package?: string;
+      readonly before: Readonly<Definition>;
+      readonly after: Readonly<Definition>;
+    }
+  | {
+      readonly kind: 'sharing_model';
+      readonly object: string;
+      readonly package?: string;
+      readonly from: string;
+      readonly to: string;
+    };
+
+/** What the computation needs besides the plan. */
+export interface AccessImpactInput {
+  /** The data engine: the resolver, the catalog and the holder reads read through it. */
+  readonly ql: any;
+  /** The organization the change is judged in: grants apply only there. */
+  readonly tenantId: string | undefined;
+  readonly plan: AccessImpactPlan;
+  /**
+   * The set bodies the data plane evaluates for a person's context — the
+   * security service's `resolvePermissionSetsForContext`, baseline included.
+   */
+  readonly resolveSets: (context: AnyRecord) => Promise<readonly unknown[]>;
+  /** The page: `limit` people after `offset`. */
+  readonly limit: number;
+  readonly offset: number;
+  readonly nowMs?: number;
+  /**
+   * The member baseline the security service adds for every member who is not
+   * external (`security.baselinePermissionSets`): a set in it reaches every
+   * member, so every member is a candidate holder.
+   */
+  readonly baselinePermissionSets?: readonly string[];
+  /** The most people resolved (default {@link ACCESS_IMPACT_HOLDER_CEILING}). */
+  readonly ceiling?: number;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Reads
+// ───────────────────────────────────────────────────────────────────────────
+
+/** Every row `where` matches, read in pages by id; `complete: false` when the ceiling stopped it. */
+async function readPaged(
+  ql: any,
+  object: string,
+  where: AnyRecord,
+  fields: readonly string[],
+  ceiling: number,
+): Promise<{ rows: AnyRecord[]; complete: boolean }> {
+  const rows: AnyRecord[] = [];
+  let after: unknown;
+  for (;;) {
+    const page = await ql.find(object, {
+      where: after === undefined ? where : { ...where, id: { $gt: after } },
+      limit: ACCESS_IMPACT_READ_PAGE_ROWS,
+      fields: ['id', ...fields],
+      orderBy: [{ field: 'id', order: 'asc' }],
+      context: SYSTEM,
+    });
+    const list: AnyRecord[] = Array.isArray(page) ? page : Array.isArray(page?.value) ? page.value : [];
+    rows.push(...list);
+    if (rows.length >= ceiling) return { rows: rows.slice(0, ceiling), complete: false };
+    if (list.length < ACCESS_IMPACT_READ_PAGE_ROWS) return { rows, complete: true };
+    const last = list[list.length - 1]?.id;
+    if (last === undefined || last === null || last === after) return { rows, complete: false };
+    after = last;
+  }
+}
+
+const userIdOf = (row: AnyRecord): string | undefined => {
+  const id = row.user_id ?? row.userId;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+};
+
+/** Positions no assignment row holds: the anchors and the built-in identity positions (held by projection). */
+const isProjectedPosition = (name: string): boolean =>
+  (AUDIENCE_ANCHOR_POSITIONS as readonly string[]).includes(name) || (BUILTIN_IDENTITY_NAMES as readonly string[]).includes(name);
+
+/**
+ * The people who may hold what the plan changes, in the organization — a
+ * superset; the resolution decides who does. A set held through the everyone
+ * baseline or a projected position reaches every member, so every member is
+ * read.
+ */
+async function readCandidates(
+  ql: any,
+  catalog: SecurityCatalogReader,
+  tenantId: string,
+  plan: AccessImpactPlan,
+  baselineHolds: (name: string) => boolean,
+  ceiling: number,
+): Promise<{ userIds: string[]; complete: boolean }> {
+  const members = async () => readPaged(ql, 'sys_member', { organization_id: tenantId }, ['user_id'], ceiling);
+  const collect = (reads: Array<{ rows: AnyRecord[]; complete: boolean }>) => {
+    const ids = new Set<string>();
+    for (const read of reads) for (const row of read.rows) { const id = userIdOf(row); if (id) ids.add(id); }
+    return { userIds: [...ids].sort(), complete: reads.every((r) => r.complete) && ids.size <= ceiling };
+  };
+  if (plan.kind === 'sharing_model') return collect([await members()]);
+  if (plan.kind === 'position_extension') {
+    return collect([await readPaged(ql, 'sys_user_position', { organization_id: tenantId, position: plan.position.name }, ['user_id'], ceiling)]);
+  }
+  if (baselineHolds(plan.name)) return collect([await members()]);
+  const granting: string[] = [];
+  for (const position of await catalog.list('position')) {
+    const sets = await positionGrantedSets(catalog, position);
+    if (sets.sets.some((s) => s.name === plan.name)) granting.push(position.name);
+  }
+  if (granting.some(isProjectedPosition)) return collect([await members()]);
+  const reads = [await readPaged(ql, 'sys_user_permission_set', { organization_id: tenantId, permission_set: plan.name }, ['user_id'], ceiling)];
+  if (granting.length > 0) {
+    reads.push(await readPaged(ql, 'sys_user_position', { organization_id: tenantId, position: { $in: granting } }, ['user_id'], ceiling));
+  }
+  return collect(reads);
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// The fold
+// ───────────────────────────────────────────────────────────────────────────
+
+const TAB_RANK: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
+
+/** The highest-rank tab merge every grant envelope takes (`hidden` < `default_off` < `visible` < `default_on`). */
+function foldTabs(sets: readonly Definition[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const set of sets) {
+    if (!isRecord(set.tabPermissions)) continue;
+    for (const [app, value] of Object.entries(set.tabPermissions)) {
+      if (typeof value !== 'string' || !(value in TAB_RANK)) continue;
+      if (out[app] === undefined || TAB_RANK[value] > TAB_RANK[out[app]]) out[app] = value;
+    }
+  }
+  return out;
+}
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+
+interface Folded {
+  objects: Record<string, AnyRecord>;
+  fields: Record<string, { readable: boolean; editable: boolean }>;
+  tabs: Record<string, string>;
+  systemPermissions: Set<string>;
+}
+
+function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSchemaSource): Folded {
+  return {
+    objects: buildEffectiveObjectPermissions(sets as any, source) as unknown as Record<string, AnyRecord>,
+    fields: buildEffectiveFieldPermissions(sets as any),
+    tabs: foldTabs(sets),
+    systemPermissions: new Set(sets.flatMap((s) => strings(s.systemPermissions))),
+  };
+}
+
+/** A field no held set names follows the object grant: open on both axes. */
+const fieldCell = (folded: Folded, key: string, cell: 'readable' | 'editable'): boolean =>
+  folded.fields[key] === undefined ? true : folded.fields[key][cell] === true;
+
+const emptyDelta = (): AccessImpactDeltaParsed => ({ objects: [], fields: [], apps: [], systemPermissions: [], records: [] });
+const deltaIsEmpty = (d: AccessImpactDeltaParsed): boolean =>
+  d.objects.length + d.fields.length + d.apps.length + d.systemPermissions.length + d.records.length === 0;
+
+/** What the change touches: the object cells, fields, apps and feature permissions the changed sets name. */
+interface Touched {
+  objects: Map<string, Set<string>>;
+  fields: Set<string>;
+  apps: Set<string>;
+  systemPermissions: Set<string>;
+}
+
+function touchedBy(sets: readonly Definition[]): Touched {
+  const touched: Touched = { objects: new Map(), fields: new Set(), apps: new Set(), systemPermissions: new Set() };
+  for (const set of sets) {
+    if (isRecord(set.objects)) {
+      for (const [object, entry] of Object.entries(set.objects)) {
+        if (!isRecord(entry)) continue;
+        const cells = touched.objects.get(object) ?? new Set<string>();
+        for (const [cell, value] of Object.entries(entry)) if (typeof value === 'boolean') cells.add(cell);
+        touched.objects.set(object, cells);
+      }
+    }
+    if (isRecord(set.fields)) for (const key of Object.keys(set.fields)) touched.fields.add(key);
+    if (isRecord(set.tabPermissions)) for (const app of Object.keys(set.tabPermissions)) touched.apps.add(app);
+    for (const p of strings(set.systemPermissions)) touched.systemPermissions.add(p);
+  }
+  return touched;
+}
+
+function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
+  const lost = emptyDelta();
+  const gained = emptyDelta();
+  const objects = new Set([...Object.keys(before.objects), ...Object.keys(after.objects)]);
+  for (const object of [...objects].sort()) {
+    if (object === '*') continue;
+    const b = before.objects[object] ?? {};
+    const a = after.objects[object] ?? {};
+    const cells = new Set([...Object.keys(b), ...Object.keys(a)].filter((k) => typeof b[k] === 'boolean' || typeof a[k] === 'boolean'));
+    const l: string[] = [];
+    const g: string[] = [];
+    for (const cell of cells) {
+      if (b[cell] === true && a[cell] !== true) l.push(cell);
+      if (a[cell] === true && b[cell] !== true) g.push(cell);
+    }
+    if (l.length) lost.objects.push({ object, cells: l.sort() });
+    if (g.length) gained.objects.push({ object, cells: g.sort() });
+  }
+  for (const key of [...touched.fields].sort()) {
+    const l: Array<'readable' | 'editable'> = [];
+    const g: Array<'readable' | 'editable'> = [];
+    for (const cell of ['readable', 'editable'] as const) {
+      const b = fieldCell(before, key, cell);
+      const a = fieldCell(after, key, cell);
+      if (b && !a) l.push(cell);
+      if (a && !b) g.push(cell);
+    }
+    if (l.length) lost.fields.push({ field: key, cells: l });
+    if (g.length) gained.fields.push({ field: key, cells: g });
+  }
+  for (const app of [...new Set([...Object.keys(before.tabs), ...Object.keys(after.tabs)])].sort()) {
+    const b = before.tabs[app] ?? null;
+    const a = after.tabs[app] ?? null;
+    if (b === a) continue;
+    const rank = (v: string | null) => (v === null ? -1 : TAB_RANK[v]);
+    (rank(a) < rank(b) ? lost : gained).apps.push({ app, from: b, to: a });
+  }
+  for (const p of [...before.systemPermissions].sort()) if (!after.systemPermissions.has(p)) lost.systemPermissions.push(p);
+  for (const p of [...after.systemPermissions].sort()) if (!before.systemPermissions.has(p)) gained.systemPermissions.push(p);
+  return { lost, gained };
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// One person
+// ───────────────────────────────────────────────────────────────────────────
+
+type Source = AccessImpactPersonParsed['remaining'][number]['source'];
+
+/** Where each held set comes from: the resolver's origins, and the baseline for a body the resolver did not name. */
+function sourcesOf(grants: UserAuthzGrants, held: readonly Definition[]): Map<string, Source[]> {
+  const out = new Map<string, Source[]>();
+  const origins = grants.permissionOrigins ?? {};
+  for (const set of held) {
+    const name = typeof set.name === 'string' ? set.name : undefined;
+    if (!name || out.has(name)) continue;
+    const derived = origins[name] ?? [];
+    const list: Source[] = derived.map((o) => o.kind === 'position'
+      ? { kind: 'position' as const, position: o.position }
+      : o.kind === 'default' ? { kind: 'baseline' as const } : o.kind === 'direct' ? { kind: 'direct' as const } : { kind: 'derived' as const });
+    // A body the resolution did not name is the member baseline the security service adds.
+    if (list.length === 0 && !grants.permissions.includes(name)) list.push({ kind: 'baseline' });
+    out.set(name, list);
+  }
+  return out;
+}
+
+const sameSource = (a: Source, b: Source) => a.kind === b.kind && (a.position ?? null) === (b.position ?? null);
+
+/** What `set` gives of the touched cells that the person still has after the change. */
+function remainingGrant(set: Definition, touched: Touched, after: Folded): Omit<AccessImpactPersonParsed['remaining'][number], 'permissionSet' | 'source'> {
+  const objects: Array<{ object: string; cells: string[] }> = [];
+  if (isRecord(set.objects)) {
+    for (const [object, cellsTouched] of touched.objects) {
+      const entry = isRecord(set.objects[object]) ? set.objects[object] as AnyRecord : undefined;
+      if (!entry) continue;
+      const cells = [...cellsTouched].filter((c) => entry[c] === true && after.objects[object]?.[c] === true).sort();
+      if (cells.length) objects.push({ object, cells });
+    }
+  }
+  const fields: Array<{ field: string; cells: Array<'readable' | 'editable'> }> = [];
+  if (isRecord(set.fields)) {
+    for (const key of touched.fields) {
+      const entry = isRecord(set.fields[key]) ? set.fields[key] as AnyRecord : undefined;
+      if (!entry) continue;
+      const cells = (['readable', 'editable'] as const).filter((c) => entry[c] === true && fieldCell(after, key, c));
+      if (cells.length) fields.push({ field: key, cells: [...cells] });
+    }
+  }
+  const apps = isRecord(set.tabPermissions)
+    ? [...touched.apps].filter((app) => {
+        const v = (set.tabPermissions as AnyRecord)[app];
+        return (v === 'visible' || v === 'default_on') && (after.tabs[app] === 'visible' || after.tabs[app] === 'default_on');
+      }).sort()
+    : [];
+  const systemPermissions = strings(set.systemPermissions).filter((p) => touched.systemPermissions.has(p) && after.systemPermissions.has(p)).sort();
+  return { objects, fields, apps, systemPermissions };
+}
+
+const grantsSomething = (r: Omit<AccessImpactPersonParsed['remaining'][number], 'permissionSet' | 'source'>) =>
+  r.objects.length + r.fields.length + r.apps.length + r.systemPermissions.length > 0;
+
+interface PersonOutcome {
+  userId: string;
+  holder: boolean;
+  person: Omit<AccessImpactPersonParsed, 'name' | 'email'>;
+  /** Positions held (for the sharing-rule notice). */
+  positions: readonly string[];
+  external: boolean;
+  /** Apps the changed source hides that another held set still shows. */
+  stillShown: Array<{ app: string; sets: string[] }>;
+}
+
+/** The record baseline a default visibility gives: private, read or public. */
+const RECORD_EFFECT: Record<string, 'private' | 'read' | 'public'> = {
+  private: 'private', public_read: 'read', public_read_write: 'public', controlled_by_parent: 'public',
+};
+const EFFECT_RANK = { private: 0, read: 1, public: 2 } as const;
+
+interface Shared {
+  readonly plan: AccessImpactPlan;
+  readonly source: EffectiveObjectPermissionsSchemaSource;
+  /** position_extension: the sets the position stops distributing, with their bodies as the person holds them. */
+  readonly removed: ReadonlySet<string>;
+  /** position_extension: the added sets' bodies, switched-off ones left out. */
+  readonly added: readonly Definition[];
+  readonly positionInForce: boolean;
+  readonly touched: Touched;
+}
+
+async function judgePerson(input: AccessImpactInput, shared: Shared, userId: string): Promise<PersonOutcome> {
+  const { ql, tenantId, plan } = input;
+  const grants = await resolveUserAuthzGrants(ql, userId, { tenantId, nowMs: input.nowMs, withPermissionOrigins: true });
+  const context = { ...contextOfUserGrants(userId, grants), ...(tenantId ? { tenantId } : {}) };
+  const held = (await input.resolveSets(context)).filter(isRecord) as Definition[];
+  const sources = sourcesOf(grants, held);
+  const external = grants.audience === 'external';
+  const base = { userId, positions: grants.positions, external, stillShown: [] as Array<{ app: string; sets: string[] }> };
+  const nobody: PersonOutcome = { ...base, holder: false, person: { userId, changed: false, lost: emptyDelta(), gained: emptyDelta(), remaining: [] } };
+
+  let after: Definition[];
+  let others: Array<{ set: Definition; source: Source }>;
+  if (plan.kind === 'position_extension') {
+    if (!grants.positions.includes(plan.position.name)) return nobody;
+    const via: Source = { kind: 'position', position: plan.position.name };
+    after = [];
+    others = [];
+    for (const set of held) {
+      const name = set.name as string;
+      const rest = (sources.get(name) ?? []).filter((s) => !(shared.removed.has(name) && sameSource(s, via)));
+      if (shared.removed.has(name) && shared.positionInForce && rest.length === 0) continue;
+      after.push(set);
+      for (const s of rest) others.push({ set, source: s });
+    }
+    if (shared.positionInForce) {
+      for (const set of shared.added) if (!after.some((h) => h.name === set.name)) after.push(set);
+    }
+  } else if (plan.kind === 'permission_set') {
+    const isChanged = (set: Definition) => set.name === plan.name
+      && (typeof set._packageId !== 'string' || plan.packageId === null || set._packageId === plan.packageId);
+    if (!held.some(isChanged)) return nobody;
+    after = held.map((set) => (isChanged(set) ? { ...plan.after } as Definition : set));
+    others = held.filter((s) => !isChanged(s)).flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({ set, source })));
+  } else {
+    // sharing_model: a holder reads the object; the sets do not change, the baseline does.
+    const folded = fold(held, shared.source);
+    if (folded.objects[plan.object]?.allowRead !== true) return nobody;
+    const bypass = held.filter((s) => holdsSuperuserBypass(s, plan.object, 'view'));
+    const remaining = bypass.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
+      permissionSet: set.name as string,
+      source,
+      objects: [{ object: plan.object, cells: (['viewAllRecords', 'modifyAllRecords'] as const).filter((c) => folded.objects[plan.object]?.[c] === true) as string[] }],
+      fields: [], apps: [], systemPermissions: [],
+    })));
+    const lost = emptyDelta();
+    const gained = emptyDelta();
+    // An external member meets the owner-only floor whatever the default, and a View All holder reads every row.
+    if (!external && bypass.length === 0) {
+      const from = RECORD_EFFECT[plan.from] ?? 'private';
+      const to = RECORD_EFFECT[plan.to] ?? 'private';
+      if (from !== to) (EFFECT_RANK[to] < EFFECT_RANK[from] ? lost : gained).records.push({ object: plan.object, from, to });
+    }
+    const changed = !deltaIsEmpty(lost) || !deltaIsEmpty(gained);
+    return { ...base, holder: true, person: { userId, changed, lost, gained, remaining: changed ? [] : remaining } };
+  }
+
+  const before = fold(held, shared.source);
+  const folded = fold(after, shared.source);
+  const { lost, gained } = compare(before, folded, shared.touched);
+  // A gained field cell names the held sets whose own entry closes it, which the change outvotes.
+  for (const f of gained.fields) {
+    const closing = after.filter((s) => isRecord(s.fields) && isRecord((s.fields as AnyRecord)[f.field])
+      && ((s.fields as AnyRecord)[f.field] as AnyRecord).readable === false && !(plan.kind === 'permission_set' && s.name === plan.name));
+    if (closing.length) f.overriding = closing.map((s) => s.name as string);
+  }
+  const remaining: AccessImpactPersonParsed['remaining'] = [];
+  for (const { set, source } of others) {
+    const grant = remainingGrant(set, shared.touched, folded);
+    if (grantsSomething(grant)) remaining.push({ permissionSet: set.name as string, source, ...grant });
+  }
+  // [S28] An app the changed source hides that another held set still shows.
+  const stillShown: Array<{ app: string; sets: string[] }> = [];
+  if (plan.kind === 'permission_set' && isRecord(plan.after.tabPermissions)) {
+    for (const [app, value] of Object.entries(plan.after.tabPermissions)) {
+      if (value !== 'hidden' || (before.tabs[app] !== 'visible' && before.tabs[app] !== 'default_on')) continue;
+      const showing = after.filter((s) => s.name !== plan.name && isRecord(s.tabPermissions)
+        && ['visible', 'default_on'].includes(String((s.tabPermissions as AnyRecord)[app])));
+      if (showing.length) stillShown.push({ app, sets: showing.map((s) => s.name as string) });
+    }
+  }
+  const changed = !deltaIsEmpty(lost) || !deltaIsEmpty(gained);
+  return { ...base, stillShown, holder: true, person: { userId, changed, lost, gained, remaining } };
+}
+
+async function mapConcurrent<T, R>(items: readonly T[], width: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(width, items.length) }, async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i]);
+    }
+  });
+  await Promise.all(lanes);
+  return out;
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// The answer
+// ───────────────────────────────────────────────────────────────────────────
+
+const hasRowLevelRules = (set: Readonly<Definition> | undefined): boolean =>
+  Array.isArray(set?.rowLevelSecurity) && (set!.rowLevelSecurity as unknown[]).length > 0;
+
+/**
+ * [ADR-0168, epic phase 2] Who the proposed change takes something from or
+ * gives something to (module doc). Reads only; a read that fails throws.
+ */
+export async function computeAccessImpact(input: AccessImpactInput): Promise<AccessImpactAnswerParsed> {
+  const { ql, plan, tenantId } = input;
+  const catalog: SecurityCatalogReader | undefined = securityCatalogReaderOf(ql);
+  if (!catalog) throw new Error('No security catalog is bound to this data engine, so the impact of a change cannot be read.');
+  const ceiling = input.ceiling ?? ACCESS_IMPACT_HOLDER_CEILING;
+  const registry = ql?.registry;
+  const source: EffectiveObjectPermissionsSchemaSource = {
+    allSchemas: () => (typeof registry?.getAllObjects === 'function' ? registry.getAllObjects() : []),
+    schemaOf: (name) => (typeof registry?.getObject === 'function' ? registry.getObject(name) : undefined),
+  };
+  const notices: AccessImpactAnswerParsed['notices'] = [];
+
+  // ── the set-level difference, once ──────────────────────────────────────
+  let removed = new Set<string>();
+  let added: Definition[] = [];
+  let positionInForce = true;
+  let changedSets: Definition[] = [];
+  let change: AccessImpactAnswerParsed['change'];
+  if (plan.kind === 'position_extension') {
+    const beforeNames = new Set(plan.before.sets.map((s) => s.name));
+    const afterNames = new Set(plan.after.sets.map((s) => s.name));
+    removed = new Set([...beforeNames].filter((n) => !afterNames.has(n)));
+    const addedSets: PositionGrantedSet[] = plan.after.sets.filter((s) => !beforeNames.has(s.name));
+    const disabled = await readDisabledCatalogNames(ql, [plan.position.name], addedSets.map((s) => s.name));
+    positionInForce = !disabled.positions.has(plan.position.name);
+    for (const s of addedSets) {
+      const entry = await catalog.resolve('permission', s.name, s.scope);
+      if (!entry) {
+        notices.push({ code: 'added_set_not_found', params: { permissionSet: s.name, ...(s.package ? { package: s.package } : {}) } });
+        continue;
+      }
+      if (permissionSetSwitchedOff(disabled, catalogEntryAddress(entry).packageId, entry.name)) continue;
+      added.push({ ...entry.definition, name: entry.name });
+    }
+    for (const s of plan.before.sets.filter((x) => removed.has(x.name))) {
+      const entry = await catalog.resolve('permission', s.name, s.scope);
+      if (entry) changedSets.push({ ...entry.definition, name: entry.name });
+    }
+    changedSets.push(...added);
+    change = {
+      kind: 'position_extension',
+      target: plan.position.name,
+      ...(plan.package ? { package: plan.package } : {}),
+      permissionSetsRemoved: [...removed],
+      permissionSetsAdded: addedSets.map((s) => s.name),
+    };
+  } else if (plan.kind === 'permission_set') {
+    changedSets = [plan.before as Definition, plan.after as Definition];
+    change = { kind: 'permission_set', target: plan.name, ...(plan.package ? { package: plan.package } : {}) };
+  } else {
+    change = { kind: 'sharing_model', target: plan.object, ...(plan.package ? { package: plan.package } : {}) };
+  }
+  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets) };
+
+  // ── the people ──────────────────────────────────────────────────────────
+  if (!tenantId) {
+    return {
+      change, total: 0, counts: { holders: 0, unchanged: 0, stillAllowedByAnotherSource: 0 }, people: [],
+      limit: input.limit, offset: input.offset, truncated: false, holdersComplete: false, notices,
+      rowLevelRules: { permissionSets: rowLevelNames(changedSets) },
+    };
+  }
+  // A set the member baseline gives reaches every member.
+  const baselineNames = new Set(input.baselinePermissionSets ?? []);
+  const candidates = await readCandidates(ql, catalog, tenantId, plan, (name) => baselineNames.has(name), ceiling);
+  const outcomes = (await mapConcurrent(candidates.userIds, RESOLVE_CONCURRENCY, (id) => judgePerson(input, shared, id)))
+    .filter((o) => o.holder);
+
+  // ── names, order, page ──────────────────────────────────────────────────
+  const users = new Map<string, AnyRecord>();
+  for (let i = 0; i < outcomes.length; i += ACCESS_IMPACT_READ_PAGE_ROWS) {
+    const ids = outcomes.slice(i, i + ACCESS_IMPACT_READ_PAGE_ROWS).map((o) => o.userId);
+    const rows = await ql.find('sys_user', { where: { id: { $in: ids } }, fields: ['id', 'name', 'email'], limit: ids.length, context: SYSTEM });
+    for (const row of (Array.isArray(rows) ? rows : Array.isArray(rows?.value) ? rows.value : []) as AnyRecord[]) {
+      if (typeof row.id === 'string') users.set(row.id, row);
+    }
+  }
+  const label = (id: string) => String(users.get(id)?.name ?? users.get(id)?.email ?? id).toLocaleLowerCase();
+  outcomes.sort((a, b) => Number(b.person.changed) - Number(a.person.changed) || label(a.userId).localeCompare(label(b.userId)) || a.userId.localeCompare(b.userId));
+  const page = outcomes.slice(input.offset, input.offset + input.limit).map((o) => {
+    const row = users.get(o.userId);
+    return {
+      ...o.person,
+      ...(typeof row?.name === 'string' && row.name !== '' ? { name: row.name } : {}),
+      ...(typeof row?.email === 'string' && row.email !== '' ? { email: row.email } : {}),
+    } as AccessImpactPersonParsed;
+  });
+  const total = outcomes.filter((o) => o.person.changed).length;
+  const stillAllowed = outcomes.filter((o) => o.person.remaining.length > 0).length;
+
+  // ── linkage notices ─────────────────────────────────────────────────────
+  await linkageNotices(ql, catalog, plan, outcomes, shared, tenantId, input.nowMs, notices);
+
+  return {
+    change,
+    total,
+    counts: { holders: outcomes.length, unchanged: outcomes.length - total, stillAllowedByAnotherSource: stillAllowed },
+    people: page,
+    limit: input.limit,
+    offset: input.offset,
+    truncated: input.offset + page.length < outcomes.length || !candidates.complete,
+    holdersComplete: candidates.complete,
+    notices,
+    rowLevelRules: { permissionSets: rowLevelNames(changedSets) },
+  };
+}
+
+function rowLevelNames(sets: readonly Definition[]): string[] {
+  return [...new Set(sets.filter(hasRowLevelRules).map((s) => String(s.name)))].sort();
+}
+
+async function linkageNotices(
+  ql: any,
+  catalog: SecurityCatalogReader,
+  plan: AccessImpactPlan,
+  outcomes: readonly PersonOutcome[],
+  shared: Shared,
+  tenantId: string,
+  nowMs: number | undefined,
+  notices: AccessImpactAnswerParsed['notices'],
+): Promise<void> {
+  // [S26] A declared sharing rule shares an object to a position some of whose members lose read of it.
+  let rules: readonly unknown[] = [];
+  try { rules = ql?.registry?.listItems?.('sharing_rule') ?? []; } catch { rules = []; }
+  for (const rule of rules) {
+    if (!isRecord(rule) || !isRecord(rule.sharedWith) || rule.sharedWith.type !== 'position') continue;
+    const position = String(rule.sharedWith.value ?? '');
+    const object = String(rule.object ?? '');
+    const people = outcomes.filter((o) => o.positions.includes(position)
+      && o.person.lost.objects.some((e) => e.object === object && e.cells.includes('allowRead'))).length;
+    if (people > 0) notices.push({ code: 'sharing_rule_without_read', params: { rule: String(rule.name ?? ''), object, position, people } });
+  }
+  // [S28] An app the change hides, still shown by another set.
+  const shown = new Map<string, { sets: Set<string>; people: number }>();
+  for (const o of outcomes) {
+    for (const s of o.stillShown) {
+      const acc = shown.get(s.app) ?? { sets: new Set<string>(), people: 0 };
+      for (const n of s.sets) acc.sets.add(n);
+      acc.people += 1;
+      shown.set(s.app, acc);
+    }
+  }
+  for (const [app, acc] of shown) notices.push({ code: 'app_still_shown', params: { app, permissionSets: [...acc.sets].sort(), people: acc.people } });
+  // [S37, S39] Who else holds the changed set: a delegated administrator's list, external members' positions.
+  const addresses: Array<{ packageId: string | null; name: string }> = [];
+  if (plan.kind === 'permission_set') addresses.push({ packageId: plan.packageId, name: plan.name });
+  if (plan.kind === 'position_extension') {
+    for (const set of shared.added) {
+      const entry = await catalog.resolve('permission', String(set.name));
+      if (entry) addresses.push(catalogEntryAddress(entry));
+    }
+    const external = outcomes.filter((o) => o.external).length;
+    if (external > 0) notices.push({ code: 'external_member_holders', params: { position: plan.position.name, people: external } });
+  }
+  for (const address of addresses) {
+    const holders = await describePermissionSetHolders(ql, address, { tenantId, ...(nowMs !== undefined ? { nowMs } : {}) });
+    if (holders.delegatedAdmins.assignable) {
+      notices.push({ code: 'delegated_admin_assignable', params: { permissionSet: address.name, scopes: holders.delegatedAdmins.scopes } });
+    }
+    if (plan.kind === 'permission_set' && holders.externalMembers?.held) {
+      notices.push({ code: 'external_member_holders', params: { permissionSet: address.name, positions: holders.externalMembers.positions } });
+    }
+  }
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Explain provenance (read-only output; it decides nothing)
+// ───────────────────────────────────────────────────────────────────────────
+
+/** What explain reads to say an answer comes from the organization's adjustment. */
+export interface ExplainAdjustmentProvenance {
+  /** Per held set name, its cells with their source (`describePermissionSetAdjustment`); absent: the app's own. */
+  readonly cells: ReadonlyMap<string, readonly PermissionSetCellSummary[]>;
+  /** A held set a held position distributes only because the organization added it, with that position. */
+  readonly addedBy: ReadonlyMap<string, string>;
+  /** The sets an adjustment took off a held position. */
+  readonly removed: ReadonlyArray<{ readonly position: string; readonly permissionSet: string }>;
+}
+
+/**
+ * The provenance of a principal's sets, read from the composed catalog the
+ * enforcement reads (risk R1): each held set's per-cell source, and each held
+ * position's customer-composed list. `addresses` are the resolver's
+ * (`permissionSetAddresses`), read by holder; a name with no address is read
+ * by name.
+ */
+export async function readExplainAdjustmentProvenance(
+  catalog: SecurityCatalogReader,
+  positions: readonly string[],
+  setNames: readonly string[],
+  addresses: ReadonlyArray<{ packageId: string | null; name: string }> = [],
+): Promise<ExplainAdjustmentProvenance> {
+  const cells = new Map<string, readonly PermissionSetCellSummary[]>();
+  for (const name of new Set(setNames)) {
+    const address = addresses.find((a) => a.name === name);
+    const entry = address && address.packageId !== null
+      ? await catalog.resolve('permission', name, { packageId: address.packageId, holderOnly: true })
+      : await catalog.resolve('permission', name);
+    const summary = describePermissionSetAdjustment(entry);
+    if (summary.status === 'adjusted') cells.set(name, summary.cells);
+  }
+  const addedBy = new Map<string, string>();
+  const removed: Array<{ position: string; permissionSet: string }> = [];
+  for (const position of positions) {
+    const entry = await catalog.resolve('position', position);
+    if (!entry) continue;
+    const granted = await positionGrantedSets(catalog, entry);
+    if (granted.adjustment !== 'adjusted') continue;
+    for (const s of granted.sets) if (s.origin === 'added' && !addedBy.has(s.name)) addedBy.set(s.name, position);
+    for (const name of granted.removed) removed.push({ position, permissionSet: name });
+  }
+  return { cells, addedBy, removed };
+}
+
+/** The object-permission cell an explained operation is decided by. */
+const OPERATION_CELL: Record<string, string> = {
+  read: 'allowRead', find: 'allowRead', create: 'allowCreate', insert: 'allowCreate',
+  update: 'allowEdit', delete: 'allowDelete', export: 'allowExport', transfer: 'allowTransfer',
+};
+
+/**
+ * The adjustment behind `set`'s answer for `operation` on `object`: the
+ * organization's value of the deciding cell (`cell_adjusted`, with the app's
+ * value), an entry the organization added (`row_added`), or a set a held
+ * position distributes only because the organization added it. `undefined`:
+ * the app's own answer.
+ */
+export function objectCellAdjustment(
+  provenance: ExplainAdjustmentProvenance,
+  set: string,
+  object: string,
+  operation: string,
+): ExplainAdjustment | undefined {
+  const cell = OPERATION_CELL[operation];
+  const summary = cell ? provenance.cells.get(set)?.find((c) => c.kind === 'object' && c.target === object && c.cell === cell) : undefined;
+  if (summary && summary.source === 'adjusted') return { kind: 'cell_adjusted', permissionSet: set, cell: cell!, appValue: summary.appValue };
+  if (summary && summary.source === 'added') return { kind: 'row_added', permissionSet: set, cell: cell! };
+  const position = provenance.addedBy.get(set);
+  if (position !== undefined) return { kind: 'set_added_to_position', permissionSet: set, position };
+  return undefined;
+}
+
+/**
+ * The held sets whose deciding cell the organization turned off where the app
+ * grants it: what decides a denial that the app's own set would have granted.
+ */
+export function deniedByAdjustment(
+  provenance: ExplainAdjustmentProvenance,
+  sets: readonly string[],
+  object: string,
+  operation: string,
+): Array<{ set: string; adjustment: ExplainAdjustment }> {
+  const cell = OPERATION_CELL[operation];
+  if (!cell) return [];
+  const out: Array<{ set: string; adjustment: ExplainAdjustment }> = [];
+  for (const set of sets) {
+    const summary = provenance.cells.get(set)?.find((c) => c.kind === 'object' && c.target === object && c.cell === cell);
+    if (summary?.source === 'adjusted' && summary.appValue === true && summary.value !== true) {
+      out.push({ set, adjustment: { kind: 'cell_adjusted', permissionSet: set, cell, appValue: summary.appValue } });
+    }
+  }
+  return out;
+}
+
+/** A field entry of a held set the organization adjusted or added, for the `fls` layer's field verdict. */
+export function fieldAdjustment(
+  provenance: ExplainAdjustmentProvenance,
+  sets: readonly string[],
+  object: string,
+  field: string,
+): ExplainAdjustment | undefined {
+  const target = `${object}.${field}`;
+  for (const set of sets) {
+    for (const c of provenance.cells.get(set) ?? []) {
+      if (c.kind !== 'field' || c.target !== target || c.source === 'app') continue;
+      return c.source === 'adjusted'
+        ? { kind: 'cell_adjusted', permissionSet: set, cell: c.cell!, appValue: c.appValue }
+        : { kind: 'row_added', permissionSet: set, cell: c.cell! };
+    }
+  }
+  return undefined;
+}
+
+/** The default visibilities an object declares. */
+type DeclaredSharingModel = 'private' | 'public_read' | 'public_read_write' | 'controlled_by_parent';
+const isDeclaredSharingModel = (v: unknown): v is DeclaredSharingModel =>
+  v === 'controlled_by_parent' || isCustomSharingModel(v);
+
+/**
+ * [ADR-0168 D3.1] Whether an installed app's object's default visibility is
+ * the organization's adjustment, and the app's value — read from the
+ * registry members the object default visibility door reads: the owner's
+ * declaration and the pair's `object_extension` contribution.
+ */
+export function objectDefaultVisibilityProvenance(
+  registry: any,
+  object: string,
+): { adjusted: true; appDefault: DeclaredSharingModel } | undefined {
+  try {
+    const owner = registry?.getObjectOwner?.(object);
+    if (typeof owner?.packageId !== 'string' || owner.packageId === '') return undefined;
+    const pairs = pairsOf(owner.packageId, installedManifestsOf(registry));
+    const contributors: Array<{ packageId: string; ownership: string; definition?: unknown }> = registry.getObjectContributors?.(object) ?? [];
+    const written = pairs.some((pair) => contributors.some((c) => c.ownership === 'extend' && c.packageId === pair
+      && isRecord(c.definition) && c.definition.sharingModel !== undefined && c.definition.sharingModel !== null));
+    if (!written) return undefined;
+    const declared = isRecord(owner.definition) ? owner.definition.sharingModel : undefined;
+    return { adjusted: true, appDefault: isDeclaredSharingModel(declared) ? declared : 'private' };
+  } catch {
+    return undefined;
+  }
+}
