@@ -34,9 +34,10 @@ import { defineMetadataForm, type FormFieldInput } from './view.zod';
  * schema-derived widget, except `actionDef`, whose nested inputs are declared
  * too (see its entry).
  *
- * Not offered: `dataSource`. No console reads it yet (its describe says
- * `[PLANNED — not yet rendered]`), and its nested binding form would draw the
- * schema's inputs under every row. A stored value is kept by the row as it is.
+ * Not offered: `dataSource`. The console's navigation gates read it, but its
+ * nested binding form would draw the schema's inputs under every row, so
+ * offering it is a form-face addition, not a row input. A stored value is kept
+ * by the row as it is.
  *
  * A declared row child is drawn with its own `helpText` and `required`, never
  * the schema's: so every child carries curated help (the schema's
