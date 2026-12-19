@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 119 |
-| Object name statically decidable | 67 |
+| Write call sites | 122 |
+| Object name statically decidable | 70 |
 | Object name chosen at run time | 52 |
 | Object name spelled inline | 48 |
-| Object name spelled through a `const` | 19 |
+| Object name spelled through a `const` | 22 |
 | Object name is an `object: string` parameter | 4 |
 | Object name is some other run-time expression | 48 |
-| Against a tenancy-enabled object | 65 |
+| Against a tenancy-enabled object | 68 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 73 |
+| Threading a tenant context | 76 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
-| Threading a decidably elevated (`isSystem`) context | 50 |
+| Threading a decidably elevated (`isSystem`) context | 53 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 52 |
-| Receiver carried a readable engine type | 87 |
+| Receiver carried a readable engine type | 90 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -70,6 +70,8 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `sys_oauth_application` | enabled | PROVABLY NONE | 1 |
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `sys_user` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `SystemObjectName.USER` | undecidable | elevated | 1 |
+| `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` | `insert` | `sys_calendar_feed` | enabled | elevated | 1 |
+| `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` | `update` | `sys_calendar_feed` | enabled | elevated | 2 |
 | `packages/plugins/plugin-auth/src/credential-change-ends-reset-tokens.ts` | `delete` | `VERIFICATION` | undecidable | PROVABLY NONE | 3 |
 | `packages/plugins/plugin-auth/src/default-organization-invariant.ts` | `insert` | `sys_organization` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/demo-staff.ts` | `update` | `sys_user` | enabled | elevated | 1 |
