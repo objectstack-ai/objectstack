@@ -25,11 +25,19 @@ import {
     META_ITEM_READ_PARAMS,
     META_ITEM_SAVE_PARAMS,
     metaItemQueryRefusal,
+    metaListQueryRefusal,
     metaMemberSelector,
 } from './meta-item-read-gate.js';
 import { RestServer } from './rest-server.js';
 import { unknownQueryParamMessage } from './query-allowlist.js';
-import { META_ITEM_STATE_VALUES, metaItemStateValueRefusalMessage } from './meta-item-state-value.js';
+import {
+    META_ITEM_STATE_VALUES,
+    META_PREVIEW_VALUES,
+    isPreviewDraftValue,
+    metaItemStateValueRefusalMessage,
+    metaPreviewValueRefusalMessage,
+} from './meta-item-state-value.js';
+import { DeleteMetaItemRequestSchema } from '@objectstack/spec/api';
 import { repeatedQueryParamMessage } from './query-multiplicity.js';
 
 const LAYERED_MEMBER = 'The "member" selector is not served by the layered view (`?layers=`), which shows the '
@@ -256,7 +264,7 @@ describe('[#41943] rule 5 — the value of `?state=` on the item read', () => {
             expect([decided?.status, decided?.code, decided?.rule], JSON.stringify(state))
                 .toEqual([400, 'VALIDATION_ERROR', 'state-value']);
             expect(decided?.message).toBe(metaItemStateValueRefusalMessage({ state }));
-            expect(decided?.message).toMatch(/^The "state" query parameter names which lifecycle row to read/);
+            expect(decided?.message).toMatch(/^The "state" query parameter names which lifecycle row the request reads or resets/);
             expect(decided?.message).toContain('Accepted values: active, draft.');
         }
     });
@@ -276,5 +284,51 @@ describe('[#41943] rule 5 — the value of `?state=` on the item read', () => {
         for (const door of ['layers', 'published', 'save'] as const) {
             expect(metaItemQueryRefusal(door, { state: 'drafts' })?.rule, door).toBe('unknown-parameter');
         }
+    });
+});
+
+describe('[#42057] the family: `?state=` on the reset door and rule 6, the value of `?preview=`', () => {
+    it('the reset door\'s declared `state` vocabulary is the item read\'s, so one list judges both', () => {
+        const declared = [...(DeleteMetaItemRequestSchema.shape.state.unwrap().options as readonly string[])].sort();
+        expect(declared).toEqual([...META_ITEM_STATE_VALUES]);
+    });
+
+    it('`preview` understands `draft` alone, in any case', () => {
+        expect([...META_PREVIEW_VALUES]).toEqual(['draft']);
+        for (const preview of ['draft', 'DRAFT', 'Draft']) expect(isPreviewDraftValue(preview), preview).toBe(true);
+        for (const preview of ['drafts', 'true', '', undefined, ['draft']]) expect(isPreviewDraftValue(preview), String(preview)).toBe(false);
+    });
+
+    it('item read: a `preview` value it does not understand is refused — blank, a typo, a boolean spelling, a non-string', () => {
+        for (const preview of ['drafts', 'true', '1', '', { a: '1' }]) {
+            const decided = metaItemQueryRefusal('item', { preview });
+            expect([decided?.status, decided?.code, decided?.rule], JSON.stringify(preview))
+                .toEqual([400, 'VALIDATION_ERROR', 'preview-value']);
+            expect(decided?.message).toBe(metaPreviewValueRefusalMessage({ preview }));
+            expect(decided?.message).toMatch(/^The "preview" query parameter asks for pending drafts to be overlaid on the answer/);
+            expect(decided?.message).toContain('Accepted values: draft.');
+        }
+    });
+
+    it('list: rule 3 refuses the same values, after recognition and arity', () => {
+        for (const preview of ['drafts', '']) {
+            expect(metaListQueryRefusal('view', { preview })?.rule, preview).toBe('preview-value');
+        }
+        expect(metaListQueryRefusal('view', { previwe: 'draft' })?.rule).toBe('unknown-parameter');
+        expect(metaListQueryRefusal('view', { preview: ['drafts', 'draft'] })?.rule).toBe('repeated-parameter');
+    });
+
+    it('CONTROL: `draft` in any case, a one-element array, and no `preview` pass on both decisions', () => {
+        for (const preview of ['draft', 'DRAFT']) {
+            expect(metaItemQueryRefusal('item', { preview }), preview).toBeUndefined();
+            expect(metaListQueryRefusal('view', { preview }), preview).toBeUndefined();
+        }
+        expect(metaItemQueryRefusal('item', { preview: ['draft'] })).toBeUndefined();
+        expect(metaListQueryRefusal('view', {})).toBeUndefined();
+    });
+
+    it('order on the item read: rule 5 (`state`) answers before rule 6 (`preview`)', () => {
+        expect(metaItemQueryRefusal('item', { state: 'drafts', preview: 'drafts' })?.rule).toBe('state-value');
+        expect(metaItemQueryRefusal('item', { state: 'draft', preview: 'drafts' })?.rule).toBe('preview-value');
     });
 });
