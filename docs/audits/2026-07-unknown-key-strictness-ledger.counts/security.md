@@ -21,7 +21,7 @@ The `strict` column is the one the campaign schedules against; it counts both th
 
 | Dir | Sites | strict | passthrough | catchall | strip |
 |---|---|---|---|---|---|
-| `security/` | 33 | 15 | 0 | 0 | 18 |
+| `security/` | 44 | 26 | 0 | 0 | 18 |
 
 ## `security/` — sites
 
@@ -36,8 +36,9 @@ classify and is not listed (it becomes reportable the day it grows its first sit
 | `permission.zod.ts` | 4 |
 | `queue.zod.ts` | 2 |
 | `rls.zod.ts` | 5 |
+| `set-adjustment-door.zod.ts` | 11 |
 | `sharing.zod.ts` | 2 |
-| **total** | **33** |
+| **total** | **44** |
 
 ## `security/` — open
 
@@ -45,13 +46,13 @@ Per file, how many of its sites still silently discard unknown keys. The `Class`
 column that decides the bucket split is hand-written in the ledger; the arithmetic
 over it is here.
 
-**18 strip of 33**, in 2 file(s).
+**18 strip of 44**, in 2 file(s).
 
 | File | Strip | Sites |
 |---|---|---|
 | `explain.zod.ts` | 16 | 16 |
 | `rls.zod.ts` | 2 | 5 |
-| **total** | **18** | **33** |
+| **total** | **18** | **44** |
 
 | Bucket | Sites |
 |---|---|

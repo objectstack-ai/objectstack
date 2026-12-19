@@ -32,6 +32,9 @@
  *   POST /security/permission-sets/:name/clone            → copy a permission set's whole definition
  *                                                            under a new name (`./permission-set-clone.ts`);
  *                                                            `?package=` names the source set's package
+ *   PUT  /security/permission-sets/:name/adjustment       → store an installed app's set as edited: the cells
+ *                                                            that differ from the app's (`./permission-set-adjustment.ts`);
+ *                                                            `?package=` names the set's package, `?dryRun=true` writes nothing
  */
 
 import {
@@ -41,6 +44,7 @@ import {
 import { isCatalogActivationWrite, handleCatalogActivationWrite } from './catalog-activation.js';
 import { isPermissionSetCloneWrite, handlePermissionSetCloneWrite } from './permission-set-clone.js';
 import { isObjectDefaultVisibilityRequest, handleObjectDefaultVisibilityRequest } from './object-default-visibility.js';
+import { isPermissionSetAdjustmentWrite, handlePermissionSetAdjustmentWrite } from './permission-set-adjustment.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
@@ -125,6 +129,13 @@ export async function handleSecurityRequest(
     // behind the metadata door's own authority (`./permission-set-clone.ts`).
     if (isPermissionSetCloneWrite(activationParts, method.toUpperCase())) {
         return handlePermissionSetCloneWrite(deps, activationParts, _body, context, query);
+    }
+
+    // [ADR-0168 D3.3] THE PERMISSION-SET ADJUSTMENT DOOR — an installed app's
+    // set as the administrator edited it, stored as the cells that differ
+    // from the app's (`./permission-set-adjustment.ts`).
+    if (isPermissionSetAdjustmentWrite(activationParts, method.toUpperCase())) {
+        return handlePermissionSetAdjustmentWrite(deps, activationParts, _body, context, query);
     }
 
     // [ADR-0168 D3.1] THE OBJECT DEFAULT VISIBILITY DOOR — an installed app's
