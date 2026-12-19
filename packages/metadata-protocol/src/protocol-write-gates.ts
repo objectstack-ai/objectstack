@@ -66,6 +66,16 @@ import type { ProtocolHost } from './protocol-host.js';
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 import type { ObjectStackProtocolImplementationStaticsHost } from './protocol.js';
 
+/**
+ * [ADR-0168 D3.2] Is this registry item a stored row's registration rather
+ * than a package's artifact? The `position_extension` sync stamps the mark
+ * (`registerStoredPositionExtension`, `_storedRow: true`) and its resync
+ * withdraws by it; {@link ProtocolWriteGatesFacet.isArtifactBacked} reads it.
+ */
+function isStoredRowRegistration(item: unknown): boolean {
+    return item !== null && typeof item === 'object' && (item as { _storedRow?: unknown })._storedRow === true;
+}
+
 export class ProtocolWriteGatesFacet {
     /**
      * [#6960] Does this type's registry entry carry the removal carve-out
@@ -275,13 +285,30 @@ export class ProtocolWriteGatesFacet {
      * {@link isNestedArtifactField} and [#21899] {@link isDeclaredCodeDatasource}
      * for the two declared types whose artifacts are not standalone registry
      * items at all.
+     *
+     * [ADR-0168 D3.2, ADR-0131 D6] …and a STORED ROW the registry holds under
+     * a package is not an artifact. A `position_extension` row is the one type
+     * whose sync registers the row itself as an item stamped with the pair
+     * that wrote it (`registerStoredPositionExtension`: the security catalog
+     * reads the pair off the item), so the artifact lookup answers it exactly
+     * as it answers a shipped item. The sync marks that registration
+     * `_storedRow: true` ({@link isStoredRowRegistration}), and a holder so
+     * marked ships nothing: the row it stands for is environment authoring,
+     * saved and removed as such. A code pair's `positionExtensions` entry is
+     * unmarked and stays artifact-backed; so does a name another package ships
+     * beside a stored row, read from every shipper ({@link shippedArtifactsOf})
+     * when the first holder is a stored row.
      */
-    static isArtifactBacked(host: Pick<ProtocolHost, 'isDeclaredCodeDatasource' | 'isNestedArtifactField' | 'lookupArtifactItem'>, type: string, name: string): boolean {
+    static isArtifactBacked(host: Pick<ProtocolHost, 'isDeclaredCodeDatasource' | 'isNestedArtifactField' | 'lookupArtifactItem' | 'shippedArtifactsOf'>, type: string, name: string): boolean {
         // `lookupArtifactItem` only returns items whose `_packageId` marks a
         // genuine code package (the `'sys_metadata'` rehydration sentinel is
         // excluded), and — via `SchemaRegistry.getArtifactItem` — is immune
         // to plain-key shadows hydrated from overlay rows.
-        if (host.lookupArtifactItem(type, name) !== undefined) return true;
+        const artifact = host.lookupArtifactItem(type, name);
+        if (artifact !== undefined) {
+            if (!isStoredRowRegistration(artifact)) return true;
+            if (host.shippedArtifactsOf(type, name).some((shipped) => !isStoredRowRegistration(shipped))) return true;
+        }
         return host.isNestedArtifactField(type, name) || host.isDeclaredCodeDatasource(type, name);
     }
 

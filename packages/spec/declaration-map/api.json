@@ -37,6 +37,8 @@
     "AiAgentChatRequest": "api/AiAgentChatRequest",
     "AiAgentChatRequestSchema": "api/AiAgentChatRequest",
     "AiAgentRun": "api/AiAgentRun",
+    "AiAgentRunAllowanceDetails": "api/AiAgentRunAllowanceDetails",
+    "AiAgentRunAllowanceDetailsSchema": "api/AiAgentRunAllowanceDetails",
     "AiAgentRunError": "api/AiAgentRunError",
     "AiAgentRunErrorCode": "api/AiAgentRunErrorCode",
     "AiAgentRunErrorCodeSchema": "api/AiAgentRunErrorCode",

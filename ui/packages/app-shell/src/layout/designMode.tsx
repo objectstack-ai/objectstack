@@ -36,6 +36,13 @@
  *   are saved and leave the staging area, the failed one and every later one
  *   stay staged and are not sent, the mode stays on, and the failure is said.
  *   No server transaction spans the items: each commit is its own write.
+ * - A commit may answer that it held its item instead of sending it
+ *   ({@link DesignModeHeld}, objectstack#41934): the item is unfinished (a
+ *   filter added and left empty, a card with no dataset), so nothing of it is
+ *   written. It is no failure: the save goes on with the items that do not
+ *   point at it, the held item stays staged with every other edit in it, the
+ *   mode stays on, and the result list says what it still needs, muted, with
+ *   no error toast.
  * - Each item's commit is pinned to the published version read when it was
  *   opened (objectstack#39372, `views/inPlacePublishPin.ts`): when somebody
  *   else published the item since, its commit is refused, nothing is written
@@ -148,10 +155,32 @@ export interface DesignModeChangeOptions {
   readonly references?: readonly string[];
 }
 
+/**
+ * objectstack#41934 — what a commit answers when it held its item unsent
+ * because the item is unfinished: `held` is the line the save's result list
+ * shows for it, in the viewer's language (what it still needs, and that the
+ * change is kept). Nothing of the item was written; it stays staged.
+ */
+export interface DesignModeHeld {
+  readonly held: string;
+}
+
+/** Whether a commit's answer is {@link DesignModeHeld}. */
+export function isDesignModeHeld(answer: unknown): answer is DesignModeHeld {
+  return typeof answer === 'object' && answer !== null && typeof (answer as DesignModeHeld).held === 'string';
+}
+
+/**
+ * The write that makes a staged change real: resolves when it landed,
+ * answers {@link DesignModeHeld} when it sent nothing because the item is
+ * unfinished, and throws the reason it did not land.
+ */
+export type DesignModeCommit<T> = (value: T) => Promise<void | DesignModeHeld>;
+
 /** One staged change: its value, the write that makes it real, and what it points at. */
 export interface DesignModeChange<T> extends DesignModeChangeOptions {
   readonly value: T;
-  readonly commit: (value: T) => Promise<void>;
+  readonly commit: DesignModeCommit<T>;
 }
 
 type StagedChanges = ReadonlyMap<string, DesignModeChange<unknown>>;
@@ -211,7 +240,7 @@ export function designModeChangedElsewhere(t: ReturnType<typeof useObjectTransla
 }
 
 /** How one staged item fared in a save. */
-export type DesignModeItemOutcome = 'saved' | 'failed' | 'not-sent';
+export type DesignModeItemOutcome = 'saved' | 'failed' | 'held' | 'not-sent';
 
 /** One line of a save's result list. */
 export interface DesignModeItemResult {
@@ -219,7 +248,10 @@ export interface DesignModeItemResult {
   /** The change's `label`, else the name {@link designModeItemName} reads from its key. */
   readonly label: string;
   readonly outcome: DesignModeItemOutcome;
-  /** Why it failed (`failed`), or the item it waited on (`not-sent`, when it referenced the failed one). */
+  /**
+   * Why it failed (`failed`), the line its commit held it with (`held`), or
+   * the item it waited on (`not-sent`, when it referenced the failed or held one).
+   */
   readonly reason?: string;
 }
 
@@ -307,7 +339,7 @@ export interface DesignModeValue {
   readonly enterOpening: (opening: DesignModeOpening) => boolean;
   /** Drop every staged change and leave the mode. */
   readonly cancel: () => void;
-  /** Commit every staged change, then leave the mode; `false` when one failed. */
+  /** Commit every staged change, then leave the mode; `false` when one failed or was held. */
   readonly save: () => Promise<boolean>;
   /**
    * The last save's outcome for every item it held, while that save stopped
@@ -326,7 +358,7 @@ interface DesignModeStore extends DesignModeValue {
   readonly takeOpening: (accepts: (opening: DesignModeOpening) => boolean) => DesignModeOpening | null;
   readonly stage: (key: string, change: DesignModeChange<unknown>) => void;
   readonly unstage: (key: string) => void;
-  /** Save every staged change with `change` in `key`'s place; `false` when one failed. */
+  /** Save every staged change with `change` in `key`'s place; `false` when one failed or was held. */
   readonly saveWith: (key: string, change: DesignModeChange<unknown>) => Promise<boolean>;
   /** Hold the mode out while an editor of its own is open; the answer lets go. */
   readonly holdOut: () => () => void;
@@ -474,6 +506,8 @@ export function useDesignModeController({
     setHeld((prev) => (prev.results ? { ...prev, results: null } : prev));
     const results: DesignModeItemResult[] = [];
     let failed: string | null = null;
+    // Held items (objectstack#41934): the save goes on past them, but not with an item that points at one.
+    const heldKeys = new Set<string>();
     try {
       for (const key of designModeCommitOrder(changes)) {
         const change = changes.get(key)!;
@@ -483,13 +517,25 @@ export function useDesignModeController({
           results.push({ key, label: labelOf(key), outcome: 'not-sent', ...(waited ? { reason: labelOf(failed) } : {}) });
           continue;
         }
+        const waitsOnHeld = change.references?.find((ref) => ref !== key && heldKeys.has(ref));
+        if (waitsOnHeld !== undefined) {
+          results.push({ key, label: labelOf(key), outcome: 'not-sent', reason: labelOf(waitsOnHeld) });
+          continue;
+        }
+        let answer: void | DesignModeHeld;
         try {
-          await change.commit(change.value);
+          answer = await change.commit(change.value);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           failed = key;
           results.push({ key, label: labelOf(key), outcome: 'failed', reason });
           toast.error(t('designMode.saveFailed', { defaultValue: 'Some changes were not saved: {{reason}}', reason }));
+          continue;
+        }
+        if (isDesignModeHeld(answer)) {
+          // Nothing of it was written: it stays staged, and no error is raised for unfinished work.
+          heldKeys.add(key);
+          results.push({ key, label: labelOf(key), outcome: 'held', reason: answer.held });
           continue;
         }
         results.push({ key, label: labelOf(key), outcome: 'saved' });
@@ -504,7 +550,7 @@ export function useDesignModeController({
           return { ...prev, changes: next };
         });
       }
-      if (failed !== null) {
+      if (failed !== null || heldKeys.size > 0) {
         setHeld((prev) => (prev.app === start.app ? { ...prev, results } : prev));
         return false;
       }
@@ -642,31 +688,31 @@ export function useHoldDesignModeOut(open: boolean): void {
  * save's result list and the other items it points at
  * ({@link DesignModeChangeOptions}). `saveWith` saves every staged change
  * with `value` in `key`'s place, and leaves the mode when all were saved
- * (`false` when one failed; outside a shell that holds the mode, `false` and
+ * (`false` when one failed or was held; outside a shell that holds the mode, `false` and
  * nothing written). Outside a shell that holds the mode, nothing is ever
  * staged and `stage` does nothing.
  */
 export function useDesignModeChange<T>(key: string): {
   readonly value: T | undefined;
-  readonly stage: (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) => void;
+  readonly stage: (value: T, commit: DesignModeCommit<T>, options?: DesignModeChangeOptions) => void;
   readonly unstage: () => void;
-  readonly saveWith: (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) => Promise<boolean>;
+  readonly saveWith: (value: T, commit: DesignModeCommit<T>, options?: DesignModeChangeOptions) => Promise<boolean>;
 } {
   const store = React.useContext(DesignModeContext);
   const staged = store?.changes.get(key) as DesignModeChange<T> | undefined;
   const storeStage = store?.stage;
   const storeUnstage = store?.unstage;
   const stage = React.useCallback(
-    (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) =>
-      storeStage?.(key, { ...options, value, commit: commit as (value: unknown) => Promise<void> }),
+    (value: T, commit: DesignModeCommit<T>, options?: DesignModeChangeOptions) =>
+      storeStage?.(key, { ...options, value, commit: commit as DesignModeCommit<unknown> }),
     [storeStage, key],
   );
   const unstage = React.useCallback(() => storeUnstage?.(key), [storeUnstage, key]);
   const storeSaveWith = store?.saveWith;
   const saveWith = React.useCallback(
-    async (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) =>
+    async (value: T, commit: DesignModeCommit<T>, options?: DesignModeChangeOptions) =>
       storeSaveWith
-        ? storeSaveWith(key, { ...options, value, commit: commit as (value: unknown) => Promise<void> })
+        ? storeSaveWith(key, { ...options, value, commit: commit as DesignModeCommit<unknown> })
         : false,
     [storeSaveWith, key],
   );
