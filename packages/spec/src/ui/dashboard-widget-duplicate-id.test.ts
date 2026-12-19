@@ -10,7 +10,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DashboardSchema } from './dashboard.zod';
-import { duplicateWidgetIds } from './duplicate-widget-ids';
+import { DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID, duplicateWidgetIds } from './duplicate-widget-ids';
+import { ArtifactPackageSchema, ObjectStackDefinitionSchema, defineStack } from '../stack.zod';
+import { describeAtRestFinding, parseAtRest, parseWithPosture } from '../automation/at-rest-tolerance';
 
 const widget = (id: string, x = 0) => ({
   id,
@@ -82,5 +84,65 @@ describe('duplicateWidgetIds', () => {
     expect(duplicateWidgetIds(undefined)).toEqual([]);
     expect(duplicateWidgetIds({ id: 'aa' })).toEqual([]);
     expect(duplicateWidgetIds([null, 'aa', 7, { title: 'x' }, { title: 'y' }, { id: '' }, { id: '' }])).toEqual([]);
+  });
+});
+
+/**
+ * Refused at every strict parse, loaded at rest (ruling record 7859140568,
+ * option A): the rule reports through `reportAtRestToleratedRule` under its D3
+ * entry's id, so a body already installed or built loads past it with one
+ * finding per hit; a structural error beside it is still refused.
+ */
+describe('a repeated widget id is refused strict and loaded at rest with one finding', () => {
+  const pair = () => board([widget('aa'), widget('aa', 3)]);
+  const entry = (dashboard: unknown) => ({
+    manifest: { id: 'com.example.ops', name: 'ops', version: '1.0.0', type: 'app', dashboards: [dashboard] },
+  });
+
+  it('every strict parse refuses it: `defineStack` and `parseWithPosture(strict)`, with no finding', () => {
+    expect(() => defineStack({ dashboards: [pair()] } as never)).toThrow(/dashboards\.0\.widgets\.1\.id/);
+    const strict = parseWithPosture(ArtifactPackageSchema, entry(pair()), 'strict');
+    expect(strict.success).toBe(false);
+    expect(strict.findings).toEqual([]);
+  });
+
+  it('at rest the definition and the artifact entry load, with exactly one finding at the repeated widget', () => {
+    const definition = parseAtRest(ObjectStackDefinitionSchema, { dashboards: [pair()] });
+    expect(definition.success).toBe(true);
+    expect(definition.findings.map((f) => [f.ruleId, f.path.join('.')])).toEqual([
+      [DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID, 'dashboards.0.widgets.1.id'],
+    ]);
+    const artifact = parseWithPosture(ArtifactPackageSchema, entry(pair()), 'at-rest');
+    expect(artifact.success).toBe(true);
+    expect(artifact.findings).toHaveLength(1);
+    expect(artifact.findings[0]).toMatchObject({
+      ruleId: DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID,
+      path: ['manifest', 'dashboards', 0, 'widgets', 1, 'id'],
+    });
+    expect(artifact.findings[0]!.message).toContain("'aa'");
+    // Both widgets survive the load: the body is not trimmed to make it pass.
+    if (artifact.success) {
+      const loaded = (artifact.data as { manifest: { dashboards: Array<{ widgets: unknown[] }> } }).manifest;
+      expect(loaded.dashboards[0]!.widgets).toHaveLength(2);
+    }
+    expect(describeAtRestFinding(artifact.findings[0]!)).toMatch(/^Loaded as stored although a save or publish refuses it/);
+  });
+
+  it.each([
+    ['an unknown key on the dashboard', { bogus: 1 }],
+    ['a wrong type on the dashboard (`label` a number)', { label: 42 }],
+  ])('a structural error beside the pair is still refused at rest: %s', (_label, extra) => {
+    const verdict = parseWithPosture(ArtifactPackageSchema, entry({ ...pair(), ...extra }), 'at-rest');
+    expect(verdict.success).toBe(false);
+    // The tolerated hit is still listed beside the refusal.
+    expect(verdict.findings.map((f) => f.ruleId)).toEqual([DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID]);
+  });
+
+  it('CONTROL: distinct ids load strict and at rest with no finding', () => {
+    const distinct = board([widget('aa'), widget('bb', 3)]);
+    expect(parseWithPosture(ArtifactPackageSchema, entry(distinct), 'strict').success).toBe(true);
+    const atRest = parseWithPosture(ArtifactPackageSchema, entry(distinct), 'at-rest');
+    expect(atRest.success).toBe(true);
+    expect(atRest.findings).toEqual([]);
   });
 });
