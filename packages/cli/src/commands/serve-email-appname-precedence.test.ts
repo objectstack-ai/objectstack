@@ -27,6 +27,19 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EmailServicePlugin } from '@objectstack/plugin-email';
 import { resolveEmailCapabilityArg } from './serve.js';
+// `serve.ts` loads these inside function bodies; paid here, at collection, not inside a clocked case.
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/spec/migrations';
 
 const appNameOf = (cfgEmail: Record<string, any>, env: NodeJS.ProcessEnv = {}, configAppName?: string) =>
   (resolveEmailCapabilityArg(cfgEmail, env, configAppName).options
