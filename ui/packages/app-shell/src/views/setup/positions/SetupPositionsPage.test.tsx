@@ -758,6 +758,57 @@ describe('[#41587] the reason a people count is missing', () => {
 });
 
 /**
+ * objectstack#41764 — the platform administrator is held through derived
+ * standing, never by an organization member's assignment, so the server
+ * serves it no count by contract. Its "—" says that, not that the caller may
+ * not read the holders; its page header draws no count at all.
+ */
+describe('[#41764] the platform administrator\'s missing people count', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  const titleOf = (position: string) =>
+    within(rows().find((r) => r.getAttribute('data-position') === position)!).getByTestId('position-people');
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    it(`each uncounted kind gives its own reason: guest, platform administrator, unreadable (${locale})`, async () => {
+      held.locale = locale;
+      catalog.positions = [
+        ...POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _holderCount: null } : p)),
+        PLATFORM_ADMIN,
+      ];
+      await mount();
+      const copy = positionsCopy(locale);
+      const reasons = new Set([copy['people.guest'], copy['people.platform'], copy['people.unknown']]);
+      expect(reasons.size).toBe(3);
+
+      const expected: Array<[string, string, string]> = [
+        ['guest', 'guest', copy['people.guest']],
+        ['platform_admin', 'platform', copy['people.platform']],
+        ['sales_rep', 'unknown', copy['people.unknown']],
+      ];
+      for (const [position, reason, title] of expected) {
+        expect(titleOf(position), position).toHaveTextContent('—');
+        expect(titleOf(position), position).toHaveAttribute('data-reason', reason);
+        expect(titleOf(position), position).toHaveAttribute('title', title);
+      }
+    });
+  }
+
+  it('its page header draws no count and its members tab carries no number', async () => {
+    catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+    await mount('/platform_admin/sets');
+    expect(screen.queryByTestId('position-page-people')).toBeNull();
+    const tabs = within(screen.getByTestId('position-tabs')).getAllByRole('link');
+    expect(tabs.map((t) => t.textContent)).toContain(ZH['tab.members']);
+    expect(screen.queryByText(ZH['people.unknown'])).toBeNull();
+  });
+});
+
+/**
  * objectstack#41585 — inside the shell with the sidebar collapsed, the
  * position page's crumb row leads with the sidebar's expand button, so the
  * shell's corner fallback (which takes no room) stays away from the crumbs.
