@@ -12,6 +12,8 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { AiAgentBackgroundErrorSchema } from '@objectstack/spec/api';
+// `catalog-activation.ts` dynamic-imports this specifier (`audienceAnchorsOf`); paid in the import phase.
+import '@objectstack/spec/identity';
 import { AgentPreview } from './AgentPreview';
 import { isAgentActive } from '../catalog-activation';
 
