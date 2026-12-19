@@ -295,8 +295,10 @@ describe('the decision outcomes ARE the spec wire responses', () => {
       Equal<string extends RejectOutcome['status'] ? true : false, false>
     >;
     // The statuses the inbox compares against are still on each response; a
-    // status the spec adds to either is not a red here.
-    type _ApproveVocabulary = Assert<Equal<Exclude<'executed' | 'failed', ApproveOutcome['status']>, never>>;
+    // status the spec adds to either is not a red here. `failed` left the
+    // approve 2xx (objectstack#32603): a failed execution is a non-2xx.
+    type _ApproveVocabulary = Assert<Equal<Exclude<'executed' | 'held', ApproveOutcome['status']>, never>>;
+    type _ApproveFailedIsNotA2xx = Assert<Equal<'failed' extends ApproveOutcome['status'] ? true : false, false>>;
     type _RejectVocabulary = Assert<Equal<Exclude<'rejected', RejectOutcome['status']>, never>>;
 
     // Drift 3 — `[k: string]: unknown` on the approve copy. objectstack#4075:

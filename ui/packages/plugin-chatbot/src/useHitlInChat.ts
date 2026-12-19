@@ -90,13 +90,14 @@ export interface UseHitlInChatOptions {
    * from `ContinueContext` and from the row you decided on; do not fish it out
    * of an approve outcome.
    *
-   * One honest caveat: on a transport error or non-2xx there IS no decision
-   * response, and this callback is still invoked — with an envelope the hook
-   * synthesizes locally (`{ status: 'failed', error }`). That case is not
-   * modelled by this parameter's type; narrowing it is a public-contract
-   * decision tracked in objectui#3790.
+   * On a non-2xx there IS no decision response, and this callback is still
+   * invoked, with an envelope the hook synthesizes locally:
+   * {@link DecisionFailureOutcome}. That includes an approved call whose
+   * execution failed, which the approve route answers as a non-2xx
+   * (objectstack#32603). Whether the callback should be handed something else
+   * on that path is a public-contract question tracked in objectui#3790.
    */
-  onDecided?: (toolCallId: string, outcome: ApproveOutcome | RejectOutcome) => void;
+  onDecided?: (toolCallId: string, outcome: ApproveOutcome | RejectOutcome | DecisionFailureOutcome) => void;
   /**
    * When set, on a *successful* decision the hook synthesizes a short
    * follow-up prompt (e.g. "Operator approved pa_xxx. Result: {...}.
@@ -118,6 +119,18 @@ export interface UseHitlInChatOptions {
    * that rewrites or prefixes it puts the text back in front of the person.
    */
   continueConversation?: (prompt: string, context: ContinueContext) => void;
+}
+
+/**
+ * What {@link UseHitlInChatOptions.onDecided} is handed when the decision got
+ * no decision response (a non-2xx): synthesized by the hook, never read off
+ * the wire. `error` is the server's message, or `pending_action_lapsed` for an
+ * item that lapsed before the decision reached it.
+ */
+export interface DecisionFailureOutcome {
+  id: string;
+  status: 'failed';
+  error: string;
 }
 
 /** Argument passed to {@link UseHitlInChatOptions.continueConversation}. */
@@ -370,7 +383,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
               id,
               status: 'failed',
               error: PENDING_ACTION_LAPSED_REASON,
-            } as ApproveOutcome);
+            } satisfies DecisionFailureOutcome);
             return;
           }
           // An approved call whose execution failed lands here too: a non-2xx
@@ -398,7 +411,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             id,
             status: 'failed',
             error: message,
-          } as ApproveOutcome);
+          } satisfies DecisionFailureOutcome);
           return;
         }
         const status = (payload.status as string) ?? (approved ? 'executed' : 'rejected');
