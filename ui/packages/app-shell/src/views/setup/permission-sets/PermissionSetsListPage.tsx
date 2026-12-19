@@ -232,7 +232,7 @@ export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAt
                             {adjusted > 0 && (
                               <Badge
                                 variant="outline"
-                                className="border-transparent bg-violet-100 text-[11px] font-normal text-violet-800 dark:bg-violet-950 dark:text-violet-200"
+                                className="border-transparent bg-violet-100 text-2xs font-normal text-violet-800 dark:bg-violet-950 dark:text-violet-200"
                                 data-testid="permission-set-list-adjusted"
                               >
                                 {c('list.adjusted', { n: adjusted })}

@@ -10,7 +10,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../utils/apiBase.js', () => ({ apiBase: () => '/api/v1' }));
-vi.mock('@object-ui/auth', () => ({ createAuthenticatedFetch: () => vi.fn() }));
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createAuthenticatedFetch: () => vi.fn(),
+}));
 
 import { adjustmentDoorUrl, refusedCellOf, submitAdjustment } from './permissionSetAdjustmentWrites.js';
 import type { SetDefinition } from './permissionSetsModel.js';

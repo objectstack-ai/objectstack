@@ -482,7 +482,7 @@ export function PermissionSetPage(): React.ReactElement {
           {adjustedCount > 0 && (
             <Badge
               variant="outline"
-              className="border-transparent bg-violet-100 text-[11px] font-normal text-violet-800 dark:bg-violet-950 dark:text-violet-200"
+              className="border-transparent bg-violet-100 text-2xs font-normal text-violet-800 dark:bg-violet-950 dark:text-violet-200"
               data-testid="permission-set-adjusted-badge"
             >
               {c('adj.badge', { n: adjustedCount })}
@@ -594,13 +594,13 @@ export function PermissionSetPage(): React.ReactElement {
       </div>
       <div className="flex-1 space-y-3 p-4 sm:p-6">
         {adjustment?.status === 'unreadable' && (
-          <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-200" role="alert" data-testid="permission-set-adjustment-unreadable">
+          <div className="rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-subtle-foreground" role="alert" data-testid="permission-set-adjustment-unreadable">
             {c('adj.unreadable', { reason: adjustment.reason ?? '' })}
           </div>
         )}
         {adjusting && source.kind === 'app' && !rest.startsWith('usage') && !rest.startsWith('history') && (
           <div
-            className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
+            className="rounded-md bg-success-subtle px-3 py-2 text-sm text-success-subtle-foreground"
             data-testid="permission-set-adjust-banner"
           >
             {c('adj.banner', { app: source.app })}

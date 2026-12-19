@@ -191,7 +191,7 @@ export function MarkedCell({
         )}
       </span>
       {refused && (
-        <span className="max-w-[16rem] text-left text-[11px] text-destructive" role="alert" data-testid="permission-set-cell-refused">
+        <span className="max-w-[16rem] text-left text-2xs text-destructive" role="alert" data-testid="permission-set-cell-refused">
           {c('adj.save.refusedAt', { reason: refused })}
         </span>
       )}
@@ -212,7 +212,7 @@ export function RowMarkLine({
   const { c } = usePermissionSetsCopy();
   if (!mark) return null;
   return (
-    <div className="text-[11px] font-normal text-violet-700 dark:text-violet-300" data-testid="permission-set-row-mark" data-mark={mark}>
+    <div className="text-2xs font-normal text-violet-700 dark:text-violet-300" data-testid="permission-set-row-mark" data-mark={mark}>
       {c(mark === 'adjusted' ? 'adj.row.adjusted' : 'adj.row.added')}
       {editing && (
         <>
@@ -404,7 +404,7 @@ export function SaveAdjustmentDialog({
                     from: words.value(change.kind, change.cell, change.from),
                     to: words.value(change.kind, change.cell, change.to),
                   })}
-                  {widened && <span className="ml-1.5 text-red-700 dark:text-red-300">{c('adj.save.widened')}</span>}
+                  {widened && <span className="ml-1.5 text-destructive">{c('adj.save.widened')}</span>}
                 </li>
               );
             })}
@@ -413,7 +413,7 @@ export function SaveAdjustmentDialog({
       )}
       {external && (
         <p
-          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+          className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-sm font-medium text-warning-subtle-foreground"
           data-testid="permission-set-adjust-external"
         >
           {c('adj.save.external', {
@@ -603,7 +603,7 @@ export function AdjustmentLogTab({
                         from: words.value(change.kind, change.cell, change.from),
                         to: words.value(change.kind, change.cell, change.to),
                       })}
-                      {change.widened && <b className="ml-1 text-red-700 dark:text-red-300">{c('adj.history.widened')}</b>}
+                      {change.widened && <b className="ml-1 text-destructive">{c('adj.history.widened')}</b>}
                     </span>
                   </React.Fragment>
                 ))}
