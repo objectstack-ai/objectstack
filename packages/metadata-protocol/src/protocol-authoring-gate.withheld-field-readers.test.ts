@@ -79,8 +79,14 @@ function makeHarness() {
         if (!t) { t = []; tables.set(name, t); }
         return t;
     };
+    // Equality on plain keys only; a combinator or operator this double does
+    // not implement is refused, never read as a field name.
     const matches = (row: Row, where: Record<string, unknown>) =>
-        Object.entries(where).every(([k, v]) => v === undefined || row[k] === v);
+        Object.entries(where).every(([k, v]) => {
+            if (k.startsWith('$')) throw new Error(`harness: unsupported where combinator ${k}`);
+            if (v !== null && typeof v === 'object') throw new Error(`harness: unsupported where operator on ${k}`);
+            return v === undefined || row[k] === v;
+        });
     let nextId = 0;
     const engine: any = {
         async findOne(table: string, opts: { where: Record<string, unknown> }) {
