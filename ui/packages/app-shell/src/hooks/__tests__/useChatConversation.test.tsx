@@ -1675,3 +1675,75 @@ describe('useChatConversation — createMetadata rides the first-send create (ob
     expect((creates()[0][1] as RequestInit).body).toBe('{}');
   });
 });
+
+// The create names the agent the chat turn runs on (`CreateAiConversationRequestSchema.agentId`,
+// "Agent to bind the conversation to"), so the row records its agent: the history lists it on
+// its own agent's surface and the usage reading counts it under that agent. The value is the
+// host's explicit `agentId`, never the `scope` key (`ask`, `build`, `app:PKG:ask`), and a host
+// that passes none sends no `agentId` at all.
+describe('useChatConversation — agentId rides the first-send create', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const createBodies = () =>
+    fetchMock.mock.calls
+      .filter((c) => c[0] === `${API_BASE}/conversations` && (c[1] as RequestInit | undefined)?.method === 'POST')
+      .map((c) => JSON.parse(String((c[1] as RequestInit).body)) as Record<string, unknown>);
+
+  beforeEach(() => {
+    localStorage.clear();
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the host agentId, not the scope key', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'conv-agent', agentId: 'data_chat', messages: [] }));
+    const { result } = renderHook(() =>
+      useChatConversation({
+        userId: 'u1',
+        scope: 'app:com.acme.policy:ask',
+        apiBase: API_BASE,
+        forceNew: true,
+        createPackageId: 'com.acme.policy',
+        agentId: 'data_chat',
+      }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      await result.current.ensureConversation();
+    });
+    expect(result.current.conversationId).toBe('conv-agent');
+    expect(createBodies()).toEqual([{ packageId: 'com.acme.policy', agentId: 'data_chat' }]);
+  });
+
+  it('sends no agentId when the host passes none, whatever the scope', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'conv-none', messages: [] }));
+    const { result } = renderHook(() =>
+      useChatConversation({ userId: 'u1', scope: 'build', apiBase: API_BASE, forceNew: true }),
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      await result.current.ensureConversation();
+    });
+    expect(createBodies()).toHaveLength(1);
+    expect(createBodies()[0]).not.toHaveProperty('agentId');
+  });
+
+  it('reads the agent at the moment of the create, as the latest render names it', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'conv-latest', messages: [] }));
+    const { result, rerender } = renderHook(
+      ({ agentId }: { agentId: string }) =>
+        useChatConversation({ userId: 'u1', scope: 'ask', apiBase: API_BASE, forceNew: true, agentId }),
+      { initialProps: { agentId: 'ask' } },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    // Same scope (every non-build agent is the `ask` product), another agent.
+    rerender({ agentId: 'sales_coach' });
+    await act(async () => {
+      await result.current.ensureConversation();
+    });
+    expect(createBodies()).toEqual([{ agentId: 'sales_coach' }]);
+  });
+});
