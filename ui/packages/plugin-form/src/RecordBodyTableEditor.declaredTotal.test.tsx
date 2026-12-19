@@ -42,7 +42,7 @@ const childSchema = (fk: Record<string, unknown>) => ({
   },
 });
 
-function mount(fk: Record<string, unknown> = {}) {
+function mount(fk: Record<string, unknown> = {}, parentFieldGroups?: unknown[]) {
   const ds = {
     getObjectSchema: vi.fn(async (obj: string) => (obj === CHILD ? childSchema(fk) : null)),
     find: vi.fn(async () => ({ data: LINES })),
@@ -54,7 +54,7 @@ function mount(fk: Record<string, unknown> = {}) {
       objectName={PARENT}
       recordId="SO1"
       data={{ id: 'SO1' }}
-      objectSchema={{ name: PARENT, fields: {} }}
+      objectSchema={{ name: PARENT, fields: {}, ...(parentFieldGroups ? { fieldGroups: parentFieldGroups } : {}) }}
       dataSource={ds as never}
     >
       <RecordEditSessionContext.Provider value={session}>
@@ -84,5 +84,34 @@ describe('RecordBodyTableEditor draws a totals line only where the FK declares i
     // 5 + 7 from `unit_price`, the declared column, not 22 from `amount`.
     expect(foot.textContent).toContain('12');
     expect(foot.textContent).not.toContain('22');
+  });
+});
+
+describe('RecordBodyTableEditor reads the placing group\'s amountField first (objectstack#41414)', () => {
+  const footOf = (view: ReturnType<typeof mount>) => waitFor(() => {
+    const el = view.container.querySelector('tfoot');
+    expect(el).not.toBeNull();
+    return el!;
+  });
+
+  it('the group\'s amountField draws the totals line with no FK declaration', async () => {
+    const view = mount({}, [{ key: 'lines', label: 'Lines', relatedList: CHILD, amountField: 'amount' }]);
+    await linesLoaded();
+    // 15 + 7 from `amount`, the group's column.
+    expect((await footOf(view)).textContent).toContain('22');
+  });
+
+  it('the group\'s amountField wins over the FK\'s inlineAmountField', async () => {
+    const view = mount({ inlineAmountField: 'unit_price' }, [{ key: 'lines', relatedList: `${CHILD}.order`, amountField: 'amount' }]);
+    await linesLoaded();
+    const foot = await footOf(view);
+    expect(foot.textContent).toContain('22');
+    expect(foot.textContent).not.toContain('12');
+  });
+
+  it('a group placing another list leaves the FK\'s declaration in charge', async () => {
+    const view = mount({ inlineAmountField: 'unit_price' }, [{ key: 'other', relatedList: 'other_child', amountField: 'amount' }]);
+    await linesLoaded();
+    expect((await footOf(view)).textContent).toContain('12');
   });
 });
