@@ -1562,6 +1562,17 @@ export class ProtocolSaveFacet {
             // ships (no platform set), and an empty body is a delete. Draft and
             // publish alike. See {@link permissionExtensionItemRefusal}.
             if (singularType === PERMISSION_EXTENSION_TYPE) {
+                // [ADR-0168 D3.3] FIRST, against the published row's, any change
+                // at all: only the Setup door writes an app set's adjustment, so
+                // a generic write hears that before any other remedy (one of
+                // which, for an empty body, names a delete this rule refuses).
+                // The Setup door's own write passes here and is judged below.
+                // See {@link permissionSetAdjustmentDoorRefusal}.
+                const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(host, {
+                    type: singularType, name: request.name, binding: await host.saveWriteBinding(singularType, request, mode),
+                    next: request.item, door: mode === 'draft' ? 'draft' : 'save', pass: adjustmentPass,
+                });
+                if (adjustmentRefusal) throw adjustmentRefusal;
                 const permissionExtensionRefusal = permissionExtensionItemRefusal(singularType, {
                     item: request.item,
                     name: request.name,
@@ -1569,14 +1580,6 @@ export class ProtocolSaveFacet {
                     registry: (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
                 });
                 if (permissionExtensionRefusal) throw permissionExtensionRefusal;
-                // [ADR-0168 D3.3] …and, against the published row's, any change
-                // at all: only the Setup door writes an app set's adjustment.
-                // See {@link permissionSetAdjustmentDoorRefusal}.
-                const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(host, {
-                    type: singularType, name: request.name, binding: await host.saveWriteBinding(singularType, request, mode),
-                    next: request.item, door: mode === 'draft' ? 'draft' : 'save', pass: adjustmentPass,
-                });
-                if (adjustmentRefusal) throw adjustmentRefusal;
             }
             // [harden] …and a permission set whose NAME another owner already
             // holds, with `NAMESPACE_CONFLICT` / 422: a set's name is its

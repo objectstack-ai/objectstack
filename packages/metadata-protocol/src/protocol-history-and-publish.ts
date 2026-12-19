@@ -1270,6 +1270,16 @@ export class ProtocolHistoryAndPublishFacet {
                 registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
             });
             if (positionRefusal) throw positionRefusal;
+            // [ADR-0168 D3.3] …and, FIRST of the two `permission_extension`
+            // judges, against the published row's, any change at all: only
+            // the Setup door writes an app set's adjustment, the item publish
+            // and the package publish alike, so a generic publish hears that
+            // before the item judge's remedies. See
+            // {@link permissionSetAdjustmentDoorRefusal}.
+            const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(host, {
+                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: adjustmentPass,
+            });
+            if (adjustmentRefusal) throw adjustmentRefusal;
             // [#41797] …and a `permission_extension` draft, judged against the
             // app's set as it stands at publish (ADR-0168 D3.3). See
             // {@link permissionExtensionItemRefusal}.
@@ -1280,14 +1290,6 @@ export class ProtocolHistoryAndPublishFacet {
                 registry: (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
             });
             if (permissionExtensionRefusal) throw permissionExtensionRefusal;
-            // [ADR-0168 D3.3] …and, against the published row's, any change at
-            // all: only the Setup door writes an app set's adjustment, the
-            // item publish and the package publish alike. See
-            // {@link permissionSetAdjustmentDoorRefusal}.
-            const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(host, {
-                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: adjustmentPass,
-            });
-            if (adjustmentRefusal) throw adjustmentRefusal;
         }
         // [ADR-0144 D2 and D6, amended; #33593 ruling R1] …and the follow
         // door the published save of the same body asks (`saveMetaItem`, the

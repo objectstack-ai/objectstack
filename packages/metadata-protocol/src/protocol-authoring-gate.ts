@@ -208,17 +208,19 @@ export function restoredBodyWriter(
             registry: (this.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
         });
         if (positionRefusal) throw positionRefusal;
-        // [ADR-0168 D3.3] …and a `permission_extension` version, against the app's set as it stands now.
+        // [ADR-0168 D3.3] …and a `permission_extension` version that changes the
+        // published row at all, FIRST: only the Setup door writes an app set's
+        // adjustment, so the restore hears that before the item judge's remedies.
+        const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(this, {
+            type: pluralToSingular(type), name, binding, next: historyBody, door: 'restore', pass: false,
+        });
+        if (adjustmentRefusal) throw adjustmentRefusal;
+        // …and a `permission_extension` version, against the app's set as it stands now.
         const permissionExtensionRefusal = permissionExtensionItemRefusal(pluralToSingular(type), {
             item: historyBody, name, binding,
             registry: (this.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
         });
         if (permissionExtensionRefusal) throw permissionExtensionRefusal;
-        // …and any change to it at all, against the published row's: only the Setup door writes an app set's adjustment.
-        const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(this, {
-            type: pluralToSingular(type), name, binding, next: historyBody, door: 'restore', pass: false,
-        });
-        if (adjustmentRefusal) throw adjustmentRefusal;
         // [ADR-0159 card ② items 5 and 7] …and the save door's two `form`-type
         // refusals: a package-less view whose restored body would store a list
         // at the name a read-only package authors as a `form`

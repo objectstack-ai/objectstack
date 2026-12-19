@@ -130,6 +130,8 @@ const Q = `?package=${PAIR}`;
 const SETUP = 'Setup → Permission sets';
 /** The app's set with `allowDelete` ticked: a widening the Setup door would ask to confirm. */
 const WIDENED = { extend: SET, package: 'com.pin.psa', objects: { [OBJECT]: { allowDelete: true } } };
+/** An adjustment of nothing: the item judge would prescribe the delete. */
+const EMPTY = { extend: SET, package: 'com.pin.psa' };
 
 const setup = (objects: Record<string, unknown>, confirmWidening = false) =>
   as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: { ...DEAL, ...objects } } }, ...(confirmWidening ? { confirmWidening } : {}) });
@@ -210,15 +212,24 @@ describe('[ADR-0168 D3.3] Setup still adjusts the set over HTTP: save, save agai
 });
 
 describe('[ADR-0168 D3.3] the generic doors refuse a change of an app set\'s adjustment over HTTP, and write nothing', () => {
-  it('PUT /meta (save): a widening, a narrowing and a new row are refused 400 with the Setup sentence; the row as stored passes', async () => {
+  it('PUT /meta (save): a widening, a narrowing, an empty body and a new row are refused 400 with the Setup sentence; the row as stored passes', async () => {
     const created = await as(adminToken, 'PUT', `${ITEM}${Q}`, WIDENED);
     expectRefusedToSetup(created, 'this save would change it');
     expect(await stored()).toBeNull();
+    // An adjustment of nothing hears the Setup sentence too, never the item
+    // judge's "delete the row" remedy: that delete is a door this rule closes.
+    const empty = await as(adminToken, 'PUT', `${ITEM}${Q}`, EMPTY);
+    expectRefusedToSetup(empty, 'this save would change it');
+    expect(JSON.stringify(empty.body)).not.toContain('delete the row');
 
     expect((await setup({ allowExport: false })).status).toBe(200);
     const before = await stored();
     expectRefusedToSetup(await as(adminToken, 'PUT', `${ITEM}${Q}`, { ...before, objects: { [OBJECT]: { allowExport: false, allowDelete: true } } }), 'this save would change it');
     expectRefusedToSetup(await as(adminToken, 'PUT', `${ITEM}${Q}`, { ...before, objects: { [OBJECT]: { allowExport: false, allowEdit: false } } }), 'this save would change it');
+    expect(await stored()).toEqual(before);
+    const emptied = await as(adminToken, 'PUT', `${ITEM}${Q}`, EMPTY);
+    expectRefusedToSetup(emptied, 'this save would change it');
+    expect(JSON.stringify(emptied.body)).not.toContain('delete the row');
     expect(await stored()).toEqual(before);
 
     const unchanged = await as(adminToken, 'PUT', `${ITEM}${Q}`, before);

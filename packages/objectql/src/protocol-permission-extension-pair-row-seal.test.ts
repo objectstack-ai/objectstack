@@ -213,9 +213,10 @@ describe('the item doors judge the body composed with the app\'s set', () => {
     expect((o as { message: string }).message).toContain(SHAPE_SENTENCE);
   };
 
-  it('save: a body whose composition fails the set\'s shape check is refused, the Setup write\'s included, nothing stored', async () => {
+  it('save: a body whose composition fails the set\'s shape check is refused, the Setup write with the shape sentence, nothing stored', async () => {
     const { engine, protocol, stores } = await boot(V2);
-    refusedWithTheShapeSentence(await outcome(() => save(protocol, NO_READ)));
+    // The generic save hears the Setup sentence first: only Setup writes the row at all.
+    refusedToSetup(await outcome(() => save(protocol, NO_READ)));
     refusedWithTheShapeSentence(await outcome(() => setupWrite(protocol, NO_READ)));
     expect(activeRows(stores)).toEqual([]);
     expect(await catalogRead(engine)).toEqual({ adjustment: 'none', account: V2 });
@@ -237,14 +238,15 @@ describe('the item doors judge the body composed with the app\'s set', () => {
     expect(storedBodies(stores), 'the published row is unchanged').toEqual([expect.objectContaining({ objects: NO_READ.objects })]);
   });
 
-  it('restore: a version saved over the app\'s set is refused once the set it composes with fails the check', async () => {
+  it('restore: a version saved over the app\'s set is refused to Setup once the set it composes with fails the check', async () => {
     const { engine, protocol, stores } = await boot(V1);
     expect(verdict(await outcome(() => setupWrite(protocol, NO_READ))), 'v1 composes clean').toEqual({ ok: true });
     expect(verdict(await outcome(() => setupWrite(protocol, S15))), 'v2').toEqual({ ok: true });
     const events = (await protocol.historyMetaItem({ type: TYPE, name: SET })).events as Array<{ version: number }>;
     const first = Math.min(...events.map((e) => e.version));
     engine.registerApp(crmApp(V2, '1.1.0') as any);
-    refusedWithTheShapeSentence(await outcome(() => protocol.rollbackMetaItem({ type: TYPE, name: SET, toVersion: first })));
+    // The version changes the row, so the Setup sentence answers before the shape check.
+    refusedToSetup(await outcome(() => protocol.rollbackMetaItem({ type: TYPE, name: SET, toVersion: first })));
     expect(storedBodies(stores), 'the stored row is unchanged').toEqual([expect.objectContaining({ objects: S15.objects })]);
   });
 
