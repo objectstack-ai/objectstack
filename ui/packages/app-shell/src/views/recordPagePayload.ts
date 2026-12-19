@@ -69,8 +69,9 @@
  * the fiftieth.
  */
 
+import { useEffect, useRef } from 'react';
 import { RelatedCountStore } from '@object-ui/components';
-import { isApiAccessDeniedError, toFilterNode } from '@object-ui/core';
+import { buildExpandFields, isApiAccessDeniedError, toFilterNode } from '@object-ui/core';
 import {
   COMPACT_RELATED_ROWS,
   normalizeRelatedListSort,
@@ -92,6 +93,7 @@ import {
   type ApprovalRequestLite,
   type DataRecordLock,
 } from '../hooks/useRecordApprovals.js';
+import { SYS_APPROVAL_REQUEST_OBJECT } from './recordApprovalActions.js';
 
 /** The most related lists one payload names (the route's own cap). */
 const MAX_RELATED = 50;
@@ -324,6 +326,134 @@ export function recordPageFirstPaintRequestOf(plan: RecordPagePlan): RecordPageR
     approvals: false,
     ...(plan.dataLock ? { dataLock: true } : {}),
   });
+}
+
+/** The field-level read verdict the record's `$expand` is gated by (`usePermissions`). */
+export interface RecordExpandPermissions {
+  isLoaded?: boolean;
+  checkField(objectName: string, field: string, action: 'read'): boolean;
+}
+
+/**
+ * The relations a record page asks its record with (`$expand`): every declared
+ * reference of the object, less those the caller may not read once the
+ * permission answer is in (objectui#7230; an unanswered policy filters
+ * nothing). The record page's record-load effect and its first request read
+ * it, and so does the record route's start of that request
+ * ({@link recordRouteFirstPaintRequestOf}), so the two are one request.
+ */
+export function recordPageRecordExpandOf(
+  objectName: string | undefined,
+  objectDef: { fields?: Record<string, any> | null } | null | undefined,
+  perms: RecordExpandPermissions | null | undefined,
+): string[] {
+  const expandable = buildExpandFields(objectDef?.fields);
+  return !objectName || !perms?.isLoaded
+    ? expandable
+    : expandable.filter((f) => perms.checkField(objectName, f, 'read'));
+}
+
+/** Whether a record page asks its field projection with the record: the adapter can answer one. */
+export function recordPageAsksFieldAccess(dataSource: unknown): boolean {
+  return typeof (dataSource as { getRecordFieldAccess?: unknown } | null | undefined)?.getRecordFieldAccess === 'function';
+}
+
+/**
+ * objectstack#41788 — the open's first request as the RECORD ROUTE starts it,
+ * before the page mounts: the same request the page sends
+ * ({@link recordPageFirstPaintRequestOf} over the same expand, field projection
+ * and data lock), so the adapter's `getRecordPage` joins the route's
+ * `prefetchRecordPage` and one request goes out. The route starts it once the
+ * object's definition is in hand, without waiting for the page list the page
+ * waits for. `null` where the page asks no payload: an approval request's
+ * page (objectstack#28546), or an adapter without both doors.
+ */
+export function recordRouteFirstPaintRequestOf(args: {
+  objectName: string;
+  objectDef: { fields?: Record<string, any> | null } | null | undefined;
+  perms: RecordExpandPermissions | null | undefined;
+  dataSource: unknown;
+}): RecordPageRequest | null {
+  const { objectName, objectDef, perms, dataSource } = args;
+  const host = dataSource as { getRecordPage?: unknown; prefetchRecordPage?: unknown } | null | undefined;
+  if (!objectDef || objectName === SYS_APPROVAL_REQUEST_OBJECT) return null;
+  if (typeof host?.getRecordPage !== 'function' || typeof host.prefetchRecordPage !== 'function') return null;
+  return recordPageFirstPaintRequestOf({
+    expand: recordPageRecordExpandOf(objectName, objectDef, perms),
+    related: [],
+    explain: [],
+    fieldAccess: recordPageAsksFieldAccess(dataSource),
+    approvals: false,
+    dataLock: true,
+  });
+}
+
+type RecordPagePrefetchHost = {
+  prefetchRecordPage(objectName: string, recordId: string, request: RecordPageRequest): void;
+};
+
+/**
+ * objectstack#41788 — the record route starts its page's first request
+ * itself, as soon as the route's object definition is in hand.
+ *
+ * A record route's slot waits for the route's metadata buckets (`object` and
+ * `page`, `appRouteMetadataReads.ts`) and its object scope before
+ * `RecordDetailView` mounts, and the page sent its first request (the record,
+ * its field projection and its data lock) only once mounted. Measured under
+ * 600 ms of latency, the request left about 720 ms after the click, behind
+ * `GET /meta/page`, which the record itself does not need. So the route
+ * (`AppContent`) asks it through the adapter's `prefetchRecordPage`, built by
+ * {@link recordRouteFirstPaintRequestOf} over the definition, permission answer
+ * and adapter the page reads, so it is the page's request byte for byte: the
+ * page's `getRecordPage` takes it when it mounts, and one first request goes
+ * out.
+ *
+ * The definition is one the console already holds, never an extra read: the
+ * route's own objects (its scope, or the registry the route reads); the one
+ * the read started beside the page list holds (`routeObject`, the scope's
+ * pending arm); or the one an earlier route of the same app held (the list the
+ * record is opened from). Until one is in hand the request waits for it, not
+ * for the page list. Asked once per open: a re-render asks nothing again, and
+ * a request the page already has on the wire is not asked twice (the adapter
+ * joins it). A permission answer that narrows the expand after the ask asks
+ * again with the narrowed request, as the page's own read does.
+ */
+export function useRecordRouteFirstPaint(args: {
+  dataSource: unknown;
+  /** The app the route is in: definitions held from earlier routes are this app's. */
+  appKey: string | undefined;
+  /** The record the route opens as a page (`recordPageRouteRecord`), or none. */
+  record: { objectName: string; recordId: string } | undefined;
+  /** The objects the route reads (`AppContent`'s `allObjects`). */
+  objects: readonly any[];
+  /** The scope's definition of the route's object, read before the scope settled. */
+  routeObject?: unknown;
+  perms: RecordExpandPermissions;
+}): void {
+  const { dataSource, appKey, record, objects, routeObject, perms } = args;
+  // The definitions earlier routes of this app held, by name: the list a
+  // record is opened from holds the record's object while the route waits.
+  const held = useRef<{ app: string | undefined; byName: Map<string, unknown> }>({ app: undefined, byName: new Map() });
+  useEffect(() => {
+    if (held.current.app !== appKey) held.current = { app: appKey, byName: new Map() };
+    for (const o of objects) if (typeof o?.name === 'string') held.current.byName.set(o.name, o);
+  }, [appKey, objects]);
+  type Definition = { name?: unknown; fields?: Record<string, any> | null };
+  const objectName = record?.objectName;
+  const recordId = record?.recordId;
+  let objectDef: Definition | undefined;
+  if (objectName) {
+    objectDef =
+      (objects.find((o) => o?.name === objectName) as Definition | undefined) ??
+      ((routeObject as Definition | undefined)?.name === objectName ? (routeObject as Definition) : undefined) ??
+      (held.current.app === appKey ? (held.current.byName.get(objectName) as Definition | undefined) : undefined);
+  }
+  const request = objectName && objectDef ? recordRouteFirstPaintRequestOf({ objectName, objectDef, perms, dataSource }) : null;
+  const requestKey = request ? JSON.stringify(request) : '';
+  useEffect(() => {
+    if (!objectName || !recordId || !requestKey) return;
+    (dataSource as RecordPagePrefetchHost).prefetchRecordPage(objectName, recordId, JSON.parse(requestKey));
+  }, [dataSource, objectName, recordId, requestKey]);
 }
 
 /**

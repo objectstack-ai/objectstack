@@ -137,3 +137,27 @@ export function metadataReadsForAppRoute(
   const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
   return matches ? matches[matches.length - 1].route.reads : ALL_LAZY_METADATA_TYPES;
 }
+
+/** objectstack#41788 — the routes whose element is a record's page (`RecordDetailView`). */
+const RECORD_PAGE_ROUTES: readonly string[] = [':objectName/record/:recordId', ':objectName/record/:recordId/page/:pageName'];
+
+/**
+ * objectstack#41788 — the record the route at `subPath` (below
+ * `/apps/:appName`) opens as a page, or `undefined` on every other route.
+ * Matched against the same table as the reads, so a host route or a more
+ * specific static route is never taken for a record.
+ */
+export function recordPageRouteRecord(
+  subPath: string,
+  hostPaths: readonly string[] = [],
+): { objectName: string; recordId: string } | undefined {
+  const routes = [
+    ...APP_ROUTE_METADATA_READS,
+    ...hostPaths.map((path) => ({ path, reads: ALL_LAZY_METADATA_TYPES })),
+  ];
+  const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
+  const match = matches?.[matches.length - 1];
+  if (!match || !RECORD_PAGE_ROUTES.includes(match.route.path)) return undefined;
+  const { objectName, recordId } = match.params;
+  return objectName && recordId ? { objectName, recordId } : undefined;
+}

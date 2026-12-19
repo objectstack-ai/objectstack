@@ -59,8 +59,10 @@ import {
   RECORD_PAGE_ATTACHMENT_ROWS,
   recordPageActivity,
   recordPageComments,
+  recordPageAsksFieldAccess,
   recordPageFirstPaintRequestOf,
   recordPageFollowUpRequestOf,
+  recordPageRecordExpandOf,
   recordPageRelatedLists,
   recordPageStreamsRequestOf,
   recordPageTimeline,
@@ -1265,12 +1267,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // leaves it as it was reads nothing again (objectui#11699). Pinned in
   // `RecordDetailView.expandFls-7230.test.tsx` and
   // `RecordDetailView.recordOpenRequests-11699.test.tsx`.
-  const expandable = buildExpandFields(objectDef?.fields);
-  const pageRecordExpand = JSON.stringify(
-    !objectName || !perms?.isLoaded
-      ? expandable
-      : expandable.filter((f) => perms.checkField(objectName, f, 'read')),
-  );
+  // objectstack#41788 — one helper computes it here and where the record route
+  // starts the page's first request (`recordRouteFirstPaintRequestOf`), so the
+  // page's request is the route's, and joins it.
+  const pageRecordExpand = JSON.stringify(recordPageRecordExpandOf(objectName, objectDef, perms));
 
   useEffect(() => {
     let cancelled = false;
@@ -2622,7 +2622,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       expand: JSON.parse(pageRecordExpand) as string[],
       related: recordPageRelatedLists(effectivePage, assignedPage ? undefined : childRelations, relatedExpand),
       explain,
-      fieldAccess: typeof dataSource.getRecordFieldAccess === 'function',
+      fieldAccess: recordPageAsksFieldAccess(dataSource),
       approvals: true,
       // objectstack#37773 — the data layer's lock (ADR-0162 D9) rides the same
       // request: Edit and Delete read it, and a closed record is known without
