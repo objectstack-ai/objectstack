@@ -349,6 +349,34 @@ before `a`).
   table is converted.
 </Callout>
 
+**Converting an existing MySQL or MariaDB table.** ObjectStack reports such a table
+and never converts it: not at boot and not through `os migrate apply`. You run the
+conversion yourself, table by table:
+
+1. Run `os migrate plan`. Each table still on the old collation (the object tables and
+   `sys_packages`) is listed as a `convert_text_collation` change, with the one
+   `ALTER TABLE` statement that converts it. The statement sets the table default and
+   restates each text column with the exact collation, keeping its `NOT NULL`,
+   `DEFAULT` and `COMMENT`. It does not use `CONVERT TO CHARACTER SET`, which on MariaDB
+   would also rewrite JSON columns. An artifact-pinned boot lists the same tables as
+   "schema change not applied" and still starts.
+2. Take a backup, then run the statement shown for each table against the database.
+   The stored values do not change and every index is kept. A unique index can only
+   become less strict: values that differ only in case, accents or trailing spaces
+   become distinct values. The statement rewrites the table, so run it when the
+   table can be locked.
+3. Run `os migrate plan` again. A converted table is no longer listed.
+
+A table listed as **BLOCKED** names the reason. A foreign key that joins one of its text
+columns to another table (the driver creates none, so it was added by hand) blocks it
+because both sides of a key must share a collation, and the server refuses the
+statement while the key exists. Drop the key, convert both tables, then add the key
+back. A text column in a character set other than `utf8mb4` blocks the table too: the
+statement would also change that column's character set.
+
+Tables the SQL data driver creates from this release on are created exact, so they
+are never listed.
+
 The comparand is always matched **literally**. `%` and `_` are ordinary characters,
 not `LIKE` wildcards, and `.` / `*` / `+` are ordinary characters, not regex
 metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`.
