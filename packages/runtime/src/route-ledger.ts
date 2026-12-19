@@ -507,6 +507,21 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'saved; a platform object, a `controlled_by_parent` detail (the sentence names its master) or an object with no owner field '
       + 'is 400 `VALIDATION_ERROR` with `reason`. After the write the object\'s sharing rules are reconciled (`reconciledRules`). '
       + 'Same authority and caller as the GET rows above' },
+  // [ADR-0168 D3.3] The permission-set adjustment door, beside the clone door.
+  { route: 'PUT /security/permission-sets/:name/adjustment', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D3.3 — an installed app\'s permission set as the administrator edited it. Body `{ permissionSet: { objects?, '
+      + 'fields?, systemPermissions?, tabPermissions? }, confirmWidening?, note? }` (`PermissionSetAdjustmentRequestSchema`), the '
+      + 'content WHOLE; `?package=` names the set\'s package (the exact qualifier) and `?dryRun=true` writes nothing; the query set is '
+      + 'closed. The server reads the app\'s own set (`getArtifactItem`), stores only the cells that differ as the set\'s '
+      + '`permission_extension` row in the app\'s paired `.custom` package (saved as a draft and published with `note` and the caller, '
+      + 'so the history version carries both), and deletes the row when nothing differs. 400 `VALIDATION_ERROR` with `reason`: a '
+      + 'composed entry the set\'s shape check refuses, a platform object entry the app\'s set does not carry, content left out, a set '
+      + 'no adjustment targets, and `audience_floor` for a set bound to everyone or guest (or requested by a guest door) whose '
+      + 'composed content that audience may not hold. Any other widening without `confirmWidening: true` is 400 `VALIDATION_FAILED` '
+      + 'on `confirmWidening` with `widened` and `holders`, nothing saved. Answer `PermissionSetAdjustmentAnswerSchema`. ⚑ '
+      + '`manage_metadata` (`metaWriteCapabilityVerdict`; a delegated administrator is refused 403) and the walled catalog '
+      + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s permission-set editor. Pinned in '
+      + '`domains/permission-set-adjustment*.test.ts`' },
 
   // ── keys ──────────────────────────────────────────────────────────────────
   { route: 'POST /keys', domain: '/keys', disposition: 'sdk', client: 'keys.create',
