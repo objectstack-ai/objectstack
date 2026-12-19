@@ -2,8 +2,8 @@
   "number": 41347,
   "kind": "issue",
   "title": "metadata-protocol: the item face says an unrelated package's row declaring overrides is editable and deletable, while its save and delete are refused",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "bug",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T21:48:38Z",
-  "updated_at": "2026-12-18T18:58:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T22:08:15Z",
+  "closed_at": "2026-12-18T22:06:47Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 11,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41347",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAop99QcmV7pUeT51Hh\n\nFiling gate: ① product defect with a named location and a measured reproduction. Source: fleet (found building #34402's write part, PR #41338; named there in Acceptance notes as a display mismatch that PR introduces; contract review 7712903688 nit N1, second cell).\n\nGrade: `priority:p3`. Bug × misleading display × rare configuration. The door still refuses, so no write goes through and nothing is lost; the face only offers an edit and a delete that then fail with `NOT_OVERRIDABLE`.\n\nIf-never-done: customer-visible — the Studio item page at an unrelated package's row that declares `overrides` (8 types) offers Edit and Delete, and both fail with `403 NOT_OVERRIDABLE`.\n\n## Business reason\n\nPackage `crm` ships item `X`. An unrelated package `str` stores a row named `X` whose body declares `overrides` of `crm`. The console reads the item at `str`'s address and shows it as editable and deletable. The person presses Delete and gets `403 NOT_OVERRIDABLE`. On `main` before PR #41338 the face said not editable, not deletable, which matched the door.\n\n## Location\n\n- `packages/metadata-protocol/src/protocol-lock-state.ts:110-113` (`servedLockState`): judges the address (`readPackageId`) with `packagedBaseRefusal` for save and delete, and never sees the row body. Fed from `protocol-meta-item-reads.ts:1725-1727` (`request.packageId`) and `protocol-meta-layered-reads.ts`.\n- The doors judge the row (`isOwnPackageItemRow`, which declines a body declaring `overrides`): `protocol-diff-delete-load.ts` delete intent.\n- The served document does not carry the row's `overrides` key, so reading it there does not work (tried on PR #41338: it changed only `permission`'s `editable`).\n\n## How it was found and reach\n\nreach: measured by the #34402-write thread in a real kernel with `package-own-item-seal.test.ts`'s composition (`flow`, crm shipped first): `env_qa`, crm (namespace crm) ships flow `qa_shared_x`, str (namespace str, no claim on crm) installed, `storeRow(engine, 'flow', 'com.qa.str', { ...flow body, overrides: { package: 'com.qa.crm', basedOn: '1.0.0' } })`.\n- `protocol.getMetaItem({ type: 'flow', name: 'qa_shared_x', packageId: 'com.qa.str' })` → `editable: true, deletable: true` (on `main`: false, false).\n- `protocol.deleteMetaItem({ type: 'flow', name: 'qa_shared_x', packageId: 'com.qa.str' })` → `403 NOT_OVERRIDABLE`, row kept.\n- Affects the 8 types whose overlay does not merge at read: `flow`, `action`, `hook`, `webhook`, `mapping`, `connector`, `analytics_cube`, `agent`.\n\n## Acceptance\n\n1. For each of the 8 types, the face at an unrelated package's row declaring `overrides` answers `deletable: false`, the verdict its delete gets (FROM true), and keeps `editable: true`: a save at that address succeeds and replaces the leftover row with the app's own same-named item. _Amended 2026-12-18 by zone ot-package (repo:objectstack@os-tesla) under ruling 7845658580 (option A, 「保持显示可编辑」); the line read before: \"answers `editable: false, deletable: false`, the verdicts its save and delete get. FROM true/true.\"_\n2. CONTROLs: `hr`'s own item (ruling A, PR #41338) still reads true/true and its save and delete land; the 9 overlay-merging types answer as before.\n3. The seal changeset sentence \"its `editable` and `deletable` are the verdicts a save and a delete addressed to `hr` get\" then holds in every cell.\n4. Declaration: `Clause-②: no (narrowing)` of a display answer is the expected arm (true → false); the claimant confirms.\n\nBlocked-by: #41338\n\nReader who acts: the `hy-package` zone of seat #38779, after #41338 merges.\n\nDedupe: `q='repo:objectstack-ai/objectstack is:issue is:open face deletable overrides row NOT_OVERRIDABLE'` 1 hit (#6015, the triage seat post, not this shape).\n"

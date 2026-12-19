@@ -2,9 +2,9 @@
   "number": 42010,
   "kind": "pull_request",
   "title": "fix(metadata-protocol)!: the item face says not deletable at an unrelated package's row declaring overrides, as its delete is refused",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -13,7 +13,6 @@
   "labels": [
     "documentation",
     "needs:dogfood-battery",
-    "pm:awaiting-merge",
     "security",
     "size/m",
     "tests",
@@ -25,10 +24,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T13:17:58Z",
-  "updated_at": "2026-12-18T18:58:03Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-18T22:48:35Z",
+  "closed_at": "2026-12-18T22:06:46Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-18T22:06:45Z",
   "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42010",

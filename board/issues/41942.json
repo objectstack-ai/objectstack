@@ -2,8 +2,8 @@
   "number": 41942,
   "kind": "issue",
   "title": "The flow-node-type-no-executor publish refusal says \"the flow publishes\" while it refuses the save",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:build",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:04:06Z",
-  "updated_at": "2026-12-18T18:22:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T01:51:24Z",
+  "closed_at": "2026-12-19T01:49:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41942",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41918 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:build · Bug · Impeded (the refusal text contradicts the refusal) · builders, on every such refusal · measured → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `flow-node-type-no-executor message` (open and closed issues) → 12 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nA builder whose flow is refused for a node type with no executor reads that the flow publishes, while the save was refused 422.\n\n## Finding\nQA-source: automation.flow-node-type-matrix clause 5 (QA run unpinned:automation, ce0c0e20, 2026-12-18)\n\n**Reproduction** (showcase, signed in as admin, boot with --seed-admin):\n1. PUT /api/v1/meta/flow/qa_bogus_probe?package=com.example.showcase.custom with a flow whose nodes are start, {id: weird, type: bogus_node}, end, and whose edges run start to weird to end, status active.\n2. The answer is HTTP 422 INVALID_METADATA, rule flow-node-type-no-executor, severity error. The message reads: \"Node 'weird' has type 'bogus_node', which no executor in this deployment runs — the flow publishes, and every run that reaches the node fails with NO_EXECUTOR.\"\n3. POST /api/v1/automation/qa_bogus_probe/trigger answers 404: the flow did NOT publish.\n4. The same flow body sent to the update door PUT /api/v1/automation/EXISTING_FLOW logs the engine WARN \"references node type(s) with no registered executor or descriptor ... these nodes fail at execution time\" (meta.unknownTypes [bogus_node]), then answers 422 and rolls the registration back.\n\n**Mechanism**\n- packages/lint/src/validate-flow-node-executors.ts:63-68: the rule carries severity 'error', which the publish gate turns into a refusal (spec migration 19.publish-refuses-metadata-the-runtime-ignores, #34776). The message text is still from the warning era (#7545) and says the flow publishes and fails at run time.\n- packages/services/service-automation/src/engine-extensions.ts:524: the update door registers the definition with the engine first, so the engine logs the \"fails at execution time\" WARN for a definition the gate then refuses and undoes.\n\n**Expected:** a refusal message that says the save was refused because the node type has no executor, and how to fix it (register the executor or descriptor, or change the node type). No engine WARN for a definition that never goes live.\n**Actual:** a 422 refusal whose text says the opposite (\"the flow publishes\"), and a misleading engine WARN on the update door.\n\nSeverity: low (message accuracy and log noise; the gate itself is correct).\n\nDedupe words: flow-node-type-no-executor, refusal message, publishes, NO_EXECUTOR, contradictory"

@@ -1,0 +1,35 @@
+{
+  "number": 42070,
+  "kind": "pull_request",
+  "title": "docs(cli): describe the security-catalog-overlays fork delete by what the step does",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T22:09:45Z",
+  "updated_at": "2026-12-18T23:34:32Z",
+  "closed_at": "2026-12-18T23:34:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T23:34:30Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42070",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao3zauJj9koT8PizmypYAcfy)_\nPart of #41357\nPart of #42026\n\nClause-②: no — text only: code comments, the wording of one outcome `reason` string, and a pending release note\nMetadata-protocol: none\nSkills-docs: none — `git grep -i security-catalog-overlays -- skills/` finds nothing; no published skill text describes this step.\n\n## What changes\n\nA wording follow-up of #42026 to #42011 (merged 833cac36), under the #41357 claim (amendment 3, 7851471507). The test comments, the util header, a field docblock, one inline comment, the outcome `reason` string and the pending #42026 changeset now state what `os migrate security-catalog-overlays --apply` does with a package-unbound copy: it is removed by its own row, and every package's row is kept. No behaviour change: the step takes the same path for every row, and the test file's assertions are untouched.\n\n- `packages/cli/src/utils/security-catalog-overlays.ts`: module header, `reason` docblock, inline comment. The `reason` text now ends \"so this copy is removed by its own row and that row is kept\" (L2 record 7853898538, N14).\n- `packages/cli/src/commands/migrate/security-catalog-overlays.integration.test.ts`: comments only.\n- `.changeset/42026-security-catalog-overlays-own-set.md`: see the correction below. It also names the case where a listed bound row's delete failed in the same run (N13).\n\n## DELIBERATE CORRECTION\n\n`.changeset/42026-security-catalog-overlays-own-set.md` is a pending release note added by #42011. `Check Changeset` stays red on it by design. The seat confirms this by its own record. The changed sentences, each named by its unchanged opening:\n\n- The title, \"fix(cli): `os migrate security-catalog-overlays` leaves another namespace's own permission set alone, and …\", now ends \"removes a package-unbound copy of its name by that copy's own row\".\n- \"A copy of a permission set or position that belongs to no package has no package to name …\" now ends after that clause.\n- \"When a package's own row of that name is still stored (enabled or disabled, such as another namespace's package's own set, which the step never lists …\" now adds \"or a listed row whose delete failed in the same run\", and continues \"the step removes the copy by its own row directly from the metadata store, keeps every package's row, and says why under the row\".\n- The sentence on a refusal now reads \"Where the usual delete is asked and refuses, the row stays in place and is reported as not deleted.\"\n\n## Verification\n\n- `security-catalog-overlays.integration.test.ts`: 26/26 passed at this head (on main 04846a60).\n- `packages/cli`: `tsc --noEmit` exit 0 (on the pre-merge base).\n- Gates: changeset-no-major, changeset-fixed, issue-citations, doc-authoring, adr-0087, nul-bytes exit 0; empty-changeset red on the correction above, by design.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxvwaSnEqa9mRLFUqS\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibxvwaSnEqa9mRLFUqS -->"
+}

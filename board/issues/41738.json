@@ -14,20 +14,18 @@
     "area:ux",
     "bug",
     "finding",
-    "pm:dispatched",
+    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T04:52:13Z",
-  "updated_at": "2026-12-18T17:39:04Z",
+  "updated_at": "2026-12-19T00:18:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 12,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41738",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nWhen a repeater declares its row fields, `SchemaForm.tsx` wraps the row in `NoSchemaHelpContext.Provider value={!fieldsDeclared}` (about line 3423 on main), so nested forms inside the row fall back to the Zod schema `describe` text as help. That text is English developer prose, shown in every locale. #41725 hits it on an action row's `actionDef` (`actionName`, `params`). L1 REWORK 7793992961 reports the same mechanism on the other repeaters that declare row fields: `view.columns`, `view.sort` and `app.areas`.\n\nFound during L1 of PR #41725 (card #41504), named as a seat-owed carrier. Read from code, not seen on screen for these three. This card covers the whole family: every repeater with declared row fields whose nested inputs show schema describe text.\n\n## Done when\n\n- No input under a declared repeater row (`view.columns`, `view.sort`, `app.areas`, and any other found by a grep of declared repeaters) shows a schema `describe` as help; help comes from declared, translated text or is absent.\n- A zh-CN capture of each named repeater (desktop and phone) shows no English help text.\n- A test enumerates the declared repeaters so a new one cannot regress silently.\n\nDedupe words: NoSchemaHelpContext, fieldsDeclared, schema describe help, English help, declared repeater."

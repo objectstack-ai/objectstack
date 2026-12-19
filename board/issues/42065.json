@@ -1,0 +1,37 @@
+{
+  "number": 42065,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a pair's saved position_extension row can be saved again and deleted",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T21:18:50Z",
+  "updated_at": "2026-12-18T22:12:25Z",
+  "closed_at": "2026-12-18T22:12:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T22:12:23Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42065",
+  "body": "Fixes #42030\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员给已安装应用的岗位调整权限集后，可以再次修改这条调整，也可以删除它让岗位回到应用原样；以前第二次保存和删除都会被拒。\n- 为什么做：属于「已安装应用的岗位调整」这一组工作，替要在岗位页上加减权限集、恢复原样和升级提示的后续工作扫清前提。\n- 出错会怎样：只放开配对定制包自己写下的岗位调整行，应用代码自带的调整仍然封存；有问题可以直接撤回这次改动。\n- 要你做什么：无。\n\n## What changes\n\n**Root cause.** Every sync registers a stored `position_extension` row as a registry item of its type under the position's name, stamped with the pair that wrote it (`registerStoredPositionExtension`, `packages/metadata-protocol/src/protocol-position-extension-item.ts:366`), because the security catalog reads the pair off the item. The registry's artifact lookup answers any item whose `_packageId` names a package, so `isArtifactBacked` (`packages/metadata-protocol/src/protocol-write-gates.ts`, was line 291) took the row's own registration for an item the pair ships, and `isSealedManagedItem` sealed it (the type takes no environment overlay). The first save passed because nothing was registered yet. It was not the shipped position's name: the type differs. `object_extension` and `picklist_extension` never met the seal because their syncs register a contribution to the target, never an item.\n\n**Fix.** The sync already marks that registration `_storedRow: true` (its resync withdraws by it). `isArtifactBacked` now treats a holder so marked as shipping nothing. If the first holder is a stored row, it still reads every shipper (`shippedArtifactsOf`), so a shipped artifact registered beside a stored row stays artifact-backed. Only `position_extension` sets the mark today (`git grep _storedRow` at db9d68a77). A code pair's `positionExtensions` entry is unmarked and stays sealed.\n\nFiles: `protocol-write-gates.ts` (fix), two tests, one changeset.\n\n## Tests\n\n- `packages/objectql/src/protocol-position-extension-pair-row-seal.test.ts` (new, real protocol over a real `ObjectQL` / `SchemaRegistry`): save, save again (identical), save changed, delete of the pair's row all succeed. The read in between answers `lock: none`, and after the delete the security catalog serves the app's own sets again. CONTROL: the pair's `object_extension` row takes the same steps. These refusals stay `VALIDATION_ERROR`/400 with nothing stored: a non-pair package, `everyone`, `guest`, the built-in `org_admin`, a removed set the app does not declare, an empty row. They stay refused after a pair row is saved too. A code pair's shipped entry stays sealed (`packagedBaseRefusal` answers save `ITEM_LOCKED`/403 and delete `NOT_OVERRIDABLE`/403; the save door refuses; the read reports it neither editable nor deletable).\n- `packages/metadata-protocol/src/protocol-write-gates.stored-row-registration.test.ts` (new, predicate arms): stored row alone, unmarked holder, stored row first beside a shipped artifact, a non-`true` mark, no holder.\n\n<details><summary>Readings (head 0f9abe8520)</summary>\n\n- objectql new file: 10 passed. Ablation (metadata-protocol rebuilt from base db9d68a77): 3 failed, among them `the saved row reads unlocked: expected { lock: 'full', editable: false … }`.\n- metadata-protocol new file: 5 passed. Against base source: 1 failed (stored row alone). With the `shippedArtifactsOf` line deleted: 1 failed (stored row first beside a shipped artifact).\n- `@objectstack/metadata-protocol` full vitest: 419 files passed, 10 skipped; 24471 tests passed.\n- typecheck `@objectstack/metadata-protocol` and `@objectstack/objectql` (incl. its `check:test-typecheck`): exit 0.\n\n</details>\n\n## Acceptance notes\n\n- With no stored row, a `DELETE` of a code pair's shipped `position_extension` entry answers success. It removes nothing: the entry stays registered, and the read still reports it not deletable. Same answer on base. Noted, not filed.\n- The integration test lives in `packages/objectql` because the real `SchemaRegistry` cannot be imported from `metadata-protocol`. It is a new file, and no other claim holds it.\n\n## Verification\n\nRead first: `protocol-write-gates.ts` `isArtifactBacked` (the one risk hunk: every caller of the predicate, store intent included, now reads a `_storedRow` holder as not artifact-backed). Two-minute check: `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/protocol-position-extension-pair-row-seal.test.ts` after building metadata-protocol shows 10 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXqe2Et6uQLCdsQGWA\n"
+}

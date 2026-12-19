@@ -1,0 +1,35 @@
+{
+  "number": 42064,
+  "kind": "issue",
+  "title": "The upgrade-guide entry seed-key-repeated-record-refused describes only the one-dataset refusal, not the cross-dataset one PR #42049 adds",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:data",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T21:11:52Z",
+  "updated_at": "2026-12-18T21:12:59Z",
+  "closed_at": "2026-12-18T21:12:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42064",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyxGjYx3NRnBzwvLKD\n\nFiling gate: ① (named landing: one entry file; shipped text that under-describes a refusal) · Source: fleet (L1-a REWORK 7853450056 on PR #42049, card #41986)\nGrade: area:package · Bug · Minor (the upgrade guide under-describes a refusal; no data at risk) · every author who meets the cross-dataset refusal · read, not run → priority:p3\nParent: #41986\nIf-never-done: shipped-text — an author upgrading past PR #42049 whose seed is refused for a cross-dataset key clash reads an upgrade-guide entry that describes only two records of ONE dataset, and does not learn why two datasets were refused or how to fix them\n\nBlocked-by: #41940\nBlocked-by: #41608\n\n## Business reason\nA package author whose two seed datasets of one object clash on a key is refused at load and at author time once PR #42049 lands. The upgrade guide is where that author looks for what changed and what to do. Today its entry for this refusal names the one-dataset case only, so the guide sends the author to the wrong fix (remove one of two records of a dataset) when the fix is to keep the clashing column in one dataset or give it the same value in both.\n\n## Finding\n`packages/spec/src/migrations/entries/semantic/19.seed-key-repeated-record-refused.ts` (`surface`, `replacement`, `reason`) says \"two records of one dataset\". PR #42049 (card #41986) widens the same refusal, under the same registered id (its changeset's ADR-0087 disposition is `not-required (already-registered seed-key-repeated-record-refused)`), to: two datasets of one object, both writing (`upsert` or `update`), naming one key value and setting a column both name to different values. The author-time rule judges the datasets of one package; the load judges every dataset of one load, across packages. Same key with disjoint columns or equal values, a pair with an `ignore` side, and datasets scoped apart by `env` or `locale` stay legal.\n\nPR #42049 does not edit the entry: claims on #41940 (`packages/spec/src/migrations/entries/semantic/`) and #41608 (`packages/spec/src/**`) hold that directory.\n\n## Expected\nThe entry's `surface`, `replacement` and `reason` also describe the cross-dataset case and its fix, worded as the refusal message and `os explain seed-record-key-repeated` word it after PR #42049. One file; wording only; no new id.\n\nDedupe: searched `seed-key-repeated-record-refused` (is:issue; hits are release, QA and PR records, no open card on this entry's text) and `seed cross-dataset upgrade-guide entry` (4 hits, none on this entry).\n\n**Dedupe words:** upgrade guide entry seed key repeated cross dataset two datasets one object"
+}

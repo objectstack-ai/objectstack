@@ -2,8 +2,8 @@
   "number": 42030,
   "kind": "issue",
   "title": "A saved position_extension is sealed as managed content: the customer cannot edit it or delete it to restore the app's position",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T15:51:32Z",
-  "updated_at": "2026-12-18T16:19:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T22:13:48Z",
+  "closed_at": "2026-12-18T22:12:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42030",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员给已安装应用的岗位加减权限集，第一次能存；存下之后这条调整就被当成「应用自带、已封存」，再改或删除都被拒，岗位没法恢复成应用原样。\n- 为什么做：这违背了 ADR-0168「删掉这一条就回到应用原样」和 #41796 的验收；#41800（岗位页加减权限集）、恢复和升级提示都建立在能改能删的前提上。\n- 出错会怎样：修错的话，可能让别的包的托管内容变得可改；修复要只放开 `.custom` 配对包自己写的这类调整行。\n- 要你做什么：无。\n\n## What is wrong\n\nFound in the phase-2 acceptance run on `main` at `45eca0c502` (#41276), `examples/app-showcase` booted with `objectstack dev --ui --seed-admin`, dev admin session. The pair was created with `POST /api/v1/packages/com.example.showcase/ensure-customization` (201, `created: true`).\n\n1. First save of an adjustment succeeds:\n   `PUT /api/v1/meta/position_extension/showcase_manager?package=com.example.showcase.custom` with `{\"extend\":\"showcase_manager\",\"addSets\":[{\"name\":\"showcase_auditor\",\"package\":\"com.example.showcase\"}]}` → 200, `seq=2`. The position list (`GET /api/v1/meta/position?include=grants`) then shows `_grantedPermissionSets` with both sets and `_adjustment.status: \"adjusted\"`, so the composition itself works.\n2. Reading the row back answers `\"lock\":\"full\",\"provenance\":\"package\",\"editable\":false,\"deletable\":false`.\n3. Any second save of the same row, even byte-identical, is refused:\n   `NOT_OVERRIDABLE` — \"'position_extension/showcase_manager' is provided by a managed package and is sealed: it cannot be written here.\"\n4. Delete (the documented restore) is refused:\n   `DELETE /api/v1/meta/position_extension/showcase_manager?package=com.example.showcase.custom` → `NOT_OVERRIDABLE` — \"…is provided by a managed package and is sealed against removal: its type takes no environment overlay (allowEnvironmentOverlay=false)…\"\n\nControl on the same server: `object_extension` has the same registry flags (`supportsOverlay: false`, `allowEnvironmentOverlay: false`, `allowRuntimeCreate: true`). `PUT /api/v1/meta/object_extension/showcase_inquiry?package=com.example.showcase.custom` saved twice in a row both succeed, and the row reads `lock: \"none\", editable: true, deletable: true`. So the seal is specific to `position_extension`: the stored row is classified as a managed package's shipped item once it is in the registry (the refusal comes from `refusePackagedBaseOverride` → `isSealedManagedItem` in `packages/metadata-protocol`, and the delete side from `protocol-write-gates.ts`). The likely cause is a per-type exemption that `object_extension` / `picklist_extension` have and `position_extension` lacks, possibly because the row's name equals the shipped position's name. Not root-caused here.\n\n## What done looks like\n\n- A `position_extension` row of the app's pair is editable and deletable by a `manage_metadata` caller through the item door, as an `object_extension` row of the pair is: the read answers `lock: \"none\"`, a second save succeeds, a delete succeeds and the position serves the app's own sets again.\n- Every other refusal stays: a non-pair package, the anchors `everyone` / `guest`, a built-in position, a removed set the app does not declare, an empty row (all measured refused correctly in the same run).\n- A test drives save → save again → delete over the real protocol and registry for `position_extension`, with `object_extension` as the control.\n\n## Notes\n\n- Blocks #41800 (position page adds/removes sets), the per-row and whole restore, and #41804 (adopt the app's new value).\n- Parent: #41276. Lane: server (`area:package`)."

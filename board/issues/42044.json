@@ -2,9 +2,9 @@
   "number": 42044,
   "kind": "pull_request",
   "title": "fix(dashboard): a month-bucket drill dialog is headed with the label the chart shows (#41941)",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,12 +21,16 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T17:34:32Z",
-  "updated_at": "2026-12-18T17:40:40Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-18T22:06:48Z",
+  "closed_at": "2026-12-18T22:06:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T22:06:45Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42044",
-  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D8kQ9h9MQnSBn8v1Qu3tsTd)_\nFixes #41941\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 仪表盘用户点开按月分组图表的某个月份后，下钻弹窗标题从原始写法“2026-11”变成与图表横轴一致的“Nov 2026”。\n- 属于仪表盘下钻体验打磨，替看图的业务用户消除标题与图表不一致的困惑。\n- 只影响弹窗标题文字，记录列表与筛选条件不变；出错时最多标题显示旧写法，可直接撤回。\n- 无\n\n## What changes\n- `ui/packages/plugin-dashboard/src/DatasetWidget.tsx` `handleChartDrill`: the category half of the drill title runs through `formatMonthBucketLabel(category, displayLocale)`, the formatter the chart axis tick uses for a month bucket key, and keeps the category as written for anything that is not a month key. The drill filter, chips and rows are unchanged; `DrillDownDrawer.tsx` renders the title as passed and is untouched.\n- One root changeset, `@object-ui/plugin-dashboard` patch.\n\nRead first: `DatasetWidget.tsx` `handleChartDrill` (the only behaviour hunk); then the new describe at the end of `DatasetWidget.drillTitleLabel.test.tsx`.\n\n## Tests\n- New top-level describe in the existing drill-title harness, named for objectstack#41941: month bucket `2026-11` heads `Nov 2026`; boundary `In Review` keeps its text.\n- Red before (ablation, fix line reverted on disk): `expected '2026-11' to be 'Nov 2026'`, 1 failed | 8 passed; green after at a7462cc4: 9 passed. Drill neighbourhood (5 files): 117 passed. `type-check` (src + test project): exit 0.\n- Not measured locally: whole plugin-dashboard suite (over the foreground cap); CI runs it.\n\n## Acceptance notes\n- `ChartSegmentClickEvent.category` is documented as the tick text but carries the bucket key; a producer-side `categoryLabel` would let every consumer read the tick text. Reported to the seat, not changed here.\n- `ObjectChart` and the report renderer also title drills from `category`; unmeasured for month buckets.\n\n## Verification\nTwo-minute check: open the showcase chart gallery dashboard, click the Nov 2026 point on \"Tasks Created (monthly)\"; the dialog heading reads `Nov 2026`, same 3 records and chips as before.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czCqVXnf6vELgV7cPg\n\nClaim-ref: card claim comment 7848471291 names this head branch.\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czCqVXnf6vELgV7cPg -->\n"
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D8kQ9h9MQnSBn8v1Qu3tsTd)_\nFixes #41941\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 仪表盘用户点开按月分组图表的某个月份后，下钻弹窗标题从原始写法“2026-11”变成与图表横轴一致的“Nov 2026”。\n- 属于仪表盘下钻体验打磨，替看图的业务用户消除标题与图表不一致的困惑。\n- 只影响弹窗标题文字，记录列表与筛选条件不变；出错时最多标题显示旧写法，可直接撤回。\n- 无\n\n## What changes\n- `ui/packages/plugin-dashboard/src/DatasetWidget.tsx` `handleChartDrill`: the category half of the drill title runs through `formatMonthBucketLabel(category, displayLocale)`, the formatter the chart axis tick uses for a month bucket key, and keeps the category as written for anything that is not a month key. The drill filter, chips and rows are unchanged; `DrillDownDrawer.tsx` renders the title as passed and is untouched.\n- One root changeset, `@object-ui/plugin-dashboard` patch.\n\nRead first: `DatasetWidget.tsx` `handleChartDrill` (the only behaviour hunk); then the new describe at the end of `DatasetWidget.drillTitleLabel.test.tsx`.\n\n## Tests\n- New top-level describe in the existing drill-title harness, named for objectstack#41941: month bucket `2026-11` heads `Nov 2026`; boundary `In Review` keeps its text.\n- Red before (ablation, fix line reverted on disk): `expected '2026-11' to be 'Nov 2026'`, 1 failed | 8 passed; green after at a7462cc4: 9 passed. Drill neighbourhood (5 files): 117 passed. `type-check` (src + test project): exit 0.\n- Not measured locally: whole plugin-dashboard suite (over the foreground cap); CI runs it.\n\n## Screenshots\n- Desktop 1440x900, light theme, drill dialog open from the Nov 2026 point of \"Tasks Created (monthly)\" on `showcase_chart_gallery` (PR head a7462cc4, showcase seeded): heading reads `Nov 2026`, 3 records, date chips unchanged, text fits on one line.\n\n![Drill dialog headed Nov 2026, desktop light](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-41941-screenshots/drill-nov-2026.png)\n\n## Acceptance notes\n- `ChartSegmentClickEvent.category` is documented as the tick text but carries the bucket key; a producer-side `categoryLabel` would let every consumer read the tick text. Reported to the seat, not changed here.\n- `ObjectChart` and the report renderer also title drills from `category`; unmeasured for month buckets.\n\n## Verification\nTwo-minute check: open the showcase chart gallery dashboard, click the Nov 2026 point on \"Tasks Created (monthly)\"; the dialog heading reads `Nov 2026`, same 3 records and chips as before.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czCqVXnf6vELgV7cPg\n\nClaim-ref: card claim comment 7848471291 names this head branch.\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czCqVXnf6vELgV7cPg -->\n\n"
 }

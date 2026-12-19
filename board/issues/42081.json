@@ -1,0 +1,33 @@
+{
+  "number": 42081,
+  "kind": "pull_request",
+  "title": "fix(objectql): a set a position's adjustment adds with no package keeps one holder",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T01:10:54Z",
+  "updated_at": "2026-12-19T02:12:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42081",
+  "body": "Fixes #42002\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：客户在应用职位上追加、且未写明所属包的权限集，现在也会按“只能有一个持有者”来守，安装、保存和启动报告的说法与之一致。\n- 属于“客户调整已安装应用的职位”这一组工作，补上上一轮留下的漏读。\n- 出错时会把本可共存的同名权限集拒掉，拒绝原因会点名那个职位；改动可以直接撤回。\n- 无\n\n## What changes\n\n- **`@objectstack/objectql` — `callerless-permission-set-names.ts`.** The registry's one reading of the uses that resolve a permission-set name with no caller now reads each non-anchor position's difference (`position_extension`) through core's synchronous `readPositionAdjustment`, the same reading `positionGrantedSets` composes. A set the difference adds with no `package` is reported as a new use. It is counted as `positionGrantedSets` counts it: the first `addSets` entry of the name decides, and a name the app declares stays the app's. The anchor read now goes through `declaredPositionSetNames` instead of a raw `position.permissionSets` read. Its meaning is unchanged, since no difference adjusts an anchor.\n- **`@objectstack/core` — `permission-set-holders.ts`.** `CallerlessPermissionSetUse` gains a fourth kind, `{ kind: 'added-set', position }` (zone call Q1 = A). `describeCallerlessPermissionSetUses` gains its clause, which names the position and never calls it an anchor: \"the adjustment of the `sales_rep` position adds it with no package\".\n- **`plugin-security` — `position-granted-sets-sole-reader.arch.test.ts`** (zone call Q2 = A). The roots now include `packages/objectql/src`. The pattern also matches `position.permissionSets` / `position?.permissionSets` / `position['permissionSets']`. The positive control asserts both.\n- **`scripts/cross-package-test-inputs.mjs` and `turbo.json`.** The new walked root is declared (glob + `heldBy`) and hashed into `@objectstack/plugin-security#test` inputs, which `check:cross-package-test-inputs` requires for a widened root. These two files are outside the claim's file surface; see Acceptance notes.\n\n## Tests\n\n- New `packages/objectql/src/callerless-permission-set-names.test.ts` (9 cases) and `packages/core/src/permission-set-holders.test.ts` (3 cases).\n- Pin red on main: with main's `callerless-permission-set-names.ts` restored on disk, the new objectql test fails 2 of 9 (`expected [] to deeply equal [ { kind: 'added-set', …(1) } ]`). It passes 9/9 with the fix.\n- Arch-test ablation: adding `packages/objectql/src/zz-ablation-42002.ts` with `position.permissionSets` turns `every definition read of permissionSets is listed with its reason` red, naming the file. The test is green again once the file is removed.\n\n<details><summary>Suite readings at c5ff7237d6 (same tree as the head; only the commit message was reworded)</summary>\n\n- `pnpm --filter @objectstack/core test`: 176 files, 4034 tests passed.\n- `pnpm --filter @objectstack/objectql test`: 669 files, 15251 tests passed.\n- `typecheck` for core, objectql and plugin-security: exit 0. plugin-security was run after its dependency closure was built.\n- Focused: arch test + `packageless-grant-set-names.test.ts` 11/11, objectql callerless + `protocol-permission-set-name-registry-reading.test.ts` 49/49, core 3/3.\n- Derived gate families (`dispatch-gates --commands`, 92): 89 exit 0. `check:dual-build-cjs-loads` and `check:i18n` exited 3 (PREREQUISITE NOT MET: unbuilt workspace dist / CLI), so they are NOT MEASURED locally and left to CI. `check-self-test-workflow-commands` was refused on a `spawnSync node ETIMEDOUT` of the adr-0087 self-test on the shared box, so it is NOT MEASURED; that self-test passed on its own earlier.\n- `overlap-check`: clean against origin/main and #42039.\n\n</details>\n\n## Acceptance notes\n\n- **File surface.** Widening the arch test's roots made `check:cross-package-test-inputs` red until the root was declared in `scripts/cross-package-test-inputs.mjs` and hashed in `turbo.json`. Both edits are one line each and mechanical. The amendment expected the change to stay inside the arch test file; it does not.\n- **The backfill file is not listed.** Zone call Q2 = A said to list `stored-permission-set-package-backfill.ts` with its reason. Its only `position.permissionSets` occurrence is on a doc-comment line, which the scan skips, so it is not a hit. Listing it would turn the \"every listed reader still reads it\" case red. It is left unlisted.\n- **Positions of a disabled app.** The reading iterates the registry's position items as the anchor read always has, and the differences through the registry's `listItems`, which hides a disabled pair's rows. A disabled app's position with an enabled pair's added set still counts, which is the conservative direction (one holder).\n\nRead first:\n1. `packages/objectql/src/callerless-permission-set-names.ts` — `differenceAddsWithNoPackage` and the position loop (the risk is a divergence from `positionGrantedSets`' counting).\n2. `packages/core/src/permission-set-holders.ts` — the new union member and its sentence.\n3. `packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts` — the widened pattern.\n\n## Verification\n\n`pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/callerless-permission-set-names.test.ts` should report 9 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXqe2Et6uQLCdsQGWA\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 42079,
+  "kind": "issue",
+  "title": "Studio: on a 390 px phone the column inspector header arrow overlaps the COLUMN badge",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T00:03:59Z",
+  "updated_at": "2026-12-19T00:14:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42079",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nFiling gate: ② review follow-up with a named location · Source: fleet (PR #42045 for #41738, noticed in its 390 x 844 captures; predates that diff).\nIf-never-done: customer-visible — on a phone, the Studio view designer's column inspector header draws its back arrow on top of the `COLUMN` badge, so the badge is half hidden and the arrow is a cramped tap target.\n\n## 维护者速读\n- 是什么：手机宽度（390px）下，Studio 视图设计器默认分栏时，列检查器头部的返回箭头压住了 COLUMN 徽标。\n- 为什么：手机上可读性和点击区都受影响；早于 #42045，不是它引入的。\n- 要你做什么：无。\n\n## What\nCaptures: `/mnt/project-files/seat-39410/em-ux2/42045/en-phone-00-default-split.png` and `en-phone-0-top.png` (and the `zh-phone-` equivalents), 390 x 844, device scale 2, touch, default split layout.\n\nPremise re-check: open `/studio/~all/metadata/view/showcase_contact.default` at 390 x 844 on main, select a column, read the inspector header.\n\nDone when: at 390 px the header arrow and the badge do not overlap and the arrow keeps a usable tap target, with a layout test or a captured before/after in the PR."
+}

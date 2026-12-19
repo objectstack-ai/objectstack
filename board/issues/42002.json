@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:package",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T11:44:04Z",
-  "updated_at": "2026-12-18T13:16:52Z",
+  "updated_at": "2026-12-19T01:47:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42002",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (fleet follow-up) · Source: contract L2 7838105386 on PR #41919, nits N2 and N5 · Parent: #41796\n\n## 维护者速读\n- **问题**：#41796 规定岗位实际分发哪些权限集只由一个函数算（应用的集合，加上客户加的、减去客户减的）。但 objectql 的 `callerless-permission-set-names.ts` 还在读岗位声明里的原始清单，所以客户加进来、又没写包名的权限集，它看不到。保证「只有一个读取处」的架构测试也没扫 objectql。\n- **不用你定**：规则已由 ADR-0168 D3 定好，这里只是补齐。\n\n## Scope\n- `packages/objectql/src/callerless-permission-set-names.ts`: read a position's sets through `positionGrantedSets` (core), so an `addSets` entry with no `package` is seen.\n- `packages/plugins/plugin-security/src/position-granted-sets-sole-reader.arch.test.ts`: widen its roots to include `packages/objectql/src`, so the next raw reader goes red.\n\nBlocked-by: #41796\n\n## Done when\nA pin shows an added set with no package is seen by the callerless check, and the arch test fails when a raw `permissionSets` read is added under objectql.\n\nIf-never-done: security — a set the customer added to a position is missed by the callerless-name check, so a namesake can be resolved where it must be refused."

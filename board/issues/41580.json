@@ -13,18 +13,20 @@
   "labels": [
     "area:data",
     "finding",
-    "needs-user-decision",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T09:11:26Z",
-  "updated_at": "2026-12-18T18:17:09Z",
+  "updated_at": "2026-12-18T21:42:20Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 10,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41580",
   "body": "repo:hotcrm@sunhaolin · sunhaolin · session_017xRBcUw9sF4Qi9Ws7RFFwM\n\nSource: objectstack-ai/hotcrm#2797, ruled C by the maintainer (comment 7763891682), which says \"the seat files the platform finding at p3\". Measured by that card's developer on `@objectstack/*` 19.0.0 (report comment 7765118979 on hotcrm#2797), and the seat re-read the code at objectstack `main`.\n\n## What happens\n- A record is deleted while its approval request is pending.\n- Its approval request is closed as `cancelled` / `record_deleted`.\n- `POST /api/v1/data/OBJECT/recycle-bin/ENTRY/restore` answers 200, and the record comes back reading its in-approval status (for example Submitted).\n- The approval request stays cancelled, so nobody is ever asked to decide it, and the record cannot leave that status through the approval path.\n\n## What the ruling planned\n- ADR-0148 `docs/adr/0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md:281-282` lists \"approvals pending on the record\" among the restore-fidelity risks. Its mitigation: \"a narrow v1 that refuses the rest, with a test per refusal\".\n- `packages/objectql/src/recycle-bin/restore.ts:501` (`judgeRestore`) has no such refusal. The one refusal near it is the uninstalled-package refusal at `:451-515`.\n- Declared, not enforced (ADR-0049).\n\n## What HotCRM did meanwhile\n- hotcrm#2797 (PR hotcrm#3016) fixes one object at delete time: the expense report's own `beforeDelete` writes it back to Draft, so its bin entry restores a Draft.\n- Any other record deleted in approval still restores reading in approval.\n\nSuggested: p3. One profile reached it, and no customer report. Seam: ADR-0148 restore refusals → `ObjectQL` restore (`judgeRestore`).\n\nDedupe: `repo:objectstack-ai/objectstack is:issue restore approval pending recycle` and `… judgeRestore` → no card on point.\n"

@@ -1,0 +1,31 @@
+{
+  "number": 42063,
+  "kind": "issue",
+  "title": "Step-19 entry seed-key-repeated-record-refused still says one dataset; widen to the cross-dataset churn shape",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:data",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-18T21:11:49Z",
+  "updated_at": "2026-12-19T00:47:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42063",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\nFiling gate: ② wording, owed by PR #42049 (card #41986; L1-a REWORK 7853450056 must-fix 2). Source: fleet.\nParent: #41986\n\n**Finding (read at origin/main).** The ADR-0087 entry `packages/spec/src/migrations/entries/semantic/19.seed-key-repeated-record-refused.ts` describes `seed-record-key-repeated` as \"two records of one dataset\". After PR #42049, the rule and the load also refuse the cross-dataset churn shape: two datasets of one object, both writing (`upsert`/`update`), the same key value, and a different value for a column both name. The refusal names both datasets. The entry's text no longer says everything the rule refuses.\n\n**Why not in #42049.** `check-handover --inflight` meets #41940 (claim 7849699006, `packages/spec/src/migrations/entries/semantic/`) and #41608 (claim 7848521384, `packages/spec/src/**`), so claim amendment 7850848654 left it out.\n\n**To do.** After #42049 merges and both claims clear, widen the entry's text to the cross-dataset shape in the same words as the #42049 changeset. Keep the settling shapes (disjoint columns, equal values, an `ignore` side) explicitly legal.\n\nBlocked-by: #41940\nBlocked-by: #41608\nBlocked-by: #42049\nRe-check: `grep -n \"one dataset\" packages/spec/src/migrations/entries/semantic/19.seed-key-repeated-record-refused.ts`\nIf-never-done: shipped-text — an author upgrading reads the step-19 entry for `seed-record-key-repeated` and is told it judges one dataset, while the load refuses a cross-dataset record.\nResponsibility: platform text (spec migration entry), objectstack | the rule's `os explain` text and validating-metadata.mdx already say it (#42049) | package authors reading the upgrade entry\nDedupe: searched open issues for \"seed-key-repeated\" — #41986 / PR #42049 only."
+}

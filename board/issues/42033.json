@@ -2,9 +2,9 @@
   "number": 42033,
   "kind": "pull_request",
   "title": "fix(core, cli): os test prints one plain error line per failing scenario",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T16:06:56Z",
-  "updated_at": "2026-12-18T18:23:27Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-18T20:58:04Z",
+  "closed_at": "2026-12-18T20:58:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T20:58:02Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42033",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D4fSGd7uMEoT6sPHwwJ4y8W)_\n\nFixes #41944\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户可见变化:`os test` 中失败的场景只打印一行干净的错误信息,不再重复 \"Error:\" 前缀,也不再倾倒内部堆栈。\n- 为什么做:开发者读失败结果时被重复前缀和堆栈淹没。\n- 出错会怎样:仅影响失败时的输出文字,通过/失败计数与退出码不变,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n- `packages/core/src/qa/runner.ts`: a failing step stores the error message string (as setup/teardown already did) instead of the Error object, for both the scenario error and the step error.\n- `packages/cli/src/commands/test.ts`: the per-step Error line is printed as a plain string and skipped when it equals the scenario error (it was the same message printed twice).\n- No verbose or debug flag exists on `os test`, and none was added; the stack is no longer shown.\n- The error fields are typed `unknown`, so a string needs no type change.\n\n## Tests\n- New runner pin: a failing step yields a string error with no `Error:` prefix and no stack lines, equal on scenario and step.\n- `pnpm --filter @objectstack/core exec vitest run src/qa/runner.test.ts`: 31 passed (exit 0, under the verify lock).\n- NOT MEASURED: `@objectstack/core` typecheck (spec dist not built in this container, TS2307 on `@objectstack/spec`); left to CI.\n\n## Acceptance notes\nNone.\n\n## Verification\nRun `os test` against a target that answers 401; each failing scenario shows one `Error: HTTP Error 401: ...` line and no stack.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyyd1feFHLCuxhRsx4\n"

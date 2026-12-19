@@ -2,9 +2,9 @@
   "number": 42037,
   "kind": "pull_request",
   "title": "fix(lint): flow-node-type-no-executor refusal says the publish is refused",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T16:45:51Z",
-  "updated_at": "2026-12-18T18:24:01Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-18T21:00:14Z",
+  "closed_at": "2026-12-18T21:00:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-18T21:00:12Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42037",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D4fSGd7uMEoT6sPHwwJ4y8W)_\nPart of #41942 — this PR fixes the refusal text; the misleading engine WARN on the automation update door stays open (it needs a decision, see Acceptance notes).\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 搭建者保存一个用了本部署不认识的节点类型的流程时,被拒的提示从“流程会发布”改为“发布被拒”,并说明怎么修。\n- 属于流程搭建的报错可读性:原提示与拒绝结果自相矛盾,搭建者会误以为已经发布。\n- 只是提示文字变化,判定不变;若措辞不妥,直接撤回即可。\n- 无\n\n## What changes\n- `packages/lint/src/validate-flow-node-executors.ts`: the `flow-node-type-no-executor` finding is severity `error`, so the publish gate refuses the save with 422 `INVALID_METADATA`, but its message still said \"the flow publishes\" (warning-era text). The message now opens \"Publishing this flow is refused:\" and names the node, the type and the NO_EXECUTOR consequence; the hint names both repairs: change the node's type to one the deployment runs (the sealed vocabulary is listed), or register an executor or descriptor for the type by installing or enabling the plugin that contributes it, then save again.\n- Wording choice: \"Publishing ... is refused\" rather than \"the save was refused\", because the same finding is also served as the draft publish verdict (a draft save that succeeds and reports what a publish would refuse); \"publishing is refused\" is true on both faces.\n- Rule id, severity, path and verdict unchanged. Changeset: `@objectstack/lint` patch.\n\n## Tests\n<details><summary>Targeted tests at 10436aa0</summary>\n\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-flow-node-executors.test.ts`: 6 passed (new case: first sentence is \"Publishing this flow is refused\", no \"the flow publishes\", hint names both repairs).\n- `pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/flow-node-type-no-executor-refusal.test.ts`: 2 passed (new file: the gate's 422 envelope, `code` INVALID_METADATA + `status` 422, plus the first sentence; control with a runnable type).\n- Ablation: source reverted to `origin/main`, lint rebuilt (dist held 3 hits of \"the flow publishes\"): both new message cases FAIL, controls pass; restored and rebuilt, green.\n- `pnpm --filter @objectstack/lint typecheck` and full `@objectstack/lint` vitest: 280 files / 11113 tests passed.\n</details>\n\n## Acceptance notes\n- Not done here: the card's second expectation, \"No engine WARN for a definition that never goes live\". The WARN is not emitted from the claimed file surface: `PUT /automation/:name` runs `registerAndSaveFlow` (`packages/runtime/src/domains/automation.ts`), which calls `registerFlow` first; on a sealed engine `registerFlow` (`engine-flow-catalog.ts`) warns inline, and only then does `saveMetaItem` run the publish gate, refuse, and `restoreFlowRegistration`. Moving the gate before registration changes more than the log line (the engine's own refusal no longer answers first for a body that both fails to parse and fails the gate; 400 vs 422), so per the dispatch the change is stopped and reported for a decision.\n- Same-family finding, not fixed here (outside the file surface): `flow-notify-channel-unregistered` (`packages/lint/src/validate-flow-notify-channels.ts:162`) is also severity `error` and its message also says \"the flow publishes, and every delivery on that channel fails at run time\"; the rule explanation `packages/lint/src/rule-explanations/publish-time-inert-refusals.ts` carries the same warning-era phrasing for both rules.\n\n## Verification\n- Read first: `packages/lint/src/validate-flow-node-executors.ts` (the message and hint strings), then the new gate test.\n- Two-minute check: `pnpm --filter @objectstack/lint exec vitest run src/validate-flow-node-executors.test.ts` and expect 6 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyyd1feFHLCuxhRsx4\n"

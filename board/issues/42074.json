@@ -1,0 +1,36 @@
+{
+  "number": 42074,
+  "kind": "issue",
+  "title": "CI: spec build anchor check times out reading a lazily fetched blob (partial clone), red at random on any PR that rebuilds spec",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "priority:p0"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-18T23:17:55Z",
+  "updated_at": "2026-12-19T01:50:41Z",
+  "closed_at": "2026-12-19T01:49:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42074",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXDyfHWXMfoHF3m4A4\n\n## What happens\n\n`@objectstack/spec` build fails with `❌ authorable-surface.base.json anchor verification (#5235): cannot read authorable-surface/<shard>.json at <baseRev>:` and an empty reason. Then `ELIFECYCLE` follows, and every job that builds spec goes red: Test Core shards, Build Docs.\n\nThe anchor is correct: `git show <baseRev>:<path>` reads fine locally, and the same anchor passes on other shards of the same run. One re-run cleared it on #42019.\n\nSeen on (measured by zone ob-access, 2026-12-18):\n- PR #42019 at c454e41b: Test Core 3, 9 and 14 (`identity.json`). About 62 s between the previous build line and the error. The re-run was green.\n- PR #42039 at b642746c: Test Core 11 and Build Docs (`ai.json`).\n\n## Likely cause\n\n`packages/spec/scripts/build-schemas.ts` `readSurfaceKeysAtRev` (around L1974, its `git show` call around L2056) runs `git show` with a 60 s timeout and returns null on timeout, which prints the empty reason. CI clones with `--filter=blob:none` (fetch-history.sh), so the blob at `baseRev` is fetched lazily from the remote inside that `git show`. On a slow fetch it crosses 60 s.\n\n## Done when\n\nThe check no longer fails on a slow lazy fetch, and a real missing blob still fails loudly with the git error text. Options, not decided here:\n- Prefetch the anchor blobs (or `baseRev`'s tree for the surface dirs) before the build.\n- Raise or remove the timeout for this read and print git's stderr.\n- Exclude the surface dirs from the blob filter.\n\nPin it with a test that simulates a timed-out read and asserts the message names the timeout.\n\nIf-never-done: any PR that rebuilds spec goes red at random and spends a re-run (each Test Core shard is about 40 min of runner time), and reviewers wait on it."
+}

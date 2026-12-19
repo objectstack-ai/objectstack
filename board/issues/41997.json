@@ -2,8 +2,8 @@
   "number": 41997,
   "kind": "issue",
   "title": "skills + docs: say that a hook condition binds only record and previous, and that previous is null on insert",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T11:21:37Z",
-  "updated_at": "2026-12-18T18:17:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-18T22:06:47Z",
+  "closed_at": "2026-12-18T22:06:47Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41997",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (shipped-text defect after a narrowing) · Source: fleet\nType: Task · area:build · domain:skills · Grade: p3 — Skills-docs item of #33529, whose PR #41991 now refuses both shapes at build and publish (dev report 7837992911).\nIf-never-done: shipped-text — `skills/objectstack-data/references/data-hooks.md` and `content/docs/automation/hooks.mdx` teach that a condition reads `record` and `previous`, but not that `previous` is null on an insert or that the acting user (`current_user`, `user`, `ctx`, …) is not bound; agents following them write the now-refused shapes.\nReader: zone ob-build of repo:objectstack@os-bill; `skills/**` builds on the contract-review tier and lands Tier H.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open hook condition previous null insert skill docs` — none besides the source.\n\n## Work\n- `skills/objectstack-data/references/data-hooks.md` (`condition` section): the scope binds only `record` and `previous`; `previous` is null on insert events, so guard it (`previous == null || …`, `has(previous.x)`, `previous.?x`) on a hook that fires on insert; read the acting user in the handler, not the condition.\n- `content/docs/automation/hooks.mdx`: the same two sentences.\n\n## Acceptance\nBoth texts match what PR #41991 refuses; land in the same release as #41991.\n\nBlocked-by: #41991"

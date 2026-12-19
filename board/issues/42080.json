@@ -1,0 +1,37 @@
+{
+  "number": 42080,
+  "kind": "pull_request",
+  "title": "fix(spec): fetch the baseline shard blobs of a blobless clone in one retried request, and name a timed-out git read",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T00:26:52Z",
+  "updated_at": "2026-12-19T01:49:51Z",
+  "closed_at": "2026-12-19T01:49:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T01:49:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42080",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D4irRBSyJibBCTFNX4mn5ny)_\n\nFixes #42074\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:这是平台自身构建脚本的修复,只影响 CI 里构建规格包那一步。\n- 为什么做:CI 的规格包构建偶发卡在拉取旧版本文件上,一卡就整组测试变红、白花一次重跑。\n- 出错会怎样:最坏是构建在拉取失败时多等几分钟再报错,报错会写明是超时;直接撤回本 PR 即回到原状。\n- 要你做什么:无。\n\n## What changes\n\nCI unshallows with a blobless filter, so the baseline shards at the anchor revision are not in the checkout, and every shard read fetched its own blob from GitHub. One stalled fetch was killed at the runner's 60 s limit and the build died with `cannot read authorable-surface/SHARD.json at REV:` and nothing after the colon (Test Core and Build Docs, on #42015, #42019, #42039, #42051, #42052, and two merge-queue groups per the triage comment).\n\n- `packages/spec/scripts/lib/sharded-artifacts.ts`, `readShardedKeysAtRev` (the reader behind both the authorable-surface anchor check and the json-schema.manifest removal check):\n  - before the per-shard reads, `git rev-list --objects --missing=print REV:./DIR` lists the blobs this checkout lacks without fetching them; if any are missing, they are fetched in ONE request, spelled the way git's own lazy fetch is, retried up to 3 times when it times out;\n  - a full clone, a dev checkout or a repeat read finds nothing missing and sends no request;\n  - only when every attempt timed out does the reader fail, naming the directory, the revision, the attempts and the timeout; a fetch that fails with an answer falls through to the per-shard reads, so a blob the remote cannot give still fails loudly with git's own text;\n  - every failed read now says why: `describeGitFailure` prints git's stderr, or \"git timed out after 60 s and was killed (SIGTERM) before it answered\" for a call the runner killed.\n- `packages/spec/scripts/build-schemas.ts`: `gitInPackage` stamps its 60 s limit on each result so the message can name it, and `probeAncestry`'s git-declined reason uses the same description instead of `(no output)`.\n\nRead first (by risk):\n1. `prefetchMissingBlobs` in `packages/spec/scripts/lib/sharded-artifacts.ts`: the fall-through rule (only an all-timeout run fails here).\n2. `gitInPackage` in `packages/spec/scripts/build-schemas.ts`: the result is now spread from `spawnSync`, plus `timeoutMs`.\n3. The `in a blobless partial clone` block in `packages/spec/scripts/sharded-artifacts.test.ts`.\n\n## Tests\n\nSix cases in `packages/spec/scripts/sharded-artifacts.test.ts`, on a real blobless clone of a fixture repo served over `file://`:\n- batched: one fetch, and one new pack where per-shard lazy reads make three;\n- nothing missing: zero fetches;\n- one timed-out fetch, then a retry that lands: reads succeed;\n- every attempt timed out: the error names the timeout and the attempts;\n- a shard read itself timed out: the reason after the colon names the timeout (the card's pin);\n- remote gone: the error carries git's `could not fetch ... from promisor remote` text and no timeout wording.\n\nThe timeouts are real `spawnSync` timeouts (a child killed at a 50 ms limit), not hand-built result objects.\n\n<details><summary>Test run at 2dd7a0c02</summary>\n\n```\npnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 scripts/sharded-artifacts.test.ts\n Test Files  1 passed (1)\n      Tests  35 passed (35)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Ablations (on-disk mutation via scripts/ablation-replace.mjs, restored to HEAD, git diff HEAD empty)</summary>\n\n```\nA: prefetch call replaced by null\n   AssertionError: one pack from the remote, not one per shard: expected 3 to be 1\n   AssertionError: expected +0 to be 2            (retry case)\n   AssertionError: expected { Object (entries, layout) } to have property \"error\"   (all-timeout case)\n   Tests  3 failed | 32 passed (35)\nB: shard-read message back to the raw stderr\n   x names the timeout when a shard read itself timed out\n   Tests  1 failed | 34 passed (35)\n```\n</details>\n\n<details><summary>Local gates at 2dd7a0c02</summary>\n\n```\npnpm --filter @objectstack/spec build       VERDICT command-exit 0 (anchor verification ran its shard reads)\npnpm --filter @objectstack/spec typecheck   VERDICT command-exit 0\ndispatch-gates --ran: 74 derived families accounted for: 67 run (exit 0), 7 NOT-MEASURED\n  NOT-MEASURED, left to CI:\n  check:changeset-gate-self-tests, check:pm-dispatch-gates, check:query-options-erasure,\n  check:type-check-debt: killed at a 200 s per-gate cap on the shared box (exit 124)\n  check:dual-build-cjs-loads, check:lean-entry-closure: exit 3, need a full pnpm build\n  check-plugin-teardown-shape --self-test: exit 3, fixture commit unreachable from a shallow checkout\n```\n</details>\n\n## Acceptance notes\n\n- File surface: the claim named `build-schemas.ts` and its test. The empty-reason message and the per-shard `git show` live in `lib/sharded-artifacts.ts`, which both failing checks read through (the triage comment asked for both), so the fix is there; `build-schemas.ts` carries only the runner's limit and the ancestry message.\n- The other `timeout: 60_000` read (`mergeHeadPath`, `git rev-parse --git-path MERGE_HEAD`) reads no object, so it cannot trigger a lazy fetch; it has no such exposure and is unchanged.\n- Not on the surface, noted only: `readProtocolMajorAtRev` (`lib/authorable-defaults.ts`) reads `REV:./package.json`, one lazily fetched blob in a blobless clone. A timeout there returns null and the caller falls back to its own major, which it says in the log; it does not red the build.\n- Cost in a network that blackholes: the batched fetch waits 3 x 60 s before it names the timeout, where the old code failed after one 60 s read.\n- No `.github/workflows/**` or fetch-script change: the fix is inside the reader.\n- Not measured locally: the batched blob fetch against GitHub itself. This PR's own Test Core and Build Docs jobs run it, because the committed anchor rev differs from the resolved baseline there and the shards are read from the blobless clone.\n\n## Verification\n\nOpen this PR's `Test Core` logs and search for `anchor verification`: no `cannot read` line; the build continues past `json-schema/system/Task.json`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxBrQyb9RXN2wADWYG)_\n"
+}

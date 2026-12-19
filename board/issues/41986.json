@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T10:00:20Z",
-  "updated_at": "2026-12-18T19:21:11Z",
+  "updated_at": "2026-12-18T21:34:37Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 10,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41986",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbrTzutWey7BFTtbwJ\n\nFiling gate: ② (reproduction owed by the card thread; the mechanism is read in the loader) · Source: fleet (contract L2 N2 7836755741 on PR #41978, card #41938)\nGrade: area:package · Bug · Moderate (a row rewritten on every load, no duplicate rows) · rare configuration · read, not run → priority:p3\nParent: #41938\nIf-never-done: wrong-data — package publish / boot replay: the row a seed names is rewritten on every load and holds the later dataset's values, with `updated_at` bumped each time\n\n## Business reason\nTwo `upsert` seed datasets of the same object that both name a record with the same key never settle: each load writes the row twice, once per dataset, so a replay is never a no-op.\n\n## Finding\nMechanism, read on main at 51befc93 (PR #41978's head): `loadDataset` (`packages/metadata-protocol/src/seed-loader.ts`) reads the object's existing rows once per DATASET. The second `upsert` dataset of the same object, in the same load, finds the row the first one wrote and updates it with its own values. On the next load the first dataset writes its values back, then the second writes its own, so the row is written twice on every boot, install, upgrade and publish. #41938 / PR #41978 refuses a key repeated inside ONE dataset; across datasets nothing judges it.\n\nOut of scope for this card: datasets that `env` or `locale` scope apart (only one of them loads in a given load, and a locale set that loads beside another under a load with no locale is the documented #17011 behaviour), and `ignore` datasets (they never write a matched row).\n\nReproduction owed: two `upsert` `seed` items in one package over the same object, each with a record `{ name: 'e' }` and a different second field; publish, then replay twice; read the row's value and `updated_at` after each.\n\nExpected (to be decided at claim): the later dataset's record is refused or reported naming both datasets, or the author-time rule `seed-record-key-repeated` widens to judge across datasets of one object and the load mirrors it.\n\n**Dedupe words:** seed two datasets same object same externalId upsert churn"
