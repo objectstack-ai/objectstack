@@ -51,6 +51,8 @@ import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { recordAttachmentsCountField } from './recordPagePayload';
 // The `record:attachments` block the synthesized page places for `enable.files`
 // (registered by the package entry, which this file does not import).
