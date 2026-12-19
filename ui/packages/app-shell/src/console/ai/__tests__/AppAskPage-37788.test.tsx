@@ -14,6 +14,13 @@
  * and `AiUnavailable` (the page's job is to render it, not what it draws).
  */
 
+// The chat surfaces reach these through the console chrome, which loads them
+// lazily: pay their first load at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
