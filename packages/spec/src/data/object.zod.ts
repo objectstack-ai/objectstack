@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
-import { FieldSchema, FieldType, SelectOptionSchema, VALUE_DOMAIN_FIELD_TYPES } from './field.zod';
+import { FieldSchema, FieldType, InlineGridColumnSchema, SelectOptionSchema, VALUE_DOMAIN_FIELD_TYPES } from './field.zod';
 import {
   BASE_FIELD_DISPLAY_WHITELIST,
   CUSTOM_SHARING_MODELS,
@@ -1363,9 +1363,9 @@ function relatedListNameError(message: string) {
  *    FK's `relatedListTitle`, which wins over the child object's plural label.
  *  - `columns` — child FIELD NAMES, as the FK's `relatedListColumns` spells
  *    them. Win over that key, which wins over the child object's derived
- *    columns (`highlightFields`, then the field walk). One set of columns
- *    serves every place this list is drawn: its tab, and the body table a
- *    field group places (a group names no columns of its own). A name that is
+ *    columns (`highlightFields`, then the field walk). They serve every
+ *    place this list is drawn: its tab, and the body table a field group
+ *    places, unless that group declares its own `tableColumns` (#41414). A name that is
  *    no field of the child is refused where the child's fields are known
  *    (`@objectstack/lint` `validate-related-list-refs`, the CLI and the runtime
  *    metadata write door).
@@ -1418,7 +1418,7 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
       ? "A relatedLists entry's columns are child FIELD-NAME strings (e.g. ['product', 'amount']): labels, cell types and formatting come from the child object's field definitions."
       : undefined,
   }).min(1)).min(1).optional()
-    .describe("This list's columns, as field names of the child object (e.g. ['product', 'quantity', 'amount']). Wins over the child FK's relatedListColumns; absent = that key, else the child object's derived columns. Used wherever this list is drawn: its tab, and the body table a field group places. A name that is no field of the child is refused where the child is known."),
+    .describe("This list's columns, as field names of the child object (e.g. ['product', 'quantity', 'amount']). Wins over the child FK's relatedListColumns; absent = that key, else the child object's derived columns. Used wherever this list is drawn: its tab, and the body table a field group places unless that group declares its own tableColumns. A name that is no field of the child is refused where the child is known."),
 }));
 
 /**
@@ -1436,6 +1436,13 @@ export const RelatedListEntrySchema = lazySchema(() => z.union([
 export type RelatedListEntry = z.input<typeof RelatedListEntrySchema>;
 /** One `relatedLists` entry after parse. */
 export type RelatedListEntryParsed = z.infer<typeof RelatedListEntrySchema>;
+
+/**
+ * [#41414] The field-group keys that describe the table a group places
+ * (`relatedList`), refused on a group without one. `initialRows` (#41374)
+ * keeps its own refusal, worded for its starting lines.
+ */
+const PLACED_LIST_ONLY_GROUP_KEYS = ['tableColumns', 'formColumns', 'inlineEdit', 'amountField'] as const;
 
 /**
  * Object Field Group Schema — MVP (data-layer protocol)
@@ -1644,6 +1651,71 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
   initialRows: z.number().int().min(1).optional().describe('How many blank lines the related list this group places (relatedList) starts with on the parent\'s create form, e.g. 1 for a sales order whose every order needs a line. Each starts on the child\'s defaults and is neither saved nor flagged until the user edits a cell of it. Create form only: the edit form shows the stored lines and adds none, and a collection drawn as a list with a per-row form (inlineEdit: \'form\') starts empty. Absent: no starting lines. Refused on a group without relatedList.').meta({ title: 'Initial Rows' }),
 
   /**
+   * [#41414] The READ columns of the body table this group places: the child's
+   * field names, in order, as the record page draws the table in the details
+   * column (and in a field tab that takes the group, #41075). Labels, cell
+   * types and formatting come from the child's field definitions, as a
+   * `relatedLists` entry's `columns` do.
+   *
+   * On the placing group, not on the child's relationship field and not on the
+   * `relatedLists` entry: a table is placed by the group, and naming a
+   * group-placed child in `relatedLists` gives it a tab as well, so a table
+   * kept deliberately tab-less (a quote's lines) had no other home for its
+   * columns (ruling 7732150933, Q4: two column sets, both on the parent where
+   * the table is placed; the name is the seat's naming record 7833254308,
+   * since `columns` already counts a field group's layout columns). The tab
+   * the list keeps reads `relatedLists[].columns`.
+   *
+   * Wins over the naming `relatedLists` entry's `columns` and the child FK's
+   * `relatedListColumns` for the body table; absent, the table reads them as
+   * before. A group without `relatedList` draws no table, so it may not write
+   * `tableColumns`.
+   */
+  tableColumns: z.array(z.string({
+    error: (issue) => issue.code === 'invalid_type'
+      ? "A field group's tableColumns are child FIELD-NAME strings (e.g. ['product', 'amount']): labels, cell types and formatting come from the child object's field definitions."
+      : undefined,
+  }).min(1)).min(1).optional().describe('The columns of the table this group places (relatedList) on the record page, as field names of the child object, in order (e.g. [\'product\', \'quantity\', \'amount\']). Labels and formats come from the child\'s fields. Wins over the relatedLists entry\'s columns and the child FK\'s relatedListColumns for this table; the list\'s tab keeps the relatedLists entry\'s columns. Absent: those, else the child\'s derived columns. Refused on a group without relatedList.').meta({ title: 'Table Columns' }),
+
+  /**
+   * [#41414] The ENTRY columns of the grid the parent's create and edit forms
+   * draw for the child this group places: strict, name-keyed grid columns
+   * ({@link InlineGridColumnSchema}, the shape the child FK's `inlineColumns`
+   * takes), so an order, quote or invoice line can be entered with other
+   * columns than it is read with (ruling 7732150933, Q4: two sets).
+   *
+   * Wins over the child FK's `inlineColumns`; absent, the grid reads that key,
+   * else derives its columns from the child's fields, as before. A group
+   * without `relatedList` places no grid, so it may not write `formColumns`.
+   */
+  formColumns: z.array(InlineGridColumnSchema).min(1).optional().describe("The entry grid's columns for the child this group places (relatedList), on the parent's create and edit forms. Each entry is a strict, name-keyed column ({ name, label?, type?, … }); an identity-only entry ({ name }) takes everything else from the child's field. Wins over the child FK's inlineColumns; absent: that key, else columns derived from the child's fields. Refused on a group without relatedList.").meta({ title: 'Form Columns' }),
+
+  /**
+   * [#41414] The FORM FACTOR of the child this group places, on the parent's
+   * forms: `'grid'`, an editable line grid, or `'form'`, a list whose rows
+   * open the child's full form. The form factor is form layout and sits with
+   * the placement (ruling 7732150933, Q5), as `initialRows` does.
+   *
+   * Wins over the child FK's `inlineEdit`; absent, that key decides, and with
+   * neither the grid is drawn (#41410, Q2): the form factor is never picked
+   * from the child's shape. A group without `relatedList` places nothing to
+   * edit, so it may not write `inlineEdit`.
+   */
+  inlineEdit: z.enum(['grid', 'form']).optional().describe("How the parent's forms edit the child this group places (relatedList): 'grid' = an editable line grid, 'form' = a list whose rows open the child's full form. Wins over the child FK's inlineEdit; absent: that key, else 'grid'. Refused on a group without relatedList.").meta({ title: 'Inline Edit' }),
+
+  /**
+   * [#41414] The child column the grid of this group's child totals: the
+   * running total under the parent's form grid and the record page's edit
+   * state, drawn only where declared (ruling 7720512413). The totals column
+   * is the placement's, beside its columns (ruling 7732150933, Q5).
+   *
+   * Wins over the child FK's `inlineAmountField`; absent, that key, else no
+   * total. A group without `relatedList` places no grid, so it may not write
+   * `amountField`.
+   */
+  amountField: z.string().min(1).optional().describe("The child field (a number or currency field) the grid of the child this group places (relatedList) totals, on the parent's forms and the record page's edit state. Wins over the child FK's inlineAmountField; absent: that key, else no total. Refused on a group without relatedList.").meta({ title: 'Amount Field' }),
+
+  /**
    * [ADR-0085 §5] Section visibility predicate — CEL, the ADR-0089 canonical
    * spelling shared with field/action predicates. Evaluated by the form
    * renderer's section-gating contract against the record in scope: FALSE (or
@@ -1728,7 +1800,8 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
       path: ['columns'],
       message:
         `Field group '${group.key}' places the related list '${group.relatedList}' (its \`relatedList\`), so it draws `
-        + 'a table and no fields: `columns` has nothing to lay out. Remove `columns`, or set it on a group of fields.',
+        + 'a table and no fields: `columns` has nothing to lay out. Remove `columns`, or set it on a group of fields. '
+        + 'The table\'s own columns are `tableColumns` (field names of the child).',
     });
   }
   // [#41374] Starting lines belong to a placed related list; a group of fields
@@ -1741,6 +1814,21 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
         `Field group '${group.key}' places no related list (it has no \`relatedList\`), so it has no lines to start: `
         + '`initialRows` has nothing to seed. Remove `initialRows`, or set it on the group whose `relatedList` places the child.',
     });
+  }
+  // [#41414] The table's columns, its form factor and its totals column belong
+  // to a placed related list; a group of fields places none, so each would be
+  // stored and read by nothing.
+  if (group.relatedList === undefined) {
+    for (const key of PLACED_LIST_ONLY_GROUP_KEYS) {
+      if (group[key] === undefined) continue;
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message:
+          `Field group '${group.key}' places no related list (it has no \`relatedList\`), so it has no table: `
+          + `\`${key}\` has nothing to apply to. Remove \`${key}\`, or set it on the group whose \`relatedList\` places the child.`,
+      });
+    }
   }
   return lowerRequiresFeature(group, ctx, 'visibleWhen');
 }));

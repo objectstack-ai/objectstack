@@ -220,13 +220,15 @@ host door `dispatchAction` answer such an action `502`, since a tool result and
 a `{ status, body }` answer cannot hold one. See
 [Call it over REST](/docs/ui/actions#call-it-over-rest).
 
-Two console roads do not save the file under its name yet:
+An api click that no object declares is not sent through the action door: the
+record page fetches its target itself, and saves a file answered there the same
+way. Two console roads do not save the file under its name yet:
 
-- **An api click the record page fetches itself** — one the record page does
-  not send through the action door, because no object declares the action or
-  its target is off the console's origin — reads the PDF as an empty answer and
-  reports success with no file. Declare the action on an object, with a target
-  on the console's own origin, as above.
+- **An api click whose target is off the console's origin** is fetched
+  directly, and the browser cannot read `Content-Disposition` from that server
+  unless it exposes the header to scripts. The click then reads the PDF as an
+  empty answer and reports success with no file. Keep the target on the
+  console's own origin, as above.
 - **A console served from another origin than the API** cannot read
   `Content-Disposition`: the server's CORS answer does not expose that header
   to scripts by default. A declared action's PDF is still saved, but as
