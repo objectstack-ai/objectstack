@@ -455,18 +455,22 @@ export function useRecordRouteFirstPaint(args: {
   // of the route runs only after that render, so the request left behind it.
   // Asked here, it leaves before the view renders. The ask is the adapter's
   // keyed, joined read, so a render React repeats or discards asks nothing
-  // twice; it is handed to a microtask so that no adapter state changes
-  // while a component renders. Asked once per open: the last ask is
-  // forgotten once the route holds no record.
+  // twice. A connected adapter's ask changes no state a component listens
+  // to; an adapter still connecting announces its connection state, so its
+  // ask waits for a microtask, after this render. Asked once per open: the
+  // last ask is forgotten once the route holds no record.
   const asked = useRef<{ dataSource: unknown; key: string } | null>(null);
   if (!objectName || !recordId) {
     asked.current = null;
   } else if (request) {
     const key = JSON.stringify([objectName, recordId, request]);
-    if (asked.current?.dataSource !== dataSource || asked.current.key !== key) {
+    const last = asked.current;
+    if (!last || last.dataSource !== dataSource || last.key !== key) {
       asked.current = { dataSource, key };
-      const host = dataSource as RecordPagePrefetchHost;
-      queueMicrotask(() => host.prefetchRecordPage(objectName, recordId, request));
+      const host = dataSource as RecordPagePrefetchHost & { getConnectionState?: () => string };
+      const ask = () => host.prefetchRecordPage(objectName, recordId, request);
+      if (host.getConnectionState?.() === 'connected') ask();
+      else queueMicrotask(ask);
     }
   }
 }

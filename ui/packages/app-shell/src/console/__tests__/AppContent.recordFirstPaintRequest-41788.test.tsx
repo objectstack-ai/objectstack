@@ -72,12 +72,21 @@ vi.mock('../../views/ObjectView', () => ({
 vi.mock('../../views/RecordDetailView', async () => {
   const { useParams } = await import('react-router-dom');
   const { usePageAssignment } = await import('@object-ui/react');
-  function RecordDetailView() {
+  const { useEffect: useMountEffect } = await import('react');
+  function RecordDetailView({ objects }: { objects?: Array<{ name?: string }> }) {
     const params = useParams();
     // objectstack#42128 — the page the real view picks, through the same hook.
     const { page, loading } = usePageAssignment(params.objectName);
+    // objectstack#42128 — what the view's first effect finds already asked.
+    useMountEffect(() => {
+      viewMount.prefetchesAtFirstEffect ??= viewMount.prefetchCalls();
+    }, []);
     return (
-      <div data-testid="record-view" data-page={loading ? 'loading' : (page?.name ?? 'none')}>
+      <div
+        data-testid="record-view"
+        data-page={loading ? 'loading' : (page?.name ?? 'none')}
+        data-objects={(objects ?? []).map((o) => o?.name).join(',')}
+      >
         {`${params.objectName}/${params.recordId}`}
       </div>
     );
@@ -90,6 +99,12 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     t: (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key),
   }),
   useObjectLabel: () => ({ objectLabel: ({ label }: { label?: string }) => label, objectPluralLabel: () => '' }),
+}));
+
+/** What the record view double saw when its first effect ran (objectstack#42128). */
+const viewMount = vi.hoisted(() => ({
+  prefetchesAtFirstEffect: undefined as number | undefined,
+  prefetchCalls: () => 0,
 }));
 
 /** The adapter the route hands its views: the record page's two doors, recorded. */
@@ -274,6 +289,8 @@ beforeEach(() => {
   server.holdRegistry = null;
   prefetch.mockReset();
   dataSourceStub.prefetchRecordPage = prefetch;
+  viewMount.prefetchesAtFirstEffect = undefined;
+  viewMount.prefetchCalls = () => prefetch.mock.calls.length;
   localStorage.clear();
   sessionStorage.clear();
   ActiveOrganizationStorage.clear();
@@ -455,5 +472,54 @@ describe('objectstack#42128 — the record route reads its object’s pages from
     await settle();
 
     expect(server.calls).toContain('page');
+  });
+});
+
+describe('objectstack#42128 — an open the bundle answers: the first request leaves before the record view renders, and nothing goes out ahead of it', () => {
+  /** The account's record page, declared as a full page, in the bundle. */
+  const ACCOUNT_PAGE: Doc = { name: 'account_detail', type: 'record', object: 'crm_account', isDefault: true };
+
+  beforeEach(() => {
+    server.pages = [ACCOUNT_PAGE];
+    server.peek = { status: 'ready', items: serverBundle() };
+  });
+
+  /** Open the account's record from its list, once the list has settled; the reads the open sent. */
+  async function openFromList(): Promise<string[]> {
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
+    await settle();
+    const before = server.calls.length;
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1');
+    });
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-page', 'account_detail'));
+    await settle();
+    return server.calls.slice(before);
+  }
+
+  it('the route draws the view in the click’s commit, and the request is already asked when the view’s first effect runs', async () => {
+    await openFromList();
+    // The route asks it while it renders, not from an effect of its own,
+    // which runs only after the whole view below it.
+    expect(viewMount.prefetchesAtFirstEffect).toBe(1);
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
+  });
+
+  it('the declared page’s lookup target outside the bundle is asked without views: no `/meta/view` list is read, and the target joins the route’s objects', async () => {
+    const sent = await openFromList();
+    // `crm_account.owner` points at `sys_user`, which the bundle does not hold.
+    expect(sent).not.toContain('view');
+    expect(server.calls).not.toContain('view');
+    await waitFor(() => expect(screen.getByTestId('record-view').getAttribute('data-objects')!.split(',')).toContain('sys_user'));
+    expect(server.calls).not.toContain('view');
+  });
+
+  it('CONTROL: an object’s list route reads no `/meta/view` list for the same lookup target', async () => {
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
+    await settle();
+    expect(server.calls).not.toContain('view');
   });
 });
