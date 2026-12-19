@@ -143,7 +143,12 @@ function json(body: unknown): Response {
 const APPROVALS_LIST = `/api/v1/approvals/requests?object=${OBJECT}&recordId=${REC}`;
 const APPROVAL_SINGLE = `/api/v1/approvals/requests/${REQUEST_ID}`;
 const PAGE = `/api/v1/data/${OBJECT}/${REC}/page`;
-const isPageRead = (h: Held) => h.method === 'POST' && h.path === PAGE;
+/** Either of the open's page requests (objectstack#41788: the first paint's, then its follow-up). */
+const isPageRequest = (h: Held) => h.method === 'POST' && h.path === PAGE;
+/** objectstack#41788 — the follow-up: it carries the approvals, and the page draws no record off it. */
+const isFollowUp = (h: Held) => isPageRequest(h) && h.body?.approvals === true;
+/** The first paint's page request: the one whose record the page draws. */
+const isPageRead = (h: Held) => isPageRequest(h) && !isFollowUp(h);
 /** Every read of the record: the open's payload, the `populate` read, or `GET /data/OBJ/ID`. */
 const isRecordRead = (h: Held) => isPageRead(h) || (h.method === 'GET' && h.path.startsWith(`/api/v1/data/${OBJECT}`));
 const isApprovalsRead = (h: Held) => h.path === APPROVALS_LIST;
@@ -156,7 +161,7 @@ const expansionOf = (h: Held) =>
   ).sort();
 
 function answerFor(h: Held): unknown {
-  if (isPageRead(h)) {
+  if (isPageRequest(h)) {
     return {
       success: true,
       data: {
@@ -298,13 +303,13 @@ describe('a record open sends one approvals read and one record read (objectui#1
     await waitFor(() => expect(screen.getAllByText(RECORD.stage).length).toBeGreaterThan(0));
 
     // objectstack#27627 — the approval list, its pending row's single read and
-    // the lock ride the open's one page read.
+    // the lock ride the open's page read (objectstack#41788: its follow-up).
     expect(held.filter(isApprovalsRead), 'approvals list reads').toHaveLength(0);
     expect(held.filter((h) => h.path === APPROVAL_SINGLE), 'approvals single reads').toHaveLength(0);
 
     const recordReads = held.filter(isRecordRead);
     expect(recordReads.map((h) => h.path), 'record reads').toEqual([PAGE]);
-    expect(recordReads[0].body?.approvals).toBe(true);
+    expect(held.filter(isFollowUp).map((h) => h.body?.approvals), 'the follow-up asks the approvals').toEqual([true]);
     // The one read carries every relation the page's sections draw, and more.
     expect(expansionOf(recordReads[0])).toEqual(['account', 'created_by', 'owner']);
 

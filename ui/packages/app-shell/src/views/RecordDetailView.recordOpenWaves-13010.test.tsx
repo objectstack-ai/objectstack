@@ -215,19 +215,22 @@ const topOf = (h: Held): number | undefined => {
 const objectOf = (h: Held): string | undefined => /\/api\/v1\/data\/([^/?]+)/.exec(h.path)?.[1];
 const PAGE = `/api/v1/data/${OBJECT}/${REC}/page`;
 const isPageRead = (h: Held) => h.method === 'POST' && h.path === PAGE;
-/** The record read: the page payload carries it (objectstack#27627). */
-const isRecordRead = (h: Held) => isPageRead(h) || (h.method === 'GET' && objectOf(h) === OBJECT);
 interface PageList { object: string; field: string; filter?: unknown; top: number }
 const pageBody = (h: Held) => JSON.parse(h.body || '{}') as {
   related?: PageList[];
   explain?: string[];
+  approvals?: boolean;
   discussion?: boolean;
   activity?: { top: number };
   attachments?: { top: number };
 };
-/** The stream parts the open's page payload asked for (objectstack#28470). */
+/** objectstack#41788 — the open's follow-up page request: every part but the record, its projection and its lock. */
+const isFollowUpRead = (h: Held) => isPageRead(h) && pageBody(h).approvals === true;
+/** The record read: the page payload carries it (objectstack#27627), in its first-paint request (objectstack#41788). */
+const isRecordRead = (h: Held) => (isPageRead(h) && !isFollowUpRead(h)) || (h.method === 'GET' && objectOf(h) === OBJECT);
+/** The stream parts the open's page payload asked for (objectstack#28470), across its two requests. */
 const pageStreams = (held: Held[]) => {
-  const body = held.filter(isPageRead).map(pageBody)[0] ?? {};
+  const body = Object.assign({}, ...held.filter(isPageRead).map(pageBody)) as ReturnType<typeof pageBody>;
   return {
     discussion: body.discussion === true,
     activity: body.activity?.top,
@@ -439,8 +442,11 @@ describe('the record page open waves (objectui#13010)', () => {
     expect(cards.map((l) => l.object).sort(), table).toEqual([LINE, QUOTE, TASK].sort());
     expect(cards.every((l) => l.top === 3), table).toBe(true);
 
-    // One wave in all: nothing waits on the record body any more.
-    expect(Math.max(...held.map((h) => h.wave)), table).toBe(1);
+    // One wave in all: nothing waits on the record body any more, but the
+    // open's follow-up, which waits on the first paint's request
+    // (objectstack#41788).
+    expect(Math.max(...held.filter((h) => !isFollowUpRead(h)).map((h) => h.wave)), table).toBe(1);
+    expect(held.filter(isFollowUpRead).map((h) => h.wave), table).toEqual([2]);
   });
 
   // objectui#13010 part 4 — the rail claims its rows while it renders, before

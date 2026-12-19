@@ -177,6 +177,8 @@ async function settle(held: Held[]) {
 
 const isMeta = (h: Held) => h.path.startsWith('/api/v1/meta/');
 const isPage = (h: Held) => h.method === 'POST' && /\/api\/v1\/data\/[^/?]+\/[^/?]+\/page$/.test(h.path);
+/** objectstack#41788 — the open's follow-up page request, which carries the stream parts. */
+const isFollowUp = (h: Held) => isPage(h) && h.body?.approvals === true;
 const readsOf = (held: Held[], object: string) => held.filter((h) => h.method === 'GET' && h.path.startsWith(`/api/v1/data/${object}?`));
 
 beforeEach(() => {
@@ -239,7 +241,7 @@ describe('objectstack#28737 — the 动态 count is the server\'s, and the page 
     const view = open();
     await settle(held);
 
-    const [page] = held.filter(isPage);
+    const [page] = held.filter(isFollowUp);
     expect(page.body.activity).toEqual({ top: 5 });
     expect(page.body.timeline).toEqual({ discussion: true, activity: true, fieldChanges: false });
     // objectstack#36075 — the comment panel holds the record's one comment,
@@ -267,7 +269,8 @@ describe('objectstack#28737 — the 动态 count is the server\'s, and the page 
     const openTab = timelineTab(view.container);
     await act(async () => { fireEvent.click(openTab); });
     await settle(held);
-    expect(held.filter((h) => !isMeta(h)).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
+    // The open's two page requests (objectstack#41788), and nothing more.
+    expect(held.filter((h) => !isMeta(h)).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`, `POST /api/v1/data/${OBJECT}/c1/page`]);
   });
 
   it('a page opening on the 动态 tab asks the whole window and the count, and reads nothing more', async () => {
@@ -277,7 +280,7 @@ describe('objectstack#28737 — the 动态 count is the server\'s, and the page 
     );
     open();
     await settle(held);
-    const [page] = held.filter(isPage);
+    const [page] = held.filter(isFollowUp);
     expect(page.body.activity).toEqual({ top: 200 });
     expect(page.body.timeline).toEqual({ discussion: true, activity: true, fieldChanges: false });
     expect(activityReads(held)).toEqual([]);
@@ -307,7 +310,7 @@ describe('objectstack#29878 — the timeline ask counts the field changes of a t
     const { held, open } = await boot({ timeline: { total: 3 } }, undefined, [tracked, accountDef, childDef, auditDef]);
     open();
     await settle(held);
-    const [page] = held.filter(isPage);
+    const [page] = held.filter(isFollowUp);
     expect(page.body.timeline).toEqual({ discussion: true, activity: true, fieldChanges: true });
   });
 
@@ -315,7 +318,7 @@ describe('objectstack#29878 — the timeline ask counts the field changes of a t
     const { held, open } = await boot({ timeline: { total: 3 } }, undefined, [tracked, accountDef, childDef]);
     open();
     await settle(held);
-    const [page] = held.filter(isPage);
+    const [page] = held.filter(isFollowUp);
     expect(page.body.timeline).toEqual({ discussion: true, activity: true, fieldChanges: false });
   });
 });
