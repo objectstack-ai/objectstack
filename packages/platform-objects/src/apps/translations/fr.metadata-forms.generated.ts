@@ -1504,8 +1504,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           count_false: "Nombre de Non",
           sum: "Somme",
           avg: "Moyenne",
-          min: "Min",
-          max: "Max"
+          min: "Minimum",
+          max: "Maximum"
         }
       },
       "columns.prefix": {
