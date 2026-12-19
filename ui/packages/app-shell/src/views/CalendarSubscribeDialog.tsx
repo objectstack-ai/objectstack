@@ -105,7 +105,7 @@ export function CalendarSubscribeDialog({
       kind: 'refused',
       message: err instanceof Error && err.message
         ? err.message
-        : t('console.calendarSubscription.failed', { defaultValue: 'The link could not be made. Try again.' }),
+        : String(err),
     });
 
   const create = async () => {
@@ -138,13 +138,9 @@ export function CalendarSubscribeDialog({
     <Dialog open onOpenChange={(next) => { if (!next && !working) onClose(); }}>
       <DialogContent className="max-w-lg" data-testid="calendar-subscribe-dialog">
         <DialogHeader>
-          <DialogTitle>{t('console.calendarSubscription.title', { defaultValue: 'Subscribe to calendar' })}</DialogTitle>
-          <DialogDescription>
-            {t('console.calendarSubscription.description', {
-              view: viewLabel,
-              defaultValue: 'Add “{{view}}” to Apple Calendar, Google Calendar or Outlook. Your calendar app refreshes it on its own, with the records you can see in this view.',
-            })}
-          </DialogDescription>
+          <DialogTitle>{t('console.calendarSubscription.button', { defaultValue: 'Subscribe to calendar' })}</DialogTitle>
+          {/* The view the link subscribes to, by its own label. */}
+          <DialogDescription>{viewLabel}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
@@ -156,7 +152,7 @@ export function CalendarSubscribeDialog({
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               {t('console.calendarSubscription.warning', {
-                defaultValue: 'This link is the key: anyone who has it can read these events. Don’t forward it.',
+                defaultValue: 'Anyone with this link can read these events. Don’t forward it. It is shown once.',
               })}
             </span>
           </div>
@@ -164,28 +160,24 @@ export function CalendarSubscribeDialog({
           {step.kind === 'shown' ? (
             <>
               <ResultField
-                field={{ path: 'url', label: t('console.calendarSubscription.linkLabel', { defaultValue: 'Your private link' }), format: 'text' }}
+                field={{ path: 'url', format: 'text' }}
                 value={step.link.url}
               />
-              <p className="text-xs text-muted-foreground">
-                {t('console.calendarSubscription.shownOnce', {
-                  defaultValue: 'The link is shown only now. If you lose it, reset it under Account → Calendar subscriptions.',
-                })}
-              </p>
+              {/* The three apps' own product names, the same in every language. */}
               <div className="flex flex-wrap gap-2" data-testid="calendar-subscribe-apps">
                 <Button asChild variant="outline" size="sm">
                   <a href={webcalUrlOf(step.link.url)} data-testid="calendar-subscribe-apple">
-                    {t('console.calendarSubscription.apple', { defaultValue: 'Apple Calendar' })}
+                    Apple Calendar
                   </a>
                 </Button>
                 <Button asChild variant="outline" size="sm">
                   <a href={googleCalendarUrlOf(step.link.url)} target="_blank" rel="noopener noreferrer" data-testid="calendar-subscribe-google">
-                    {t('console.calendarSubscription.google', { defaultValue: 'Google Calendar' })}
+                    Google Calendar
                   </a>
                 </Button>
                 <Button asChild variant="outline" size="sm">
                   <a href={outlookCalendarUrlOf(step.link.url, viewLabel)} target="_blank" rel="noopener noreferrer" data-testid="calendar-subscribe-outlook">
-                    {t('console.calendarSubscription.outlook', { defaultValue: 'Outlook' })}
+                    Outlook
                   </a>
                 </Button>
               </div>
@@ -195,7 +187,7 @@ export function CalendarSubscribeDialog({
           {step.kind === 'exists' ? (
             <p className="text-sm" data-testid="calendar-subscribe-exists">
               {t('console.calendarSubscription.exists', {
-                defaultValue: 'You already have a link for this view. Reset it to get a new link; the old link stops working at once.',
+                defaultValue: 'You already have a link. A reset replaces it.',
               })}
             </p>
           ) : null}
@@ -210,12 +202,12 @@ export function CalendarSubscribeDialog({
         <DialogFooter>
           {step.kind === 'shown' ? (
             <Button type="button" onClick={onClose}>
-              {t('console.calendarSubscription.done', { defaultValue: 'Done' })}
+              {t('common.done', { defaultValue: 'Done' })}
             </Button>
           ) : (
             <>
               <Button type="button" variant="outline" onClick={onClose} disabled={working}>
-                {t('console.calendarSubscription.cancel', { defaultValue: 'Cancel' })}
+                {t('common.cancel', { defaultValue: 'Cancel' })}
               </Button>
               {step.kind === 'exists' && step.id ? (
                 <Button type="button" onClick={() => reset(step.id!)} data-testid="calendar-subscribe-reset">

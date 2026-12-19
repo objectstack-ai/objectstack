@@ -3641,20 +3641,10 @@ const en = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: 'Subscribe to calendar',
-      title: 'Subscribe to calendar',
-      description: 'Add “{{view}}” to Apple Calendar, Google Calendar or Outlook. Your calendar app refreshes it on its own, with the records you can see in this view.',
-      warning: 'This link is the key: anyone who has it can read these events. Don’t forward it.',
-      linkLabel: 'Your private link',
-      shownOnce: 'The link is shown only now. If you lose it, reset it under Account → Calendar subscriptions.',
-      apple: 'Apple Calendar',
-      google: 'Google Calendar',
-      outlook: 'Outlook',
-      exists: 'You already have a link for this view. Reset it to get a new link; the old link stops working at once.',
-      failed: 'The link could not be made. Try again.',
+      warning: 'Anyone with this link can read these events. Don’t forward it. It is shown once.',
+      exists: 'You already have a link. A reset replaces it.',
       create: 'Get my link',
       reset: 'Reset link',
-      cancel: 'Cancel',
-      done: 'Done',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

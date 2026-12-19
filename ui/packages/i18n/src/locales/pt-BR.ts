@@ -3042,20 +3042,10 @@ const pt = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: 'Assinar no calendário',
-      title: 'Assinar no calendário',
-      description: 'Adicione “{{view}}” ao Apple Calendar, Google Agenda ou Outlook. Seu app de calendário atualiza sozinho, com os registros que você vê nesta visualização.',
-      warning: 'Este link é a chave: quem tiver o link pode ler estes eventos. Não o encaminhe.',
-      linkLabel: 'Seu link privado',
-      shownOnce: 'O link só aparece agora. Se perdê-lo, redefina-o em Conta → Assinaturas de calendário.',
-      apple: 'Apple Calendar',
-      google: 'Google Agenda',
-      outlook: 'Outlook',
+      warning: 'Este link é a chave: quem tiver o link pode ler estes eventos. Não o encaminhe. O link só aparece agora. Se perdê-lo, redefina-o em Conta → Assinaturas de calendário.',
       exists: 'Você já tem um link para esta visualização. Redefina-o para obter um novo; o antigo para de funcionar na hora.',
-      failed: 'Não foi possível criar o link. Tente novamente.',
       create: 'Obter meu link',
       reset: 'Redefinir link',
-      cancel: 'Cancelar',
-      done: 'Concluído',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

@@ -3130,20 +3130,10 @@ const zhHant = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: '訂閱到日曆',
-      title: '訂閱到日曆',
-      description: '把“{{view}}”新增到 Apple 日曆、Google 日曆或 Outlook。日曆應用會自動重新整理，內容是你在這個視圖裡能看到的記錄。',
-      warning: '連結就是鑰匙：拿到它的人都能看到這些日程。別轉發。',
-      linkLabel: '你的私人鏈接',
-      shownOnce: '連結只顯示這一次。丟了的話，到“賬戶 → 日曆訂閱”裡重置。',
-      apple: 'Apple 日曆',
-      google: 'Google 日曆',
-      outlook: 'Outlook',
+      warning: '連結就是鑰匙：拿到它的人都能看到這些日程。別轉發。連結只顯示這一次。丟了的話，到“賬戶 → 日曆訂閱”裡重置。',
       exists: '你已經有這個檢視的連結了。重置可以得到新連結，舊連結會立即失效。',
-      failed: '沒能生成連結，請重試。',
       create: '獲取我的連結',
       reset: '重置連結',
-      cancel: '取消',
-      done: '完成',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

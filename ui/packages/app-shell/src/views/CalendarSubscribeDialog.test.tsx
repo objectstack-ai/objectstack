@@ -37,7 +37,7 @@ describe('CalendarSubscribeButton', () => {
   it('makes the link and shows it with the warning and the three apps', async () => {
     fetchMock.mockResolvedValueOnce(json(201, { success: true, data: { id: 'f1', url: FEED } }));
     openDialog();
-    expect(screen.getByTestId('calendar-subscribe-warning').textContent).toMatch(/link is the key/);
+    expect(screen.getByTestId('calendar-subscribe-warning').textContent).toMatch(/Anyone with this link/);
     fireEvent.click(screen.getByTestId('calendar-subscribe-create'));
     expect(await screen.findByText(FEED)).toBeTruthy();
     expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toMatchObject({ object: 'task', view: 'task.due' });
