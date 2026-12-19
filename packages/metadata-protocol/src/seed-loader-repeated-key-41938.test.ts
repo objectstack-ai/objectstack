@@ -89,6 +89,8 @@ function createMetadata(): IMetadataService {
         account: { type: 'lookup', reference: 'probe_ref' },
         // [#41986] S8: a pointer column (`referenceVia`) names its target object per row.
         target_object: { type: 'text' }, target_id: { type: 'text', referenceVia: 'target_object' },
+        // [#41986] N7: `referenceVia` on a non-text column (metadata at rest from before the spec's check) is no pointer.
+        rank: { type: 'number', referenceVia: 'target_object' },
       },
     },
     probe_ref: { name: 'probe_ref', fields: { name: { type: 'text' } } },
@@ -349,6 +351,15 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(rows[0].n).toBe(10);
   });
 
+  it("N7: a non-text column carrying `referenceVia` is compared, as the pointer pass reads only `text`", async () => {
+    const { perLoad } = await loadThrice([
+      crossDataset('upsert', [{ name: 'e', rank: 1 }]),
+      crossDataset('upsert', [{ name: 'e', rank: 2 }]),
+    ]);
+    expect(perLoad.map((l) => l.writes)).toEqual([1, 0, 0]);
+    expect(perLoad.map((l) => l.errors.map((e: { field: string }) => e.field))).toEqual([['rank'], ['rank'], ['rank']]);
+  });
+
   it('judges the later record only: other records of the refused dataset load, and a dry run reports it', async () => {
     const { engine, store } = createEngine();
     const seeds = [
@@ -508,6 +519,10 @@ describe('[#41986] two writing datasets of one object that set one key different
     ['S8: a pointer column (`referenceVia`) authored by natural key and by id (one row)',
       [crossDataset('upsert', [{ name: 'e', target_object: 'probe_ref', target_id: 'acme' }]),
         crossDataset('upsert', [{ name: 'e', target_object: 'probe_ref', target_id: REF_ID }])], [1, 0, 0]],
+    // Never compared, so not refused, and still rewritten on every load (N7).
+    ['N7: a pointer column naming two different targets',
+      [crossDataset('upsert', [{ name: 'e', target_object: 'probe_ref', target_id: 'acme' }]),
+        crossDataset('upsert', [{ name: 'e', target_object: 'probe_ref', target_id: 'beta' }])], [2, 2, 2]],
     ['N4: a number column blank as whitespace and as null (the write door stores both as null)',
       [crossDataset('upsert', [{ name: 'e', n: null }]), crossDataset('upsert', [{ name: 'e', n: '  ' }])], [1, 0, 0]],
     // Left alone by design; under a load that names no locale both load, and the row is rewritten on every load.
