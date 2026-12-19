@@ -362,7 +362,7 @@ describe('[#31626] SQL Server: the echo prints the window driver-sql\'s find pat
     const before: Record<string, string> = {
       sqlite: ' GROUP BY note ORDER BY "note" ASC NULLS LAST LIMIT -1 OFFSET 5',
       postgres: ' GROUP BY note ORDER BY "note" ASC NULLS LAST OFFSET 5',
-      mysql: ' GROUP BY note ORDER BY "note" ASC LIMIT 18446744073709551615 OFFSET 5',
+      mysql: ' GROUP BY note ORDER BY `note` ASC LIMIT 18446744073709551615 OFFSET 5',
     };
     for (const [dialect, tail] of Object.entries(before)) {
       const offsetOnly = await echo({ offset: 5, ordered: true }, dialect);

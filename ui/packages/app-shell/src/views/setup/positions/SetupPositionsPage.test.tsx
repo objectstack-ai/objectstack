@@ -12,7 +12,8 @@
  *     count ('—' when it served none), the sets each row uses, the everyone
  *     row's pending suggestions, a search, and loading / failed / empty /
  *     no-match states.
- *  2. The page is a tab frame: 权限集, 成员 (not on the anchors), 能做什么,
+ *  2. The page is a tab frame: 权限集, 成员 (not on the anchors or the platform
+ *     administrator), 能做什么,
  *     each at its own absolute address.
  *  3. An app's position offers no 移除 / 添加权限集, no 编辑, no 删除; an own
  *     position offers them. Adding or removing a set, the edit dialog, a
@@ -798,14 +799,105 @@ describe('[#41764] the platform administrator\'s missing people count', () => {
     });
   }
 
-  it('its page header draws no count and its members tab carries no number', async () => {
+  it('its page header draws no count', async () => {
     catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
     await mount('/platform_admin/sets');
     expect(screen.queryByTestId('position-page-people')).toBeNull();
-    const tabs = within(screen.getByTestId('position-tabs')).getAllByRole('link');
-    expect(tabs.map((t) => t.textContent)).toContain(ZH['tab.members']);
     expect(screen.queryByText(ZH['people.unknown'])).toBeNull();
   });
+});
+
+/**
+ * objectstack#42203 — the tab set and the intro, by the position's kind. The
+ * platform administrator is held through derived standing, so, like the two
+ * audience anchors, it has no Members tab (no 添加成员, no empty-members line),
+ * and its intro says it is a platform operations identity this organization
+ * does not assign, never that the caller decides who holds it. An ordinary
+ * position, own or the platform's, keeps its Members tab and its intro.
+ */
+describe('[#42203] the tab set and the intro by position kind', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  const tabIds = () =>
+    within(screen.getByTestId('position-tabs'))
+      .getAllByRole('link')
+      .map((t) => t.getAttribute('data-testid')!.replace('position-tab-link-', ''));
+  const intro = () => screen.getByTestId('position-page-intro').textContent;
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const decides = locale === 'zh-CN' ? '谁担任由你决定' : 'you decide who holds it';
+    const cases: Array<[string, string[], (text: string | null) => void]> = [
+      ['platform_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.platformAdmin'])],
+      ['guest', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.guest'])],
+      ['everyone', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.everyone'])],
+      ['region_mgr', ['sets', 'members', 'what'], (text) => expect(text).toContain(copy['page.intro.own'])],
+      ['org_admin', ['sets', 'members', 'what'], (text) => expect(text).toBe(copy['page.intro.platform'])],
+    ];
+    it.each(cases)(`%s: its tabs and its intro (${locale})`, async (name, tabs, introIs) => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+      await mount(`/${name}/sets`);
+      expect(tabIds()).toEqual(tabs);
+      introIs(intro());
+    });
+
+    it(`the platform administrator's intro does not say who decides, nor is it a platform position's (${locale})`, async () => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+      await mount('/platform_admin/sets');
+      expect(intro()).not.toContain(decides);
+      expect(copy['page.intro.platform']).toContain(decides);
+    });
+  }
+
+  it("the platform administrator's members address goes to its first tab and draws no members tab", async () => {
+    catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+    await mount('/platform_admin/members', '/platform_admin/sets');
+    expect(screen.queryByTestId('members-tab')).toBeNull();
+    expect(screen.queryByTestId('position-tab-link-members')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#42248 — the Permission sets tab's empty line, by the position's
+ * kind. The platform administrator can always access everything, so with no
+ * set named its line says that, never that its holders only have what
+ * everyone has; an ordinary position with no sets keeps that line.
+ */
+describe('[#42248] the empty Permission sets line by position kind', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  // An admin-created position nobody has given a set yet.
+  const OWN_EMPTY: ServedPosition = { name: 'support_lead', label: '客服主管', _packageId: CUSTOM, _holderCount: 0 };
+  const empty = () => screen.getByTestId('position-sets-empty').textContent;
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    it(`the platform administrator says it can access everything, an ordinary position keeps the generic line (${locale})`, async () => {
+      held.locale = locale;
+      expect(copy['sets.emptyPlatformAdmin']).not.toBe(copy['sets.empty']);
+      catalog.positions = [...POSITIONS, PLATFORM_ADMIN, OWN_EMPTY];
+      const view = await mount('/platform_admin/sets');
+      expect(empty()).toBe(copy['sets.emptyPlatformAdmin']);
+      expect(screen.queryByText(copy['sets.empty'])).toBeNull();
+      view.unmount();
+
+      for (const name of ['org_admin', 'support_lead']) {
+        const ordinary = await mount(`/${name}/sets`);
+        expect(empty(), name).toBe(copy['sets.empty']);
+        ordinary.unmount();
+      }
+    });
+  }
 });
 
 /**

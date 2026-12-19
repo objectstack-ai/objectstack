@@ -7,9 +7,10 @@
  * so the page list and the package object list a record route waits for used
  * to leave one round trip after that read answered. The root's prefetch
  * (`useAppObjectScopePrefetch`, mounted beside the permission read) now asks
- * them as soon as the app list names the app: the page list on every record
- * route, and the route's object beside it under the same rule `AppContent`
- * follows (objectstack#35455: not when the bundle answers a miss).
+ * them as soon as the app list names the app: the record's pages (the page
+ * list where no app bundle can answer them, objectstack#42128), and the
+ * route's object beside them under the same rule `AppContent` follows
+ * (objectstack#35455: not when the bundle answers a miss).
  * objectstack#41809 — by name, never the package list.
  *
  * Only the root's prefetch is mounted here, so every read below is one the
@@ -95,11 +96,15 @@ async function rootWaves(url: string, bundleOnTheWire: boolean, waveCount = 2): 
 afterEach(() => cleanup());
 
 describe('objectstack#35416 — the console root starts a record route\'s reads', () => {
-  it("a record route: the app list, then the page list and the route's object together, before AppContent mounts", async () => {
+  it("a record route: the app list, then the route's object, before AppContent mounts; no page list while the bundle is on the wire", async () => {
     const [first, second] = await rootWaves('/apps/crm/crm_account/record/r1', true);
     expect(first).toEqual(['app']);
-    expect(second).toEqual(expect.arrayContaining(['page', 'object/crm_account']));
+    expect(second).toContain('object/crm_account');
     expect(second).not.toContain(`object?package=${CRM}`);
+    // objectstack#42128 — the provider reads the object's pages
+    // (`readRecordPages`): the bundle on the wire answers them for an object
+    // it holds, so the page list is not asked beside it.
+    expect(second).not.toContain('page');
   });
 
   it("CONTROL: a bundle that is a miss starts the page list alone, as AppContent's rule says (objectstack#35455)", async () => {

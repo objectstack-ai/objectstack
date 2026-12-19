@@ -1,27 +1,31 @@
 import '@testing-library/jest-dom/vitest';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 const remove = vi.fn(async () => undefined);
 const rename = vi.fn(async () => undefined);
 
+const DEFAULT_ROWS = [
+  {
+    id: 'conv-a',
+    title: 'Pipeline review',
+    preview: 'Show recent opportunities',
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'conv-b',
+    title: undefined,
+    preview: 'How many users are in the system?',
+    updatedAt: new Date(Date.now() - 1000).toISOString(),
+  },
+];
+// The list the mocked hook answers; a describe that needs other rows swaps it.
+const list = vi.hoisted(() => ({ rows: undefined as unknown[] | undefined }));
+
 vi.mock('../../../hooks/useConversationList', () => ({
   useConversationList: () => ({
-    conversations: [
-      {
-        id: 'conv-a',
-        title: 'Pipeline review',
-        preview: 'Show recent opportunities',
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: 'conv-b',
-        title: undefined,
-        preview: 'How many users are in the system?',
-        updatedAt: new Date(Date.now() - 1000).toISOString(),
-      },
-    ],
+    conversations: list.rows ?? DEFAULT_ROWS,
     isLoading: false,
     error: undefined,
     refetch: vi.fn(),
@@ -181,5 +185,58 @@ describe('ConversationsSidebar — hosted by the chat drawer (objectstack#34608)
     await vi.waitFor(() => expect(onNewConversation).toHaveBeenCalledTimes(2));
     expect(remove).toHaveBeenCalledWith('conv-b');
     expect(screen.getByTestId('where')).toHaveTextContent('/apps/crm/opportunity');
+  });
+});
+
+// A row the console created names its agent (the create carries the agent the turn runs on),
+// so each agent's history lists its own chats: an ask chat shows on the ask surface and not on
+// build, and the other way round. A row with no agent (created before the create named one)
+// stays on every surface, as the sidebar's no-agent rule keeps it.
+describe('ConversationsSidebar — a row stamped with its agent lists on that agent only', () => {
+  const rows = [
+    { id: 'conv-ask', title: 'Open deals', agentId: 'ask', updatedAt: new Date().toISOString() },
+    { id: 'conv-build', title: 'Add a field', agentId: 'build', updatedAt: new Date(Date.now() - 1000).toISOString() },
+    { id: 'conv-unstamped', title: 'Older chat', updatedAt: new Date(Date.now() - 2000).toISOString() },
+  ];
+
+  beforeEach(() => {
+    list.rows = rows;
+  });
+
+  afterEach(() => {
+    list.rows = undefined;
+  });
+
+  function renderOn(activeAgent: string) {
+    render(
+      <MemoryRouter initialEntries={[`/ai/${activeAgent}`]}>
+        <Routes>
+          <Route
+            path="/ai/:agent"
+            element={<ConversationsSidebar userId="u1" apiBase="/api/v1/ai" activeAgent={activeAgent} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  const listed = () =>
+    Array.from(document.querySelectorAll('[data-testid^="ai-conversation-select-"]')).map((el) =>
+      el.getAttribute('data-testid')!.replace('ai-conversation-select-', ''),
+    );
+
+  it('the ask surface lists the ask row and not the build row', () => {
+    renderOn('ask');
+    expect(listed()).toEqual(['conv-ask', 'conv-unstamped']);
+  });
+
+  it('the build surface lists the build row and not the ask row', () => {
+    renderOn('build');
+    expect(listed()).toEqual(['conv-build', 'conv-unstamped']);
+  });
+
+  it('the ask agent under its catalog name lists the same rows', () => {
+    renderOn('data_chat');
+    expect(listed()).toEqual(['conv-ask', 'conv-unstamped']);
   });
 });

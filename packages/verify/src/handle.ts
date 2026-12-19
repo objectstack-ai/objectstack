@@ -860,7 +860,7 @@ export async function createHandle(kernel: ObjectKernel, origin: string): Promis
       async run(name: string, params: EngineRow | undefined, opts: AsUser | AsSystem): Promise<FlowRun> {
         if (namesSystem(opts, 'flows.run')) {
           // [#23255] The call a flow's own trigger makes when it fires
-          // (`AutomationEngine.activateFlowTrigger` hands each trigger a callback
+          // (`ExtensionsModule#activateFlowTrigger` hands each trigger a callback
           // that is `this.execute(flowName, ctx)`), with the context the
           // schedule tick builds: the seeds as `params`, and no caller-supplied
           // keys. Typed as the engine class, as `automation.evaluateCondition`

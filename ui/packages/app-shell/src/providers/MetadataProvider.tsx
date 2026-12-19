@@ -54,6 +54,7 @@ import {
   type BundledRead,
   type BundledReads,
 } from './bundledReads.js';
+import { recordPagesOf } from './recordPagesRead.js';
 
 // `MetadataTypeStatus` is `@object-ui/react`'s, the one authority: the status
 // `MetadataContextValue.getTypeStatus` returns is the same four words this
@@ -2256,6 +2257,26 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     [getEntry, peekBundle, readType],
   );
 
+  // objectstack#42128 — see `MetadataContextValue.readRecordPages`; the order
+  // of its answers is `recordPagesRead.ts`'s. A bundle reloading after a
+  // refresh pulse answers with the items it last answered when they hold the
+  // object, as `viewsForObjects` does, so the pulse never unsettles a route.
+  const readRecordPages = useCallback(
+    (objectName: string) => {
+      const peek = peekBundle();
+      const answered = peek?.status === 'pending' ? answeredBundleRef.current : null;
+      const listed = getEntry('page');
+      return recordPagesOf(objectName, {
+        bundle: peek?.status === 'ready' ? peek.items : answered?.get('object')?.has(objectName) ? answered : null,
+        bundlePending: !!peek && peek.status !== 'ready',
+        listInHand: listed.status === 'ready' || (listed.status === 'loading' && listed.answered) ? listed.items : null,
+        readList: () => ({ pages: readType('page'), settled: typeAnswered(getEntry('page')) }),
+        bundledDocument: (entry) => (bundledHit(entry) as { value: unknown }).value,
+      });
+    },
+    [getEntry, peekBundle, readType],
+  );
+
   // objectui#12811 — see `MetadataContextValue.readObjectScope`. Reading it
   // starts what it needs and nothing more: the package list once, and a name
   // by name only after that list has answered without it. When the whole
@@ -2532,6 +2553,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       getItem,
       getItemsByType,
       readObjectScope,
+      readRecordPages,
       // Pure read — must NOT kick a fetch, so render-phase status checks
       // can't recurse into ensureType.
       // objectstack#28645 — the registry answers once its views have too
@@ -2546,7 +2568,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     };
 
     return base;
-  }, [version, initialLoading, initialError, ensureType, getItem, getEntry, refresh, invalidate, readType, readObjectScope]);
+  }, [version, initialLoading, initialError, ensureType, getItem, getEntry, refresh, invalidate, readType, readObjectScope, readRecordPages]);
   // The store answers what this render answers (objectstack#37903).
   store.setValue(value);
 
