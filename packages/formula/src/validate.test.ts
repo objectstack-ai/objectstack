@@ -1569,3 +1569,28 @@ describe('a timestamp() call ordered against a number field answers the ordering
       .toEqual({ errors: [], warnings: ['type-mismatch'] });
   });
 });
+
+describe('a record read ordered against a number ahead of a bare date\'s arithmetic answers the ordering (#40820)', () => {
+  const fieldTypes = { due_date: 'date', amount: 'number' };
+  const CONDITION: ExprSchemaHint = { scope: 'flattened', fields: Object.keys(fieldTypes), fieldTypes, faultOutcome: 'run-fails' };
+  const verdicts = (source: string) =>
+    validateExpression('predicate', source, CONDITION).errors
+      .map((e) => ({ code: e.code, operator: (e.params as { readonly operator?: string } | undefined)?.operator }));
+  const ROW = { due_date: '2026-11-30', amount: 5 };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+
+  it('the root-first, bare-second spelling answers as the all-root and all-bare spellings do', () => {
+    const source = 'record.due_date > 5 && due_date + 1 > 0';
+    expect(verdicts(source)).toEqual([{ code: 'date-number-ordering-run-fails', operator: '>' }]);
+    expect(verdicts(source)).toEqual(verdicts('record.due_date > 5 && record.due_date + 1 > 0'));
+    expect(verdicts(source)).toEqual(verdicts('due_date > 5 && due_date + 1 > 0'));
+    expect(verdicts('record.due_date > amount && due_date + 1 > 0')).toEqual(verdicts(source));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('CONTROL: where the bare arithmetic comes first it still answers the arithmetic', () => {
+    for (const source of ['due_date + 1 > 0 && record.due_date > 5', 'due_date + 1 > 0']) {
+      expect(verdicts(source).map((v) => v.code), source).toEqual(['date-arithmetic-run-fails']);
+    }
+  });
+});
