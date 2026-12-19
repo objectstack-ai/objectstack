@@ -998,6 +998,11 @@ export const DYNAMIC_KEY_FAMILIES = [
     vocabulary: { module: 'packages/fields/src/widgets/CapabilityMultiSelectField.tsx', name: 'CURATED_CAPABILITY_LABELS', kind: 'set' },
   },
   {
+    // objectstack#41608 — the same curated set names the description keys.
+    head: 'capability.description.',
+    vocabulary: { module: 'packages/fields/src/widgets/CapabilityMultiSelectField.tsx', name: 'CURATED_CAPABILITY_LABELS', kind: 'set' },
+  },
+  {
     head: 'chatbot.tool.',
     // Reached through the KEY-BUILDER leg, not a call site: `toolTitleKey()` in
     // packages/plugin-chatbot/src/tool-display.ts builds the key and the module

@@ -357,6 +357,10 @@ export const OVERRIDE_TYPE_CLASSIFICATION = {
   // position is adjusted, never replaced, by an item of the pair stored under
   // the position's name (ADR-0168 D3.2). `position` itself stays below.
   position_extension: { disposition: 'excluded', basis: 'adr_0146_d10_extended' },
+  // …and a permission extension for an app's permission set: the set is
+  // adjusted cell by cell, never replaced, by an item of the pair stored
+  // under the set's name (ADR-0168 D3.3). `permission` itself stays below.
+  permission_extension: { disposition: 'excluded', basis: 'adr_0146_d10_extended' },
   // ── D6: the security catalog's one-name-per-deployment types ──────
   permission: securityCatalog,
   position: securityCatalog,

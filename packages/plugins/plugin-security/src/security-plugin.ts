@@ -1,5 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { AdjustedBaselineBodies } from './adjusted-permission-set-reads.js';
+import { permissionSetHoldersByName } from './adjusted-permission-set-reads.js';
+import { describePermissionSetAdjustment } from '@objectstack/core';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { declaredHttpStatus } from '@objectstack/types';
 import { Plugin, PluginContext, POSTURE_LADDER, buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled } from '@objectstack/core';
@@ -2544,10 +2547,16 @@ export class SecurityPlugin implements Plugin {
   private everyoneBaseline(
     context: AnchorBindingContext | undefined,
     onWithheld?: (set: string, offending: string) => void,
+    adjusted?: AdjustedBaselineBodies,
   ): string[] {
     return this.baselinePermissionSets.filter((name) => {
-      const boot = this.bootstrapPermissionSets.find((p) => p.name === name) ?? this.platformBaselineSets.body(name);
-      const offending = boot ? describeHighPrivilegeBits(boot, context) : null;
+      // [ADR-0168 D3.3] A platform body first (never adjustable); else the
+      // composed body of a set its app pair adjusted (`null`: unreadable).
+      const boot = this.bootstrapPermissionSets.find((p) => p.name === name) ?? this.platformBaselineSets.body(name)
+        ?? adjusted?.get(name);
+      const offending = boot === null
+        ? 'an adjustment the security catalog could not read (ADR-0168 D4.7)'
+        : boot ? describeHighPrivilegeBits(boot, context) : null;
       if (offending) onWithheld?.(name, offending);
       return !offending;
     });
@@ -4383,12 +4392,20 @@ export class SecurityPlugin implements Plugin {
       && await this.canReadObject('sys_user_position', context)
       && await this.canReadObject('sys_user_permission_set', context);
     const reach = await describePermissionSetReach(this.ql, mayCount ? tenantId : undefined);
-    return names.map((name) => ({
-      permissionSet: name,
-      positions: [...(reach.positionsBySet.get(name) ?? [])],
-      holderCount: reach.holders ? reach.holders.get(name) ?? 0 : null,
-      directHolderCount: reach.directHolders ? reach.directHolders.get(name) ?? 0 : null,
-    }));
+    // [ADR-0168 D3.3 scope 5] The set in force beside the app's original, cell
+    // by cell — read off the catalog's own composed entry. A name with no one
+    // holder is not described (the list is name-keyed, as the reach is).
+    const holders = await permissionSetHoldersByName(this.ql, names);
+    return names.map((name) => {
+      const entries = holders.get(name) ?? [];
+      return {
+        permissionSet: name,
+        positions: [...(reach.positionsBySet.get(name) ?? [])],
+        holderCount: reach.holders ? reach.holders.get(name) ?? 0 : null,
+        directHolderCount: reach.directHolders ? reach.directHolders.get(name) ?? 0 : null,
+        ...(entries.length === 1 ? { adjustment: describePermissionSetAdjustment(entries[0]) } : {}),
+      };
+    });
   }
 
   /**

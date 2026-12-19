@@ -43,6 +43,8 @@
  *  - `positionExtensions`, each one a `position_extension` item named by the
  *    position it adjusts (#41796, ADR-0168 D3.2) — `PLURAL_TO_SINGULAR`
  *    carries this pair, so only its name (`extend`) is stated here;
+ *  - `permissionExtensions`, each one a `permission_extension` item named by
+ *    the permission set it adjusts (#41797, ADR-0168 D3.3), the same way;
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`
@@ -89,6 +91,12 @@ export const PAIR_PICKLIST_EXTENSION_TYPE = 'picklist_extension';
  */
 export const PAIR_POSITION_EXTENSION_TYPE = 'position_extension';
 
+/**
+ * [#41797] …and a pair's `permission_extension` items, one per adjusted
+ * permission set, named by the set they adjust (`extend`).
+ */
+export const PAIR_PERMISSION_EXTENSION_TYPE = 'permission_extension';
+
 /** One item a pair install writes, in write order. */
 export interface PairInstallItem {
     /** Canonical (singular) metadata type. */
@@ -128,7 +136,7 @@ function loadOrderOf(type: string): number {
 /** The name an item of `type` is saved under, or `undefined` when it carries none. */
 function itemNameOf(type: string, item: Record<string, unknown>): string | undefined {
     if (type === PAIR_OBJECT_EXTENSION_TYPE || type === PAIR_PICKLIST_EXTENSION_TYPE
-        || type === PAIR_POSITION_EXTENSION_TYPE) {
+        || type === PAIR_POSITION_EXTENSION_TYPE || type === PAIR_PERMISSION_EXTENSION_TYPE) {
         return typeof item.extend === 'string' && item.extend !== '' ? item.extend : undefined;
     }
     if (type === 'view' && (isAggregatedViewContainer(item) || item.name === undefined)) {

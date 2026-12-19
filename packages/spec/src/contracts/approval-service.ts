@@ -673,6 +673,21 @@ export interface ApprovalRequestRow {
    *   approve door refuses one with `403 FORBIDDEN`. Added beside
    *   `can_override`, which keeps its meaning for reject / reassign / recall.
    *   Optional only because a server that predates it does not send it.
+   * - `reassign_refused_user_id` — the user id the reassign door refuses as
+   *   this caller's reassign target right now, or `null` when it refuses no
+   *   one by that rule (maintainer ruling 7722908200,
+   *   「D 服务端给出「不能转给谁」」). It is the request's submitter on a
+   *   pending request when the current step sets `excludeSubmitter: true`, or
+   *   when the caller may reassign only through the administrator override
+   *   (`can_override` and not `can_act`) — the two rules by which the door
+   *   refuses a reassign to the submitter. The Reassign action's picker
+   *   filters `id ne` this value (`{ $record: 'viewer.reassign_refused_user_id' }`),
+   *   so a `null` leaves every user offered. A user id is all a person picker
+   *   can offer, so this is all it covers: the door also refuses a position
+   *   only the submitter holds, the submitter's email, and — when the override
+   *   actor IS the submitter — any position they hold, and none of those is a
+   *   person the picker lists. Optional only because a server that predates
+   *   it does not send it.
    *
    * Absent when the row is surfaced outside a service read with a user context
    * (e.g. a raw data-API grid); a `record.viewer.*` predicate then fails closed.
@@ -682,6 +697,7 @@ export interface ApprovalRequestRow {
     is_submitter: boolean;
     can_override: boolean;
     can_override_approve?: boolean;
+    reassign_refused_user_id?: string | null;
   };
 }
 

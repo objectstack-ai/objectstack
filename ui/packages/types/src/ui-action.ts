@@ -603,7 +603,9 @@ export type ResolvableParamFieldType = ActionParamFieldType | ObjectUiLocalParam
  * the spec's keys — `referenceTo`, `displayField`, `idField`,
  * `descriptionField`, `titleFormat`, `lookupColumns`, `lookupFilters`,
  * `lookupPageSize`, `dependsOn` — "for parity with the resolved shape". None of
- * them is authorable:
+ * them was authorable then. `lookupFilters` has since become a spec key of the
+ * param itself (`ActionParamSchema.lookupFilters`, added after the borrowed
+ * field's), so it flows in by reference with the rest; the others still are not:
  *
  *  - `ActionParamSchema` is `.strict()`, so every one of them is a hard PARSE
  *    REJECTION on the server; `referenceTo` is even listed by name in the
@@ -618,7 +620,7 @@ export type ResolvableParamFieldType = ActionParamFieldType | ObjectUiLocalParam
  * author to declare `reference`, a key this type did not have. Declaring the
  * resolved spelling here is what made that a *silent* authoring error instead
  * of a compile error, so it is gone: `reference` is the one authorable
- * spelling, and the eight remaining picker keys come from the field a
+ * spelling, and the remaining picker keys come from the field a
  * field-backed param names (`{ field: 'account_id' }`). An authored
  * `referenceTo` now fails `tsc` here, and — for the JS/JSON authoring paths
  * `tsc` does not gate — `resolveActionParams()` names it in a dev warning

@@ -24,7 +24,6 @@ import {
   Alert,
   AlertTitle,
   AlertDescription,
-  Separator,
   Badge,
   Button,
   AlertDialog,
@@ -622,15 +621,18 @@ export function SettingsField(props: SettingsFieldProps) {
     const groupDesc = spec.id && labels
       ? labels.groupDescription(spec.id, spec.description)
       : spec.description;
+    // objectstack#42031 — no rule of its own under the title: the field
+    // list's `divide-y` (SettingsView) already draws the one line between
+    // this header and the next row, and draws none above a group that opens
+    // the page. `pb-3` keeps the gap the old `Separator mt-3` left.
     return (
-      <div className="pt-6 pb-2">
+      <div className="pt-6 pb-3">
         <h3 className="text-sm font-semibold tracking-tight text-foreground/90">
           {groupTitle}
         </h3>
         {groupDesc ? (
           <p className="text-xs text-muted-foreground mt-1">{groupDesc}</p>
         ) : null}
-        <Separator className="mt-3" />
       </div>
     );
   }

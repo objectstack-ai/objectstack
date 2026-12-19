@@ -101,6 +101,12 @@ export const SysPlatformSetting = ObjectSchema.create({
       required: true,
       maxLength: 128,
       description: 'Specifier key inside the namespace (snake_case).',
+      // Drawn as the setting's label in the reader's language, not its key
+      // (#41947): this field titles the row, so the audit log's Record column
+      // reads "Fiscal year start" where the stored key is `fiscal_year_start`.
+      // The face reads the row's `namespace`, so every list fetches it.
+      widget: 'setting-ref',
+      dependsOn: ['namespace'],
     }),
 
     value: Field.json({

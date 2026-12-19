@@ -70,7 +70,8 @@ import {
 } from '../hooks/useNavMemberGates.js';
 import { resolveSetupAppPath } from './ConsoleShell.js';
 import { useSetupAliasApprovalsTarget } from './setupAliasApprovals.js';
-import { APP_ROUTE_METADATA_READS, collectRoutePaths, metadataReadsForAppRoute } from './appRouteMetadataReads.js';
+import { APP_ROUTE_METADATA_READS, collectRoutePaths, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
+import { useRecordRouteFirstPaint } from '../views/recordPagePayload.js';
 import { enterAppBundle, objectViewRouteObject, prefetchObjectViewRows, readAppObjectScope } from './appObjectScope.js';
 import { keepEarlyBootAppBundle } from './earlyBootAppBundle.js';
 import { preferLocal } from '../utils/preferLocal.js';
@@ -552,6 +553,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     failedNames: routeObjectReadsFailed,
     failedAnswer: routeObjectReadAnswer,
     routeObjectRefusal,
+    routeObject,
   } = readAppObjectScope(
     readObjectScope,
     activeApp,
@@ -1106,6 +1108,18 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // permission" sentence. Which action is the object's create action is a
   // separate contract question; until one is declared, the param is dropped.
   const perms = usePermissions();
+  // objectstack#41788 — a record route starts its page's first request (the
+  // record, its field projection and its data lock) once the route object's
+  // definition is in hand, not once the route's page list has landed; the
+  // page joins it when it mounts (`useRecordRouteFirstPaint`).
+  useRecordRouteFirstPaint({
+    dataSource,
+    appKey: typeof activeApp?.name === 'string' ? activeApp.name : undefined,
+    record: recordPageRouteRecord(appSubPath, hostRoutePaths),
+    objects: allObjects,
+    routeObject,
+    perms,
+  });
   const genericCreateClosed =
     recordFormParam === 'new' &&
     !!formObjectDef &&

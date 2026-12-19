@@ -70,6 +70,7 @@ import { historySnapshotBody } from '@objectstack/metadata/history-snapshot';
 import { ENVIRONMENT_HISTORY_MARK, PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, refusePlatformRecordRestore } from '@objectstack/metadata';
 import { EXTENSION_WRITER_RECORDED_TYPES } from './protocol-extension-rollback-refusal.js';
 import { POSITION_EXTENSION_TYPE } from './protocol-position-extension-item.js';
+import { PERMISSION_EXTENSION_TYPE } from './protocol-permission-extension-item.js';
 import { readEnvWithDeprecation } from '@objectstack/types';
 import type {
   MetadataRepository,
@@ -589,7 +590,10 @@ function historySnapshotPackageColumn(
 ): { package_id?: string } {
   const bound = typeof binding === 'string' && binding !== '';
   // [ADR-0168 D3] A `position_extension` row is one per writing package too (its pair's): recorded the same way.
-  if (EXTENSION_WRITER_RECORDED_TYPES.has(type) || type === POSITION_EXTENSION_TYPE) return bound ? { package_id: binding } : {};
+  // [ADR-0168 D3.3] …and so is a `permission_extension` row.
+  if (EXTENSION_WRITER_RECORDED_TYPES.has(type) || type === POSITION_EXTENSION_TYPE || type === PERMISSION_EXTENSION_TYPE) {
+    return bound ? { package_id: binding } : {};
+  }
   if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return {};
   return { package_id: bound ? binding : ENVIRONMENT_HISTORY_MARK };
 }
