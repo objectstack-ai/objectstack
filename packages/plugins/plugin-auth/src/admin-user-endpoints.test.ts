@@ -67,6 +67,13 @@ function callsOf(fn: { mock: { calls: unknown[][] } }): Array<[string, any]> {
   return fn.mock.calls as unknown as Array<[string, any]>;
 }
 
+/** The engine writes of `sys_user.phone_number`, as `{ id, phone_number }`. */
+function phoneWrites(mocks: { engineUpdate: { mock: { calls: unknown[][] } } }): Array<Record<string, unknown>> {
+  return callsOf(mocks.engineUpdate)
+    .filter(([object, doc]) => object === 'sys_user' && 'phone_number' in (doc ?? {}))
+    .map(([, doc]) => ({ id: doc.id, phone_number: doc.phone_number }));
+}
+
 /**
  * Security red line (#2766): no mock the endpoint touched may ever have seen
  * the plaintext password outside the better-auth hashing surface.
@@ -335,7 +342,11 @@ describe('runAdminCreateUser', () => {
     const sent = m.createUser.mock.calls[0][0].body;
     expect(sent.email).toMatch(/@placeholder\.invalid$/);
     expect(sent.email).not.toContain('138');
-    expect(sent.data.phoneNumber).toBe('+8613800000000'); // normalized
+    // Not carried on better-auth's create (its phoneNumber plugin nulls an
+    // unverified number there): written to the row by the engine, normalized.
+    expect(sent.data).toBeUndefined();
+    expect(phoneWrites(m)).toEqual([{ id: 'user-9', phone_number: '+8613800000000' }]);
+    expect((res.body.data as any).user.phoneNumber).toBe('+8613800000000');
     expect(sent.name).toBe('+8613800000000'); // defaults to the phone
     expect((res.body.data as any).placeholderEmail).toBe(true);
     expectNoPasswordLeak(m, (res.body.data as any).temporaryPassword);
@@ -367,8 +378,51 @@ describe('runAdminCreateUser', () => {
     expect(res.status).toBe(200);
     const sent = m.createUser.mock.calls[0][0].body;
     expect(sent.email).toBe('a@b.co');
-    expect(sent.data.phoneNumber).toBe('+8613800000000');
+    expect(phoneWrites(m)).toEqual([{ id: 'user-9', phone_number: '+8613800000000' }]);
     expect((res.body.data as any).placeholderEmail).toBe(false);
+  });
+
+  it('a phone number the row does not read back refuses the creation instead of answering it', async () => {
+    const m = makeDeps({ phoneNumberEnabled: () => true });
+    const engine = m.deps.getDataEngine()!;
+    m.deps.getDataEngine = () => ({ ...engine, find: vi.fn(async (_o: string, q: any) => {
+      // The duplicate preflight finds no holder; the read-back finds the row without the number.
+      if (q?.where?.phone_number) return [];
+      return [{ id: 'user-9', phone_number: null }];
+    }) });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 'a@b.co', phoneNumber: '+8613800000000', generatePassword: true }),
+      ACTOR,
+    );
+    expect(res.status).toBe(500);
+    expect(res.body.error?.code).toBe('INTERNAL_ERROR');
+  });
+
+  it('a phone number another user already signs in with is refused before any account exists', async () => {
+    const m = makeDeps({ phoneNumberEnabled: () => true });
+    const engine = m.deps.getDataEngine()!;
+    m.deps.getDataEngine = () => ({ ...engine, find: vi.fn(async () => [{ id: 'user-1' }]) });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 'a@b.co', phoneNumber: '+8613800000000', generatePassword: true }),
+      ACTOR,
+    );
+    expect(res.status).toBe(409);
+    expect(res.body.error?.code).toBe('USER_ALREADY_EXISTS');
+    expect(m.createUser).not.toHaveBeenCalled();
+  });
+
+  it('a phone number with no data engine to store it is refused before any account exists', async () => {
+    const m = makeDeps({ phoneNumberEnabled: () => true, getDataEngine: () => undefined });
+    const res = await runAdminCreateUser(
+      m.deps,
+      makeRequest({ email: 'a@b.co', phoneNumber: '+8613800000000', generatePassword: true }),
+      ACTOR,
+    );
+    expect(res.status).toBe(501);
+    expect(res.body.error?.code).toBe('NOT_IMPLEMENTED');
+    expect(m.createUser).not.toHaveBeenCalled();
   });
 
   // ── single-org membership: bind the created user to the sole org ─────────
