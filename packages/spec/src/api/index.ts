@@ -132,6 +132,8 @@ export * from './package-api.zod';
 // timeline, draft batch doors, ADR-0070 export/adopt/duplicate), including
 // the ruling-5A `/api` re-export of `PackagePublishResultSchema`.
 export * from './package-lifecycle.zod';
+// #42129 — the slim package list an entry gate reads (`GET /packages/summary`).
+export * from './package-summary.zod';
 // Ruling 5A (#12038): the book-tree response contract is declared beside its
 // resolver in `../system/book.zod` — re-exported here (never a second copy)
 // so the route-ledger resolver, which searches only the API protocol's two
