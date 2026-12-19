@@ -550,6 +550,9 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    *   leaves every `{ $record }` entry out, and so does an empty value (the
    *   field's empty-value rule: an empty referenced value leaves the entry
    *   out), which is what offers everyone when the server refuses no one.
+   *   A true lookup hop (`account.region`) resolves only when the served row
+   *   already holds the related record expanded: unlike the record form, the
+   *   dialog fetches no hop row.
    * - **The picker narrows the choice only.** The action's own door stays the
    *   authority over what it accepts; a filter here keeps the person from
    *   picking what the door would refuse, it does not replace the refusal.
@@ -563,7 +566,9 @@ export const ActionParamSchema = lazySchema(() => strictObject(
     + '({ field, operator, value, orEmpty }). On a field-backed param they apply in addition to the field\'s own. '
     + 'A { $record: "path" } value reads the row the action\'s dialog was opened on (a record header or a list row), '
     + 'as the server served it, so the path may also name `<block>.<leaf>` of the object\'s attachedOnRead block; '
-    + 'with no single row (a bulk action), or an empty value, the entry is left out. Narrows the picker only: the '
+    + 'with no single row (a bulk action), or an empty value, the entry is left out. A lookup hop ("account.region") '
+    + 'resolves only when the served row already holds the related record expanded: the dialog fetches no hop row. '
+    + 'No lint checks these paths yet, so a misspelt one leaves the picker unfiltered. Narrows the picker only: the '
     + 'action\'s door stays the authority. Only on a lookup, master_detail, user or tree param.',
   ).meta({ title: 'Lookup Filters' }),
   /**

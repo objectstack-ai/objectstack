@@ -1586,8 +1586,8 @@ export const LookupFilterRecordReferenceSchema = lazySchema(() => strictObject({
   + 'The picker replaces it with that value before querying; unlike { $field }, which names a column of the candidate row. '
   + 'A path whose first field, or whose leaf behind the hop, holds a list or an object rather than one value has no '
   + 'single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) '
-  + 'or a structured one (json, address, location, repeater and the like). It is not resolved, and lint refuses it '
-  + '(`object-field-ref-unknown`).',
+  + 'or a structured one (json, address, location, repeater and the like). It is not resolved; in a field\'s own '
+  + 'lookupFilters lint refuses it (`object-field-ref-unknown`), while no lint reads an action param\'s entries yet.',
 );
 
 export type LookupFilterRecordReference = z.input<typeof LookupFilterRecordReferenceSchema>;
@@ -1683,8 +1683,9 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
     + '`<block>.<leaf>` of the object\'s `attachedOnRead` block); every other picker host leaves the entry out. A '
     + '{ $record } path whose first field, or whose leaf behind the hop, holds a list or an object rather than one '
     + 'value has no single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes '
-    + 'or tags field) or a structured one (json, address, location, repeater and the like). It is not resolved, and '
-    + 'lint refuses it (`object-field-ref-unknown`). A { $record } that '
+    + 'or tags field) or a structured one (json, address, location, repeater and the like). It is not resolved; in a '
+    + 'field\'s own lookupFilters lint refuses it (`object-field-ref-unknown`), while no lint reads an action '
+    + 'param\'s entries yet. A { $record } that '
     + 'reaches a server unresolved is refused (INVALID_FILTER), never read as null.',
   ),
   orEmpty: z.boolean().optional().describe(
