@@ -540,8 +540,12 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
   const atDoor = (item: unknown, objects: unknown[] = [PLACING]) =>
     runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
 
-  /** Every ruled display position, each holding `pred(record root)` or, on the column's requiredWhen, `parentPred`. */
-  const everyPosition = (pred: string, parentPred: string) =>
+  /**
+   * Every ruled display position on the line, each holding `pred(record root)`.
+   * The column's requiredWhen (`parentPred`) sits on the header's placing
+   * group since #41414: {@link everyPositionHeader}.
+   */
+  const everyPosition = (pred: string, _parentPred: string) =>
     line(
       { uiReadonlyWhen: pred, fieldGroups: [{ key: 'more', label: 'More', visibleWhen: pred }] },
       {
@@ -1173,7 +1177,7 @@ describe('#40293 — object-door display positions comparing a choice field with
    * line as `record.status` / `record.size`, each written by `spell(field, literal)`.
    */
   const everyPosition = (spell: (read: string, literal: string) => string, labels: boolean) => {
-    const [header, own, size] = labels ? ['Draft', 'Closed', 'Large'] : ['draft', 'closed', 'lg'];
+    const [header, own] = labels ? ['Draft', 'Closed', 'Large'] : ['draft', 'closed', 'lg'];
     return line(
       {
         userActions: {
