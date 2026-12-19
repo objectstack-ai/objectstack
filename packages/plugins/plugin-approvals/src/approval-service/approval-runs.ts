@@ -599,7 +599,7 @@ export class ApprovalRuns {
     if (lostCause !== undefined) {
       throw new Error(
         `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} can never be resumed: ` +
-        `${lostCause} (the flow was deleted or edited while the run was paused). ` +
+        `${lostCause}. ` +
         `Nothing was recorded. An administrator can recall the request to release the record.`,
       );
     }

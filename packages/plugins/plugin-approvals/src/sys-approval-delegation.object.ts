@@ -68,8 +68,8 @@ export const SysApprovalDelegation = ObjectSchema.create({
   // title-eligible field), so a renderer honouring ADR-0079's order (an
   // explicit `nameField` wins over `titleFormat`) drew the raw id as the record
   // page's H1. The retired `titleFormat` template beside it is gone (refused at
-  // save and by `os validate`); `sys-approval-delegation-display-title.test.ts`
-  // holds the formula to the text that template drew.
+  // save and by `os validate`). The formula now names the two people, not
+  // their ids (#40933); `sys-approval-delegation-display-title.test.ts` pins it.
   displayNameField: 'display_title',
   nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['delegator_id', 'delegate_id', 'valid_from', 'valid_until'],
@@ -123,13 +123,16 @@ export const SysApprovalDelegation = ObjectSchema.create({
     id: Field.text({ label: 'Delegation ID', required: true, readonly: true, group: 'System' }),
 
     // [ADR-0079] The record title (`nameField` above). A formula is computed on
-    // read and has no stored column. Both source columns are required, so the
-    // expression needs no null guard.
+    // read and has no stored column. It names the two people, each read ONE hop
+    // through their `sys_user` lookup (ADR-0079 addendum, 2026-10-18): the
+    // user's `name`, or their `email` where the name is blank — the same words
+    // every other user-titled identity row uses. Both hops are read as the
+    // READER: a user the reader may not read leaves the title null, never an id.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`record.delegator_id + ' → ' + record.delegate_id`,
-      description: 'Record title: the delegator and the delegate (computed on read)',
+      expression: F`(isBlank(trim(record.delegator_id.name)) ? record.delegator_id.email : record.delegator_id.name) + ' → ' + (isBlank(trim(record.delegate_id.name)) ? record.delegate_id.email : record.delegate_id.name)`,
+      description: 'Record title: the delegator and the delegate, by name (computed on read)',
       group: 'Delegation',
     }),
 
