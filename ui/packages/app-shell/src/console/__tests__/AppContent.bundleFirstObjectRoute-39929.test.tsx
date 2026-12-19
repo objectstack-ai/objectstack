@@ -16,10 +16,10 @@
  * its mounts: the list asks its first page again on a remount or on a schema
  * that differs in value, so either one is a second first-page read.
  *
- * Pinned:
- *  - the route draws its list while the package list is still on the wire;
- *  - when the list lands: one mount, and the list is handed an equal schema;
- *  - CONTROL: an adapter without a bundle still waits for the package list.
+ * Pinned (objectstack#41809 — the route reads no package list at all):
+ *  - the route draws its list from the bundle, once, and asks no package list;
+ *  - CONTROL: an adapter without a bundle reads the object by name, and asks
+ *    no package list either.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -178,6 +178,11 @@ import '@objectstack/lint';
 // The route element `AppContent` loads lazily (`routeChunk.lazy`), loaded at
 // collection so its factory resolves at once.
 import '../../views/ObjectView.js';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
 
@@ -374,33 +379,22 @@ describe('objectstack#39929 — an object list route reads its object bundle-fir
     releasePackageList();
   });
 
-  it('draws the list while the package list is on the wire, and keeps it when the list lands', async () => {
+  // objectstack#41809 — the list route reads no package list at all: its
+  // object comes from the bundle, or by name without one.
+  it('draws the list from the bundle, and asks no package list', async () => {
     boot(true, { bundle: true });
     await waitFor(() => expect(list.mounts).toBe(1), { timeout: 5000 });
-    expect(packageList.asked).toBe(1);
-    expect(packageList.waiting).toHaveLength(1);
     expect(skeletonUp()).toBe(false);
-    const drawn = JSON.stringify(list.props?.schema);
-
-    act(() => releasePackageList());
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect(packageList.waiting).toHaveLength(0);
+    expect(packageList.asked).toBe(0);
     expect(list.mounts).toBe(1);
-    // The same definition: an equal schema, so the list's first-page read is not asked again.
-    expect(JSON.stringify(list.props?.schema)).toBe(drawn);
-    expect(skeletonUp()).toBe(false);
   });
 
-  it('CONTROL: without an app bundle the route waits for the package list', async () => {
+  it('CONTROL: without an app bundle the route reads its object by name, and asks no package list either', async () => {
     boot(true);
-    await waitFor(() => expect(packageList.asked).toBe(1), { timeout: 5000 });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(list.mounts).toBe(0);
-    act(() => releasePackageList());
     await waitFor(() => expect(list.mounts).toBe(1), { timeout: 5000 });
+    expect(packageList.asked).toBe(0);
   });
 });

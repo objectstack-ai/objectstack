@@ -8,10 +8,11 @@
  * session's permission read. `AppContent` mounts only after that read, so a
  * scope it alone asked for started one permission round trip later.
  * `useAppObjectScopePrefetch` (mounted by `ConsoleShell`'s root action runtime)
- * asks the scope as soon as the app list names the app: the package list,
- * then the route object's lookup targets outside the package in one `?names=`
- * presence read (objectstack#34244), whose served answer is each target's
- * definition: none is asked again by name (objectstack#35306).
+ * asks the scope as soon as the app list names the app: the route's object by
+ * name (the bundle answers it when it holds it; objectstack#41809: never the
+ * package list), then its lookup targets in one `?names=` presence read
+ * (objectstack#34244), whose served answer is each target's definition: none
+ * is asked again by name (objectstack#35306).
  *
  * CONTROLs: a route outside an app and a record form overlay ask nothing here
  * (`AppContent` reads the whole registry there). An app item with no package
@@ -102,20 +103,20 @@ const APPS = [{ name: 'crm', _packageId: CRM, navigation: [] }];
 afterEach(() => cleanup());
 
 describe('the console root starts the app object scope (objectui#12811)', () => {
-  it("asks the app's package list, then the route object's lookup targets in the presence read, never the whole list", async () => {
+  it("asks the route's object, then its lookup targets in the presence read, never the package list or the whole list", async () => {
     const calls = mount('/apps/crm/crm_account', APPS);
     await waitFor(() => expect(calls).toContain('object?names=sys_user'));
     await new Promise((resolve) => setTimeout(resolve, 50));
     // objectstack#34244 — the target outside the package is asked in the presence read;
     // objectstack#35306 — which answered it served, so it is not asked again by name.
-    expect(objectCalls(calls)).toEqual([`object?package=${CRM}`, 'object?names=sys_user']);
+    expect(objectCalls(calls)).toEqual(['object/crm_account', 'object?names=sys_user']);
   });
 
   it('objectstack#27626 — under a record drawer it asks the scope of the list the drawer opens over', async () => {
     const calls = mount('/apps/crm/crm_account?recordId=r1', APPS);
     await waitFor(() => expect(calls).toContain('object?names=sys_user'));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(objectCalls(calls)).toEqual([`object?package=${CRM}`, 'object?names=sys_user']);
+    expect(objectCalls(calls)).toEqual(['object/crm_account', 'object?names=sys_user']);
   });
 
   it('objectstack#28645 — enters the app\'s metadata bundle as it starts the scope, once the app list names the app', async () => {
@@ -135,7 +136,8 @@ describe('the console root starts the app object scope (objectui#12811)', () => 
       </AdapterCtx.Provider>,
     );
     await waitFor(() => expect(entered).toEqual(['crm']));
-    expect(calls).toContain(`object?package=${CRM}`);
+    await waitFor(() => expect(calls).toContain('object/crm_account'));
+    expect(calls).not.toContain(`object?package=${CRM}`);
     // `AppContent` reuses the root's entry rather than asking the bundle again;
     // another app, or the app after the root has left it, is entered.
     enterAppBundle(adapter, 'crm');
@@ -261,16 +263,18 @@ describe('objectstack#29551 — a packaged app asks its lookup targets without v
     const { calls, scope } = mountBundled('/apps/crm/crm_account');
     await waitFor(() => expect(scope()).toContain('sys_user['));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // objectstack#35306 — the presence read that served it is its one read.
-    expect(reads(calls)).toEqual([`object?package=${CRM}`, 'object?names=sys_user']);
-    expect(scope()).toBe('crm_account[crm_account.all],crm_contact[crm_contact.all],sys_user[]');
+    // objectstack#35306 — the presence read that served it is its one read;
+    // objectstack#41809 — the bundle answers the route's object, no package list.
+    expect(reads(calls)).toEqual(['object?names=sys_user']);
+    // objectstack#41809 — only the names the route asks: no other package object rides along.
+    expect(scope()).toBe('crm_account[crm_account.all],sys_user[]');
   });
 
   it('CONTROL: a lookup target the bundle holds asks nothing more and keeps its views', async () => {
     const { calls, scope } = mountBundled('/apps/crm/crm_contact');
     await waitFor(() => expect(scope()).toContain('crm_contact['));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(reads(calls)).toEqual([`object?package=${CRM}`]);
+    expect(reads(calls)).toEqual([]);
     expect(scope()).toBe('crm_account[crm_account.all],crm_contact[crm_contact.all]');
   });
 });
@@ -302,7 +306,7 @@ describe('objectstack#33343 — a hidden lookup asks no definition of its target
     const calls = mount('/apps/crm/crm_account', APPS, withAnchors(true));
     await waitFor(() => expect(calls).toContain('object?names=sys_user'));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(objectCalls(calls)).toEqual([`object?package=${CRM}`, 'object?names=sys_user']);
+    expect(objectCalls(calls)).toEqual(['object/crm_account', 'object?names=sys_user']);
   });
 
   it('CONTROL: the same lookups drawn ask every registered target, in one presence read', async () => {
@@ -311,7 +315,7 @@ describe('objectstack#33343 — a hidden lookup asks no definition of its target
     await new Promise((resolve) => setTimeout(resolve, 50));
     // objectstack#34244 — the three targets outside the package are asked in ONE `?names=` read;
     // objectstack#35306 — it served all three, so none is asked again by name.
-    expect(objectCalls(calls)).toEqual([`object?package=${CRM}`, 'object?names=sys_user,sys_organization,sys_business_unit']);
+    expect(objectCalls(calls)).toEqual(['object/crm_account', 'object?names=sys_user,sys_organization,sys_business_unit']);
   });
 });
 
@@ -473,11 +477,12 @@ describe('objectstack#34244 — a packaged app asks an off-package lookup target
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(calls).not.toContain('object/sys_approval_request');
     expect(calls).not.toContain('object/cloud_billing');
-    // Two presence reads: the app's required names outside the package as the
-    // package list lands, then the route object's lookup targets it does not
-    // already ask, once its definition lands. The package's own object is in neither.
+    // Two presence reads: the app's required names (objectstack#41809: no
+    // package list answers the package's own object any more, and this
+    // fixture has no bundle), then the route object's lookup targets it does
+    // not already ask, once its definition lands.
     expect(objectCalls(calls).filter((c) => c.startsWith('object?names='))).toEqual([
-      'object?names=sys_user,cloud_billing',
+      'object?names=crm_account,sys_user,cloud_billing',
       'object?names=sys_approval_request',
     ]);
   });
@@ -497,7 +502,9 @@ describe('objectstack#34244 — a packaged app asks an off-package lookup target
     await new Promise((resolve) => setTimeout(resolve, 50));
     // objectstack#35306 — the presence read served it, so no by-name read follows.
     expect(calls).not.toContain('object/sys_user');
-    expect(calls).toContain(`object?package=${CRM}`);
+    // objectstack#41809 — only the page route reads its package list.
+    if (subPath === 'crm_account') expect(calls).not.toContain(`object?package=${CRM}`);
+    else expect(calls).toContain(`object?package=${CRM}`);
   });
 });
 
@@ -594,17 +601,18 @@ describe('objectstack#35455 — round trips until an app route can render, count
 
   const SYNTHESIZED: Referencing = { state: 'hit', value: [] };
 
-  it('a record route renders after two waves: the app list, then the page list and the package list together', async () => {
-    expect(await waves('crm_account/record/r1', SYNTHESIZED)).toEqual([['app'], ['object?package=' + CRM, 'page', 'view'].sort()]);
+  // objectstack#41809 — the route's object by name where the package list was.
+  it("a record route renders after two waves: the app list, then the page list and the route's object together", async () => {
+    expect(await waves('crm_account/record/r1', SYNTHESIZED)).toEqual([['app'], ['object/crm_account', 'page', 'view'].sort()]);
   });
 
-  it('with the bundle still on the wire, the package list still leaves beside the page list', async () => {
+  it("with the bundle still on the wire, the route's object still leaves beside the page list", async () => {
     const seen = await waves('crm_account/record/r1', { state: 'pending' }, APPS, 2);
-    expect(seen).toEqual([['app'], ['object?package=' + CRM, 'page', 'view'].sort()]);
+    expect(seen).toEqual([['app'], ['object/crm_account', 'page', 'view'].sort()]);
   });
 
-  it("CONTROL: the object's list route renders after the same two waves: the app list, then the package list", async () => {
-    expect(await waves('crm_account', SYNTHESIZED)).toEqual([['app'], ['object?package=' + CRM, 'view']]);
+  it("CONTROL: the object's list route renders after the same two waves: the app list, then the route's object", async () => {
+    expect(await waves('crm_account', SYNTHESIZED)).toEqual([['app'], ['object/crm_account', 'view']]);
   });
 
   it('CONTROL: a bundle that cannot name the related objects (no bundle, draft preview) starts no package list beside the page list', async () => {
@@ -612,9 +620,9 @@ describe('objectstack#35455 — round trips until an app route can render, count
     expect(seen).toEqual([['app'], ['page']]);
   });
 
-  it('CONTROL: an app without a package starts no package list beside the page list', async () => {
+  it('CONTROL: an app without a package reads the same way: the route\'s object beside the page list, no package list', async () => {
     const seen = await waves('crm_account/record/r1', SYNTHESIZED, [{ name: 'crm', navigation: [] }], 2);
-    expect(seen).toEqual([['app'], ['page']]);
+    expect(seen).toEqual([['app'], ['object/crm_account', 'page', 'view'].sort()]);
   });
 });
 
@@ -770,12 +778,12 @@ describe('objectstack#38170 — the console root enters the bundle as the app li
 
 describe("objectstack#41809 — an object's create, edit and data routes start the scope its list starts", () => {
   it.each(['/apps/crm/crm_account/new', '/apps/crm/crm_account/record/r1/edit', '/apps/crm/crm_account/data'])(
-    '%s asks the package list and the lookup targets\' presence read, never the whole list',
+    '%s asks the route\'s object and the lookup targets\' presence read, never the package list or the whole list',
     async (url) => {
       const calls = mount(url, APPS);
       await waitFor(() => expect(calls).toContain('object?names=sys_user'));
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(objectCalls(calls)).toEqual([`object?package=${CRM}`, 'object?names=sys_user']);
+      expect(objectCalls(calls)).toEqual(['object/crm_account', 'object?names=sys_user']);
       // The edit form names a record but is no record route: no page list.
       expect(calls).not.toContain('page');
     },
@@ -784,5 +792,62 @@ describe("objectstack#41809 — an object's create, edit and data routes start t
   it('CONTROL: the record route under the same object still asks its page list', async () => {
     const calls = mount('/apps/crm/crm_account/record/r1', APPS);
     await waitFor(() => expect(calls).toContain('page'));
+  });
+});
+
+describe("objectstack#41809 — an object's routes read the child objects its field groups place", () => {
+  // `invoice`'s field group places `invoice_line` (`fieldGroups[].relatedList`):
+  // its create and edit forms draw the lines as a grid (`groupSubforms`,
+  // derived from the child's definition beside the parent's).
+  const OBJECTS_WITH_LINES = [
+    { name: 'invoice', _packageId: CRM, fields: { name: { type: 'text' } }, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'invoice_line' }] },
+    { name: 'invoice_line', _packageId: CRM, fields: { invoice: { type: 'master_detail', reference: 'invoice' }, qty: { type: 'number' } } },
+    { name: 'sys_user', _packageId: 'plugin.auth', fields: {} },
+  ];
+
+  /** Each render's `ready`, and the child collections the route's object carries then. */
+  function SubformsProbe({ seen }: { seen: Array<{ ready: boolean; subforms: string }> }) {
+    useAppObjectScopePrefetch();
+    const { apps, readObjectScope } = useMetadata();
+    const { pathname, search } = useLocation();
+    const app = apps.find((a: any) => a?.name === 'crm');
+    const read = app && readObjectScope ? readAppObjectScope(readObjectScope, app, pathname.split('/').slice(3).join('/'), search) : undefined;
+    const invoice: any = read?.scope?.objects.find((o: any) => o?.name === 'invoice');
+    const subforms = ((invoice?.groupSubforms ?? []) as Array<{ childObject: string }>).map((s) => s.childObject).join(',');
+    if (read) seen.push({ ready: read.ready, subforms });
+    return null;
+  }
+
+  function mountLines(url: string) {
+    sessionStorage.clear();
+    const calls: string[] = [];
+    const seen: Array<{ ready: boolean; subforms: string }> = [];
+    render(
+      <MetadataProvider adapter={makeAdapter(calls, APPS, OBJECTS_WITH_LINES)}>
+        <MemoryRouter initialEntries={[url]}>
+          <SubformsProbe seen={seen} />
+        </MemoryRouter>
+      </MetadataProvider>,
+    );
+    return { calls, seen };
+  }
+
+  it.each(['/apps/crm/invoice/record/r1/edit', '/apps/crm/invoice/new'])(
+    '%s is ready only with the placed child in its scope, so the form draws its line grid',
+    async (url) => {
+      const { calls, seen } = mountLines(url);
+      await waitFor(() => expect(seen.some((s) => s.ready)).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(seen.filter((s) => s.ready).every((s) => s.subforms === 'invoice_line')).toBe(true);
+      expect(objectCalls(calls)).toContain('object/invoice_line');
+      expect(objectCalls(calls).some((c) => c.startsWith('object?package=') || c === 'object')).toBe(false);
+    },
+  );
+
+  it('CONTROL: an object whose field groups place no child asks no child', async () => {
+    const { calls, seen } = mountLines('/apps/crm/invoice_line/record/r1/edit');
+    await waitFor(() => expect(seen.some((s) => s.ready)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(objectCalls(calls)).toEqual(['object/invoice_line', 'object?names=invoice']);
   });
 });

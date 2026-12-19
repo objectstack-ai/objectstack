@@ -28,6 +28,15 @@
  *    (`publishDetailSave`); none was pending before it, so a refused change
  *    leaves nothing pending.
  *  - A delete is the item's delete door, at the package that holds it.
+ *  - objectstack#41800, ADR-0168 D3.2 — an installed app's position is
+ *    adjusted through the app pair's `position_extension` row
+ *    ({@link adjustPosition}) with the same pins: the row as authored (none on
+ *    a first write, which is the create pin), never over a foreign draft, an
+ *    edit's publish pinned to the row read; a change that leaves the row
+ *    empty, and 「恢复应用默认」, delete it. ⛔ The app's `position` item is
+ *    never written, and the pair's id is the ensure door's answer. S11's
+ *    single permission is two writes in order — the supplemental set, then
+ *    the row's entry ({@link addSinglePermission}).
  *
  * Every refusal reaches the caller with the server's error, never a guess.
  */
@@ -43,7 +52,17 @@ import {
   loadDraftPinSchemas,
 } from '../../metadata-admin/draftVersionGuard.js';
 import { publishCreated, publishedPinOfLayers } from '../../studio-design/studioSaveBar.js';
-import { definitionOf } from './positionsModel.js';
+import { readSetForWrite, writeSetLive, deleteSet } from '../permission-sets/permissionSetWrites.js';
+import {
+  definitionOf,
+  extensionBodyOf,
+  nextExtension,
+  withSinglePermission,
+  withoutObject,
+  type ExtensionChange,
+  type PositionExtensionBody,
+  type SinglePermission,
+} from './positionsModel.js';
 
 const TYPE = 'position';
 
@@ -93,14 +112,24 @@ export async function readPositionForWrite(
   name: string,
   packageId: string | null | undefined,
 ): Promise<PositionForWrite> {
-  const draft = await readDraftForSave<unknown>(client, TYPE, name, packageId);
+  return readItemForWrite(client, TYPE, name, packageId);
+}
+
+/** {@link readPositionForWrite} for any item of a translated or untranslated type: the same reads, the same pins. */
+async function readItemForWrite(
+  client: Pick<MetadataClient, 'layered' | 'getDraft'>,
+  type: string,
+  name: string,
+  packageId: string | null | undefined,
+): Promise<PositionForWrite> {
+  const draft = await readDraftForSave<unknown>(client, type, name, packageId);
   if (draft.refused) return { kind: 'draft-unreadable', error: draft.refused };
-  const layered = await client.layered(TYPE, name, scope(packageId));
+  const layered = await client.layered(type, name, scope(packageId));
   // A failed draft read says nothing about the row: only layers that serve
   // `draft` can say none is pending (`null`) or one is (a document).
   if (isDraftReadUnresolved(draft, layered)) return { kind: 'draft-unreadable', error: draft.failed };
   const pin = publishedPinOfLayers(await loadDraftPinSchemas(), layered);
-  const authored = authoredBuffer(TYPE, layered as AuthoredLayers, extractDraftBody(draft.answer));
+  const authored = authoredBuffer(type, layered as AuthoredLayers, extractDraftBody(draft.answer));
   if (authored.kind === 'unserved') return { kind: 'draft-unreadable', error: null };
   if (authored.fromDraft) return { kind: 'pending-draft' };
   const body = definitionOf(authored.body);
@@ -111,24 +140,28 @@ export async function readPositionForWrite(
 }
 
 /** Write a position's definition and make it live at once (module doc). */
-export async function writePositionLive(
-  client: WriteClient,
-  target: {
-    name: string;
-    packageId?: string | null;
-    body: Record<string, unknown>;
-    /** The published pin an edit read; `null` sends the publish unpinned. */
-    pin?: DraftPin | null;
-    /** The draft pin an edit read; `null` sends the draft save unpinned. */
-    draftPin?: DraftPin | null;
-    create?: boolean;
-  },
-): Promise<PositionWriteOutcome> {
+export async function writePositionLive(client: WriteClient, target: LiveWriteTarget): Promise<PositionWriteOutcome> {
+  return writeItemLive(client, TYPE, target);
+}
+
+interface LiveWriteTarget {
+  name: string;
+  packageId?: string | null;
+  body: Record<string, unknown>;
+  /** The published pin an edit read; `null` sends the publish unpinned. */
+  pin?: DraftPin | null;
+  /** The draft pin an edit read; `null` sends the draft save unpinned. */
+  draftPin?: DraftPin | null;
+  create?: boolean;
+}
+
+/** {@link writePositionLive} for an item of any type: the draft, then its own pinned publish. */
+async function writeItemLive(client: WriteClient, type: string, target: LiveWriteTarget): Promise<PositionWriteOutcome> {
   const { name, body, create = false } = target;
   const packageId = target.packageId ?? undefined;
   let draftVersion: string | undefined;
   try {
-    const receipt = await client.save<unknown>(TYPE, name, body, {
+    const receipt = await client.save<unknown>(type, name, body, {
       mode: 'draft',
       ...scope(packageId),
       ...(create ? { ifNoneMatch: '*' as const, createOnly: true } : (target.draftPin ?? {})),
@@ -140,12 +173,12 @@ export async function writePositionLive(
   const pin = target.pin ?? null;
   const outcome = await publishDetailSave(
     client,
-    { type: TYPE, name, ...scope(packageId), ...(draftVersion ? { draftVersion } : {}) },
+    { type, name, ...scope(packageId), ...(draftVersion ? { draftVersion } : {}) },
     false,
     create
       ? publishCreated
-      : async (c, type, itemName, options = {}) => {
-          await c.publish(type, itemName, { ...options, ...(pin ?? {}) });
+      : async (c, itemType, itemName, options = {}) => {
+          await c.publish(itemType, itemName, { ...options, ...(pin ?? {}) });
           return 'published';
         },
   );
@@ -198,3 +231,198 @@ export function draftUnreadableSentence(
   const reason = refusalSentence(error);
   return reason ? c('write.failed', { reason }) : c('write.draftUnreadable');
 }
+
+// ─── Phase 2: the `position_extension` row (objectstack#41800, ADR-0168 D3.2) ─
+
+/** The type of the row an adjustment writes. ⛔ The app's `position` item is never written. */
+export const POSITION_EXTENSION_TYPE = 'position_extension';
+
+/**
+ * What the extension writes need beside the item doors: the app's paired
+ * customization package — ⛔ its id is the ensure door's answer
+ * (`POST /packages/:id/ensure-customization`), never a `.custom` spelled
+ * here — and the app's version, recorded as `basedOn` (advice only).
+ */
+export interface AdjustIo {
+  ensurePair: (appPackageId: string) => Promise<{ packageId: string }>;
+  appVersion: (appPackageId: string) => Promise<string | null>;
+}
+
+type ExtensionClient = Pick<MetadataClient, 'save' | 'publish' | 'reset' | 'getDraft' | 'layered'>;
+
+/** What an adjustment did: written, refused, or not attempted over a pending or unreadable draft. */
+export type AdjustOutcome = PositionWriteOutcome | Extract<PositionForWrite, { kind: 'pending-draft' | 'draft-unreadable' }>;
+
+/**
+ * Change the adjustment of an app's position, with the pins the module doc
+ * gives a position's edit: the row as authored (none on a first write), never
+ * over a foreign pending draft, a first write pinned `If-None-Match: *` with
+ * `createOnly`, an edit's publish pinned to the row read. A change that leaves
+ * both lists empty deletes the row (the server refuses to store it empty), as
+ * does 「恢复应用默认」: the position is the app's declaration again.
+ */
+export async function adjustPosition(
+  client: ExtensionClient,
+  io: AdjustIo,
+  target: { position: string; appPackageId: string; change: ExtensionChange },
+): Promise<AdjustOutcome> {
+  try {
+    const { packageId } = await io.ensurePair(target.appPackageId);
+    const read = await readItemForWrite(client, POSITION_EXTENSION_TYPE, target.position, packageId);
+    if (read.kind === 'pending-draft' || read.kind === 'draft-unreadable') return read;
+    const current = read.kind === 'read' ? extensionBodyOf(read.body, target.position) : null;
+    const basedOn = target.change.kind === 'restore-all' ? null : await io.appVersion(target.appPackageId);
+    const next = nextExtension(current, target.position, target.change, basedOn);
+    if (next === null) {
+      if (current === null) return { kind: 'published' };
+      await client.reset(POSITION_EXTENSION_TYPE, target.position, { packageId });
+      return { kind: 'published' };
+    }
+    return await writeItemLive(client, POSITION_EXTENSION_TYPE, {
+      name: target.position,
+      packageId,
+      body: next as unknown as Record<string, unknown>,
+      ...(read.kind === 'read' ? { pin: read.pin, draftPin: read.draftPin } : { create: true }),
+    });
+  } catch (error) {
+    return { kind: 'refused', error };
+  }
+}
+
+/** What 「添加权限」 did: its two writes in order (S11). */
+export type SinglePermissionOutcome =
+  | { kind: 'published' }
+  /** Write (1), the supplemental set, was refused: nothing changed. */
+  | { kind: 'set-refused'; error: unknown }
+  /** The supplemental set has a draft pending from elsewhere: nothing written. */
+  | { kind: 'set-pending-draft' }
+  /**
+   * Write (1) landed, write (2) — the reference on the position — did not.
+   * The set is used by no position, so it grants nothing to anyone; the page
+   * says so and offers the retry, which is write (2) alone.
+   */
+  | { kind: 'reference-refused'; outcome: Exclude<AdjustOutcome, { kind: 'published' }> };
+
+/**
+ * S11: (1) the position's supplemental set — an ordinary customer set,
+ * created on its first single permission or extended with the next one —
+ * then (2) the `position_extension` entry that adds it, with its package
+ * (R6). (2) is skipped when the position already lists the set.
+ */
+export async function addSinglePermission(
+  client: ExtensionClient,
+  io: AdjustIo,
+  target: {
+    position: string;
+    appPackageId: string;
+    set: { name: string; label: string; packageId: string; exists: boolean };
+    referenced: boolean;
+    grant: SinglePermission;
+  },
+): Promise<SinglePermissionOutcome> {
+  const { set } = target;
+  try {
+    if (set.exists) {
+      const read = await readSetForWrite(client, set.name, set.packageId);
+      if (read?.pendingDraft) return { kind: 'set-pending-draft' };
+      const body = read?.body ?? { name: set.name, label: set.label };
+      const objects = withSinglePermission(body.objects as Record<string, Record<string, unknown>> | undefined, target.grant);
+      const written = await writeSetLive(client, {
+        name: set.name,
+        packageId: set.packageId,
+        body: { ...body, objects },
+        pin: read?.pin ?? null,
+        ...(read ? {} : { create: true }),
+      });
+      if (written.kind === 'refused') return { kind: 'set-refused', error: written.error };
+    } else {
+      const written = await writeSetLive(client, {
+        name: set.name,
+        packageId: set.packageId,
+        create: true,
+        body: { name: set.name, label: set.label, objects: withSinglePermission(undefined, target.grant) },
+      });
+      if (written.kind === 'refused') return { kind: 'set-refused', error: written.error };
+    }
+  } catch (error) {
+    return { kind: 'set-refused', error };
+  }
+  if (target.referenced) return { kind: 'published' };
+  return attachSupplementalSet(client, io, target);
+}
+
+/** S11 write (2) alone: the position adds its supplemental set — the retry after a partial failure. */
+export async function attachSupplementalSet(
+  client: ExtensionClient,
+  io: AdjustIo,
+  target: { position: string; appPackageId: string; set: { name: string; packageId: string } },
+): Promise<SinglePermissionOutcome> {
+  const outcome = await adjustPosition(client, io, {
+    position: target.position,
+    appPackageId: target.appPackageId,
+    change: { kind: 'add', name: target.set.name, package: target.set.packageId },
+  });
+  return outcome.kind === 'published' ? { kind: 'published' } : { kind: 'reference-refused', outcome };
+}
+
+/** What removing a single permission did. */
+export type RemoveSingleOutcome =
+  | { kind: 'published' }
+  | { kind: 'refused'; error: unknown }
+  | { kind: 'set-pending-draft' }
+  /** The reference is gone but the emptied set was not deleted: it is used by no position and grants nothing. */
+  | { kind: 'set-left'; error: unknown };
+
+/**
+ * Remove one object's grants from the supplemental set. Removing the last one
+ * drops the position's reference first, then deletes the set, so no position
+ * is left naming a set that is gone.
+ */
+export async function removeSinglePermission(
+  client: ExtensionClient,
+  io: AdjustIo,
+  target: { position: string; appPackageId: string; set: { name: string; packageId: string }; object: string },
+): Promise<RemoveSingleOutcome> {
+  try {
+    const read = await readSetForWrite(client, target.set.name, target.set.packageId);
+    if (read?.pendingDraft) return { kind: 'set-pending-draft' };
+    const objects = withoutObject(read?.body.objects as Record<string, Record<string, unknown>> | undefined, target.object);
+    if (read && Object.keys(objects).length > 0) {
+      const written = await writeSetLive(client, {
+        name: target.set.name,
+        packageId: target.set.packageId,
+        body: { ...read.body, objects },
+        pin: read.pin,
+      });
+      return written.kind === 'published' ? written : { kind: 'refused', error: written.error };
+    }
+    const dropped = await adjustPosition(client, io, {
+      position: target.position,
+      appPackageId: target.appPackageId,
+      change: { kind: 'drop-added', name: target.set.name },
+    });
+    if (dropped.kind !== 'published') return { kind: 'refused', error: 'error' in dropped ? dropped.error : dropped.kind };
+    const deleted = await deleteSet(client, target.set.name, target.set.packageId);
+    return deleted.kind === 'published' ? deleted : { kind: 'set-left', error: deleted.error };
+  } catch (error) {
+    return { kind: 'refused', error };
+  }
+}
+
+/** 「恢复应用默认」, then — when asked — the supplemental set no position uses any more. */
+export async function restoreAppDefault(
+  client: ExtensionClient,
+  io: AdjustIo,
+  target: { position: string; appPackageId: string; deleteSet?: { name: string; packageId: string } | null },
+): Promise<AdjustOutcome | { kind: 'set-left'; error: unknown }> {
+  const outcome = await adjustPosition(client, io, {
+    position: target.position,
+    appPackageId: target.appPackageId,
+    change: { kind: 'restore-all' },
+  });
+  if (outcome.kind !== 'published' || !target.deleteSet) return outcome;
+  const deleted = await deleteSet(client, target.deleteSet.name, target.deleteSet.packageId);
+  return deleted.kind === 'published' ? deleted : { kind: 'set-left', error: deleted.error };
+}
+
+export type { PositionExtensionBody };

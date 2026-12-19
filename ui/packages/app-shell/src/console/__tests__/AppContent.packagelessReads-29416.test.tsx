@@ -112,6 +112,11 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 // `ConsoleLayout` → `DraftPreviewBar`, statically): pay its load at collection,
 // never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
 import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
 
@@ -269,14 +274,16 @@ afterEach(() => {
 });
 
 describe('a package-less app reads what its routes name, by name (objectstack#29416)', () => {
-  it('(a) its object route reads the object and its lookup target by name, with the bundle’s views, and no list', async () => {
+  it('(a) its object route reads the object from the bundle and its lookup target by name, with the bundle’s views, and no list', async () => {
     boot('/apps/notes/note');
     await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('sys_user'));
     await waitFor(() => expect(screen.getByTestId('gone-entry')).toHaveTextContent('false'));
 
     expect(screen.getByTestId('object-view')).toHaveTextContent('note');
     expect(screen.getByTestId('object-view').getAttribute('data-views')).toContain('note.all');
-    expect(byNameCalls()).toContain('object/note');
+    // objectstack#41809 — the names-only scope answers a bundled name from the
+    // bundle, as the package scope did (objectstack#39929): no by-name read.
+    expect(byNameCalls()).not.toContain('object/note');
     // objectstack#35306 — the lookup target's presence read served it: no by-name read of it.
     expect(byNameCalls()).not.toContain('object/sys_user');
     // objectstack#34244 — the entries' required objects are asked in the presence read, never by name.
