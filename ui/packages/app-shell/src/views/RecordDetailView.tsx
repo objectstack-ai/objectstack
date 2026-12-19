@@ -910,21 +910,33 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // two apps, the package id resolves to the first (`matchAppBySegment`), so
   // the second app's scoped page opens under its name segment only. A record
   // drawer reads the same segment: it is opened inside the host route's app.
+  //
+  // objectstack#42128 — the pages are read the way `usePageAssignment` reads
+  // them: the object's own pages (`readRecordPages`, answered from the app
+  // bundle for an object it holds) where the provider offers them. ⛔ Never
+  // `useMetadata().pages` on the record route: reading it loads the whole page
+  // list; only the named page route without that reader reads it.
   const requestedPageName = embedded ? undefined : params.pageName;
-  const { pages: metadataPages, apps: metadataApps } = useMetadata();
+  const metadata = useMetadata();
+  const metadataApps = metadata.apps;
   const routeAppName = matchAppBySegment(metadataApps, appName)?.name;
   const {
     page: resolvedPage,
     slots: resolvedSlots,
     loading: pageAssignmentLoading,
   } = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeAppName });
+  const namedPageCandidates: unknown = !requestedPageName
+    ? undefined
+    : objectName && metadata.readRecordPages
+      ? metadata.readRecordPages(objectName).pages
+      : metadata.pages;
   const namedPageState: 'none' | 'pending' | 'accepted' | 'refused' = useMemo(() => {
     if (!requestedPageName) return 'none';
     if (pageAssignmentLoading) return 'pending';
-    const pages: unknown[] = Array.isArray(metadataPages) ? metadataPages : [];
+    const pages: unknown[] = Array.isArray(namedPageCandidates) ? namedPageCandidates : [];
     const named = pages.find((p) => (p as { name?: unknown } | null)?.name === requestedPageName);
     return isRecordPageOf(named, objectName) ? 'accepted' : 'refused';
-  }, [requestedPageName, pageAssignmentLoading, metadataPages, objectName]);
+  }, [requestedPageName, pageAssignmentLoading, namedPageCandidates, objectName]);
   const namedPageBlocked = namedPageState === 'pending' || namedPageState === 'refused';
   // objectstack#26988 — a related list or rail entry the page lists for an
   // object this install does not hold is left out, by the rule `DashboardView`
