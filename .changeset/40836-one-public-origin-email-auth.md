@@ -1,15 +1,17 @@
 ---
-'@objectstack/core': minor
+'@objectstack/core': patch
 '@objectstack/plugin-auth': patch
 '@objectstack/plugin-email': patch
 ---
 
-feat(core): sign-in, invitation and approval links and the e-mail `{{baseUrl}}` are built under one public origin, and a deployment that names two addresses refuses to start
+feat(core)!: sign-in, invitation and approval links and the e-mail `{{baseUrl}}` are built under one public origin, and a deployment that names two addresses refuses to start
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the boot's answer to a deployment configured with two public addresses (an approvals publicBaseUrl or AuthPlugin baseUrl disagreeing with OS_AUTH_URL / BETTER_AUTH_URL / OS_BASE_URL), a configuration with no rewritten form: the operator makes the two settings agree -->
+
+**BREAKING** accept-set narrowing of the deployment configuration: a public origin registered by a plugin option that disagrees with `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL` now fails the boot. No switch restores the old behaviour.
 
 The deployment's public origin (`publicOriginService`, `@objectstack/core`) is now the one address every link that leaves the Console is built under:
 
