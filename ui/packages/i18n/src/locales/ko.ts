@@ -2968,6 +2968,24 @@ const ko = {
       cascadeReadFailure: '{{object}} ({{field}}): 관련 레코드를 읽을 수 없습니다: {{message}}',
       gridOnly: '여러 레코드의 소유자를 한 번에 변경하려면 그리드 보기로 전환하세요.',
     },
+    // objectstack#39920 — a saved calendar view's private subscription link.
+    calendarSubscription: {
+      button: '캘린더에 구독',
+      title: '캘린더에 구독',
+      description: '“{{view}}”을(를) Apple 캘린더, Google 캘린더 또는 Outlook에 추가합니다. 캘린더 앱이 알아서 새로 고치며, 이 보기에서 볼 수 있는 레코드가 표시됩니다.',
+      warning: '이 링크는 열쇠입니다. 링크를 가진 사람은 누구나 이 일정을 볼 수 있습니다. 전달하지 마세요.',
+      linkLabel: '내 비공개 링크',
+      shownOnce: '링크는 지금만 표시됩니다. 잃어버렸다면 계정 → 캘린더 구독에서 재설정하세요.',
+      apple: 'Apple 캘린더',
+      google: 'Google 캘린더',
+      outlook: 'Outlook',
+      exists: '이 보기의 링크가 이미 있습니다. 재설정하면 새 링크를 받고, 이전 링크는 즉시 작동을 멈춥니다.',
+      failed: '링크를 만들 수 없습니다. 다시 시도하세요.',
+      create: '내 링크 받기',
+      reset: '링크 재설정',
+      cancel: '취소',
+      done: '완료',
+    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

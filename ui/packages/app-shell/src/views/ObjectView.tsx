@@ -30,6 +30,7 @@ import { ObjectView as PluginObjectView, ManageViewsDialog } from '@object-ui/pl
 // Do NOT add eager `import '@object-ui/plugin-*'` side-effect imports here.
 import { CheckSquare, Info, Plus } from 'lucide-react';
 import { DropdownMenuItem, ObjectIconTile } from '@object-ui/components';
+import { CalendarSubscribeButton } from './CalendarSubscribeDialog.js';
 import { requestListSelection, useListPageSelectable, useListPageSelecting } from '@object-ui/plugin-grid';
 import type { ListToolbarTrailingState } from '@object-ui/plugin-list';
 import { usePublishPhonePageBar } from '../layout/PhonePageBar.js';
@@ -823,6 +824,18 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // the list draws it), a reader the grid would offer it to is told so in one
     // line: the object offers the action and the object-level transfer verdict
     // allows it, asked only while such a layout is on screen.
+    // The reader's private calendar link for a saved calendar view: offered
+    // to a signed-in reader on an organization's list (never an environment
+    // list), keyed by the saved view's id and labelled by its saved label.
+    const calendarSubscription = user?.id && !isEnvironmentList && baseView?.id && (baseView as any)?.type === 'calendar'
+        ? {
+            objectName: objectDef.name,
+            viewId: String(baseView.id),
+            viewLabel: typeof (baseView as any).label === 'string' && (baseView as any).label
+                ? String((baseView as any).label)
+                : listTitleOf(objectDef),
+        }
+        : undefined;
     const listLayoutType = String(listDraft.draft.viewType ?? (activeView as any)?.type ?? 'grid');
     const bulkChangeOwnerGridOnly = useListChangeOwnerOffered(
         objectDef as any,
@@ -1420,9 +1433,16 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // fills once its header chrome is known (below). The list hands its
         // export door with the tools (objectstack#36113).
         viewBarTrailing: titleSwitcher
-            ? (tools: ReactNode, state: ListToolbarTrailingState) => (pageBarPropsRef.current
-                ? <ObjectViewBarTrailing tools={tools} exportDoor={state.export} {...pageBarPropsRef.current} />
-                : tools)
+            ? (tools: ReactNode, state: ListToolbarTrailingState) => {
+                // A saved calendar view is offered as a calendar subscription
+                // (the server reads the view as saved, never the draft).
+                const listTools = calendarSubscription
+                    ? <>{tools}<CalendarSubscribeButton {...calendarSubscription} /></>
+                    : tools;
+                return pageBarPropsRef.current
+                    ? <ObjectViewBarTrailing tools={listTools} exportDoor={state.export} {...pageBarPropsRef.current} />
+                    : listTools;
+            }
             : null,
         conditionRowEnd: draftActions,
         handleListPersonalizationChange,

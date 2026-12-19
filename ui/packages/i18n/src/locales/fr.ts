@@ -3040,6 +3040,24 @@ const fr = {
       cascadeReadFailure: '{{object}} ({{field}}) : impossible de lire les enregistrements liés : {{message}}',
       gridOnly: 'Pour changer le propriétaire de plusieurs enregistrements à la fois, passez à une vue en grille.',
     },
+    // objectstack#39920 — a saved calendar view's private subscription link.
+    calendarSubscription: {
+      button: 'S’abonner au calendrier',
+      title: 'S’abonner au calendrier',
+      description: 'Ajoutez « {{view}} » à Apple Calendrier, Google Agenda ou Outlook. Votre application de calendrier l’actualise d’elle-même, avec les enregistrements que vous voyez dans cette vue.',
+      warning: 'Ce lien est la clé : quiconque l’a peut lire ces événements. Ne le transférez pas.',
+      linkLabel: 'Votre lien privé',
+      shownOnce: 'Le lien ne s’affiche que maintenant. Si vous le perdez, réinitialisez-le dans Compte → Abonnements de calendrier.',
+      apple: 'Apple Calendrier',
+      google: 'Google Agenda',
+      outlook: 'Outlook',
+      exists: 'Vous avez déjà un lien pour cette vue. Réinitialisez-le pour en obtenir un nouveau ; l’ancien cesse aussitôt de fonctionner.',
+      failed: 'Le lien n’a pas pu être créé. Réessayez.',
+      create: 'Obtenir mon lien',
+      reset: 'Réinitialiser le lien',
+      cancel: 'Annuler',
+      done: 'Terminé',
+    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

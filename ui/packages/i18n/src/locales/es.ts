@@ -3044,6 +3044,24 @@ const es = {
       cascadeReadFailure: '{{object}} ({{field}}): no se pudieron leer los registros relacionados: {{message}}',
       gridOnly: 'Para cambiar el propietario de varios registros a la vez, cambia a una vista de cuadrícula.',
     },
+    // objectstack#39920 — a saved calendar view's private subscription link.
+    calendarSubscription: {
+      button: 'Suscribirse al calendario',
+      title: 'Suscribirse al calendario',
+      description: 'Añade «{{view}}» a Apple Calendar, Google Calendar u Outlook. Tu aplicación de calendario lo actualiza sola, con los registros que puedes ver en esta vista.',
+      warning: 'Este enlace es la llave: quien lo tenga puede leer estos eventos. No lo reenvíes.',
+      linkLabel: 'Tu enlace privado',
+      shownOnce: 'El enlace solo se muestra ahora. Si lo pierdes, restablécelo en Cuenta → Suscripciones de calendario.',
+      apple: 'Apple Calendar',
+      google: 'Google Calendar',
+      outlook: 'Outlook',
+      exists: 'Ya tienes un enlace para esta vista. Restablécelo para obtener uno nuevo; el anterior deja de funcionar al instante.',
+      failed: 'No se pudo crear el enlace. Inténtalo de nuevo.',
+      create: 'Obtener mi enlace',
+      reset: 'Restablecer enlace',
+      cancel: 'Cancelar',
+      done: 'Listo',
+    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

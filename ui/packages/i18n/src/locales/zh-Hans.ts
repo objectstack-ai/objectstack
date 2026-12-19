@@ -3127,6 +3127,24 @@ const zh = {
       cascadeReadFailure: '{{object}}（{{field}}）：无法读取相关记录：{{message}}',
       gridOnly: '如需一次更改多条记录的负责人，请切换到表格视图。',
     },
+    // objectstack#39920 — a saved calendar view's private subscription link.
+    calendarSubscription: {
+      button: '订阅到日历',
+      title: '订阅到日历',
+      description: '把“{{view}}”添加到 Apple 日历、Google 日历或 Outlook。日历应用会自动刷新，内容是你在这个视图里能看到的记录。',
+      warning: '链接就是钥匙：拿到它的人都能看到这些日程。别转发。',
+      linkLabel: '你的私人链接',
+      shownOnce: '链接只显示这一次。丢了的话，到“账户 → 日历订阅”里重置。',
+      apple: 'Apple 日历',
+      google: 'Google 日历',
+      outlook: 'Outlook',
+      exists: '你已经有这个视图的链接了。重置可以得到新链接，旧链接会立即失效。',
+      failed: '没能生成链接，请重试。',
+      create: '获取我的链接',
+      reset: '重置链接',
+      cancel: '取消',
+      done: '完成',
+    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

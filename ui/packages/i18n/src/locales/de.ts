@@ -2968,6 +2968,24 @@ const de = {
       cascadeReadFailure: '{{object}} ({{field}}): Die zugehörigen Datensätze konnten nicht gelesen werden: {{message}}',
       gridOnly: 'Um den Besitzer mehrerer Datensätze auf einmal zu ändern, wechseln Sie zu einer Rasteransicht.',
     },
+    // objectstack#39920 — a saved calendar view's private subscription link.
+    calendarSubscription: {
+      button: 'Kalender abonnieren',
+      title: 'Kalender abonnieren',
+      description: '„{{view}}“ zu Apple Kalender, Google Kalender oder Outlook hinzufügen. Ihre Kalender-App aktualisiert es selbst, mit den Datensätzen, die Sie in dieser Ansicht sehen.',
+      warning: 'Dieser Link ist der Schlüssel: Wer ihn hat, kann diese Termine lesen. Leiten Sie ihn nicht weiter.',
+      linkLabel: 'Ihr privater Link',
+      shownOnce: 'Der Link wird nur jetzt angezeigt. Wenn Sie ihn verlieren, setzen Sie ihn unter Konto → Kalenderabonnements zurück.',
+      apple: 'Apple Kalender',
+      google: 'Google Kalender',
+      outlook: 'Outlook',
+      exists: 'Sie haben für diese Ansicht bereits einen Link. Setzen Sie ihn zurück, um einen neuen zu erhalten; der alte funktioniert sofort nicht mehr.',
+      failed: 'Der Link konnte nicht erstellt werden. Versuchen Sie es erneut.',
+      create: 'Meinen Link abrufen',
+      reset: 'Link zurücksetzen',
+      cancel: 'Abbrechen',
+      done: 'Fertig',
+    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

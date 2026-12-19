@@ -93,6 +93,7 @@ const LATIN_RUN = /[A-Za-z]{4,}/;
 const LEGITIMATE_IDENTITIES: Record<string, string> = {
   // Proper nouns and product/protocol/format names — the same token in every language.
   'layout.metadata.jsonBadge': 'JSON — the format name, not a word.',
+  'console.calendarSubscription.outlook': 'Outlook — the product name of the calendar app (objectstack#39920), the same in every language.',
   'notificationChannels.slack': 'Slack — the product name of the channel (objectstack#40048), the same in every language.',
   // `workflow.webhook` and `workflow.webhookEvent` sat here until objectui#4742
   // deleted the whole `workflow.*` namespace as dead. Their entries went with
