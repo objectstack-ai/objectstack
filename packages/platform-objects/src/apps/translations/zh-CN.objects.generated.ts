@@ -121,11 +121,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "身份来源",
-        help: "该身份的创建方式——idp_provisioned（联合 SSO 即时开通）或 env_native（本地注册 / 应用最终用户）。系统维护，请勿编辑。",
+        help: "该身份的创建方式——idp_provisioned（联合 SSO 即时开通或 SCIM 目录同步开通）、env_native（本地注册、本地密码或应用最终用户），或 idp_pending（在托管环境中添加，正在等待通过托管组织的身份提供商首次登录）。系统维护，请勿编辑。",
         options: {
           idp_provisioned: "IdP 开通",
           env_native: "本地账号",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "待 SSO 首次登录"
         }
       },
       id: {
@@ -1150,7 +1150,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "直接加入组织",
-        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。加入后，对方邮箱的验证状态不会改变；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改用“创建用户”。",
+        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。加入后，对方邮箱的验证状态不会改变；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改为让对方通过邀请链接接受邀请。",
         successMessage: "已将 {{ result.email }} 加入组织。对方重新登录后即可进入。"
       },
       accept_invitation: {

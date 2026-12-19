@@ -125,7 +125,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "Provisionné par l’IdP",
           env_native: "Compte local",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "En attente de la première connexion SSO"
         }
       },
       id: {
@@ -1150,7 +1150,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Ajouter directement à l’organisation",
-        confirmText: "Pour une personne qui s’est déjà inscrite avec cette adresse ({{ record.email }}). Vérifiez d’abord que la personne qui a créé ce compte est bien celle que vous avez invitée. Elle rejoint cette organisation avec le rôle de l’invitation, et l’invitation est marquée comme acceptée. L’ajout ne change pas l’état de vérification de son adresse ; elle accède à l’organisation après s’être reconnectée. Si aucun compte n’utilise encore cette adresse, utilisez plutôt « Créer un utilisateur ».",
+        confirmText: "Pour une personne qui s’est déjà inscrite avec cette adresse ({{ record.email }}). Vérifiez d’abord que la personne qui a créé ce compte est bien celle que vous avez invitée. Elle rejoint cette organisation avec le rôle de l’invitation, et l’invitation est marquée comme acceptée. L’ajout ne change pas l’état de vérification de son adresse ; elle accède à l’organisation après s’être reconnectée. Si aucun compte n’utilise encore cette adresse, demandez plutôt à la personne d’accepter l’invitation depuis son lien.",
         successMessage: "{{ result.email }} a été ajouté à l’organisation. L’accès est possible après une nouvelle connexion."
       },
       accept_invitation: {

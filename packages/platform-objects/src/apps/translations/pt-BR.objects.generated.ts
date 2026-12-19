@@ -125,7 +125,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "Provisionado pelo IdP",
           env_native: "Conta local",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "Aguardando o primeiro login via SSO"
         }
       },
       id: {
@@ -1150,7 +1150,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Adicionar diretamente à organização",
-        confirmText: "Para quem já se cadastrou com este endereço ({{ record.email }}). Primeiro, confirme que quem cadastrou esta conta é a pessoa que você convidou. Ela entra nesta organização com a função do convite, e o convite é marcado como aceito. A entrada na organização não altera o status de verificação do endereço dela; ela terá acesso depois de entrar novamente. Se ainda não houver conta com este endereço, use “Criar usuário”.",
+        confirmText: "Para quem já se cadastrou com este endereço ({{ record.email }}). Primeiro, confirme que quem cadastrou esta conta é a pessoa que você convidou. Ela entra nesta organização com a função do convite, e o convite é marcado como aceito. A entrada na organização não altera o status de verificação do endereço dela; ela terá acesso depois de entrar novamente. Se ainda não houver conta com este endereço, peça à pessoa que aceite o convite pelo link.",
         successMessage: "{{ result.email }} foi adicionado à organização. O acesso fica disponível depois de entrar novamente."
       },
       accept_invitation: {
