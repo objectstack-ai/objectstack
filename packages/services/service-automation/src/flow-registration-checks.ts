@@ -629,7 +629,7 @@ export function validateNodeConfigKeys(this: Pick<RegistrationCheckHost, 'action
     };
 }
 
-/** The body of {@link AutomationEngine.validateDecisionModes}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.validateDecisionModes}, moved unedited; that method's docblock is its contract. */
 export function validateDecisionModes(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
     const failures: string[] = [];
     const sites: RegistrationCheckSite[] = [];
@@ -661,7 +661,7 @@ export function validateDecisionModes(flowName: string, flow: FlowParsed): Regis
     };
 }
 
-/** The body of {@link AutomationEngine.validateApiTriggerSecret}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.validateApiTriggerSecret}, moved unedited; that method's docblock is its contract. */
 export function validateApiTriggerSecret(this: Pick<RegistrationCheckHost, 'deriveTriggerBinding'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
     const resolved = this.deriveTriggerBinding(flowName, flow);
     if (resolved?.triggerType !== 'api') return undefined;
@@ -701,7 +701,7 @@ export function validateApiTriggerSecret(this: Pick<RegistrationCheckHost, 'deri
     };
 }
 
-/** The body of {@link AutomationEngine.collectUndeclaredConfigKeys}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.collectUndeclaredConfigKeys}, moved unedited; that method's docblock is its contract. */
 export function collectUndeclaredConfigKeys(
     this: Pick<RegistrationCheckHost, 'collectUndeclaredConfigKeys'>,
     node: FlowNodeParsed,

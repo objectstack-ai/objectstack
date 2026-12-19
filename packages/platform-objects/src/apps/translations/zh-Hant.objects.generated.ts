@@ -432,6 +432,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "恢復 AI 服務帳號",
+        confirmText: "恢復此 AI 服務帳號？其 API 金鑰會立即恢復可用，依帳號自己的授權行事。其負責人必須仍是所屬組織中的有效成員。",
+        successMessage: "AI 服務帳號已恢復"
+      },
       update_my_profile: {
         label: "更新資料",
         successMessage: "已更新資料"

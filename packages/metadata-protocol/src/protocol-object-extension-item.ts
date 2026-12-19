@@ -825,3 +825,94 @@ export function storedKernelObjectExtensionLine(
         : head + `Keep the data in an object of your own package with a lookup to '${name}', then delete the row `
             + `(DELETE /api/v1/meta/${OBJECT_EXTENSION_TYPE}/${name}${packageId ? ` naming package '${packageId}'` : ''}).`;
 }
+
+/**
+ * [ADR-0168 D4.7] Why a stored `object_extension` body cannot be read far
+ * enough to say whether it carries `sharingModel`, or `undefined` when it
+ * can: a body that is not an object, or one that names no object to extend
+ * (no string `extend`), which {@link registrableStoredObjectExtension} has no
+ * contributor address for. A body that does not parse as JSON at all never
+ * reaches here: its caller names the parse failure.
+ */
+export function unreadableStoredObjectExtensionReason(body: unknown): string | undefined {
+    const stored = withoutProtectionEnvelope(body);
+    if (!isRecord(stored)) {
+        return `its body is not an object (${stored === null ? 'null' : Array.isArray(stored) ? 'an array' : typeof stored})`;
+    }
+    if (typeof stored.extend !== 'string' || stored.extend === '') return 'its body names no object to extend (no `extend`)';
+    return undefined;
+}
+
+/**
+ * [ADR-0168 D4.7] The `sharingModel` the pair's unreadable row is registered
+ * with. It is none of the key's three values, so every reader of the pair's
+ * value reads the row as an unreadable difference and serves the object
+ * `private`: the fold (`applyCustomSharingModel`, `@objectstack/objectql`)
+ * and the Setup door's entry (`unreadable: true`). Never the app's value,
+ * which could widen.
+ */
+export const UNREADABLE_PAIR_ROW_SHARING_MODEL = '(the stored row cannot be read)';
+
+/** What {@link serveUnreadableStoredObjectExtension} did with the row: whether it closes, and the boot line that names it. */
+export interface UnreadableStoredRowServing {
+    /** Registered as the pair's unreadable difference. */
+    readonly closed: boolean;
+    /** The `error` line naming the row, its reason and what is served. */
+    readonly line: string;
+}
+
+/**
+ * [ADR-0168 D4.7] Serve a stored `object_extension` row of a `.custom`
+ * package whose body cannot be read ({@link unreadableStoredObjectExtensionReason},
+ * or a body that does not parse) CLOSED, never as no row: it is registered
+ * as the package's `'extend'` contributor of the object the row is stored
+ * under (one extension per package per target, so the row's name is its
+ * target), carrying only {@link UNREADABLE_PAIR_ROW_SHARING_MODEL} and the
+ * row's tenant provenance (`_provenance: 'org'`), so deleting the row
+ * withdraws it and serves the app's value again. Which object it may close
+ * is the fold's to judge, as for any value of the key: a `.custom` package
+ * that is not the object's pair is skipped and named, and an object that
+ * takes no default visibility from an adjustment (ADR-0168 D5 rows 2-4) is
+ * served as declared.
+ *
+ * Returns `undefined` for a row of any other package: it is no adjustment of
+ * the object's access (ADR-0168 D3), so the caller names it as it names any
+ * row it cannot register. A row with no name is named and closes nothing.
+ */
+export function serveUnreadableStoredObjectExtension(
+    registry: ObjectExtensionRegistry | undefined,
+    rowName: unknown,
+    packageId: string | undefined,
+    reason: string,
+): UnreadableStoredRowServing | undefined {
+    if (packageId === undefined || !isCustomizationPackage(packageId)) return undefined;
+    const name = typeof rowName === 'string' && rowName !== '' ? rowName : undefined;
+    if (name === undefined) {
+        return {
+            closed: false,
+            line: `[Protocol] [metadata_extension_unreadable] a stored ${OBJECT_EXTENSION_TYPE} row of package '${packageId}' `
+                + `cannot be read: ${reason}, and the row has no name, so the object it adjusts is unknown. It is not `
+                + 'registered and closes nothing; the boot completes. The row is untouched in sys_metadata: delete it there.',
+        };
+    }
+    if (typeof registry?.registerObjectExtension !== 'function') {
+        return {
+            closed: false,
+            line: `[Protocol] [metadata_extension_unreadable] ${storedRowName(name, packageId)} cannot be read: ${reason}. `
+                + 'There is no registry to serve it in, so it is not registered.',
+        };
+    }
+    registry.registerObjectExtension(
+        { extend: name, sharingModel: UNREADABLE_PAIR_ROW_SHARING_MODEL, _unreadableBody: true, _provenance: 'org' },
+        packageId,
+    );
+    return {
+        closed: true,
+        line: `[Protocol] [metadata_extension_unreadable] ${storedRowName(name, packageId)} cannot be read: ${reason}. `
+            + `Served closed (ADR-0168 D4.7): when '${packageId}' is the pair of the app that ships object '${name}', the `
+            + 'object is served `private` (owner-only) until the row is repaired or deleted, never the app\'s value, which '
+            + 'could widen; an object that takes no default visibility from an adjustment is served as declared. The '
+            + `fields and arrangement the row adds are absent meanwhile. ${storedRowFix(name, packageId)} Deleting the row `
+            + `(DELETE /api/v1/meta/${OBJECT_EXTENSION_TYPE}/${name} naming package '${packageId}') serves the app's value again.`,
+    };
+}

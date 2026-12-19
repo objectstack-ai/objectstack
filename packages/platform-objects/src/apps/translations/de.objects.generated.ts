@@ -432,6 +432,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "KI-Dienstkonto wieder aktivieren",
+        confirmText: "Dieses KI-Dienstkonto wieder aktivieren? Seine API-Schlüssel funktionieren sofort wieder, mit den eigenen Berechtigungen des Kontos. Die verantwortliche Person muss weiterhin aktives Mitglied seiner Organisation sein.",
+        successMessage: "KI-Dienstkonto wieder aktiviert"
+      },
       update_my_profile: {
         label: "Profil aktualisieren",
         successMessage: "Profil aktualisiert"

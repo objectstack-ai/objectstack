@@ -104,7 +104,8 @@ That is the baseline working, not a fault.
 - **Unban User** restores sign-in and API keys. It does not restore three
   things the ban also switched off: the AI service accounts the person is
   accountable for, the OAuth applications they registered, and the SCIM
-  credentials they created.
+  credentials they created. An administrator resumes each of those accounts
+  on its own record with **Resume AI Service Account**.
 - Only platform administrators are offered **Ban User**. An organization
   administrator does not see it.
 `,
@@ -160,7 +161,7 @@ That is the baseline working, not a fault.
 - **封禁用户**会让此人登出并禁止登录。封禁期间，其 API 密钥、OAuth 访问令牌和令牌续期都会被拒绝。
 - 封禁不会转移任何记录。此人拥有的一切仍归其所有，直到你更改负责人。
 - 一旦被封禁，此人就不能被设为记录的负责人或经办人。已经指定了他的记录仍然可以编辑。
-- **解除封禁**会恢复登录和 API 密钥。封禁同时停用的三样东西不会恢复：此人所负责的 AI 服务账号、他注册的 OAuth 应用，以及他创建的 SCIM 凭据。
+- **解除封禁**会恢复登录和 API 密钥。封禁同时停用的三样东西不会恢复：此人所负责的 AI 服务账号、他注册的 OAuth 应用，以及他创建的 SCIM 凭据。这些 AI 服务账号由管理员在各自的记录上点**恢复 AI 服务账号**逐个恢复。
 - 只有平台管理员才能使用**封禁用户**。组织管理员看不到它。
 `,
     },

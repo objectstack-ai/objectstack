@@ -432,6 +432,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "恢复 AI 服务账号",
+        confirmText: "恢复该 AI 服务账号？其 API 密钥会立即恢复可用，按账号自己的授权行事。其责任人必须仍是所属组织中的有效成员。",
+        successMessage: "AI 服务账号已恢复"
+      },
       update_my_profile: {
         label: "更新资料",
         successMessage: "已更新资料"

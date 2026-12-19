@@ -391,7 +391,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // ⛔ `objects` is not destructured here: reading it loads the whole registry
   // (objectui#12811). It is read below only on a route that needs all of it.
   const metadata = useMetadata();
-  const { apps, loading: metadataLoading, ensureType, getTypeStatus, error: metadataError, refresh: refreshMetadata, readObjectScope } = metadata;
+  const { apps, loading: metadataLoading, ensureType, getTypeStatus, error: metadataError, refresh: refreshMetadata, readObjectScope, readRecordPages } = metadata;
   // objectstack#28645 — what the app bundle answers in render (null outside a
   // `MetadataProvider`): the page a page route opens is read there first.
   const bundledReads = useBundledReads();
@@ -578,8 +578,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       return { page: item, settled };
     },
     // objectui#13046 — a record route reads the objects its declared record
-    // page binds, picked from the page list as `RecordDetailView` picks it.
-    () => {
+    // page binds, picked from the object's pages as `RecordDetailView` picks
+    // it: `readRecordPages` where the provider offers it (objectstack#42128),
+    // else the page list.
+    (objectName) => {
+      if (readRecordPages) return readRecordPages(objectName);
       const status = getTypeStatus?.('page');
       return {
         pages: Array.isArray(metadata.pages) ? (metadata.pages as unknown[]) : [],
@@ -640,11 +643,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // dashboard the same way (`DashboardView`, the dashboard scope above).
   const pageRouteReadsBundle = !!bundledReads && /^page\/[^/]+$/.test(appSubPath);
   const dashboardRouteReadsBundle = !!bundledReads && /^dashboard\/[^/]+$/.test(appSubPath);
+  // objectstack#42128 — a record route reads its object's pages
+  // (`readRecordPages`: the app bundle's for an object it holds, else the
+  // page list), and waits for that read rather than for the `page` bucket.
+  const recordRoute = recordPageRouteRecord(appSubPath, hostRoutePaths);
+  const recordPagesSettled = recordRoute && readRecordPages ? readRecordPages(recordRoute.objectName).settled : undefined;
   const routeReadsKey = [
     ...routeReads.filter(
       (type) =>
         (type !== 'object' || readsWholeRegistry) &&
-        !(type === 'page' && pageRouteReadsBundle) &&
+        !(type === 'page' && (pageRouteReadsBundle || recordPagesSettled !== undefined)) &&
         !(type === 'dashboard' && dashboardRouteReadsBundle),
     ),
     ...(searchParamsHasRecordForm(location.search) && !routeReads.includes('object') ? ['object'] : []),
@@ -656,7 +664,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // one) it draws the kind the last landing drew; a phone's root is its menu.
   const urlSkeletonKind = skeletonKindForPath(appSubPath, location.search);
   const routeSkeletonKind = phoneViewport ? urlSkeletonKind : landingAwareSkeletonKind(urlSkeletonKind);
-  const routeReadsSettled = bucketsSettled && (!objectScope || objectScopeReady);
+  const routeReadsSettled = bucketsSettled && (!objectScope || objectScopeReady) && recordPagesSettled !== false;
   // objectstack#35535 — an object's list reads its saved views when
   // `ObjectView` mounts, which waits for the list's lazy modules. Its read
   // starts here instead, in the commit where the route can render: the scope
@@ -1115,7 +1123,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   useRecordRouteFirstPaint({
     dataSource,
     appKey: typeof activeApp?.name === 'string' ? activeApp.name : undefined,
-    record: recordPageRouteRecord(appSubPath, hostRoutePaths),
+    record: recordRoute,
     objects: allObjects,
     routeObject,
     perms,
