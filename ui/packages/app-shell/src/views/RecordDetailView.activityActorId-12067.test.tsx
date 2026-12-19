@@ -77,13 +77,13 @@ const ACTIVITY_ROWS = [
   },
 ];
 
-function makeDataSource() {
+function makeDataSource(activityRows: ReadonlyArray<Record<string, unknown>> = ACTIVITY_ROWS) {
   return {
     find: vi.fn((objectName: string, params: { $expand?: string[] } = {}) =>
       Promise.resolve({
         data:
           objectName === 'sys_activity'
-            ? ACTIVITY_ROWS.map((r) =>
+            ? activityRows.map((r) =>
                 params.$expand?.includes('actor_id') ? { ...r, actor_id: ADA } : { ...r },
               )
             : [],
@@ -172,5 +172,43 @@ describe('the record page feed names the actor of an id-only activity row (objec
       expect(reads).toHaveLength(1);
       expect(reads[0][1].$expand).toEqual(['actor_id']);
     });
+  });
+});
+
+describe('the record page feed names the AI employee and the run behind a write (objectstack#41776)', () => {
+  const agentRow = (id: string, actor: string, runId: string, timestamp: string) => ({
+    id,
+    type: 'updated',
+    summary: 'AI summary updated',
+    timestamp,
+    actor_id: id === 'a-try' ? 'u-admin' : 'u-bot',
+    actor_name: actor,
+    metadata: JSON.stringify({
+      old: null, new: {}, performed_by: 'ticket_summarizer', performed_by_name: 'Ticket summarizer', agent_run_id: runId,
+    }),
+  });
+
+  it('a try-run and a background run each read as the agent, the subject it ran as, and the run', async () => {
+    const dataSource = makeDataSource([
+      agentRow('a-try', 'Dev Admin', 'run_try_7', '2026-01-02T00:00:00.000Z'),
+      agentRow('a-bg', 'Summary service account', 'run_bg_8', '2026-01-03T00:00:00.000Z'),
+    ]);
+    render(
+      <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}?related=timeline`]}>
+        <MetadataCtx.Provider value={makeMetadata()}>
+          <RecordDetailView
+            dataSource={dataSource}
+            objects={OBJECTS}
+            onEdit={() => {}}
+            objectNameOverride={OBJECT_NAME}
+            recordIdOverride={RECORD_ID}
+            embedded
+          />
+        </MetadataCtx.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('AI employee Ticket summarizer (as Dev Admin) · run run_try_7')).toBeTruthy();
+    expect(screen.getByText('AI employee Ticket summarizer (as Summary service account) · run run_bg_8')).toBeTruthy();
   });
 });
