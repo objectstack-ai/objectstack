@@ -30,6 +30,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { GalleryConfigSchema, KanbanConfigSchema, ListViewSchema } from '@objectstack/spec/ui';
+// Paid during collection: `buildAddViewSpec`'s module reaches a dynamic
+// `import('@objectstack/spec/kernel')` (customizeOverride.ts), see check:test-source-alias.
+import '@objectstack/spec/kernel';
 import { buildNewViewSpec } from './newViewSpec';
 import { buildAddViewSpec } from './objectViewTabs';
 import { buildInPlaceViewConfig } from './personalViews';
