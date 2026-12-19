@@ -625,6 +625,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * other host — a bulk action over selected rows, an action's parameter
    * dialog — those values are not the record the path names, so every
    * `{ $record }` entry is left out, as on a picker given no record at all.
+   * An action param's OWN entries never arrive here as `{ $record }`: the
+   * dialog's resolver (`actionParamLookupFilters`) has already put the value
+   * of the row the dialog was opened on in their place.
    *
    * Filters that read no record pass through as authored, the same array.
    */

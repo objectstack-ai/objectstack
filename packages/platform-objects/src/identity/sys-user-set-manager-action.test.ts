@@ -43,6 +43,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { celEngine } from '@objectstack/formula';
+import { ActionParamSchema } from '@objectstack/spec/ui';
 import { SysUser } from './sys-user.object.js';
 
 type AnyParam = Record<string, unknown>;
@@ -162,6 +163,33 @@ describe('#19249 — sys_user.set_user_manager posts the admin endpoint', () => 
     expect(declaration).not.toContain('ctx.user.id');
     expect(declaration).not.toContain('manager_user_id');
     expect(declaration).not.toContain('sys_business_unit');
+  });
+});
+
+describe('the manager picker never offers the user being edited (ruling 7722908200, P1b)', () => {
+  // 「D 服务端给出「不能转给谁」」, with the manager picker's self-exclusion on
+  // the same seam: the param's own `lookupFilters` read the row the dialog was
+  // opened on, so the candidate query leaves out that row's id. The endpoint
+  // stays the authority over the self-assignment refusal; this only keeps the
+  // picker from offering it.
+  const param = (): AnyParam => ((ACTION.params ?? []) as AnyParam[])[0];
+
+  it('narrows the candidates by `id ne` the row\'s own id', () => {
+    expect(param().lookupFilters).toEqual([{ field: 'id', operator: 'ne', value: { $record: 'id' } }]);
+  });
+
+  it('is a spec-valid param, and the filter survives the parse', () => {
+    const parsed = ActionParamSchema.safeParse(param());
+    expect(parsed.success, parsed.success ? '' : parsed.error.message).toBe(true);
+    expect((parsed.data as AnyParam).lookupFilters).toEqual([{ field: 'id', operator: 'ne', value: { $record: 'id' } }]);
+  });
+
+  it('CONTROL: the same filter on a param that draws no picker is refused', () => {
+    expect(ActionParamSchema.safeParse({ name: 'note', type: 'text', lookupFilters: param().lookupFilters }).success).toBe(false);
+  });
+
+  it('borrows no filter from the field: `manager_id` declares none, so the param\'s entry is the whole narrowing', () => {
+    expect((SysUser.fields.manager_id as { lookupFilters?: unknown }).lookupFilters).toBeUndefined();
   });
 });
 
