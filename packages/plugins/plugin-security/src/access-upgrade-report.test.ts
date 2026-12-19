@@ -759,6 +759,16 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(unreadable[0].cell).toBeUndefined();
   });
 
+  it('a pair whose app is not registered at all is not reported: no app ships its targets, so no upgrade left one behind', async () => {
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(PAIR_BODY as any);
+    expect(ql.registry.listItems('permission_extension').length).toBeGreaterThan(0); // the row is there to be read
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    expect((await collectAccessUpgradeFindings(d.engine, d)).adjustments).toEqual([]);
+  });
+
   it('one delivery for the whole set, the fail-open items first, each a keyed message pointing to Setup; the next boot carries the same key', async () => {
     const upgraded = await engineAt(V410);
     const run = async () => {

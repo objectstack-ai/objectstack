@@ -607,12 +607,10 @@ function readBootAdjustments(engine: AccessUpgradeReportEngine, report: AccessUp
     return [];
   }
   try {
-    return classifyAccessAdjustments(readAccessAdjustmentRows(registry), {
-      current: (base) => {
-        const manifest = registry.getPackage?.(base)?.manifest;
-        return manifest === undefined ? undefined : appAccessSideOf(manifest);
-      },
-    });
+    // A pair whose app is not registered at all has no upgrade to report: nothing ships its targets.
+    const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
+    const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
+    return classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
   } catch (e) {
     throw new ReportStop('adjustments-unreadable', 'the access adjustments in the registry', e);
   }
