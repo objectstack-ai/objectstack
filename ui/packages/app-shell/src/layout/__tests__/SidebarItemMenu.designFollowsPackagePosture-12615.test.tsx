@@ -11,7 +11,7 @@
  *
  * Harness: the real component in a real `SidebarMenuItem` row under the real
  * router, as `SidebarItemMenu-12427` draws it; the two principal answers are
- * stand-ins and the package list is served the way `GET /api/v1/packages`
+ * stand-ins and the package list is served the way `GET /api/v1/packages/summary`
  * serves it. Each menu is opened after the list has answered.
  */
 
@@ -53,7 +53,7 @@ const HOTCRM = { name: 'crm', _packageId: 'app.objectstack.hotcrm' };
 const BASE_APP = { name: 'my_app', _packageId: 'com.example.my_base' };
 const APPS = [SETUP, HOTCRM, BASE_APP];
 
-/** `GET /api/v1/packages`: the kernel Setup package, a read-only code package, a writable base. */
+/** `GET /api/v1/packages/summary`: the kernel Setup package, a read-only code package, a writable base. */
 const PACKAGES = {
   success: true,
   data: {
@@ -112,7 +112,7 @@ beforeEach(() => {
     vi.fn(async (url: unknown) => ({
       headers: new Headers(), ok: true,
       status: 200,
-      json: async () => (String(url).endsWith('/api/v1/packages') ? PACKAGES : { data: [] }),
+      json: async () => (String(url).endsWith('/api/v1/packages/summary') ? PACKAGES : { data: [] }),
     })),
   );
 });

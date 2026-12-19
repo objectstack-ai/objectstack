@@ -175,7 +175,7 @@ const menu = () => within(screen.getByTestId('sidebar-app-menu'));
 /** Whether the stubbed package list serves CRM's package writable. */
 let writable = true;
 
-/** The package list (`GET /api/v1/packages`), read for a viewer who may author: CRM's package, writable or not. */
+/** The package list (`GET /api/v1/packages/summary`), read for a viewer who may author: CRM's package, writable or not. */
 function stubPackageList() {
   vi.stubGlobal(
     'fetch',
@@ -183,7 +183,7 @@ function stubPackageList() {
       headers: new Headers(), ok: true,
       status: 200,
       json: async () =>
-        String(url).endsWith('/api/v1/packages')
+        String(url).endsWith('/api/v1/packages/summary')
           ? { data: { packages: [{ manifest: { id: 'com.acme.crm', name: 'CRM' }, writable }] } }
           : { data: [] },
     })),
