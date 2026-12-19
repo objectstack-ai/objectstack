@@ -893,7 +893,7 @@ async function pluginDatabase(opts: { recorded?: string; rates?: number } = {}) 
   }
   const recordOf = () => [...rowsOf('sys_platform_setting').values()]
     .find((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE && r.key === homeCurrencyRecordKey(null))?.value;
-  return { engine, rowsOf, recordOf, calls };
+  return { engine, driver, rowsOf, recordOf, calls };
 }
 
 function settingsPlugin(env: Record<string, string>, extra: { manifests?: unknown[] } = {}) {
@@ -1204,6 +1204,93 @@ describe('SettingsServicePlugin — a boot that suppresses start() and still rea
     expect(writer.outcome).toBe('refused: HomeCurrencyChangedError');
     await expect(insertRate(db.engine)).rejects.toThrow(REFUSAL);
     expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(1);
+    await kernel.shutdown();
+  });
+});
+
+/**
+ * Units of work on the Map driver, as a knex transaction behaves: a handle
+ * refuses use once its unit committed or rolled back ("Transaction query
+ * already complete"), so a read that enrolled in a unit and ran after it
+ * fails, as it does on a real database. The record reads
+ * (`sys_platform_setting`) report the handle they were given, and wait for
+ * `open()` when `held`.
+ */
+function withUnits(driver: any, opts: { held?: boolean; failFirstRecordRead?: boolean } = {}) {
+  const finished = new WeakSet<object>();
+  const begun: object[] = [];
+  const recordReads: unknown[] = [];
+  let open!: () => void;
+  const gate = opts.held ? new Promise<void>((r) => { open = r; }) : Promise.resolve();
+  if (!opts.held) open = () => {};
+  let failNext = opts.failFirstRecordRead === true;
+  const use = (options: any) => {
+    const trx = options?.transaction;
+    if (trx && finished.has(trx)) throw new Error('Transaction query already complete');
+  };
+  driver.beginTransaction = async () => {
+    const handle = { unit: begun.length + 1 };
+    begun.push(handle);
+    return handle;
+  };
+  driver.commit = async (h: object) => { finished.add(h); };
+  driver.rollback = async (h: object) => { finished.add(h); };
+  const find = driver.find;
+  driver.find = async (o: string, ast: unknown, options: any) => {
+    if (o === 'sys_platform_setting') {
+      recordReads.push(options?.transaction);
+      await gate;
+      if (failNext) {
+        failNext = false;
+        throw new Error('record read failed once');
+      }
+    }
+    use(options);
+    return find(o, ast, options);
+  };
+  return { begun, recordReads, open };
+}
+
+describe('SettingsServicePlugin — the pin judgement a write starts without awaiting it', () => {
+  async function pinnedDeclarationBoot() {
+    const db = await pluginDatabase({ recorded: 'USD', rates: 1 });
+    db.engine.registry.registerObject(NOTE as any, 'com.objectstack.test.home-currency');
+    db.rowsOf('note').set('n1', { id: 'n1', body: 'a' });
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(db.engine));
+    kernel.use(declarationsOnly(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'USD' }), 'every-hook'));
+    await kernel.bootstrap();
+    return { db, kernel };
+  }
+  const updateNote = (engine: ObjectQL, body: string) =>
+    engine.update('note', { body }, { where: {}, multi: true, context: { isSystem: true } } as never);
+
+  it('fired from a write inside a unit, its read runs outside that unit and answers once the unit has committed', async () => {
+    const { db, kernel } = await pinnedDeclarationBoot();
+    const units = withUnits(db.driver, { held: true });
+    await db.engine.transaction(async () => {
+      await updateNote(db.engine, 'b');
+      // The unit stays open until the judgement's read has reached the driver.
+      for (let i = 0; units.recordReads.length === 0 && i < 1000; i++) await new Promise((r) => setImmediate(r));
+    });
+    expect(units.begun, 'a unit really opened').toHaveLength(1);
+    expect(units.recordReads, 'the read took no handle of the unit').toEqual([undefined]);
+    units.open();
+    await expect.poll(() => hooked(db.engine, 'beforeUpdate', 'note')).toBe(false);
+    await insertRate(db.engine);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
+    await kernel.shutdown();
+  });
+
+  it('a first read that throws is not kept: the next held write asks again, and the guard leaves on its answer', async () => {
+    const { db, kernel } = await pinnedDeclarationBoot();
+    const units = withUnits(db.driver, { failFirstRecordRead: true });
+    await updateNote(db.engine, 'b');
+    for (let i = 0; units.recordReads.length === 0 && i < 1000; i++) await new Promise((r) => setImmediate(r));
+    await insertRate(db.engine);
+    expect(units.recordReads).toHaveLength(2);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
+    expect(hooked(db.engine, 'beforeInsert', EXCHANGE_RATE_OBJECT)).toBe(false);
     await kernel.shutdown();
   });
 });

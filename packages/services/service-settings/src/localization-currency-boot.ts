@@ -42,8 +42,9 @@
  * refusing the writes it holds: one that tolerates a failed `start()` and
  * also withholds its boot-phase hooks (`bootPhaseHooks: false`), and one in
  * which the read the judgement makes in `start()` fails, which is that
- * read's error and not a refusal, so it is not handed on (the guard rethrows
- * it at each write it holds).
+ * read's error and not a refusal, so it is not handed on (the guard asks
+ * again at each write it holds, and refuses that write while the read
+ * fails).
  *
  * The CLI composes this plugin for a schema command's declarations
  * (`os migrate plan`, `apply` and their siblings) with `start()` suppressed
@@ -182,7 +183,7 @@ export class HomeCurrencyBoot {
    * so the pin is judged now. On a pin that differs from a record, or a
    * refusal the guard already found, the guard stays and keeps refusing the
    * writes it holds; otherwise it leaves the engine. Never fails the boot: a
-   * read that fails leaves the guard in place, and the guard rethrows it at
+   * read that fails leaves the guard in place, and the guard asks again at
    * the next write it holds.
    *
    * The CLI's declaration boot withholds this phase from the settings plugin
@@ -199,7 +200,7 @@ export class HomeCurrencyBoot {
     try {
       await this.earlyVerdict();
     } catch {
-      // Kept: the guard rethrows it at the next write it holds.
+      // Not kept: the guard asks again at the next write it holds.
     }
   }
 
@@ -308,10 +309,14 @@ export class HomeCurrencyBoot {
    * The guard: an object-wide `beforeInsert` / `beforeUpdate` hook that
    * refuses a write of a home amount or a rate while the verdict finds a
    * record that differs. Before the settings engine binds it is raised only
-   * under a pin, and any write it sees has that pin judged, off the write's
-   * own path where the object uses no currency, so the guard leaves the
-   * engine at the first write once nothing differs, on a boot that never
-   * reaches `kernel:bootstrapped` too.
+   * under a pin, and any write it sees has that pin judged, so the guard
+   * leaves the engine at the first write once nothing differs, on a boot
+   * that never reaches `kernel:bootstrapped` too. A write of an object that
+   * uses no currency does not wait for that judgement: the write goes on,
+   * and the judgement's read is started outside every unit open then
+   * (`runOutsideOpenUnits`), so it neither joins the write's unit nor fails
+   * when that unit commits under it. A write of a home amount or a rate
+   * awaits the judgement, its read inside the write's own unit.
    */
   private raiseGuard(): void {
     const engine = this.engine;
@@ -321,7 +326,7 @@ export class HomeCurrencyBoot {
       if (!this.guardRaised) return;
       const object = isRecord(context) ? context.object : undefined;
       if (!usesHomeCurrency(engine, object)) {
-        if (!this.bound) this.earlyVerdict().catch(() => undefined);
+        if (!this.bound) this.earlyVerdict(true).catch(() => undefined);
         return;
       }
       const refusal = await this.earlyVerdict();
@@ -344,15 +349,18 @@ export class HomeCurrencyBoot {
    * force. A refusal is kept, and the guard with it. Nothing differing takes
    * the guard off the engine for good where the pin decided (no write in this
    * process can then differ), and until the settings engine binds where no pin
-   * is in force before it binds.
+   * is in force before it binds. A read that throws is that read's error, not
+   * a verdict: it is answered to whoever awaits it and not kept, so the next
+   * held write or `start()` asks again. `detached`: the caller does not await
+   * it, so the read starts outside every open unit.
    */
-  private earlyVerdict(): Promise<Error | undefined> {
+  private earlyVerdict(detached = false): Promise<Error | undefined> {
     if (this.refusal) return Promise.resolve(this.refusal);
     const engine = this.engine;
     if (!engine) return Promise.resolve(undefined);
     if (this.early && this.early.bound === this.bound) return this.early.verdict;
     const bound = this.bound;
-    const verdict = (async (): Promise<Error | undefined> => {
+    const judge = async (): Promise<Error | undefined> => {
       if (!bound && !this.pinned()) return undefined;
       const { mismatches, pinDecides } = await findHomeCurrencyMismatches(this.opts.host, engine, { pinOnly: !bound });
       if (mismatches.length > 0) return this.keep(new HomeCurrencyChangedError(mismatches));
@@ -365,7 +373,14 @@ export class HomeCurrencyBoot {
         if (!this.bound) this.lowerGuard();
       }
       return undefined;
-    })();
+    };
+    const started = detached && typeof engine.runOutsideOpenUnits === 'function'
+      ? engine.runOutsideOpenUnits(judge)
+      : judge();
+    const verdict: Promise<Error | undefined> = started.catch((err: unknown) => {
+      if (this.early?.verdict === verdict) this.early = undefined;
+      throw err;
+    });
     this.early = { bound, verdict };
     return verdict;
   }

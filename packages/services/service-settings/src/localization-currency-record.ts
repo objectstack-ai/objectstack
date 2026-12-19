@@ -157,6 +157,8 @@ export interface HomeCurrencyRecordEngine extends CurrencyUsageEngine {
   ): void;
   unregisterHooksByPackage?(packageId: string): number;
   runAfterOpenUnitsCommit?(body: () => void): void;
+  /** Start work the caller does not await outside every open unit (`ObjectQL.runOutsideOpenUnits`). */
+  runOutsideOpenUnits?<T>(body: () => T): T;
 }
 
 /** The settings service surface the record uses. */
@@ -405,10 +407,12 @@ async function mismatchesOf(
 export interface HomeCurrencyRefusalVerdict {
   mismatches: HomeCurrencyMismatch[];
   /**
-   * A pin in force answered every record, or the host carries no
-   * `localization.currency` at all: the same answer before the settings
-   * engine binds and after, so it holds for the rest of the process (only a
-   * record can change it, and this process records nothing but the pin).
+   * A pin in force answered every record, or the host carried no
+   * `localization.currency` when this verdict read it: the same answer
+   * before the settings engine binds and after, so it holds for the rest of
+   * the process (only a record can change it, and this process records
+   * nothing but the pin). Read once: a `localization` namespace registered
+   * after this verdict is judged at `kernel:bootstrapped` alone.
    */
   pinDecides: boolean;
 }
