@@ -933,13 +933,15 @@ function typeSoundnessIssue(
     // all-root and all-bare spellings answer the ordering. Kept only where the
     // record roots, asked with the bare names typed beside them, fault on the
     // text too; the verdict kept is the first ask's, with its arm.
-    // [#40820] The mirror: an ordering of a record read ahead of a bare date's
-    // text arithmetic (`record.due_date > 5 && due_date + 1 > 0`). The bare
-    // pass leaves the record read `dyn` and reaches the arithmetic behind it,
-    // so for a record-root ordering only the record roots asked with the bare
-    // names typed beside them can keep the text fault, never the bare pass.
+    // [#40820] The mirror: a record read in the ordering ahead of a bare
+    // date's text arithmetic (`record.due_date > 5 && due_date + 1 > 0`,
+    // `due_date > record.amount && due_date + 1 > 0`). The bare pass leaves
+    // the record read `dyn`, misses the ordering and reaches the arithmetic
+    // behind it, so where the source reads a record root by member only the
+    // record roots asked with the bare names typed beside them can keep the
+    // text fault: that typing meets whichever fault comes first.
     const dateText = dateTextVerdict(orderingTypes);
-    const behindOrdering = scope !== 'flattened' || (mismatch.root !== undefined
+    const behindOrdering = scope !== 'flattened' || (RECORD_ROOT_READ_RE.test(source)
       ? recordRootDateTextIssue(
         source, fieldTypes, orderingTypes,
         shadowed ? Object.fromEntries(Object.entries(orderingTypes).filter(([name]) => !shadowed.has(name))) : orderingTypes,

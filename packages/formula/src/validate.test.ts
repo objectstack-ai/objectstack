@@ -1573,6 +1573,24 @@ describe('a record read ordered against a number ahead of a bare date\'s arithme
     expect(run(source)).toMatchObject({ ok: false });
   });
 
+  it('a bare date ordered against a record-read number field, then arithmetic on the bare date: the ordering, as its siblings', () => {
+    const source = 'due_date > record.amount && due_date + 1 > 0';
+    expect(verdicts(source)).toEqual([{ code: 'date-number-ordering-run-fails', operator: '>' }]);
+    expect(verdicts(source)).toEqual(verdicts('record.due_date > record.amount && due_date + 1 > 0'));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('the arm each flow takes: a flow with no declared outcome and one whose bare names are unproven', () => {
+    const fields = Object.keys(fieldTypes);
+    const codesAt = (source: string, hint: ExprSchemaHint) => validateExpression('predicate', source, hint).errors.map((e) => e.code);
+    const UNDECLARED: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes };
+    const UNPROVEN: ExprSchemaHint = { ...CONDITION, bareNamesUnproven: true };
+    expect(codesAt('record.due_date > 5 && due_date + 1 > 0', UNDECLARED)).toEqual(['date-number-ordering-run-may-fail']);
+    // The ordering reads the record root, which binds the field whatever the bare names hold.
+    expect(codesAt('record.due_date > 5 && due_date + 1 > 0', UNPROVEN)).toEqual(['date-number-ordering-run-fails']);
+    expect(codesAt('record.due_date > 5 && due_date + 1 > 0', UNPROVEN)).toEqual(codesAt('record.due_date > 5', UNPROVEN));
+  });
+
   it('CONTROL: where the bare arithmetic comes first it still answers the arithmetic', () => {
     for (const source of ['due_date + 1 > 0 && record.due_date > 5', 'due_date + 1 > 0']) {
       expect(verdicts(source).map((v) => v.code), source).toEqual(['date-arithmetic-run-fails']);
