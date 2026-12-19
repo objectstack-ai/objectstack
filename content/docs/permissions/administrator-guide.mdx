@@ -233,17 +233,12 @@ structured spreadsheet — you never hand-write JSON:
 
 Prefer the smallest change that works, in this order: **bind an existing set
 to a position** → **adjust an app's set** → **clone and adjust** → **author a
-new set**. A set an app you installed ships can be **adjusted** in place: open
-it under **Setup → Permission sets**, choose **Adjust**, change the boxes you
-need (objects, fields, system functions, app visibility) and save. Only the
-boxes you changed are recorded, as the set's adjustment in the app's paired
-customization package; every other box keeps following the app's upgrades, and
-the set keeps its name, so positions, approvals and sharing that use it work
-as before. The page marks each adjusted box with the app's value, compares the
-set with the app's default, restores one box or all of them, and lists every
-save under **Change log**. A save that gives the set's holders more than they
-have now asks you to confirm it first. Record access rules are not adjusted:
-clone the set to change those. A platform default such as `member_default`
+new set**. A set an installed app ships is **adjusted** in place under **Setup →
+Permission sets → Adjust**: only the boxes you change are recorded (marked with
+the app's value, restorable one by one or all at once, listed under **Change
+log**), every other box keeps following app upgrades, and a save that gives
+holders more asks to be confirmed. Record access rules are not adjusted: clone
+the set for those. A platform default such as `member_default`
 can't be edited in the environment (a save answers `403 NOT_OVERRIDABLE`):
 clone it and adjust the clone, which is your own set while upgrades keep
 reaching the original. Sets created here, clones, and sets saved into a

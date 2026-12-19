@@ -37,23 +37,13 @@ const S15: ServedPermissionSetUsage = {
   name: 'crm_sales_user',
   label: 'CRM 销售用户',
   _packageId: CRM,
-  objects: {
-    crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
-    crm_lead: { allowRead: true },
-  },
-  systemPermissions: ['crm.forecast'],
-  tabPermissions: { crm: 'visible' },
+  objects: { crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true }, crm_lead: { allowRead: true } },
+  systemPermissions: ['crm.forecast'], tabPermissions: { crm: 'visible' },
   _adjustment: {
-    status: 'adjusted',
-    adjusted: true,
-    packageId: PAIR,
+    status: 'adjusted', adjusted: true, packageId: PAIR,
     composed: {
-      objects: {
-        crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: false },
-        crm_lead: { allowRead: true },
-      },
-      systemPermissions: ['crm.forecast'],
-      tabPermissions: { crm: 'visible' },
+      objects: { crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: false }, crm_lead: { allowRead: true } },
+      systemPermissions: ['crm.forecast'], tabPermissions: { crm: 'visible' },
     },
     cells: [
       { kind: 'object', target: 'crm_account', cell: 'allowRead', source: 'app', value: true },

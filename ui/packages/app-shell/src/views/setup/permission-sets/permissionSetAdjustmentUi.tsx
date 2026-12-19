@@ -13,6 +13,7 @@ import * as React from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Label, cn } from '@object-ui/components';
 import { useCapabilityLabel } from '@object-ui/fields';
 import { RotateCcw } from 'lucide-react';
+import { isPackageSlottedMetaType } from '@objectstack/spec/browser-safe';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useHistoryActorNames } from '../../item-tools/historyActors.js';
@@ -471,6 +472,13 @@ export function logTime(ts: string | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/**
+ * The events a save or a restore leaves: the door saves a draft (`create` /
+ * `update`) and publishes it, so the published version is the save; a deletion
+ * is a 「全部恢复」. The drafts are not listed.
+ */
+const LOGGED_OPS = new Set(['publish', 'revert', 'rollback', 'delete']);
+
 /** The note the door writes when the caller gave none; the log shows only a person's own note. */
 function personsNote(message: string | undefined, setName: string): string | null {
   const text = typeof message === 'string' ? message.trim() : '';
@@ -479,8 +487,8 @@ function personsNote(message: string | undefined, setName: string): string | nul
 }
 
 /**
- * The set's change log: each version of its `permission_extension` row in
- * the paired package, newest first, with who saved it, when, the note, and
+ * The set's change log: each published version of its `permission_extension`
+ * row, newest first, with who saved it, when, the note, and
  * cell by cell what changed (the server's comparison of the version with the
  * one before); a deletion is a 「全部恢复」. A change that gives more is in
  * bold with 「放宽」.
@@ -518,9 +526,11 @@ export function AdjustmentLogTab({
     }
     (async () => {
       try {
-        const result = await client.history<any>(PERMISSION_EXTENSION_TYPE, setName, { limit: 100, packageId: pair });
+        // `?package=` only for a type stored per package: the doors refuse it on any other, whose log is the name's alone.
+        const holder = isPackageSlottedMetaType(PERMISSION_EXTENSION_TYPE) ? { packageId: pair } : {};
+        const result = await client.history<any>(PERMISSION_EXTENSION_TYPE, setName, { limit: 100, ...holder });
         const list: LogEvent[] = (Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : []).filter(
-          (e: unknown): e is LogEvent => !!e && typeof e === 'object' && typeof (e as LogEvent).op === 'string',
+          (e: unknown): e is LogEvent => !!e && typeof e === 'object' && LOGGED_OPS.has((e as LogEvent).op),
         );
         const sorted = [...list].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0));
         const out: LogEntry[] = [];
@@ -533,7 +543,8 @@ export function AdjustmentLogTab({
             out.push({ event, changes: null, restoredAll: false });
             continue;
           }
-          const diff = await client.diff<unknown>(PERMISSION_EXTENSION_TYPE, setName, undefined, event.version, { packageId: pair });
+          // The server compares the version with the latest earlier one that differs (the draft before it does not).
+          const diff = await client.diff<unknown>(PERMISSION_EXTENSION_TYPE, setName, undefined, event.version, holder);
           const { before, after } = rowsOfDiff(diff);
           out.push({ event, changes: loggedCellChanges(before, after, app), restoredAll: false });
         }

@@ -275,10 +275,8 @@ const EN = {
   'adj.header': '{n} cells adjusted',
   'adj.compare': 'Compare with app default',
   'adj.restoreAll': 'Restore all',
-  'adj.banner':
-    'Adjusting. Only the cells you change are recorded (purple frame); every other cell keeps following {app} updates. The name stays the same, so the positions, approvals and sharing that use it work as before.',
-  'adj.unreadable':
-    'Your organization’s adjustment of this set cannot be read ({reason}), so the set grants nothing until it is repaired. “Restore all” puts the app default back.',
+  'adj.banner': 'Adjusting. Only the cells you change are recorded (purple frame); every other cell keeps following {app} updates. The name stays the same, so the positions, approvals and sharing that use it work as before.',
+  'adj.unreadable': 'Your organization’s adjustment of this set cannot be read ({reason}), so the set grants nothing until it is repaired. “Restore all” puts the app default back.',
   'adj.mark.adjusted': 'App default: {value}',
   'adj.mark.added': 'Added by your organization',
   'adj.restore': 'Restore',
@@ -294,16 +292,14 @@ const EN = {
   'adj.cell.object': '{obj} × {cell}',
   'adj.cell.field': '{obj} · {field} × {cell}',
   'adj.cell.tab': '{app} × visibility',
-  'adj.rulesReadOnly':
-    'Record access rules come with the app and cannot be switched in an adjustment. To change them, make a separate copy with “New similar”.',
+  'adj.rulesReadOnly': 'Record access rules come with the app and cannot be switched in an adjustment. To change them, make a separate copy with “New similar”.',
   'adj.addHint': 'Need another app’s objects? Add that app’s permission set to the position instead of adding its objects here one by one.',
   'adj.addSearch': 'Search objects by name',
   'adj.addNone': 'No object matches.',
   'adj.addCancel': 'Cancel',
 
   'adj.compare.title': 'Compare with app default: {label}',
-  'adj.compare.intro':
-    'On the left is what is in force now (with your adjustments); on the right is the {app} default. Only the cells that differ are listed. Read-only.',
+  'adj.compare.intro': 'On the left is what is in force now (with your adjustments); on the right is the {app} default. Only the cells that differ are listed. Read-only.',
   'adj.compare.cell': 'Cell',
   'adj.compare.now': 'In force now',
   'adj.compare.app': 'App default',
@@ -327,8 +323,7 @@ const EN = {
   'adj.save.used': 'This permission set is used by {positions} positions: {names}, {people} people in all. The change reaches all of them at once.',
   'adj.save.usedNoCount': 'This permission set is used by {positions} positions: {names}. The change reaches everyone in them at once.',
   'adj.save.unused': 'No position uses this permission set yet.',
-  'adj.save.external':
-    'External members hold this permission set ({positions}). External members only see records they own or that are shared with them; record defaults are not opened to them.',
+  'adj.save.external': 'External members hold this permission set ({positions}). External members only see records they own or that are shared with them; record defaults are not opened to them.',
   'adj.save.externalPosition': 'position “{position}”, {people} people',
   'adj.save.delegated': 'This permission set is on a delegated admin’s list of sets they may hand out, so what they can hand out changes with it.',
   'adj.save.everyone': 'Every member holds this permission set.',
