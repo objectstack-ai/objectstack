@@ -190,6 +190,49 @@ describe('[#42086] a seed clash between two packages', () => {
       [ds('com.y.addon', 'upsert', [{ name: 'e', n: 20 }])],
     );
     expect(r2.perBoot.map((p) => p.errorsB.map((e) => e.field))).toEqual([['n'], ['n'], ['n']]);
+    // [#42086] L2 S4: the `update` ahead finds no row on an empty store, so no row is written by either
+    // load; the later record is refused whether or not the earlier record has landed, and the message says so.
+    expect(r2.rows).toEqual([]);
+    expect(r2.perBoot[0].errorsB[0].message).toContain("whether or not that record's own load has written its row here yet");
+  });
+
+  it('L2 S4: a record refused among the sources ahead holds no key (a chain of three settles as the replay settles it)', async () => {
+    const { engine, store } = createEngine();
+    const z = ds('com.z.first', 'upsert', [{ name: 'e', n: 1 }]);
+    const a = ds('com.a.second', 'upsert', [{ name: 'e', n: 2 }]);
+    const b = ds('com.b.third', 'upsert', [{ name: 'e', n: 1 }]);
+    for (let i = 0; i < 2; i++) {
+      const rz = await load(engine, [z]);
+      const ra = await load(engine, [a], [z]);
+      const rb = await load(engine, [b], [z, a]);
+      expect(rz.errors).toEqual([]);
+      expect(ra.errors.map((e) => e.field)).toEqual(['n']);
+      // B gives Z's value, which stays; A's record was refused against Z, so it holds no key.
+      expect(rb.errors).toEqual([]);
+    }
+    expect(store.probe_obj[0].n).toBe(1);
+    // The replay (all three in one load) gives the same verdicts.
+    const replay = await load(engine, [z, a, b]);
+    expect(replay.errors.map((e) => e.message.split(':')[0])).toEqual([
+      "Seed record #0 of 'probe_obj' data[1] ('upsert') of package 'com.a.second' was NOT loaded",
+    ]);
+  });
+
+  it('L2 S4: inside one source ahead, a record its own load refuses holds no key either', async () => {
+    const { engine } = createEngine();
+    const first = ds('com.x.base', 'upsert', [{ name: 'e', n: 1 }]);
+    const refused = ds('com.x.base', 'upsert', [{ name: 'e', n: 2 }]);
+    const r = await load(engine, [ds('com.y.addon', 'upsert', [{ name: 'e', n: 1 }])], [first, refused]);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('L2 S4 CONTROL: a record ahead that settles on the first keeps holding its key', async () => {
+    const { engine } = createEngine();
+    const z = ds('com.z.first', 'upsert', [{ name: 'e', n: 1 }]);
+    const a = ds('com.a.second', 'upsert', [{ name: 'e', n: 1, m: 5 }]);
+    const r = await load(engine, [ds('com.b.third', 'upsert', [{ name: 'e', m: 6 }])], [z, a]);
+    expect(r.errors.map((e) => e.field)).toEqual(['m']);
+    expect(r.errors[0].message).toContain("in package 'com.a.second'");
   });
 
   it('both packages in one load (the per-organization replay): the earlier on the list stays, both named', async () => {
@@ -295,7 +338,7 @@ describe('[#42086] a seed clash between two packages', () => {
     expect(r.errors).toEqual([]);
   });
 
-  it('a dry run (the install preview) reports the clash with a package ahead', async () => {
+  it('a dry run handed the packages ahead reports the clash (no production door hands a dry run `ahead` yet)', async () => {
     const { engine, writes } = createEngine();
     const r = await load(engine, [ds('com.y.addon', 'upsert', [{ name: 'e', n: 20 }])], [ds('com.x.base', 'upsert', [{ name: 'e', n: 10 }])], { dryRun: true });
     expect(r.errors.map((e) => e.field)).toEqual(['n']);

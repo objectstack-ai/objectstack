@@ -155,9 +155,13 @@ export function repeatedSeedKeyRefusal(
  * record of the key is judged as if it were not there. A dry run reads no
  * rows, so there an earlier `update` record never holds its key, and such a
  * pair is reported by the real load alone. A record of a source ahead of this
- * load holds its key whatever its own load did: that load is not this one,
- * and on the next boot it writes the row again. Only its literal keys are
- * read (an expression key is that source's load's to judge).
+ * load holds its key whether or not its own load has written its row (that
+ * load is not this one: an `update` of it may find no row yet, or it may not
+ * have run in this organization), so the later record is refused either way,
+ * and the message says so. The sources ahead are first judged among
+ * themselves, in list order, as one load of them would judge them: a record
+ * refused there holds no key ({@link SeedLoadKeys.check}). Only literal keys
+ * are read (an expression key is that source's load's to judge).
  */
 
 /** One later record's clash with an earlier writing record of the same key. */
@@ -256,6 +260,34 @@ export function seedLoadKeySlot(
  * by key slot. `check` answers the earlier record a record clashes with;
  * `record` keeps a record once the load knows it wrote or matched its row.
  */
+/**
+ * The compared columns of `claim` that would not settle on `first`'s value:
+ * neither side leaves the column uncompared, both name it with comparable
+ * literals, and the values differ. A masked column (`masked`, or either
+ * claim's own set) is compared only between two sources.
+ */
+function clashingColumns(
+  first: SeedWriteClaim,
+  claim: SeedWriteClaim,
+  crossSource: boolean,
+  masked: ReadonlySet<string>,
+  differs: SeedColumnValuesDiffer,
+): SeedClashColumn[] {
+  if (seedScopesApart(first.env, claim.env) || seedScopesApart(first.locale, claim.locale)) return [];
+  const columns: SeedClashColumn[] = [];
+  for (const column of Object.keys(claim.authored)) {
+    if (first.uncompared.has(column) || claim.uncompared.has(column)) continue;
+    const isMasked = masked.has(column) || first.masked.has(column) || claim.masked.has(column);
+    if (isMasked && !crossSource) continue;
+    if (!Object.prototype.hasOwnProperty.call(first.authored, column)) continue;
+    const firstValue = first.authored[column];
+    const laterValue = claim.authored[column];
+    if (!seedLiteralsComparable(firstValue, laterValue)) continue;
+    if (differs(column, firstValue, laterValue)) columns.push({ column, firstValue, laterValue, masked: isMasked });
+  }
+  return columns;
+}
+
 export class SeedLoadKeys {
   private readonly positionOf = new Map<unknown, number>();
   private readonly claimsBySlot = new Map<string, SeedWriteClaim[]>();
@@ -277,22 +309,11 @@ export class SeedLoadKeys {
   }
 
   check(slot: string, claim: SeedWriteClaim, differs: SeedColumnValuesDiffer): SeedCrossDatasetConflict | undefined {
-    for (const first of this.claimsBySlot.get(slot) ?? []) {
+    for (const first of this.liveClaims(slot, claim.masked, differs)) {
       if (first.dataset === claim.dataset) continue;
       // [#42086] Two sources are judged too; the earlier in load order stays.
       const crossSource = first.ahead === true || first.source !== claim.source;
-      if (seedScopesApart(first.env, claim.env) || seedScopesApart(first.locale, claim.locale)) continue;
-      const columns: SeedClashColumn[] = [];
-      for (const column of Object.keys(claim.authored)) {
-        if (first.uncompared.has(column) || claim.uncompared.has(column)) continue;
-        const masked = first.masked.has(column) || claim.masked.has(column);
-        if (masked && !crossSource) continue;
-        if (!Object.prototype.hasOwnProperty.call(first.authored, column)) continue;
-        const firstValue = first.authored[column];
-        const laterValue = claim.authored[column];
-        if (!seedLiteralsComparable(firstValue, laterValue)) continue;
-        if (differs(column, firstValue, laterValue)) columns.push({ column, firstValue, laterValue, masked });
-      }
+      const columns = clashingColumns(first, claim, crossSource, claim.masked, differs);
       if (columns.length > 0) {
         return {
           firstDataset: first.dataset, firstMode: first.mode, firstIndex: first.recordIndex,
@@ -301,6 +322,29 @@ export class SeedLoadKeys {
       }
     }
     return undefined;
+  }
+
+  /**
+   * [#42086] The claims of `slot` a record of this load is judged against.
+   * This load's own claims are recorded only once their record wrote or
+   * matched its row, so each is live. The claims of the sources ahead are
+   * judged among themselves first, in list order, as one load of them would
+   * judge them: a record refused there (another source ahead of it, or an
+   * earlier dataset of its own source, gives the key another value) holds no
+   * key. `masked` is the object's masked set (the slot names one object), so
+   * a masked column is compared between two sources only, as in a load.
+   */
+  private liveClaims(slot: string, masked: ReadonlySet<string>, differs: SeedColumnValuesDiffer): SeedWriteClaim[] {
+    const live: SeedWriteClaim[] = [];
+    for (const candidate of this.claimsBySlot.get(slot) ?? []) {
+      if (candidate.ahead === true) {
+        const refused = live.some((first) => first.dataset !== candidate.dataset
+          && clashingColumns(first, candidate, first.source !== candidate.source, masked, differs).length > 0);
+        if (refused) continue;
+      }
+      live.push(candidate);
+    }
+    return live;
   }
 
   record(slot: string, claim: SeedWriteClaim): void {
@@ -380,7 +424,11 @@ export function crossDatasetSeedKeyRefusal(
       `Two packages' seed data write the row that key finds, so every load would write it twice, once with each ` +
       `value. The value of ${there} stays: it stands earlier in this environment's load order (the configured ` +
       `apps in their order, then the installed packages), and a restart or a configuration reorder that puts the ` +
-      `two the other way round keeps the other value once, then stays. Keep one value: one of the two packages ` +
+      `two the other way round keeps the other value once, then stays.` +
+      (conflict.firstAhead
+        ? ` This record is refused whether or not that record's own load has written its row here yet.`
+        : '') +
+      ` Keep one value: one of the two packages ` +
       `stops setting the column on this record, gives it the same value, or makes its dataset 'ignore'. data[n] ` +
       `is the dataset's position in this load's list of datasets, counted from 0.`,
   };

@@ -147,6 +147,48 @@ export interface AppPluginProjectContext {
 export type AppPluginSecurityMetadataRegistrar = 'app-plugin' | 'artifact-door';
 
 /**
+ * [#42086] L2 S5: the datasets of one `metadata:reloaded` payload that a
+ * hot-reload seeder has already taken, shared by every app's handler (each
+ * `AppPlugin` registers one, and the kernel fires them in turn on the same
+ * payload object), so a reload's dataset loads once.
+ */
+const HOT_RELOAD_TAKEN = new WeakMap<object, Set<unknown>>();
+function hotReloadSeedsTaken(payload: unknown): Set<unknown> {
+    if (!payload || typeof payload !== 'object') return new Set();
+    let taken = HOT_RELOAD_TAKEN.get(payload);
+    if (!taken) {
+        taken = new Set();
+        HOT_RELOAD_TAKEN.set(payload, taken);
+    }
+    return taken;
+}
+
+/**
+ * [#42086] L2 S5: one load per source (`_packageId`, or none) of a reload's
+ * new datasets, in the order the sources first appear; the results are
+ * summed into one, as one load would report them.
+ */
+async function loadHotReloadSeedsBySource(
+    seeds: readonly any[],
+    loadGroup: (group: any[], source: string | undefined) => Promise<any>,
+): Promise<{ summary: { totalInserted: number; totalUpdated: number; totalErrored: number }; errors: any[] }> {
+    const groups = new Map<string | undefined, any[]>();
+    for (const d of seeds) {
+        const source = typeof d?._packageId === 'string' && d._packageId !== '' ? d._packageId : undefined;
+        groups.set(source, [...(groups.get(source) ?? []), d]);
+    }
+    const total = { summary: { totalInserted: 0, totalUpdated: 0, totalErrored: 0 }, errors: [] as any[] };
+    for (const [source, group] of groups) {
+        const r = await loadGroup(group, source);
+        total.summary.totalInserted += r?.summary?.totalInserted ?? 0;
+        total.summary.totalUpdated += r?.summary?.totalUpdated ?? 0;
+        total.summary.totalErrored += r?.summary?.totalErrored ?? 0;
+        total.errors.push(...(r?.errors ?? []));
+    }
+    return total;
+}
+
+/**
  * AppPlugin
  *
  * Adapts a generic App Bundle (Manifest + Runtime Code) into a Kernel Plugin.
@@ -2699,8 +2741,14 @@ export class AppPlugin implements Plugin {
                 const artifactSeeds = (Array.isArray(meta?.data) ? meta.data : []).filter(
                     (d: any) => d?.object && Array.isArray(d.records),
                 );
-                const seeds = artifactSeeds.filter((d: any) => fresh.includes(d.object));
+                // [#42086] L2 S5: every app registers this handler, and an object
+                // new to the reloading app is new to every other app too. A
+                // reload's dataset loads once: the first handler to reach it
+                // takes it, and the others skip it.
+                const taken = hotReloadSeedsTaken(payload);
+                const seeds = artifactSeeds.filter((d: any) => fresh.includes(d.object) && !taken.has(d));
                 if (seeds.length === 0) return;
+                for (const d of seeds) taken.add(d);
 
                 const metadata = ctx.getService('metadata') as IMetadataService | undefined;
                 if (!metadata) {
@@ -2727,17 +2775,22 @@ export class AppPlugin implements Plugin {
                 const seedLocale = bootSeedLocale?.locale;
                 // [#34613] `loadStored`: a stored dataset declaring a retired
                 // `mode` is refused alone; the rest load.
-                const result = await seedLoader.loadStored({
-                    seeds,
-                    // [#42086] The apps loaded ahead of this one, as at boot:
-                    // found by this app's own entries on the shared list.
-                    ahead: readSeedDatasetsAhead(ctx, [...(this.mergedSeedDatasets ?? []), ...seeds]),
+                // [#42086] L2 S5: placed by each dataset's own source, not by
+                // the slot of the app whose handler took it: a stamped dataset
+                // is judged against the entries ahead of its package's slot on
+                // the shared list (one load per package), an unstamped one
+                // against those ahead of this app's own entries.
+                const result = await loadHotReloadSeedsBySource(seeds, (group, source) => seedLoader.loadStored({
+                    seeds: group,
+                    ahead: source === undefined
+                        ? readSeedDatasetsAhead(ctx, [...(this.mergedSeedDatasets ?? []), ...group])
+                        : readSeedDatasetsAhead(ctx, group, source),
                     config: {
                         // [#30081] No mode of its own — the spec default applies.
                         multiPass: true,
                         ...(seedLocale ? { locale: seedLocale } : {}),
                     },
-                });
+                }));
                 const { totalInserted, totalUpdated, totalErrored } = result.summary;
                 ctx.logger.info(
                     `[Seeder] Hot-reload seeded new object(s) ${fresh.join(', ')}: ` +
