@@ -47,7 +47,7 @@ vi.mock('../previews/useDatasetCatalog', () => ({
 import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
-import { validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
+import { DASHBOARD_FILTER_FIELD_UNKNOWN, validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
 import { DashboardWidgetInspector, datasetSwitchPatch, filterBindingFieldOptions } from './DashboardWidgetInspector';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
@@ -625,5 +625,95 @@ describe('DashboardWidgetInspector — a date filter offers date fields only', (
     options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
     expect(options.some((t) => t.includes('Industry'))).toBe(true);
     expect(options.some((t) => t.includes('Customer Since'))).toBe(true);
+  });
+});
+
+/**
+ * objectstack#42097 — a filter row stores the OBJECT FIELD a dimension reads,
+ * not the dimension's name. A binding resolves against the dataset's object
+ * (`globalFilters[].field`'s spec text), so where a dimension is named apart
+ * from its field (HotCRM's `close_quarter` over `close_date`, `period_week`
+ * and `period_month` over `entry_date`) the name Studio used to store was
+ * refused at publish as an unknown field.
+ */
+describe('DashboardWidgetInspector — a filter row stores the field a dimension reads (objectstack#42097)', () => {
+  const dims = [
+    { name: 'close_quarter', label: 'Close Quarter', type: 'date', field: 'close_date' },
+    { name: 'period_week', label: 'Week', type: 'date', field: 'entry_date' },
+    { name: 'period_month', label: 'Month', type: 'date', field: 'entry_date' },
+    { name: 'owner_hired', label: 'Owner Hired', type: 'date', field: 'owner.hired_on' },
+    { name: 'sector', label: 'Sector', type: 'string', field: 'industry' },
+    { name: 'region' },
+  ];
+
+  /** The server's verdict on a board whose widget binds `dateRange` to `field`. */
+  const dateBindingRefusals = (field: string) =>
+    validateWidgetBindings({
+      objects: [
+        { name: 'crm_owner', fields: [{ name: 'name', type: 'text' }, { name: 'hired_on', type: 'date' }] },
+        { name: 'crm_deal', fields: [
+          { name: 'close_date', type: 'date' },
+          { name: 'entry_date', type: 'date' },
+          { name: 'industry', type: 'select' },
+          { name: 'region', type: 'text' },
+          { name: 'owner', type: 'lookup', reference: 'crm_owner' },
+        ] },
+      ],
+      datasets: [{
+        name: 'deal_metrics', object: 'crm_deal', include: ['owner'],
+        dimensions: dims.map(({ name, field, type }) => ({ name, ...(field ? { field } : {}), ...(type === 'date' ? { type } : {}) })),
+        measures: [{ name: 'deal_count', aggregate: 'count' }],
+      }],
+      dashboards: [{
+        name: 'deals',
+        dateRange: { field: 'close_date', defaultRange: 'last_90_days' },
+        widgets: [{ id: 'w1', type: 'metric', dataset: 'deal_metrics', values: ['deal_count'], filterBindings: { dateRange: field } }],
+      }],
+    }).filter((f) => f.rule === DASHBOARD_FILTER_FIELD_UNKNOWN);
+
+  it('every row offers the object field, once per field; a dimension of no field offers its name', () => {
+    expect(filterBindingFieldOptions(dims, { type: 'dateRange' })).toEqual([
+      { value: 'close_date', label: 'Close Quarter' },
+      { value: 'entry_date', label: 'Week' },
+      { value: 'owner.hired_on', label: 'Owner Hired' },
+    ]);
+    expect(filterBindingFieldOptions(dims, { type: 'select' }).map((o) => o.value)).toEqual([
+      'close_date', 'entry_date', 'owner.hired_on', 'industry', 'region',
+    ]);
+  });
+
+  it('each Date-row value the picker offers draws no finding from the publish rule; the dimension name it used to store does', () => {
+    for (const { value } of filterBindingFieldOptions(dims, { type: 'dateRange' })) {
+      expect(dateBindingRefusals(value), value).toEqual([]);
+    }
+    // Firing control: the dimension name is no field of the object.
+    expect(dateBindingRefusals('close_quarter')).toHaveLength(1);
+  });
+
+  beforeEach(() => { semanticsStub.dimensions = dims; });
+  afterEach(() => { semanticsStub.dimensions = semanticsStub.initial; });
+
+  it('picking Close Quarter on the Date row writes filterBindings.dateRange = close_date', async () => {
+    const user = userEvent.setup();
+    const onPatch = vi.fn();
+    render(
+      <DashboardWidgetInspector
+        {...baseProps}
+        draft={{
+          dateRange: { field: 'entry_date', defaultRange: 'last_90_days' },
+          widgets: [widget({ dataset: 'sales_pipeline' })],
+        }}
+        selection={{ kind: 'widget', id: 'w1' }}
+        onPatch={onPatch}
+      />,
+    );
+    await user.click(within(screen.getByTestId('widget-filter-binding-dateRange')).getByRole('combobox'));
+    const options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.filter((t) => t.includes('Sector'))).toEqual([]);
+    await user.click(screen.getAllByRole('option').find((o) => (o.textContent ?? '').includes('Close Quarter'))!);
+    expect(onPatch).toHaveBeenLastCalledWith({
+      widgets: [expect.objectContaining({ id: 'w1', filterBindings: { dateRange: 'close_date' } })],
+    });
+    expect(dateBindingRefusals('close_date')).toEqual([]);
   });
 });
