@@ -159,6 +159,10 @@ vi.mock('@object-ui/fields', async (importOriginal) => {
 });
 
 import { RecordDetailView } from './RecordDetailView';
+// The record page's permission reads load this evaluator through a dynamic
+// import (`evalPermissionsLoader`). Loaded here, at module top, so its first
+// load is paid during collection and never inside a case's clocked window.
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT = 'os_7190_task';
 const REF = 'os_7190_person';
