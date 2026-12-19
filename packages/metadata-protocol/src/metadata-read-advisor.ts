@@ -31,9 +31,11 @@
  * logged once per advisor and type, and that advisor is not asked about that
  * type again for {@link READ_ADVISOR_COOLDOWN_MS}.
  *
- * `code`: the spec's `MetadataValidationResult.warnings[]` entry is
- * `{ path, message }` today, so the served entry carries those two only; an
- * advisory's `code` is not served until that entry admits one.
+ * `code`: an advisory's rule id is served as the warning's `code`
+ * (`MetadataValidationResult.warnings[]`); an advisory without one is served
+ * without one. Dedupe stays on path and message: the first entry for a path
+ * and message wins as it is, `code` and all, so a later advisory that differs
+ * only in its `code` is dropped and its `code` is not merged in.
  */
 
 import {
@@ -161,8 +163,14 @@ export async function askReadAdvisor(
             recordAdvisorFailure(advisor, type, 'its answer is not a list');
             return [];
         }
-        return answer.filter((entry): entry is MetadataReadAdvisory =>
-            isRec(entry) && typeof entry.path === 'string' && typeof entry.message === 'string' && entry.message.trim() !== '');
+        return answer.flatMap((entry): MetadataReadAdvisory[] => {
+            if (!isRec(entry) || typeof entry.path !== 'string' || typeof entry.message !== 'string'
+                || entry.message.trim() === '') return [];
+            // A `code` that is not a non-empty string is left off; the
+            // advisory itself is still served.
+            const code = typeof entry.code === 'string' && entry.code.trim() !== '' ? entry.code : undefined;
+            return [{ path: entry.path, message: entry.message, ...(code !== undefined ? { code } : {}) }];
+        });
     } catch (error) {
         const reason = (error as { message?: string } | null)?.message ?? String(error);
         if (advisor) recordAdvisorFailure(advisor, type, reason);
@@ -177,8 +185,10 @@ export async function askReadAdvisor(
 /**
  * Fold advisories into a verdict's `warnings`, as `withPublishAdvisories` folds
  * the gate's: `valid` and `errors` untouched (`valid: true` when there was no
- * verdict), an entry whose path and message a warning already carries not
- * repeated, and `diagnostics` itself returned when nothing is added.
+ * verdict), an advisory's `code` served on its entry, an entry whose path and
+ * message a warning already carries not repeated whatever its `code` (the
+ * first one wins as it is), and `diagnostics` itself returned when nothing is
+ * added.
  */
 export function withReadAdvisories(
     diagnostics: MetadataDiagnostics | undefined,
@@ -188,9 +198,13 @@ export function withReadAdvisories(
     const findingKey = (entry: { path: string; message: string }) => JSON.stringify([entry.path, entry.message]);
     const prior = diagnostics?.warnings ?? [];
     const seen = new Set(prior.map(findingKey));
-    const added: Array<{ path: string; message: string }> = [];
+    const added: Array<{ path: string; message: string; code?: string }> = [];
     for (const advisory of advisories) {
-        const entry = { path: advisory.path, message: advisory.message };
+        const entry = {
+            path: advisory.path,
+            message: advisory.message,
+            ...(advisory.code !== undefined ? { code: advisory.code } : {}),
+        };
         const key = findingKey(entry);
         if (seen.has(key)) continue;
         seen.add(key);

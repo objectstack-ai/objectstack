@@ -38,7 +38,7 @@
 | :--- | :--- | :--- | :--- |
 | **valid** | `boolean` | ✅ | Whether the metadata is valid |
 | **errors** | `{ path: string; message: string; code?: string }[]` | optional | Validation errors |
-| **warnings** | `{ path: string; message: string }[]` | optional | Validation warnings |
+| **warnings** | `{ path: string; message: string; code?: string }[]` | optional | Validation warnings |
 
 
 ---
