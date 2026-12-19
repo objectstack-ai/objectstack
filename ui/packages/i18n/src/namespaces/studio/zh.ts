@@ -1737,7 +1737,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.skillRefused.unreadable': '（暂时无法检查）',
   'engine.form.skillFlagged': '{skill}：{hint}',
   'engine.form.skillRefusedHint.not-found': '本环境中没有这个技能。请先创建或发布它，或把它从列表中移除。',
-  'engine.form.skillRefusedHint.inactive': '这个技能在本应用中已停用，AI 智能体运行时会失败。请重新启用它，或把它移除。',
+  'engine.form.skillRefusedHint.inactive': '这个技能在智能体所属的应用中已停用（不属于任何应用的智能体，则是在本环境中停用），AI 智能体运行时会失败。请重新启用它，或把它移除。',
   'engine.form.skillRefusedHint.outside-closure': '本应用用不到这个技能：它不在本应用、本应用依赖的应用或内置技能里。如果它来自另一个应用，请让本应用依赖那个应用；否则请改选本应用能用的技能。',
   'engine.form.skillRefusedHint.ambiguous-in-closure': '本应用能用的范围里有不止一个同名技能，运行时无法确定用哪一个。请只保留一个，或改选其他技能。',
   'engine.form.skillRefusedHint.wrong-surface': '这个技能只用于搭建应用，AI 智能体只能使用问答类技能。请改选其他技能。',

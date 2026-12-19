@@ -341,6 +341,23 @@ const CASES: Array<{ rule: string; type: string; item: { name: string } & Record
         },
     },
     {
+        // A date filter re-targeted onto a field that holds no date (`name`,
+        // a text field the object does have): the runtime compares it against
+        // ISO dates and the widget silently read zero, yet it saved and
+        // published. The same rule refuses it, at the same seams.
+        rule: 'dashboard-filter-field-unknown',
+        type: 'dashboard',
+        item: {
+            name: 'deal_date_board',
+            label: 'Deal Date Board',
+            dateRange: { defaultRange: 'last_90_days' },
+            widgets: [{
+                id: 'kpi_deals', type: 'metric', title: 'Deals', dataset: 'deals_live',
+                values: ['deal_count'], filterBindings: { dateRange: 'name' },
+            }],
+        },
+    },
+    {
         // [#27445] Not one of #26707's six: a widget `filterBindings` key that
         // names no filter the dashboard declares (`regoin` for `region`). It
         // saved, read valid:true and PUBLISHED before; the new rule's verdict

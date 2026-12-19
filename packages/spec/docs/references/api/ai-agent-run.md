@@ -10,6 +10,7 @@ agent's page in Studio, and reads the agent's past runs beside it.
 |:--|:--|:--|:--|
 | POST | `/api/v1/ai/agents/:agentName/run`  | [`AiAgentRunResponseSchema](AiAgentRunRequestSchema`) |
 | GET  | `/api/v1/ai/agents/:agentName/runs` | [`AiAgentRunsResponseSchema](AiAgentRunsQuerySchema` (query)) |
+| GET  | `/api/v1/ai/agents/:agentName/web-search` | none | `AiAgentWebSearchAvailabilitySchema` |
 
 Like the other `/api/v1/ai/**` shapes, these describe the wire and not a
 protocol this repository serves. The producer is cloud's AI service
@@ -28,7 +29,7 @@ SERVICE_UNAVAILABLE before the AI routes are published. A deployment whose
 AI service predates these routes answers 404 ROUTE_NOT_FOUND (the
 dispatcher's code), which the panel reads the same way as 501.
 
-**Who may call.** Both routes are for the people who may author the agent
+**Who may call.** All three routes are for the people who may author the agent
 (ADR-0164 D3: the `manage_metadata` capability). Anyone else is refused 403
 PERMISSION_DENIED. A run acts as the person who called it (ADR-0164 D5): their
 grants decide every read and the write, and the agent holds none of its own.
@@ -44,8 +45,8 @@ reason where `AiAgentRunRefusalReasonSchema` names one; it costs nothing.
 ## TypeScript Usage
 
 ```typescript
-import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema } from '@objectstack/spec/api';
-import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter } from '@objectstack/spec/api';
+import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema, AiAgentWebSearchAvailabilitySchema, AiAgentWebSearchUnavailableCauseSchema } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter, AiAgentWebSearchAvailability, AiAgentWebSearchUnavailableCause } from '@objectstack/spec/api';
 
 // Validate data
 const result = AiAgentRunSchema.parse(data);
@@ -399,6 +400,50 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 
 * `background`
 * `test_panel`
+
+
+---
+
+## AiAgentWebSearchAvailability
+
+### Union Options
+
+This schema accepts one of the following structures:
+
+#### Option 1
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **asks** | `boolean` | ✅ | Whether the agent's published definition sets webSearch; false when there is none to read: never published, a published record that no longer parses, or no agent of that name |
+| **available** | `true` | ✅ | A run of this agent can search the web in this environment |
+
+---
+
+#### Option 2
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **asks** | `boolean` | ✅ | Whether the agent's published definition sets webSearch; false when there is none to read: never published, a published record that no longer parses, or no agent of that name |
+| **available** | `false` | ✅ | A run of this agent cannot search the web in this environment |
+| **cause** | `Enum<'setting_off' \| 'setting_unreadable' \| 'provider_unsupported'>` | ✅ | Why not: which fix applies |
+| **message** | `string` | ✅ | The host's English sentence for the cause, worded for a refused run; for logs and as a fallback. A client words its own line from cause instead. It names no model |
+
+---
+
+
+---
+
+## AiAgentWebSearchUnavailableCause
+
+### Allowed Values
+
+* `setting_off`
+* `setting_unreadable`
+* `provider_unsupported`
 
 
 ---

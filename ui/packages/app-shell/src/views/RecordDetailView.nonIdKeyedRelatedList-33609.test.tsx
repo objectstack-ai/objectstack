@@ -63,6 +63,8 @@ import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { recordPageRelatedLists } from './recordPagePayload';
 
 const BASE = 'http://test.local';
@@ -293,10 +295,12 @@ describe('objectstack#33609 — a related list keyed by a parent lookup does not
     expect(screen.queryByText('无法加载此记录')).toBeNull();
     expect(screen.getByText('Order one')).toBeInTheDocument();
 
-    // One page request, naming the id-keyed list only.
+    // The first paint's page request names no list; its follow-up
+    // (objectstack#41788) names the id-keyed list only.
     const pages = held.filter(isPage);
-    expect(pages).toHaveLength(1);
-    expect(pages[0].body.related.map((r: any) => [r.object, r.field])).toEqual([[TASK, 'order']]);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].body.related).toEqual([]);
+    expect(pages[1].body.related.map((r: any) => [r.object, r.field])).toEqual([[TASK, 'order']]);
 
     // The id-keyed list draws its rows (its total is the payload's; a full
     // list past the payload's three rows reads its own window, as before).
