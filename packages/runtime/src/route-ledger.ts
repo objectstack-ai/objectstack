@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 165 rows.
+ * CENSUS (generated): this list holds 166 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -522,6 +522,18 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '`manage_metadata` (`metaWriteCapabilityVerdict`; a delegated administrator is refused 403) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s permission-set editor. Pinned in '
       + '`domains/permission-set-adjustment*.test.ts`' },
+  // [ADR-0168, epic phase 2] The access-impact door, beside the adjustment door.
+  { route: 'POST /security/access-impact', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 epic phase 2 — who a proposed access change takes something from or gives something to, per person, before it '
+      + 'is saved. Body `AccessImpactRequestSchema`: exactly one of `positionExtension` (a proposed `position_extension` body), '
+      + '`permissionSet: { name, package?, content }` (the set as edited, whole — the adjustment door\'s `permissionSet` body) or '
+      + '`sharingModel: { object, sharingModel }`, and the page `limit` (default 50, at most 200) / `offset`. Answer '
+      + '`AccessImpactAnswerSchema`: `total` people changed, `counts`, the page of `people` (lost, gained, remaining sources), '
+      + '`truncated`, `holdersComplete`, `notices`, `rowLevelRules`. READ-ONLY: POST only because the proposal is a body; it writes '
+      + 'no metadata row, history row or cache entry. 400 `VALIDATION_ERROR` with `reason` for a proposal no saving door would take; '
+      + '404 for an unknown position, set or object. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
+      + 'refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK surface: its caller '
+      + 'is Setup\'s save dialogs. Pinned over HTTP in `access-impact-door.http.pin.test.ts`' },
 
   // ── keys ──────────────────────────────────────────────────────────────────
   { route: 'POST /keys', domain: '/keys', disposition: 'sdk', client: 'keys.create',

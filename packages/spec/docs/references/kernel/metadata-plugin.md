@@ -395,7 +395,7 @@ const result = MetadataBulkResultSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **valid** | `boolean` | ✅ | Whether the metadata is valid |
 | **errors** | `{ path: string; message: string; code?: string }[]` | optional | Validation errors |
-| **warnings** | `{ path: string; message: string }[]` | optional | Validation warnings |
+| **warnings** | `{ path: string; message: string; code?: string }[]` | optional | Validation warnings |
 
 ### Nested Shape: `MetadataValidationResult.errors[number]`
 
@@ -411,6 +411,7 @@ const result = MetadataBulkResultSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **path** | `string` | ✅ | JSON path to the field |
 | **message** | `string` | ✅ | Warning description |
+| **code** | `string` | optional | Warning code |
 
 
 ---
