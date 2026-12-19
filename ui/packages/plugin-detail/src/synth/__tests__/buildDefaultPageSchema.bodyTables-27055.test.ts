@@ -346,3 +346,36 @@ describe("the record's own fields lead the Overview, its master-detail tables fo
     expect(columns.related.map((n: any) => n.properties.objectName)).toEqual(['meeting_todo']);
   });
 });
+
+describe('a body table reads the placing group\'s tableColumns; its tab keeps columns (objectstack#41414)', () => {
+  const def = {
+    name: 'quote',
+    fields: { name: { type: 'text', label: 'Name', group: 'basic' } },
+    fieldGroups: [
+      { key: 'basic', label: 'Basic' },
+      { key: 'lines', label: 'Lines', relatedList: 'quote_line_item' },
+    ],
+  };
+  const lines = { ...LINES, keepsTab: true, columns: ['product', 'amount'], tableColumns: ['product', 'quantity', 'amount'] };
+  const columnsOf = (nodes: any[]) =>
+    nodes.filter((n) => n.type === 'record:related_list').map((n) => n.properties.columns);
+
+  it('the overview\'s table draws tableColumns, the tab draws columns', () => {
+    const tabs = buildDefaultTabs(def, { related: [lines, TASKS] });
+    expect(columnsOf(items(tabs)[0].children)).toEqual([['product', 'quantity', 'amount']]);
+    expect(columnsOf(tabOf(tabs, 'related:quote_line_item.quote').children)).toEqual([['product', 'amount']]);
+  });
+
+  it('a field tab that takes the group draws tableColumns too (objectstack#41075)', () => {
+    const tabbed = { ...def, fieldTabs: [{ key: 'lines', groups: ['lines'] }] };
+    const tabs = buildDefaultTabs(tabbed, { related: [lines, TASKS] });
+    expect(columnsOf(tabOf(tabs, 'fields:lines').children)).toEqual([['product', 'quantity', 'amount']]);
+  });
+
+  it('CONTROL — without tableColumns the table and its tab both draw columns, as before', () => {
+    const { tableColumns: _none, ...plain } = lines;
+    const tabs = buildDefaultTabs(def, { related: [plain, TASKS] });
+    expect(columnsOf(items(tabs)[0].children)).toEqual([['product', 'amount']]);
+    expect(columnsOf(tabOf(tabs, 'related:quote_line_item.quote').children)).toEqual([['product', 'amount']]);
+  });
+});

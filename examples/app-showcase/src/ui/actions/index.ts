@@ -426,8 +426,9 @@ export const SubmitForSignoffAction = defineAction({
  *
  * The console sends the click through the REST action door, which relays the
  * door's PDF byte for byte (`Content-Disposition: attachment`), and saves it
- * as a download under the print's file name. Over MCP `run_action` the same
- * action answers `502`: a tool result cannot carry a file.
+ * as a download under the print's file name. Over MCP `run_action` and the
+ * host door `dispatchAction` the same action answers `502`: neither a tool
+ * result nor a dispatch result can carry a file.
  *
  * Its availability is the user's access to the record: a row or a record the
  * user cannot read is not shown to them, and a page is never gated apart from

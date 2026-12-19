@@ -130,6 +130,10 @@
  *     `{ list, label, columns }` wins over the FK's `relatedListTitle` /
  *     `relatedListColumns`, for every list that entry names first, wherever
  *     the list is drawn (its tab, or the body table a field group places).
+ *   - A BODY TABLE's own COLUMNS (objectstack#41414): the placing field
+ *     group's `tableColumns` ride the list as `tableColumns`, which the
+ *     record page draws on the table the group places in place of `columns`;
+ *     the list's tab keeps `columns`.
  *   - A child object the data API does not expose (`enable.apiEnabled:
  *     false`, e.g. a credential or device table) yields no record-page list:
  *     every read of its records answers `404 OBJECT_API_DISABLED`. The
@@ -171,6 +175,14 @@ export interface DerivedRelatedList {
   title?: string;
   /** Explicit columns override from `relatedListColumns` (else auto-derived by the renderer). */
   columns?: any[];
+  /**
+   * objectstack#41414 — a BODY TABLE's own columns: the placing field group's
+   * `tableColumns` (child field names; ruling 7732150933 Q4, naming record
+   * 7833254308). They replace `columns` on the table the group places, and
+   * only there: the list's tab keeps `columns` (the `relatedLists` entry's,
+   * else the FK's `relatedListColumns`). Absent when the group declares none.
+   */
+  tableColumns?: string[];
   /**
    * The list's own declared SCOPE, from `relatedListFilter` on the FK field
    * (objectui#4664). A spec `FilterCondition` — the canonical Query-DSL object
@@ -573,6 +585,19 @@ export interface DeriveRelatedListsOptions {
 }
 
 /**
+ * objectstack#41414 — `tableColumns` of the first of a parent's field groups
+ * that places the related list `child.field` (`fieldGroupsPlaceRelationship`:
+ * a bare child name names every FK of that child, `object.field` one), the
+ * group whose table the page draws; `undefined` when that group declares none.
+ */
+function placingGroupTableColumns(fieldGroups: unknown, child: string, field: string): string[] | undefined {
+  if (!Array.isArray(fieldGroups)) return undefined;
+  const group = fieldGroups.find((g) => fieldGroupsPlaceRelationship([g], child, field)) as { tableColumns?: unknown } | undefined;
+  const columns = group?.tableColumns;
+  return Array.isArray(columns) && columns.length > 0 && columns.every((c) => typeof c === 'string') ? (columns as string[]) : undefined;
+}
+
+/**
  * Derive the detail-page related lists for `objectDef` from the full object
  * registry. Returns the lists `objectDef.relatedLists` names first, in that
  * order, then the rest in discovery order (objectstack#41409: child objects as
@@ -695,6 +720,9 @@ export function deriveRelatedLists(
       const isBody = isBodyTableRelationship(fieldDef, {
         placedByGroup: fieldGroupsPlaceRelationship(objectDef.fieldGroups, child.name, fieldName),
       });
+      // objectstack#41414 — the first group placing this list (the one that
+      // draws it) may declare the table's own columns.
+      const tableColumns = isBody ? placingGroupTableColumns(objectDef.fieldGroups, child.name, fieldName) : undefined;
       const entry: Working = {
         childObject: child.name,
         childLabel,
@@ -719,6 +747,7 @@ export function deriveRelatedLists(
         ...(Array.isArray(fieldDef.relatedListColumns) && fieldDef.relatedListColumns.length > 0
           ? { columns: fieldDef.relatedListColumns }
           : {}),
+        ...(tableColumns ? { tableColumns } : {}),
         // `relatedListFilter` (objectui#4664). The same declared-vs-absent
         // discrimination its two siblings above do — a plain non-empty object
         // is a declaration, anything else is silence. This is NOT a tolerant
