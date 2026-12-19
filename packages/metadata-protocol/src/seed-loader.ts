@@ -2304,8 +2304,8 @@ export class SeedLoaderService implements ISeedLoaderService {
     /**
      * [#41986] The columns this dataset's records are never compared by
      * against another dataset's: `id`, the roll-ups and the masked columns
-     * the replay compare skips, the reference and pointer (`referenceVia`)
-     * columns (a natural key and an id find one row), and the create-only
+     * the replay compare skips, the reference and pointer (`text` with
+     * `referenceVia`) columns (a natural key and an id find one row), and the create-only
      * columns no replay writes.
      */
     const crossDatasetUncompared = new Set<string>(['id', ...summaryFields, ...comparands.masked, ...createOnlyColumns]);
@@ -2316,11 +2316,14 @@ export class SeedLoaderService implements ISeedLoaderService {
         const type = (fieldDef as { type?: unknown } | null | undefined)?.type;
         if (type === 'lookup' || type === 'master_detail' || type === 'user') crossDatasetUncompared.add(fieldName);
       }
-      // A pointer column (`text` with `referenceVia`) holds a reference too: a
-      // natural key and an id resolve to one row, so it is not compared either.
+      // A pointer column (`text` with `referenceVia`, the predicate the pointer
+      // pass above reads) holds a reference too: a natural key and an id
+      // resolve to one row, so it is not compared either.
       for (const [fieldName, fieldDef] of Object.entries(definitionFields as Record<string, unknown>)) {
-        const via = (fieldDef as { referenceVia?: unknown } | null | undefined)?.referenceVia;
-        if (typeof via === 'string' && via !== '') crossDatasetUncompared.add(fieldName);
+        const def = fieldDef as { type?: unknown; referenceVia?: unknown } | null | undefined;
+        if (def?.type === 'text' && typeof def.referenceVia === 'string' && def.referenceVia !== '') {
+          crossDatasetUncompared.add(fieldName);
+        }
       }
     }
     /** [#41986] Whether two values of a column leave the row changed on a replay: the replay's own compare. */

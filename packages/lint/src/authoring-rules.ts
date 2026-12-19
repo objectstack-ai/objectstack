@@ -2379,9 +2379,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // on the runtime `seed` door. [#41986] It also judges two writing datasets of
   // one object in one package that name one key and set a column both name to
   // different values (they rewrote the row on every load). On a composed
-  // multi-package stack that half runs in the per-package pass only: the
-  // union run leaves a dataset a package body carries to it, so two packages
-  // are never judged against each other here. It needs the package's other
+  // multi-package stack a dataset a package body carries is judged in the
+  // per-package pass only: the union run leaves it to that pass, recognising
+  // it by content (the flattened copy of an additive stack included), so two
+  // packages are never judged against each other here and every door answers
+  // alike; top-level datasets no body carries are judged together by the
+  // union run. It needs the package's other
   // datasets, so the runtime door, which sees the one `seed` item being
   // written, cannot judge it: there the load refuses it instead, for datasets
   // of one source (one `_packageId`, or none).

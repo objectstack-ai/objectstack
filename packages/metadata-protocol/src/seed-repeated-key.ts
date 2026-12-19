@@ -113,13 +113,18 @@ export function repeatedSeedKeyRefusal(
  * Measured through real registration (`AppPlugin` on a `LiteKernel`): two
  * single-package config apps reach the shared seed list stamped with their own
  * ids, and so do the bodies of a `composeStacks(…, { manifest: 'preserve' })`
- * artifact, so their datasets are never judged together, at boot or on the
- * per-organization replay. An additive multi-package artifact (its definitions
- * flattened at the top level as well as in `packages[]`) seeds from the
- * top-level copies, which registration leaves unstamped: every package of it
- * is one source here, and a clash between two of its packages is refused.
- * A clash between two stamped packages is not refused, and that row is still
- * written twice, once with each value, on every load: no spec text says which
+ * artifact that carries no flattened top level, so their datasets are never
+ * judged together, at boot or on the per-organization replay. The additive
+ * shape (top-level `data` beside `packages[]`, which `'preserve'` emits
+ * whenever an input has no manifest or the bodies do not reproduce the
+ * flattened half) seeds from the top-level copies. Booted from its built
+ * artifact those copies are separate objects registration leaves unstamped:
+ * every package of it is one source here, and a clash between two of its
+ * packages is refused. Booted from source, the copies are the very objects
+ * registration stamps in place, so its packages are judged apart. A top-level
+ * dataset no package body carries is unstamped at either boot. A clash
+ * between two stamped packages is not refused, and that row is still written
+ * twice, once with each value, on every load: no spec text says which
  * package's value wins.
  *
  * Not judged either: two datasets whose `env` lists share no environment, or
@@ -135,13 +140,14 @@ export function repeatedSeedKeyRefusal(
  * expression, a list, an object or a file reference on either side is not
  * compared. Never compared: `id`, a roll-up (`summary`) column, a column the
  * read path masks (`secret`, `password`), a reference column and a pointer
- * column (`text` with `referenceVia`; the load resolves a natural key and an
+ * column (a `text` field with `referenceVia`; the load resolves a natural key and an
  * id to one row), and a column either dataset writes on create only
  * (`columns.<name>.applyOn: 'create'`). The refusal names only compared
  * columns, so a masked column's value is never printed. Never compared is not
  * settled: two datasets that name two different targets in one reference
- * column, or set a masked column to two values (or one of them blanks it),
- * still rewrite the row on every load, and are not refused.
+ * column or one pointer column, or set a masked column to two values (or one
+ * of them blanks it), still rewrite the row on every load, and are not
+ * refused.
  *
  * A record holds its key only once the load knows it wrote or matched its row:
  * a record dropped further down (an unresolvable reference, a write that

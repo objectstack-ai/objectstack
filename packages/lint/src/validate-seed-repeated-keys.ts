@@ -53,9 +53,22 @@
  *   between two packages is reported by neither, and a clash inside one
  *   package by that package's run, naming the dataset by its index in that
  *   package's `data`;
- * - a top-level dataset no package body carries (an additive artifact's
- *   flattened copy) is judged with the other such datasets as one source,
- *   as the load judges those copies, which registration leaves unstamped.
+ * - the additive shape (top-level `data` beside `packages[]`, which
+ *   `composeStacks(…, { manifest: 'preserve' })` emits whenever an input has
+ *   no manifest or the bodies do not reproduce the flattened half): a
+ *   top-level dataset that is a copy of a body's dataset, matched by content
+ *   at every door alike, is that package's, and is judged in its run only; a
+ *   top-level dataset no body carries is judged with the other such datasets
+ *   as one source, by the union run, naming the dataset by its index in the
+ *   top-level `data` (the flattened list, the copies included).
+ *
+ * That is the load of a composition booted from source, where the flattened
+ * copies are the very objects registration stamps with their package, and
+ * the datasets no body carries stay unstamped. A boot of the BUILT additive
+ * artifact seeds from the top-level copies, which are separate and unstamped,
+ * so there a clash between two packages' copies (or between a copy and a
+ * dataset no body carries) is refused as one source: author time is looser
+ * than that load until the copies are stamped too (#42071).
  *
  * Left alone, because they settle: the same key with columns the two records
  * do not share, equal values, and any pair with an `ignore` dataset. Two
@@ -66,7 +79,8 @@
  * the field are declared (in this stack, or in a sibling package of the
  * artifact's `packages[]`), the field is one the load compares by value, and
  * both values are literals of one type, compared as the load compares them:
- * `null` and `''` are one blank, and on a numeric or boolean field a
+ * `null` compares with any literal, two values of two types are not compared,
+ * and `null` and `''` are one blank; on a numeric or boolean field a
  * whitespace-only string is that blank too (the write door stores every blank
  * of those types as `null`). So nothing is compared on an object no package
  * declares, nor on `id`, a reference field, a pointer column (`text` with
@@ -81,9 +95,9 @@
  * sees no second dataset: there the load is the judge.
  *
  * Never compared is not settled: two datasets that name two different targets
- * in one reference column, or set a masked column to two values (or one of
- * them blanks it), still rewrite the row on every load, as two stamped
- * packages that clash do; neither door refuses them.
+ * in one reference column or one pointer column, or set a masked column to
+ * two values (or one of them blanks it), still rewrite the row on every load,
+ * as two stamped packages that clash do; neither door refuses them.
  */
 
 import { NON_TEXT_STORED_VALUE_TYPES, isMaskedOnReadFieldType } from '@objectstack/spec/data';
@@ -148,13 +162,20 @@ const isLiteral = (v: unknown): boolean =>
 const isBlank = (v: unknown, blankAsWhitespace: boolean): boolean =>
   v === null || v === '' || (blankAsWhitespace && typeof v === 'string' && v.trim() === '');
 
-/** Whether two authored values are different literals (`false` when equal or not comparable). */
+/**
+ * Whether two authored values are different literals (`false` when equal or
+ * not comparable). "One type" is asked before "blank", as the load asks it
+ * (`seedLiteralsComparable`): `null` compares with any literal, and otherwise
+ * two values of two types are not compared, so a blank string (`''`, or a
+ * whitespace-only one on a number or boolean field) against a number or a
+ * boolean is not read as a difference.
+ */
 function literalsDiffer(first: unknown, later: unknown, blankAsWhitespace: boolean): boolean {
   if (!isLiteral(first) || !isLiteral(later)) return false;
+  if (first !== null && later !== null && typeof first !== typeof later) return false;
   const firstBlank = isBlank(first, blankAsWhitespace);
   const laterBlank = isBlank(later, blankAsWhitespace);
   if (firstBlank || laterBlank) return firstBlank !== laterBlank;
-  if (typeof first !== typeof later) return false;
   return first !== later;
 }
 
@@ -178,9 +199,10 @@ function comparableFieldsOf(stack: AnyRec, object: string): ComparableFields {
     if (name === 'id' || !isRec(field) || typeof field.type !== 'string') continue;
     if (UNCOMPARED_FIELD_TYPES.has(field.type) || RELATIONSHIP_FIELD_TYPES.has(field.type)) continue;
     if (isMaskedOnReadFieldType(field.type, declared.managedBy)) continue;
-    // A pointer column (`text` with `referenceVia`) holds a reference too: a
-    // natural key and an id resolve to one row, so the load does not compare it.
-    if (typeof field.referenceVia === 'string' && field.referenceVia !== '') continue;
+    // A pointer column (`text` with `referenceVia`, the loader's own pointer
+    // predicate) holds a reference too: a natural key and an id resolve to one
+    // row, so the load does not compare it.
+    if (field.type === 'text' && typeof field.referenceVia === 'string' && field.referenceVia !== '') continue;
     fields.set(name, NON_TEXT_STORED_VALUE_TYPES.has(field.type));
   }
   return fields;
@@ -202,28 +224,92 @@ function packageBodiesOf(stack: AnyRec): AnyRec[] {
 }
 
 /**
+ * A deterministic text of a dataset, object keys sorted, so two copies of one
+ * dataset compare equal whichever door made them: a schema parse (`os
+ * validate`, `os build`, `os verify`) hands the rule a flattened copy and a
+ * body copy that are two objects, and `os lint`, which never parses, hands it
+ * the one object composition put in both places. The same reading the
+ * composer uses to decide whether the bodies reproduce the flattened half
+ * (`stableCollectionIdentity`, `@objectstack/spec`'s `composeStacks`). A
+ * callable reads as one token and a cycle as `[circular]`; never throws.
+ */
+function datasetIdentity(dataset: unknown): string {
+  if (isRec(dataset)) {
+    const cached = identityCache.get(dataset);
+    if (cached !== undefined) return cached;
+  }
+  const seen = new WeakSet<object>();
+  const encode = (v: unknown): unknown => {
+    if (typeof v === 'function') return '[function]';
+    if (typeof v === 'bigint') return `${v}n`;
+    if (v === null || typeof v !== 'object') return v;
+    if (seen.has(v as object)) return '[circular]';
+    seen.add(v as object);
+    if (Array.isArray(v)) return v.map(encode);
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(v as AnyRec).sort()) out[key] = encode((v as AnyRec)[key]);
+    return out;
+  };
+  let text: string;
+  try {
+    text = JSON.stringify(encode(dataset)) ?? 'undefined';
+  } catch {
+    text = '[unserializable]';
+  }
+  if (isRec(dataset)) identityCache.set(dataset, text);
+  return text;
+}
+const identityCache = new WeakMap<object, string>();
+
+/** Whether two lists of datasets are, item for item and in order, the same datasets. */
+function sameDatasets(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  return a.every((dataset, i) => datasetIdentity(dataset) === datasetIdentity(b[i]));
+}
+
+/**
  * [#41986] Which datasets of `stack.data` the cross-dataset half judges here,
- * so that two package bodies are never judged against each other.
+ * so that two package bodies are never judged against each other. Read from
+ * content, never from object identity, so every door answers the same for one
+ * stack whether it parsed it or not.
  *
  * - No `packages[]`: the stack is one package, and every dataset is judged.
- * - `stack.data` IS one package body's `data` (the per-package pass hands the
- *   rule one body, with the artifact's `packages[]` as resolution context):
- *   one package, every dataset judged.
- * - Otherwise the stack is the artifact's union: a dataset a package body
- *   carries (the union fold reuses the body's own dataset objects) is left to
- *   the per-package pass, which judges it with its own package's datasets
- *   only; a dataset no body carries (a flattened top level, read as one
- *   source, as the load reads its unstamped copies) is judged with the other
- *   such datasets.
+ * - One package's run: the per-package pass hands the rule one body as a
+ *   stack whose `manifest` IS that body (`packageBodyAsStack`), so its
+ *   `manifest.data` and its `data` are, item for item, one body's `data`.
+ *   Every dataset is judged.
+ * - Otherwise the stack is the artifact's union. A dataset a package body
+ *   carries, matched by content (each body dataset matches one top-level
+ *   dataset at most), is left to that package's run: in an option-B stack
+ *   that is every dataset the fold brought in, and in an additive stack
+ *   (top-level `data` beside `packages[]`) every flattened copy of a body's
+ *   dataset. A top-level dataset no body carries belongs to no package and
+ *   is judged with the other such datasets, as one source.
  */
-function judgedAcrossDatasets(stack: AnyRec): (dataset: unknown) => boolean {
+function judgedAcrossDatasets(stack: AnyRec): (index: number) => boolean {
   const bodies = packageBodiesOf(stack);
-  if (bodies.length === 0 || bodies.some((body) => body.data === stack.data)) return () => true;
-  const packageOwned = new Set<unknown>();
+  if (bodies.length === 0) return () => true;
+  const own = stack.data;
+  if (isRec(stack.manifest) && sameDatasets(stack.manifest.data, own)
+    && bodies.some((body) => sameDatasets(body.data, own))) return () => true;
+  const carried = new Map<string, number>();
   for (const body of bodies) {
-    if (Array.isArray(body.data)) for (const dataset of body.data) packageOwned.add(dataset);
+    if (!Array.isArray(body.data)) continue;
+    for (const dataset of body.data) {
+      const id = datasetIdentity(dataset);
+      carried.set(id, (carried.get(id) ?? 0) + 1);
+    }
   }
-  return (dataset) => !packageOwned.has(dataset);
+  const judged = new Set<number>();
+  if (Array.isArray(own)) {
+    own.forEach((dataset: unknown, index: number) => {
+      const id = datasetIdentity(dataset);
+      const left = carried.get(id) ?? 0;
+      if (left > 0) carried.set(id, left - 1);
+      else judged.add(index);
+    });
+  }
+  return (index) => judged.has(index);
 }
 
 /** Whether two declared scopes share no entry (absent = every entry; case-insensitive). */
@@ -278,7 +364,7 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
 
     const createOnly = createOnlyColumnsOf(dataset);
     const comparable = comparableFieldsOf(stack, object);
-    const across = judgedAcross(dataset);
+    const across = judgedAcross(di);
     const env = dataset.env ?? ALL_ENVS;
 
     recordsOf(dataset.records).forEach((record, ri) => {

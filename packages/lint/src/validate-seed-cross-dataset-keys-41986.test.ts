@@ -106,6 +106,10 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
     ["S8: a number blank as whitespace and as null (the write door stores both as null)", [
       seed('upsert', [{ name: 'e', n: '  ' }]), seed('upsert', [{ name: 'e', n: null }])]],
     ["S8: a boolean blank as whitespace and as ''", [seed('upsert', [{ name: 'e', flag: ' ' }]), seed('upsert', [{ name: 'e', flag: '' }])]],
+    // N8: two types are not compared at the load (`seedLiteralsComparable`), a blank string included.
+    ["N8: a number blank as '' against a number", [seed('upsert', [{ name: 'e', n: '' }]), seed('upsert', [{ name: 'e', n: 5 }])]],
+    ['N8: a number blank as whitespace against a number', [seed('upsert', [{ name: 'e', n: 5 }]), seed('upsert', [{ name: 'e', n: '  ' }])]],
+    ["N8: a boolean blank as '' against a boolean", [seed('upsert', [{ name: 'e', flag: true }]), seed('upsert', [{ name: 'e', flag: '' }])]],
   ])('control: %s is not refused', (_label, datasets) => {
     expect(judge(...datasets)).toEqual([]);
   });
@@ -140,6 +144,18 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
     expect(judge(seed('upsert', [{ name: 'e', note: null }]), seed('upsert', [{ name: 'e', note: ' ' }]))).toHaveLength(1);
   });
 
+  it('N8: null against a number is still compared, as the load compares it', () => {
+    expect(judge(seed('upsert', [{ name: 'e', n: null }]), seed('upsert', [{ name: 'e', n: 5 }]))).toHaveLength(1);
+  });
+
+  it("N7: a non-text column carrying `referenceVia` is compared, as the load's pointer predicate reads only `text`", () => {
+    const withNumberVia = { ...PR_TASK, fields: { ...PR_TASK.fields, rank: { type: 'number', referenceVia: 'target_object' } } };
+    expect(validateSeedRepeatedKeys({
+      objects: [withNumberVia],
+      data: [seed('upsert', [{ name: 'e', rank: 1 }]), seed('upsert', [{ name: 'e', rank: 2 }])],
+    }).map((f) => f.path)).toEqual(['data[1].records[0].rank']);
+  });
+
   it('does not judge a record its own dataset already refuses for repeating a key', () => {
     expect(judge(
       seed('upsert', [{ name: 'e', n: 10 }]),
@@ -154,8 +170,11 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
  * in `@objectstack/cli` folds every package body's `data` into one list, reusing
  * the bodies' own dataset objects) and once per package (`packageBodyAsStack`:
  * the body is its own manifest, the artifact's `packages[]` its resolution
- * context). Both views are built here as those two functions build them. Two
- * packages are never judged against each other; one package is judged.
+ * context). Both views are built here as those two functions build them; the
+ * real seams, at every door, are pinned in `packages/cli/test/
+ * seed-cross-dataset-doors-41986.test.ts`. Two packages are never judged
+ * against each other; one package is judged. Which is which is read from
+ * content, never object identity (S9).
  */
 describe('validateSeedRepeatedKeys on a composed multi-package stack (#41986 M2)', () => {
   const BASE = 'com.example.seedbase';
@@ -207,10 +226,35 @@ describe('validateSeedRepeatedKeys on a composed multi-package stack (#41986 M2)
     ]);
   });
 
-  it('a flattened top level no package body carries is read as one source, as the load reads its unstamped copies', () => {
+  it('S9: a flattened copy of a body\'s dataset is that package\'s, whether it is the same object or a copy', () => {
     const composed = compose([seed('upsert', [{ name: 'e', n: 10 }])], [seed('upsert', [{ name: 'e', n: 20 }])]);
-    // The additive shape: equal values, different objects (a JSON round trip), at the top level.
-    const additive = { ...unionOf(composed), data: JSON.parse(JSON.stringify(unionOf(composed).data)) };
-    expect(seedFindings(additive)).toEqual([['data[1].records[0].n', 'seed "pr_task" · data[1].records[0]']]);
+    // The additive shape as `os lint` reads it (the bodies' own objects) and as a parse hands it (copies).
+    const shared = { ...unionOf(composed) };
+    const parsedCopies = { ...shared, data: JSON.parse(JSON.stringify(shared.data)) };
+    expect(seedFindings(shared)).toEqual([]);
+    expect(seedFindings(parsedCopies)).toEqual([]);
+  });
+
+  it('S9: one package\'s run is still one package when its body arrives as a copy', () => {
+    const composed = compose([], [seed('upsert', [{ name: 'e', n: 10 }]), seed('upsert', [{ name: 'e', n: 20 }])]);
+    const copied = JSON.parse(JSON.stringify(composed)) as typeof composed;
+    const views = copied.packages.map((p) => ({
+      ...p.manifest, data: [...(p.manifest.data as unknown[] ?? [])], manifest: p.manifest, packages: copied.packages,
+    }));
+    expect(views.map(seedFindings)).toEqual([[], [['data[1].records[0].n', 'seed "pr_task" · data[1].records[0]']]]);
+  });
+
+  it('S9: top-level datasets no body carries are judged together, by their index in the top-level data', () => {
+    const composed = compose([seed('upsert', [{ name: 'e', n: 10 }])], []);
+    const additive = {
+      ...unionOf(composed),
+      data: [
+        ...JSON.parse(JSON.stringify(unionOf(composed).data)),
+        seed('upsert', [{ name: 'e', n: 30 }]),
+        seed('upsert', [{ name: 'e', n: 40 }]),
+      ],
+    };
+    // The pair of extras is refused; neither is judged against the package's copy at data[0].
+    expect(seedFindings(additive)).toEqual([['data[2].records[0].n', 'seed "pr_task" · data[2].records[0]']]);
   });
 });
