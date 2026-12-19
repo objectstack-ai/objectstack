@@ -21,8 +21,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+// Module-top loads, paid during COLLECTION rather than inside a clocked case
+// (`check:test-source-alias`): `bootSchemaStack` reaches these through dynamic imports.
 import '@objectstack/runtime';
 import '@objectstack/objectql';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { runArtifactBootMigrationGate } from './artifact-boot-migration.js';
 import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
