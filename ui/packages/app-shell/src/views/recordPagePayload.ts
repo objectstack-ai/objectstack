@@ -449,11 +449,26 @@ export function useRecordRouteFirstPaint(args: {
       (held.current.app === appKey ? (held.current.byName.get(objectName) as Definition | undefined) : undefined);
   }
   const request = objectName && objectDef ? recordRouteFirstPaintRequestOf({ objectName, objectDef, perms, dataSource }) : null;
-  const requestKey = request ? JSON.stringify(request) : '';
-  useEffect(() => {
-    if (!objectName || !recordId || !requestKey) return;
-    (dataSource as RecordPagePrefetchHost).prefetchRecordPage(objectName, recordId, JSON.parse(requestKey));
-  }, [dataSource, objectName, recordId, requestKey]);
+  // objectstack#42128 — asked while the route renders, never from an effect:
+  // a route that can draw at once (the record page answered from the app
+  // bundle) renders the whole record view in the same commit, and an effect
+  // of the route runs only after that render, so the request left behind it.
+  // Asked here, it leaves before the view renders. The ask is the adapter's
+  // keyed, joined read, so a render React repeats or discards asks nothing
+  // twice; it is handed to a microtask so that no adapter state changes
+  // while a component renders. Asked once per open: the last ask is
+  // forgotten once the route holds no record.
+  const asked = useRef<{ dataSource: unknown; key: string } | null>(null);
+  if (!objectName || !recordId) {
+    asked.current = null;
+  } else if (request) {
+    const key = JSON.stringify([objectName, recordId, request]);
+    if (asked.current?.dataSource !== dataSource || asked.current.key !== key) {
+      asked.current = { dataSource, key };
+      const host = dataSource as RecordPagePrefetchHost;
+      queueMicrotask(() => host.prefetchRecordPage(objectName, recordId, request));
+    }
+  }
 }
 
 /**
