@@ -57,6 +57,7 @@ stay there).
 - [Misc](misc.md)
 - [Package Api Assembled](package-api-assembled.md) — `packages/spec/src/api/package-api-assembled.zod.ts`
 - [Package Lifecycle](package-lifecycle.md) — `packages/spec/src/api/package-lifecycle.zod.ts`
+- [Package Summary](package-summary.md) — `packages/spec/src/api/package-summary.zod.ts`
 - [Push Delivery](push-delivery.md) — `packages/spec/src/api/push-delivery.zod.ts`
 - [Push Relay](push-relay.md) — `packages/spec/src/api/push-relay.zod.ts`
 - [Record Lock](record-lock.md) — `packages/spec/src/api/record-lock.zod.ts`
