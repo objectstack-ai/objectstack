@@ -1803,7 +1803,11 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // is rendered in the dialect's identifier quote HERE, once, so the
     // statement `execute` runs and the `/analytics/sql` echo stay one string
     // (`sql-identifier-quote.ts`); every other dialect keeps its bytes.
-    return { sql: lowerIdentifierQuotes(sql, dialect), params };
+    const refusalLog = {
+      logger: (ctx as DatasetScopedStrategyContext).fixedReadLeafRefusal?.logger,
+      subject: `the statement for object "${this.extractObjectName(cube)}" (cube "${query.cube}")`,
+    };
+    return { sql: lowerIdentifierQuotes(sql, dialect, refusalLog), params };
   }
 
   // ── Helpers ──────────────────────────────────────────────────────

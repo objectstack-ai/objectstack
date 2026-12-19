@@ -1192,7 +1192,10 @@ export function compileScopedFilterToSql(
   // every other refusal here: `READ_SCOPE_COMPILE_FAILED` / 500.
   let scopeSql: string;
   try {
-    scopeSql = lowerIdentifierQuotes(sql, normalizeSqlDialect(options.dialect));
+    scopeSql = lowerIdentifierQuotes(sql, normalizeSqlDialect(options.dialect), {
+      logger: options.fixedReadLeafRefusal?.logger,
+      subject: `the read scope ${options.object ? `of object "${options.object}" ` : ''}under alias "${alias}"`,
+    });
   } catch (e) {
     throw readScopeCompileError(`[read-scope-sql] ${(e as Error).message} (fail-closed).`);
   }
