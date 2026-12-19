@@ -71,7 +71,10 @@ import { SysVerification } from './sys-verification.object.js';
 const RETIRED_TITLE_TEMPLATES: Readonly<Record<string, string>> = {
   sys_account: '{provider_id} - {account_id}',
   sys_business_unit_member: '{user_id} in {business_unit_id}',
-  sys_invitation: 'Invitation for {email}',
+  // The template read 'Invitation for {email}'. The title is now the address
+  // alone: a formula literal is no translatable leaf, so the English prefix
+  // reached every locale (pinned in the sys_invitation describe below).
+  sys_invitation: '{email}',
   sys_member: '{user_id} ({role})',
   sys_scim_group_member: '{scim_user_id} in {group_id}',
   sys_scim_projection_grant: '{role} → {user_id}',
@@ -162,7 +165,7 @@ const FORMULA_CASES: Case[] = [
   {
     schema: SysInvitation as unknown as Schema,
     row: { id: 'inv_3Pw8', email: 'ada@example.com', role: 'member', organization_id: null },
-    title: 'Invitation for ada@example.com',
+    title: 'ada@example.com',
   },
   {
     schema: SysMember as unknown as Schema,
@@ -279,6 +282,18 @@ describe('[#20059] identity objects resolve a real record title under ADR-0079 o
       expect(evaluateDisplayTitle(schema, { id: 'tmm_6Gh9', user_id: ada, team_id: 'team_core' })).toBeNull();
       expect(evaluateDisplayTitle(schema, { id: 'tmm_6Gh9', user_id: 'usr_Ab12', team_id: team })).toBeNull();
     });
+  });
+
+  it('sys_invitation: the title is the invited address alone, with no words a locale cannot translate', () => {
+    // A formula literal is no translatable leaf: whatever words it carries
+    // reach a zh-CN record page, lookup and recent item as they are written.
+    const schema = SysInvitation as unknown as Schema;
+    const expression = schema.fields.display_title?.expression;
+    const source = String(typeof expression === 'string' ? expression : expression?.source);
+    expect(source).not.toMatch(/['"]/);
+    const title = evaluateDisplayTitle(schema, { id: 'inv_4Qx1', email: 'li.lei@example.com', role: 'member' });
+    expect(title).toBe('li.lei@example.com');
+    expect(String(title)).not.toContain('Invitation for');
   });
 
   it('sys_member: a row without a role is titled by its user alone', () => {

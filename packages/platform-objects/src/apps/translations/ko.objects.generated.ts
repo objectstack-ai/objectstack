@@ -125,7 +125,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "IdP에서 프로비저닝됨",
           env_native: "로컬 계정",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "SSO 첫 로그인 대기"
         }
       },
       id: {
@@ -1150,7 +1150,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "조직에 바로 추가",
-        confirmText: "이 주소({{ record.email }})로 이미 가입한 사람에게 사용합니다. 먼저 이 계정을 가입한 사람이 초대한 사람인지 확인하세요. 확인하면 상대방은 초대의 역할로 이 조직에 참여하고, 초대는 수락됨으로 표시됩니다. 참여해도 상대방 주소의 확인 상태는 바뀌지 않으며, 다시 로그인하면 조직에 들어올 수 있습니다. 이 주소로 가입한 계정이 아직 없다면 '사용자 만들기'를 사용하세요.",
+        confirmText: "이 주소({{ record.email }})로 이미 가입한 사람에게 사용합니다. 먼저 이 계정을 가입한 사람이 초대한 사람인지 확인하세요. 확인하면 상대방은 초대의 역할로 이 조직에 참여하고, 초대는 수락됨으로 표시됩니다. 참여해도 상대방 주소의 확인 상태는 바뀌지 않으며, 다시 로그인하면 조직에 들어올 수 있습니다. 이 주소로 가입한 계정이 아직 없다면 초대 링크에서 초대를 수락하도록 요청하세요.",
         successMessage: "{{ result.email }}을(를) 조직에 추가했습니다. 다시 로그인하면 조직에 들어올 수 있습니다."
       },
       accept_invitation: {

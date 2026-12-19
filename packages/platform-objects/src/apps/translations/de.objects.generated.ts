@@ -125,7 +125,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "Vom IdP bereitgestellt",
           env_native: "Lokales Konto",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "Erste SSO-Anmeldung ausstehend"
         }
       },
       id: {
@@ -1150,7 +1150,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Direkt zur Organisation hinzufügen",
-        confirmText: "Für Personen, die sich bereits mit dieser Adresse ({{ record.email }}) registriert haben. Stellen Sie zuerst sicher, dass die Person, die dieses Konto registriert hat, die eingeladene Person ist. Sie tritt dieser Organisation mit der Rolle der Einladung bei, und die Einladung wird als angenommen markiert. Der Beitritt ändert den Bestätigungsstatus ihrer Adresse nicht; nach erneuter Anmeldung hat sie Zugriff. Gibt es noch kein Konto mit dieser Adresse, verwenden Sie stattdessen „Benutzer anlegen“.",
+        confirmText: "Für Personen, die sich bereits mit dieser Adresse ({{ record.email }}) registriert haben. Stellen Sie zuerst sicher, dass die Person, die dieses Konto registriert hat, die eingeladene Person ist. Sie tritt dieser Organisation mit der Rolle der Einladung bei, und die Einladung wird als angenommen markiert. Der Beitritt ändert den Bestätigungsstatus ihrer Adresse nicht; nach erneuter Anmeldung hat sie Zugriff. Gibt es noch kein Konto mit dieser Adresse, bitten Sie die Person stattdessen, die Einladung über ihren Link anzunehmen.",
         successMessage: "{{ result.email }} wurde der Organisation hinzugefügt. Nach erneuter Anmeldung besteht Zugriff."
       },
       accept_invitation: {
