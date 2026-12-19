@@ -1274,11 +1274,11 @@ describe('SettingsServicePlugin — the pin judgement a write starts without awa
       for (let i = 0; units.recordReads.length === 0 && i < 1000; i++) await new Promise((r) => setImmediate(r));
     });
     expect(units.begun, 'a unit really opened').toHaveLength(1);
-    expect(units.recordReads, 'the read took no handle of the unit').toEqual([undefined]);
     units.open();
-    await expect.poll(() => hooked(db.engine, 'beforeUpdate', 'note')).toBe(false);
     await insertRate(db.engine);
     expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
+    await expect.poll(() => hooked(db.engine, 'beforeUpdate', 'note')).toBe(false);
+    expect(units.recordReads, 'the read took no handle of the unit').toEqual([undefined]);
     await kernel.shutdown();
   });
 
