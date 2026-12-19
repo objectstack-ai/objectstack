@@ -10,10 +10,9 @@
  */
 
 import * as React from 'react';
-import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, Label, cn } from '@object-ui/components';
+import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DIALOG_VIEWPORT_GUTTER, Label, cn } from '@object-ui/components';
 import { useCapabilityLabel } from '@object-ui/fields';
 import { RotateCcw } from 'lucide-react';
-import { isPackageSlottedMetaType } from '@objectstack/spec/browser-safe';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useHistoryActorNames } from '../../item-tools/historyActors.js';
@@ -32,7 +31,7 @@ import {
 } from './permissionSetAdjustment.js';
 import type { AdjustmentChange, AdjustmentHolders } from './permissionSetAdjustmentWrites.js';
 import type { SetDefinition } from './permissionSetsModel.js';
-import { positionLabel, useObjectLabels, usePermissionSetsContext } from './permissionSetsUi.js';
+import { PermissionSetsContext, positionLabel, useObjectLabels, usePermissionSetsContext } from './permissionSetsUi.js';
 
 /** The type a set's adjustment is stored as (ADR-0168 D3.3). */
 export const PERMISSION_EXTENSION_TYPE = 'permission_extension';
@@ -83,7 +82,8 @@ export function useCellWords(): {
   value: (kind: AdjustmentCellKind, cell: string | undefined, value: unknown) => string;
 } {
   const { c } = usePermissionSetsCopy();
-  const { data } = usePermissionSetsContext();
+  // Read, not required: Studio's set page draws the same tabs with no Setup page above them.
+  const capabilities = React.useContext(PermissionSetsContext)?.data.capabilities;
   const { label: objectLabel } = useObjectLabels();
   const { items: objectItems } = useMetadataType('object');
   const { items: appItems } = useMetadataType('app');
@@ -100,7 +100,7 @@ export function useCellWords(): {
       return typeof app?.label === 'string' && app.label ? app.label : name;
     };
     const capLabel = (name: string): string => {
-      const cap = data.capabilities.find((x) => x.name === name);
+      const cap = (capabilities ?? []).find((x) => x.name === name);
       return capabilityLabel(name, typeof cap?.label === 'string' && cap.label ? cap.label : name);
     };
     return {
@@ -121,7 +121,7 @@ export function useCellWords(): {
       },
       value: (kind, cell, v) => cellValueWords(c, kind, cell, v),
     };
-  }, [c, data.capabilities, objectLabel, objectItems, appItems, capabilityLabel]);
+  }, [c, capabilities, objectLabel, objectItems, appItems, capabilityLabel]);
 }
 
 // ─── A cell's mark ─────────────────────────────────────────────────────────
@@ -249,7 +249,7 @@ export function CompareWithAppDialog({
   const cells = adjustedCellsOf(adjustment);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-2xl" data-testid="permission-set-compare">
+      <DialogContent className={`sm:max-w-2xl ${DIALOG_VIEWPORT_GUTTER}`} data-testid="permission-set-compare">
         <DialogHeader>
           <DialogTitle>{c('adj.compare.title', { label })}</DialogTitle>
         </DialogHeader>
@@ -456,7 +456,7 @@ interface LogEvent {
   ts?: string;
 }
 
-interface LogEntry {
+interface AdjustmentLogEntry {
   event: LogEvent;
   changes: LoggedCellChange[] | null;
   restoredAll: boolean;
@@ -508,7 +508,7 @@ export function AdjustmentLogTab({
   const { c } = usePermissionSetsCopy();
   const words = useCellWords();
   const client = useMetadataClient();
-  const [entries, setEntries] = React.useState<LogEntry[] | null>(null);
+  const [entries, setEntries] = React.useState<AdjustmentLogEntry[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const actorNames = useHistoryActorNames(
     React.useMemo(
@@ -527,13 +527,12 @@ export function AdjustmentLogTab({
     (async () => {
       try {
         // `?package=` only for a type stored per package: the doors refuse it on any other, whose log is the name's alone.
-        const holder = isPackageSlottedMetaType(PERMISSION_EXTENSION_TYPE) ? { packageId: pair } : {};
-        const result = await client.history<any>(PERMISSION_EXTENSION_TYPE, setName, { limit: 100, ...holder });
+        const result = await client.history<any>(PERMISSION_EXTENSION_TYPE, setName, { limit: 100 });
         const list: LogEvent[] = (Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : []).filter(
           (e: unknown): e is LogEvent => !!e && typeof e === 'object' && LOGGED_OPS.has((e as LogEvent).op),
         );
         const sorted = [...list].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0));
-        const out: LogEntry[] = [];
+        const out: AdjustmentLogEntry[] = [];
         for (const event of sorted) {
           if (event.op === 'delete') {
             out.push({ event, changes: null, restoredAll: true });
@@ -544,7 +543,7 @@ export function AdjustmentLogTab({
             continue;
           }
           // The server compares the version with the latest earlier one that differs (the draft before it does not).
-          const diff = await client.diff<unknown>(PERMISSION_EXTENSION_TYPE, setName, undefined, event.version, holder);
+          const diff = await client.diff<unknown>(PERMISSION_EXTENSION_TYPE, setName, undefined, event.version);
           const { before, after } = rowsOfDiff(diff);
           out.push({ event, changes: loggedCellChanges(before, after, app), restoredAll: false });
         }

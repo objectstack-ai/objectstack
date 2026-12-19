@@ -2213,22 +2213,16 @@ export class MetadataClient {
    * `{ added, removed, changed }` where each entry carries a `path` and
    * the relevant value(s). Useful for "what changed in this draft?" and
    * pre-rollback previews.
-   *
-   * `options.packageId` compares one holder's versions (`?package=`), as
-   * {@link MetadataHistoryOptions.packageId} reads them: send it only for a
-   * type stored per `(package, name)`.
    */
   async diff<T = unknown>(
     type: string,
     name: string,
     fromVersion?: number,
     toVersion?: number,
-    options: { packageId?: string } = {},
   ): Promise<T> {
     const params = new URLSearchParams();
     if (fromVersion !== undefined) params.set('from', String(fromVersion));
     if (toVersion !== undefined) params.set('to', String(toVersion));
-    if (options.packageId) params.set('package', options.packageId);
     const qs = params.toString();
     const url = `${this.base}/${encodeURIComponent(type)}/${encodeURIComponent(name)}/diff${qs ? `?${qs}` : ''}`;
     const res = await this.fetchImpl(url, {

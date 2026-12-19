@@ -420,7 +420,7 @@ describe('[#41801] 全部恢复 and the change log', () => {
     const entries = await screen.findAllByTestId('permission-set-log-entry');
     // The row's history is the name's alone (not stored per package): no `?package=`. The door's drafts are not listed.
     expect(client.history).toHaveBeenCalledWith('permission_extension', 'crm_sales_user', { limit: 100 });
-    expect(client.diff).toHaveBeenCalledWith('permission_extension', 'crm_sales_user', undefined, 2, {});
+    expect(client.diff).toHaveBeenCalledWith('permission_extension', 'crm_sales_user', undefined, 2);
     expect(client.diff).toHaveBeenCalledTimes(2);
     expect(entries).toHaveLength(3);
     expect(entries[0]).toHaveTextContent('张伟：全部恢复为应用默认。');
