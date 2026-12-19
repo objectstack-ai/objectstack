@@ -109,3 +109,69 @@ describe('usePageAssignment reads the binding through isRecordPageOf', () => {
     expect(isRecordPageOf(result.current.page, OBJECT)).toBe(false);
   });
 });
+
+describe('usePageAssignment — the object’s own pages through `readRecordPages` (objectstack#42128)', () => {
+  const RECORD = { name: 'doc', type: 'record', object: OBJECT, isDefault: true };
+  const OTHER = { name: 'note', type: 'record', object: 'delivery' };
+
+  /** A context whose page list is a counted getter, `ensureType` recorded, and `readRecordPages` answering `read`. */
+  function readerWrapper(read: () => { pages: Page[]; settled: boolean }) {
+    const seen = { listReads: 0, ensured: [] as string[] };
+    const ctx = {
+      apps: [], objects: [], dashboards: [], reports: [],
+      get pages() {
+        seen.listReads += 1;
+        return [RECORD, OTHER];
+      },
+      loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => {
+        seen.ensured.push(type);
+        return [RECORD, OTHER];
+      },
+      getItem: async () => null,
+      getItemsByType: () => [],
+      getTypeStatus: () => 'ready' as const,
+      readRecordPages: () => read(),
+    } as unknown as MetadataContextValue;
+    function Wrapper({ children }: { children: React.ReactNode }) {
+      return <MetadataCtx.Provider value={ctx}>{children}</MetadataCtx.Provider>;
+    }
+    return { Wrapper, seen };
+  }
+
+  it('picks from the object’s pages, and neither reads nor starts the page list', async () => {
+    const { Wrapper, seen } = readerWrapper(() => ({ pages: [RECORD], settled: true }));
+    const { result } = renderHook(() => usePageAssignment(OBJECT), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.page?.name).toBe('doc');
+    expect(seen.listReads).toBe(0);
+    expect(seen.ensured).not.toContain('page');
+  });
+
+  it('is loading while the object’s pages are not in hand, and starts nothing meanwhile', async () => {
+    const { Wrapper, seen } = readerWrapper(() => ({ pages: [], settled: false }));
+    const { result } = renderHook(() => usePageAssignment(OBJECT), { wrapper: Wrapper });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(result.current.loading).toBe(true);
+    expect(result.current.page).toBeNull();
+    expect(seen.listReads).toBe(0);
+    expect(seen.ensured).toEqual([]);
+  });
+
+  it('the `pageName` override answers a name the object’s pages hold from them', async () => {
+    const { Wrapper, seen } = readerWrapper(() => ({ pages: [RECORD], settled: true }));
+    const { result } = renderHook(() => usePageAssignment(OBJECT, { pageName: 'doc' }), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.page?.name).toBe('doc');
+    expect(seen.ensured).not.toContain('page');
+  });
+
+  it('the `pageName` override keeps its published meaning: a name they do not hold is the page list’s to answer', async () => {
+    const { Wrapper, seen } = readerWrapper(() => ({ pages: [RECORD], settled: true }));
+    const { result } = renderHook(() => usePageAssignment(OBJECT, { pageName: 'note' }), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.page?.name).toBe('note'));
+    expect(result.current.loading).toBe(false);
+    expect(seen.ensured).toContain('page');
+  });
+});
