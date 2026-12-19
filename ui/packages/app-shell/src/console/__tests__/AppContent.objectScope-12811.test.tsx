@@ -297,10 +297,14 @@ describe('one console open asks for the app\'s objects, not the whole registry (
     server.apps = [{ name: 'crm', label: 'Setup-like', _packageId: 'app.platform', navigation: NAVIGATION }];
     boot('/apps/crm');
     await waitFor(() => expect(objectCalls()).toContain('object?names=cloud_only'));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Then it lands on its first entry. Its by-name read goes out only after
+    // the redirect's renders and effects, a span no fixed sleep bounds on a
+    // loaded runner: wait for the landed route's settled state (its list drawn
+    // with its lookup target), never for a clock.
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account,sys_user'));
 
-    // Then it lands on its first entry, which reads its own names by name; the
-    // whole registry is read at no point.
+    // The first entry reads its own names by name; the whole registry is read
+    // at no point.
     // objectstack#41809 — and asks no package list on the way.
     expect(objectCalls().slice(0, 2)).toEqual(['object?names=cloud_only', 'object/crm_account']);
     expect(objectCalls().some((c) => c.startsWith('object?package='))).toBe(false);
