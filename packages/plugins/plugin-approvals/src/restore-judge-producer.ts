@@ -58,8 +58,10 @@
  *    `beforeDelete` of the record the delete names, and its row restores as
  *    that left it. For a record the delete names, that is its own
  *    `beforeDelete`, which runs before the capture opens; for a record that
- *    leaves through its master's cascade it is the master's, because the
- *    capture snapshots every member when the walk is collected, before that
+ *    leaves through a cascade it is the hook of the record that delete names,
+ *    however many levels above it (a lookup or tree relation that cascades
+ *    carries members the same way), because the capture snapshots every
+ *    member of every level once, when the walk is collected, before any
  *    member's own `beforeDelete` runs, and never reads it again.
  *
  * Every row of the entry is judged: a detail row can carry its own approval.

@@ -840,9 +840,10 @@ Only the status the platform writes is judged: the field the approval's node nam
 `approvalStatusField` is not judged, and its record restores as the delete left it. An app that
 keeps the approval's status in a field it writes itself leaves the record true before the
 delete starts, writing it back to a value that holds without the approval, such as Draft, in
-the `beforeDelete` of the record the delete names: the record's own when it is deleted itself,
-its master's when it leaves through its master's cascade, because the recycle bin snapshots a
-cascade member before that member's own `beforeDelete` runs.
+the `beforeDelete` of the record the delete names: the record's own when it is deleted itself;
+when it leaves through a cascade, the hook of the record that delete names, however many levels
+above it, because the recycle bin snapshots every cascade member before any member's own
+`beforeDelete` runs.
 
 **Constraint Violations:**
 Database constraint failures are surfaced as structured errors. For example, a

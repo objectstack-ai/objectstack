@@ -25,7 +25,13 @@
  *    the write back to Draft lands in the MASTER's `beforeDelete`, and the
  *    detail restores as a Draft; written in the detail's own `beforeDelete`
  *    it comes too late, because the bin snapshotted the detail before that
- *    hook ran, and the detail restores reading `submitted`;
+ *    hook ran, and the detail restores reading `submitted` (the hook records
+ *    that it ran and wrote);
+ *  - the same at two levels below the delete (trip, receipt, line): the write
+ *    lands in the beforeDelete of the record the delete names, the trip, and
+ *    the line restores as a Draft; written in the receipt's hook, the line's
+ *    own master but itself a cascade member, it comes after the one snapshot
+ *    read and the line restores reading `submitted`;
  *  - a request a delete cancelled in an EARLIER life of the same id (its
  *    `completed_at` before this entry's `deleted_at`) is not this entry's:
  *    the restore succeeds;
@@ -77,6 +83,8 @@ const MASTER = 'rb_trip';
 const DETAIL = 'rb_trip_expense';
 /** A detail of the same master in HotCRM's expense report shape: an app-written `status`. */
 const RECEIPT = 'rb_trip_receipt';
+/** A detail of a receipt, two levels below the trip, in the same app-written-status shape. */
+const LINE = 'rb_trip_receipt_line';
 const PKG = 'restore-approval-cancelled-test';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
@@ -106,6 +114,13 @@ const tripReceipt = {
   fields: {
     id: idField, title, status: { name: 'status', label: 'Status', type: 'text' as const },
     trip: { name: 'trip', label: 'Trip', type: 'master_detail' as const, reference: MASTER },
+  },
+};
+const receiptLine = {
+  name: LINE, label: 'Trip Receipt Line',
+  fields: {
+    id: idField, title, status: { name: 'status', label: 'Status', type: 'text' as const },
+    receipt: { name: 'receipt', label: 'Receipt', type: 'master_detail' as const, reference: RECEIPT },
   },
 };
 /** The bin, declared as `@objectstack/platform-objects` declares it. */
@@ -148,7 +163,7 @@ async function boot(): Promise<Rig> {
     useNullAsDefault: true,
   }), true);
   await engine.init();
-  for (const def of [leaveRequest, expenseReport, trip, tripExpense, tripReceipt, bin, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation]) {
+  for (const def of [leaveRequest, expenseReport, trip, tripExpense, tripReceipt, receiptLine, bin, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation]) {
     engine.registry.registerObject(def as any, PKG, PKG);
   }
   await engine.syncSchemas();
@@ -191,6 +206,12 @@ async function submitReport(rig: Rig, recordId: string): Promise<void> {
 async function submitReceipt(rig: Rig, recordId: string): Promise<void> {
   await rig.engine.update(RECEIPT, { id: recordId, status: 'submitted' }, { context: SYSTEM });
   await submit(rig, RECEIPT, recordId, reportNodeConfig);
+}
+
+/** Submit a receipt line the same way. */
+async function submitLine(rig: Rig, recordId: string): Promise<void> {
+  await rig.engine.update(LINE, { id: recordId, status: 'submitted' }, { context: SYSTEM });
+  await submit(rig, LINE, recordId, reportNodeConfig);
 }
 
 const rowOf = async (engine: ObjectQL, object: string, id: string) =>
@@ -291,21 +312,78 @@ describe('[ADR-0148 D2] restoring a record deleted while its approval was pendin
   it('the same write in the detail\'s own beforeDelete comes after the bin snapshotted it: the detail restores reading `submitted`', async () => {
     const rig = await boot();
     // The root pattern, misplaced on a cascade member: its own hook runs inside the walk, after the snapshot.
+    // `wrote` records what the hook read back after its own write, so the pin shows the hook ran and wrote.
+    const wrote: Array<[string, string]> = [];
     rig.engine.registerHook('beforeDelete', async (ctx: any) => {
       const id = ctx?.input?.id ?? ctx?.previous?.id;
       if (!id) return;
       const was = (await rowOf(rig.engine, RECEIPT, String(id)))?.status;
-      if (was === 'submitted') await rig.engine.update(RECEIPT, { id, status: 'draft' }, { context: SYSTEM });
+      if (was !== 'submitted') return;
+      await rig.engine.update(RECEIPT, { id, status: 'draft' }, { context: SYSTEM });
+      wrote.push([String(id), (await rowOf(rig.engine, RECEIPT, String(id)))?.status]);
     }, { object: RECEIPT } as any);
     await rig.engine.insert(MASTER, { id: 'T6', title: 'Trip' }, { context: SYSTEM });
     await rig.engine.insert(RECEIPT, { id: 'RC2', title: 'Taxi', trip: 'T6', status: 'draft' }, { context: SYSTEM });
     await submitReceipt(rig, 'RC2');
 
     await rig.engine.delete(MASTER, { where: { id: 'T6' }, context: asUser(SUBMITTER) } as any);
+    expect(wrote).toEqual([['RC2', 'draft']]);
     const entry = await entryOf(rig.engine, 'T6');
 
     await expect(rig.engine.restore(String(entry.id), { context: asUser(SUBMITTER) })).resolves.toMatchObject({ recordId: 'T6' });
     expect((await rowOf(rig.engine, RECEIPT, 'RC2')).status).toBe('submitted');
+  });
+
+  it('a record two levels below the delete is put back to Draft in the beforeDelete of the record the delete names (the trip), and restores as a Draft', async () => {
+    const rig = await boot();
+    // The trip's beforeDelete reaches down both levels: its receipts' Submitted lines go back to Draft.
+    rig.engine.registerHook('beforeDelete', async (ctx: any) => {
+      const id = ctx?.input?.id ?? ctx?.previous?.id;
+      if (!id) return;
+      const receipts = (await rig.engine.find(RECEIPT, { where: { trip: String(id) }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
+      for (const rc of receipts) {
+        const lines = (await rig.engine.find(LINE, { where: { receipt: String(rc.id), status: 'submitted' }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
+        for (const l of lines) await rig.engine.update(LINE, { id: l.id, status: 'draft' }, { context: SYSTEM });
+      }
+    }, { object: MASTER } as any);
+    await rig.engine.insert(MASTER, { id: 'T7', title: 'Trip' }, { context: SYSTEM });
+    await rig.engine.insert(RECEIPT, { id: 'RC3', title: 'Hotel', trip: 'T7', status: 'draft' }, { context: SYSTEM });
+    await rig.engine.insert(LINE, { id: 'RL1', title: 'Night 1', receipt: 'RC3', status: 'draft' }, { context: SYSTEM });
+    await submitLine(rig, 'RL1');
+
+    await rig.engine.delete(MASTER, { where: { id: 'T7' }, context: asUser(SUBMITTER) } as any);
+    expect(await rowOf(rig.engine, LINE, 'RL1')).toBeUndefined();
+    expect((await requestsOf(rig.engine, 'RL1')).map((r) => [r.status, r.cancel_reason])).toEqual([['cancelled', 'record_deleted']]);
+    const entry = await entryOf(rig.engine, 'T7');
+
+    await expect(rig.engine.restore(String(entry.id), { context: asUser(SUBMITTER) })).resolves.toMatchObject({ recordId: 'T7' });
+    expect((await rowOf(rig.engine, LINE, 'RL1')).status).toBe('draft');
+  });
+
+  it('the same write in the beforeDelete of the line\'s own master (the receipt, itself a cascade member) runs after the bin snapshotted the line: it restores reading `submitted`', async () => {
+    const rig = await boot();
+    // The intermediate master's hook: right when the receipt is deleted by itself, too late inside the trip's cascade.
+    const wrote: Array<[string, string]> = [];
+    rig.engine.registerHook('beforeDelete', async (ctx: any) => {
+      const id = ctx?.input?.id ?? ctx?.previous?.id;
+      if (!id) return;
+      const lines = (await rig.engine.find(LINE, { where: { receipt: String(id), status: 'submitted' }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
+      for (const l of lines) {
+        await rig.engine.update(LINE, { id: l.id, status: 'draft' }, { context: SYSTEM });
+        wrote.push([String(l.id), (await rowOf(rig.engine, LINE, String(l.id)))?.status]);
+      }
+    }, { object: RECEIPT } as any);
+    await rig.engine.insert(MASTER, { id: 'T8', title: 'Trip' }, { context: SYSTEM });
+    await rig.engine.insert(RECEIPT, { id: 'RC4', title: 'Hotel', trip: 'T8', status: 'draft' }, { context: SYSTEM });
+    await rig.engine.insert(LINE, { id: 'RL2', title: 'Night 1', receipt: 'RC4', status: 'draft' }, { context: SYSTEM });
+    await submitLine(rig, 'RL2');
+
+    await rig.engine.delete(MASTER, { where: { id: 'T8' }, context: asUser(SUBMITTER) } as any);
+    expect(wrote).toEqual([['RL2', 'draft']]);
+    const entry = await entryOf(rig.engine, 'T8');
+
+    await expect(rig.engine.restore(String(entry.id), { context: asUser(SUBMITTER) })).resolves.toMatchObject({ recordId: 'T8' });
+    expect((await rowOf(rig.engine, LINE, 'RL2')).status).toBe('submitted');
   });
 
   it('control: a request a delete cancelled in an earlier life of the same id is not this entry\'s, and the restore succeeds', async () => {

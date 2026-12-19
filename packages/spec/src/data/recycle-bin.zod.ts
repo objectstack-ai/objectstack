@@ -262,9 +262,10 @@ export type RecycleBinEntry = z.input<typeof RecycleBinEntrySchema>;
  *   itself leaves the record true before the delete starts, writing it back
  *   to a value that holds without the approval (a Draft, say) in the
  *   `beforeDelete` of the record the delete names: the record's own when it
- *   is deleted itself, its master's when it leaves through its master's
- *   cascade, because the bin snapshots a cascade member before that member's
- *   own `beforeDelete` runs. The approvals plugin supplies the judgement; a
+ *   is deleted itself; when it leaves through a cascade, the hook of the
+ *   record that delete names, however many levels above it, because the bin
+ *   snapshots every cascade member before any member's own `beforeDelete`
+ *   runs. The approvals plugin supplies the judgement; a
  *   composition without it never answers this code.
  *
  * Every one answers HTTP 409: the entry is intact, and the live state
