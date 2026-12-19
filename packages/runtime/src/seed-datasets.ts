@@ -37,6 +37,8 @@
  * organization founded in between replayed both versions.
  */
 
+import { SeedLoaderService } from '@objectstack/metadata-protocol';
+
 /** The subset of a kernel / plugin context this module pokes at. */
 interface SeedDatasetHost {
     kernel?: { getService?: (n: string) => unknown; registerService?: (n: string, v: unknown) => unknown };
@@ -170,4 +172,17 @@ export function registerSeedReplayerOnce(ctx: unknown, replayer: unknown): boole
         if (typeof c?.registerService === 'function') { c.registerService(REPLAYER_SERVICE_NAME, replayer); return true; }
     } catch { /* concurrent register — treat as already present */ }
     return false;
+}
+
+/**
+ * [#42086] The seed datasets the running environment loads AHEAD of a load of
+ * `own`: the live `seed-datasets` list's entries before `own`'s first entry,
+ * less `own`'s package (`SeedLoaderService.datasetsAhead`). That list is the
+ * environment's load order (configured apps in their order, then installed
+ * packages as they merged), so a seed load handed this as `ahead` refuses a
+ * record whose key an earlier package writes with a value that does not
+ * settle, and the earlier package's value stays (ruling 7865226946).
+ */
+export function readSeedDatasetsAhead(ctx: unknown, own: readonly unknown[], owner?: string): unknown[] {
+    return SeedLoaderService.datasetsAhead(readSeedDatasets(ctx), own, owner);
 }

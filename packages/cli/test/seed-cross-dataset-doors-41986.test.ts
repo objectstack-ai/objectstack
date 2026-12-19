@@ -2,8 +2,9 @@
 
 /**
  * [#41986] `seed-record-key-repeated` judges two writing datasets of one object
- * against each other inside ONE package only, and every author-time door must
- * answer alike for one stack. This file pins that through the real seams, one
+ * against each other inside one package by that package's run, and [#42086]
+ * two packages once, by the union run in `packages[]` order; every
+ * author-time door must answer alike for one stack. This file pins that through the real seams, one
  * case per stack shape:
  *
  * - no `packages[]`: every dataset is one package's;
@@ -106,6 +107,10 @@ function lint(config: Composed): Verdict {
 }
 
 const IN_UNION = (di: number): [string, string] => [`data[${di}].records[0].n`, `seed "pr_task" · data[${di}].records[0]`];
+/** [#42086] The union run's one finding for a clash between the two packages, naming the later. */
+const ACROSS: [string, string] = [
+  'packages[1].manifest.data[0].records[0].n', `seed "pr_task" · package '${ADDON}' data[0].records[0]`,
+];
 const IN_ADDON = (di: number): [string, string] =>
   [`data[${di}].records[0].n`, `package '${ADDON}' — seed "pr_task" · data[${di}].records[0]`];
 
@@ -119,13 +124,13 @@ describe('seed-record-key-repeated across datasets, at every door (#41986 S9)', 
   });
 
   describe("a 'preserve' composition with no flattened top level", () => {
-    it('a clash between two packages is refused by no door', () => {
+    it('a clash between two packages is refused once, by the union run, at every door (#42086)', () => {
       const config = compose(baseStack([seed(10)]), addonStack([seed(20)]));
       expect(config.data).toBeUndefined();
       expect(config.packages).toHaveLength(2);
-      expect(unionAndPerPackage(config)).toEqual({ union: [], perPackage: [] });
-      expect(verify(config)).toEqual({ stage: null, findings: [] });
-      expect(lint(config)).toEqual([]);
+      expect(unionAndPerPackage(config)).toEqual({ union: [ACROSS], perPackage: [] });
+      expect(verify(config)).toEqual({ stage: 'rules', findings: [ACROSS] });
+      expect(lint(config)).toEqual([ACROSS]);
     });
 
     it("the same pair inside one package is refused once, by that package's run, at every door", () => {
@@ -138,15 +143,15 @@ describe('seed-record-key-repeated across datasets, at every door (#41986 S9)', 
   });
 
   describe('the additive shape (top-level data beside packages[])', () => {
-    it("a clash between two packages' flattened copies is refused by no door, parsed or not", () => {
+    it("a clash between two packages' flattened copies is refused once, by the union run, parsed or not (#42086)", () => {
       const config = compose(baseStack([seed(10)]), addonStack([seed(20)]), looseStack([]));
       expect(config.packages).toHaveLength(2);
       expect(config.data).toHaveLength(2);
       // `os lint` is handed the composition's own objects: the copy IS the body's dataset.
       expect((config.data as unknown[])[1]).toBe((config.packages![1].manifest.data as unknown[])[0]);
-      expect(unionAndPerPackage(config)).toEqual({ union: [], perPackage: [] });
-      expect(verify(config)).toEqual({ stage: null, findings: [] });
-      expect(lint(config)).toEqual([]);
+      expect(unionAndPerPackage(config)).toEqual({ union: [ACROSS], perPackage: [] });
+      expect(verify(config)).toEqual({ stage: 'rules', findings: [ACROSS] });
+      expect(lint(config)).toEqual([ACROSS]);
     });
 
     it("the same pair inside one package is refused once, by that package's run, at every door", () => {
