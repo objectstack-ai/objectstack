@@ -104,7 +104,8 @@ export interface UseHitlInChatOptions {
    * `sendMessage` to close the conversation loop — the LLM then continues
    * reasoning with full awareness of the executed action's outcome.
    *
-   * Failures (`status: 'failed'`, transport errors) still surface in
+   * Failures (a non-2xx, including an approved call whose execution
+   * failed, and transport errors) still surface in
    * `decisions[toolCallId]` but do NOT trigger a continuation prompt — the
    * operator is expected to read the error and decide what to do next. A
    * `held` outcome (the write waits on an approval outside the conversation)
@@ -126,8 +127,9 @@ export interface ContinueContext {
   decision: 'approved' | 'rejected';
   /**
    * Raw REST payload — the spec decision response: `{ status: 'executed' |
-   * 'held' | 'failed', result?, error? }` on approve, `{ status: 'rejected', id }` on
-   * reject (objectui#3783). Note `id` is on the REJECT side only; use
+   * 'held', result? }` on approve, `{ status: 'rejected', id }` on reject
+   * (objectui#3783). A failed execution is a non-2xx and never continues the
+   * conversation (objectstack#32603). Note `id` is on the REJECT side only; use
    * `pendingActionId` above, which is populated for both decisions.
    */
   outcome: ApproveOutcome | RejectOutcome;
@@ -371,6 +373,9 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             } as ApproveOutcome);
             return;
           }
+          // An approved call whose execution failed lands here too: a non-2xx
+          // carrying the execution's own message and `error.details.pendingAction`
+          // (objectstack#32603). The card draws the server's words.
           const { message: serverMessage, reason: errorReason } = readDecisionError(payload);
           const message =
             serverMessage ??
@@ -420,12 +425,19 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
           // approval" — and no continuation turn, so the model is not told
           // the action ran.
           setDecision(toolCallId, { state: 'held', decision: 'approved', result: payload.result });
-        } else if (status === 'failed') {
-          const errMsg = (payload.error as string) ?? EXECUTION_FAILED_MESSAGE;
-          setDecision(toolCallId, { state: 'error', message: errMsg, decision });
         } else {
-          setDecision(toolCallId, { state: 'success', message: `Status: ${status}`, decision });
-          succeeded = true;
+          // A 2xx answers `executed` or `held` on approve and `rejected` on
+          // reject. A failed execution is a non-2xx (objectstack#32603), read
+          // above. Any other status is not a success the card can vouch for:
+          // drawn as an error, with no continuation turn, so neither the
+          // person nor the model is told a write happened when it may not
+          // have.
+          const serverError = typeof payload.error === 'string' && payload.error ? payload.error : undefined;
+          setDecision(toolCallId, {
+            state: 'error',
+            message: serverError ?? unexpectedStatusMessage(status),
+            decision,
+          });
         }
         onDecided?.(toolCallId, payload as ApproveOutcome | RejectOutcome);
 
@@ -501,6 +513,9 @@ function readDecisionError(payload: Record<string, unknown>): {
 }
 
 const EXECUTION_FAILED_MESSAGE = 'Action approved but execution failed.';
+function unexpectedStatusMessage(status: string): string {
+  return `The server answered an unexpected status: ${status}. Check the item before deciding again.`;
+}
 const APPROVING_MESSAGE = 'Approving…';
 function rejectedMessage(reason: string | undefined): string {
   return reason ? `Rejected: ${reason}` : 'Rejected.';
