@@ -137,6 +137,7 @@
     "ServedViewItem (type)",
     "Skill (type)",
     "StackDefinitionKey (type)",
+    "StoredBatchConversionOptions (interface)",
     "StoredConversionOptions (type)",
     "TemplateExpressionInputSchema (const)",
     "Tool (type)",
@@ -145,6 +146,7 @@
     "applyConversions (function)",
     "applyConversionsToFlow (function)",
     "applyConversionsToStoredItem (function)",
+    "applyConversionsToStoredItems (function)",
     "cel (function)",
     "classifyRequiredCapability (function)",
     "collectConversionNotices (function)",
@@ -208,6 +210,7 @@
     "partitionAssembledViewArtifacts (function)",
     "safeParsePretty (function)",
     "stackConversionsOf (function)",
+    "storedBatchConversionIds (function)",
     "suggestFieldType (function)",
     "tmpl (function)"
   ]

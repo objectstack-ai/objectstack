@@ -162,6 +162,8 @@ const fieldInlineGridKeysToPlacingGroup: MetadataConversion = {
     });
 
     let next = stack;
+    /** `<group path>|<key>` → the relationship whose value this pass wrote there. */
+    const movedBy = new Map<string, string>();
     for (const collection of ['objects', 'objectExtensions'] as const) {
       const owners = next[collection];
       if (!Array.isArray(owners)) continue;
@@ -233,10 +235,24 @@ const fieldInlineGridKeysToPlacingGroup: MetadataConversion = {
           const groupName = site.key ? `'${site.key}'` : `at ${groupPath(site)}`;
           for (const [key, to] of present) {
             const value = def[key];
+            const slot = `${groupPath(site)}|${to}`;
+            const first = movedBy.get(slot);
+            if (first !== undefined) {
+              // A bare `relatedList: '<child>'` names every relationship of the child to the parent; one group carries one set.
+              emit({
+                from: describeValue(value),
+                to: `(removed: the field group ${groupName}'s bare relatedList '${child}' names both '${first}' and `
+                  + `'${child}.${name}'; one group carries one ${to}, and the value from '${first}' stands — to keep `
+                  + `this one, give '${child}.${name}' its own group with relatedList '${child}.${name}')`,
+                path: path(key),
+              });
+              continue;
+            }
             if (group[to] !== undefined) {
               emit({ from: describeValue(value), to: `(removed: the field group ${groupName} declares its own ${to}, which stands)`, path: path(key) });
               continue;
             }
+            movedBy.set(slot, `${child}.${name}`);
             group = { ...group, [to]: value };
             emit({ from: `${path(key)}: ${describeValue(value)}`, to: `${to} on the field group ${groupName}`, path: `${groupPath(site)}.${to}` });
           }

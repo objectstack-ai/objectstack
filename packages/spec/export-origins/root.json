@@ -136,6 +136,7 @@
     "ServedViewItem": "src/ui/view-container-expansion.ts#ServedViewItem (type)",
     "Skill": "src/ai/skill.zod.ts#Skill (type)",
     "StackDefinitionKey": "src/stack.zod.ts#StackDefinitionKey (type)",
+    "StoredBatchConversionOptions": "src/conversions/stored.ts#StoredBatchConversionOptions (interface)",
     "StoredConversionOptions": "src/conversions/stored.ts#StoredConversionOptions (type)",
     "TemplateExpressionInputSchema": "src/shared/expression.zod.ts#TemplateExpressionInputSchema (const)",
     "Tool": "src/ai/tool.zod.ts#Tool (type)",
@@ -144,6 +145,7 @@
     "applyConversions": "src/conversions/apply.ts#applyConversions (function)",
     "applyConversionsToFlow": "src/conversions/apply.ts#applyConversionsToFlow (function)",
     "applyConversionsToStoredItem": "src/conversions/stored.ts#applyConversionsToStoredItem (function)",
+    "applyConversionsToStoredItems": "src/conversions/stored.ts#applyConversionsToStoredItems (function)",
     "cel": "src/shared/expression.zod.ts#cel (function)",
     "classifyRequiredCapability": "src/kernel/platform-capabilities.ts#classifyRequiredCapability (function)",
     "collectConversionNotices": "src/conversions/apply.ts#collectConversionNotices (function)",
@@ -207,6 +209,7 @@
     "partitionAssembledViewArtifacts": "src/ui/assembled-views.zod.ts#partitionAssembledViewArtifacts (function)",
     "safeParsePretty": "src/shared/error-map.zod.ts#safeParsePretty (function)",
     "stackConversionsOf": "src/stack-provenance.ts#stackConversionsOf (function)",
+    "storedBatchConversionIds": "src/conversions/stored.ts#storedBatchConversionIds (function)",
     "suggestFieldType": "src/shared/field-type-suggestion.ts#suggestFieldType (function)",
     "tmpl": "src/shared/expression.zod.ts#tmpl (function)"
   }
