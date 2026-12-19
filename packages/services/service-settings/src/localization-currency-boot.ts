@@ -136,8 +136,11 @@ export class HomeCurrencyBoot {
   /** `start()` asked for its refusal: this boot is judged at `kernel:bootstrapped`. */
   private started = false;
   private refusal: Error | undefined;
-  /** The judgement in flight; `detached`: its read runs outside the units open when it started. */
-  private early: { bound: boolean; detached: boolean; verdict: Promise<Error | undefined> } | undefined;
+  /**
+   * The judgement of the current binding state: the first to answer, or else
+   * the latest started. `answered`: its read has answered, so it costs no wait.
+   */
+  private early: { bound: boolean; answered: boolean; verdict: Promise<Error | undefined> } | undefined;
   private unsubscribe: (() => void) | undefined;
   /** Keys whose change the settings door admitted, read again at the next change event ({@link noteAdmitted}). */
   private readonly admitted = new Set<string | null>();
@@ -318,12 +321,13 @@ export class HomeCurrencyBoot {
    * (`runOutsideOpenUnits`), so it neither joins the write's unit nor fails
    * when that unit commits under it. On an engine without
    * `runOutsideOpenUnits` that read starts where the write is, and joins its
-   * unit when one is ambient. A write of a home amount or a rate awaits a
-   * judgement whose read runs inside the write's own unit: one it starts, or
-   * one in flight that was started awaited. It never awaits a read started
-   * outside the units: on a pool of one connection (SQLite) that read waits
-   * for the connection the write's own unit holds, so the write starts its
-   * own read instead.
+   * unit when one is ambient. A write of a home amount or a rate awaits
+   * either a judgement that has already answered or a read it starts itself,
+   * where it stands, so inside its unit that read runs on the unit's handle.
+   * It is never handed a read still pending, whoever started it: on a pool of
+   * one connection (SQLite) a read started outside the write's unit (by
+   * `start()`, the stand-down, a write with no unit, or the detached read
+   * above) waits for the connection that unit holds.
    */
   private raiseGuard(): void {
     const engine = this.engine;
@@ -359,17 +363,22 @@ export class HomeCurrencyBoot {
    * is in force before it binds. A read that throws is that read's error, not
    * a verdict: it is answered to whoever awaits it and not kept, so the next
    * held write or `start()` asks again. `detached`: the caller does not await
-   * it, so the read starts outside every open unit. A caller that awaits is
-   * never handed a read started detached: it starts its own, in its own
-   * unit, and that one is the judgement in flight from then on. The guard
-   * cannot tell whether that caller is in a unit, so one outside every unit
-   * (`start()`, a write with no unit) starts its own too: one read more.
+   * it; it shares any judgement of this binding state, answered or not, and
+   * when there is none its read starts outside every open unit. A caller that
+   * awaits shares only a judgement that has answered; while none has, it
+   * starts its own read where it stands. The guard cannot tell whether that
+   * caller is in a unit, so every caller that awaits starts its own. The cost:
+   * one read per concurrent awaiting caller until the first answer lands;
+   * then every caller shares that answer, or the guard is gone. The first read
+   * to answer is the judgement from then on: a later answer of another read
+   * does not replace it, and a read that throws clears only itself.
    */
   private earlyVerdict(detached = false): Promise<Error | undefined> {
     if (this.refusal) return Promise.resolve(this.refusal);
     const engine = this.engine;
     if (!engine) return Promise.resolve(undefined);
-    if (this.early && this.early.bound === this.bound && (detached || !this.early.detached)) return this.early.verdict;
+    const early = this.early;
+    if (early && early.bound === this.bound && (detached || early.answered)) return early.verdict;
     const bound = this.bound;
     const judge = async (): Promise<Error | undefined> => {
       if (!bound && !this.pinned()) return undefined;
@@ -387,11 +396,24 @@ export class HomeCurrencyBoot {
     };
     const outside = detached && typeof engine.runOutsideOpenUnits === 'function';
     const started = outside ? engine.runOutsideOpenUnits!(judge) : judge();
-    const verdict: Promise<Error | undefined> = started.catch((err: unknown) => {
-      if (this.early?.verdict === verdict) this.early = undefined;
-      throw err;
-    });
-    this.early = { bound, detached: outside, verdict };
-    return verdict;
+    const entry: { bound: boolean; answered: boolean; verdict: Promise<Error | undefined> } = {
+      bound,
+      answered: false,
+      verdict: started.then(
+        (refusal) => {
+          entry.answered = true;
+          // The first answer of this binding state is the one shared from now on.
+          const held = this.early;
+          if (bound === this.bound && !(held?.answered && held.bound === bound)) this.early = entry;
+          return refusal;
+        },
+        (err: unknown) => {
+          if (this.early === entry) this.early = undefined;
+          throw err;
+        },
+      ),
+    };
+    this.early = entry;
+    return entry.verdict;
   }
 }

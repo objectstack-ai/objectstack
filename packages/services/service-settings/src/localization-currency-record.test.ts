@@ -1216,7 +1216,8 @@ describe('SettingsServicePlugin — a boot that suppresses start() and still rea
  * (`sys_platform_setting`) report the handle they were given, and wait for
  * `open()` when `held`. `oneConnection`: a pool of one connection, as on
  * SQLite: a read that carries no handle waits while a unit is open, since the
- * unit holds the only connection; `release()` lets such reads through.
+ * unit holds the only connection; `release()` lets such reads through, and
+ * `waiting()` counts the reads waiting for it.
  */
 function withUnits(driver: any, opts: { held?: boolean; failFirstRecordRead?: boolean; oneConnection?: boolean } = {}) {
   const finished = new WeakSet<object>();
@@ -1273,7 +1274,7 @@ function withUnits(driver: any, opts: { held?: boolean; failFirstRecordRead?: bo
     use(options);
     return find(o, ast, options);
   };
-  return { begun, recordReads, open, release };
+  return { begun, recordReads, open, release, waiting: () => connectionFree.length };
 }
 
 describe('SettingsServicePlugin — the pin judgement a write starts without awaiting it', () => {
@@ -1303,8 +1304,10 @@ describe('SettingsServicePlugin — the pin judgement a write starts without awa
     await insertRate(db.engine);
     expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
     await expect.poll(() => hooked(db.engine, 'beforeUpdate', 'note')).toBe(false);
-    // The detached read, and the rate write's own read after the commit: neither took a handle of the unit.
-    expect(units.recordReads, 'no read took a handle of the unit').toEqual([undefined, undefined]);
+    // The detached read, and the rate write's own read when it reaches the guard before that one has
+    // answered: whichever ran, none took a handle of the unit.
+    expect(units.recordReads.length).toBeGreaterThan(0);
+    expect(units.recordReads.filter((h) => h !== undefined), 'no read took a handle of the unit').toEqual([]);
     await kernel.shutdown();
   });
 
@@ -1338,6 +1341,42 @@ describe('SettingsServicePlugin — the pin judgement a write starts without awa
     expect(units.begun, 'a unit really opened').toHaveLength(1);
     expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(2);
     expect(units.recordReads[0], 'the held write read inside its own unit').toBe(units.begun[0]);
+    await expect.poll(() => hooked(db.engine, 'beforeInsert', EXCHANGE_RATE_OBJECT)).toBe(false);
+    await kernel.shutdown();
+  });
+
+  it('on one connection, a rate write in a unit does not wait on a read an awaiting caller outside the unit started', async () => {
+    const { db, kernel } = await pinnedDeclarationBoot();
+    const units = withUnits(db.driver, { oneConnection: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stalled = new Promise<'stalled'>((r) => { timer = setTimeout(() => r('stalled'), 2000); });
+    let entered!: () => void;
+    const inUnit = new Promise<void>((r) => { entered = r; });
+    let proceed!: () => void;
+    const go = new Promise<void>((r) => { proceed = r; });
+    let outside: Promise<unknown> | undefined;
+    try {
+      const unit = db.engine.transaction(async () => {
+        entered();
+        await go;
+        await insertRate(db.engine);
+      }).then(() => 'committed' as const);
+      await inUnit;
+      // A rate write with no unit asks first; its read carries no handle and waits for the connection.
+      outside = insertRate(db.engine);
+      for (let i = 0; units.waiting() === 0 && i < 1000; i++) await new Promise((r) => setImmediate(r));
+      expect(units.waiting(), 'the outside caller is left pending').toBe(1);
+      proceed();
+      expect(await Promise.race([unit, stalled]), 'the unit committed rather than waiting on its own connection').toBe('committed');
+    } finally {
+      clearTimeout(timer);
+      proceed();
+      units.release();
+    }
+    await outside;
+    expect(units.begun, 'a unit really opened').toHaveLength(1);
+    expect(db.rowsOf(EXCHANGE_RATE_OBJECT).size).toBe(3);
+    expect(units.recordReads, "the unit's write read on its own unit's handle").toContain(units.begun[0]);
     await expect.poll(() => hooked(db.engine, 'beforeInsert', EXCHANGE_RATE_OBJECT)).toBe(false);
     await kernel.shutdown();
   });
