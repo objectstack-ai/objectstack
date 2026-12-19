@@ -21,6 +21,7 @@
 import { describe, it, expect } from 'vitest';
 import { ArtifactPackageSchema } from '@objectstack/spec';
 import {
+  AT_REST_TOLERATED_RULES,
   BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
   FLOW_CONCURRENT_PAUSE_RULE_ID,
   FLOW_SEQUENTIAL_PAUSE_RULE_ID,
@@ -297,6 +298,79 @@ describe('a book `include` pattern holding `?`: loaded at rest with a finding, r
   it('CONTROL: the same artifact with `guide*` loads strict, with no finding', () => {
     expect(refusalOf(artifact('guide*'))).toBeUndefined();
     const entries = resolveArtifactPackageEntries(artifact('guide*'), { posture: 'at-rest' });
+    expect(entries.every((e) => !('findings' in e))).toBe(true);
+  });
+});
+
+/**
+ * A dashboard that repeats a widget id, in an artifact already installed or
+ * built, is loaded at rest with one finding (ruling record 7859140568, option
+ * A); the `strict` posture refuses it, and a structural error beside it is
+ * refused at rest too. The rule's id is its D3 entry's, which the spec keeps
+ * off the public export list, so it is spelled here and pinned as a member of
+ * the exported set.
+ */
+describe('a dashboard repeating a widget id: loaded at rest with a finding, refused strict', () => {
+  const RULE_ID = 'ui-dashboard-widget-duplicate-id-refused';
+  const widget = (id: string, x: number) => ({
+    id, type: 'metric', dataset: 'ops_metrics', values: ['task_count'], layout: { x, y: 0, w: 3, h: 2 },
+  });
+  const dashboard = (secondId: string, extra: Record<string, unknown> = {}) => ({
+    name: 'ops_board', label: 'Ops', widgets: [widget('kpi', 0), widget(secondId, 3)], ...extra,
+  });
+  const artifact = (board: unknown) => ({
+    packages: [
+      { manifest: { id: 'com.example.core', name: 'Core', version: '1.0.0', type: 'app' } },
+      { manifest: { id: 'com.example.ops', name: 'Ops', version: '1.0.0', type: 'app', dashboards: [board] } },
+      { manifest: { id: 'com.example.reports', name: 'Reports', version: '1.0.0', type: 'app', dependencies: { 'com.example.ops': '^1' } } },
+    ],
+  });
+
+  it('the rule is a member of the exported set', () => {
+    expect(AT_REST_TOLERATED_RULES).toContain(RULE_ID);
+  });
+
+  it('at rest every package loads, exactly one finding rides on packages[1], naming the dashboard position and the id', () => {
+    const input = artifact(dashboard('kpi'));
+    const entries = resolveArtifactPackageEntries(input, { posture: 'at-rest' });
+    expect(entries.map((e) => (e.manifest as { id: string }).id)).toEqual(['com.example.core', 'com.example.ops', 'com.example.reports']);
+    // The ORIGINAL body, by reference: both widgets are still there.
+    expect(entries[1].manifest).toBe(input.packages[1].manifest);
+    expect('findings' in entries[0]).toBe(false);
+    expect('findings' in entries[2]).toBe(false);
+    expect(entries[1].findings?.map((f) => [f.ruleId, f.path.join('.')])).toEqual([
+      [RULE_ID, 'manifest.dashboards.0.widgets.1.id'],
+    ]);
+    expect(entries[1].findings![0].message).toContain("'kpi'");
+    expect(resolveArtifactPackageOrder(input, { posture: 'at-rest' })).toHaveLength(3);
+  });
+
+  it('strict refuses the artifact with INVALID_ARTIFACT_PACKAGE_ENTRY / 422 at packages[1]', () => {
+    const refused = refusalOf(artifact(dashboard('kpi')));
+    expect(refused?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+    expect(refused?.status).toBe(422);
+    expect(refused?.message).toContain('`packages[1]`');
+    expect(refused?.message).toContain("widget id 'kpi'");
+  });
+
+  it.each([
+    ['an unknown key on the dashboard', { bogus: 1 }],
+    ['a wrong type on the dashboard (`label` a number)', { label: 42 }],
+  ])('a structural error beside the pair is still refused at rest: %s', (_label, extra) => {
+    let refused: ArtifactPackageError | undefined;
+    try {
+      resolveArtifactPackageEntries(artifact(dashboard('kpi', extra)), { posture: 'at-rest' });
+    } catch (err) {
+      refused = err as ArtifactPackageError;
+    }
+    expect(refused?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+    expect(refused?.status).toBe(422);
+    expect(refused?.message).toContain('`packages[1]`');
+  });
+
+  it('CONTROL: the same artifact with distinct widget ids loads strict, and at rest with no finding', () => {
+    expect(refusalOf(artifact(dashboard('trend')))).toBeUndefined();
+    const entries = resolveArtifactPackageEntries(artifact(dashboard('trend')), { posture: 'at-rest' });
     expect(entries.every((e) => !('findings' in e))).toBe(true);
   });
 });
