@@ -45,7 +45,7 @@ beforeEach(() => {
       if (method === 'GET' && path.endsWith('/data/sys_metadata_activation')) {
         ledgerReads.push(url);
         if (ledgerRefusal) return json(ledgerRefusal.status, ledgerRefusal.body);
-        return json(200, { object: 'sys_metadata_activation', records: ledgerRows, hasMore: false });
+        return json(200, { object: 'sys_metadata_activation', ...dataDoorPage(url) });
       }
       if (method === 'POST' && path.includes('/security/_activation/')) {
         const body = JSON.parse(String(init?.body ?? '{}'));
@@ -71,6 +71,29 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+/**
+ * The data door's list, as `GET /data/:object` answers it: `?filter=` (a JSON
+ * field map) narrows the rows by equality, `?top=` caps the page, and
+ * `hasMore` says the page left rows behind.
+ */
+function dataDoorPage(url: string): { records: Record<string, unknown>[]; hasMore: boolean } {
+  const params = new URL(url, 'http://x').searchParams;
+  const filter = params.has('filter') ? (JSON.parse(params.get('filter')!) as Record<string, unknown>) : {};
+  const top = Number(params.get('top') ?? Infinity);
+  const matched = ledgerRows.filter((row) => Object.entries(filter).every(([key, value]) => row[key] === value));
+  return { records: matched.slice(0, top), hasMore: matched.length > top };
+}
+
+/** A ledger past one page (1000 rows): every other type's rows, and many agents', ahead of `row`. */
+function ledgerPastOnePage(row: Record<string, unknown>): Record<string, unknown>[] {
+  const others = Array.from({ length: 1200 }, (_, i) => ({
+    metadata_type: i % 2 ? 'flow' : 'agent',
+    name: `item_${i}`,
+    active: false,
+  }));
+  return [...others, row];
+}
 
 /** A customer agent sealed in an installed package (its definition says `active: true`). */
 const PACKAGED = {
@@ -242,5 +265,33 @@ describe("#41034 the ledger's reading of an agent (core's agentSwitchedOff)", ()
     ).toBe(false);
     expect(isAgentActive([{ metadata_type: 'flow', name: 'a', active: false }], 'a')).toBe(true);
     expect(isAgentActive([{ metadata_type: 'agent', name: 'b', active: false }], 'a')).toBe(true);
+  });
+});
+
+describe('#41034 the agent page reads its own ledger rows, not the whole ledger', () => {
+  it('pushes the type and the name down into the read, and answers from a ledger larger than one page', async () => {
+    ledgerRows = ledgerPastOnePage({ metadata_type: 'agent', name: 'invoice_checker', active: false });
+    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    await shownSwitch('false');
+    expect(ledgerReads).toHaveLength(1);
+    const params = new URL(ledgerReads[0], 'http://x').searchParams;
+    expect(JSON.parse(params.get('filter')!)).toEqual({ metadata_type: 'agent', name: 'invoice_checker' });
+    expect(params.get('top')).toBe('1000');
+  });
+
+  it('reads an agent with no row of its own as on, in a ledger larger than one page', async () => {
+    ledgerRows = ledgerPastOnePage({ metadata_type: 'flow', name: 'ticket_summarizer', active: false });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    await shownSwitch('true');
+  });
+
+  it('CONTROL: a page the door reports truncated still reads as unknown, never as on', async () => {
+    // More than one page of rows for the one (type, name): the guard is kept.
+    ledgerRows = Array.from({ length: 1001 }, () => ({ metadata_type: 'agent', name: 'ticket_summarizer', active: true }));
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-activation-hint').textContent).toContain('more than 1000 rows'),
+    );
+    expect(screen.queryByTestId('agent-activation-switch')).toBeNull();
   });
 });

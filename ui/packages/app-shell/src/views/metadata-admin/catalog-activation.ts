@@ -289,13 +289,26 @@ export function isAgentActive(records: readonly Record<string, unknown>[], name:
 }
 
 /**
- * Is the agent `name` switched on in this deployment? One read of the ledger,
- * the same list {@link readCatalogLedger} reads. A refused read, or a page the
- * server reports as truncated, rejects: a missing row reads as ON, so the
- * caller shows the state as unknown, never as "on".
+ * The data door's filter for one agent's ledger rows: the type and the name,
+ * pushed down so the database answers the agent's own row(s) — every holder's,
+ * when packages share the name — never the whole ledger. Core's reader for the
+ * same question pushes the same two keys into its `find` (`listNamed`, read by
+ * `agentSwitchedOff`).
+ */
+export function agentLedgerFilter(name: string): { metadata_type: string; name: string } {
+  return { metadata_type: AGENT_ACTIVATION_TYPE, name };
+}
+
+/**
+ * Is the agent `name` switched on in this deployment? One read of the agent's
+ * own ledger rows ({@link agentLedgerFilter}), so a ledger of any size answers.
+ * A refused read, or a page the server reports as truncated, rejects: a
+ * missing row reads as ON, so the caller shows the state as unknown, never as
+ * "on".
  */
 export async function readAgentActivation(name: string, signal?: AbortSignal): Promise<boolean> {
-  const res = await authFetch(`${apiBase()}/data/sys_metadata_activation?top=${LEDGER_PAGE_SIZE}`, {
+  const query = new URLSearchParams({ filter: JSON.stringify(agentLedgerFilter(name)), top: String(LEDGER_PAGE_SIZE) });
+  const res = await authFetch(`${apiBase()}/data/sys_metadata_activation?${query.toString()}`, {
     credentials: 'include',
     headers: JSON_HEADERS,
     cache: 'no-store',
@@ -304,7 +317,7 @@ export async function readAgentActivation(name: string, signal?: AbortSignal): P
   const json = await res.json().catch(() => null);
   if (!res.ok || envelopeRefused(json)) throw new Error(actionErrorDetail(json, `HTTP ${res.status}`));
   if (ledgerPageTruncated(json)) {
-    throw new Error(`the activation ledger answered more than ${LEDGER_PAGE_SIZE} rows`);
+    throw new Error(`the activation ledger answered more than ${LEDGER_PAGE_SIZE} rows for agent ${name}`);
   }
   return isAgentActive(readDataRecords(json), name);
 }
