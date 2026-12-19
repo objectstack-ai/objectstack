@@ -247,9 +247,15 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
       logger: quiet,
     } as never);
     service = registered.analytics as AnalyticsService;
-    // The stored datasets, registered while P is on, as a dataset saved then is.
-    service.registerDataset(STORED_DURATIONS);
-    service.registerDataset(STORED_DURATION_TYPOS);
+    // The stored datasets, registered while P is off, as a dataset the save
+    // door's storage fold accepted then is served.
+    engine.registry.disablePackage(P);
+    try {
+      service.registerDataset(STORED_DURATIONS);
+      service.registerDataset(STORED_DURATION_TYPOS);
+    } finally {
+      engine.registry.enablePackage(P);
+    }
   });
 
   afterAll(async () => {

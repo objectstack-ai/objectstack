@@ -43,7 +43,11 @@ const OBJECT = 'crm_expense';
 const DATASET = 'crm_expense_by_project';
 
 const SERVED_FIELDS = { name: { name: 'name', type: 'text' }, amount: { name: 'amount', type: 'number' } };
-const EXTENSION_FIELDS = { crm_project: { name: 'crm_project', type: 'text' } };
+const EXTENSION_FIELDS = {
+    crm_project: { name: 'crm_project', type: 'text' },
+    crm_started: { name: 'crm_started', type: 'datetime' },
+    crm_ended: { name: 'crm_ended', type: 'datetime' },
+};
 
 const datasetBody = (label: string, field = 'crm_project') => ({
     name: DATASET,
@@ -51,6 +55,15 @@ const datasetBody = (label: string, field = 'crm_project') => ({
     object: OBJECT,
     dimensions: [{ name: 'project', field, synonyms: ['project'] }],
     measures: [{ name: 'expense_count', aggregate: 'count', synonyms: ['number of expenses'] }],
+});
+
+/** A dataset whose duration measure spans two fields P adds; `from` is the one misspelt. */
+const durationDatasetBody = (from: string) => ({
+    name: 'crm_expense_durations',
+    label: 'Expense durations',
+    object: OBJECT,
+    dimensions: [{ name: 'expense', field: 'name', synonyms: ['expense'] }],
+    measures: [{ name: 'active_hours', aggregate: 'avg', duration: { from, to: 'crm_ended', unit: 'hours' }, synonyms: ['active hours'] }],
 });
 
 const reportBody = (filterKey: string) => ({
@@ -165,8 +178,9 @@ const save = (protocol: any, type: string, item: { name: string }) =>
     outcome(() => protocol.saveMetaItem({ type, name: item.name, item, packageId: PKG }));
 
 /** Each reader type, its body naming the field, and the refusal its typo gets. */
-const READERS: Array<[string, (field: string) => { name: string }, string, string]> = [
+const READERS: Array<[string, (field: string) => { name: string }, string, string, string?]> = [
     ['dataset', (f) => datasetBody('Expenses by project (renamed)', f), 'dataset-field-unknown', 'datasets.crm_expense_by_project.dimensions[0].field'],
+    ['dataset', (f) => durationDatasetBody(f === 'crm_project' ? 'crm_started' : 'crm_strated'), 'dataset-field-unknown', 'datasets.crm_expense_durations.measures[0].duration.from', 'dataset duration measure'],
     ['report', (f) => reportBody(f), 'report-filter-field-unknown', 'reports[0].runtimeFilter.crm_projcet'],
     ['dashboard', (f) => dashboardBody(f), 'widget-filter-field-unknown', 'dashboards[0].widgets[0].filter.crm_projcet'],
 ];
@@ -183,8 +197,8 @@ describe('a dataset, a report and a dashboard over a field a disabled package wi
         expect(await save(protocol, 'dataset', datasetBody('Expenses by project (renamed)'))).toEqual({ ok: true });
     });
 
-    for (const [type, body, rule, path] of READERS) {
-        it(`THE PIN: with P off, a ${type} naming the withheld field saves; REFUSING CONTROL: its typo is refused 422 by ${rule}`, async () => {
+    for (const [type, body, rule, path, what = type] of READERS) {
+        it(`THE PIN: with P off, a ${what} naming the withheld field saves; REFUSING CONTROL: its typo is refused 422 by ${rule}`, async () => {
             const { protocol, disable } = makeHarness();
             disable();
             expect(await save(protocol, type, body('crm_project'))).toEqual({ ok: true });
@@ -193,7 +207,7 @@ describe('a dataset, a report and a dashboard over a field a disabled package wi
             expect((typo as any).issues, JSON.stringify(typo)).toContain(`${rule}@${path}`);
         });
 
-        it(`CONTROL: with P on, a ${type} naming the field saves and its typo is refused, as before`, async () => {
+        it(`CONTROL: with P on, a ${what} naming the field saves and its typo is refused, as before`, async () => {
             const { protocol } = makeHarness();
             expect(await save(protocol, type, body('crm_project'))).toEqual({ ok: true });
             const typo = await save(protocol, type, body('crm_projcet'));

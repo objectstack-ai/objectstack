@@ -891,8 +891,8 @@ export async function judgeRuntimeAuthoringRules(
         // unknown, except a leaf past a hop into an object this snapshot does
         // not carry (the disabled package's own object), which the path
         // resolver leaves unjudged, as it does for any such hop. A duration
-        // measure's `from` / `to` has no answer at the query from this
-        // change: no analytics field gate judges those two columns. The fold's own
+        // measure's `from` / `to` is judged at the analytics query door as a
+        // measure's `field` is. The fold's own
         // reason for leaving every other type out stands: a flow, a formula or
         // a validation rule written while the package is off would read or
         // write a value the served object does not carry. (The helper's own
