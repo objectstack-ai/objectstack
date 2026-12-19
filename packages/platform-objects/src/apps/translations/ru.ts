@@ -43,6 +43,7 @@ export const ru: TranslationData = {
         nav_account_memberships: { label: 'Мои организации' },
         nav_account_linked: { label: 'Связанные учётные записи' },
         nav_account_sessions: { label: 'Активные сеансы' },
+        nav_account_calendar_feeds: { label: 'Подписки на календарь' },
         nav_account_api_keys: { label: 'API-ключи' },
         nav_account_oauth_apps: { label: 'Приложения OAuth' },
         // Contributed at runtime by `@objectstack/mcp` into
@@ -125,6 +126,7 @@ export const ru: TranslationData = {
         nav_settings_branding: { label: 'Брендинг' },
         nav_settings_auth: { label: 'Способы входа', keywords: ['Аутентификация'] },
         nav_settings_access_policy: { label: 'Политика доступа' },
+        nav_settings_calendar_feeds: { label: 'Подписки на календарь' },
         nav_settings_storage: { label: 'Хранилище файлов' },
         nav_settings_ai: { label: 'Сервис моделей ИИ', keywords: ['ИИ и Embedder'] },
         nav_settings_knowledge: { label: 'Знания' },

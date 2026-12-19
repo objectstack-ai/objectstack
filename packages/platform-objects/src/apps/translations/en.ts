@@ -58,6 +58,7 @@ export const en: TranslationData = {
         nav_account_memberships: { label: 'My Organizations' },
         nav_account_linked: { label: 'Linked Accounts' },
         nav_account_sessions: { label: 'Active Sessions' },
+        nav_account_calendar_feeds: { label: 'Calendar Subscriptions' },
         nav_account_api_keys: { label: 'API Keys' },
         nav_account_oauth_apps: { label: 'OAuth Applications' },
         // Contributed at RUNTIME by `@objectstack/mcp` into
@@ -165,6 +166,7 @@ export const en: TranslationData = {
         nav_settings_branding: { label: 'Branding' },
         nav_settings_auth: { label: 'Sign-in Methods' },
         nav_settings_access_policy: { label: 'Access policy' },
+        nav_settings_calendar_feeds: { label: 'Calendar subscriptions' },
         nav_settings_storage: { label: 'File Storage' },
         nav_settings_ai: { label: 'AI Model Service' },
         nav_settings_knowledge: { label: 'Knowledge' },
