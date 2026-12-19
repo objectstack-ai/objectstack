@@ -325,6 +325,21 @@ describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customizatio
         expect(rowsFor(rows, 'dashboard', 'draft_left')).toEqual([{ state: 'draft', package_id: ORG }]);
     });
 
+    it('[L2 N2] a leftover item of another type is never rolled back into the package', async () => {
+        const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await engine.insert('sys_metadata', {
+            type: 'dashboard', name: 'left_rb', organization_id: null, package_id: ORG, state: 'active',
+            metadata: JSON.stringify(BODIES.dashboard('left_rb')),
+        });
+        const thrown = await protocol.rollbackMetaItem({ type: 'dashboard', name: 'left_rb', toVersion: 1 } as never)
+            .then(() => 'rolled back', (e: unknown) => e as any);
+        expect({ code: thrown?.code, status: thrown?.status, packageId: thrown?.packageId })
+            .toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG });
+        expect(thrown.message).toMatch(/^Cannot roll back dashboard 'left_rb' into package .*Nothing was restored\.$/);
+        expect(rowsFor(rows, 'dashboard', 'left_rb')).toEqual([{ state: 'active', package_id: ORG }]);
+    });
+
     it('a package under the id with another namespace is an author\'s, and takes any type', async () => {
         const { engine, rows } = makeStubEngine({ [ORG]: { manifest: { id: ORG, namespace: 'orgcust' } } });
         const protocol = new ObjectStackProtocolImplementation(engine);
