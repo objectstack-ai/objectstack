@@ -22,13 +22,13 @@
  *                  in the tooltip, never the id alone;
  *   - one `find` per target object for the whole page, not one per row.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 
 import { ObjectGrid } from '../ObjectGrid';
-import { registerAllFields } from '@object-ui/fields';
+import { registerAllFields, registerFieldRenderer, TextCellRenderer, type CellRendererProps } from '@object-ui/fields';
 import { ActionProvider, RelatedRecordActionsProvider } from '@object-ui/react';
 import { MePermissionsProvider } from '@object-ui/permissions';
 
@@ -347,5 +347,141 @@ describe('ObjectGrid — a pointer to an object the viewer cannot read sends no 
     const targetReads = dataSource.find.mock.calls.filter(([name]: [string]) => name === 'crm_opportunity');
     expect(targetReads).toHaveLength(1);
     expect(targetReads[0][1].$filter.id.$in.sort()).toEqual(['opp-1', 'opp-2']);
+  });
+});
+
+/**
+ * objectstack#41947 — a record whose declared name field carries a `widget`
+ * face is titled THROUGH that face, the rule the phone card title follows
+ * (`titleFieldDrawsWidgetFace`, shared). An import job is titled by
+ * `object_name` (an object api name, `widget: 'object-ref'`) and a setting by
+ * `key` (`widget: 'setting-ref'`, read with the row's `namespace`); printed as
+ * stored, the audit log read `showcase_task` and `fiscal_year_start`.
+ *
+ * The faces here are stand-ins registered under the real widget keys (the
+ * console's own faces are pinned with the real ones in app-shell's
+ * `WidgetRefCellFaces-12613.test.tsx`): what this file holds is that the cell
+ * asks the face, hands it the row, and keeps its own link around it.
+ */
+describe('ObjectGrid — a pointer cell titles a record through its name field face (objectstack#41947)', () => {
+  const OBJECT_LABELS: Record<string, string> = { showcase_task: 'Task' };
+  const SETTING_LABELS: Record<string, string> = { 'localization.fiscal_year_start': 'Fiscal year start' };
+  function ObjectFace({ value }: CellRendererProps) {
+    return <span data-face="object-ref">{OBJECT_LABELS[String(value)] ?? String(value)}</span>;
+  }
+  function SettingFace({ value, dependentValues }: CellRendererProps) {
+    const address = `${String(dependentValues?.namespace ?? '')}.${String(value)}`;
+    return <span data-face="setting-ref">{SETTING_LABELS[address] ?? String(value)}</span>;
+  }
+  beforeAll(() => {
+    registerFieldRenderer('object-ref', ObjectFace);
+    registerFieldRenderer('setting-ref', SettingFace);
+  });
+  afterAll(() => {
+    registerFieldRenderer('object-ref', TextCellRenderer);
+    registerFieldRenderer('setting-ref', TextCellRenderer);
+  });
+
+  const AUDIT_DEF = {
+    name: 'sys_audit_log',
+    label: 'Audit Log',
+    fields: {
+      action: { name: 'action', type: 'text', label: 'Action' },
+      object_name: { name: 'object_name', type: 'text', label: 'Object' },
+      record_id: { name: 'record_id', type: 'text', label: 'Record', referenceVia: 'object_name' },
+    },
+  };
+  const IMPORT_JOB_DEF = {
+    name: 'sys_import_job',
+    label: 'Import Job',
+    icon: 'upload',
+    nameField: 'object_name',
+    fields: { object_name: { name: 'object_name', type: 'text', label: 'Object', widget: 'object-ref' } },
+  };
+  const SETTING_DEF = {
+    name: 'sys_setting',
+    label: 'Setting',
+    icon: 'sliders',
+    nameField: 'key',
+    fields: {
+      namespace: { name: 'namespace', type: 'text', label: 'Namespace' },
+      key: { name: 'key', type: 'text', label: 'Key', widget: 'setting-ref', dependsOn: ['namespace'] },
+    },
+  };
+  const ROWS: Record<string, Array<Record<string, unknown>>> = {
+    sys_import_job: [
+      { id: 'job-1', object_name: 'showcase_task' },
+      // A job whose name value the row lacks: the ladder's next rung titles it.
+      { id: 'job-2', object_name: '' },
+    ],
+    sys_setting: [{ id: 'set-1', namespace: 'localization', key: 'fiscal_year_start' }],
+  };
+
+  function source() {
+    const find = vi.fn(async (objectName: string, params?: any) => {
+      const wanted: string[] = params?.$filter?.id?.$in ?? [];
+      return { data: (ROWS[objectName] ?? []).filter((r) => wanted.includes(String(r.id))) };
+    });
+    const getObjectSchema = vi.fn(async (objectName: string) => {
+      if (objectName === 'sys_audit_log') return AUDIT_DEF;
+      if (objectName === 'sys_import_job') return IMPORT_JOB_DEF;
+      if (objectName === 'sys_setting') return SETTING_DEF;
+      if (objectName === 'crm_opportunity') return OPPORTUNITY_DEF;
+      throw new Error('unknown object');
+    });
+    return { find, getObjectSchema, findOne: vi.fn() } as any;
+  }
+
+  function renderAudit(rows: Array<Record<string, unknown>>, dataSource: any) {
+    const schema: any = {
+      type: 'object-grid' as const,
+      objectName: 'sys_audit_log',
+      columns: ['action', 'object_name', 'record_id'],
+      data: { provider: 'value', items: rows },
+    };
+    return render(
+      <ActionProvider>
+        <RelatedRecordActionsProvider value={makeHost()}>
+          <ObjectGrid schema={schema} dataSource={dataSource} />
+        </RelatedRecordActionsProvider>
+      </ActionProvider>,
+    );
+  }
+
+  it("an import-job row reads the target object's label, inside the link to the job", async () => {
+    renderAudit([{ id: 'a-1', action: 'create', object_name: 'sys_import_job', record_id: 'job-1' }], source());
+
+    const link = await screen.findByRole('link', { name: 'Task' });
+    expect(link).toHaveAttribute('href', '/apps/crm/sys_import_job/record/job-1');
+    expect(link.querySelector('[data-face="object-ref"]')).not.toBeNull();
+    expect(screen.queryByText('showcase_task')).toBeNull();
+  });
+
+  it("a Config Change row reads the setting's label, the face handed the row's namespace", async () => {
+    renderAudit([{ id: 'a-2', action: 'config_change', object_name: 'sys_setting', record_id: 'set-1' }], source());
+
+    const link = await screen.findByRole('link', { name: 'Fiscal year start' });
+    expect(link).toHaveAttribute('href', '/apps/crm/sys_setting/record/set-1');
+    expect(screen.queryByText('fiscal_year_start')).toBeNull();
+  });
+
+  it('a name field with no value keeps the ladder, and a plain text name field never asks a face (controls)', async () => {
+    const dataSource = source();
+    dataSource.find.mockImplementation(async (objectName: string, params?: any) => {
+      const wanted: string[] = params?.$filter?.id?.$in ?? [];
+      if (objectName === 'crm_opportunity') return { data: OPPORTUNITIES.filter((r) => wanted.includes(r.id)) };
+      return { data: (ROWS[objectName] ?? []).filter((r) => wanted.includes(String(r.id))) };
+    });
+    const { container } = renderAudit(
+      [
+        { id: 'a-3', action: 'create', object_name: 'sys_import_job', record_id: 'job-2' },
+        { id: 'a-4', action: 'update', object_name: 'crm_opportunity', record_id: 'opp-1' },
+      ],
+      dataSource,
+    );
+
+    await screen.findByRole('link', { name: 'Acme renewal' });
+    await waitFor(() => expect(container.querySelectorAll('[data-record-pointer="readable"]')).toHaveLength(2));
+    expect(container.querySelector('[data-face]')).toBeNull();
   });
 });

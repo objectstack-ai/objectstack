@@ -32,8 +32,11 @@ import type { ObjectPermissionConfig } from '@object-ui/types';
 import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '@object-ui/fields';
 // The faces are what the registration loads lazily; imported at module scope
 // so the lazy factory below resolves at once (AGENTS.md, flaky-test rule).
-import { ObjectRefCellFace, QueueRefCellFace, RecipientCellFace } from '../WidgetRefCellFaces';
-import { ObjectRefCell, QueueRefCell, RecipientCell } from '../widget-ref-cell-renderers';
+import { ObjectRefCellFace, QueueRefCellFace, RecipientCellFace, SettingRefCellFace } from '../WidgetRefCellFaces';
+import { ObjectRefCell, QueueRefCell, RecipientCell, SettingRefCell } from '../widget-ref-cell-renderers';
+import { RecordPointerCell } from '@object-ui/plugin-grid';
+import { RelatedRecordActionsProvider } from '@object-ui/react';
+import { createI18n, I18nProvider, transformSpecTranslations } from '@object-ui/i18n';
 
 afterEach(() => cleanup());
 
@@ -349,5 +352,150 @@ describe('the `queue-ref` face — a queue member names its queue by label', () 
     expect(cell(0)).toHaveTextContent('weixiu_zu');
     expect(unresolvedMark(0)).toBeNull();
     expect(ds.find).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#41947 — the audit log's Record column names an import job and a
+ * setting change by what a person reads, through the REAL faces: the pointer
+ * cell titles a record whose declared name field has a widget face through
+ * that face, `sys_import_job.object_name` draws the object face and
+ * `sys_setting.key` the `setting-ref` face, which reads the settings manifest
+ * list (`GET /api/settings`) once and labels the key in the reader's language.
+ */
+describe('objectstack#41947 — the Record cell names an import job and a setting by their labels', () => {
+  const IMPORT_JOB_DEF = {
+    name: 'sys_import_job',
+    label: 'Import Job',
+    icon: 'upload',
+    nameField: 'object_name',
+    fields: { object_name: { name: 'object_name', type: 'text', widget: 'object-ref' } },
+  };
+  const SETTING_DEF = {
+    name: 'sys_setting',
+    label: 'Setting',
+    icon: 'sliders',
+    nameField: 'key',
+    fields: {
+      namespace: { name: 'namespace', type: 'text' },
+      key: { name: 'key', type: 'text', widget: 'setting-ref', dependsOn: ['namespace'] },
+    },
+  };
+  const ROWS: Record<string, Record<string, unknown>> = {
+    sys_import_job: { id: 'job-1', object_name: 'showcase_task' },
+    sys_setting: { id: 'set-1', namespace: 'localization', key: 'fiscal_year_start' },
+  };
+  const MANIFESTS = {
+    success: true,
+    data: {
+      manifests: [
+        { namespace: 'localization', label: 'Localization', specifiers: [{ type: 'select', key: 'fiscal_year_start', label: 'Fiscal year start' }] },
+      ],
+    },
+  };
+
+  function pointerSource() {
+    return {
+      find: vi.fn(async (object: string, params: any) => {
+        const row = ROWS[object];
+        const ids: string[] = params?.$filter?.id?.$in ?? [];
+        return { data: row && ids.includes(String(row.id)) ? [row] : [] };
+      }),
+      getObjectSchema: vi.fn(async (object: string) =>
+        object === 'sys_import_job' ? IMPORT_JOB_DEF : object === 'sys_setting' ? SETTING_DEF : null,
+      ),
+    };
+  }
+
+  function stubSettingsList(answer: () => Response) {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => answer());
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function renderPointer(objectName: string, recordId: string, language: 'en' | 'zh-CN') {
+    const ds = pointerSource();
+    const i18n = createI18n({
+      defaultLanguage: language,
+      detectBrowserLanguage: false,
+      resources: {
+        [language]: transformSpecTranslations(
+          language === 'zh-CN'
+            ? { settings: { localization: { title: '本地化', keys: { fiscal_year_start: { label: '财年起始月' } } } } }
+            : {},
+        ),
+      },
+    });
+    const host = { resolve: () => ({}), recordHref: (o: string, id: string) => `/r/${o}/${id}`, openRecord: vi.fn() } as any;
+    render(
+      <I18nProvider instance={i18n}>
+        <MetadataCtx.Provider value={metadataStore({ object: [{ name: 'showcase_task', label: 'Task', icon: 'check-square' }] })}>
+          <SchemaRendererProvider dataSource={ds as any}>
+            <RelatedRecordActionsProvider value={host}>
+              <div data-testid="record">
+                <RecordPointerCell pointer={{ objectName, recordId }} dataSource={ds} />
+              </div>
+            </RelatedRecordActionsProvider>
+          </SchemaRendererProvider>
+        </MetadataCtx.Provider>
+      </I18nProvider>,
+    );
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('registers the setting face under the `setting-ref` key', () => {
+    expect(getCellRenderer(resolveCellRendererType({ type: 'text', widget: 'setting-ref' }))).toBe(SettingRefCell);
+  });
+
+  it("an import-job row reads the target object's label, linking to the job", async () => {
+    stubSettingsList(() => new Response('{}', { status: 500 }));
+    renderPointer('sys_import_job', 'job-1', 'en');
+    await waitFor(() => expect(screen.getByTestId('record')).toHaveTextContent('Task'));
+    expect(screen.getByTestId('record')).not.toHaveTextContent('showcase_task');
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/r/sys_import_job/job-1');
+  });
+
+  it("a Config Change row reads the setting's manifest label in the reader's language", async () => {
+    const fetchMock = stubSettingsList(() => new Response(JSON.stringify(MANIFESTS), { status: 200 }));
+    renderPointer('sys_setting', 'set-1', 'zh-CN');
+    await waitFor(() => expect(screen.getByTestId('record')).toHaveTextContent('财年起始月'));
+    expect(screen.getByTestId('record')).not.toHaveTextContent('fiscal_year_start');
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/r/sys_setting/set-1');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/\/api\/settings$/);
+  });
+
+  it('reads the manifest literal where no pack translates the key', async () => {
+    stubSettingsList(() => new Response(JSON.stringify(MANIFESTS), { status: 200 }));
+    renderPointer('sys_setting', 'set-1', 'en');
+    await waitFor(() => expect(screen.getByTestId('record')).toHaveTextContent('Fiscal year start'));
+  });
+
+  it('reads the key when the manifest list cannot be read', async () => {
+    const fetchMock = stubSettingsList(() => new Response('{}', { status: 403 }));
+    renderPointer('sys_setting', 'set-1', 'zh-CN');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('record')).toHaveTextContent('fiscal_year_start'));
+    expect(screen.getByTestId('record').querySelector('[data-slot="unresolved-reference"]')).toBeNull();
+  });
+
+  it('draws a key no readable manifest declares as the key, muted; one list read for every cell', async () => {
+    const fetchMock = stubSettingsList(() => new Response(JSON.stringify(MANIFESTS), { status: 200 }));
+    renderFaces(
+      SettingRefCellFace,
+      [
+        { value: 'fiscal_year_start', dependentValues: { namespace: 'localization' } },
+        { value: 'retired_key', dependentValues: { namespace: 'localization' } },
+        { value: 'fiscal_year_start' },
+      ],
+      { dataSource: { find: vi.fn() } },
+    );
+    await waitFor(() => expect(cell(0)).toHaveTextContent('Fiscal year start'));
+    expect(cell(0).querySelector('[title]')?.getAttribute('title')).toBe('Fiscal year start (localization.fiscal_year_start)');
+    await waitFor(() => expect(unresolvedMark(1)).not.toBeNull());
+    expect(cell(1)).toHaveTextContent('retired_key');
+    expect(cell(2), 'a row without its namespace draws the stored key').toHaveTextContent('fiscal_year_start');
+    expect(unresolvedMark(2)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
