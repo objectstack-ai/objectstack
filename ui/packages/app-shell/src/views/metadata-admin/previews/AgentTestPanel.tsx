@@ -488,6 +488,8 @@ export function refusalReasonText(
       return tr('engine.agentRun.reason.agentHasNoWriteBack', locale);
     case 'record_not_of_write_back_object':
       return tFormat('engine.agentRun.reason.recordNotOfWriteBackObject', locale, { object: writeBack.object });
+    case 'web_search_unavailable':
+      return tr('engine.agentRun.reason.webSearchUnavailable', locale);
     default:
       break;
   }
@@ -578,6 +580,9 @@ function RefusedNotice({
       )}
       {reason === 'agent_has_no_write_back' && (
         <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentHasNoWriteBackHint', locale)}</p>
+      )}
+      {reason === 'web_search_unavailable' && (
+        <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.webSearchUnavailableHint', locale)}</p>
       )}
       {list && list.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground" data-testid="agent-run-refused-list">

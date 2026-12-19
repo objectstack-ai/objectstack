@@ -5089,6 +5089,11 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.envCustomizations.type.report': '报表',
   'engine.studio.landing.envCustomizations.type.action': '动作',
   'engine.studio.landing.envCustomizations.rowTitle': '在 {app} 里打开 {name}',
+  // AI 员工联网搜索(agent 的 webSearch):运行列表的搜索次数与测试运行的拒绝原因。
+  'engine.agentRun.runs.col.webSearches': '搜索次数',
+  'engine.agentRun.runs.webSearchesN': '联网搜索 {count} 次',
+  'engine.agentRun.reason.webSearchUnavailable': '这个 AI 员工设为联网搜索，但当前环境无法为这次运行提供联网搜索',
+  'engine.agentRun.reason.webSearchUnavailableHint': '联网搜索需要在「设置 › AI 智能体」中打开「允许联网搜索」，且所用模型的供应商支持联网搜索。若不需要，可在表单的能力区关闭联网搜索后再运行。',
 };
 
 export default STUDIO_ZH;

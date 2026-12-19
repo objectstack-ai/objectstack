@@ -16,13 +16,14 @@ import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-libra
 import {
   ApiErrorSchema,
   AiAgentRunErrorSchema,
+  AiAgentRunRefusalReasonSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
   makeAiAgentRunErrorSchema,
   type AiAgentRun,
 } from '@objectstack/spec/api';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
-import { AgentTestPanel, allowanceSpentUntil, buildRunRequest, formatAllowanceResetsAt } from './AgentTestPanel';
+import { AgentTestPanel, allowanceSpentUntil, buildRunRequest, formatAllowanceResetsAt, refusalReasonText } from './AgentTestPanel';
 import type { AgentRunsState } from './agent-run-api';
 
 afterEach(() => {
@@ -258,6 +259,26 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     expect(box.textContent).not.toContain('This agent declares no writeBack');
   });
 
+  it('#41499 an agent set to search the web where this environment cannot give the run a search: named in words, with the way out', async () => {
+    fakeRunEndpoint(
+      409,
+      fail({
+        code: 'RESOURCE_CONFLICT',
+        message: 'This agent is set to search the web, and web search is off in this environment (Setup › AI agents), so the run was refused.',
+        details: { reason: 'web_search_unavailable' },
+      }),
+    );
+    const { onRunEnded } = renderPanel();
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-refused');
+    expect(box.textContent).toContain('Not run: this agent is set to search the web, and this environment cannot give the run a web search');
+    expect(box.textContent).not.toContain('the request was refused');
+    expect(box.textContent).toMatch(/Setup › AI agents/);
+    expect(box.textContent).toMatch(/model was not called/i);
+    expect(onRunEnded).toHaveBeenCalledTimes(1);
+  });
+
   it('a reason the spec enum does not list is not called "Not run": outcome unknown, with the producer sentence', async () => {
     // A newer producer can send a reason before the enum names it. The
     // run-route schema refuses that body, so it is parsed as the generic
@@ -278,6 +299,23 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     expect(screen.getByTestId('agent-run-unknown-message').textContent).toBe('This agent is busy with another run.');
     expect(screen.queryByTestId('agent-run-refused')).toBeNull();
   });
+});
+
+describe('every refusal reason the run contract names has words of its own', () => {
+  // A reason the contract names is a named refusal (`isNamedRefusal`), so the
+  // producer's sentence is not shown in its place: a reason with no case of its
+  // own would read only "the request was refused", with no why at all.
+  for (const locale of ['en', 'zh']) {
+    it(`in ${locale}`, () => {
+      const other = refusalReasonText(409, null, WRITE_BACK, locale);
+      for (const reason of AiAgentRunRefusalReasonSchema.options) {
+        const error = AiAgentRunErrorSchema.parse({ code: 'RESOURCE_CONFLICT', message: 'refused', details: { reason } });
+        const text = refusalReasonText(409, error, WRITE_BACK, locale);
+        expect(text, reason).not.toBe(other);
+        expect(text, reason).not.toMatch(/^engine\.agentRun\./);
+      }
+    });
+  }
 });
 
 describe('#40905 AgentTestPanel — outcome unknown (an answer the contract does not describe)', () => {
