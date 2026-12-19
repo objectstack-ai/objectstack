@@ -121,10 +121,10 @@ export function repeatedSeedKeyRefusal(
  * row was first written: after a restart or a configuration reorder that puts
  * the two the other way round, the other package's value is the one kept, the
  * row is written once with it, and it stays. A clash between two packages
- * names both. A column the read path masks (`secret`, `password`) is compared
- * between two packages by the authored literals (no stored value is read) and
- * named by its column only, never by a value; inside one package it is left
- * as #41986 left it (see below).
+ * names both. A column the read path masks (`secret`, `password`) that both
+ * packages set on one key is refused without comparing the values (ruling
+ * 7868097295), named by its column only, never by a value; inside one package
+ * it is left as #41986 left it (see below).
  *
  * Not judged either: two datasets whose `env` lists share no environment, or
  * whose `locale` lists share no tag. Under a load that names one, only one of
@@ -155,15 +155,12 @@ export function repeatedSeedKeyRefusal(
  * record of the key is judged as if it were not there. A dry run reads no
  * rows, so there an earlier `update` record never holds its key, and such a
  * pair is reported by the real load alone. A record of a source ahead of this
- * load holds its key only where its value landed: the row its key finds, in
- * the rows this load read (its organization's), holds that record's values.
- * An `update` ahead that found no row, a source ahead that never seeded this
- * organization, or a row holding another value holds nothing; a dry run reads
- * no rows, so there no record ahead holds its key. The sources ahead are also
- * judged among themselves, in list order, as one load of them would judge
- * them: a record refused there holds no key ({@link SeedLoadKeys.check}).
- * Only literal keys are read (an expression key is that source's load's to
- * judge).
+ * load holds its key whatever its own load did: that load is not this one,
+ * and on the next boot it writes the row again. Only its literal keys are
+ * read (an expression key is that source's load's to judge). Known limits,
+ * left as they are: a record ahead holds its key even where its own load
+ * refused it, found no row (`update`), or never seeded this organization, so
+ * such a later record is refused where the replay would let it through.
  */
 
 /** One later record's clash with an earlier writing record of the same key. */
@@ -258,15 +255,11 @@ export function seedLoadKeySlot(
 }
 
 /**
- * The records the `upsert` / `update` datasets of one load wrote or matched,
- * by key slot. `check` answers the earlier record a record clashes with;
- * `record` keeps a record once the load knows it wrote or matched its row.
- */
-/**
  * The compared columns of `claim` that would not settle on `first`'s value:
  * neither side leaves the column uncompared, both name it with comparable
  * literals, and the values differ. A masked column (`masked`, or either
- * claim's own set) is compared only between two sources.
+ * claim's own set) is judged only between two sources, and there it clashes
+ * whenever both set it, without comparing the values (ruling 7868097295).
  */
 function clashingColumns(
   first: SeedWriteClaim,
@@ -284,12 +277,23 @@ function clashingColumns(
     if (!Object.prototype.hasOwnProperty.call(first.authored, column)) continue;
     const firstValue = first.authored[column];
     const laterValue = claim.authored[column];
+    // [#42086] Ruling 7868097295: a masked column both sources set on one key
+    // is refused without comparing the values.
+    if (isMasked) {
+      columns.push({ column, firstValue, laterValue, masked: true });
+      continue;
+    }
     if (!seedLiteralsComparable(firstValue, laterValue)) continue;
     if (differs(column, firstValue, laterValue)) columns.push({ column, firstValue, laterValue, masked: isMasked });
   }
   return columns;
 }
 
+/**
+ * The records the `upsert` / `update` datasets of one load wrote or matched,
+ * by key slot. `check` answers the earlier record a record clashes with;
+ * `record` keeps a record once the load knows it wrote or matched its row.
+ */
 export class SeedLoadKeys {
   private readonly positionOf = new Map<unknown, number>();
   private readonly claimsBySlot = new Map<string, SeedWriteClaim[]>();
@@ -310,13 +314,8 @@ export class SeedLoadKeys {
     return position;
   }
 
-  check(
-    slot: string,
-    claim: SeedWriteClaim,
-    differs: SeedColumnValuesDiffer,
-    landed: (ahead: SeedWriteClaim) => boolean = () => true,
-  ): SeedCrossDatasetConflict | undefined {
-    for (const first of this.liveClaims(slot, claim.masked, differs, landed)) {
+  check(slot: string, claim: SeedWriteClaim, differs: SeedColumnValuesDiffer): SeedCrossDatasetConflict | undefined {
+    for (const first of this.claimsBySlot.get(slot) ?? []) {
       if (first.dataset === claim.dataset) continue;
       // [#42086] Two sources are judged too; the earlier in load order stays.
       const crossSource = first.ahead === true || first.source !== claim.source;
@@ -329,41 +328,6 @@ export class SeedLoadKeys {
       }
     }
     return undefined;
-  }
-
-  /**
-   * [#42086] The claims of `slot` a record of this load is judged against.
-   * This load's own claims are recorded only once their record wrote or
-   * matched its row, so each is live. The claims of the sources ahead are
-   * judged among themselves first, in list order, as one load of them would
-   * judge them: a record refused there (another source ahead of it, or an
-   * earlier dataset of its own source, gives the key another value) holds no
-   * key. And a record ahead holds its key only where its value landed:
-   * `landed` answers whether the row its key finds, in the rows this load
-   * read (its organization's), holds that record's values. An `update` ahead
-   * that found no row, a source ahead that never seeded this organization, or
-   * a row still holding another value holds nothing, so the later record is
-   * judged as the replay judges it. `masked` is the object's masked set (the
-   * slot names one object), so a masked column is compared between two
-   * sources only, as in a load.
-   */
-  private liveClaims(
-    slot: string,
-    masked: ReadonlySet<string>,
-    differs: SeedColumnValuesDiffer,
-    landed: (ahead: SeedWriteClaim) => boolean,
-  ): SeedWriteClaim[] {
-    const live: SeedWriteClaim[] = [];
-    for (const candidate of this.claimsBySlot.get(slot) ?? []) {
-      if (candidate.ahead === true) {
-        if (!landed(candidate)) continue;
-        const refused = live.some((first) => first.dataset !== candidate.dataset
-          && clashingColumns(first, candidate, first.source !== candidate.source, masked, differs).length > 0);
-        if (refused) continue;
-      }
-      live.push(candidate);
-    }
-    return live;
   }
 
   record(slot: string, claim: SeedWriteClaim): void {
@@ -403,7 +367,9 @@ export function crossDatasetSeedKeyRefusal(
   const values = fields.map((field) => `${field} = ${JSON.stringify(record[field])}`).join(', ');
   const clashes = conflict.columns
     .map(({ column, firstValue, laterValue, masked }) => masked
-      ? `'${column}' (a masked column: two different values, not shown)`
+      ? (conflict.crossSource
+        ? `'${column}' (a masked column both packages set: not compared, no value shown)`
+        : `'${column}' (a masked column: two different values, not shown)`)
       : conflict.crossSource
         // [#42086] Across two sources only this load's value is printed: the
         // other package's values are not this load's to show.

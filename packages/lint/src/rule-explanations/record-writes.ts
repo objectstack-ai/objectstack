@@ -350,9 +350,10 @@ export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
       'packages, and the earlier package\'s value stays; a restart or a configuration reorder that puts the two ' +
       'the other way round keeps the other value once. Every door refuses it: the boot of each app, the ' +
       'per-organization replay, hot reload, install, upgrade, reseed and draft publish (the package-apply door ' +
-      'not yet). At author time the union run of a composed stack judges its package bodies in ' +
-      '`packages[]` order, naming both packages, and no package\'s own run does. A masked column (`secret`, ' +
-      '`password`) is compared between two packages and named by its column alone, never by a value. ' +
+      'not yet). At author time the union run of a composed stack judges its package bodies in the load ' +
+      'order (dependency order, then `packages[]`), naming both packages, and no package\'s own run does. A ' +
+      'masked column (`secret`, `password`) that two packages both set on one key is refused without ' +
+      'comparing the values, and named by its column alone. ' +
       'Datasets that set ' +
       'different columns, or values the load stores as one, settle after the first load and stay legal, as does ' +
       'any pair with an `ignore` side or with `env` or `locale` lists that never load together. Only fields the ' +

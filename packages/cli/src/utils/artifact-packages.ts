@@ -183,7 +183,7 @@ export function artifactPackages(parsed: Record<string, unknown>): Array<{
  *
  * `seed-record-key-repeated` judges two datasets of one package against each
  * other in that package's run, and two package bodies once, in the union run,
- * in `packages[]` order (#42086). It reads a stack whose `manifest` carries,
+ * in the load order: dependency order, then `packages[]` (#42086). It reads a stack whose `manifest` carries,
  * item for item, the stack's own `data`, matching one entry of `packages[]` by
  * content, as one package's run (where it judges no other body), and every
  * other stack with `packages[]` as the union, where it leaves each dataset a

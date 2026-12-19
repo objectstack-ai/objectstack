@@ -11,7 +11,8 @@ import { SEED_RECORD_KEY_REPEATED } from './validate-seed-repeated-keys.js';
  * `update` record of an earlier package writes, with a different literal for
  * a column both name, is reported once by the union run, naming both
  * packages; the earlier one's value is the one the load keeps. A masked column
- * is compared between two packages and named by its column alone. Every shape
+ * both packages set on one key is refused without comparing the values, named
+ * by its column alone. Every shape
  * that settles stays legal. The load's half is pinned in
  * `packages/metadata-protocol/src/seed-loader-cross-package-42086.test.ts`;
  * the doors in `packages/cli/test/seed-cross-dataset-doors-41986.test.ts`.
@@ -111,9 +112,33 @@ describe('[#42086] seed-record-key-repeated across two packages of one compositi
       [seed('upsert', [{ name: 'e', api_key: 'sk-second-secret', pass: 'pw-2' }])],
     );
     const [finding] = findingsOf(unionOf(composed));
-    expect(finding.message).toContain("'api_key' (a masked column: two different values, not shown)");
-    expect(finding.message).toContain("'pass' (a masked column: two different values, not shown)");
+    expect(finding.message).toContain("'api_key' (a masked column both packages set: not compared, no value shown)");
+    expect(finding.message).toContain("'pass' (a masked column both packages set: not compared, no value shown)");
     expect(JSON.stringify(finding)).not.toMatch(/sk-first|sk-second|pw-1|pw-2/);
+  });
+
+  it('a masked column both packages set to the same value is refused as well: the values are not compared', () => {
+    const composed = two(
+      [seed('upsert', [{ name: 'e', api_key: 'sk-same' }])],
+      [seed('upsert', [{ name: 'e', api_key: 'sk-same' }])],
+    );
+    const [finding] = findingsOf(unionOf(composed));
+    expect(finding.path).toBe('packages[1].manifest.data[0].records[0].api_key');
+    expect(JSON.stringify(finding)).not.toContain('sk-same');
+  });
+
+  it('L2 S3: a dependent listed ahead of its base in packages[] is still judged after it (dependency order)', () => {
+    const composed = two([seed('upsert', [{ name: 'e', n: 10 }])], [seed('upsert', [{ name: 'e', n: 20 }])]);
+    // The add-on (packages[1]) is listed first; the order the union fold hands the rule is the resolver's.
+    const reordered = { ...composed, packages: [composed.packages[1], composed.packages[0]] };
+    const union = unionOf(reordered);
+    Object.defineProperty(union, Symbol.for('objectstack.stack.package-load-order'), { value: [BASE, ADDON] });
+    const [finding] = findingsOf(union);
+    expect(finding.path).toBe('packages[0].manifest.data[0].records[0].n');
+    expect(finding.message).toContain(`keeps the value of package '${BASE}'`);
+    // CONTROL: with no load order carried, packages[] order is read.
+    const [byArray] = findingsOf(unionOf(reordered));
+    expect(byArray.path).toBe('packages[1].manifest.data[0].records[0].n');
   });
 
   it('CONTROL: a masked column inside one package is still not compared (#41986)', () => {

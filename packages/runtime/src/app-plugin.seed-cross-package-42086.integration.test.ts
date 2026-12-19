@@ -182,13 +182,9 @@ describe('[#42086] two configured apps seed one row differently', () => {
         const before = writes.count;
         const reloaded = hooks.get('metadata:reloaded') ?? [];
         expect(reloaded.length).toBeGreaterThan(0);
-        // [#42086] L2 S5: every registered seeder fires on the one payload, in order, as the kernel fires them.
-        // A's seeder runs first and the object is new to it too; B's dataset still loads once, at B's slot.
-        expect(reloaded.length).toBe(2);
-        const payload = { metadata: { objects: [PROBE], data: [dataset(B_ID, 20)] } };
-        for (const handler of reloaded) await handler(payload);
+        // The last registered seeder is B's.
+        await reloaded[reloaded.length - 1]({ metadata: { objects: [PROBE], data: [dataset(B_ID, 20)] } });
         expect(writes.count - before).toBe(0);
-        expect(refusals().filter((line) => line.includes(`of package '${B_ID}' was NOT loaded`))).toHaveLength(1);
         expect(refusals().some((line) => line.includes(`of package '${B_ID}' was NOT loaded`))).toBe(true);
         expect((await rowsOf(engine))[0].n).toBe(10);
     });

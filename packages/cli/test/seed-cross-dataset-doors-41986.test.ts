@@ -133,6 +133,17 @@ describe('seed-record-key-repeated across datasets, at every door (#41986 S9)', 
       expect(lint(config)).toEqual([ACROSS]);
     });
 
+    it('[#42086] L2 S3: the add-on listed first is still judged after its base (dependency order), at every door', () => {
+      const config = compose(addonStack([seed(20)]), baseStack([seed(10)]));
+      expect(config.packages!.map((p) => p.manifest.id)).toEqual([ADDON, BASE]);
+      const addonFirst: [string, string] = [
+        'packages[0].manifest.data[0].records[0].n', `seed "pr_task" · package '${ADDON}' data[0].records[0]`,
+      ];
+      expect(unionAndPerPackage(config)).toEqual({ union: [addonFirst], perPackage: [] });
+      expect(verify(config)).toEqual({ stage: 'rules', findings: [addonFirst] });
+      expect(lint(config)).toEqual([addonFirst]);
+    });
+
     it("the same pair inside one package is refused once, by that package's run, at every door", () => {
       const config = compose(baseStack([]), addonStack([seed(10), seed(20)]));
       expect(config.data).toBeUndefined();

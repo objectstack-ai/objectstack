@@ -377,5 +377,32 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
       folded[key] = Object.assign({}, ...records) as Bag;
     }
   }
-  return (folded ?? stack) as T;
+  const out = (folded ?? stack) as Bag;
+  notePackageLoadOrder(out, bodies);
+  return out as T;
+}
+
+/**
+ * [#42086] The key the union stack carries its package bodies' load order
+ * under: their ids in dependency-topological order (`stackPackageBodies`, the
+ * resolver's order), read by `@objectstack/lint`'s `seed-record-key-repeated`
+ * union run so "which package's value stays" is the load's answer, not the
+ * position in `packages[]`. A symbol key, so no other rule, no serialisation
+ * (`JSON`, `Object.keys`) and no identity check sees it; enumerable, so the
+ * shallow clones the doors take of the union stack (`lowerCallables`) carry it.
+ */
+export const PACKAGE_LOAD_ORDER = Symbol.for('objectstack.stack.package-load-order');
+
+function notePackageLoadOrder(stack: Bag, bodies: readonly Bag[]): void {
+  const ids = bodies
+    .map((body) => (typeof body.id === 'string' && body.id !== ''
+      ? body.id
+      : asBag(body.manifest) && typeof (body.manifest as Bag).id === 'string' ? (body.manifest as Bag).id as string : undefined))
+    .filter((id): id is string => id !== undefined && id !== '');
+  if (ids.length < 2) return;
+  try {
+    Object.defineProperty(stack, PACKAGE_LOAD_ORDER, { value: ids, enumerable: true, configurable: true, writable: true });
+  } catch {
+    // A frozen stack: the rule falls back to `packages[]` order.
+  }
 }
