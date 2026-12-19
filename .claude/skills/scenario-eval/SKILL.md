@@ -44,22 +44,22 @@ metadata:
   三张小卡可同一条命令(`--only A,B,C`);首轮实测一次重复 haiku 约 45 分钟、opus low 约 25 分钟。
 - **starter 卡跑 scratch**(`--modes scratch`;门模式见下条),一卡一条命令(`--only ID`):一条后台命令限 2 小时,
   starter 的搭建就要 20–30 分钟;同一容器至多两条并行,各自起各自的端口(README 原文)。
-- **后台命令活不过空闲的会话**:云容器在会话最后一个回合结束后约 4 分钟被回收,后台进程不算活动(#41973 那一轮
-  中途死了三次,每次重跑)。所以命令放后台起,然后**留在回合里**,用前台的 `sleep`(每次 ≤10 分钟)看 `progress`,
-  直到这一串命令记下结束;回合提前结束,这一轮就丢了。一张卡中途被截断,从这张卡重跑,⛔ 不按半截计分。
 - **例行轮必带门模式,全部卡**(control 与 starter;名单 `ls docs/qa/scenarios/*.json`,⛔ 不凭记忆列):
   `--modes door --door-skills DIR`,`DIR` 是本检出的 `skills/`;只跑带技能这一臂,每卡 1 次。它量的是托管产品的主搭建路径:
   客户自己的 MCP 客户端经草稿门搭建,没有项目、没有文件(README〈Door mode〉)。门模式只搭一次、不 iterate;命令照上两条拆
   (control 可同一条,starter 一卡一条)。`bare`、`rules`、`both` 三臂不进例行,本轮的问题点名才跑,各臂各自成表。
+- **后台命令活不过空闲的会话**:云容器在会话最后一个回合结束后约 4 分钟被回收,后台进程不算活动(#41973 那一轮
+  中途断了三次,两次是空闲回收,每次重跑)。所以命令放后台起,然后**留在回合里**,用前台的 `sleep`(每次 ≤10 分钟)看输出目录里的计分卡与日志,
+  直到这一串命令记下结束;回合提前结束,这一轮就丢了。一张卡中途被截断,从这张卡重跑,⛔ 不按半截计分。
 - `template` 模式要一份已验证的构建(`--template F`),不进例行;本轮的问题点名它才跑。
 - **包来源**:评测量的是客户拿到的东西 —— `--packages published`(默认),并用
   `--create-version V` 把整轮所有配置与重复钉在同一个发布版本上;`workspace` 是 QA 席测未发布波的用法。
-  唯一一张门模式旧记录(#41973)是 `--packages workspace` 跑的;第一轮发布包上的例行门模式与它不逐卡可比,
+  上一张全卡门模式记录(#41973)是 `--packages workspace` 跑的;第一轮发布包上的例行门模式与它不逐卡可比,
   Reading 点名包来源这一变量,⛔ 不把它读成门模式的回退。
 - 规划写成一张表再动手:卡 × 配置 × 重复 → 命令条数 × 预计墙钟;超出 2 小时的一条拆开。
-  参考量(#41973,名义花费):门模式全部 9 张卡约 1 小时 45 分钟墙钟、约 $6.1(haiku/medium);作者回合 control 卡
-  1–2 分钟、starter 卡 4–6 分钟,其余是启动、种子与提问。整轮场景这一半(ask + scratch/template + door)约 $25.6;
-  技能评测全目录(808 回合,opus 默认,并发 3)约 $95、约 3 小时。
+  参考量(名义花费):门模式全部 9 张卡约 $6.1(haiku/medium,#41973),墙钟约 1 小时 45 分钟;作者回合 control 卡
+  1–2 分钟、starter 卡 4–6 分钟,其余是启动、种子与提问。整轮场景这一半(ask + scratch/template + door)约 $25.6(#41973);
+  技能评测全目录(808 回合,opus 默认,并发 3)约 $95(#41976),干净计时只有 604 回合 61.2 分钟一段。
 - **问数日轮的卡** = 带数据集的卡:`grep -l '"datasetQuestions"' docs/qa/scenarios/*.json` 读出名单(写本技能时是
   `order_to_cash`、`travel_expense`),⛔ 不凭记忆列。只跑 `--modes ask --template F`:不搭建、不评 Build、不 iterate。
   `F` 是该卡入库的已验证构建 `docs/qa/scenarios/builds/ID.json`(卡库 README〈Verified builds〉),命名空间与卡不符的
@@ -83,7 +83,7 @@ metadata:
 - **例行回归轮只跑带技能臂**(出处:#41778 卡头所录的维护者原话)。不带技能臂量的是「技能值多少」,不是回归,到下列时点才跑:
   - 门模式:例行只跑 `--door-skills` 一臂(§1)。
   - 问数周轮:不带技能臂每月一次,`objectstack-ask` 技能改了之后加跑(§1)。
-  - 技能评测(`lanes/eval.md` ⑥):不带技能臂只在该包的用例改了、或本轮点名的模型与该包上一张记录不同时跑,至多每季一次。
+  - 技能评测(`lanes/eval.md` ⑥):不带技能臂只在该包的用例改了、或本轮点名的模型与该包上一张记录不同时跑。
     `skill-evals` 有哪些开关以 README〈skill-evals〉为准:它给不出只跑带技能臂的命令时,例行轮照跑两臂,Scope 写明不带技能臂是跑分器
     带出来的、不是本轮要的,Reading 只拿带技能臂与上一张比;⛔ 不为省这一臂手拼命令。
 - **问数日轮**:ask 模式不搭建,每条命令显式写 `--ask-model` 与 `--ask-effort`(值照跟踪配置;换值 Reading 点名)。
@@ -182,8 +182,6 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
 - **门模式的记录**:与 scratch 同一张记录、各成一表(`summary --mode door`),⛔ 不并表。`## Environment` 带门臂
   (记录的 `env.driver.door`:每个技能的名字、版本与 sha256,规则写 `none`);`## Scope` 逐卡抄计分卡的 `- door:` 一行
   (建包、连上客户端、草稿数、发布结果)。发布没答 `published`、建包或令牌被拒,是发现或点名那一步的 skip,⛔ 不是分数(README)。
-  #41963 修好前:门构建把对象声明为 `ownership: 'none'`、种子却给行写了人设的卡,runner 仍写 `owner_id`,行被拒、
-  依赖它的行一起丢;这类卡在记录里列为「not measured (#41963)」,⛔ 不读它的问数。
 - **问数日轮的记录**:标题 SCOPE 写 `weekly ask round`。`## Environment` 必带 runner sha(记录的
   `env.framework`)、包来源(`env.packagesLine`)、构建的文件名与 sha256(记录的 `template`)、问答回合的技能
   (`driver.askSkills` 的名字与 sha256,关则写 `none`)与每配置实际服务的模型(`Run · model`);`## Results` 加
