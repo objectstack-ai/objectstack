@@ -35,6 +35,8 @@
  *   PUT  /security/permission-sets/:name/adjustment       → store an installed app's set as edited: the cells
  *                                                            that differ from the app's (`./permission-set-adjustment.ts`);
  *                                                            `?package=` names the set's package, `?dryRun=true` writes nothing
+ *   POST /security/access-impact                          → who a proposed change takes something from or gives
+ *                                                            something to, per person; writes nothing (`./access-impact.ts`)
  */
 
 import {
@@ -45,6 +47,7 @@ import { isCatalogActivationWrite, handleCatalogActivationWrite } from './catalo
 import { isPermissionSetCloneWrite, handlePermissionSetCloneWrite } from './permission-set-clone.js';
 import { isObjectDefaultVisibilityRequest, handleObjectDefaultVisibilityRequest } from './object-default-visibility.js';
 import { isPermissionSetAdjustmentWrite, handlePermissionSetAdjustmentWrite } from './permission-set-adjustment.js';
+import { isAccessImpactRequest, handleAccessImpactRequest } from './access-impact.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
@@ -136,6 +139,13 @@ export async function handleSecurityRequest(
     // from the app's (`./permission-set-adjustment.ts`).
     if (isPermissionSetAdjustmentWrite(activationParts, method.toUpperCase())) {
         return handlePermissionSetAdjustmentWrite(deps, activationParts, _body, context, query);
+    }
+
+    // [ADR-0168, epic phase 2] THE ACCESS-IMPACT DOOR — who a proposed
+    // access change takes something from or gives something to, per person,
+    // read-only (`./access-impact.ts`).
+    if (isAccessImpactRequest(activationParts)) {
+        return handleAccessImpactRequest(deps, activationParts, method.toUpperCase(), _body, context, query);
     }
 
     // [ADR-0168 D3.1] THE OBJECT DEFAULT VISIBILITY DOOR — an installed app's

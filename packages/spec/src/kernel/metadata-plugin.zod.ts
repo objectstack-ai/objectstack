@@ -561,6 +561,7 @@ export const MetadataValidationResultSchema = lazySchema(() => z.object({
   warnings: z.array(z.object({
     path: z.string().describe('JSON path to the field'),
     message: z.string().describe('Warning description'),
+    code: z.string().optional().describe('Warning code'),
   })).optional().describe('Validation warnings'),
 }));
 
