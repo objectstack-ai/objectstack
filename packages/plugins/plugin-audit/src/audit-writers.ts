@@ -2903,7 +2903,7 @@ export function installAuditWriters(
     const impersonator: ActorSnapshot =
       mirrorsActivity && impersonatedBy ? await resolveActorSnapshot(api, impersonatedBy) : NO_ACTOR_SNAPSHOT;
     // [#41776, ruling Q1 A] The performing agent's label, so the timeline can
-    // say 「AI 员工 X（以 Y 身份）」 without a lookup per row. Only when the
+    // say "AI employee X (as Y)" without a lookup per row. Only when the
     // in-product agent is the recorded performer (an OAuth client keeps
     // `performed_by` without a label), and only when a row will be written.
     const performerAgentLabel: string | undefined =
