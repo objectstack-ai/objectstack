@@ -105,7 +105,7 @@ describe('action-visible-only-guard', () => {
   it('reads the first segment after the bare record root only', () => {
     expect([...recordFieldsRead("record.account.tier == 'gold' && has(record.due) && user.id == 'x'")])
       .toEqual(['account', 'due']);
-    expect([...recordFieldsRead('not cel ((')])).toEqual([]);
+    expect([...recordFieldsRead('not cel ((')]).toEqual([]);
     expect([...recordFieldsRead(true)]).toEqual([]);
   });
 
