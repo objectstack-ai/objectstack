@@ -270,8 +270,9 @@ export async function readCalendarFeedEvents(input: {
   for (const row of rows) {
     const id = row.id ?? row._id;
     if (id === undefined || id === null) continue;
-    let start = calendarTimeOf(row[view.startDateField], startType);
-    if (!start) continue;
+    const rawStart = calendarTimeOf(row[view.startDateField], startType);
+    if (!rawStart) continue;
+    let start: CalendarFeedTime = rawStart;
     let end = view.endDateField ? calendarTimeOf(row[view.endDateField], endType) : undefined;
     if (view.allDayField) {
       const flag = row[view.allDayField];
