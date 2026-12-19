@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { z } from 'zod';
 import {
   AggregationMetricType,
   DimensionType,
@@ -11,7 +12,7 @@ import {
   AnalyticsQuerySchema,
 } from './analytics.zod';
 import { DateGranularity } from './query.zod';
-import { ObjectStackDefinitionSchema } from '../stack.zod';
+import { ObjectStackDefinitionSchema, defineStack } from '../stack.zod';
 import { applyConversions, collectConversionNotices } from '../conversions/apply';
 
 describe('AggregationMetricType', () => {
@@ -553,5 +554,83 @@ describe('AnalyticsQuerySchema', () => {
         granularity: 'millennium',
       }],
     })).toThrow();
+  });
+});
+
+describe('CubeSchema member keys are identifiers', () => {
+  const DIMENSION_KEY_RULE =
+    'A cube dimension key must be an identifier: letters, digits and underscores, not starting with a digit.';
+  const MEASURE_KEY_RULE =
+    'A cube measure key must be an identifier: letters, digits and underscores, not starting with a digit.';
+  const COUNT_MEASURE = { label: 'Rows', type: 'count', sql: '*' } as const;
+  const STATUS_DIMENSION = { label: 'Status', type: 'string', sql: 'status' } as const;
+  const cubeWith = (measures: Record<string, unknown>, dimensions: Record<string, unknown>) => ({
+    name: 'member_keys',
+    sql: 'task',
+    measures,
+    dimensions,
+  });
+  const NOT_IDENTIFIERS = ['spaced name', 'odd-key', '1st_region', 'owner.region', ''];
+
+  /** The issue a refused key raises: located at the key, worded as the rule. */
+  function keyIssue(input: unknown, slot: 'measures' | 'dimensions', key: string) {
+    const result = CubeSchema.safeParse(input);
+    expect(result.success).toBe(false);
+    const issue = result.error!.issues.find((i) => i.path.join('\u0000') === [slot, key].join('\u0000'));
+    expect(issue, `no issue at ${slot}.${key}`).toBeDefined();
+    return issue!;
+  }
+
+  it.each(NOT_IDENTIFIERS)('refuses the dimension key %j, naming the rule', (key) => {
+    const issue = keyIssue(cubeWith({ count: COUNT_MEASURE }, { [key]: STATUS_DIMENSION }), 'dimensions', key);
+    expect(issue.code).toBe('invalid_key');
+    expect(issue.message).toBe(DIMENSION_KEY_RULE);
+  });
+
+  it.each(NOT_IDENTIFIERS)('refuses the measure key %j, naming the rule', (key) => {
+    const issue = keyIssue(cubeWith({ [key]: COUNT_MEASURE }, { status: STATUS_DIMENSION }), 'measures', key);
+    expect(issue.code).toBe('invalid_key');
+    expect(issue.message).toBe(MEASURE_KEY_RULE);
+  });
+
+  it('accepts snake_case, camelCase and leading-underscore keys in both records', () => {
+    const keys = ['region', 'owner_region', 'ownerRegion', '_sum', 'Region2'];
+    const cube = cubeWith(
+      Object.fromEntries(keys.map((k) => [k, COUNT_MEASURE])),
+      Object.fromEntries(keys.map((k) => [k, STATUS_DIMENSION])),
+    );
+    const result = CubeSchema.safeParse(cube);
+    expect(result.error?.issues).toBeUndefined();
+    expect(Object.keys(result.data!.measures)).toEqual(keys);
+    expect(Object.keys(result.data!.dimensions)).toEqual(keys);
+  });
+
+  it('the authoring door, defineStack, refuses it with the STACK_SCHEMA_INVALID envelope at the member key', () => {
+    const stack = (cube: unknown) => ({
+      manifest: { id: 'com.example.member-keys', name: 'member_keys', version: '1.0.0', type: 'app' },
+      analyticsCubes: [cube],
+    });
+    let thrown: unknown;
+    try {
+      defineStack(stack(cubeWith({ count: COUNT_MEASURE }, { 'odd-key': STATUS_DIMENSION })) as never);
+    } catch (e) {
+      thrown = e;
+    }
+    const refusal = thrown as { code?: string; status?: number; issues?: Array<{ path: PropertyKey[]; message: string }> };
+    expect(refusal?.code).toBe('STACK_SCHEMA_INVALID');
+    expect(refusal?.status).toBe(422);
+    expect(refusal.issues?.map((i) => [i.path, i.message])).toEqual([
+      [['analyticsCubes', 0, 'dimensions', 'odd-key'], DIMENSION_KEY_RULE],
+    ]);
+    // CONTROL: the same stack under an identifier key is accepted by the same door.
+    expect(() => defineStack(stack(cubeWith({ count: COUNT_MEASURE }, { odd_key: STATUS_DIMENSION })) as never)).not.toThrow();
+  });
+
+  it('the published JSON Schema carries the rule as a propertyNames pattern on both records', () => {
+    const json = z.toJSONSchema(CubeSchema, { io: 'input', unrepresentable: 'any' }) as {
+      properties: Record<string, { propertyNames?: { pattern?: string } }>;
+    };
+    expect(json.properties.measures.propertyNames?.pattern).toBe('^[A-Za-z_][A-Za-z0-9_]*$');
+    expect(json.properties.dimensions.propertyNames?.pattern).toBe('^[A-Za-z_][A-Za-z0-9_]*$');
   });
 });
