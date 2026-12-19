@@ -709,6 +709,7 @@ describe('home currency record — a record dropped anywhere is recorded again a
     // First use: a row of an object that declares a home amount.
     db.objects.push(INVOICE);
     await fire(db, 'afterInsert', { object: 'invoice', result: { organization_id: ORG } });
+    await fire(db, 'afterInsert', { object: 'invoice', result: { organization_id: ORG } });
     expect(db.recordOf(ORG)).toBe('USD');
     // The object no longer declares one, so nothing uses the currency, and
     // Settings changes it: the lift drops the record.
@@ -737,6 +738,7 @@ describe('home currency record — a record dropped anywhere is recorded again a
     bindHomeCurrencyRecordHooks(peer, boot(db, env));
 
     db.addRate(ORG);
+    await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
     await fire(db, 'afterInsert', { object: EXCHANGE_RATE_OBJECT, result: { organization_id: ORG } });
     expect(db.recordOf(ORG)).toBe('USD');
     // The peer deletes the last rate, and its hook drops the record.
