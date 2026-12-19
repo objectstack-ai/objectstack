@@ -849,6 +849,40 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
   private async pruneFlowOverflow(flowName: string): Promise<void> {
     const max = this.maxTerminalRunsPerFlow;
     if (!(max > 0) || typeof this.engine.delete !== 'function') return;
+    // [#38303] One prune in flight per flow. Terminal writes that finish
+    // together (a bulk import firing a flow per row) each used to read the
+    // same overflow and repeat each other's deletes: 202 writes ran 6888
+    // deletes, 6785 of them answering not-found. A write that arrives while a
+    // prune of its flow runs adds one pass to it and returns. A pass that
+    // drained the overflow folds the passes still owed into one, which reads
+    // again and so counts the rows written meanwhile; a pass stopped by
+    // OVERFLOW_PRUNE_BATCH spends one owed pass on the rest, so a burst still
+    // converges within the same per-write bound. Failures reach the one
+    // caller that runs the prune, so a failing delete warns once, not once
+    // per write.
+    const inFlight = this.pruneInFlight.get(flowName);
+    if (inFlight) {
+      inFlight.owed += 1;
+      return;
+    }
+    const prune = { owed: 1 };
+    this.pruneInFlight.set(flowName, prune);
+    try {
+      while (prune.owed > 0) {
+        prune.owed -= 1;
+        const deleted = await this.pruneFlowOverflowPass(flowName, max);
+        if (deleted < OVERFLOW_PRUNE_BATCH) prune.owed = Math.min(prune.owed, 1);
+      }
+    } finally {
+      this.pruneInFlight.delete(flowName);
+    }
+  }
+
+  /** The flows with a {@link pruneFlowOverflow} running, and the passes writes asked of it since. */
+  private readonly pruneInFlight = new Map<string, { owed: number }>();
+
+  /** One read-and-delete pass of {@link pruneFlowOverflow}; answers how many rows it set out to delete. */
+  private async pruneFlowOverflowPass(flowName: string, max: number): Promise<number> {
     const rows = await this.engine.find(TABLE, {
       where: { flow_name: flowName },
       limit: max * 2 + OVERFLOW_PRUNE_BATCH,
@@ -860,15 +894,14 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       .slice(max, max + OVERFLOW_PRUNE_BATCH);
     for (const row of overflow) {
       try {
-        await this.engine.delete(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
+        await this.engine.delete!(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
       } catch (err) {
-        // [#38303] Terminal writes of one flow that finish together (a bulk
-        // import firing a record-triggered flow per row) each run this prune
-        // over the SAME overflow read, so a sibling prune can delete a row
-        // between this read and this delete. The by-id delete then answers
-        // `RECORD_NOT_FOUND` for a row whose removal is exactly what this
-        // prune wanted: skip it and keep pruning. Any other failure is real
-        // and propagates to the caller's warn.
+        // [#38303] A prune elsewhere (another process over the same table;
+        // within this store the prunes of a flow are serialised above) can
+        // delete a row between this read and this delete. The by-id delete
+        // then answers `RECORD_NOT_FOUND` for a row whose removal is exactly
+        // what this prune wanted: skip it and keep pruning. Any other failure
+        // is real and propagates to the caller's warn.
         if ((err as { code?: unknown } | null)?.code === 'RECORD_NOT_FOUND') continue;
         throw err;
       }
@@ -878,6 +911,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
         `[automation] run-history cap: pruned ${overflow.length} terminal run(s) of '${flowName}' beyond newest ${max}`,
       );
     }
+    return overflow.length;
   }
 
   /** Load one terminal history row by raw `runId` (durable `getRun` fallback). */
