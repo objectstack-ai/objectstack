@@ -34,6 +34,15 @@
  * with the closed sentence from that one answer, and the open asks no lock
  * door of its own (the last describe block below).
  *
+ * objectstack#41788 — the read is two requests of the same route: the first
+ * carries the record, its field projection and its data lock, which is all the
+ * first paint waits on, and goes out alone in the first wave; the follow-up
+ * carries every other part and goes out once the first answered. Pinned below
+ * as the two page requests of one open (`pagesOf`), and in the last describe
+ * block: the fields draw off the first answer while the follow-up is held, and
+ * the header's Edit stays disabled, with its reason, until the verdicts in the
+ * follow-up arrive — never offered, then withdrawn.
+ *
  * And once the app's metadata bundle is in (`loadAppBundle`, on app entry), the
  * object definitions the blocks read come from it: a record open in a warm
  * session asks the page and no metadata at all, and a cold one adds at most
@@ -107,6 +116,10 @@ const json = (body: unknown, headers: Record<string, string> = {}) =>
 
 /** The data lock the page payload answers when asked (objectstack#37773); set per test. */
 let servedDataLock: Record<string, unknown> = { locked: false };
+/** objectstack#41788 — each operation's verdict the payload answers; set per test. */
+let servedAllowed: Record<string, boolean> = {};
+/** objectstack#41788 — the approval part the payload answers; set per test. */
+let servedApprovals: Record<string, unknown> = { requests: [], lock: { locked: false } };
 
 /** The page payload the route answers for `body`, for record `id`. */
 function pageAnswer(id: string, body: any) {
@@ -123,8 +136,11 @@ function pageAnswer(id: string, body: any) {
         records: Array.from({ length: Math.min(r.top, TOTAL[r.object] ?? 0) }, (_, i) => ({ id: `${r.object}-${i}`, name: `${r.object} ${i}`, status: 'open' })),
       })),
       ...(body.fieldAccess ? { fieldAccess: { object: OBJECT, recordId: id, readable: ['name', 'email', 'account'], editable: ['name', 'email'], writable: true } } : {}),
-      ...(body.explain ? { explain: Object.fromEntries(body.explain.map((op: string) => [op, { allowed: true, record: { recordId: id, visible: true } }])) } : {}),
-      ...(body.approvals ? { approvals: { requests: [], lock: { locked: false } } } : {}),
+      ...(body.explain ? { explain: Object.fromEntries(body.explain.map((op: string) => {
+        const allowed = servedAllowed[op] ?? true;
+        return [op, { allowed, object: OBJECT, operation: op, record: { recordId: id, visible: allowed } }];
+      })) } : {}),
+      ...(body.approvals ? { approvals: servedApprovals } : {}),
       ...(body.dataLock ? { dataLock: servedDataLock } : {}),
     },
   };
@@ -143,6 +159,11 @@ function answerFor(h: Held): unknown {
   }
   const meta = /\/api\/v1\/meta\/object\/([^/?]+)/.exec(h.path);
   if (meta) return { success: true, data: ALL.find((o) => o.name === meta[1]) ?? null };
+  // The record's own verdict read, asked only with no payload behind the page.
+  if (h.path === '/api/v1/security/explain' && h.body?.recordId) {
+    const allowed = servedAllowed[h.body.operation] ?? true;
+    return { allowed, object: h.body.object, operation: h.body.operation, record: { recordId: h.body.recordId, visible: allowed } };
+  }
   const page = /\/api\/v1\/data\/[^/?]+\/([^/?]+)\/page$/.exec(h.path);
   if (page) return pageAnswer(page[1], h.body);
   // The data layer's lock door, asked only by a read with no payload behind it.
@@ -201,6 +222,12 @@ const streamRead = (h: Held) => {
 };
 const streamReads = (held: Held[]) => held.filter(isStreamRead).map(streamRead).sort();
 const dataRequests = (held: Held[]) => held.filter((h) => !isMeta(h) && !isStreamRead(h));
+/** objectstack#41788 — the follow-up asks the approvals; the first paint's request never does. */
+const isFollowUp = (h: Held) => isPage(h) && h.body?.approvals === true;
+/** The page requests, as `<record> first` / `<record> follow-up`, in the order they were sent. */
+const pagesOf = (held: Held[]) => held.filter(isPage)
+  .map((h) => `${/\/([^/]+)\/page$/.exec(h.path)![1]} ${isFollowUp(h) ? 'follow-up' : 'first'}`);
+const PAGE = (rec: string) => `POST /api/v1/data/${OBJECT}/${rec}/page`;
 
 beforeEach(() => {
   cleanup();
@@ -208,6 +235,8 @@ beforeEach(() => {
   __resetRecordApprovalsStore();
   RelatedCountStore._reset();
   servedDataLock = { locked: false };
+  servedAllowed = {};
+  servedApprovals = { requests: [], lock: { locked: false } };
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -255,31 +284,41 @@ async function boot(options: { adapter?: boolean } = {}) {
 }
 
 describe('objectstack#27627 — one request opens a record page', () => {
-  it('a cold open sends one page request, no count probe and no separate part read, in one wave', async () => {
+  it('a cold open sends its first-paint page request alone, then one follow-up, no count probe and no separate part read', async () => {
     const { held, state, open } = await boot();
     open('c1');
     await runWaves(held, state);
 
     const data = dataRequests(held);
-    expect(data.map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
+    expect(data.map((h) => `${h.method} ${h.path}`)).toEqual([PAGE('c1'), PAGE('c1')]);
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up']);
     expect(held.filter((h) => /[?&](\$?top)=1\b/.test(h.path))).toEqual([]);
-    // Every DATA request goes out in the first wave. With no app entered there
-    // is no metadata bundle, so the object definitions the blocks read
-    // (`/meta/object/…`) are read by name beside it; with one, see below.
-    expect(data.every((h) => h.wave === 1)).toBe(true);
+    // The first paint's request goes out in the first wave, the follow-up in
+    // the next, once the first answered (objectstack#41788). With no app
+    // entered there is no metadata bundle, so the object definitions the
+    // blocks read (`/meta/object/…`) are read by name beside the first; with
+    // one, see below.
+    expect(data.map((h) => h.wave)).toEqual([1, 2]);
 
-    // The request names what the page draws: its four related lists, the
-    // header's verdicts (the contact carries an owner, so Change Owner's
-    // `transfer` verdict rides the same read, objectstack#35403), the field
-    // projection and the approval state.
-    const [page] = data;
+    // objectstack#41788 — the first request asks the record with its
+    // `$expand`, its field projection and its data lock, and nothing else.
+    const [first, page] = data;
+    expect(first.body).toEqual({ expand: ['account'], related: [], fieldAccess: true, dataLock: true });
+
+    // The follow-up names what else the page draws: its four related lists,
+    // the header's verdicts (the contact carries an owner, so Change Owner's
+    // `transfer` verdict rides the same read, objectstack#35403) and the
+    // approval state — no `$expand`, projection or lock, which the first asked.
+    expect(page.body).not.toHaveProperty('expand');
+    expect(page.body).not.toHaveProperty('fieldAccess');
+    expect(page.body).not.toHaveProperty('dataLock');
     expect(page.body.related.map((r: any) => [r.object, r.field])).toEqual(
       expect.arrayContaining(CHILDREN.map((c) => [c, 'contact'])),
     );
     expect(page.body.related).toHaveLength(CHILDREN.length);
     // objectstack#41787 — the verdicts alone: the readers seeded from them
     // read the bottom line, never the trace.
-    expect(page.body).toMatchObject({ explain: ['update', 'delete', 'transfer'], explainForm: 'verdict', approvals: true, dataLock: true, expand: ['account'] });
+    expect(page.body).toMatchObject({ explain: ['update', 'delete', 'transfer'], explainForm: 'verdict', approvals: true });
 
     // Every badge's total is the payload's.
     for (const c of CHILDREN) expect(RelatedCountStore.get(c, 'contact', 'c1')).toBe(TOTAL[c]);
@@ -292,7 +331,7 @@ describe('objectstack#27627 — one request opens a record page', () => {
     expect(streamReads(held)).toEqual([]);
   });
 
-  it('a warm open of another record sends one page request too', async () => {
+  it('a warm open of another record sends the same two page requests', async () => {
     const { held, state, open } = await boot();
     const first = open('c1');
     await runWaves(held, state);
@@ -301,7 +340,8 @@ describe('objectstack#27627 — one request opens a record page', () => {
     state.wave = 1;
     open('c2');
     await runWaves(held, state);
-    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c2/page`]);
+    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([PAGE('c2'), PAGE('c2')]);
+    expect(pagesOf(held)).toEqual(['c2 first', 'c2 follow-up']);
     expect(held.filter(isMeta)).toEqual([]);
     expect(streamReads(held)).toEqual([]);
   });
@@ -310,19 +350,19 @@ describe('objectstack#27627 — one request opens a record page', () => {
     const { held, state, open } = await boot();
     const first = open('c1', 'c2');
     await runWaves(held, state);
-    const pages = held.filter(isPage).map((h) => h.path);
-    expect(pages).toEqual([
-      `/api/v1/data/${OBJECT}/c1/page`,
-      `/api/v1/data/${OBJECT}/c2/page`,
-    ]);
+    // objectstack#41788 — the next record's two requests, asked once this
+    // record's follow-up answered.
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up', 'c2 first', 'c2 follow-up']);
+    // Each of the neighbour's requests is the one its own open sends.
     const asked = held.filter(isPage).map((h) => JSON.stringify(h.body));
-    expect(new Set(asked).size).toBe(1);
+    expect(asked[2]).toBe(asked[0]);
+    expect(asked[3]).toBe(asked[1]);
     first.unmount();
     held.length = 0;
     open('c2', 'c3');
     await runWaves(held, state);
-    // The step's own page is the prefetched answer; only the next one is asked.
-    expect(held.filter(isPage).map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c3/page`]);
+    // The step's own pages are the prefetched answers; only the next record's are asked.
+    expect(pagesOf(held)).toEqual(['c3 first', 'c3 follow-up']);
     expect(dataRequests(held).filter((h) => !isPage(h))).toEqual([]);
     // Nor its 动态 stream: the prefetched payload carries it (objectstack#28470).
     expect(streamReads(held)).toEqual([]);
@@ -337,10 +377,7 @@ describe('objectstack#27627 — one request opens a record page', () => {
     const { held, state, open } = await boot();
     open('c1', 'c2', true);
     await runWaves(held, state);
-    expect(held.filter(isPage).map((h) => h.path)).toEqual([
-      `/api/v1/data/${OBJECT}/c1/page`,
-      `/api/v1/data/${OBJECT}/c2/page`,
-    ]);
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up', 'c2 first', 'c2 follow-up']);
     expect(countProbesFor(held, 'c2')).toEqual([]);
   });
 
@@ -353,10 +390,10 @@ describe('objectstack#27627 — one request opens a record page', () => {
     const { held, state, open } = await boot();
     const pane = open('c2', ['c3', 'c1'], true);
     await runWaves(held, state);
-    expect(held.filter(isPage).map((h) => h.path)).toEqual([
-      `/api/v1/data/${OBJECT}/c2/page`,
-      `/api/v1/data/${OBJECT}/c3/page`,
-      `/api/v1/data/${OBJECT}/c1/page`,
+    expect(pagesOf(held)).toEqual([
+      'c2 first', 'c2 follow-up',
+      'c3 first', 'c3 follow-up',
+      'c1 first', 'c1 follow-up',
     ]);
     expect(countProbesFor(held, 'c3')).toEqual([]);
     expect(countProbesFor(held, 'c1')).toEqual([]);
@@ -366,10 +403,7 @@ describe('objectstack#27627 — one request opens a record page', () => {
     held.length = 0;
     await act(async () => { pane.step('c1', ['c0', 'c2']); });
     await runWaves(held, state);
-    expect(held.filter(isPage).map((h) => h.path)).toEqual([
-      `/api/v1/data/${OBJECT}/c0/page`,
-      `/api/v1/data/${OBJECT}/c2/page`,
-    ]);
+    expect(pagesOf(held)).toEqual(['c0 first', 'c0 follow-up', 'c2 first', 'c2 follow-up']);
     expect(dataRequests(held).filter((h) => !isPage(h))).toEqual([]);
     // The swapped-in record's 动态 stream comes with its prefetched page (objectstack#28470).
     expect(streamReads(held)).toEqual([]);
@@ -381,11 +415,13 @@ describe('objectstack#27627 — one request opens a record page', () => {
     open('c1');
     await runWaves(held, state);
     expect(held.filter(isMeta).map((h) => `${h.method} ${h.path}`)).toEqual([`GET ${BUNDLE}`]);
-    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
-    // Both go out in the first wave: nothing waits on the other, and the 动态
-    // stream reads nothing of its own (objectstack#28470).
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up']);
+    // The bundle and the first paint's request go out in the first wave:
+    // neither waits on the other, and the 动态 stream reads nothing of its own
+    // (objectstack#28470). The follow-up waits on the first (objectstack#41788).
     expect(streamReads(held)).toEqual([]);
-    expect(held.every((h) => h.wave === 1)).toBe(true);
+    expect(held.filter((h) => !isFollowUp(h)).every((h) => h.wave === 1)).toBe(true);
+    expect(held.filter(isFollowUp).map((h) => h.wave)).toEqual([2]);
   });
 
   it('a warm session opens a record with one page request and zero metadata requests', async () => {
@@ -400,7 +436,8 @@ describe('objectstack#27627 — one request opens a record page', () => {
     open('c1');
     await runWaves(held, state);
     expect(held.filter(isMeta)).toEqual([]);
-    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
+    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([PAGE('c1'), PAGE('c1')]);
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up']);
     // Nothing else goes out: the 动态 stream is the payload's (objectstack#28470).
     expect(streamReads(held)).toEqual([]);
   });
@@ -427,14 +464,16 @@ describe('objectstack#37773 — the record page reads its data lock off the one 
       .find((b) => (b.textContent ?? '').trim().toLowerCase() === 'edit') as HTMLButtonElement | undefined) ?? null;
   }
 
-  it('a closed record: one page request asking the lock, no lock read, and Edit greyed with the closed sentence', async () => {
+  it('a closed record: the first page request asks the lock, no lock read, and Edit greyed with the closed sentence', async () => {
     servedDataLock = { locked: true, lockSource: 'record', lockReason: 'closed_state' };
     const { held, state, open } = await boot({ adapter: true });
     open('c1');
     await runWaves(held, state);
 
-    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
-    expect(dataRequests(held)[0].body).toMatchObject({ dataLock: true, approvals: true });
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up']);
+    // objectstack#41788 — the lock rides the first request, the approvals the follow-up.
+    expect(dataRequests(held)[0].body).toMatchObject({ dataLock: true });
+    expect(dataRequests(held)[1].body).toMatchObject({ approvals: true });
     expect(held.filter(isLockRead)).toEqual([]);
 
     const edit = headerEdit();
@@ -445,11 +484,11 @@ describe('objectstack#37773 — the record page reads its data lock off the one 
     expect(document.body.textContent).not.toMatch(/in approval/i);
   });
 
-  it('CONTROL: an unlocked record opens with the same one request and a live Edit', async () => {
+  it('CONTROL: an unlocked record opens with the same two requests and a live Edit', async () => {
     const { held, state, open } = await boot({ adapter: true });
     open('c1');
     await runWaves(held, state);
-    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up']);
     expect(held.filter(isLockRead)).toEqual([]);
     expect(headerEdit()).not.toBeDisabled();
     expect(document.querySelector('[data-testid="record-closed-lock"]')).toBeNull();
@@ -463,5 +502,123 @@ describe('objectstack#37773 — the record page reads its data lock off the one 
     await runWaves(held, state);
     expect(held.filter(isLockRead).map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/lock`]);
     expect(headerEdit()).toBeDisabled();
+  });
+});
+
+describe('objectstack#41788 — the fields paint off the first request; the header waits for its verdicts', () => {
+  function headerEdit(): HTMLButtonElement | null {
+    const bar = document.querySelector('[role="toolbar"]');
+    if (!bar) return null;
+    return (Array.from(bar.querySelectorAll('button'))
+      .find((b) => (b.textContent ?? '').trim().toLowerCase() === 'edit') as HTMLButtonElement | undefined) ?? null;
+  }
+  /** The reason a disabled header button gives: its accessible description. */
+  const reasonOf = (button: HTMLElement) => {
+    const id = button.getAttribute('aria-describedby');
+    return id ? document.getElementById(id)?.textContent ?? null : null;
+  };
+  const CHECKING = 'Checking whether this record can be edited…';
+
+  /** Answer every request but the follow-up, wave after wave, until only it is left on the wire. */
+  async function answerAllButFollowUp(held: Held[], state: { wave: number }) {
+    await idle();
+    for (let round = 0; round < 12; round++) {
+      const pending = held.filter((h) => !h.released && !isFollowUp(h));
+      if (pending.length === 0) return;
+      state.wave += 1;
+      await act(async () => { for (const h of pending) h.release(); await new Promise((r) => setTimeout(r, 0)); });
+      await idle();
+    }
+  }
+
+  /**
+   * Every state the header's Edit is drawn in, in order, as DOM mutations
+   * draw it: `live`, `off` (disabled) or `absent`. A live Edit drawn for one
+   * commit and withdrawn in the next is in this list.
+   */
+  function watchEdit(): { states: string[]; stop: () => void } {
+    const states: string[] = [];
+    const read = () => {
+      const edit = headerEdit();
+      const now = !edit ? 'absent' : edit.disabled ? 'off' : 'live';
+      if (states[states.length - 1] !== now) states.push(now);
+    };
+    const observer = new MutationObserver(read);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    read();
+    return { states, stop: () => observer.disconnect() };
+  }
+
+  it('the record\'s fields draw off the first answer while the follow-up is still on the wire', async () => {
+    const { held, state, open } = await boot({ adapter: true });
+    open('c1');
+    await answerAllButFollowUp(held, state);
+
+    // The follow-up was sent once the first answered, and is held.
+    expect(pagesOf(held)).toEqual(['c1 first', 'c1 follow-up']);
+    expect(held.filter((h) => isFollowUp(h) && !h.released)).toHaveLength(1);
+    // The first paint is the first answer's record.
+    expect(document.body.textContent).toContain('a@b.c');
+    expect(document.body.textContent).toContain('Contact c1');
+    // No reader of a follow-up part asked for it on its own meanwhile.
+    expect(dataRequests(held).filter((h) => !isPage(h))).toEqual([]);
+    expect(streamReads(held)).toEqual([]);
+  });
+
+  it('Edit is drawn disabled, with its reason, until the verdicts arrive, then live', async () => {
+    const { held, state, open } = await boot({ adapter: true });
+    const watch = watchEdit();
+    open('c1');
+    await answerAllButFollowUp(held, state);
+
+    const checking = headerEdit();
+    expect(checking).not.toBeNull();
+    expect(checking).toBeDisabled();
+    expect(reasonOf(checking!)).toBe(CHECKING);
+
+    await runWaves(held, state);
+    watch.stop();
+    expect(headerEdit()).not.toBeDisabled();
+    expect(watch.states).toEqual(['absent', 'off', 'live']);
+  });
+
+  it('a refused update verdict: Edit is never drawn live — disabled while it is asked, then not drawn', async () => {
+    servedAllowed = { update: false };
+    const { held, state, open } = await boot({ adapter: true });
+    const watch = watchEdit();
+    open('c1');
+    await answerAllButFollowUp(held, state);
+    expect(headerEdit()).toBeDisabled();
+
+    await runWaves(held, state);
+    watch.stop();
+    expect(headerEdit()).toBeNull();
+    expect(watch.states).toEqual(['absent', 'off', 'absent']);
+  });
+
+  it('an approval that locks the record: Edit is never drawn live, though its verdict allows it', async () => {
+    servedApprovals = {
+      requests: [{ id: 'ar1', status: 'pending', object: OBJECT, record_id: 'c1', lock_record: true }],
+      lock: { locked: true, lockSource: 'record' },
+    };
+    servedDataLock = { locked: true, lockSource: 'record', lockReason: 'approval' };
+    const { held, state, open } = await boot({ adapter: true });
+    const watch = watchEdit();
+    open('c1');
+    await runWaves(held, state);
+    watch.stop();
+    expect(watch.states).not.toContain('live');
+    expect(headerEdit()).toBeNull();
+  });
+
+  it('ablation control: with no payload behind the page, Edit waits on its own verdict read the same way', async () => {
+    servedAllowed = { update: false };
+    const { held, state, open, ds } = await boot({ adapter: true });
+    Object.assign(ds, { getRecordPage: undefined, prefetchRecordPage: undefined });
+    const watch = watchEdit();
+    open('c1');
+    await runWaves(held, state);
+    watch.stop();
+    expect(watch.states).not.toContain('live');
   });
 });

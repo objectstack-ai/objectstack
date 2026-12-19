@@ -2686,11 +2686,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // page answer sent beside other requests on a slow link took several times
     // as long). A record the first answers no row for (`null`, the record
     // read's 404) is asked nothing more; a refused first refuses the parts too.
-    const getRecordPage = dataSource.getRecordPage.bind(dataSource);
-    const payload = getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
+    const payload: Promise<RecordPagePayload | null> = dataSource.getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
     const followUpRequest = recordPageFollowUpRequestOf(plan);
-    const parts = followUpRequest
-      ? payload.then((page) => (page ? getRecordPage(objectName, pureRecordId, followUpRequest) : null))
+    const parts: Promise<RecordPagePayload | null> = followUpRequest
+      ? payload.then((page) => (page ? dataSource.getRecordPage!(objectName, pureRecordId, followUpRequest) : null))
       : payload;
     recordPageRead.current = {
       recordKey: JSON.stringify([objectName, pureRecordId, JSON.stringify(plan.expand)]),
