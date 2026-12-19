@@ -39,7 +39,12 @@ vi.mock('../../providers/AdapterProvider', () => ({
 
 vi.mock('../../utils/authToken', () => ({ bearerAuthHeaders: () => ({}) }));
 
-import { useSharedPendingApprovalsCount, __resetSharedUserFeeds, __markFirstPainted } from '../sharedUserFeeds';
+import {
+  useSharedPendingApprovalsCount,
+  useSharedPendingApprovalRequests,
+  __resetSharedUserFeeds,
+  __markFirstPainted,
+} from '../sharedUserFeeds';
 
 /** Every approvals request this case issued, as parsed URLs. */
 let requested: URL[] = [];
@@ -119,6 +124,25 @@ describe('objectstack#34302 — the approvals feed asks for the caller\'s own in
     };
     const { result } = await mount();
     expect(result.current).toBe(1);
+  });
+
+  it('carries the organization name the server serves on a row outside the reader\'s organization, and none on their own', async () => {
+    userFixture = PLATFORM_ADMIN;
+    served = {
+      data: [
+        { id: 'req_b', organization_id: 'org_b', organization_name: 'Bravo Logistics' },
+        { id: 'req_a', organization_id: 'org_a' },
+      ],
+      total: 2,
+    };
+    const rendered = renderHook(() => useSharedPendingApprovalRequests());
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const byId = new Map(rendered.result.current.value.requests.map((r) => [r.id, r]));
+    expect(byId.get('req_b')?.organizationName).toBe('Bravo Logistics');
+    expect(byId.get('req_a')?.organizationName).toBeUndefined();
   });
 
   it('CONTROL: an ordinary user with positions sends the same shape, their own id only', async () => {

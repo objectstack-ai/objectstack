@@ -375,6 +375,15 @@ export interface ApprovalRequestRow {
   /** Display name of the submitter (`sys_user.name`), when resolvable. */
   submitter_name?: string;
   /**
+   * Display name of the request's organization (`sys_organization.name`),
+   * served only on a row OUTSIDE the reader's current organization — a
+   * platform administrators' request another organization opened, which the
+   * reader reaches through platform standing (ruling 7626577500, letter A on
+   * objectstack#34409). Absent on every row of the reader's own organization,
+   * and when the organization has no name to serve.
+   */
+  organization_name?: string;
+  /**
    * Label of the target object (e.g. "Project" for `showcase_project`), in the
    * READER's locale: the translation `objects.<object>.label` picked the way
    * {@link ApprovalRequestRow.process_label} is, falling back to the object's

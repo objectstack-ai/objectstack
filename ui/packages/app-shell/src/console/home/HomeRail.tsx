@@ -81,7 +81,7 @@ export function WorkRow({
           <Icon className="h-3.5 w-3.5" />
         </span>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {meta && <span className="shrink-0 text-xs text-muted-foreground">{meta}</span>}
+        {meta && <span className="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">{meta}</span>}
       </button>
     </li>
   );
@@ -464,7 +464,7 @@ export function HomeApprovalsColumn({
             icon={Check}
             tileClass="bg-primary/10 text-primary"
             label={approvalTitle(r)}
-            meta={r.createdAt ? timeAgo(r.createdAt, displayLocale) : undefined}
+            meta={[r.organizationName, r.createdAt && timeAgo(r.createdAt, displayLocale)].filter(Boolean).join(' · ') || undefined}
             onClick={() => onOpenApproval(r)}
             testId="home-my-work-approval-row"
           />
