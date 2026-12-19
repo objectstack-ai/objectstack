@@ -43,6 +43,15 @@
  * is not in it — or when that set could not be determined (fail closed). It is
  * not a reference to this object's fields (see {@link actionParamReadsDenied}).
  *
+ * A placing field group's table keys (`tableColumns`, `formColumns`,
+ * `amountField`; #41414) are judged the same way: they name fields of the CHILD
+ * the group places, so each name — and each child field a `formColumns` entry
+ * computes from or predicates on — is read against the caller's readable set on
+ * the child, failing closed when that set is unknown (see
+ * {@link scrubPlacedTableKeys}). A key emptied that way is deleted, and the
+ * readers fall back to the child relationship field's own key, which is
+ * scrubbed against the child where it is served.
+ *
  * ## Fail-safe by construction
  *
  * A key neither table classifies is treated as an expression: it is served
@@ -527,14 +536,29 @@ const actionParams: EntryRead = (value, denied, scope) => (
 );
 
 /**
- * [#21884] Every `(object, field)` the document's action params read through an
- * `objectOverride` naming ANOTHER object — the reads {@link actionParamReadsDenied}
- * judges against {@link MaskScope.related}. In document order, duplicates kept.
+ * [#21884] Every `(object, field)` the document reads on ANOTHER object — the
+ * reads judged against {@link MaskScope.related}: each action param's `field`
+ * under an `objectOverride` naming another object ({@link actionParamReadsDenied}),
+ * and [#41414] each child field a placing field group's table keys read on the
+ * child it places ({@link placedTableFields}, judged by
+ * {@link scrubPlacedTableKeys}). The objects named here are the ones the caller
+ * is related on, and an unreadable read changes the served body, so it enters
+ * the fingerprint. In document order, duplicates kept.
  */
 export function objectOverrideReads(document: unknown): Array<{ object: string; field: string }> {
     if (!document || typeof document !== 'object' || Array.isArray(document)) return [];
     const rec = document as Record<string, unknown>;
     const reads: Array<{ object: string; field: string }> = [];
+    if (Array.isArray(rec.fieldGroups)) {
+        for (const group of rec.fieldGroups) {
+            if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
+            const child = placedChild((group as Record<string, unknown>).relatedList);
+            // A group placing this object's own child list reads this object's
+            // fields: judged against the denied set, not related.
+            if (child === undefined || child === rec.name) continue;
+            for (const field of placedTableFields(group as Record<string, unknown>)) reads.push({ object: child, field });
+        }
+    }
     if (!Array.isArray(rec.actions)) return reads;
     for (const action of rec.actions) {
         const params = action && typeof action === 'object' ? (action as Record<string, unknown>).params : undefined;
@@ -612,6 +636,170 @@ const inlineColumn: Scrub = (value, denied) => {
     if (rec.expr !== undefined && mentionsDenied(rec.expr, denied, 'include', 'classified')) return REMOVE;
     return scrubRecord(rec, INLINE_COLUMN_POSITIONS, denied);
 };
+
+// ── [#41414] A placing field group's table keys, judged on the child ─────────
+
+/** The table keys a placing field group carries that name fields of the child it places. */
+const PLACED_TABLE_KEYS = ['tableColumns', 'formColumns', 'amountField'] as const;
+
+/** A row reference in a `formColumns` predicate: `record.qty` — a field of the child. */
+const ROW_REFERENCE = /\brecord\.([A-Za-z_][A-Za-z0-9_]*)/g;
+
+/** A header reference in a `formColumns` predicate: `parent.status` — a field of THIS object. */
+const HEADER_REFERENCE = /\bparent\.([A-Za-z_][A-Za-z0-9_]*)/g;
+
+/** The child object a group's `relatedList` places (`child` or `child.field`), or `undefined`. */
+function placedChild(relatedList: unknown): string | undefined {
+    if (typeof relatedList !== 'string' || relatedList.length === 0) return undefined;
+    return relatedList.split('.', 1)[0]!;
+}
+
+/** Every string inside a predicate value (a bare string or a `{ dialect, source }` envelope). */
+function predicateSources(value: unknown): string[] {
+    if (typeof value === 'string') return [value];
+    if (!value || typeof value !== 'object') return [];
+    if (Array.isArray(value)) return value.flatMap(predicateSources);
+    return Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => !VOCABULARY_KEYS.has(key))
+        .flatMap(([, inner]) => predicateSources(inner));
+}
+
+/** The child fields a `formColumns` predicate reads on the row (`record.x`). */
+function predicateRowFields(value: unknown): string[] {
+    return predicateSources(value).flatMap((text) => [...text.matchAll(ROW_REFERENCE)].map((m) => m[1]!));
+}
+
+/** The fields of THIS object a `formColumns` predicate reads on the header (`parent.x`). */
+function predicateHeaderFields(value: unknown): string[] {
+    return predicateSources(value).flatMap((text) => [...text.matchAll(HEADER_REFERENCE)].map((m) => m[1]!));
+}
+
+/**
+ * A `formColumns` entry's facets other than its child reads, against THIS
+ * object: {@link INLINE_COLUMN_POSITIONS}, except that the two predicates are
+ * read by scope in {@link placedFormColumn} — `record.*` on the child,
+ * `parent.*` here — so a row read sharing a denied name of this object is not
+ * taken for one.
+ */
+const PLACED_FORM_COLUMN_POSITIONS: Readonly<Record<string, Scrub>> = {
+    ...INLINE_COLUMN_POSITIONS,
+    readonlyWhen: keep,
+    requiredWhen: keep,
+};
+
+/** The child fields a computed column's `expr` reads: `record.qty` or bare `qty`. */
+function exprFields(value: unknown): string[] {
+    if (typeof value !== 'string') return [];
+    return (value.match(IDENTIFIER) ?? []).filter((token) => token !== 'record');
+}
+
+/** Root segment of a field name or of a path rooted at one (`account.name` → `account`). */
+const fieldRoot = (name: string): string => name.split('.', 1)[0]!;
+
+/**
+ * [#41414] Every child field a placing group's table keys read: the
+ * `tableColumns` names, each `formColumns` entry's `name`, the fields its
+ * `expr` computes from and its `readonlyWhen` / `requiredWhen` read on the row,
+ * and `amountField`. Root segments; duplicates kept.
+ */
+export function placedTableFields(group: Record<string, unknown>): string[] {
+    const out: string[] = [];
+    if (Array.isArray(group.tableColumns)) {
+        for (const name of group.tableColumns) if (typeof name === 'string') out.push(fieldRoot(name));
+    }
+    if (Array.isArray(group.formColumns)) {
+        for (const entry of group.formColumns) {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+            const rec = entry as Record<string, unknown>;
+            if (typeof rec.name === 'string') out.push(fieldRoot(rec.name));
+            out.push(...exprFields(rec.expr), ...predicateRowFields(rec.readonlyWhen), ...predicateRowFields(rec.requiredWhen));
+        }
+    }
+    if (typeof group.amountField === 'string') out.push(fieldRoot(group.amountField));
+    return out;
+}
+
+/**
+ * [#41414] One `formColumns` entry, judged on the child: dropped when its
+ * `name` is not readable there or its `expr` computes from a field that is not
+ * (serving it would show a different number); a `readonlyWhen` /
+ * `requiredWhen` reading an unreadable row field (`record.*`), or a denied
+ * field of THIS object on the header (`parent.*`), is deleted. Its other
+ * facets are scrubbed against THIS object ({@link PLACED_FORM_COLUMN_POSITIONS}).
+ */
+function placedFormColumn(readable: (field: string) => boolean): Scrub {
+    return (value, denied) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return REMOVE;
+        const rec = value as Record<string, unknown>;
+        if (typeof rec.name !== 'string' || !readable(fieldRoot(rec.name))) return REMOVE;
+        if (!exprFields(rec.expr).every(readable)) return REMOVE;
+        let entry = rec;
+        for (const key of ['readonlyWhen', 'requiredWhen'] as const) {
+            if (entry[key] === undefined) continue;
+            if (!predicateRowFields(entry[key]).every(readable) || predicateHeaderFields(entry[key]).some((field) => denied.has(field))) {
+                const { [key]: _dropped, ...rest } = entry;
+                entry = rest;
+            }
+        }
+        return scrubRecord(entry, PLACED_FORM_COLUMN_POSITIONS, denied);
+    };
+}
+
+/**
+ * [#41414] Judge a placing group's `tableColumns`, `formColumns` and
+ * `amountField` against the caller's readable set on the CHILD the group
+ * places ({@link MaskScope.related}; a child that is this object reads the
+ * denied set). An unreadable `tableColumns` name and `formColumns` entry are
+ * filtered out, an unreadable `amountField` is deleted, and a list emptied that
+ * way is deleted. When the child's set is unknown — undetermined, or not
+ * related — all three keys are deleted: fail closed. A deleted key leaves the
+ * readers on the child relationship field's own key, which the child's
+ * projection scrubs. Same reference when nothing changed.
+ */
+function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySet<string>, scope: MaskScope): Record<string, unknown> {
+    if (!PLACED_TABLE_KEYS.some((key) => group[key] !== undefined)) return group;
+    const child = placedChild(group.relatedList);
+    let readable: (field: string) => boolean;
+    if (child !== undefined && child === scope.objectName) {
+        readable = (field) => !denied.has(field);
+    } else {
+        const set = child === undefined ? undefined : scope.related.get(child);
+        readable = (field) => set?.has(field) === true;
+    }
+    const scrubs: Readonly<Record<(typeof PLACED_TABLE_KEYS)[number], Scrub>> = {
+        tableColumns: (value) => {
+            if (!Array.isArray(value)) return REMOVE;
+            const kept = value.filter((name) => typeof name === 'string' && readable(fieldRoot(name)));
+            if (kept.length === value.length) return value;
+            return kept.length === 0 ? REMOVE : kept;
+        },
+        formColumns: (value, d) => (Array.isArray(value) ? arrayOf(placedFormColumn(readable))(value, d) : REMOVE),
+        amountField: (value) => (typeof value === 'string' && readable(fieldRoot(value)) ? value : REMOVE),
+    };
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(group)) {
+        const scrub = (scrubs as Record<string, Scrub>)[key];
+        if (scrub === undefined) {
+            out[key] = inner;
+            continue;
+        }
+        const next = scrub(inner, denied);
+        if (next !== inner) changed = true;
+        if (next !== REMOVE) out[key] = next;
+    }
+    return changed ? out : group;
+}
+
+/** A `fieldGroups` entry: its keys by `table`, then its placed table keys judged on the child. */
+function fieldGroupEntry(table: Readonly<Record<string, Scrub>>): Scrub {
+    const inner = block(table);
+    return (value, denied, scope = NO_RELATED) => {
+        const scrubbed = inner(value, denied, scope);
+        if (scrubbed === REMOVE || !scrubbed || typeof scrubbed !== 'object' || Array.isArray(scrubbed)) return scrubbed;
+        return scrubPlacedTableKeys(scrubbed as Record<string, unknown>, denied, scope);
+    };
+}
 
 /**
  * [ADR-0106 D1] The `{ field, param }` form of a `dependsOn` entry. `field` is
@@ -931,7 +1119,7 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
         remoteName: keep, remoteSchema: keep, writable: keep, introspectedAt: keep, ignoreColumns: keep,
         columnMap,
     }),
-    fieldGroups: arrayOf(block({
+    fieldGroups: arrayOf(fieldGroupEntry({
         key: keep, label: keep, icon: keep, description: keep, collapse: keep,
         defaultExpanded: keep, collapsible: keep, collapsed: keep, visibleWhen: expression,
         // [#27069] A child relationship (child object, or `object.field`), as a
@@ -941,11 +1129,11 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
         // a denied one is filtered out and the readable rest keep their order.
         fields: names,
         // [#41414] The placed table's columns, entry columns and totals column
-        // name fields of the CHILD the group places, as a `relatedLists`
-        // entry's `columns` do, so they are kept like it: the child's own
-        // projection governs them, and its rows are read through it. Read as
-        // unclassified, an entry whose child field shares a denied parent
-        // field's name would be deleted. `inlineEdit` is a form factor.
+        // name fields of the CHILD the group places: never judged against THIS
+        // object's denied set (an unrelated child column sharing a denied
+        // name would go), but against the caller's readable set on the child,
+        // by `fieldGroupEntry` after this table runs (`scrubPlacedTableKeys`).
+        // `inlineEdit` is a form factor.
         tableColumns: keep, formColumns: keep, amountField: keep, inlineEdit: keep,
     })),
     tenancy: block({ enabled: keep, tenantField: pointer }),
