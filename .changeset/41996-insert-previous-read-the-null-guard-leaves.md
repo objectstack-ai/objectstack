@@ -7,7 +7,7 @@ fix(lint)!: refuse an insert-time `previous` read the null-guard rule leaves unj
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — `skills/objectstack-data/rules/validation.md` says the prior row is `previous.<field>` on update, but not that `previous` is null on an insert rule or that build and publish refuse an unguarded read there; `skills/objectstack-data/references/data-hooks.md` already says build and publish refuse it on a hook with an insert event, which this change makes true of an ordering operand too
+Skills-docs: follow-up #42113 — `skills/objectstack-data/rules/validation.md` says the prior row is `previous.<field>` on update, but not that `previous` is null on an insert rule or that build and publish refuse an unguarded read there; `skills/objectstack-data/references/data-hooks.md` already says build and publish refuse it on a hook with an insert event, which this change makes true of an ordering operand too
 
 <!-- adr-0087: registered insert-previous-read-the-null-guard-leaves-refused -->
 
