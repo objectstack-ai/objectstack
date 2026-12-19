@@ -275,3 +275,153 @@ describe('#39423 — a webhook saved with no definition delivers on a real SqlDr
         }
     });
 });
+
+// [#41930] The engine publishes `data.record.*` where the write runs, so inside
+// its unit when one is open: the unit the write door opens for a
+// metadata-bound blocking `after*` hook (#22782 — the stock showcase's REST
+// by-id update), or a caller's `transaction()`. The fan-out ran the enqueuer in
+// that async context, so its fire-and-forget outbox read took the unit's
+// handle ambiently (ADR-0034) and ran its statement after the unit committed:
+// "Transaction query already complete", no delivery row, the event LOST. Every
+// case above writes outside any unit, so none could see it.
+//
+// The driver here holds back each statement that carries a unit handle on the
+// two tables the enqueuer touches, the latency a booted stack's middleware puts
+// between taking a handle and running its statement. Measured before the fix:
+// every case below logged the LOST line and stored no row for the in-unit
+// event; with no hold-back the statement happens to win the race and the loss
+// does not show.
+describe('#41930 — a write published inside an open unit is delivered once the unit commits, on a real SqlDriver', () => {
+    const HELD = new Set(['sys_http_delivery', 'sys_webhook']);
+
+    function latencyDriver(): SqlDriver {
+        const driver = driverUnderTest();
+        for (const method of ['find', 'findOne', 'create'] as const) {
+            const original = (driver as any)[method].bind(driver);
+            (driver as any)[method] = async (object: string, ...rest: any[]) => {
+                if (HELD.has(object) && rest[rest.length - 1]?.transaction) await new Promise((r) => setTimeout(r, 30));
+                return original(object, ...rest);
+            };
+        }
+        return driver;
+    }
+
+    async function harness(declared: Array<Record<string, unknown>>) {
+        const driver = latencyDriver();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject({ name: 'probe_task', label: 'Probe Task', fields: { title: { type: 'text', label: 'Title' } } } as any, 'test');
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const realtime = new FakeRealtime();
+        engine.setRealtimeService(realtime);
+        const lost: string[] = [];
+        const logger = { info() {}, debug() {}, warn: (m: string) => { lost.push(m); }, error: (m: string) => { lost.push(m); } };
+        const messaging = new MessagingService({ logger: { info() {}, warn() {}, error() {}, debug() {} } as any });
+        messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
+        const enqueuer = new AutoEnqueuer(engine as any, realtime, (input: EnqueueHttpInput) => messaging.enqueueHttp(input), {
+            refreshIntervalMs: 0,
+            declaredWebhooks: new DeclaredWebhookSource(engine, { list: (type: string) => (type === 'webhook' ? declared : []) }),
+            logger,
+        });
+        const labels = async () => ((await engine.find('sys_http_delivery', {}, SYSTEM)) as any[]).map((r) => r.label).sort();
+        await enqueuer.start();
+        const close = async () => {
+            await enqueuer.stop();
+            await driver.disconnect();
+        };
+        return { engine, lost, labels, close };
+    }
+
+    const EVERY_VERB = { ...DECLARED, triggers: ['create', 'update', 'delete'] };
+
+    it('[FROM lost TO delivered] a by-id update in the unit the write door opens for a blocking afterUpdate hook', async () => {
+        const { engine, lost, labels, close } = await harness([EVERY_VERB]);
+        try {
+            // Metadata-bound, blocking, `onError` `abort` by default: the door
+            // opens its own unit around the write (#22782).
+            engine.registerHook('afterUpdate', async () => {}, {
+                object: 'probe_task',
+                meta: { name: 'probe_after_update', object: 'probe_task', events: ['afterUpdate'] } as any,
+            });
+            const created: any = await engine.insert('probe_task', { title: 'seed' });
+            await waitFor(async () => (await labels()).length >= 1);
+            await engine.update('probe_task', { title: 'changed' }, { where: { id: created.id } });
+            await waitFor(async () => (await labels()).length >= 2 || lost.length > 0);
+
+            expect(lost).toEqual([]);
+            expect(await labels()).toEqual(['data.record.created', 'data.record.updated']);
+        } finally {
+            await close();
+        }
+    });
+
+    it("[FROM lost TO delivered] an insert, update and delete inside a caller's transaction(), once it commits", async () => {
+        const { engine, lost, labels, close } = await harness([EVERY_VERB]);
+        try {
+            await engine.transaction(async () => {
+                const created: any = await engine.insert('probe_task', { title: 'seed' });
+                await engine.update('probe_task', { title: 'changed' }, { where: { id: created.id } });
+                await engine.delete('probe_task', { where: { id: created.id } });
+            });
+            await waitFor(async () => (await labels()).length >= 3 || lost.length > 0);
+
+            expect(lost).toEqual([]);
+            expect(await labels()).toEqual(['data.record.created', 'data.record.deleted', 'data.record.updated']);
+        } finally {
+            await close();
+        }
+    });
+
+    it('a write whose unit rolls back is not delivered: the event announced a write that never happened', async () => {
+        const { engine, lost, labels, close } = await harness([EVERY_VERB]);
+        try {
+            const created: any = await engine.insert('probe_task', { title: 'seed' });
+            await waitFor(async () => (await labels()).length >= 1);
+            await expect(
+                engine.transaction(async () => {
+                    await engine.update('probe_task', { title: 'rolled back' }, { where: { id: created.id } });
+                    throw new Error('probe rollback');
+                }),
+            ).rejects.toThrow('probe rollback');
+            // A later committed write proves the enqueuer is live, and gives a
+            // dropped event the time to surface had it been queued.
+            await engine.update('probe_task', { title: 'committed' }, { where: { id: created.id } });
+            await waitFor(async () => (await labels()).length >= 2 || lost.length > 0);
+            await new Promise((r) => setTimeout(r, 100));
+
+            expect(lost).toEqual([]);
+            expect(await labels()).toEqual(['data.record.created', 'data.record.updated']);
+        } finally {
+            await close();
+        }
+    });
+
+    it('[FROM stale TO refreshed] a webhook row saved inside a transaction() arms the cache once it commits', async () => {
+        const { engine, lost, labels, close } = await harness([]);
+        try {
+            await engine.transaction(async () => {
+                await engine.insert('sys_webhook', {
+                    name: 'erp_push',
+                    object_name: 'probe_task',
+                    triggers: ['create'],
+                    url: 'https://receiver.invalid/erp',
+                    method: 'post',
+                    active: true,
+                });
+            });
+            // The self-heal refresh reads `sys_webhook`; give it the hold-back.
+            await new Promise((r) => setTimeout(r, 150));
+            await engine.insert('probe_task', { title: 'after the webhook' });
+            await waitFor(async () => (await labels()).length >= 1 || lost.length > 0);
+
+            expect(lost).toEqual([]);
+            expect(await labels()).toEqual(['data.record.created']);
+        } finally {
+            await close();
+        }
+    });
+});
