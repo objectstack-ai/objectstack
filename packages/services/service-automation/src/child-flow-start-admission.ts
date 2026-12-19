@@ -134,15 +134,20 @@ export interface ChildFlowStartAdmissionHost {
  * system mark, meets when it starts a child that runs as the system (ADR-0138
  * D2b, its run-time leg). The code and status of every other refusal at this
  * step (ADR-0112); ⛔ no new code. The message states the rule and the fixes
- * open to the author, and nothing about this run or this child.
+ * open to the author, and nothing about this run or this child. It leads with
+ * the fixes that hold for every run it covers; a `runAs: 'user'` child holds
+ * only after a human decision, since before one the run names no user and
+ * `resolveRunDataContext` refuses its data steps (`AUTOMATION_UNSCOPED_RUN_DATA_ACCESS`).
  */
 export const ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL: FlowStartPermissionRefusal = Object.freeze({
     code: 'PERMISSION_DENIED',
     status: 403,
     message:
         'A run that no signed-in user or system producer started may not start a sub-flow that runs as the '
-        + "system. Declare the sub-flow runAs: 'user', or start the elevated work from an entry a signed-in "
-        + 'user or a schedule reaches.',
+        + "system. Put the elevated steps in the entry flow itself (a record-change flow declared runAs: 'system' "
+        + 'runs them), or start them from an entry a signed-in user or a schedule reaches. A sub-flow declared '
+        + "runAs: 'user' does the work only after a human decision, when it runs as the decider: before one, "
+        + 'this run names no user, and its data steps are refused.',
 } as const);
 
 /**
