@@ -17,7 +17,8 @@ export const entry: SemanticMigration = {
     + 'condition, sharing rule condition) and in automation.Flow conditions. The shape: timestamp() over a datetime '
     + 'field, or over text computed from one (timestamp(record.picked_up_at), timestamp(string(record.picked_up_at))), '
     + 'ordered (<, <=, >, >=) against a number field of the object (timestamp(record.picked_up_at) > record.amount, '
-    + 'record.amount < timestamp(record.picked_up_at)). Not the shape: timestamp() against a timestamp, a date or '
+    + 'record.amount < timestamp(record.picked_up_at)), alone or beside a conjunct that draws a type-mismatch '
+    + 'warning (record.title > 5 && timestamp(record.picked_up_at) > record.amount). Not the shape: timestamp() against a timestamp, a date or '
     + 'now() (timestamp(record.picked_up_at) > timestamp(record.start_at)), equality, or timestamp() over a date-only '
     + 'field, which keeps its date-text-call refusal',
   replacement:
@@ -33,7 +34,9 @@ export const entry: SemanticMigration = {
     + 'a query filter at all. The authoring type check declares a datetime field a Timestamp, and timestamp() has '
     + 'no Timestamp overload, so the check stopped at the call before the ordering and the source passed os '
     + 'validate and the publish door; the literal spelling (timestamp(record.picked_up_at) > 5) was already '
-    + 'refused as invalid CEL. It is now refused under the date-number-ordering code of each site '
+    + 'refused as invalid CEL. Beside a conjunct that draws a type-mismatch warning, the check answered that '
+    + 'warning alone and passed the source, where the field spelling (record.title > 5 && record.due_date > '
+    + 'record.amount) is refused. It is now refused under the date-number-ordering code of each site '
     + '(date-number-ordering, -fail-closed, -fail-open, -run-fails, -run-may-fail). ADR-0032 / ADR-0087.',
   acceptanceCriteria:
     'os validate and os build report no date-number-ordering finding on an expression carrying the shape; POST '

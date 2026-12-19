@@ -95,3 +95,40 @@ describe('controls (#40705): what the run answers stays clean at every site', ()
     }
   });
 });
+
+describe('behind a maskable mismatch, timestamp() ordered against a number field answers the ordering as the field read does (#40820 N1)', () => {
+  const FORMULA: ExprSchemaHint = { scope: 'record', fields, fieldTypes };
+  const SHARING: ExprSchemaHint = { scope: 'record', fields, fieldTypes, filterCompiled: true };
+  const FLOW: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes };
+  const UNPROVEN: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes, faultOutcome: 'run-fails', bareNamesUnproven: true };
+  const codes = (source: string, hint: ExprSchemaHint) => {
+    const r = validateExpression('predicate', source, hint);
+    return { errors: r.errors.map((e) => e.code), warnings: r.warnings.map((w) => w.code) };
+  };
+  const CALL = 'record.title > 5 && timestamp(record.picked_up_at) > record.amount';
+
+  it('behind a text field ordered against a number, the call\'s ordering is the error, as the field read\'s is', () => {
+    expect(codes(CALL, FORMULA)).toEqual({ errors: ['date-number-ordering'], warnings: [] });
+    expect(codes(CALL, SHARING)).toEqual({ errors: ['date-number-ordering'], warnings: [] });
+    expect(codes(CALL, FLOW)).toEqual({ errors: ['date-number-ordering-run-may-fail'], warnings: [] });
+    expect(evaluated(CALL)).toMatchObject({ ok: false });
+  });
+
+  it('at every site, each spelling answers what the field read answers', () => {
+    const pairs: ReadonlyArray<readonly [string, string]> = [
+      [CALL, 'record.title > 5 && record.due_date > record.amount'],
+      ['record.title > 5 && record.amount < timestamp(record.picked_up_at)', 'record.title > 5 && record.amount < record.due_date'],
+    ];
+    for (const [, hint] of [...SITES.map(([name, h]) => [name, h] as const), ['unproven bare names', UNPROVEN] as const]) {
+      for (const [call, field] of pairs) expect(codes(call, hint), call).toEqual(codes(field, hint));
+    }
+    for (const hint of [FLOW, UNPROVEN]) {
+      expect(codes('title > 5 && timestamp(picked_up_at) > amount', hint)).toEqual(codes('title > 5 && due_date > amount', hint));
+    }
+  });
+
+  it('CONTROL: a text field ordered against a number beside a sound timestamp ordering keeps its warning', () => {
+    expect(codes('record.title > 5 && timestamp(record.picked_up_at) > now()', FORMULA))
+      .toEqual({ errors: [], warnings: ['type-mismatch'] });
+  });
+});
