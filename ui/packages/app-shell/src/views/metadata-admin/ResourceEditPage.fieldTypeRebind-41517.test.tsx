@@ -199,6 +199,17 @@ describe('MetadataResourceEditPage — the agent write-back Field picker lists o
   });
 });
 
+describe('MetadataResourceEditPage — a stored hidden platform column stays named (objectstack#41517)', () => {
+  it('a stored field the picker does not offer keeps an item of its own, so the trigger names it', async () => {
+    renderAgent({ object: 'acme_ticket', field: '__search' });
+    await waitFor(() => expect(mockClient.get).toHaveBeenCalledWith('object', 'acme_ticket'), { timeout: 8000 });
+    await waitFor(() => expect(fieldTrigger()).toHaveTextContent('Ticket search index'), { timeout: 8000 });
+    const listbox = await openListbox(/^Field/);
+    expect(within(listbox).getByTestId('field-ref-stored-not-offered')).toHaveTextContent('__search');
+    expect(within(listbox).queryByText('(type not accepted here)')).toBeNull();
+  });
+});
+
 describe('MetadataResourceEditPage — rebinding the object clears the fields it lacks (objectstack#41517)', () => {
   it('agent: a write-back field the new object lacks is cleared once its catalog loads', async () => {
     renderAgent({ object: 'acme_ticket', field: 'ai_summary' });
@@ -274,6 +285,13 @@ describe('the rebind rule, unit by unit (objectstack#41517)', () => {
     expect(clearFieldsMissingFrom(draft, rows, new Set(['subject', 'ai_summary']))).toEqual({
       name: 's',
       source: { object: 'acme_ticket', content: ['subject'] },
+    });
+    // A page's columns may hold column objects: each is judged by its `field` and kept as stored.
+    const pageRows = fieldPickerRows(METADATA_FORM_REGISTRY.page);
+    const page = { name: 'p', interfaceConfig: { source: 'acme_ticket', columns: [{ field: 'subject', width: 200 }, { field: 'notes' }, { label: 'no field' }] } };
+    expect(clearFieldsMissingFrom(page, pageRows, new Set(['subject'])).interfaceConfig).toEqual({
+      source: 'acme_ticket',
+      columns: [{ field: 'subject', width: 200 }, { label: 'no field' }],
     });
     const fresh = { name: 's', source: { object: 'acme_ticket', content: ['subject'] } };
     expect(clearFieldsMissingFrom(fresh, rows, new Set(['subject']))).toBe(fresh);

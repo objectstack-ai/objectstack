@@ -1400,13 +1400,21 @@ function MetadataResourceEditPageImpl({
   // (the tag keeps a catalog still on screen for the previous object out).
   React.useEffect(() => {
     const pending = rebindPendingRef.current;
-    if (!pending || objectCatalogState.status !== 'loaded' || objectCatalogState.data.object !== pending) return;
+    if (!pending) return;
+    // Disarm when the draft no longer binds that object (a cancel or a reset
+    // replaced the buffer) or its catalog could not be read: a later read by
+    // any other path must not prune.
+    if (sourceObjectName !== pending || objectCatalogState.status === 'error') {
+      rebindPendingRef.current = null;
+      return;
+    }
+    if (objectCatalogState.status !== 'loaded' || objectCatalogState.data.object !== pending) return;
     rebindPendingRef.current = null;
     const names = new Set(objectCatalogState.data.fields.map((f) => f.name));
     const rows = fieldPickerRows(entry?.form);
     if (rows.length === 0) return;
     handleDraftChange((prev) => clearFieldsMissingFrom(prev, rows, names));
-  }, [objectCatalogState, entry?.form, handleDraftChange]);
+  }, [objectCatalogState, sourceObjectName, entry?.form, handleDraftChange]);
 
   // View catalog of the source object — fuels the `view-ref` picker for
   // `interfaceConfig.sourceView` so the author chooses an existing view

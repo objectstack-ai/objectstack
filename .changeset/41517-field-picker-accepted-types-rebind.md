@@ -16,6 +16,8 @@ A form field row (`FormFieldSchema`, the `*.metadata-form.ts` row and the form v
 { field: 'field', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: ['text', 'textarea', 'markdown'] }
 ```
 
+The single `field-ref` picker also stops offering a column the platform injects and hides (`system` and `hidden`, such as `__search`, `organization_id`), in every form that draws it, as the `field-multi` add picker already did. Such a column is still accepted wherever it was, and one already stored stays shown in the picker.
+
 Two forms declare it: the agent's write-back Field (`AGENT_WRITE_BACK_FIELD_TYPES`: text, textarea, markdown), which listed every field of the object, date, owner and lookup fields included, though publish refuses all but those three; and the context pack's body field (`AI_CONTEXT_BODY_FIELD_TYPES`).
 
 Studio, every editor whose field pickers draw a bound object's fields (agent write-back, knowledge source, context pack, page): when the author picks another object, a picked field the new object does not have is cleared once that object's fields have loaded, and a list keeps only the fields the new object has. A field the new object also has stays. An item opened in the editor is never pruned: a saved value the object lacks stays shown as "(not in object)" until the author changes it. Nothing to migrate.

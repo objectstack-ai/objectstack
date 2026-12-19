@@ -2460,6 +2460,10 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
   );
   const stored = current ? catalog.find((f) => f.name === current) : undefined;
   const inCatalog = !current || !!stored;
+  // A stored field the catalog has but the picker does not offer (another
+  // type, or a hidden platform column) keeps an item of its own, so the
+  // trigger names it instead of rendering blank.
+  const storedNotOffered = !!stored && !fields.some((f) => f.name === stored.name);
   const storedRefused = !!stored && !fieldTypeAccepted(accepted, stored);
   return (
     <Select
@@ -2488,12 +2492,14 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
             <span className="ml-2 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
           </SelectItem>
         )}
-        {storedRefused && stored && (
-          <SelectItem value={current} data-testid="field-ref-type-not-accepted">
+        {storedNotOffered && stored && (
+          <SelectItem value={current} data-testid={storedRefused ? 'field-ref-type-not-accepted' : 'field-ref-stored-not-offered'}>
             <span className="flex items-center gap-2">
               <span>{stored.label || stored.name}</span>
               <code className="text-xs text-muted-foreground">{stored.name}</code>
-              <span className="text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
+              {storedRefused && (
+                <span className="text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
+              )}
             </span>
           </SelectItem>
         )}

@@ -120,9 +120,21 @@ function valueAt(node: unknown, path: string[]): unknown {
 }
 
 /**
+ * The field a list entry names: the entry itself when it is a name, else the
+ * `field` of an object entry (a page's `columns` may hold `ListColumnSchema`
+ * objects). `undefined` when the entry names none.
+ */
+function entryFieldName(entry: unknown): string | undefined {
+  if (typeof entry === 'string') return entry;
+  const field = entry && typeof entry === 'object' ? (entry as { field?: unknown }).field : undefined;
+  return typeof field === 'string' && field ? field : undefined;
+}
+
+/**
  * The draft with every field-picker value the bound object's catalog lacks
- * cleared: a single value removed, a list narrowed to the fields the catalog
- * has (removed when none is left). The same object back when nothing changed.
+ * cleared: a single value removed, a list narrowed to the entries whose field
+ * the catalog has (removed when none is left). An entry is kept as stored; one
+ * that names no field is kept too. The same object back when nothing changed.
  */
 export function clearFieldsMissingFrom(
   draft: Record<string, unknown>,
@@ -135,8 +147,11 @@ export function clearFieldsMissingFrom(
     if (typeof value === 'string' && value && !row.multi) {
       if (!catalog.has(value)) next = withoutAt(next, row.path);
     } else if (row.multi && (Array.isArray(value) || (typeof value === 'string' && value))) {
-      const list = Array.isArray(value) ? value.map(String) : value.split(',').map((s) => s.trim()).filter(Boolean);
-      const kept = list.filter((name) => catalog.has(name));
+      const list: unknown[] = Array.isArray(value) ? value : value.split(',').map((s) => s.trim()).filter(Boolean);
+      const kept = list.filter((entry) => {
+        const name = entryFieldName(entry);
+        return name === undefined || catalog.has(name);
+      });
       if (kept.length === list.length) continue;
       next = kept.length === 0 ? withoutAt(next, row.path) : withAt(next, row.path, kept);
     }
