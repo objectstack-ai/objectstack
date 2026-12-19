@@ -113,3 +113,67 @@ describe('activityRowToFeedItem — a write made from an impersonation session n
     expect(activityRowToFeedItem({ ...base, actor_name: '王工' }, 'System', ZH)?.actor).toBe('王工');
   });
 });
+
+describe('activityRowToFeedItem — an AI employee\'s write names the agent and the run (objectstack#41776)', () => {
+  // The two row shapes plugin-audit writes for an agent run's write-back: the
+  // try-run runs as the signed-in person, the background run as the agent's
+  // AI service account. Both carry the ledger's performer keys and the
+  // agent's label as the writer read it (`performed_by_name`).
+  const agentRow = (actorName: string, meta: Record<string, unknown>) => ({
+    ...base,
+    actor_name: actorName,
+    metadata: JSON.stringify({ old: null, new: {}, ...meta }),
+  });
+  const TRY_RUN = agentRow('Dev Admin', {
+    performed_by: 'ticket_summarizer', performed_by_name: '工单摘要员', on_behalf_of: 'u-admin', agent_run_id: 'run_try_7',
+  });
+  const BACKGROUND_RUN = agentRow('工单摘要服务账号', {
+    performed_by: 'ticket_summarizer', performed_by_name: '工单摘要员', on_behalf_of: 'u-bot', agent_run_id: 'run_bg_8',
+  });
+  const ZH = { actor: 'AI 员工 {{agent}}（以 {{user}} 身份）', run: '运行 {{run}}' };
+
+  it('the try-run row reads 「AI 员工 工单摘要员（以 Dev Admin 身份）· 运行 run_try_7」', () => {
+    expect(activityRowToFeedItem(TRY_RUN, '系统', undefined, undefined, ZH)?.actor)
+      .toBe('AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7');
+  });
+
+  it('the background run row names the agent, the service account it ran as, and its run', () => {
+    expect(activityRowToFeedItem(BACKGROUND_RUN, '系统', undefined, undefined, ZH)?.actor)
+      .toBe('AI 员工 工单摘要员（以 工单摘要服务账号 身份） · 运行 run_bg_8');
+  });
+
+  it('falls back to the English templates, and to the agent\'s name on a row written before the label snapshot', () => {
+    expect(activityRowToFeedItem(TRY_RUN, 'System')?.actor).toBe('AI employee 工单摘要员 (as Dev Admin) · run run_try_7');
+    const unlabelled = agentRow('Dev Admin', { performed_by: 'ticket_summarizer', agent_run_id: 'run_try_7' });
+    expect(activityRowToFeedItem(unlabelled, 'System')?.actor).toBe('AI employee ticket_summarizer (as Dev Admin) · run run_try_7');
+  });
+
+  it('a chat write names the agent with no run', () => {
+    const chat = agentRow('Dev Admin', { performed_by: 'ticket_summarizer', performed_by_name: '工单摘要员', conversation_id: 'conv_1' });
+    expect(activityRowToFeedItem(chat, '系统', undefined, undefined, ZH)?.actor).toBe('AI 员工 工单摘要员（以 Dev Admin 身份）');
+  });
+
+  it('CONTROL: an MCP OAuth client\'s write (performed_by with no agent mark) and the person\'s own write read as before', () => {
+    const client = agentRow('Dev Admin', { performed_by: 'oauth_client_1', on_behalf_of: 'u-admin' });
+    expect(activityRowToFeedItem(client, '系统', undefined, undefined, ZH)?.actor).toBe('Dev Admin');
+    expect(activityRowToFeedItem(agentRow('Dev Admin', {}), '系统', undefined, undefined, ZH)?.actor).toBe('Dev Admin');
+  });
+
+  it('the record:activity block\'s self-fetch draws both run kinds with the agent and the run', async () => {
+    const dataSource = {
+      find: vi.fn(async () => ({
+        data: [
+          { ...TRY_RUN, id: 'a-1', timestamp: '2026-01-02T00:00:00.000Z' },
+          { ...BACKGROUND_RUN, id: 'a-2', timestamp: '2026-01-03T00:00:00.000Z' },
+        ],
+      })),
+    } as any;
+    render(
+      <RecordContextProvider objectName="ticket" recordId="rec-1" data={{ id: 'rec-1', name: 'T 1' }} dataSource={dataSource}>
+        <RecordActivityRenderer schema={{} as any} />
+      </RecordContextProvider>,
+    );
+    expect(await screen.findByText('AI employee 工单摘要员 (as Dev Admin) · run run_try_7')).toBeTruthy();
+    expect(screen.getByText('AI employee 工单摘要员 (as 工单摘要服务账号) · run run_bg_8')).toBeTruthy();
+  });
+});

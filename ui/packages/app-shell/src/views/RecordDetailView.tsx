@@ -431,13 +431,22 @@ function activityRowsToFeedItems(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel?: string,
+  agentActorTemplates?: { actor?: string; run?: string },
 ): FeedItem[] {
   const mapped: FeedItem[] = [];
   for (const row of rows) {
-    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel);
+    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
     if (item) mapped.push(item);
   }
   return mapped;
+}
+
+/** The translated AI-employee actor templates (objectstack#41776), placeholders kept for `activityRowToFeedItem` to fill. */
+function agentActorTemplatesOf(t: (key: string, opts: Record<string, string>) => string): { actor: string; run: string } {
+  return {
+    actor: t('detail.agentActor', { defaultValue: 'AI employee {{agent}} (as {{user}})', agent: '{{agent}}', user: '{{user}}' }),
+    run: t('detail.agentRun', { defaultValue: 'run {{run}}', run: '{{run}}' }),
+  };
 }
 
 /**
@@ -3518,6 +3527,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         // Merge by id into THIS record's slice (timeline events are
@@ -3590,6 +3600,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         discussion.mergeRows(threadId, mapped);
