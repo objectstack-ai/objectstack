@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { AiAgentRunErrorSchema, AiAgentRunSkipReasonSchema, AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { AgentRunsPanel, RECENT_RUNS_COUNT, skipReasonText } from './AgentRunsPanel';
 import {
   AGENT_RUNS_FILTERS,
@@ -182,7 +183,7 @@ describe('#40917 AgentRunsPanel — background runs', () => {
     expect(skipped[0]).toContain('Skipped');
     expect(skipped[2]).toBe('Record updated');
     expect(skipped[6]).toBe('—');
-    expect(skipped[7]).toBe('—');
+    expect(skipped[8]).toBe('—');
     const reasons = screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
     expect(reasons[0]).toContain('the chain reached its limit of 5 runs');
     expect(reasons[1]).toContain('no AI service account is bound');
@@ -254,8 +255,10 @@ describe('#41499 AgentRunsPanel — how many web searches each run ran', () => {
     expect(items[2].textContent).not.toContain('Web searches');
   });
 
-  it('has the column and the phone line in Chinese', () => {
-    render(<AgentRunsPanel state={ready(SEARCH_RUNS)} variant="full" locale="zh" />);
+  it('has the column and the phone line in Chinese', async () => {
+    // The zh catalogue loads lazily: in hand before the first render.
+    await loadStudioCatalogue('zh');
+    render(<AgentRunsPanel state={ready(SEARCH_RUNS)} variant="full" locale="zh-CN" />);
     expect(screen.getByRole('columnheader', { name: '搜索次数' })).toBeTruthy();
     const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
     expect(items[0].textContent).toContain('联网搜索 3 次');

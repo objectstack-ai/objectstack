@@ -305,8 +305,9 @@ describe('every refusal reason the run contract names has words of its own', () 
   // A reason the contract names is a named refusal (`isNamedRefusal`), so the
   // producer's sentence is not shown in its place: a reason with no case of its
   // own would read only "the request was refused", with no why at all.
-  for (const locale of ['en', 'zh']) {
-    it(`in ${locale}`, () => {
+  for (const locale of ['en', 'zh-CN']) {
+    it(`in ${locale}`, async () => {
+      await loadStudioCatalogue('zh');
       const other = refusalReasonText(409, null, WRITE_BACK, locale);
       for (const reason of AiAgentRunRefusalReasonSchema.options) {
         const error = AiAgentRunErrorSchema.parse({ code: 'RESOURCE_CONFLICT', message: 'refused', details: { reason } });
