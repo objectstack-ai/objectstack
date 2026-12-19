@@ -92,8 +92,8 @@ export function repeatedSeedKeyRefusal(
 
 /*
  * [#41986] A seed record whose key an earlier WRITING dataset of the same
- * object and the same package already wrote in this load, with a value for a
- * column both name that would not settle.
+ * object and the same source (package) already wrote in this load, with a
+ * value for a column both name that would not settle.
  *
  * The load reads an object's rows once per DATASET. Two `upsert` / `update`
  * datasets of one object that name one key therefore each find the row and
@@ -107,11 +107,20 @@ export function repeatedSeedKeyRefusal(
  * values the replay reads as one, settles after the first load, and so does any
  * pair with an `ignore` side (it never writes a matched row).
  *
- * One package at a time. Two datasets are judged against each other only when
+ * One source at a time. Two datasets are judged against each other only when
  * they come from one source: the same `_packageId` (the ADR-0010 envelope the
- * metadata registration stamps on a seed item), or neither stamped. Datasets
- * of two packages are never judged against each other, whatever load holds
- * them: no spec text says which package's value wins a row both write.
+ * metadata registration stamps on a seed item, in place), or neither stamped.
+ * Measured through real registration (`AppPlugin` on a `LiteKernel`): two
+ * single-package config apps reach the shared seed list stamped with their own
+ * ids, and so do the bodies of a `composeStacks(…, { manifest: 'preserve' })`
+ * artifact, so their datasets are never judged together, at boot or on the
+ * per-organization replay. An additive multi-package artifact (its definitions
+ * flattened at the top level as well as in `packages[]`) seeds from the
+ * top-level copies, which registration leaves unstamped: every package of it
+ * is one source here, and a clash between two of its packages is refused.
+ * A clash between two stamped packages is not refused, and that row is still
+ * written twice, once with each value, on every load: no spec text says which
+ * package's value wins.
  *
  * Not judged either: two datasets whose `env` lists share no environment, or
  * whose `locale` lists share no tag. Under a load that names one, only one of
@@ -124,17 +133,22 @@ export function repeatedSeedKeyRefusal(
  * or one instant are one value. A column is compared only where both authored
  * values are literals (a string, number or boolean, or `null`) of one type; an
  * expression, a list, an object or a file reference on either side is not
- * compared. Never compared, because the load never writes or compares them by
- * value: `id`, a roll-up (`summary`) column, a column the read path masks
- * (`secret`, `password`), a reference column (the load resolves a natural key
- * and an id to one row), and a column either dataset writes on create only
+ * compared. Never compared: `id`, a roll-up (`summary`) column, a column the
+ * read path masks (`secret`, `password`), a reference column and a pointer
+ * column (`text` with `referenceVia`; the load resolves a natural key and an
+ * id to one row), and a column either dataset writes on create only
  * (`columns.<name>.applyOn: 'create'`). The refusal names only compared
- * columns, so a masked column's value is never printed.
+ * columns, so a masked column's value is never printed. Never compared is not
+ * settled: two datasets that name two different targets in one reference
+ * column, or set a masked column to two values (or one of them blanks it),
+ * still rewrite the row on every load, and are not refused.
  *
  * A record holds its key only once the load knows it wrote or matched its row:
- * a record dropped further down (an unresolvable reference, a refused write) or
- * an `update` record that found no row holds nothing, and a later record of
- * the key is judged as if it were not there.
+ * a record dropped further down (an unresolvable reference, a write that
+ * throws) or an `update` record that found no row holds nothing, and a later
+ * record of the key is judged as if it were not there. A dry run reads no
+ * rows, so there an earlier `update` record never holds its key, and such a
+ * pair is reported by the real load alone.
  */
 
 /** One later record's clash with an earlier writing record of the same key. */
@@ -151,7 +165,7 @@ export interface SeedCrossDatasetConflict {
 export interface SeedWriteClaim {
   /** The dataset's position in this load's list of datasets, from 0. */
   readonly dataset: number;
-  /** The package the dataset came from (`_packageId`), or `undefined` when unstamped. */
+  /** The package the dataset came from (`_packageId`), or `undefined` when unstamped (one source). */
   readonly source: string | undefined;
   readonly mode: string;
   readonly recordIndex: number;
@@ -265,7 +279,7 @@ export class SeedLoadKeys {
 /**
  * The refusal of seed record `recordIndex` of the dataset at position
  * `dataset` (an `upsert` or `update` dataset of `objectName`), whose key an
- * earlier writing dataset of the same object and package already wrote in this
+ * earlier writing dataset of the same object and source already wrote in this
  * load with a value for a column both name that would not settle. Reported in
  * the load result; the record is not written. Only compared columns are named,
  * so a masked column's value never reaches the text or `attemptedValue`.

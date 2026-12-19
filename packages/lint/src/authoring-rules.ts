@@ -2378,10 +2378,13 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // `ignore` (the default) never writes a matched row and is not judged. GATING on all three commands and
   // on the runtime `seed` door. [#41986] It also judges two writing datasets of
   // one object in one package that name one key and set a column both name to
-  // different values (they rewrote the row on every load). That half needs the
-  // package's other datasets, so the runtime door, which sees the one `seed`
-  // item being written, cannot judge it: there the load refuses it instead,
-  // for the datasets of one package. Neither judges two packages together.
+  // different values (they rewrote the row on every load). On a composed
+  // multi-package stack that half runs in the per-package pass only: the
+  // union run leaves a dataset a package body carries to it, so two packages
+  // are never judged against each other here. It needs the package's other
+  // datasets, so the runtime door, which sees the one `seed` item being
+  // written, cannot judge it: there the load refuses it instead, for datasets
+  // of one source (one `_packageId`, or none).
   {
     name: 'validateSeedRepeatedKeys',
     tier: 'gating',

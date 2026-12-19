@@ -1,6 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
+import { composeStacks, defineStack } from '@objectstack/spec';
+import { runAuthoringRules } from './authoring-rules.js';
 import { SEED_RECORD_KEY_REPEATED, validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 
 /**
@@ -20,6 +22,7 @@ const PR_TASK = {
     name: { type: 'text' }, sku: { type: 'text' }, n: { type: 'number' }, m: { type: 'number' }, note: { type: 'text' },
     at: { type: 'time' }, day: { type: 'date' }, when: { type: 'datetime' }, total: { type: 'summary' },
     api_key: { type: 'secret' }, pass: { type: 'password' }, account: { type: 'lookup', reference: 'pr_account' },
+    flag: { type: 'boolean' }, target_object: { type: 'text' }, target_id: { type: 'text', referenceVia: 'target_object' },
   },
 };
 
@@ -97,6 +100,12 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
     ['M1: a reference by natural key and by id', [
       seed('upsert', [{ name: 'e', account: 'acme' }]), seed('upsert', [{ name: 'e', account: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' }])]],
     ['a field the stack does not declare', [seed('upsert', [{ name: 'e', extra: 'a' }]), seed('upsert', [{ name: 'e', extra: 'b' }])]],
+    ['S8: a pointer column (`referenceVia`) by natural key and by id', [
+      seed('upsert', [{ name: 'e', target_object: 'pr_account', target_id: 'acme' }]),
+      seed('upsert', [{ name: 'e', target_object: 'pr_account', target_id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301' }])]],
+    ["S8: a number blank as whitespace and as null (the write door stores both as null)", [
+      seed('upsert', [{ name: 'e', n: '  ' }]), seed('upsert', [{ name: 'e', n: null }])]],
+    ["S8: a boolean blank as whitespace and as ''", [seed('upsert', [{ name: 'e', flag: ' ' }]), seed('upsert', [{ name: 'e', flag: '' }])]],
   ])('control: %s is not refused', (_label, datasets) => {
     expect(judge(...datasets)).toEqual([]);
   });
@@ -127,6 +136,8 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
       seed('upsert', [{ name: 'e', n: 10 }], { env: ['dev', 'test'] }), seed('upsert', [{ name: 'e', n: 20 }], { env: ['test'] }),
     )).toHaveLength(1);
     expect(judge(seed('upsert', [{ name: 'e', note: null }]), seed('upsert', [{ name: 'e', note: 'x' }]))).toHaveLength(1);
+    // A text column stores whitespace as written, so there it is a value, not a blank (the load refuses this pair too).
+    expect(judge(seed('upsert', [{ name: 'e', note: null }]), seed('upsert', [{ name: 'e', note: ' ' }]))).toHaveLength(1);
   });
 
   it('does not judge a record its own dataset already refuses for repeating a key', () => {
@@ -134,5 +145,72 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
       seed('upsert', [{ name: 'e', n: 10 }]),
       seed('upsert', [{ name: 'e', n: 10 }, { name: 'e', n: 30 }]),
     ).map(([, path]) => path)).toEqual(['data[1].records[1].name']);
+  });
+});
+
+/**
+ * [#41986] M2: a composed multi-package stack. `os validate`, `os build` and
+ * `os lint` run the rule table twice: once over the union (`authoringRuleUnionStack`
+ * in `@objectstack/cli` folds every package body's `data` into one list, reusing
+ * the bodies' own dataset objects) and once per package (`packageBodyAsStack`:
+ * the body is its own manifest, the artifact's `packages[]` its resolution
+ * context). Both views are built here as those two functions build them. Two
+ * packages are never judged against each other; one package is judged.
+ */
+describe('validateSeedRepeatedKeys on a composed multi-package stack (#41986 M2)', () => {
+  const BASE = 'com.example.seedbase';
+  const ADDON = 'com.example.seedaddon';
+  const compose = (baseData: unknown[], addonData: unknown[]) => {
+    const base = defineStack({
+      manifest: { id: BASE, namespace: 'pr', name: 'seedbase', version: '1.0.0', type: 'app' },
+      objects: [PR_TASK],
+      data: baseData,
+    } as never);
+    const addon = defineStack({
+      manifest: { id: ADDON, namespace: 'pr', name: 'seedaddon', version: '1.0.0', type: 'module', dependencies: { [BASE]: '^1.0.0' } },
+      data: addonData,
+    } as never);
+    return composeStacks([base, addon], { manifest: 'preserve' }) as unknown as Record<string, unknown> & {
+      packages: Array<{ manifest: Record<string, unknown> }>;
+    };
+  };
+  /** `authoringRuleUnionStack`: an absent top-level collection is folded from the bodies, by reference. */
+  const unionOf = (composed: ReturnType<typeof compose>) => ({
+    ...composed,
+    objects: composed.packages.flatMap((p) => (p.manifest.objects as unknown[] | undefined) ?? []),
+    data: composed.packages.flatMap((p) => (p.manifest.data as unknown[] | undefined) ?? []),
+  });
+  /** `packageBodyAsStack`, one per package entry. */
+  const perPackageOf = (composed: ReturnType<typeof compose>) =>
+    composed.packages.map((p) => ({ ...p.manifest, manifest: p.manifest, packages: composed.packages }));
+  const seedFindings = (stack: Record<string, unknown>) =>
+    runAuthoringRules('build', { normalized: stack, parsed: stack })
+      .filter((f) => f.rule === SEED_RECORD_KEY_REPEATED)
+      .map((f) => [f.path, f.where]);
+
+  it('two packages that clash: no finding from the union run nor from either package', () => {
+    const composed = compose([seed('upsert', [{ name: 'e', n: 10 }])], [seed('upsert', [{ name: 'e', n: 20 }])]);
+    expect(composed.data).toBeUndefined();
+    const union = unionOf(composed);
+    expect(union.data).toHaveLength(2);
+    expect(seedFindings(union)).toEqual([]);
+    expect(perPackageOf(composed).map(seedFindings)).toEqual([[], []]);
+  });
+
+  it('the same pair inside one package: the per-package run refuses it, once, and the union leaves it to that run', () => {
+    const composed = compose([], [seed('upsert', [{ name: 'e', n: 10 }]), seed('upsert', [{ name: 'e', n: 20 }])]);
+    expect(seedFindings(unionOf(composed))).toEqual([]);
+    // The add-on declares no `pr_task`: it is resolved through `packages[]`, as the load resolves it in one registry.
+    expect(perPackageOf(composed).map(seedFindings)).toEqual([
+      [],
+      [['data[1].records[0].n', 'seed "pr_task" · data[1].records[0]']],
+    ]);
+  });
+
+  it('a flattened top level no package body carries is read as one source, as the load reads its unstamped copies', () => {
+    const composed = compose([seed('upsert', [{ name: 'e', n: 10 }])], [seed('upsert', [{ name: 'e', n: 20 }])]);
+    // The additive shape: equal values, different objects (a JSON round trip), at the top level.
+    const additive = { ...unionOf(composed), data: JSON.parse(JSON.stringify(unionOf(composed).data)) };
+    expect(seedFindings(additive)).toEqual([['data[1].records[0].n', 'seed "pr_task" · data[1].records[0]']]);
   });
 });

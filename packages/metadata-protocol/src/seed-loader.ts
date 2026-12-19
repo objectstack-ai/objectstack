@@ -1399,8 +1399,9 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.uncomparedCredentials.clear();
     // [#31021] One load's record belongs to one organization (opened below).
     this.landedKeyLedger = undefined;
-    // [#41986] One load's datasets are judged against each other (one package
-    // at a time), never another load's; each is named by its position here.
+    // [#41986] One load's datasets are judged against each other (one source,
+    // `_packageId` or unstamped, at a time), never another load's; each is
+    // named by its position here.
     this.seedLoadKeys = new SeedLoadKeys(request.seeds);
 
     // When the caller pinned no target org (an in-process publish has no active
@@ -2303,8 +2304,9 @@ export class SeedLoaderService implements ISeedLoaderService {
     /**
      * [#41986] The columns this dataset's records are never compared by
      * against another dataset's: `id`, the roll-ups and the masked columns
-     * the replay compare skips, the reference columns (a natural key and an
-     * id find one row), and the create-only columns no replay writes.
+     * the replay compare skips, the reference and pointer (`referenceVia`)
+     * columns (a natural key and an id find one row), and the create-only
+     * columns no replay writes.
      */
     const crossDatasetUncompared = new Set<string>(['id', ...summaryFields, ...comparands.masked, ...createOnlyColumns]);
     const definitionFields = (objectDefinition as { fields?: unknown } | null | undefined)?.fields;
@@ -2313,6 +2315,12 @@ export class SeedLoaderService implements ISeedLoaderService {
       for (const [fieldName, fieldDef] of Object.entries(graphFields)) {
         const type = (fieldDef as { type?: unknown } | null | undefined)?.type;
         if (type === 'lookup' || type === 'master_detail' || type === 'user') crossDatasetUncompared.add(fieldName);
+      }
+      // A pointer column (`text` with `referenceVia`) holds a reference too: a
+      // natural key and an id resolve to one row, so it is not compared either.
+      for (const [fieldName, fieldDef] of Object.entries(definitionFields as Record<string, unknown>)) {
+        const via = (fieldDef as { referenceVia?: unknown } | null | undefined)?.referenceVia;
+        if (typeof via === 'string' && via !== '') crossDatasetUncompared.add(fieldName);
       }
     }
     /** [#41986] Whether two values of a column leave the row changed on a replay: the replay's own compare. */
@@ -2566,13 +2574,13 @@ export class SeedLoaderService implements ISeedLoaderService {
           continue;
         }
         // [#41986] A record whose key an earlier `upsert` / `update` dataset of
-        // this object and this package already wrote or matched in this load,
+        // this object and this source (`_packageId`, or both unstamped) already wrote or matched in this load,
         // with a value for a column both name that the replay compare reads as
         // a change: each dataset reads the rows once and writes the row its
         // key finds, so that row was written twice on every load and never
         // settled. The later record is REFUSED, before anything of it is
         // written; the same key with columns not both named, values that
-        // settle, an `ignore` side, or another package is left alone. The
+        // settle, an `ignore` side, or another stamped package is left alone (that row is still rewritten). The
         // record's own claim is kept only once it writes or matches its row
         // (`noteCrossDatasetKey`). See `seed-repeated-key.ts`.
         const crossDatasetSlot = mode === 'upsert' || mode === 'update'
@@ -3390,7 +3398,8 @@ export class SeedLoaderService implements ISeedLoaderService {
       } else {
         // Dry-run: simulate insert tracking
         const externalIdValue = this.externalIdKey(record, externalId);
-        // [#41986] The record would write or match its row unless it is an `update` that finds none.
+        // [#41986] The record would write or match its row unless it is an `update` that finds none
+        // (a dry run reads no rows, so an `update` record never holds its key here).
         const wouldDecide = this.decideWriteAction(record, mode, externalId, existingRowsFor(), comparands);
         if (wouldDecide.action !== 'skip' || wouldDecide.id) noteCrossDatasetKey(i);
         if (externalIdValue) {

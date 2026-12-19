@@ -87,6 +87,8 @@ function createMetadata(): IMetadataService {
         // [#41986] The columns a cross-dataset clash is judged by the load's own compare, or not at all.
         at: { type: 'time' }, when: { type: 'datetime' }, total: { type: 'summary' }, api_key: { type: 'secret' },
         account: { type: 'lookup', reference: 'probe_ref' },
+        // [#41986] S8: a pointer column (`referenceVia`) names its target object per row.
+        target_object: { type: 'text' }, target_id: { type: 'text', referenceVia: 'target_object' },
       },
     },
     probe_ref: { name: 'probe_ref', fields: { name: { type: 'text' } } },
@@ -265,7 +267,9 @@ describe('[#41938] a seed record that repeats a key of its dataset', () => {
  * compare, so every control below gives the two records DIFFERENT authored
  * values that settle (or that the load does not judge), and each goes red when
  * its exemption is deleted. A record holds its key only once it wrote or
- * matched its row. Datasets of two packages are never judged together.
+ * matched its row. Datasets of two packages are never judged together, and
+ * their row is still rewritten on every load (pinned, with the other pairs that
+ * are never compared and do not settle: N6).
  *
  * Harness: this file's, above.
  */
@@ -404,6 +408,50 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(rows[0].n).toBe(20);
   });
 
+  it('N4: an earlier record whose own write throws holds no key, so the later record lands', async () => {
+    const { engine, store, writes } = createEngine();
+    // The earlier record's insert, and from load 2 its update, throw; every other write goes through.
+    const failing = (data: any) => (Array.isArray(data) ? data : [data]).some((row) => row?.note === 'boom');
+    const insert = engine.insert.bind(engine);
+    const update = engine.update.bind(engine);
+    (engine as any).insert = vi.fn(async (objectName: string, data: any, ...rest: any[]) => {
+      if (failing(data)) throw new Error('write refused');
+      return (insert as any)(objectName, data, ...rest);
+    });
+    (engine as any).update = vi.fn(async (objectName: string, data: any, ...rest: any[]) => {
+      if (failing(data)) throw new Error('write refused');
+      return (update as any)(objectName, data, ...rest);
+    });
+    const seeds = [
+      crossDataset('upsert', [{ name: 'e', n: 10, note: 'boom' }]),
+      crossDataset('upsert', [{ name: 'e', n: 20 }]),
+    ];
+    const perLoad: Array<{ writes: number; refusals: number; errored: number }> = [];
+    for (let i = 0; i < 3; i++) {
+      const before = writes.length;
+      const result = await load(engine, seeds);
+      perLoad.push({
+        writes: writes.length - before,
+        refusals: result.errors.filter((e) => e.message.includes('was NOT loaded: its key')).length,
+        errored: result.summary.totalErrored,
+      });
+    }
+    expect(perLoad.map((l) => l.refusals)).toEqual([0, 0, 0]);
+    expect(perLoad.map((l) => l.errored)).toEqual([1, 1, 1]);
+    expect(perLoad.map((l) => l.writes)).toEqual([1, 0, 0]);
+    expect(store.probe_obj).toHaveLength(1);
+    expect(store.probe_obj[0].n).toBe(20);
+  });
+
+  it('N5: a dry run reads no rows, so it does not report a pair whose earlier record is an `update`; the real load does', async () => {
+    const seeds = [crossDataset('update', [{ name: 'e', n: 10 }]), crossDataset('upsert', [{ name: 'e', n: 20 }])];
+    const { engine } = createEngine({ probe_obj: [{ id: 'row-e', name: 'e', n: 20 }] });
+    const dry = await load(engine, seeds, { dryRun: true });
+    const real = await load(engine, seeds);
+    const refusals = (errors: any[]) => errors.filter((e) => e.message.includes('was NOT loaded: its key')).length;
+    expect({ dry: refusals(dry.errors), real: refusals(real.errors) }).toEqual({ dry: 0, real: 1 });
+  });
+
   it('S5: a masked column is neither compared nor printed, in the text or as the attempted value', async () => {
     const { perLoad } = await loadThrice([
       crossDataset('upsert', [{ name: 'e', api_key: 'sk-first-credential', n: 10 }]),
@@ -440,25 +488,39 @@ describe('[#41986] two writing datasets of one object that set one key different
         crossDataset('upsert', [{ name: 'e', when: '2026-03-01T00:00:00Z' }])], [1, 0, 0]],
     ['M1: a roll-up (summary) column, which a seed never writes',
       [crossDataset('upsert', [{ name: 'e', total: 1 }]), crossDataset('upsert', [{ name: 'e', total: 2 }])], [1, 0, 0]],
-    ['M1: a column the read path masks (secret)',
+    // Never compared (S5), so not refused, and still rewritten on every load (N6).
+    ['M1: a column the read path masks (secret), set to two values',
       [crossDataset('upsert', [{ name: 'e', api_key: 'sk-one' }]), crossDataset('upsert', [{ name: 'e', api_key: 'sk-two' }])],
-      undefined],
+      [2, 2, 2]],
+    ['N6: a masked column set in one dataset and blanked in the other',
+      [crossDataset('upsert', [{ name: 'e', api_key: 'sk-one' }]), crossDataset('upsert', [{ name: 'e', api_key: null }])],
+      [2, 2, 2]],
     ['M1: `id` on a dataset keyed on another field',
       [crossDataset('upsert', [{ name: 'e', id: 'row-a', n: 10 }]), crossDataset('update', [{ name: 'e', id: 'row-b', n: 10 }])],
-      undefined],
+      [1, 0, 0]],
     ['M1: a reference authored by natural key and by id (one row)',
       [crossDataset('upsert', [{ name: 'e', account: 'acme' }]), crossDataset('upsert', [{ name: 'e', account: REF_ID }])],
-      undefined],
+      [1, 0, 0]],
+    // Never compared, so not refused, and still rewritten on every load (N6).
+    ['N6: a reference column naming two different targets',
+      [crossDataset('upsert', [{ name: 'e', account: 'acme' }]), crossDataset('upsert', [{ name: 'e', account: 'beta' }])],
+      [2, 2, 2]],
+    ['S8: a pointer column (`referenceVia`) authored by natural key and by id (one row)',
+      [crossDataset('upsert', [{ name: 'e', target_object: 'probe_ref', target_id: 'acme' }]),
+        crossDataset('upsert', [{ name: 'e', target_object: 'probe_ref', target_id: REF_ID }])], [1, 0, 0]],
+    ['N4: a number column blank as whitespace and as null (the write door stores both as null)',
+      [crossDataset('upsert', [{ name: 'e', n: null }]), crossDataset('upsert', [{ name: 'e', n: '  ' }])], [1, 0, 0]],
+    // Left alone by design; under a load that names no locale both load, and the row is rewritten on every load.
     ['S2: locale scopes that share no tag (under a load that names no locale, both load)',
       [crossDataset('upsert', [{ name: 'e', n: 10 }], { locale: ['en'] }),
-        crossDataset('upsert', [{ name: 'e', n: 20 }], { locale: ['zh-CN'] })], undefined],
+        crossDataset('upsert', [{ name: 'e', n: 20 }], { locale: ['zh-CN'] })], [2, 2, 2]],
     ['a column written on create only is not compared',
       [crossDataset('upsert', [{ name: 'e', n: 10 }], { columns: { n: { applyOn: 'create' } } }),
         crossDataset('upsert', [{ name: 'e', n: 20 }])], [2, 0, 0]],
   ];
   for (const [label, seeds, expected] of settling) {
     it(`${label} is not refused`, async () => {
-      const { perLoad } = await loadThrice(seeds, { probe_ref: [{ id: REF_ID, name: 'acme' }] });
+      const { perLoad } = await loadThrice(seeds, { probe_ref: [{ id: REF_ID, name: 'acme' }, { id: 'ref-beta', name: 'beta' }] });
       expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
       if (expected) expect(perLoad.map((l) => l.writes)).toEqual(expected);
     });
@@ -486,12 +548,14 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
   });
 
-  it('S4: datasets of two packages are never judged together, also where they clash', async () => {
-    const { perLoad } = await loadThrice([
+  it('S4: datasets of two packages are never judged together, also where they clash, and the row is still rewritten on every load', async () => {
+    const { perLoad, rows } = await loadThrice([
       crossDataset('upsert', [{ name: 'e', n: 10 }], { _packageId: 'com.example.base' }),
       crossDataset('upsert', [{ name: 'e', n: 20 }], { _packageId: 'com.example.addon' }),
     ]);
     expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
+    expect(perLoad.map((l) => l.writes)).toEqual([2, 2, 2]);
+    expect(rows[0].n).toBe(20);
   });
 
   it('S4: datasets of one package (one `_packageId`) are judged', async () => {
