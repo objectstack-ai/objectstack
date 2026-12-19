@@ -40,6 +40,15 @@
  *   in (the door's ledger entry) or, without one, the registry's own record of
  *   the package.
  *
+ * ## Not yet: the access adjustments
+ *
+ * The boot report's item 6 (the customer's access adjustments, ADR-0168 D2) is
+ * left unread here, in both runs: the door enumerates the report's other
+ * classes itself, so a class it does not describe would be confirmed by a
+ * token while the refusal lists no finding. The upgrade plan already lists
+ * them before the upgrade; the door's half, and its acknowledgement of the
+ * fail-open classes, land with the door.
+ *
  * ## What it does not do
  *
  * It writes nothing and refuses nothing: the door decides. A read that did not
@@ -205,6 +214,7 @@ export function accessUpgradeDelta(before: AccessUpgradeReport, after: AccessUpg
     collisions: after.collisions.filter((c) => !collisions.has(key(c))),
     brokenReferences: [],
     uncoveredDenies: [],
+    adjustments: [],
     absent: after.absent,
   };
   for (const r of after.reEnablements) {
@@ -258,12 +268,13 @@ export function createAccessUpgradeCheck(sources: AccessUpgradeCheckSources): Ac
         return { outcome: 'stopped', stop: 'catalog-unreadable', reading: 'the security catalog', error: (e as Error)?.message };
       }
       const sharingRules = sources.sharingRules();
-      const before = await collectAccessUpgradeFindings(engine, { catalog, sharingRules });
+      const before = await collectAccessUpgradeFindings(engine, { catalog, sharingRules, accessAdjustments: false });
       if (before.stopped) return stoppedBy(before);
       const previous = request.previousManifest ?? registeredManifest(engine, request.packageId);
       const after = await collectAccessUpgradeFindings(projectEngine(engine, request.manifest, previous), {
         catalog: projectCatalog(catalog, request.manifest, request.packageId),
         sharingRules: sharingRules ? projectSharingRules(sharingRules, request.manifest, request.packageId) : undefined,
+        accessAdjustments: false,
       });
       if (after.stopped) return stoppedBy(after);
       const delta = accessUpgradeDelta(before, after);

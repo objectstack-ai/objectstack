@@ -1,0 +1,507 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0168 D2, D4 decisions 2, 3 and 7] What an app upgrade does to the
+ * customer's access adjustments — THE one classification the package upgrade
+ * plan (`planPackageUpgrade`, `@objectstack/objectql`, before the upgrade) and
+ * the access upgrade boot report (`access-upgrade-report.ts`,
+ * `@objectstack/plugin-security`, after it) both read. The two packages share
+ * no dependency edge, so the rule lives here, once.
+ *
+ * ## What it reads
+ *
+ * The three adjustment rows of an app's paired `.custom` package (ADR-0168
+ * D3), as the engine registry holds them ({@link readAccessAdjustmentRows}):
+ * an `object_extension` that writes `sharingModel`, a `position_extension`
+ * and a `permission_extension`. Each is compared with ONE version of the app,
+ * read off a package body ({@link appAccessSideOf}): the plan hands it the
+ * incoming body, the boot report the body the registry installed. So the plan
+ * computed before an upgrade and the boot report after it give the same
+ * findings. The plan also hands the installed body as the previous version,
+ * which only it has: {@link AccessAdjustmentFinding.appValueBefore} and the
+ * `vendor_added_set` class come from it.
+ *
+ * ## The classes, in the order they are listed
+ *
+ *  1. `orphan_tightening_lost` — the row's target is gone from the app, the
+ *     cell withheld something, and the evidence says the target may live on
+ *     under another name: the tightening no longer takes effect (risk R4).
+ *  2. `in_force_wider_than_app` — the customer's value is in force and grants
+ *     more than the app's value (risk R2: an app tightening does not reach it).
+ *  3. `unreadable` — the row cannot be read, or composes into a set its own
+ *     shape check refuses: the target grants nothing (D4.7).
+ *  4. `in_force_narrower_than_app` — in force, and grants less than the app's.
+ *  5. `equal_to_app` — the customer's value is now the app's: cleanable, and
+ *     never cleaned by an upgrade (a later version may change the app's value
+ *     again, design §2.1 consequence 1).
+ *  6. `orphan_harmless` — the target is gone and nothing it withheld comes
+ *     back: the adjustment no longer has any effect.
+ *  7. `vendor_added_set` — information: the app added a set to a position the
+ *     customer adjusted, and it is in force (decision 2).
+ *
+ * The first two are the fail-open classes: they come first, and
+ * {@link AccessAdjustmentFinding.requiresAcknowledgement} marks them.
+ *
+ * ## The rename evidence (what tells "renamed" from "deleted")
+ *
+ *  - A field and a position declare their earlier names (`renamedFrom`). A
+ *    cell on a field or position the app no longer ships is
+ *    `orphan_tightening_lost` when a surviving field of the object, or a
+ *    surviving position, declares the old name AND the cell withheld
+ *    something (a field cell `false`; a position row that removes a set);
+ *    otherwise `orphan_harmless`. With no declaration it was deleted:
+ *    harmless.
+ *  - A permission set declares no earlier name, so nothing tells a deleted set
+ *    from a renamed one. A `permission_extension` row whose set the app no
+ *    longer ships is `orphan_tightening_lost` whenever any of its cells
+ *    withholds (a `false` bit, a record scope, a field `false`, a removed
+ *    feature permission, a hidden tab); otherwise `orphan_harmless`. The same
+ *    rule judges a position's `removeSets` name the app no longer ships at
+ *    all; a name the app still ships but no longer puts on the position is the
+ *    app's own removal, and the customer's removal is harmless.
+ *
+ * ## What it does not do
+ *
+ * It writes nothing and rewrites no row: the upgrade never cleans, migrates or
+ * re-targets an adjustment. Every next step is the administrator's, in Setup.
+ */
+
+import { CUSTOM_SHARING_MODELS, extensionAccessKeys, isCustomSharingModel, objectDefaultVisibilityUnavailability } from '@objectstack/spec/data';
+import { PositionExtensionSchema } from '@objectstack/spec/identity';
+import { customizationBasePackageId, customizationPackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
+import { PermissionExtensionSchema, type PermissionExtensionParsed } from '@objectstack/spec/security';
+import { resolveStackCollection } from '../stack-collections.js';
+import { composePermissionSetDefinition, PERMISSION_EXTENSION_TYPE } from './permission-set-adjustment.js';
+import { declaredPositionSetNames, POSITION_EXTENSION_TYPE } from './position-granted-sets.js';
+
+/** The metadata type of an object extension (the row that carries `sharingModel`). */
+export const OBJECT_EXTENSION_TYPE = 'object_extension' as const;
+
+/** The classes, in the order a plan and a report list them (module doc). */
+export const ACCESS_ADJUSTMENT_CLASSES = [
+  'orphan_tightening_lost',
+  'in_force_wider_than_app',
+  'unreadable',
+  'in_force_narrower_than_app',
+  'equal_to_app',
+  'orphan_harmless',
+  'vendor_added_set',
+] as const;
+export type AccessAdjustmentClass = (typeof ACCESS_ADJUSTMENT_CLASSES)[number];
+
+/** The fail-open classes: listed first, and an upgrade asks for their acknowledgement. */
+export const ACKNOWLEDGED_ACCESS_ADJUSTMENT_CLASSES: readonly AccessAdjustmentClass[] = ['orphan_tightening_lost', 'in_force_wider_than_app'];
+
+export type AccessAdjustmentRowType = typeof OBJECT_EXTENSION_TYPE | typeof POSITION_EXTENSION_TYPE | typeof PERMISSION_EXTENSION_TYPE;
+
+/** One adjustment row of an app's pair, as the registry holds it. */
+export interface AccessAdjustmentRow {
+  readonly type: AccessAdjustmentRowType;
+  /** The object, position or permission set the row is filed under. */
+  readonly name: string;
+  /** The app package the pair adjusts. */
+  readonly base: string;
+  /** The pair that wrote it (`<base>.custom`). */
+  readonly pair: string;
+  /** The row's body without its `name` and `_` envelope; `undefined` when the stored body is not an object. */
+  readonly body: Readonly<Record<string, unknown>> | undefined;
+}
+
+/** One finding: a cell (or a whole row) of an adjustment, classified. */
+export interface AccessAdjustmentFinding {
+  readonly class: AccessAdjustmentClass;
+  readonly type: AccessAdjustmentRowType;
+  /** The object, position or permission set the row is filed under. */
+  readonly name: string;
+  /** The app package. */
+  readonly package: string;
+  /**
+   * The cell, as the row names it: `sharingModel`; `objects.<object>.<cell>`;
+   * `fields.<object.field>.<readable|editable>`; `systemPermissions.<name>`;
+   * `tabPermissions.<app>`; `addSets.<set>`; `removeSets.<set>`. Absent for a
+   * finding about the whole row.
+   */
+  readonly cell?: string;
+  /** The customer's value of the cell. */
+  readonly value?: unknown;
+  /** The app's value of the cell in the version compared. */
+  readonly appValue?: unknown;
+  /** The plan only: the app's value in the installed version, when it differs. */
+  readonly appValueBefore?: unknown;
+  /** An orphan: what the app no longer ships (an object, field, position or set name). */
+  readonly missing?: string;
+  /** An orphan with a declared rename: the name it lives on under. */
+  readonly renamedTo?: string;
+  /**
+   * `unreadable`: why. An `object_extension` orphan on an object the app still
+   * ships: why the object takes no default visibility from an adjustment
+   * (`objectDefaultVisibilityUnavailability`, `@objectstack/spec/data`).
+   */
+  readonly reason?: string;
+  /** `vendor_added_set`: the set the app added. */
+  readonly set?: string;
+  /** A fail-open class (module doc). */
+  readonly requiresAcknowledgement: boolean;
+}
+
+type Bag = Record<string, unknown>;
+const isBag = (value: unknown): value is Bag => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** One version of an app, as the classification reads it. */
+export interface AppAccessSide {
+  /** Object name → its declaration (`fields`, `sharingModel`). */
+  readonly objects: ReadonlyMap<string, Bag>;
+  /** Position name → its declaration (`permissionSets`, `renamedFrom`). */
+  readonly positions: ReadonlyMap<string, Bag>;
+  /** Permission set name → its definition. */
+  readonly permissionSets: ReadonlyMap<string, Bag>;
+}
+
+function byName(items: unknown[]): Map<string, Bag> {
+  const out = new Map<string, Bag>();
+  for (const item of items) {
+    if (isBag(item) && typeof item.name === 'string' && item.name !== '' && !out.has(item.name)) out.set(item.name, item);
+  }
+  return out;
+}
+
+/** `objects` as an array, or a record keyed by name (the two forms a body carries). */
+function objectList(body: unknown): unknown[] {
+  const listed = resolveStackCollection(body, 'objects');
+  if (listed.length > 0) return listed;
+  const record = isBag(body) ? body.objects : undefined;
+  if (!isBag(record)) return [];
+  return Object.entries(record).map(([name, def]) => (isBag(def) ? { name, ...def } : def));
+}
+
+/** One app version read off a package body (a manifest, an artifact's package body). */
+export function appAccessSideOf(body: unknown): AppAccessSide {
+  return {
+    objects: byName(objectList(body)),
+    positions: byName(resolveStackCollection(body, 'positions')),
+    permissionSets: byName(resolveStackCollection(body, 'permissions')),
+  };
+}
+
+/** The registry reads {@link readAccessAdjustmentRows} makes — ObjectQL's `SchemaRegistry` carries them. */
+export interface AccessAdjustmentRegistry {
+  listItems(type: string): readonly unknown[];
+  getObjectExtensionsOf?(packageId: string): ReadonlyArray<Record<string, unknown>>;
+  getAllPackages?(): ReadonlyArray<{ manifest?: unknown }>;
+  isPackageDisabled?(packageId?: string): boolean;
+}
+
+function rowBody(item: Bag): Bag {
+  const body: Bag = {};
+  for (const [key, value] of Object.entries(item)) if (key !== 'name' && !key.startsWith('_')) body[key] = value;
+  return body;
+}
+
+/**
+ * The adjustment rows of the pairs of `bases` (every app with a pair when
+ * `bases` is omitted), as the registry serves them: a disabled pair's rows are
+ * not listed, so a disabled pair adjusts nothing. Only the pair's own rows: a
+ * row another package wrote is not the customer's difference. An
+ * `object_extension` counts only when it writes `sharingModel`.
+ */
+export function readAccessAdjustmentRows(registry: AccessAdjustmentRegistry, bases?: Iterable<string>): AccessAdjustmentRow[] {
+  const wanted = bases === undefined ? undefined : new Set(bases);
+  const out: AccessAdjustmentRow[] = [];
+  const pairs = new Set<string>();
+  for (const type of [POSITION_EXTENSION_TYPE, PERMISSION_EXTENSION_TYPE] as const) {
+    for (const item of registry.listItems(type) ?? []) {
+      if (!isBag(item) || typeof item.name !== 'string' || item.name === '') continue;
+      const pair = item._packageId;
+      const base = customizationBasePackageId(pair);
+      if (base === null || (wanted && !wanted.has(base))) continue;
+      pairs.add(pair as string);
+      out.push({ type, name: item.name, base, pair: pair as string, body: item._unreadableBody === true ? undefined : rowBody(item) });
+    }
+  }
+  if (typeof registry.getObjectExtensionsOf === 'function') {
+    if (wanted) {
+      for (const base of wanted) {
+        const pair = customizationPackageId(base);
+        if (pair.ok) pairs.add(pair.value);
+      }
+    }
+    for (const pkg of registry.getAllPackages?.() ?? []) {
+      const id = isBag(pkg.manifest) ? pkg.manifest.id : undefined;
+      if (typeof id === 'string' && isCustomizationPackage(id)) pairs.add(id);
+    }
+    for (const pair of [...pairs].sort()) {
+      const base = customizationBasePackageId(pair);
+      if (base === null || (wanted && !wanted.has(base)) || registry.isPackageDisabled?.(pair) === true) continue;
+      for (const extension of registry.getObjectExtensionsOf(pair) ?? []) {
+        if (!isBag(extension) || typeof extension.extend !== 'string' || extensionAccessKeys(extension).length === 0) continue;
+        out.push({ type: OBJECT_EXTENSION_TYPE, name: extension.extend, base, pair, body: rowBody(extension) });
+      }
+    }
+  }
+  return out;
+}
+
+// ── the cell orders ─────────────────────────────────────────────────────────
+
+const SHARING_RANK: Readonly<Record<string, number>> = Object.fromEntries(CUSTOM_SHARING_MODELS.map((m, i) => [m, i]));
+const SCOPE_RANK: Readonly<Record<string, number>> = { own: 0, own_and_reports: 1, unit: 2, unit_and_below: 3, org: 4 };
+/** Held sets merge a tab by rank, highest wins (`PermissionSetSchema.tabPermissions`). */
+const TAB_RANK: Readonly<Record<string, number>> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
+const SCOPE_CELLS = new Set(['readScope', 'writeScope']);
+
+/** `1`: the customer's value grants more; `-1`: less; `0`: the same. */
+function compareGrant(value: unknown, appValue: unknown, rank?: Readonly<Record<string, number>>): number {
+  if (value === appValue) return 0;
+  if (rank) return Math.sign((rank[String(value)] ?? -1) - (rank[String(appValue)] ?? -1));
+  return value === true ? 1 : appValue === true ? -1 : 0;
+}
+
+function scalarClass(order: number): AccessAdjustmentClass {
+  return order > 0 ? 'in_force_wider_than_app' : order < 0 ? 'in_force_narrower_than_app' : 'equal_to_app';
+}
+
+/** Does a parsed permission extension withhold anything (module doc, the set rename rule)? */
+function withholds(extension: PermissionExtensionParsed): boolean {
+  for (const cells of Object.values(extension.objects ?? {})) {
+    for (const [cell, value] of Object.entries(cells as Bag)) if (value === false || (SCOPE_CELLS.has(cell) && value !== undefined)) return true;
+  }
+  for (const cells of Object.values(extension.fields ?? {})) {
+    if (Object.values(cells as Bag).some((value) => value === false)) return true;
+  }
+  if ((extension.systemPermissions?.remove ?? []).length > 0) return true;
+  return Object.values(extension.tabPermissions ?? {}).some((value) => value === 'hidden');
+}
+
+/** The field of `object` that declares `field` an earlier key, if one does. */
+function renamedField(object: Bag | undefined, field: string): string | undefined {
+  const fields = isBag(object?.fields) ? object.fields : {};
+  for (const [key, def] of Object.entries(fields)) {
+    if (isBag(def) && Array.isArray(def.renamedFrom) && def.renamedFrom.includes(field)) return key;
+  }
+  return undefined;
+}
+
+/** The position that declares `name` an earlier name, if one does. */
+function renamedPosition(side: AppAccessSide, name: string): string | undefined {
+  for (const [key, def] of side.positions) if (Array.isArray(def.renamedFrom) && def.renamedFrom.includes(name)) return key;
+  return undefined;
+}
+
+/** The app's value of one permission-set cell (unset bits grant nothing; an unlisted field is readable, and editable where the object is). */
+function appPermissionCell(set: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string): unknown {
+  if (!set) return undefined;
+  if (section === 'tabPermissions') return (isBag(set.tabPermissions) ? set.tabPermissions[target] : undefined) ?? 'visible';
+  if (section === 'objects') {
+    const entry = isBag(set.objects) && isBag(set.objects[target]) ? set.objects[target] as Bag : undefined;
+    if (SCOPE_CELLS.has(cell)) return entry?.[cell] ?? 'own';
+    return entry?.[cell] === true;
+  }
+  const entry = isBag(set.fields) && isBag(set.fields[target]) ? set.fields[target] as Bag : undefined;
+  if (entry) return cell === 'readable' ? entry.readable !== false : entry.editable === true;
+  if (cell === 'readable') return true;
+  const object = target.slice(0, target.indexOf('.'));
+  return isBag(set.objects) && isBag(set.objects[object]) && (set.objects[object] as Bag).allowEdit === true;
+}
+
+// ── the classification ─────────────────────────────────────────────────────
+
+/** The sides a classification compares each row with, per app package. */
+export interface AccessAdjustmentSides {
+  /** The app version the rows are judged against (the plan: incoming; the boot report: installed). */
+  current(base: string): AppAccessSide | undefined;
+  /** The plan only: the installed version, for `appValueBefore` and `vendor_added_set`. */
+  previous?(base: string): AppAccessSide | undefined;
+}
+
+const finding = (f: Omit<AccessAdjustmentFinding, 'requiresAcknowledgement'>): AccessAdjustmentFinding => ({
+  ...f,
+  requiresAcknowledgement: ACKNOWLEDGED_ACCESS_ADJUSTMENT_CLASSES.includes(f.class),
+});
+
+const issueText = (issues: ReadonlyArray<{ path: readonly PropertyKey[]; message: string }>): string => {
+  const first = issues[0];
+  return first ? `${first.path.map(String).join('.') || '(root)'}: ${first.message}` : 'does not parse';
+};
+
+function classifyObjectRow(row: AccessAdjustmentRow, side: AppAccessSide, previous: AppAccessSide | undefined, out: AccessAdjustmentFinding[]): void {
+  const base = { type: row.type, name: row.name, package: row.base, cell: 'sharingModel' } as const;
+  const value = row.body?.sharingModel;
+  const object = side.objects.get(row.name);
+  if (!object) {
+    out.push(finding({ ...base, class: 'orphan_harmless', value, missing: row.name }));
+    return;
+  }
+  if (!isCustomSharingModel(value)) {
+    out.push(finding({ ...base, class: 'unreadable', value, reason: `sharingModel ${JSON.stringify(value)} is not one of ${CUSTOM_SHARING_MODELS.join(', ')}` }));
+    return;
+  }
+  // The app made the object one that takes no default visibility from an
+  // adjustment: the app's own model serves, and a value that withheld is lost.
+  const unavailable = objectDefaultVisibilityUnavailability(object);
+  if (unavailable !== undefined) {
+    out.push(finding({
+      ...base, class: value === 'public_read_write' ? 'orphan_harmless' : 'orphan_tightening_lost', value,
+      ...(typeof object.sharingModel === 'string' ? { appValue: object.sharingModel } : {}), reason: unavailable,
+    }));
+    return;
+  }
+  const appValue = typeof object.sharingModel === 'string' ? object.sharingModel : 'private';
+  const before = previous?.objects.get(row.name);
+  const appValueBefore = before ? (typeof before.sharingModel === 'string' ? before.sharingModel : 'private') : undefined;
+  out.push(finding({
+    ...base, class: scalarClass(compareGrant(value, appValue, SHARING_RANK)), value, appValue,
+    ...(appValueBefore !== undefined && appValueBefore !== appValue ? { appValueBefore } : {}),
+  }));
+}
+
+function classifyPositionRow(row: AccessAdjustmentRow, side: AppAccessSide, previous: AppAccessSide | undefined, out: AccessAdjustmentFinding[]): void {
+  const base = { type: row.type, name: row.name, package: row.base } as const;
+  const parsed = row.body === undefined ? undefined : PositionExtensionSchema.safeParse(row.body);
+  if (!parsed?.success || parsed.data.extend !== row.name) {
+    const reason = !parsed ? '(root): the stored body is not an object'
+      : !parsed.success ? issueText(parsed.error.issues) : `extend: names '${parsed.data.extend}', but the row is filed under '${row.name}'`;
+    out.push(finding({ ...base, class: 'unreadable', reason }));
+    return;
+  }
+  const removes = parsed.data.removeSets ?? [];
+  const adds = parsed.data.addSets ?? [];
+  const position = side.positions.get(row.name);
+  if (!position) {
+    const renamedTo = renamedPosition(side, row.name);
+    out.push(finding({
+      ...base, class: renamedTo !== undefined && removes.length > 0 ? 'orphan_tightening_lost' : 'orphan_harmless',
+      missing: row.name, ...(renamedTo !== undefined ? { renamedTo } : {}),
+    }));
+    return;
+  }
+  const declared = declaredPositionSetNames(position);
+  const prior = previous?.positions.get(row.name);
+  const declaredBefore = prior ? declaredPositionSetNames(prior) : undefined;
+  for (const set of removes) {
+    const cell = `removeSets.${set}`;
+    if (declared.includes(set)) {
+      out.push(finding({ ...base, class: 'in_force_narrower_than_app', cell, value: false, appValue: true }));
+    } else if (side.permissionSets.has(set)) {
+      out.push(finding({ ...base, class: 'orphan_harmless', cell, value: false, appValue: false, missing: set }));
+    } else {
+      out.push(finding({ ...base, class: 'orphan_tightening_lost', cell, value: false, missing: set }));
+    }
+  }
+  for (const entry of adds) {
+    const cell = `addSets.${entry.name}`;
+    const appValue = declared.includes(entry.name);
+    out.push(finding({
+      ...base, class: appValue ? 'equal_to_app' : 'in_force_wider_than_app', cell, value: true, appValue,
+      ...(declaredBefore && declaredBefore.includes(entry.name) !== appValue ? { appValueBefore: !appValue } : {}),
+    }));
+  }
+  // [decision 2] A set the app adds to an adjusted position arrives on its own: information.
+  if (declaredBefore) {
+    for (const set of declared) {
+      if (!declaredBefore.includes(set) && !adds.some((a) => a.name === set)) out.push(finding({ ...base, class: 'vendor_added_set', set }));
+    }
+  }
+}
+
+function parsePermissionRow(row: AccessAdjustmentRow): { ok: true; extension: PermissionExtensionParsed } | { ok: false; reason: string } {
+  if (row.body === undefined) return { ok: false, reason: '(root): the stored body is not an object' };
+  const parsed = PermissionExtensionSchema.safeParse(row.body);
+  if (!parsed.success) return { ok: false, reason: issueText(parsed.error.issues) };
+  if (parsed.data.extend !== row.name) return { ok: false, reason: `extend: names '${parsed.data.extend}', but the row is filed under '${row.name}'` };
+  if (parsed.data.package !== row.base) return { ok: false, reason: `package: names '${parsed.data.package}', but the set is shipped by '${row.base}'` };
+  return { ok: true, extension: parsed.data };
+}
+
+function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, previous: AppAccessSide | undefined, out: AccessAdjustmentFinding[]): void {
+  const base = { type: row.type, name: row.name, package: row.base } as const;
+  const read = parsePermissionRow(row);
+  if (!read.ok) {
+    out.push(finding({ ...base, class: 'unreadable', reason: read.reason }));
+    return;
+  }
+  const ext = read.extension;
+  const set = side.permissionSets.get(row.name);
+  if (!set) {
+    out.push(finding({ ...base, class: withholds(ext) ? 'orphan_tightening_lost' : 'orphan_harmless', missing: row.name }));
+    return;
+  }
+  // [D4.7, S35 case 3] A composition the set's own shape refuses closes the whole set.
+  const composed = composePermissionSetDefinition(set, ext);
+  if (!composed.ok) {
+    out.push(finding({ ...base, class: 'unreadable', reason: composed.reason }));
+    return;
+  }
+  const before = previous?.permissionSets.get(row.name);
+  const scalar = (section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, rank?: Readonly<Record<string, number>>) => {
+    const appValue = appPermissionCell(set, section, target, cell);
+    const appValueBefore = appPermissionCell(before, section, target, cell);
+    out.push(finding({
+      ...base, class: scalarClass(compareGrant(value, appValue, rank)), cell: `${section}.${target}${cell ? `.${cell}` : ''}`, value, appValue,
+      ...(before && appValueBefore !== appValue ? { appValueBefore } : {}),
+    }));
+  };
+  for (const [object, cells] of Object.entries(ext.objects ?? {})) {
+    for (const [cell, value] of Object.entries(cells as Bag)) {
+      if (value !== undefined) scalar('objects', object, cell, value, SCOPE_CELLS.has(cell) ? SCOPE_RANK : undefined);
+    }
+  }
+  for (const [key, cells] of Object.entries(ext.fields ?? {})) {
+    const dot = key.indexOf('.');
+    const objectName = key.slice(0, dot);
+    const field = key.slice(dot + 1);
+    const object = side.objects.get(objectName);
+    // A field of an object this app ships, which the app no longer declares.
+    const gone = object !== undefined && !(isBag(object.fields) && Object.prototype.hasOwnProperty.call(object.fields, field));
+    for (const [cell, value] of Object.entries(cells as Bag)) {
+      if (value === undefined) continue;
+      if (!gone) {
+        scalar('fields', key, cell, value);
+        continue;
+      }
+      const renamed = renamedField(object, field);
+      out.push(finding({
+        ...base, class: renamed !== undefined && value === false ? 'orphan_tightening_lost' : 'orphan_harmless',
+        cell: `fields.${key}.${cell}`, value, missing: key, ...(renamed !== undefined ? { renamedTo: `${objectName}.${renamed}` } : {}),
+      }));
+    }
+  }
+  const appSystem = new Set((Array.isArray(set.systemPermissions) ? set.systemPermissions : []).filter((n): n is string => typeof n === 'string'));
+  for (const name of ext.systemPermissions?.add ?? []) {
+    out.push(finding({ ...base, class: appSystem.has(name) ? 'equal_to_app' : 'in_force_wider_than_app', cell: `systemPermissions.${name}`, value: true, appValue: appSystem.has(name) }));
+  }
+  for (const name of ext.systemPermissions?.remove ?? []) {
+    out.push(finding({ ...base, class: appSystem.has(name) ? 'in_force_narrower_than_app' : 'equal_to_app', cell: `systemPermissions.${name}`, value: false, appValue: appSystem.has(name) }));
+  }
+  for (const [app, value] of Object.entries(ext.tabPermissions ?? {})) scalar('tabPermissions', app, '', value, TAB_RANK);
+}
+
+const CLASS_ORDER = new Map<AccessAdjustmentClass, number>(ACCESS_ADJUSTMENT_CLASSES.map((c, i) => [c, i]));
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** The listing order: the class, then the row type, name, and cell. */
+export function compareAccessAdjustmentFindings(a: AccessAdjustmentFinding, b: AccessAdjustmentFinding): number {
+  return (CLASS_ORDER.get(a.class)! - CLASS_ORDER.get(b.class)!)
+    || text(a.package).localeCompare(text(b.package))
+    || a.type.localeCompare(b.type)
+    || a.name.localeCompare(b.name)
+    || text(a.cell).localeCompare(text(b.cell))
+    || text(a.set).localeCompare(text(b.set));
+}
+
+/**
+ * Classify every row against its app (module doc), in listing order. A row
+ * whose app {@link AccessAdjustmentSides.current} answers no side for is
+ * judged against an empty app: every target is gone.
+ */
+export function classifyAccessAdjustments(rows: readonly AccessAdjustmentRow[], sides: AccessAdjustmentSides): AccessAdjustmentFinding[] {
+  const empty: AppAccessSide = { objects: new Map(), positions: new Map(), permissionSets: new Map() };
+  const out: AccessAdjustmentFinding[] = [];
+  for (const row of rows) {
+    const side = sides.current(row.base) ?? empty;
+    const previous = sides.previous?.(row.base);
+    if (row.type === OBJECT_EXTENSION_TYPE) classifyObjectRow(row, side, previous, out);
+    else if (row.type === POSITION_EXTENSION_TYPE) classifyPositionRow(row, side, previous, out);
+    else classifyPermissionRow(row, side, previous, out);
+  }
+  return out.sort(compareAccessAdjustmentFindings);
+}

@@ -45,6 +45,11 @@
  *    edit on) and an environment-authored set granting the same object with no
  *    entry for that field. An unlisted field is visible and editable, so the
  *    customer set exposes what the vendor now hides.
+ * 6. **Access adjustments** (ADR-0168 D2, D4) — each app pair's adjustment
+ *    rows, each cell judged against the app as this boot installed it by the
+ *    rule the upgrade plan read before the upgrade (`classifyAccessAdjustments`,
+ *    `@objectstack/core`). The plan's information class (a set the app added
+ *    to an adjusted position) needs the previous version, which a boot lacks.
  *
  * ## Two limits, both forced (ADR-0126 §9)
  *
@@ -110,8 +115,13 @@
 
 import { createHash } from 'node:crypto';
 import {
+  appAccessSideOf,
+  classifyAccessAdjustments,
   METADATA_ACTIVATION_TABLE,
   positionGrantedSets,
+  readAccessAdjustmentRows,
+  type AccessAdjustmentFinding,
+  type AccessAdjustmentRegistry,
   type SecurityCatalogEntry,
   type SecurityCatalogReader,
 } from '@objectstack/core';
@@ -149,6 +159,8 @@ const SYSTEM_CTX = { isSystem: true } as const;
 export interface AccessUpgradeReportEngine {
   getObject(name: string): unknown;
   find(object: string, options: Record<string, unknown>): Promise<unknown>;
+  /** The engine registry the access adjustments and the installed apps are read from; absent ⇒ they are not judged. */
+  registry?: unknown;
 }
 
 /** A declared sharing rule, as plugin-sharing's `listDeclaredRules` answers it. */
@@ -168,6 +180,8 @@ export interface AccessUpgradeReportDeps {
   catalog: SecurityCatalogReader;
   /** plugin-sharing's rule service; absent when the composition has none. */
   sharingRules?: DeclaredSharingRuleReader;
+  /** `false`: leave the access adjustments (item 6) unread. The marketplace door's pre-write check does, until its door describes them. */
+  accessAdjustments?: boolean;
 }
 
 /** A ledger row whose name the registry does not resolve. */
@@ -232,7 +246,7 @@ export interface UncoveredFieldDeny {
   fields: Array<{ field: string; denies: 'read' | 'edit' }>;
 }
 
-export type AccessUpgradeReportStop = 'scan-unreadable' | 'catalog-unreadable' | 'sharing-unreadable';
+export type AccessUpgradeReportStop = 'scan-unreadable' | 'catalog-unreadable' | 'sharing-unreadable' | 'adjustments-unreadable';
 
 /**
  * Does this entry's own `allowEdit` bit grant edit? The bit, AND the spec
@@ -252,6 +266,8 @@ export interface AccessUpgradeReport {
   collisions: SharingRuleCollision[];
   brokenReferences: BrokenCustomerReference[];
   uncoveredDenies: UncoveredFieldDeny[];
+  /** The access adjustments, classified, the fail-open classes first (item 6). */
+  adjustments: AccessAdjustmentFinding[];
   /** What this composition does not provide; the parts that need it were not judged. */
   absent: string[];
   stopped?: AccessUpgradeReportStop;
@@ -372,7 +388,7 @@ export async function collectAccessUpgradeFindings(
   deps: AccessUpgradeReportDeps,
 ): Promise<AccessUpgradeReport> {
   const report: AccessUpgradeReport = {
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: [],
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [],
   };
   const has = (object: string): boolean => {
     const present = !!engine?.getObject?.(object);
@@ -558,10 +574,13 @@ export async function collectAccessUpgradeFindings(
         }
       }
     }
+
+    // ── 6. Access adjustments, against the app as this boot installed it.
+    if (deps.accessAdjustments !== false) report.adjustments = readBootAdjustments(engine, report);
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
     return {
-      orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: report.absent,
+      orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: report.absent,
       stopped: e.stop, stoppedReading: e.reading, stoppedError: errorText(e.reason),
     };
   }
@@ -575,10 +594,34 @@ export async function collectAccessUpgradeFindings(
   return report;
 }
 
+/**
+ * Item 6: the pairs' adjustment rows, each judged against the body the
+ * registry installed for its app (the side the plan judged as incoming). A
+ * registry that cannot be read stops the report: an unread row is never "no
+ * adjustment".
+ */
+function readBootAdjustments(engine: AccessUpgradeReportEngine, report: AccessUpgradeReport): AccessAdjustmentFinding[] {
+  const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
+  if (typeof registry?.listItems !== 'function') {
+    report.absent.push('registry');
+    return [];
+  }
+  try {
+    return classifyAccessAdjustments(readAccessAdjustmentRows(registry), {
+      current: (base) => {
+        const manifest = registry.getPackage?.(base)?.manifest;
+        return manifest === undefined ? undefined : appAccessSideOf(manifest);
+      },
+    });
+  } catch (e) {
+    throw new ReportStop('adjustments-unreadable', 'the access adjustments in the registry', e);
+  }
+}
+
 /** Does the report carry anything an administrator must hear? */
 export function hasAccessUpgradeFindings(report: AccessUpgradeReport): boolean {
   return report.orphans.length + report.reEnablements.length + report.collisions.length
-    + report.brokenReferences.length + report.uncoveredDenies.length > 0;
+    + report.brokenReferences.length + report.uncoveredDenies.length + report.adjustments.length > 0;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -622,6 +665,7 @@ export function accessUpgradeSummary(report: AccessUpgradeReport): Record<string
     collisions: report.collisions,
     brokenReferences: report.brokenReferences,
     uncoveredDenies: report.uncoveredDenies,
+    adjustments: report.adjustments,
   };
 }
 
@@ -689,6 +733,22 @@ function logReport(report: AccessUpgradeReport, logger?: AccessUpgradeReportLogg
         'add the field entry to the set if it was cloned from the package-shipped one.',
       { count: report.uncoveredDenies.length, uncoveredDenies: listed(report.uncoveredDenies) },
     );
+  }
+  const failOpen = report.adjustments.filter((f) => f.requiresAcknowledgement || f.class === 'unreadable');
+  if (failOpen.length > 0) {
+    logError(
+      logger,
+      `[security] ${failOpen.length} access adjustment cell(s) of an app's paired .custom package need review: a ` +
+        'tightening a rename left behind, a customer value wider than the app\'s, or a row that cannot be read (its ' +
+        'target grants nothing). The customer\'s value stays in force and nothing was changed. Fix: review each in ' +
+        'Setup — adopt the app\'s value, keep yours, or set it again.',
+      { count: failOpen.length, adjustments: listed(failOpen) },
+    );
+  }
+  const informational = report.adjustments.filter((f) => !failOpen.includes(f));
+  if (informational.length > 0) {
+    logger?.info?.(`[security] ${informational.length} access adjustment cell(s) need no action; Setup lists them for cleanup.`,
+      { count: informational.length, adjustments: listed(informational) });
   }
   if (!hasAccessUpgradeFindings(report)) {
     logger?.info?.(
@@ -811,9 +871,45 @@ function fillNotice(template: string, params: Readonly<Record<string, AccessNoti
   });
 }
 
-/** Each finding as one listed item, in the order the log reports them. */
+const ADJUSTMENT_KIND: Readonly<Record<AccessAdjustmentFinding['type'], UpgradeReportTopicMessageId>> = {
+  object_extension: 'securityAccessUpgradeKindObject',
+  position_extension: 'securityAccessUpgradeKindPosition',
+  permission_extension: 'securityAccessUpgradeKindPermissionSet',
+};
+
+const valueText = (value: unknown): string => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));
+
+/** One adjustment finding as one listed item (item 6): its sentence, and whether it asks for action. */
+function adjustmentNoticeItem(f: AccessAdjustmentFinding): AccessNoticeItem {
+  const kindId = ADJUSTMENT_KIND[f.type];
+  const params: Record<string, AccessNoticeParam> = {
+    kind: { key: messageKey(kindId), fallback: EN[kindId] },
+    name: f.name,
+    cell: f.cell ?? '',
+    value: valueText(f.value),
+    appValue: valueText(f.appValue),
+    missing: f.missing ?? '',
+    renamedTo: f.renamedTo ?? '',
+    reason: f.reason ?? '',
+  };
+  const notApplied = f.type === 'object_extension' && f.missing === undefined;
+  const needsAction = f.requiresAcknowledgement || f.class === 'unreadable';
+  const id: UpgradeReportTopicMessageId = f.class === 'unreadable'
+    ? (f.type === 'object_extension' ? 'securityAccessUpgradeItemAdjustmentUnreadableObject' : 'securityAccessUpgradeItemAdjustmentUnreadable')
+    : f.class === 'in_force_wider_than_app' ? 'securityAccessUpgradeItemAdjustmentWider'
+      : f.class === 'in_force_narrower_than_app' ? 'securityAccessUpgradeItemAdjustmentNarrower'
+        : f.class === 'equal_to_app' ? 'securityAccessUpgradeItemAdjustmentEqual'
+          : notApplied ? 'securityAccessUpgradeItemAdjustmentNotApplied'
+            : f.class === 'orphan_harmless' ? 'securityAccessUpgradeItemAdjustmentOrphan'
+              : f.renamedTo !== undefined ? 'securityAccessUpgradeItemAdjustmentTighteningLostRenamed' : 'securityAccessUpgradeItemAdjustmentTighteningLost';
+  return { id, params, needsAction };
+}
+
+/** Each finding as one listed item, in the order the log reports them; the fail-open adjustments first. */
 function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
   const items: AccessNoticeItem[] = [];
+  const adjustments = report.adjustments.filter((f) => f.class !== 'vendor_added_set').map(adjustmentNoticeItem);
+  items.push(...adjustments.filter((item) => item.needsAction));
   const add = (id: UpgradeReportTopicMessageId, params: Record<string, AccessNoticeParam>, needsAction = true): void => {
     items.push({ id, params, needsAction });
   };
@@ -851,6 +947,7 @@ function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
       });
     }
   }
+  items.push(...adjustments.filter((item) => !item.needsAction));
   return items;
 }
 
