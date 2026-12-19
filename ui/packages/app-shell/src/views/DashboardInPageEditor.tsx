@@ -36,6 +36,11 @@
  * opened (objectstack#39372): when another admin published it since, the
  * commit is refused, nothing is written over theirs, and the edit stays
  * staged.
+ * objectstack#41934 — an unfinished dashboard (a card with no dataset yet, a
+ * filter added and left empty) is held at the commit, as Studio held it
+ * (`dashboardHeldEdit`, objectstack#27459 / objectstack#29006): nothing is
+ * sent, the save's result list says what it still needs, and the edit stays
+ * staged with every other change in it.
  * The dashboard's own gate is read for the package it is served from, which
  * a menu entry may name apart from the app's (objectstack#39459): a gate
  * that answers no refuses it at selection too, with the reason.
@@ -71,6 +76,7 @@ import { useStudioEntryGateRead } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
   designModeItemKey,
+  type DesignModeHeld,
   useDesignMode,
   useDesignModeChange,
   useDesignModeRefusal,
@@ -82,7 +88,8 @@ import { AddWidgetPicker } from './metadata-admin/previews/AddWidgetPicker.js';
 import { WIDGET_TYPE_META } from './metadata-admin/previews/widget-types.js';
 import { appendArray, uniqueId } from './metadata-admin/inspectors/_shared.js';
 import { getDashboardForm } from './metadata-admin/dashboard-schema.js';
-import { useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
+import { tFormat, useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
+import { dashboardHeldEdit } from './studio-design/metadataError.js';
 import type { MetadataSelection } from './metadata-admin/preview-registry.js';
 import { ServedWidgetTextContext, servedWidgetTextOf } from './studio-design/servedDashboardText.js';
 import { DatasetPublishAuthoringContext, type DatasetPublishAuthoring } from './studio-design/datasetCreate.js';
@@ -451,7 +458,12 @@ export interface DashboardCommitTexts {
 /**
  * The write the bar's 「Save」 makes for a staged dashboard: the customization
  * pair asked for (and made) when the target is one, then the body written
- * there and published in the same act. Throws the reason it did not land,
+ * there and published in the same act. Answers {@link DesignModeHeld} and
+ * writes nothing, the pair not asked for either, while the dashboard as
+ * edited is unfinished (`dashboardHeldEdit`: a card the spec refuses only for
+ * a binding it leaves out, an item of a list such as Global Filters refused
+ * only for inputs it leaves unset, objectstack#41934): the line names what it
+ * still needs, in `ctx.locale`. Throws the reason it did not land,
  * which the mode's result list shows: a draft that came to be pending since
  * the selection, a body with no version to declare the override at, a
  * publish somebody else landed since the dashboard was opened (the publish
@@ -461,8 +473,18 @@ export interface DashboardCommitTexts {
 export async function commitStagedDashboard(
   name: string,
   staged: StagedDashboard,
-  ctx: { client: DashboardEditClient; dataSource?: object | null; doors?: DashboardSaveTargetDoors; texts: DashboardCommitTexts },
-): Promise<void> {
+  ctx: {
+    client: DashboardEditClient;
+    dataSource?: object | null;
+    doors?: DashboardSaveTargetDoors;
+    texts: DashboardCommitTexts;
+    /** The designer's language, for the held line (`useMetadataLocale`). */
+    locale?: SupportedLocale;
+  },
+): Promise<DesignModeHeld | void> {
+  const locale = ctx.locale ?? 'en-US';
+  const held = dashboardHeldEdit(staged.draft, locale);
+  if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
   const body = await dashboardSaveBody(staged.draft, staged.target);
   if (!body) throw new Error(ctx.texts.saveFailed);
   const target = await ensureDashboardSaveTarget(staged.target, ctx.doors);
@@ -644,12 +666,15 @@ export function useDashboardInPageEdit({
     }),
     [t],
   );
+  const locale = useMetadataLocale();
   const commit = React.useCallback(
-    async (staged: StagedDashboard) => {
-      await commitStagedDashboard(name, staged, { client, dataSource, doors, texts });
+    async (staged: StagedDashboard): Promise<DesignModeHeld | void> => {
+      const held = await commitStagedDashboard(name, staged, { client, dataSource, doors, texts, locale });
+      // Held: nothing was written, so there is nothing new to read.
+      if (held) return held;
       setGeneration((g) => g + 1);
     },
-    [name, client, dataSource, doors, texts],
+    [name, client, dataSource, doors, texts, locale],
   );
   const resultLabel = t('designMode.results.dashboard', { name: label, defaultValue: 'Dashboard: {{name}}' });
 
