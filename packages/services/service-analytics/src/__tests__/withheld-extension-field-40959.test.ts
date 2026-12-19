@@ -500,7 +500,7 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     }
   });
 
-  it('THE DURATION TYPO PIN: a misspelt duration.from or duration.to is refused 400 INVALID_FIELD with the typo sentence, never a database error, with P off and on', async () => {
+  it('THE DURATION TYPO PIN: a misspelt duration.from or duration.to is refused 400 INVALID_FIELD with the typo sentence, with P off and on', async () => {
     const off = await durationAnswersWithPOff(durationTypoReads, 'admit', CONTEXT);
     enable();
     for (const [read, call, field] of durationTypoReads) {
