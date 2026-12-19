@@ -1723,7 +1723,8 @@ export class ProtocolHistoryAndPublishFacet {
         // lands data, not just metadata. The body is already in hand from
         // the promote — no read-back, so no org-scope resolution pitfalls.
         if (args.singularType === 'seed' && !args.skipSeedApply) {
-            out.seedApplied = await host.applySeedBodies([args.body]);
+            // [#42086] The binding names the seed's package (a stored body carries no stamp).
+            out.seedApplied = await host.applySeedBodies([args.body], args.packageId);
         }
         // Publish-time materializer (ADR-0086 P2): project the published body
         // into its data-plane representation (e.g. `flow`). Unlike seeds this
@@ -2957,7 +2958,8 @@ export class ProtocolHistoryAndPublishFacet {
             if (filled.length > 0) published[at].advisories = [...(published[at].advisories ?? []), ...filled];
         }
 
-        const seedApplied = seedBodies.length > 0 ? await this.applySeedBodies(seedBodies) : undefined;
+        // [#42086] Every draft of this publish is bound to `request.packageId`: it names the seeds' package.
+        const seedApplied = seedBodies.length > 0 ? await this.applySeedBodies(seedBodies, request.packageId) : undefined;
 
         // [#24253] AFTER every promoted item's side effects, never before: the
         // registry write-through is what makes the engine serve the new field
