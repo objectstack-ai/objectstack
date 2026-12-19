@@ -315,6 +315,20 @@ describe('AiAgentWebSearchAvailabilitySchema', () => {
     message: 'Web search cannot run for this agent here.',
   });
 
+  /** Every issue path of a parse, the arms of a union included, dot-joined. */
+  const issuePaths = (r: { error?: { issues: readonly unknown[] } }): string[] => {
+    const out: string[] = [];
+    const walk = (issues: readonly unknown[]) => {
+      for (const raw of issues) {
+        const issue = raw as { path: PropertyKey[]; errors?: unknown[][] };
+        out.push(issue.path.map(String).join('.'));
+        for (const arm of issue.errors ?? []) walk(arm);
+      }
+    };
+    walk(r.error?.issues ?? []);
+    return out;
+  };
+
   it('takes an available answer, with or without the agent asking', () => {
     expect(AiAgentWebSearchAvailabilitySchema.safeParse({ asks: true, available: true }).success).toBe(true);
     expect(AiAgentWebSearchAvailabilitySchema.safeParse({ asks: false, available: true }).success).toBe(true);
@@ -334,13 +348,13 @@ describe('AiAgentWebSearchAvailabilitySchema', () => {
   it('refuses a cause outside the closed set', () => {
     const r = AiAgentWebSearchAvailabilitySchema.safeParse(unavailable('quota_exhausted'));
     expect(r.success).toBe(false);
-    expect(r.error?.issues.some((i) => i.path.join('.') === 'cause')).toBe(true);
+    expect(issuePaths(r)).toContain('cause');
   });
 
   it('refuses an answer without available', () => {
     const r = AiAgentWebSearchAvailabilitySchema.safeParse({ asks: true, cause: 'setting_off', message: 'Off.' });
     expect(r.success).toBe(false);
-    expect(r.error?.issues.some((i) => i.path.join('.') === 'available')).toBe(true);
+    expect(issuePaths(r)).toContain('available');
   });
 
   it('refuses an unavailable answer that does not say why', () => {

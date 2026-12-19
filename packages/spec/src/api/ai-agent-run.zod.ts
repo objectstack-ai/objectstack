@@ -394,15 +394,16 @@ export const AiAgentWebSearchUnavailableCauseSchema = lazySchema(() => z.enum([
  * not available is refused before the model is called
  * (`AiAgentRunRefusalReasonSchema`'s `web_search_unavailable`).
  *
- * The body is one of two shapes: when available, nothing else is answered;
- * when not, `cause` and `message` are both answered. The answer names no model.
+ * The body is one of two shapes, so the rule is in the published JSON Schema
+ * too: when available, nothing else is answered; when not, `cause` and
+ * `message` are both answered. The answer names no model.
  *
  * Who may call: the callers the run routes admit (ADR-0164 D3: the
  * `manage_metadata` capability); anyone else is refused 403 PERMISSION_DENIED.
  * A platform agent (`ask`, `build`) answers 404 RESOURCE_NOT_FOUND. Failures
  * use the run routes' `error` ({@link AiAgentRunErrorSchema}).
  */
-export const AiAgentWebSearchAvailabilitySchema = lazySchema(() => z.discriminatedUnion('available', [
+export const AiAgentWebSearchAvailabilitySchema = lazySchema(() => z.union([
   z.object({
     asks: z.boolean().describe('Whether the agent\'s published definition sets webSearch; false when never published'),
     available: z.literal(true).describe('A run of this agent can search the web in this environment'),
