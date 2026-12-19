@@ -258,6 +258,7 @@ export interface EndpointResult {
 
 import { generatePlaceholderEmail } from './placeholder-email.js';
 import { authSystemWriteContext, runAttributedToUser } from './auth-actor-attribution.js';
+import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
 import { revokeSessionsAndApiKeys, type ForcedResetRevocationOutcome } from './forced-reset-revocation.js';
 import { vendorOAuthGrants, type OAuthGrantRows } from './password-reset-ends-added-access.js';
 import { reconcileMembership, type MembershipPolicy } from './reconcile-membership.js';
@@ -857,7 +858,7 @@ export async function runAdminCreateUser(
   // The phone number is a sign-in identifier, so it is settled BEFORE the
   // account exists too: a host with no data engine cannot store it, and a
   // number another user already signs in with is refused, both with nothing
-  // created (see `storeSignInPhoneNumber` for why the engine writes it).
+  // created (see `sign-in-phone-number.ts` for why the engine writes it).
   if (phoneNumber) {
     const engine = deps.getDataEngine();
     if (!engine) {
@@ -874,21 +875,14 @@ export async function runAdminCreateUser(
         },
       };
     }
-    if (engine.find) {
-      const holders = await engine.find(
-        'sys_user',
-        { where: { phone_number: phoneNumber }, fields: ['id'], limit: 1 },
-        { context: SYSTEM_CTX },
-      );
-      if (Array.isArray(holders) && holders.length > 0) {
-        return {
-          status: 409,
-          body: {
-            success: false,
-            error: { code: 'USER_ALREADY_EXISTS', message: 'Another user already signs in with this phone number' },
-          },
-        };
-      }
+    if (await signInPhoneNumberHeld(engine as AdminUserDataEngine, phoneNumber)) {
+      return {
+        status: 409,
+        body: {
+          success: false,
+          error: { code: 'USER_ALREADY_EXISTS', message: 'Another user already signs in with this phone number' },
+        },
+      };
     }
   }
 
@@ -960,7 +954,7 @@ export async function runAdminCreateUser(
     }
 
     const storedPhoneNumber = phoneNumber
-      ? await storeSignInPhoneNumber(deps, userId, phoneNumber, atomic)
+      ? await storeCreatedUserPhoneNumber(deps, userId, phoneNumber, atomic)
       : undefined;
 
     const stamped = mustChangePassword
@@ -1112,28 +1106,21 @@ interface CreatedAccount {
 
 /**
  * Store an administrator-created user's sign-in phone number, and answer what
- * the row now holds.
- *
- * Not through better-auth's create: its phoneNumber plugin's
- * `user.create.before` hook replaces any number not marked verified with null
- * (so a self-registering visitor cannot claim someone else's number), and
- * marking it verified would record a verification nobody performed. The number
- * is written the way the identity import's upsert writes it (ADR-0092 D1,
- * Tier 2: an admin-surface-only identifier): the engine under the system
- * context, which the column's `readonly` admits because it binds only callers,
- * never the system. `phone_number_verified` stays false.
+ * the row now holds (the write, and why the engine performs it, live in
+ * `sign-in-phone-number.ts`).
  *
  * A write that fails, or a row that does not read back the number, refuses
  * the creation: inside the unit of work the account rolls back with it.
  */
-async function storeSignInPhoneNumber(
+async function storeCreatedUserPhoneNumber(
   deps: AdminUserEndpointDeps,
   userId: string,
   phoneNumber: string,
   atomic: boolean,
 ): Promise<string> {
-  const engine = deps.getDataEngine() as AdminUserDataEngine;
-  const refuse = (cause: unknown): never => {
+  try {
+    return await storeSignInPhoneNumber(deps.getDataEngine() as AdminUserDataEngine, userId, phoneNumber);
+  } catch (cause) {
     deps.logger?.warn(
       `[AuthPlugin] create-user: the phone number for user ${userId} was not stored: ${
         (cause as Error)?.message ?? cause
@@ -1152,28 +1139,7 @@ async function storeSignInPhoneNumber(
         },
       },
     });
-  };
-  try {
-    await engine.update('sys_user', { id: userId, phone_number: phoneNumber }, {
-      context: { ...SYSTEM_CTX, ...(await authSystemWriteContext()) },
-    });
-  } catch (error) {
-    return refuse(error);
   }
-  if (!engine.find) return phoneNumber;
-  let rows: unknown;
-  try {
-    rows = await engine.find(
-      'sys_user',
-      { where: { id: userId }, fields: ['id', 'phone_number'], limit: 1 },
-      { context: SYSTEM_CTX },
-    );
-  } catch (error) {
-    return refuse(error);
-  }
-  const stored = Array.isArray(rows) ? (rows[0] as { phone_number?: unknown } | undefined)?.phone_number : undefined;
-  if (stored !== phoneNumber) return refuse(new Error(`the row reads back ${JSON.stringify(stored ?? null)}`));
-  return stored;
 }
 
 /** [#25338] Thrown out of the unit of work so it rolls back; carries the refusal the caller answers. */
