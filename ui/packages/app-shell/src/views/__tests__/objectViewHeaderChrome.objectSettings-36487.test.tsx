@@ -13,6 +13,8 @@
  * `ListHeaderActionBar`, which draws every entry of `actions` in order.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { act, cleanup, renderHook, screen } from '@testing-library/react';

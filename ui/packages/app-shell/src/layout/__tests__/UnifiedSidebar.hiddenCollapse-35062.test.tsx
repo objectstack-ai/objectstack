@@ -33,6 +33,10 @@
  * `Sidebar`, `NavigationRenderer` and `useResponsiveSidebar`.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 // The sidebar reaches the capability lint (via PhoneAppHome → HomePage), which
 // loads @objectstack/lint lazily: pay that load at collection, not in a case.
