@@ -1,6 +1,6 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/metadata-protocol': minor
+'@objectstack/spec': patch
+'@objectstack/metadata-protocol': patch
 ---
 
 feat(spec): a metadata validation warning can carry a rule code, and a host read advisor's code is served on its warning
