@@ -5421,13 +5421,14 @@ export function registerActionTools(
       // An action's `visible` / `disabled` condition is display-only: no door
       // that runs the action reads it, so an agent must not take a hidden
       // button for a refusal (the lint advisory `action-visible-only-guard`
-      // tells the author the same). Validations are what refuse a write.
+      // tells the author the same). The object's validations and hooks, or the
+      // action's own body, are what refuse a call on a record's state.
       description:
         'List the business actions you can invoke (those exposed to AI that your permissions ' +
         'allow), with what run_action needs. A name on several objects gets a row per object: pass the row\'s ' +
         'face as actionName. A row with "unavailable" would be refused: tell the user unavailable.reason instead ' +
-        'of calling it. An action\'s visible / disabled condition only hides or greys its button in the app: ' +
-        'run_action does not check it, and only validations (describe_object) refuse a record\'s state.',
+        'of calling it. An action\'s visible / disabled condition only hides or greys its button: ' +
+        'run_action does not check it. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
       inputSchema: strictToolInput({ surface: 'this list_actions call' }, {}),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
