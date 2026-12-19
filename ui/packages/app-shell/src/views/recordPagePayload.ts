@@ -39,6 +39,16 @@
  *     so the page asks only the activity rows the 动态 panel draws
  *     (objectstack#28737).
  *
+ * objectstack#41788 — the read goes out as two requests of the same route. The
+ * first carries what the first paint waits on — the record, its field
+ * projection and its data lock (`recordPageFirstPaintRequestOf`) — and the
+ * fields draw from its answer alone. The follow-up carries every other part
+ * (`recordPageFollowUpRequestOf`) and is sent once the first answered, so the
+ * first has the server and the link to itself. Each reader above joins the
+ * answer that carries its part; the header's verdicts are pending until the
+ * follow-up answers, and the header draws Edit and Delete disabled while they
+ * are (`useRecordEditable`'s `'checking'`).
+ *
  * Each related list names the lookups of its rows to resolve (`expand`), as
  * the list's own read does, so the rows carry the names the list draws and no
  * name lookup follows the payload (objectstack#28470).
@@ -294,6 +304,59 @@ export function recordPageRequestOf(plan: {
   };
 }
 
+/** What a record page asks when it opens: the plan {@link recordPageRequestOf} lowers. */
+export type RecordPagePlan = Parameters<typeof recordPageRequestOf>[0];
+
+/**
+ * objectstack#41788 — the open's FIRST request: what the page's first paint
+ * waits on, and nothing else. The record with its `$expand`, the caller's
+ * field projection of it (which fields the details block draws and which it
+ * may edit in place) and its data lock (whether it is closed): on the server
+ * the three cheapest reads, so the fields paint without waiting on the slower
+ * parts. Every other part the plan asks is {@link recordPageFollowUpRequestOf}'s.
+ */
+export function recordPageFirstPaintRequestOf(plan: RecordPagePlan): RecordPageRequest {
+  return recordPageRequestOf({
+    expand: plan.expand,
+    related: [],
+    explain: [],
+    fieldAccess: plan.fieldAccess,
+    approvals: false,
+    ...(plan.dataLock ? { dataLock: true } : {}),
+  });
+}
+
+/**
+ * objectstack#41788 — the open's FOLLOW-UP request: every part of the plan the
+ * first paint does not wait on — the related lists, the header's verdicts, the
+ * approval state and the record's streams — as one request, sent once the
+ * first answered. `null` when the plan asks none of them. It names no
+ * `$expand`: the route reads the record again as the read gate of the parts
+ * (a record the caller cannot read refuses the whole request), and the page
+ * draws the first request's record, so the cheapest read of it serves.
+ */
+export function recordPageFollowUpRequestOf(plan: RecordPagePlan): RecordPageRequest | null {
+  const followUp: RecordPagePlan = {
+    expand: [],
+    related: plan.related,
+    explain: plan.explain,
+    fieldAccess: false,
+    approvals: plan.approvals,
+    ...(plan.discussion ? { discussion: true } : {}),
+    ...(plan.activity !== undefined ? { activity: plan.activity } : {}),
+    ...(plan.attachments !== undefined ? { attachments: plan.attachments } : {}),
+    ...(plan.timeline ? { timeline: plan.timeline } : {}),
+  };
+  const asks = followUp.related.length > 0
+    || followUp.explain.length > 0
+    || followUp.approvals
+    || followUp.discussion === true
+    || followUp.activity !== undefined
+    || followUp.attachments !== undefined
+    || followUp.timeline !== undefined;
+  return asks ? recordPageRequestOf(followUp) : null;
+}
+
 /** The record's streams a page asked when it opened (objectstack#30035): the feed's parts of its plan. */
 export interface RecordPageStreamsAsk {
   discussion?: boolean;
@@ -414,10 +477,19 @@ export function recordPageTimeline(
 /**
  * Hand each part of the payload to the reader that asks it. Call it before any
  * reader's effect runs (a layout effect of the page), so each reader joins its
- * part instead of reading. Idempotent for one payload.
+ * part instead of reading. Idempotent for one payload. The record's field
+ * projection and data lock are read off `payload`, every other part off
+ * `followUp` (objectstack#41788).
  */
 export function seedRecordPageReaders(args: {
+  /** The answer that carries the record, its field projection and its data lock. */
   payload: Promise<RecordPagePayload | null>;
+  /**
+   * objectstack#41788 — the answer that carries every other part (the related
+   * lists, the verdicts, the approvals and the attachments): the open's
+   * follow-up request. Absent, `payload` carries them too.
+   */
+  followUp?: Promise<RecordPagePayload | null>;
   objectName: string;
   recordId: string;
   principal: string | null;
@@ -431,6 +503,8 @@ export function seedRecordPageReaders(args: {
   attachments?: number;
 }): void {
   const { payload, objectName, recordId, principal } = args;
+  // objectstack#41788 — the parts the first paint does not wait on.
+  const followUp = args.followUp ?? payload;
   // A seeded part nobody asks for (a reader already reading, or none mounted)
   // must not surface its refusal as an unhandled rejection; a reader that
   // joins it still sees the refusal.
@@ -439,7 +513,7 @@ export function seedRecordPageReaders(args: {
     return part;
   };
   args.related.forEach((list, index) => {
-    const read = payload.then((page) => {
+    const read = followUp.then((page) => {
       const answer = page?.related?.[index];
       if (!page || !answer || answer.error) throw refusal(answer?.error, `No answer for ${list.object}`);
       return { total: answer.total ?? 0, rows: answer.records ?? [] };
@@ -455,7 +529,7 @@ export function seedRecordPageReaders(args: {
     );
   });
   for (const operation of args.explain) {
-    const decision = quiet(payload.then((page) => {
+    const decision = quiet(followUp.then((page) => {
       const answer = page?.explain?.[operation];
       return isRefused(answer) ? undefined : answer;
     }));
@@ -487,7 +561,7 @@ export function seedRecordPageReaders(args: {
       recordId,
       undefined,
       args.attachments,
-      payload.then((page) => {
+      followUp.then((page) => {
         const part = page?.attachments;
         if (!page || !part) return { total: 0, rows: [] };
         if (isRefused(part)) {
@@ -500,7 +574,7 @@ export function seedRecordPageReaders(args: {
     );
   }
   if (args.approvals) {
-    seedRecordApprovals(objectName, recordId, quiet(payload.then((page) => {
+    seedRecordApprovals(objectName, recordId, quiet(followUp.then((page) => {
       const answer = page?.approvals;
       if (!page || !answer) throw refusal(undefined, 'No approvals answer');
       if (isRefused(answer)) throw refusal(answer.error, 'Approvals refused');
@@ -508,6 +582,8 @@ export function seedRecordPageReaders(args: {
     })), args.dataLock ? quiet(payload.then((page): DataRecordLock | null => {
       // objectstack#37773 — the data lock rides the approvals read the hook
       // publishes, so the header's Edit and Delete never draw between the two.
+      // objectstack#41788 — it is the first request's part, and the hook
+      // publishes it with the follow-up's approvals answer.
       const answer = page?.dataLock;
       if (!page || !answer) return null;
       if (isRefused(answer)) throw refusal(answer.error, 'Data lock refused');

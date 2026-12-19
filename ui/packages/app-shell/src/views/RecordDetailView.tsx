@@ -59,8 +59,9 @@ import {
   RECORD_PAGE_ATTACHMENT_ROWS,
   recordPageActivity,
   recordPageComments,
+  recordPageFirstPaintRequestOf,
+  recordPageFollowUpRequestOf,
   recordPageRelatedLists,
-  recordPageRequestOf,
   recordPageStreamsRequestOf,
   recordPageTimeline,
   seedRecordPageReaders,
@@ -1147,7 +1148,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const recordPageRead = useRef<{
     recordKey: string;
     generation: number;
+    /** objectstack#41788 — the first request's answer: the record, its field projection and its data lock. */
     payload: Promise<RecordPagePayload | null>;
+    /**
+     * objectstack#41788 — the follow-up's answer: every other part the open
+     * asked (the related lists, the verdicts, the approvals and the streams),
+     * sent once `payload` answered.
+     */
+    parts: Promise<RecordPagePayload | null>;
     /**
      * objectstack#28470 — the feed's record (`object:id`, the thread id) and
      * which of its reads the payload answers: the feed effect takes those
@@ -2490,18 +2498,32 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     perms,
     userId: perms.userId,
   });
-  const recordWriteAllowed = useRecordEditable(
+  //
+  // objectstack#41788 — the verdicts are parts of the open's follow-up request,
+  // which the page sends after the record has painted. While a verdict is on
+  // the wire for the first time (`'checking'`), or the approval read the same
+  // affordances read has not answered, Edit and Delete are drawn disabled with
+  // a reason and the fields offer no in-place edit: an affordance is never
+  // offered and then withdrawn. Every other uncertainty still fails open.
+  const recordWriteVerdict = useRecordEditable(
     objectDef?.name,
     pureRecordId,
     'update',
     !!objectDef?.name && !!pureRecordId && !editOffByObject,
+    'checking',
   );
-  const recordDeleteAllowed = useRecordEditable(
+  const recordDeleteVerdict = useRecordEditable(
     objectDef?.name,
     pureRecordId,
     'delete',
     !!objectDef?.name && !!pureRecordId && !deleteOffByObject && !deletesThroughOwnDoor,
+    'checking',
   );
+  const recordWriteAllowed = recordWriteVerdict !== false;
+  const recordDeleteAllowed = recordDeleteVerdict !== false;
+  const approvalsChecking = approvals.loading && !approvals.answered;
+  const recordWriteChecking = recordWriteVerdict === 'checking' || approvalsChecking;
+  const recordDeleteChecking = recordDeleteVerdict === 'checking' || approvalsChecking;
 
   // [objectstack ADR-0142 D4] Claim — a record that SITS IN an ownership queue
   // (`owner_id` empty, `queue` set) offers its queue's members a Claim button.
@@ -2533,6 +2555,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // (`seedRecordPageReaders`) instead of asking. The record-load effect above
   // takes the record from it. Keyed on the plan's CONTENT (AGENTS.md #10).
   // An adapter without `getRecordPage` leaves every reader asking on its own.
+  // objectstack#41788 — the read is two requests of that route: the first
+  // carries the record, its field projection and its data lock, which is all
+  // the first paint waits on; the follow-up, sent once the first answered,
+  // carries every other part (`recordPagePayload.ts` says which reader joins
+  // which answer).
   //
   // objectstack#28546 — so does an approval request's OWN page. The payload is
   // the data API's read (`POST /data/{object}/{id}/page`), and a request is not
@@ -2652,11 +2679,24 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       return;
     }
     const plan = { ...JSON.parse(recordPagePlan), ...recordPageStreamsRef.current };
-    const payload = dataSource.getRecordPage(objectName, pureRecordId, recordPageRequestOf(plan));
+    // objectstack#41788 — the first paint waits on the first request alone:
+    // the record, its field projection and its data lock, the three cheapest
+    // reads on the server. Every other part is the follow-up's, sent once the
+    // first answered, so the first has the server and the link to itself (a
+    // page answer sent beside other requests on a slow link took several times
+    // as long). A record the first answers no row for (`null`, the record
+    // read's 404) is asked nothing more; a refused first refuses the parts too.
+    const getRecordPage = dataSource.getRecordPage.bind(dataSource);
+    const payload = getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
+    const followUpRequest = recordPageFollowUpRequestOf(plan);
+    const parts = followUpRequest
+      ? payload.then((page) => (page ? getRecordPage(objectName, pureRecordId, followUpRequest) : null))
+      : payload;
     recordPageRead.current = {
       recordKey: JSON.stringify([objectName, pureRecordId, JSON.stringify(plan.expand)]),
       generation: recordPageGenerationRef.current,
       payload,
+      parts,
       feedKey: `${objectName}:${pureRecordId}`,
       discussion: plan.discussion === true,
       activity: plan.activity !== undefined,
@@ -2664,7 +2704,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       timeline: plan.timeline !== undefined,
       streams: { discussion: plan.discussion, activity: plan.activity, timeline: plan.timeline },
     };
-    seedRecordPageReaders({ payload, objectName, recordId: pureRecordId, principal: recordPagePrincipal, ...plan });
+    seedRecordPageReaders({ payload, followUp: parts, objectName, recordId: pureRecordId, principal: recordPagePrincipal, ...plan });
   }, [recordPagePlan, objectName, pureRecordId, dataSource, recordPagePrincipal]);
 
   // The records a pane step shows (objectstack#27056's `upcoming`; both
@@ -2687,12 +2727,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (typeof dataSource?.prefetchRecordPage !== 'function') return;
     let cancelled = false;
     // A neighbour's page asks the streams this one asks, so its prefetch does too.
-    const request = recordPageRequestOf({ ...JSON.parse(recordPagePlan), ...JSON.parse(recordPageStreamsKey) });
+    // objectstack#41788 — both of its open's requests, asked once this
+    // record's follow-up answered, so no prefetch shares the link with this
+    // open's own reads.
+    const plan = { ...JSON.parse(recordPagePlan), ...JSON.parse(recordPageStreamsKey) };
+    const requests = [recordPageFirstPaintRequestOf(plan), recordPageFollowUpRequestOf(plan)].filter((r) => r !== null);
     const prefetch = () => {
       if (cancelled) return;
-      for (const upcomingId of upcomingKey.split('\n')) dataSource.prefetchRecordPage!(objectName, upcomingId, request);
+      for (const upcomingId of upcomingKey.split('\n')) {
+        for (const request of requests) dataSource.prefetchRecordPage!(objectName, upcomingId, request);
+      }
     };
-    opened.payload.then(prefetch, prefetch);
+    opened.parts.then(prefetch, prefetch);
     return () => {
       cancelled = true;
     };
@@ -3365,7 +3411,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           ? held.payload
           : dataSource.getRecordPage(objectName, pureRecordId, recordPageStreamsRequestOf(openedHere.streams));
         feedStreamsReread.current = { feedKey: threadId, generation, payload };
-        fromPage = { ...openedHere, payload };
+        fromPage = { ...openedHere, parts: payload };
       } else {
         fromPage = null;
       }
@@ -3392,7 +3438,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // when this open asked it, else directly.
     const commentsRead = !feedsEnabled || (retrying && !retrying.has('comments'))
       ? null
-      : discussion.readComments(fromPage?.discussion ? recordPageComments(fromPage.payload) : null);
+      : discussion.readComments(fromPage?.discussion ? recordPageComments(fromPage.parts) : null);
     if (commentsRead) inFlight.push(commentsRead);
 
     // M10.11: Fetch sys_activity rows for this record and merge into the
@@ -3435,7 +3481,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // objectstack#28470 — the payload's activity: the newest rows it
         // asked (the window, or the 动态 panel's, objectstack#28737), the
         // actor expanded.
-        ? recordPageActivity(fromPage.payload)
+        ? recordPageActivity(fromPage.parts)
         : dataSource.find('sys_activity', activityWindowQuery(objectName, pureRecordId));
     // objectstack#28737 — the stream's count, when the payload asked it.
     // Collected with the reads, so the panel leaves its loading state with the
@@ -3444,7 +3490,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (retrying) {
       // A Retry keeps the stream's count as it stands.
     } else if (fromPage?.timeline) {
-      inFlight.push(recordPageTimeline(fromPage.payload).then((count) => {
+      inFlight.push(recordPageTimeline(fromPage.parts).then((count) => {
         setTimelineCountByRecord(prev => ({ ...prev, [threadId]: count }));
       }));
     } else {
@@ -4351,6 +4397,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     if (affordances.edit && (!approvalLocked || recordClosed) && !recordEditState) {
       const editOff = approvalLocked || recordClosed || editDisabledByPredicate || editLockedByState;
+      // objectstack#41788 — off, with its reason, while the verdicts it reads
+      // are on their way; any other reason for "off" speaks first.
+      const editChecking = recordWriteChecking && !editOff;
       // objectstack#35135 — the reason a predicate-disabled Edit gives. The
       // approval band and the state-lock badge explain their own locks, so
       // the generic sentence is spoken only when `edit.disabledWhen` is what
@@ -4360,7 +4409,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ? closedLockReason
         : editDisabledByPredicate && !approvalLocked && !editLockedByState
           ? predicateDisabledReason
-          : undefined;
+          : editChecking
+            ? String(t('grid.readOnlyReason.checking', { defaultValue: 'Checking whether this record can be edited…' }))
+            : undefined;
       // Single primary Edit CTA → opens the full record form. Inline editing
       // is no longer a standalone header button; it is entered by
       // double-clicking a field (or its hover pencil) in the record body,
@@ -4414,7 +4465,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // edit form is a third reason for the same off, explained beside the
         // header by the `editLockedByState` badge, as the lock band explains
         // the approval lock.
-        disabled: editOff,
+        disabled: editOff || editChecking,
         // `page:header` draws a host action's own `disabledReason` as the
         // button's tooltip and accessible description, and as the second
         // line of its `⋯` entry (the phone bar's, where an off Edit goes).
@@ -4584,6 +4635,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // the only thing that greys Delete, so it carries the same generic
         // reason as Edit (objectstack#35135).
         ...(deleteDisabledByPredicate ? { disabled: true, disabledReason: predicateDisabledReason } : null),
+        // objectstack#41788 — off, with its reason, while the verdict and the
+        // lock it reads are on their way.
+        ...(!deleteDisabledByPredicate && recordDeleteChecking
+          ? { disabled: true, disabledReason: String(t('actionDialog.preflight.loading', { defaultValue: 'Checking with the server…' })) }
+          : null),
         onClick: async () => {
           // objectui#11695 — the list's delete copy, from the one shared core
           // (`recordDelete.confirmCopy`): the title names this record by the
@@ -5314,6 +5370,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
             && recordWriteAllowed
+            && !recordWriteChecking
             && !approvalLocked
             && !recordClosed
             && editVisible

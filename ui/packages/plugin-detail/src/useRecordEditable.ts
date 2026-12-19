@@ -374,15 +374,46 @@ export function seedRecordVerdict(
   void startVerdict(key, objectName, recordId, () => decision);
 }
 
+/**
+ * objectstack#41788 — what {@link useRecordEditable} answers, when its caller
+ * passes `'checking'`, while the question is still on its way to the explain
+ * engine for the first time: not yet an answer, and not an uncertainty to fail
+ * open on. A header draws the affordance disabled, with a reason, until the
+ * verdict arrives, so it is never offered and then withdrawn.
+ */
+export type RecordVerdictChecking = 'checking';
+
+export function useRecordEditable(
+  objectName: string | undefined,
+  recordId: string | undefined,
+  operation?: RecordOperation,
+  enabled?: boolean,
+): boolean;
+/**
+ * The same answer, except while the question is on the wire for the first
+ * time: `'checking'` then ({@link RecordVerdictChecking}). Every other
+ * uncertainty still fails open, and so does a re-check a data change asked
+ * once the key was answered.
+ */
+export function useRecordEditable(
+  objectName: string | undefined,
+  recordId: string | undefined,
+  operation: RecordOperation,
+  enabled: boolean,
+  whileAsking: RecordVerdictChecking,
+): boolean | RecordVerdictChecking;
 export function useRecordEditable(
   objectName: string | undefined,
   recordId: string | undefined,
   operation: RecordOperation = 'update',
   enabled = true,
-): boolean {
+  whileAsking?: RecordVerdictChecking,
+): boolean | RecordVerdictChecking {
+  const { verdict, asking } = useRecordVerdictState(objectName, recordId, operation, enabled);
+  if (asking && whileAsking) return whileAsking;
   // Fail-open: every uncertainty — not asked, not answered yet, answered
   // nothing usable — reads as allowed, and the server does its job.
-  return useRecordVerdict(objectName, recordId, operation, enabled) ?? true;
+  return verdict ?? true;
 }
 
 /**
@@ -404,6 +435,23 @@ export function useRecordVerdict(
   operation: RecordOperation = 'update',
   enabled = true,
 ): boolean | undefined {
+  return useRecordVerdictState(objectName, recordId, operation, enabled).verdict;
+}
+
+/**
+ * {@link useRecordVerdict}'s verdict, and whether its question is on the wire
+ * for the FIRST time (`asking`, objectstack#41788): asked (enabled, an object
+ * and a record), and no answer has settled for this key since it was asked —
+ * not a verdict, nor one of the fail-open outcomes. A re-check a data change
+ * asks of an answered key is not `asking`: the key was answered, and holds the
+ * fail-open reading while it is asked again, as before.
+ */
+function useRecordVerdictState(
+  objectName: string | undefined,
+  recordId: string | undefined,
+  operation: RecordOperation,
+  enabled: boolean,
+): { verdict: boolean | undefined; asking: boolean } {
   // [objectui#5683] The acting user, or `null` when the client has no answer —
   // a standalone embed with no provider, an anonymous session, or a load still
   // in flight. `usePermissions()` degrades to the no-provider value rather than
@@ -423,6 +471,10 @@ export function useRecordVerdict(
   const [verdict, setVerdict] = React.useState<boolean | undefined>(() =>
     key && verdictCache.has(key) ? verdictCache.get(key)! : undefined,
   );
+  // The key whose question has settled at least once, answered or not.
+  const [settledKey, setSettledKey] = React.useState<string | null>(() =>
+    key && verdictCache.has(key) ? key : null,
+  );
   // Read the context directly (not `useSchemaContext`, which throws when no
   // provider is mounted): a standalone `detail:view` embed has no host fetch
   // and must still degrade to the global one rather than crash the render.
@@ -436,6 +488,7 @@ export function useRecordVerdict(
     }
     if (verdictCache.has(key)) {
       setVerdict(verdictCache.get(key)!);
+      setSettledKey(key);
       return;
     }
     // No answer for THIS key yet. Whatever is on screen was computed for a
@@ -447,14 +500,17 @@ export function useRecordVerdict(
     let cancelled = false;
     // Asked once per key however many mounts ask it at once (objectui#11699).
     void askVerdict(key, objectName, recordId, operation, apiFetch).then((answer) => {
-      if (answer !== undefined && !cancelled) setVerdict(answer);
+      if (cancelled) return;
+      if (answer !== undefined) setVerdict(answer);
+      setSettledKey(key);
     });
     return () => {
       cancelled = true;
     };
   }, [key, principal, objectName, recordId, operation, enabled, apiFetch, invalidationNonce]);
 
-  return verdict;
+  const asking = enabled && !!objectName && !!recordId && verdict === undefined && settledKey !== key;
+  return { verdict, asking };
 }
 
 /**
