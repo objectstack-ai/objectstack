@@ -149,3 +149,63 @@ describe('useRecordEditable', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * objectstack#41788 — the record page sends its verdicts after the record has
+ * painted, so a header asks to SEE a question still on the wire for the first
+ * time (`'checking'`) instead of failing open on it: an Edit offered then
+ * withdrawn is the defect. Every other uncertainty still fails open, and the
+ * two-argument form is unchanged.
+ */
+describe('useRecordEditable — a question on the wire is "checking" when the caller asks to see it (objectstack#41788)', () => {
+  beforeEach(() => {
+    __clearRecordEditableCache();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** An explain read the test answers by hand. */
+  function heldExplain() {
+    let answer: (body: unknown, ok?: boolean) => void = () => undefined;
+    const fetchMock = vi.fn(() => new Promise((resolve) => {
+      answer = (body, ok = true) => resolve({ ok, json: async () => body });
+    })) as any;
+    return { fetchMock, answer: (body: unknown, ok?: boolean) => answer(body, ok) };
+  }
+
+  it('reads "checking" from the first render until the verdict arrives, then the verdict', async () => {
+    const held = heldExplain();
+    vi.stubGlobal('fetch', held.fetchMock);
+    const { result } = renderHook(() => useRecordEditable('note', 'r1', 'update', true, 'checking'));
+    expect(result.current).toBe('checking');
+    await waitFor(() => expect(held.fetchMock).toHaveBeenCalledTimes(1));
+    expect(result.current).toBe('checking');
+    held.answer({ allowed: true, record: { recordId: 'r1', visible: false } });
+    await waitFor(() => expect(result.current).toBe(false));
+  });
+
+  it('an answer that is no verdict ends the check and fails open', async () => {
+    const held = heldExplain();
+    vi.stubGlobal('fetch', held.fetchMock);
+    const { result } = renderHook(() => useRecordEditable('note', 'r1', 'update', true, 'checking'));
+    await waitFor(() => expect(held.fetchMock).toHaveBeenCalledTimes(1));
+    held.answer({}, false);
+    await waitFor(() => expect(result.current).toBe(true));
+  });
+
+  it('a question not asked (disabled, or no record) is never "checking"', () => {
+    vi.stubGlobal('fetch', heldExplain().fetchMock);
+    expect(renderHook(() => useRecordEditable('note', 'r1', 'update', false, 'checking')).result.current).toBe(true);
+    expect(renderHook(() => useRecordEditable('note', undefined, 'update', true, 'checking')).result.current).toBe(true);
+  });
+
+  it('CONTROL: without the fifth argument a question on the wire fails open, as before', async () => {
+    const held = heldExplain();
+    vi.stubGlobal('fetch', held.fetchMock);
+    const { result } = renderHook(() => useRecordEditable('note', 'r1'));
+    expect(result.current).toBe(true);
+    await waitFor(() => expect(held.fetchMock).toHaveBeenCalledTimes(1));
+    expect(result.current).toBe(true);
+  });
+});

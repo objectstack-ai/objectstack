@@ -39,6 +39,16 @@
  *     so the page asks only the activity rows the 动态 panel draws
  *     (objectstack#28737).
  *
+ * objectstack#41788 — the read goes out as two requests of the same route. The
+ * first carries what the first paint waits on — the record, its field
+ * projection and its data lock (`recordPageFirstPaintRequestOf`) — and the
+ * fields draw from its answer alone. The follow-up carries every other part
+ * (`recordPageFollowUpRequestOf`) and is sent once the first answered, so the
+ * first has the server and the link to itself. Each reader above joins the
+ * answer that carries its part; the header's verdicts are pending until the
+ * follow-up answers, and the header draws Edit and Delete disabled while they
+ * are (`useRecordEditable`'s `'checking'`).
+ *
  * Each related list names the lookups of its rows to resolve (`expand`), as
  * the list's own read does, so the rows carry the names the list draws and no
  * name lookup follows the payload (objectstack#28470).
@@ -59,8 +69,9 @@
  * the fiftieth.
  */
 
+import { useEffect, useRef } from 'react';
 import { RelatedCountStore } from '@object-ui/components';
-import { isApiAccessDeniedError, toFilterNode } from '@object-ui/core';
+import { buildExpandFields, isApiAccessDeniedError, toFilterNode } from '@object-ui/core';
 import {
   COMPACT_RELATED_ROWS,
   normalizeRelatedListSort,
@@ -82,6 +93,7 @@ import {
   type ApprovalRequestLite,
   type DataRecordLock,
 } from '../hooks/useRecordApprovals.js';
+import { SYS_APPROVAL_REQUEST_OBJECT } from './recordApprovalActions.js';
 
 /** The most related lists one payload names (the route's own cap). */
 const MAX_RELATED = 50;
@@ -294,6 +306,187 @@ export function recordPageRequestOf(plan: {
   };
 }
 
+/** What a record page asks when it opens: the plan {@link recordPageRequestOf} lowers. */
+export type RecordPagePlan = Parameters<typeof recordPageRequestOf>[0];
+
+/**
+ * objectstack#41788 — the open's FIRST request: what the page's first paint
+ * waits on, and nothing else. The record with its `$expand`, the caller's
+ * field projection of it (which fields the details block draws and which it
+ * may edit in place) and its data lock (whether it is closed): on the server
+ * the three cheapest reads, so the fields paint without waiting on the slower
+ * parts. Every other part the plan asks is {@link recordPageFollowUpRequestOf}'s.
+ */
+export function recordPageFirstPaintRequestOf(plan: RecordPagePlan): RecordPageRequest {
+  return recordPageRequestOf({
+    expand: plan.expand,
+    related: [],
+    explain: [],
+    fieldAccess: plan.fieldAccess,
+    approvals: false,
+    ...(plan.dataLock ? { dataLock: true } : {}),
+  });
+}
+
+/** The field-level read verdict the record's `$expand` is gated by (`usePermissions`). */
+export interface RecordExpandPermissions {
+  isLoaded?: boolean;
+  checkField(objectName: string, field: string, action: 'read'): boolean;
+}
+
+/**
+ * The relations a record page asks its record with (`$expand`): every declared
+ * reference of the object, less those the caller may not read once the
+ * permission answer is in (objectui#7230; an unanswered policy filters
+ * nothing). The record page's record-load effect and its first request read
+ * it, and so does the record route's start of that request
+ * ({@link recordRouteFirstPaintRequestOf}), so the two are one request.
+ */
+export function recordPageRecordExpandOf(
+  objectName: string | undefined,
+  objectDef: { fields?: Record<string, any> | null } | null | undefined,
+  perms: RecordExpandPermissions | null | undefined,
+): string[] {
+  const expandable = buildExpandFields(objectDef?.fields);
+  return !objectName || !perms?.isLoaded
+    ? expandable
+    : expandable.filter((f) => perms.checkField(objectName, f, 'read'));
+}
+
+/** Whether a record page asks its field projection with the record: the adapter can answer one. */
+export function recordPageAsksFieldAccess(dataSource: unknown): boolean {
+  return typeof (dataSource as { getRecordFieldAccess?: unknown } | null | undefined)?.getRecordFieldAccess === 'function';
+}
+
+/**
+ * objectstack#41788 — the open's first request as the RECORD ROUTE starts it,
+ * before the page mounts: the same request the page sends
+ * ({@link recordPageFirstPaintRequestOf} over the same expand, field projection
+ * and data lock), so the adapter's `getRecordPage` joins the route's
+ * `prefetchRecordPage` and one request goes out. The route starts it once the
+ * object's definition is in hand, without waiting for the page list the page
+ * waits for. `null` where the page asks no payload: an approval request's
+ * page (objectstack#28546), or an adapter without both doors.
+ */
+export function recordRouteFirstPaintRequestOf(args: {
+  objectName: string;
+  objectDef: { fields?: Record<string, any> | null } | null | undefined;
+  perms: RecordExpandPermissions | null | undefined;
+  dataSource: unknown;
+}): RecordPageRequest | null {
+  const { objectName, objectDef, perms, dataSource } = args;
+  const host = dataSource as { getRecordPage?: unknown; prefetchRecordPage?: unknown } | null | undefined;
+  if (!objectDef || objectName === SYS_APPROVAL_REQUEST_OBJECT) return null;
+  if (typeof host?.getRecordPage !== 'function' || typeof host.prefetchRecordPage !== 'function') return null;
+  return recordPageFirstPaintRequestOf({
+    expand: recordPageRecordExpandOf(objectName, objectDef, perms),
+    related: [],
+    explain: [],
+    fieldAccess: recordPageAsksFieldAccess(dataSource),
+    approvals: false,
+    dataLock: true,
+  });
+}
+
+type RecordPagePrefetchHost = {
+  prefetchRecordPage(objectName: string, recordId: string, request: RecordPageRequest): void;
+};
+
+/**
+ * objectstack#41788 — the record route starts its page's first request
+ * itself, as soon as the route's object definition is in hand.
+ *
+ * A record route's slot waits for the route's metadata buckets (`object` and
+ * `page`, `appRouteMetadataReads.ts`) and its object scope before
+ * `RecordDetailView` mounts, and the page sent its first request (the record,
+ * its field projection and its data lock) only once mounted. Measured under
+ * 600 ms of latency, the request left about 720 ms after the click, behind
+ * `GET /meta/page`, which the record itself does not need. So the route
+ * (`AppContent`) asks it through the adapter's `prefetchRecordPage`, built by
+ * {@link recordRouteFirstPaintRequestOf} over the definition, permission answer
+ * and adapter the page reads, so it is the page's request byte for byte: the
+ * page's `getRecordPage` takes it when it mounts, and one first request goes
+ * out.
+ *
+ * The definition is one the console already holds, never an extra read: the
+ * route's own objects (its scope, or the registry the route reads); the one
+ * the read started beside the page list holds (`routeObject`, the scope's
+ * pending arm); or the one an earlier route of the same app held (the list the
+ * record is opened from). Until one is in hand the request waits for it, not
+ * for the page list. Asked once per open: a re-render asks nothing again, and
+ * a request the page already has on the wire is not asked twice (the adapter
+ * joins it). A permission answer that narrows the expand after the ask asks
+ * again with the narrowed request, as the page's own read does.
+ */
+export function useRecordRouteFirstPaint(args: {
+  dataSource: unknown;
+  /** The app the route is in: definitions held from earlier routes are this app's. */
+  appKey: string | undefined;
+  /** The record the route opens as a page (`recordPageRouteRecord`), or none. */
+  record: { objectName: string; recordId: string } | undefined;
+  /** The objects the route reads (`AppContent`'s `allObjects`). */
+  objects: readonly any[];
+  /** The scope's definition of the route's object, read before the scope settled. */
+  routeObject?: unknown;
+  perms: RecordExpandPermissions;
+}): void {
+  const { dataSource, appKey, record, objects, routeObject, perms } = args;
+  // The definitions earlier routes of this app held, by name: the list a
+  // record is opened from holds the record's object while the route waits.
+  const held = useRef<{ app: string | undefined; byName: Map<string, unknown> }>({ app: undefined, byName: new Map() });
+  useEffect(() => {
+    if (held.current.app !== appKey) held.current = { app: appKey, byName: new Map() };
+    for (const o of objects) if (typeof o?.name === 'string') held.current.byName.set(o.name, o);
+  }, [appKey, objects]);
+  type Definition = { name?: unknown; fields?: Record<string, any> | null };
+  const objectName = record?.objectName;
+  const recordId = record?.recordId;
+  let objectDef: Definition | undefined;
+  if (objectName) {
+    objectDef =
+      (objects.find((o) => o?.name === objectName) as Definition | undefined) ??
+      ((routeObject as Definition | undefined)?.name === objectName ? (routeObject as Definition) : undefined) ??
+      (held.current.app === appKey ? (held.current.byName.get(objectName) as Definition | undefined) : undefined);
+  }
+  const request = objectName && objectDef ? recordRouteFirstPaintRequestOf({ objectName, objectDef, perms, dataSource }) : null;
+  const requestKey = request ? JSON.stringify(request) : '';
+  useEffect(() => {
+    if (!objectName || !recordId || !requestKey) return;
+    (dataSource as RecordPagePrefetchHost).prefetchRecordPage(objectName, recordId, JSON.parse(requestKey));
+  }, [dataSource, objectName, recordId, requestKey]);
+}
+
+/**
+ * objectstack#41788 — the open's FOLLOW-UP request: every part of the plan the
+ * first paint does not wait on — the related lists, the header's verdicts, the
+ * approval state and the record's streams — as one request, sent once the
+ * first answered. `null` when the plan asks none of them. It names no
+ * `$expand`: the route reads the record again as the read gate of the parts
+ * (a record the caller cannot read refuses the whole request), and the page
+ * draws the first request's record, so the cheapest read of it serves.
+ */
+export function recordPageFollowUpRequestOf(plan: RecordPagePlan): RecordPageRequest | null {
+  const followUp: RecordPagePlan = {
+    expand: [],
+    related: plan.related,
+    explain: plan.explain,
+    fieldAccess: false,
+    approvals: plan.approvals,
+    ...(plan.discussion ? { discussion: true } : {}),
+    ...(plan.activity !== undefined ? { activity: plan.activity } : {}),
+    ...(plan.attachments !== undefined ? { attachments: plan.attachments } : {}),
+    ...(plan.timeline ? { timeline: plan.timeline } : {}),
+  };
+  const asks = followUp.related.length > 0
+    || followUp.explain.length > 0
+    || followUp.approvals
+    || followUp.discussion === true
+    || followUp.activity !== undefined
+    || followUp.attachments !== undefined
+    || followUp.timeline !== undefined;
+  return asks ? recordPageRequestOf(followUp) : null;
+}
+
 /** The record's streams a page asked when it opened (objectstack#30035): the feed's parts of its plan. */
 export interface RecordPageStreamsAsk {
   discussion?: boolean;
@@ -414,10 +607,19 @@ export function recordPageTimeline(
 /**
  * Hand each part of the payload to the reader that asks it. Call it before any
  * reader's effect runs (a layout effect of the page), so each reader joins its
- * part instead of reading. Idempotent for one payload.
+ * part instead of reading. Idempotent for one payload. The record's field
+ * projection and data lock are read off `payload`, every other part off
+ * `followUp` (objectstack#41788).
  */
 export function seedRecordPageReaders(args: {
+  /** The answer that carries the record, its field projection and its data lock. */
   payload: Promise<RecordPagePayload | null>;
+  /**
+   * objectstack#41788 — the answer that carries every other part (the related
+   * lists, the verdicts, the approvals and the attachments): the open's
+   * follow-up request. Absent, `payload` carries them too.
+   */
+  followUp?: Promise<RecordPagePayload | null>;
   objectName: string;
   recordId: string;
   principal: string | null;
@@ -431,6 +633,8 @@ export function seedRecordPageReaders(args: {
   attachments?: number;
 }): void {
   const { payload, objectName, recordId, principal } = args;
+  // objectstack#41788 — the parts the first paint does not wait on.
+  const followUp = args.followUp ?? payload;
   // A seeded part nobody asks for (a reader already reading, or none mounted)
   // must not surface its refusal as an unhandled rejection; a reader that
   // joins it still sees the refusal.
@@ -439,7 +643,7 @@ export function seedRecordPageReaders(args: {
     return part;
   };
   args.related.forEach((list, index) => {
-    const read = payload.then((page) => {
+    const read = followUp.then((page) => {
       const answer = page?.related?.[index];
       if (!page || !answer || answer.error) throw refusal(answer?.error, `No answer for ${list.object}`);
       return { total: answer.total ?? 0, rows: answer.records ?? [] };
@@ -455,7 +659,7 @@ export function seedRecordPageReaders(args: {
     );
   });
   for (const operation of args.explain) {
-    const decision = quiet(payload.then((page) => {
+    const decision = quiet(followUp.then((page) => {
       const answer = page?.explain?.[operation];
       return isRefused(answer) ? undefined : answer;
     }));
@@ -487,7 +691,7 @@ export function seedRecordPageReaders(args: {
       recordId,
       undefined,
       args.attachments,
-      payload.then((page) => {
+      followUp.then((page) => {
         const part = page?.attachments;
         if (!page || !part) return { total: 0, rows: [] };
         if (isRefused(part)) {
@@ -500,7 +704,7 @@ export function seedRecordPageReaders(args: {
     );
   }
   if (args.approvals) {
-    seedRecordApprovals(objectName, recordId, quiet(payload.then((page) => {
+    seedRecordApprovals(objectName, recordId, quiet(followUp.then((page) => {
       const answer = page?.approvals;
       if (!page || !answer) throw refusal(undefined, 'No approvals answer');
       if (isRefused(answer)) throw refusal(answer.error, 'Approvals refused');
@@ -508,6 +712,8 @@ export function seedRecordPageReaders(args: {
     })), args.dataLock ? quiet(payload.then((page): DataRecordLock | null => {
       // objectstack#37773 — the data lock rides the approvals read the hook
       // publishes, so the header's Edit and Delete never draw between the two.
+      // objectstack#41788 — it is the first request's part, and the hook
+      // publishes it with the follow-up's approvals answer.
       const answer = page?.dataLock;
       if (!page || !answer) return null;
       if (isRefused(answer)) throw refusal(answer.error, 'Data lock refused');

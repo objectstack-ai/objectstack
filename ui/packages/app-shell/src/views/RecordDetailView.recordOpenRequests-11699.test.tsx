@@ -131,6 +131,8 @@ import { MetadataCtx } from '@object-ui/react';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const BASE = 'http://test.local';
 const OBJECT = 'os_11699_task';
@@ -194,8 +196,11 @@ function json(body: unknown): Response {
 
 const RECORD_GET = `/api/v1/data/${OBJECT}/${REC}`;
 const PAGE = `${RECORD_GET}/page`;
-const isPayloadRead = (h: Held) => h.method === 'POST' && h.path === PAGE;
-const isRecordRead = (h: Held) => isPayloadRead(h) || (h.method === 'GET' && h.path.startsWith(`/api/v1/data/${OBJECT}`));
+/** Either of the open's page requests (objectstack#41788: the first paint's, then its follow-up). */
+const isPageRequest = (h: Held) => h.method === 'POST' && h.path === PAGE;
+/** The first paint's page request: the one that carries the record the page draws (no approvals part). */
+const isPayloadRead = (h: Held) => isPageRequest(h) && JSON.parse(h.body ?? '{}').approvals !== true;
+const isRecordRead = (h: Held) => isPageRequest(h) || (h.method === 'GET' && h.path.startsWith(`/api/v1/data/${OBJECT}`));
 /**
  * The page's own read: the open's payload, or `findOne` with `$expand`, which
  * goes out as a one-row `populate` list read.
@@ -212,7 +217,7 @@ const pageReads = (held: Held[]) => held.filter(isPageRecordRead);
 
 /** Answer a held request the way the platform would. */
 function answerFor(h: Held): unknown {
-  if (isPayloadRead(h)) {
+  if (isPageRequest(h)) {
     const asked = JSON.parse(h.body ?? '{}');
     return {
       success: true,
@@ -411,12 +416,12 @@ describe('record page open: one record GET and one explain per distinct question
     expect(pageReads(held)).toHaveLength(1);
     expect(expansionOf(pageReads(held)[0])).toEqual(['assignee', 'project']);
 
-    // objectstack#27627 — the questions ride the page's read; none is asked
-    // on its own.
+    // objectstack#27627 — the questions ride the page's read (objectstack#41788:
+    // its follow-up); none is asked on its own.
     const explains = held.filter((h) => h.method === 'POST' && h.path.endsWith('/security/explain'));
     expect(explains).toHaveLength(0);
     const perQuestion = new Map<string, number>();
-    for (const h of pageReads(held)) {
+    for (const h of held.filter(isPageRequest)) {
       for (const operation of JSON.parse(h.body ?? '{}').explain ?? []) {
         const k = `${OBJECT}/${REC}/${operation}`;
         perQuestion.set(k, (perQuestion.get(k) ?? 0) + 1);
