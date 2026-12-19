@@ -10,6 +10,7 @@
     "AccessImpactPersonSchema": "security/AccessImpactPerson",
     "AccessImpactRequest": "security/AccessImpactRequest",
     "AccessImpactRequestSchema": "security/AccessImpactRequest",
+    "AccessImpactSource": "security/AccessImpactSource",
     "AccessImpactSourceSchema": "security/AccessImpactSource",
     "AccessMatrix": "security/AccessMatrix",
     "AccessMatrixEntry": "security/AccessMatrixEntry",
