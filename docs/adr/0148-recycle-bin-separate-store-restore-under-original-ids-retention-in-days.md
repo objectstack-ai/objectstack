@@ -190,7 +190,18 @@ its master comes back with its master.
 - the **object's package was uninstalled** — the object no longer exists in the registry;
 - the **parent is in the bin** — the row's master-detail parent is not live but is the record of another entry; the
   refusal names that entry, and restoring it first lets this one through (added 2026-11-07 by the maintainer's ruling
-  on #30237, record [`6710220841`](https://github.com/objectstack-ai/objectstack/issues/30237#issuecomment-6710220841)).
+  on #30237, record [`6710220841`](https://github.com/objectstack-ai/objectstack/issues/30237#issuecomment-6710220841));
+- the **delete ended an approval the record is still marked as in** — a row of the entry is the record of an approval
+  the delete ended (a pending request cancelled `record_deleted`, or an approval between two of its steps marked
+  abandoned), and the snapshot row still reads `pending` in the field the approval node names as its
+  `approvalStatusField`; the refusal is `RESTORE_APPROVAL_CANCELLED` and names that row. An approval whose node names
+  no `approvalStatusField` is not judged: the platform judges only the status it writes, and an app that writes its
+  own status puts it back in the `beforeDelete` of the record the delete names — the record's own when it is deleted
+  itself; when it leaves through a cascade, the hook of the record that delete names, however many levels above it,
+  because the bin snapshots every cascade member before any member's own `beforeDelete` runs (added 2026-12-19 by the
+  maintainer's rulings on #41580, records
+  [`7837998442`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7837998442) and
+  [`7853980586`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7853980586)).
 
 Each refusal is a named code in the ADR-0112 envelope (#30235 names them; #30237 answers them and pins one test per
 refusal), so the Console and an AI caller read the reason, not a generic failure.
