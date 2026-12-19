@@ -5,7 +5,7 @@
 
 feat(spec,runtime): an AI route's `req.user` says what kind of principal is calling and whom an agent acts for
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 `AIRouteUser` (`@objectstack/spec/contracts`), the user an AI route handler receives, gains two optional members with the same words and meaning as the tool execution context's members of the same name:
