@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/client': patch
 '@object-ui/plugin-chatbot': patch
 ---
@@ -7,7 +7,7 @@
 fix(spec)!: an approved AI pending action whose execution fails answers the execution's own non-2xx, not a 200 with `status: 'failed'`
 
 Clause-②: no (narrowing)
-Metadata-protocol: none
+Metadata-protocol: narrowed
 
 <!-- adr-0087: registered ai-pending-action-approve-failure-answers-http -->
 
