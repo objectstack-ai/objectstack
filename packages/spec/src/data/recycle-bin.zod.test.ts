@@ -144,8 +144,8 @@ describe('the entry field contract (ADR-0148 D1)', () => {
 });
 
 describe('the restore refusals (ADR-0148 D2)', () => {
-  it('are four registered codes answering 409', () => {
-    expect(Object.values(RECYCLE_BIN_RESTORE_REFUSAL_CODES)).toHaveLength(4);
+  it('are registered codes answering 409', () => {
+    expect(RECYCLE_BIN_RESTORE_REFUSAL_CODES.approvalCancelled).toBe('RESTORE_APPROVAL_CANCELLED');
     for (const code of Object.values(RECYCLE_BIN_RESTORE_REFUSAL_CODES)) {
       expect(REGISTERED_ERROR_CODES).toContain(code);
     }

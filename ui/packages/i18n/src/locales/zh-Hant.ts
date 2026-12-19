@@ -4745,6 +4745,7 @@ const zhHant = {
       parentPurged: '無法恢復：它所屬的{{parent}}記錄已被永久刪除。',
       packageUninstalled: '無法恢復：提供「{{object}}」的軟體包已被解除安裝。',
       parentInRecycleBin: '暫時無法恢復：它所屬的{{parent}}記錄也在回收站中。請先恢復那條記錄。',
+      approvalCancelled: '無法恢復：要恢復的內容中有一條{{object}}記錄是在審批進行中被刪除的，那次審批已隨之取消。請重新建立這條{{object}}記錄並提交審批。',
       notFound: '這條記錄已不在回收站中，可能已被清除。',
       permissionDenied: '您沒有恢復這條記錄的權限。',
       notAvailable: '此部署未啟用回收站。',
