@@ -266,15 +266,22 @@ export type DriftOp =
    */
   | { type: 'manual_widen_varchar_to_text'; table: string; column: string; to: 'text'; from: string }
   /**
-   * [#41874] A MySQL-family table created before the exact text collation:
-   * its default or some text columns still fold case, accents or trailing
-   * spaces (`mysql-text-collation-drift.ts` reads, decides and converts).
-   * One op per TABLE, because one `ALTER TABLE` converts it whole; `column`
+   * REPORT ONLY (#41874). A MySQL-family table created before the exact text
+   * collation: its default or some text columns still fold case, accents or
+   * trailing spaces (`mysql-text-collation-drift.ts` reads it and builds the
+   * one `ALTER TABLE` that converts it, shown in the finding's message).
+   * One op per TABLE, because that one statement converts it whole; `column`
    * is the first drifting column (empty when only the table default
    * drifts), kept so renderers keyed on it keep working, and `columns`
-   * lists them all. `needs_confirm`: the conversion rewrites the table and
-   * is one-way in practice, and the ruling (record 7854025657) converts by
-   * an operator act only, never at boot.
+   * lists them all.
+   *
+   * ⛔ There is NO reconciler arm, deliberately, as for
+   * `manual_column_type_change`: the rulings (records 7854025657 and
+   * 7868849106, 「只提示,不提供命令」) leave the conversion to the operator,
+   * who runs the shown statement against the database. `applyDriftOpInPlace`
+   * matches no case, so the artifact-pinned boot and `os migrate apply`
+   * report the entry as not applied. `needs_confirm`, so
+   * the artifact-pinned boot warns about it and still starts.
    */
   | { type: 'convert_text_collation'; table: string; column: string; to: string; columns: string[] }
   /**

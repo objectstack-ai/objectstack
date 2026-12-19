@@ -10,9 +10,11 @@
  * creates from that release on. A table created earlier keeps the database
  * default (`utf8mb4_0900_ai_ci`, `utf8mb4_general_ci`), so on one database the
  * old tables fold case and accents and the new ones do not. The maintainer's
- * ruling (record 7854025657) moves the old ones by an operator act, never at
- * boot. This module is the read and the act; it decides nothing about WHEN the
- * act runs.
+ * rulings move the old ones by an operator act, never at boot (record
+ * 7854025657), and that act is the operator's own statement against the
+ * database: the platform reports each table with the statement that converts
+ * it and runs nothing (record 7868849106, 「只提示,不提供命令」). This module
+ * is the read and the report; nothing here alters a table.
  *
  * - {@link readTableTextCollationState} reads one table: its default
  *   collation, every text column's character set and collation, and the
@@ -31,8 +33,11 @@
  *   expression are kept as the server prints them, on both families (the
  *   catalog's DEFAULT spelling differs on MariaDB, which is why
  *   `mysql-column-restatement.ts` declines there; this does not read it).
- * - {@link convertTableTextCollation} runs it under a bounded metadata-lock
- *   wait, after reading the table again.
+ * - {@link detectTextCollationDriftEntries} is what the drift report calls:
+ *   one finding per drifting table, carrying that statement and
+ *   {@link TEXT_COLLATION_DRIFT_REMEDY}. The op it carries,
+ *   `convert_text_collation`, has no reconciler arm, so the boot, the
+ *   artifact-pinned boot and `os migrate apply` all report it as not applied.
  *
  * ## What blocks a table, and why the rest cannot fail
  *
@@ -297,55 +302,24 @@ export async function previewTextCollationConversion(knex: Runner, drift: TableT
   return tableTextCollationConversionSql(drift, await showCreateTable(knex, drift.table));
 }
 
-/** What {@link convertTableTextCollation} did to one table. */
-export type TextCollationConversionOutcome =
-  | { table: string; status: 'converted'; sql: string }
-  | { table: string; status: 'unchanged' }
-  | { table: string; status: 'blocked'; reasons: string[] };
-
 /**
- * Converts `table` to the exact collation, reading it again first: a table
- * already exact answers `unchanged`, a blocked one answers `blocked` with its
- * reasons and is not altered, and otherwise the one statement runs, on a
- * pinned connection whose metadata-lock wait is bounded to `lockWaitSeconds`
- * (restored after). A refused statement throws: the table is then as it was,
- * because one `ALTER TABLE` converts whole or not at all.
+ * The sentence every unblocked collation finding ends with. There is no
+ * command to name (ruling 7868849106): the operator runs the statement the
+ * finding shows. The docs page carries the steps.
  */
-export async function convertTableTextCollation(
-  knex: Knex,
-  table: string,
-  lockWaitSeconds: number,
-): Promise<TextCollationConversionOutcome> {
-  return knex.transaction(async (trx) => {
-    const to = await exactTextCollationTarget(trx);
-    const state = to === null ? undefined : await readTableTextCollationState(trx, table);
-    const drift = to === null || !state ? null : diffTableTextCollation(state, to);
-    if (!drift) return { table, status: 'unchanged' };
-    if (drift.blocked.length > 0) return { table, status: 'blocked', reasons: drift.blocked };
-    const sql = tableTextCollationConversionSql(drift, await showCreateTable(trx, table));
-    const prior = rowsOf(await trx.raw('SELECT @@session.lock_wait_timeout AS lw'))[0] ?? {};
-    await trx.raw('SET SESSION lock_wait_timeout = ?', [lockWaitSeconds]);
-    try {
-      await trx.raw(sql);
-    } finally {
-      try {
-        await trx.raw('SET SESSION lock_wait_timeout = ?', [Number(prior.lw ?? lockWaitSeconds)]);
-      } catch {
-        // Best-effort: never mask the refusal being thrown past this block.
-      }
-    }
-    return { table, status: 'converted', sql };
-  });
-}
+export const TEXT_COLLATION_DRIFT_REMEDY =
+  'ObjectStack does not run this statement: not at boot and not through "os migrate apply". To make text on this '
+  + 'table compare exactly, take a backup and run the statement above against the database yourself; '
+  + '"os migrate plan" stops listing the table once it is converted. Steps: https://objectstack.ai/docs/protocol/objectql/query-syntax';
 
 /**
  * The drift finding for one table, in the shape every other drift finding
  * travels: `type_mismatch`, `needs_confirm` (it rewrites the table and is
- * one-way in practice, so nothing applies it unattended), the statement in
- * the message, and `applyLimit` naming what blocks it. `remedy` is the
- * sentence that names the operator command.
+ * one-way in practice), the statement in the message, and `applyLimit`
+ * naming what blocks it. Report-only: no reconciler arm performs
+ * `convert_text_collation`, on any dialect.
  */
-export function textCollationDriftEntry(drift: TableTextCollationDrift, sql: string | undefined, remedy: string): ManagedDriftEntry {
+export function textCollationDriftEntry(drift: TableTextCollationDrift, sql: string | undefined, remedy: string = TEXT_COLLATION_DRIFT_REMEDY): ManagedDriftEntry {
   const from = [
     ...(drift.tableCollation !== null ? [`table default ${drift.tableCollation}`] : []),
     ...[...new Set(drift.columns.map((c) => c.collation))].map((co) => `${drift.columns.filter((c) => c.collation === co).length} text column(s) at ${co}`),
@@ -353,6 +327,9 @@ export function textCollationDriftEntry(drift: TableTextCollationDrift, sql: str
   const what =
     `${drift.table}: text compares by ${from}, which folds case, accents or trailing spaces, where a table created `
       + `now uses ${drift.to} and compares exactly.`;
+  const statement = sql
+    ? ` The statement that converts it: ${sql};`
+    : ' Its columns could not be read back from SHOW CREATE TABLE, so no statement is shown.';
   const entry: ManagedDriftEntry = {
     kind: 'type_mismatch',
     table: drift.table,
@@ -373,9 +350,47 @@ export function textCollationDriftEntry(drift: TableTextCollationDrift, sql: str
   };
   if (drift.blocked.length > 0) {
     entry.applyLimit = drift.blocked.join('; ');
-    entry.message = `${what} The conversion is BLOCKED: ${entry.applyLimit}. Nothing converts this table until that changes.`;
+    entry.message =
+      `${what} The conversion is BLOCKED: ${entry.applyLimit}.${statement} until the block is removed that statement is `
+        + 'refused (a foreign key) or changes more than the comparison (another character set). ObjectStack runs nothing on this table.';
     return entry;
   }
-  entry.message = `${what}${sql ? ` The conversion is one statement: ${sql}.` : ''} ${remedy}`;
+  entry.message = `${what}${statement} ${remedy}`;
   return entry;
+}
+
+/**
+ * Is `knex` a MySQL-family connection? The same spellings `SqlDriver` reads
+ * for `isMysql` (`mysql`, `mysql2`), read off the knex client here because
+ * the drift host carries the connection and not the driver's flags.
+ */
+export function isMysqlFamilyKnex(knex: Runner): boolean {
+  const client = (knex as any)?.client;
+  const dialect = String(client?.dialect ?? '');
+  const spelling = String(client?.config?.client ?? '');
+  return dialect === 'mysql' || spelling === 'mysql' || spelling === 'mysql2';
+}
+
+/**
+ * The collation findings for `tables`, as the drift report carries them: one
+ * read of the gate, then per table one {@link readTableTextCollationState}
+ * and, for a drifting table, its `SHOW CREATE TABLE` for the statement.
+ * Empty off the MySQL family and on a database the gate leaves at its
+ * default.
+ */
+export async function detectTextCollationDriftEntries(knex: Runner, tables: Iterable<string>): Promise<ManagedDriftEntry[]> {
+  if (!isMysqlFamilyKnex(knex)) return [];
+  const out: ManagedDriftEntry[] = [];
+  for (const drift of await detectTextCollationDrift(knex, tables)) {
+    let sql: string | undefined;
+    try {
+      sql = await previewTextCollationConversion(knex, drift);
+    } catch {
+      // A column the server's own definition does not start with its catalog
+      // type: the finding still stands, without a statement to run.
+      sql = undefined;
+    }
+    out.push(textCollationDriftEntry(drift, sql));
+  }
+  return out;
 }

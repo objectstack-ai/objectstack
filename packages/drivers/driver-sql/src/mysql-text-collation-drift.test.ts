@@ -7,26 +7,30 @@
  * CI; a MariaDB URL runs the same pins with MariaDB's collation).
  *
  * The live block works in its own database, created and dropped here, so no
- * other file's tables are read or converted.
+ * other file's tables are read or converted. Nothing in the module converts a
+ * table (rulings 7854025657 and 7868849106): the conversion pins run the
+ * statement the finding shows by hand, as an operator does.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import knexFactory from 'knex';
 import type { Knex } from 'knex';
 import {
-  convertTableTextCollation,
   detectTextCollationDrift,
+  detectTextCollationDriftEntries,
   diffTableTextCollation,
   exactTextCollationTarget,
   previewTextCollationConversion,
   readTableTextCollationState,
   showCreateColumnDefinitions,
   tableTextCollationConversionSql,
+  TEXT_COLLATION_DRIFT_REMEDY,
   textCollationDriftEntry,
   withExactCollation,
   type TableTextCollationState,
 } from './mysql-text-collation-drift.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
+import { SqlDriver } from './sql-driver.js';
 
 const BIN = 'utf8mb4_0900_bin';
 
@@ -106,17 +110,35 @@ describe('diffTableTextCollation', () => {
     expect(drift.blocked[1]).toContain('column code is CHARACTER SET latin1');
   });
 
-  it('the entry is needs_confirm with the statement and the remedy, or BLOCKED with an applyLimit and no remedy', () => {
+  it('the entry is report-only needs_confirm, with the statement and the remedy that tells the operator to run it', () => {
     const drift = diffTableTextCollation(state(), BIN)!;
-    const entry = textCollationDriftEntry(drift, 'ALTER TABLE `t` x', 'REMEDY.');
+    const entry = textCollationDriftEntry(drift, 'ALTER TABLE `t` x');
     expect(entry).toMatchObject({ category: 'needs_confirm', kind: 'type_mismatch', op: { type: 'convert_text_collation', to: BIN, columns: ['id', 'body'] } });
     expect(entry.applyLimit).toBeUndefined();
-    expect(entry.message).toContain('ALTER TABLE `t` x');
-    expect(entry.message.endsWith('REMEDY.')).toBe(true);
-    const blocked = textCollationDriftEntry({ ...drift, blocked: ['why'] }, undefined, 'REMEDY.');
-    expect(blocked.applyLimit).toBe('why');
+    expect(entry.message).toContain('The statement that converts it: ALTER TABLE `t` x;');
+    expect(entry.message.endsWith(TEXT_COLLATION_DRIFT_REMEDY)).toBe(true);
+    expect(TEXT_COLLATION_DRIFT_REMEDY).toContain('not at boot and not through "os migrate apply"');
+  });
+
+  it('a BLOCKED entry names the key in its applyLimit and message, still shows the statement, and offers no remedy', () => {
+    const drift = diffTableTextCollation(state({
+      foreignKeys: [{ name: 'fk_c', table: 'child', column: 'parent_id', referencedTable: 't', referencedColumn: 'id' }],
+    }), BIN)!;
+    const blocked = textCollationDriftEntry(drift, 'ALTER TABLE `t` x');
+    expect(blocked.applyLimit).toContain('foreign key fk_c');
     expect(blocked.message).toContain('BLOCKED');
-    expect(blocked.message).not.toContain('REMEDY.');
+    expect(blocked.message).toContain('fk_c (child.parent_id → t.id)');
+    expect(blocked.message).toContain('ALTER TABLE `t` x');
+    expect(blocked.message).not.toContain(TEXT_COLLATION_DRIFT_REMEDY);
+  });
+
+  it('CONTROL: off the MySQL family the reader answers nothing and runs no query', async () => {
+    const sqlite = knexFactory({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    try {
+      expect(await detectTextCollationDriftEntries(sqlite, ['t'])).toEqual([]);
+    } finally {
+      await sqlite.destroy();
+    }
   });
 });
 
@@ -211,10 +233,13 @@ describe.skipIf(!URL)('[#41874] collation drift on a live MySQL-family server', 
     expect(rowsOf(await knex.raw("SELECT id FROM old_t WHERE name = 'acme'"))).toHaveLength(1);
   });
 
-  it('apply converts; afterwards equality and uniqueness are exact, and nothing else moved', async () => {
+  it('the shown statement, run by hand, converts: equality and uniqueness are exact, nothing else moved, and the table reads no drift', async () => {
     const before = rowsOf(await knex.raw('SELECT id, HEX(name) AS n, HEX(body) AS b, HEX(name_hash) AS h FROM old_t ORDER BY id'));
-    const outcome = await convertTableTextCollation(knex, 'old_t', 30);
-    expect(outcome.status).toBe('converted');
+    const [entry] = await detectTextCollationDriftEntries(knex, ['old_t']);
+    // The statement is the one the finding's message shows, verbatim.
+    const shown = /The statement that converts it: (ALTER TABLE .*?);(?: |$)/.exec(entry!.message)?.[1];
+    expect(shown).toBeDefined();
+    await knex.raw(shown!);
     const s = (await readTableTextCollationState(knex, 'old_t'))!;
     expect(s.tableCollation).toBe(exact);
     for (const c of s.columns) expect(c.collation, c.name).toBe(exact);
@@ -236,15 +261,13 @@ describe.skipIf(!URL)('[#41874] collation drift on a live MySQL-family server', 
     await knex.raw('ALTER TABLE old_t ADD COLUMN later varchar(20)');
     expect((await readTableTextCollationState(knex, 'old_t'))!.columns.find((c) => c.name === 'later')!.collation).toBe(exact);
     // And the table is no longer drift.
-    expect(await detectTextCollationDrift(knex, ['old_t'])).toEqual([]);
-    expect((await convertTableTextCollation(knex, 'old_t', 30)).status).toBe('unchanged');
+    expect(await detectTextCollationDriftEntries(knex, ['old_t'])).toEqual([]);
   });
 
-  it('a foreign key on a text column blocks the table: reported with the key named, never half-converted', async () => {
-    const [drift] = await detectTextCollationDrift(knex, ['fk_parent']);
-    expect(drift!.blocked.join(' ')).toContain('foreign key fk_c (fk_child.parent_id → fk_parent.id)');
-    const outcome = await convertTableTextCollation(knex, 'fk_parent', 30);
-    expect(outcome).toMatchObject({ status: 'blocked' });
+  it('a foreign key on a text column blocks the table: the finding names the key, and nothing converts it', async () => {
+    const [entry] = await detectTextCollationDriftEntries(knex, ['fk_parent']);
+    expect(entry!.applyLimit).toContain('foreign key fk_c (fk_child.parent_id → fk_parent.id)');
+    expect(entry!.message).toContain('BLOCKED');
     const s = (await readTableTextCollationState(knex, 'fk_parent'))!;
     expect(s.tableCollation).not.toBe(exact);
     for (const c of s.columns) expect(c.collation).not.toBe(exact);
@@ -256,9 +279,52 @@ describe.skipIf(!URL)('[#41874] collation drift on a live MySQL-family server', 
     await expect(knex.raw(sql)).rejects.toMatchObject({ errno: mariadb ? 1833 : 3780 });
   });
 
+  describe('through the driver: os migrate plan and the artifact-pinned boot read it, and no apply door runs it', () => {
+    let driver: SqlDriver;
+    const warned: string[] = [];
+
+    beforeAll(async () => {
+      // An object table created before the exact collation (the database default), then synced.
+      await knex.raw("CREATE TABLE drv_old (id varchar(255) NOT NULL PRIMARY KEY, name varchar(255) NULL)");
+      driver = new SqlDriver({ client: 'mysql2', connection: dbUrl(DB) } as any);
+      const logger = (driver as unknown as { logger: Record<string, unknown> }).logger;
+      (driver as unknown as { logger: unknown }).logger = { ...logger, warn: (m: string) => { warned.push(String(m)); } };
+      await driver.initObjects([
+        { name: 'drv_old', fields: { name: { type: 'text', maxLength: 255 } } },
+        { name: 'drv_new', fields: { name: { type: 'text', maxLength: 255 } } },
+      ]);
+    });
+
+    afterAll(async () => {
+      await driver?.disconnect?.();
+    });
+
+    const collationEntries = (entries: Array<{ op: { type: string }; table: string }>) =>
+      entries.filter((e) => e.op.type === 'convert_text_collation');
+
+    it('detectManagedDrift reports the old table, with its statement, and not the table the driver created now (CONTROL)', async () => {
+      const found = collationEntries(await driver.detectManagedDrift());
+      expect(found.map((e) => e.table)).toEqual(['drv_old']);
+      expect((found[0] as any).message).toContain('The statement that converts it: ALTER TABLE `drv_old` DEFAULT CHARACTER SET utf8mb4');
+      expect((found[0] as any).category).toBe('needs_confirm');
+    });
+
+    it.each([false, true])('applyMigrationEntries (allowDestructive %s) skips it, says so, and the table is not converted', async (allowDestructive) => {
+      warned.length = 0;
+      const entries = collationEntries(await driver.detectManagedDrift()) as any[];
+      const { applied, skipped } = await driver.applyMigrationEntries(entries, { allowDestructive });
+      expect(applied).toEqual([]);
+      expect(skipped).toEqual(entries);
+      expect(warned.some((m) => m.includes('convert_text_collation on drv_old is report-only — not applied'))).toBe(true);
+      const s = (await readTableTextCollationState(knex, 'drv_old'))!;
+      expect(s.tableCollation).not.toBe(exact);
+      expect(s.columns.find((c) => c.name === 'name')!.collation).not.toBe(exact);
+    });
+  });
+
   it('CONTROL: a database that is not utf8mb4 reports no drift', async () => {
     expect(await exactTextCollationTarget(latin)).toBeNull();
     expect(await detectTextCollationDrift(latin, ['old_t'])).toEqual([]);
-    expect((await convertTableTextCollation(latin, 'old_t', 30)).status).toBe('unchanged');
+    expect(await detectTextCollationDriftEntries(latin, ['old_t'])).toEqual([]);
   });
 });
