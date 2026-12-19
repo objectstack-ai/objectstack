@@ -310,6 +310,39 @@
           "evidenceScope": "in-repo",
           "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (`referenceTo: param.reference` inline, `param.reference ?? field.reference` field-backed); ui/packages/app-shell/src/utils/paramToField.ts#paramToField (a lookup param with no target degrades to a text input, paramDegradesWithoutTarget)"
         },
+        "lookupFilters": {
+          "status": "live",
+          "verifiedAt": "2026-12-18",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (the param's entries become the resolved ActionParamDef.lookupFilters, inline and after a borrowed field's, via actionParamLookupFilters); ui/packages/fields/src/widgets/lookupRecordReference.ts#actionParamLookupFilters (each { $record } value read off the dialog's row with resolveLookupFilters, the record form's resolver; no row or an empty value leaves the entry out); ui/packages/app-shell/src/utils/paramToField.ts#paramToField (forwards lookupFilters to the record picker)",
+          "note": "The approval request's Reassign param narrows its user picker by the served viewer.reassign_refused_user_id, and Set manager's managerId param by the user's own id. The selection bar's bulk dialog resolves the same list with no row, so its { $record } entries are left out. Once resolved, each entry is the field-level shape the picker already reads, so the children below cite the same readers.",
+          "children": {
+            "field": {
+              "status": "live",
+              "verifiedAt": "2026-12-18",
+              "evidenceScope": "in-repo",
+              "evidence": "ui/packages/fields/src/widgets/RecordPickerDialog.tsx#lookupFiltersToRecord (the candidate column each entry compares, the key of the query condition it builds)"
+            },
+            "operator": {
+              "status": "live",
+              "verifiedAt": "2026-12-18",
+              "evidenceScope": "in-repo",
+              "evidence": "ui/packages/fields/src/widgets/RecordPickerDialog.tsx#lookupFiltersToRecord (maps each operator onto the query condition)"
+            },
+            "value": {
+              "status": "live",
+              "verifiedAt": "2026-12-18",
+              "evidenceScope": "in-repo",
+              "evidence": "ui/packages/fields/src/widgets/lookupRecordReference.ts#actionParamLookupFilters (a { $record } value read off the dialog's row through resolveLookupFilters, an empty one leaving the entry out); ui/packages/fields/src/widgets/RecordPickerDialog.tsx#lookupFiltersToRecord (the comparand the query carries; an unresolved { $record } never reaches it)"
+            },
+            "orEmpty": {
+              "status": "live",
+              "verifiedAt": "2026-12-18",
+              "evidenceScope": "in-repo",
+              "evidence": "ui/packages/fields/src/widgets/RecordPickerDialog.tsx#lookupFiltersToRecord (with a scalar comparison, the entry also matches a candidate whose column is null)"
+            }
+          }
+        },
         "defaultFromRow": {
           "status": "live",
           "verifiedAt": "2026-11-05",

@@ -66,6 +66,21 @@ export function phoneCardTitleDrawsFace(fieldDef: unknown): boolean {
   if (typeof def.type !== 'string' || def.type === '') return false;
   if (REFERENCE_TITLE_FIELD_TYPES.has(def.type)) return true;
   if (typeof def.referenceVia === 'string' && def.referenceVia !== '') return true;
+  return titleFieldDrawsWidgetFace(def);
+}
+
+/**
+ * The widget half of {@link phoneCardTitleDrawsFace}: a field whose declared
+ * `widget` promotes its stored text to a read cell of its own (`object-ref`,
+ * `recipient-picker`, `setting-ref`, ...). Shared, not copied, by every title
+ * that draws such a field through its face: the phone card's, and the record
+ * pointer cell's (objectstack#41947), which names a reference name field
+ * through its own `$expand` read and so asks only this half.
+ */
+export function titleFieldDrawsWidgetFace(fieldDef: unknown): boolean {
+  if (!fieldDef || typeof fieldDef !== 'object') return false;
+  const def = fieldDef as { type?: unknown; widget?: unknown };
+  if (typeof def.type !== 'string' || def.type === '') return false;
   if (typeof def.widget !== 'string' || def.widget === '') return false;
   return resolveGridCellRendering(def as Parameters<typeof resolveGridCellRendering>[0]).rendererType === def.widget;
 }

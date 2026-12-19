@@ -77,6 +77,7 @@ import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/m
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 
 /**
  * [#33308] The row slot a `sys_metadata` row is: its bound package, or `null`
@@ -497,6 +498,8 @@ export class ProtocolDiffDeleteLoadFacet {
             /** [#32958] The stored-expression fill of the object the removal changed; omitted when nothing to report. */
             advisories?: RuntimeAuthoringIssue[];
         }> {
+        // [ADR-0168 D3.1] The Setup door's pass, read off the request as it entered.
+        const visibilityPass = isObjectDefaultVisibilityWrite(request);
         // [ADR-0131 D6] FIRST: an organization-scoped delete is refused.
         // See {@link organizationScopedWriteRefusal}.
         host.refuseOrganizationScopedWrite(
@@ -704,6 +707,8 @@ export class ProtocolDiffDeleteLoadFacet {
             // [#23415] The refusal of a table drop another stored row of the
             // object still needs: rethrown as it is, as `addressRefusal` is.
             let dropRefusal: Error | undefined;
+            // [ADR-0168 D3.1] The refusal of a removal that moves a default visibility: rethrown as it is.
+            let visibilityRefusal: Error | undefined;
 
             try {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
@@ -906,6 +911,13 @@ export class ProtocolDiffDeleteLoadFacet {
                 // Probe first — "no overlay exists" is a success/no-op, not
                 // a conflict. The repo would otherwise throw ConflictError.
                 const current = await repo.get(ref, { state: targetState, packageId, ...memberOption(member) });
+                // [ADR-0168 D3.1] Removing the published row of an object extension
+                // takes its default visibility with it: only the Setup door does that.
+                const visibilityChange = targetState === 'active' && current && singularTypeForRepo === 'object_extension' && !visibilityPass
+                    ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
+                if (visibilityChange) {
+                    throw (visibilityRefusal = objectDefaultVisibilityChangeRefusal('delete', request.name, packageId ?? '', visibilityChange));
+                }
                 // [#21899] An origin-gated code-defined item with NO stored row:
                 // the delete would remove nothing, and the item itself is not
                 // removable at runtime — refused with the package door's own
@@ -1225,6 +1237,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     err === originGatedRefusal
                     || (addressRefusal !== undefined && err === addressRefusal)
                     || (dropRefusal !== undefined && err === dropRefusal)
+                    || (visibilityRefusal !== undefined && err === visibilityRefusal)
                 ) throw err;
                 if (err instanceof ConflictError) {
                     // [#21207] Keyed values or none in the text and attributes.

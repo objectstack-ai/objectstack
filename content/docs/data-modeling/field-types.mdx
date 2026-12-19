@@ -1250,14 +1250,33 @@ failed to load, the stored text is drawn.
 rule grant, in a list column and on a phone-width card (`source_id` is one of the object's
 `highlightFields`). The face only reads. The field stays a text field, and nothing else is stored.
 
+### Naming a setting (`setting-ref`)
+
+A `text` field that stores a settings key can declare `widget: 'setting-ref'`. A list cell and the
+record page then draw the setting's label, as its settings page names it and in the reader's
+language, instead of the key: "Fiscal year start" where the row stores `fiscal_year_start`. The
+tooltip keeps the stored key as `namespace.key`.
+
+A key is named within its namespace, which the face reads from the row's `namespace` field, so
+declare `dependsOn: ['namespace']` beside the widget: a list then fetches `namespace` even when it
+shows no Namespace column. The labels come from the settings manifest list
+(`GET /api/settings`), read once, and are translated by the settings pages' own convention. A key
+that no manifest the reader may read declares is drawn as the key, muted. A row read without its
+namespace, or a list that cannot be read, draws the stored key.
+
+`sys_setting.key` and `sys_platform_setting.key` declare both. The face only reads. The field stays
+a text field, and nothing else is stored.
+
 ### A widget's face on the record heading
 
 A `text` field that declares `widget: 'recipient-picker'` or `widget: 'object-ref'` is drawn
 in a list column through the read cell registered under that widget's key, which names what
 the stored value references. When that field is also the object's `nameField`, the record
 page heading draws the value through the same cell: a record share heads its page with the
-recipient's name, not the user id it stores. Nothing is authored for this; the `widget`
-declaration on the field is the whole contract.
+recipient's name, not the user id it stores. A list cell that points at such a record (the
+audit log's Record column) titles it through the same cell: an import job, titled by its
+`object_name` (`widget: 'object-ref'`), reads as the object's label. Nothing is authored for this;
+the `widget` declaration on the field is the whole contract.
 
 The heading lives in `@object-ui/components`, which this package depends on and so cannot be
 imported from here the other way round. `@object-ui/components` therefore owns a slot,
