@@ -66,3 +66,64 @@ describe('[#33529] the hook publish door: a condition reading a name its gate do
         expect(publish(hookOn(['beforeUpdate'], "previous.status != 'open' && record.status == 'open'"))).toBeNull();
     });
 });
+
+describe('[#41996] the hook publish door: an ordering over a `previous` column the null guard does not judge, on an insert event', () => {
+    const servedRequired = applyInjectedSystemColumns({
+        name: 'crm_task',
+        label: 'Task',
+        sharingModel: 'private',
+        fields: { status: { type: 'text', label: 'Status' }, n: { type: 'number', label: 'N', required: true } },
+    });
+    const publishOver = (body: { name: string }) =>
+        evaluateRuntimeAuthoringGate({ type: 'hook', name: body.name, state: 'active', body, objects: [servedRequired] }).error as GateError | null;
+
+    for (const object of ['crm_task', '*', 'crm_elsewhere']) {
+        it(`refuses \`previous.n > 5\` once with 422 INVALID_METADATA (object: ${object})`, () => {
+            const err = publishOver(hookOn(['beforeInsert', 'beforeUpdate'], 'previous.n > 5', object));
+            expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+            const issues = err!.issues ?? [];
+            expect(issues).toHaveLength(1);
+            expect(issues[0]!.message).toContain('the condition reads `previous.n`, but the hook runs on `beforeInsert`');
+            expect(issues[0]).toMatchObject({ rule: 'expression-invalid', path: 'hooks[0].condition' });
+        });
+    }
+
+    it('CONTROL: the guarded ordering publishes on insert and update', () => {
+        expect(publishOver(hookOn(['beforeInsert', 'beforeUpdate'], 'previous != null && previous.n > 5'))).toBeNull();
+    });
+
+    it('CONTROL: the unguarded ordering publishes on update alone', () => {
+        expect(publishOver(hookOn(['beforeUpdate', 'afterUpdate'], 'previous.n > 5'))).toBeNull();
+    });
+});
+
+describe('[#42000] the object save door: a validation rule reading `previous` unguarded on insert', () => {
+    const objectWith = (rule: Record<string, unknown>) => applyInjectedSystemColumns({
+        name: 'crm_task',
+        label: 'Task',
+        sharingModel: 'private',
+        fields: { status: { type: 'text', label: 'Status' }, n: { type: 'number', label: 'N', required: true } },
+        validations: [{ name: 'r', type: 'script', message: 'bad', ...rule }],
+    });
+    const save = (body: { name: string }) =>
+        evaluateRuntimeAuthoringGate({ type: 'object', name: body.name, state: 'active', body }).error as GateError | null;
+
+    for (const condition of ["previous.status == 'x'", 'previous.n > 5']) {
+        it(`refuses \`${condition}\` once with 422 INVALID_METADATA, naming the read`, () => {
+            const err = save(objectWith({ condition }));
+            expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+            const found = (err!.issues ?? []).filter((i) => i.message.includes('but the rule runs on `insert`'));
+            expect(found).toHaveLength(1);
+            expect(err!.issues).toHaveLength(1);
+            expect(found[0]).toMatchObject({ rule: 'expression-invalid' });
+        });
+    }
+
+    it('CONTROL: the guarded read saves', () => {
+        expect(save(objectWith({ condition: "previous != null && previous.status == 'x'" }))).toBeNull();
+    });
+
+    it('CONTROL: the unguarded read saves on a rule that runs on update alone', () => {
+        expect(save(objectWith({ condition: "previous.status == 'x'", events: ['update'] }))).toBeNull();
+    });
+});

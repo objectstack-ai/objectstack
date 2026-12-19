@@ -125,6 +125,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:hook-job-body-does-not-compile-refused': ['hooks', 'jobs'],
   '19:hook-read-event-condition-record-read-refused': ['hooks'],
   '19:incremental-source-delete-policy-stated': ['mappings'],
+  '19:insert-previous-read-the-null-guard-leaves-refused': ['hooks', 'objects', 'objectExtensions'],
   '19:internal-record-forms-not-loaded': ['views', 'viewItems', 'forms'],
   '19:knowledge-service-held-without-embedder-or-store': ['knowledgeSources', 'requires'],
   '19:knowledge-source-publish-refuses-missing-references-and-gated-objects': ['knowledgeSources'],

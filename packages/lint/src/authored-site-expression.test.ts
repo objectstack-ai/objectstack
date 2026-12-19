@@ -249,6 +249,12 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
       kind: 'pass',
       fixture: { objects: [REQ, BAL], expression: "record.spare.remaining > 1", severity: 'error', names: '`record.spare`' },
     },
+    // [#42000] An unguarded `previous` read on a rule that runs on insert,
+    // where `previous` is null; the probe rule runs on insert and update.
+    validationRuleInsertPreviousMessage: {
+      kind: 'pass',
+      fixture: { objects: [REQ, BAL], expression: "previous.title > 'x'", severity: 'error', names: '`previous.title`' },
+    },
     enclosingGuardKeys: { kind: 'plumbing', why: "the enclosing `conditional`s' proofs a hop is set" },
     nullableHopMessage: { kind: 'plumbing', why: 'words the nullable-hop finding' },
     nullableReferencesFor: { kind: 'plumbing', why: "the rule's object's optional references, read once per object" },

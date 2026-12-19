@@ -47,11 +47,15 @@
  *     `&&` / `||` (either operand) and `?:` (its branches).
  *
  * A `previous.<f>` read that is a direct operand of an ordering, arithmetic
- * or unary-minus operator is left to the null guard, which judges exactly
- * those and names the `previous != null && previous.<f> != null` guard an
- * insert needs: one finding per read. The null guard judges only a column
- * the object leaves nullable, so such a read of a `required` or defaulted
- * column on an insert event is judged by neither (a known boundary).
+ * or unary-minus operator is the null guard's when the null guard reports
+ * it: its finding names the `previous != null && previous.<f> != null` guard
+ * an insert needs, so the read gets one finding. [#41996] When it does not
+ * (a `required` or defaulted column, a column the null guard has no index
+ * for on `object: '*'` or an object the stack does not declare, a stamped
+ * column it leaves out), the read faults on the insert all the same
+ * (`No such key`), so this pass judges it: the caller hands over the
+ * operands the null guard reported (`nullGuardReported`), and an ordering
+ * operand outside that set is refused here.
  *
  * A source that does not parse is left to the syntax check.
  */
@@ -236,9 +240,12 @@ function previousMemberRead(node: Node): string | undefined {
  * Each `previous` member read in `ast` that faults when `previous` is null:
  * one not under a guard proving it a row, not inside `has()`, not optional
  * (`.?`, `[?]`), and not where a macro or `cel.bind` rebinds `previous`.
+ * `operands` are those that are a direct operand of a {@link NULL_GUARD_OPERATORS}
+ * operator (and nowhere else), `reads` every other.
  */
-function unguardedPreviousReads(ast: Node): string[] {
+function unguardedPreviousReads(ast: Node, presumedRow: boolean): { reads: string[]; operands: string[] } {
   const found: string[] = [];
+  const operands: string[] = [];
   const visit = (node: unknown, guarded: boolean): void => {
     if (!isNode(node)) return;
     switch (node.op) {
@@ -281,15 +288,51 @@ function unguardedPreviousReads(ast: Node): string[] {
       return;
     }
     if (NULL_GUARD_OPERATORS.has(node.op)) {
-      // An operand of these is the null guard's (`validate-null-guards.ts`), one
-      // finding per read: only what lies deeper is judged here.
-      for (const child of childNodes(node)) if (previousMemberRead(child) === undefined) visit(child, guarded);
+      // An operand of these is the null guard's (`validate-null-guards.ts`) when
+      // it reports it, one finding per read: set aside here, and judged by the
+      // caller against what the null guard reported.
+      for (const child of childNodes(node)) {
+        const operand = previousMemberRead(child);
+        if (operand === undefined) visit(child, guarded);
+        else if (!guarded && !operands.includes(operand)) operands.push(operand);
+      }
       return;
     }
     for (const child of childNodes(node)) visit(child, guarded);
   };
-  visit(ast, false);
-  return found;
+  visit(ast, presumedRow);
+  return { reads: found, operands: operands.filter((o) => !found.includes(o)) };
+}
+
+/**
+ * [#41996] The `previous` reads in `source` that fault on an insert, where
+ * `previous` is null, and that no other pass refuses: every unguarded read,
+ * an ordering, arithmetic or unary-minus operand included unless the null
+ * guard reported it (`nullGuardReported`, the operands its findings name), in
+ * first-read order. `presumedRow`: the predicate runs only where `previous`
+ * is already proven a row (a `conditional` branch its `when` gates). Empty
+ * for a source that does not parse (the syntax check's).
+ */
+export function insertFaultingPreviousReads(
+  source: string,
+  opts: { nullGuardReported?: ReadonlySet<string>; presumedRow?: boolean } = {},
+): string[] {
+  const ast = parseCelToAst(source) as Node | null;
+  if (!isNode(ast)) return [];
+  const { reads, operands } = unguardedPreviousReads(ast, opts.presumedRow ?? false);
+  const reported = opts.nullGuardReported ?? new Set<string>();
+  return [...reads, ...operands.filter((o) => !reported.has(o))];
+}
+
+/**
+ * [#42000] Does a `conditional` rule's `when` (`whenSource`) prove `previous`
+ * a row on its `branch`? `then` runs where it held, `otherwise` where it did not.
+ */
+export function previousProvenRowOn(whenSource: string | undefined, branch: 'then' | 'otherwise'): boolean {
+  if (!whenSource) return false;
+  const ast = parseCelToAst(whenSource) as Node | null;
+  if (!isNode(ast)) return false;
+  return branch === 'then' ? provesWhenTrue(ast) : provesWhenFalse(ast);
 }
 
 function conditionSource(raw: unknown): string | undefined {
@@ -345,7 +388,13 @@ function insertPreviousMessage(reads: readonly string[], insertEvents: readonly 
  * the gate does not bind, or reads `previous` unguarded on an insert event.
  * Each is an ERROR; one finding per kind per hook.
  */
-export function hookConditionScopeIssues(stack: AnyRec): ExprIssue[] {
+export function hookConditionScopeIssues(
+  stack: AnyRec,
+  // [#41996] The `previous.<f>` operands the null guard reported on the
+  // condition of the hook at this position in `recordsOf(stack.hooks)` (any of
+  // its targets): an ordering operand among them is its.
+  nullGuardReported: (index: number) => ReadonlySet<string> | undefined = () => undefined,
+): ExprIssue[] {
   const issues: ExprIssue[] = [];
   const listed = Array.isArray(stack.hooks);
   recordsOf(stack.hooks).forEach((hook, index) => {
@@ -369,7 +418,7 @@ export function hookConditionScopeIssues(stack: AnyRec): ExprIssue[] {
     const events = Array.isArray(hook.events) ? hook.events.filter((e): e is string => typeof e === 'string') : [];
     const insertEvents = events.filter((e) => INSERT_HOOK_EVENTS.has(e));
     if (insertEvents.length === 0 || events.some((e) => READ_HOOK_EVENTS.has(e))) return;
-    const reads = unguardedPreviousReads(ast);
+    const reads = insertFaultingPreviousReads(source, { nullGuardReported: nullGuardReported(index) });
     if (reads.length === 0) return;
     const otherEvents = events.filter((e) => !INSERT_HOOK_EVENTS.has(e));
     issues.push({ ...site, message: insertPreviousMessage(reads, insertEvents, otherEvents) });
