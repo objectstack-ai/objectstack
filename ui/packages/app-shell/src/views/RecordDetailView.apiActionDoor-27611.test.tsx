@@ -170,6 +170,11 @@ function recordPageCapture() {
 
 /** Mount the page, answer the next request with `status` / `body`, click `action`. */
 async function clickOnPage(action: any, status: number, body: unknown) {
+  return clickOnPageWith(action, new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+}
+
+/** Mount the page, answer the next request with `answer`, click `action`. */
+async function clickOnPageWith(action: any, answer: Response) {
   render(
     <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}`]}>
       <MetadataCtx.Provider value={METADATA}>
@@ -194,9 +199,7 @@ async function clickOnPage(action: any, status: number, body: unknown) {
   await waitFor(() => expect(recordPageCapture()).toBeTruthy());
   const handlers = recordPageCapture()!.handlers;
   authFetchSpy.mockClear();
-  authFetchSpy.mockImplementationOnce(async () =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }),
-  );
+  authFetchSpy.mockImplementationOnce(async () => answer);
   let out: any;
   await act(async () => {
     out = await handlers.api({ ...action });
@@ -327,5 +330,30 @@ describe('objectstack#34706 — RecordDetailView: an invitation accept refused f
 
     expect(out).toEqual({ success: false, error: 'You are not the recipient of the invitation' });
     expect(location()).toBe(`/app/demo/${OBJECT_NAME}/${RECORD_ID}`);
+  });
+});
+
+describe('objectstack#39179 item 8 — RecordDetailView: a file answered to the direct call is saved, not read as an empty success', () => {
+  it('an undeclared same-origin print click downloads the PDF under the header\'s name and hands back no data', async () => {
+    const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
+    // Not declared on the object, so the page fetches the target itself.
+    const PRINT = { name: 'print_elsewhere', label: 'Print', type: 'api', target: '/api/v1/print/records' };
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:print'), revokeObjectURL: vi.fn() });
+    const clicks: Array<{ href: string; download: string }> = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push({ href: this.getAttribute('href') ?? '', download: this.download });
+    });
+    try {
+      const { out, url } = await clickOnPageWith(PRINT, new Response(PDF, {
+        status: 200,
+        headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="Quote Q-7.pdf"' },
+      }));
+
+      expect(url).toBe(PRINT.target);
+      expect(clicks).toEqual([{ href: 'blob:print', download: 'Quote Q-7.pdf' }]);
+      expect(out).toEqual({ success: true, reload: false });
+    } finally {
+      click.mockRestore();
+    }
   });
 });
