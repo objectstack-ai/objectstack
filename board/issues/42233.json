@@ -1,0 +1,31 @@
+{
+  "number": 42233,
+  "kind": "issue",
+  "title": "Console: no action to set or change the owner of an AI service account",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-19T16:49:00Z",
+  "updated_at": "2026-12-19T17:18:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42233",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · card #42133 (PR #42230), out-of-scope finding from the dev report 7870407290 and L1 record 7870839386, zone oy-agent\nIf-never-done: customer-visible — an org admin cannot reassign an AI service account's owner from the console; only the API path exists.\n\n## What\nWhile building #42133 the dev found no console action for the service-account set-owner operation. The server operation exists; the Studio/console record page offers no button for it.\n\n## Done when\n- An admin with the right permission can set the owner of an AI service account from the console, through the existing server operation.\n- A test pins the action's visibility (shown to who may call it, hidden otherwise).\n\nDedupe words: service account set owner, AI employee owner, console action."
+}

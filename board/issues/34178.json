@@ -2,8 +2,8 @@
   "number": 34178,
   "kind": "issue",
   "title": "governed-merges audit: a BREACH or an unread week on main",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "github-actions[bot]",
@@ -19,9 +19,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-15T23:38:20Z",
-  "updated_at": "2026-12-01T07:22:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T15:16:30Z",
+  "closed_at": "2026-12-19T15:16:30Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

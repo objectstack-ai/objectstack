@@ -1,0 +1,36 @@
+{
+  "number": 42203,
+  "kind": "issue",
+  "title": "Setup positions: the platform administrator page says nobody holds it, offers Add member, and says \"you decide who holds it\"",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T14:31:48Z",
+  "updated_at": "2026-12-19T20:13:38Z",
+  "closed_at": "2026-12-19T20:12:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42203",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ① · Source: fleet · Found: out-of-scope finding of PR #42167 (#41764), dev report 7867206490\n\n## 维护者速读\n- **问题**：设置 → 岗位 → 平台管理员 → 成员页写着「还没有人担任这个岗位。点「添加成员」开始。」，还提供「添加成员」按钮；页面介绍结尾写「谁担任由你决定。」。平台管理员是平台级身份，由派生身份担任，不由组织里的成员分配，这两句话都不对。\n- **本卡做**：平台管理员页不显示成员页（或只显示正确说明），介绍文字改成符合事实的说法。\n- **不做**：改服务端人数规则或岗位授权。\n\n## Reach\nreach: the live UI on a fresh showcase, signed in as the seeded admin (who holds `platform_admin`), at PR #42167's head 620fa771: Setup → Positions → 平台管理员 → 成员 shows the empty-members sentence and the 添加成员 button; the page intro ends 「谁担任由你决定。」.\n\n## Where\n- `ui/packages/app-shell/src/views/setup/positions/members/`: the members tab is shown because `isAudienceAnchor` covers only everyone and guest.\n- `ui/packages/app-shell/src/views/setup/positions/PositionPage.tsx` `introOf` → copy key `page.intro.platform` in `positionsCopy.ts`.\n- Name the position with `isPlatformAdmin` (added by PR #42167 in `positionsModel.ts`), not an inline string.\n\n## Acceptance\n- On a fresh showcase, the 平台管理员 page offers no 添加成员 and says no false sentence about members, in zh-CN and en.\n- Its intro states the position is a platform operations identity, not one this organization assigns.\n- 访客 and 全体成员 pages are unchanged; an ordinary position still shows its members tab.\n- A test pins the tab set and the intro by position kind.\n\nUI only. Clause-②: no · Metadata-protocol: none.\nSerial after PR #42167 (same folder; it adds `isPlatformAdmin`).\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: `platform_admin members` — 57 hits, none on the members tab or intro (#41764 is the count reason only); `platform admin members in:title` — 3 hits, all seat posts.\nGrade: priority:p2 — the same shipped Setup page and the same false-reason family as #41764 (p2).\nIf-never-done: customer-visible — admins are told nobody holds the platform administrator position and are offered a button that cannot assign it."
+}

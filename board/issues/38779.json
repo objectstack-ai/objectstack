@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-30T14:53:58Z",
-  "updated_at": "2026-12-19T11:23:04Z",
+  "updated_at": "2026-12-19T15:12:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 51,
+  "comments": 52,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38779",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAks3wjGmwMLF198Fay\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@huangyiirene`** (the whole-repo lane), run by the huangyiirene account's fleet project (由 huangyiirene 账户的项目负责). Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 huangyiirene\n\n- **PM:** `huangyiirene` · session `session_01J8VVAks3wjGmwMLF198Fay` · seated 2026-12-19T11:15Z on the maintainer's 「你可以上班」 (2026-12-19T11:08:19Z, this account's fleet project), after the clock-out brief 7754212021.\n- **Intake:** epic #41276 follow-up work (access phase 2), handed over by `repo:objectstack@os-bill` on the maintainer's word (7865924618). `area:workflow` and `area:package` are NOT re-taken. #41799 stays with os-bill until it lands.\n- **Mailbox:** PR #42141 (head `claude/project-thread-ofe9d2`, empty commit). **Patrol:** `trig_01C7vRYZbuWKWc8RHrXfK13E · 15 */2 * * *` (every 2 h; in-flight PRs wake the seat by subscription).\n- Effort: seat session at the default judgment tier; effort as the harness set it (not read by the session).\n\n## Lease table\n\n| Zone | Area | Paths | Thread session |\n|---|---|---|---|\n| hy-access | epic #41276 follow-ups (scope 7866027482), 3 concurrent | card-scoped: each claim names its `File surface:` and passes `check-handover --inflight` + `overlap-check` | session_01J8VVAk4dRYBeTcaCUFZE1f (zone thread, opened 2026-12-19T11:22Z) |\n\n## Hand-over ledger\n\n- **In flight:** nothing yet.\n- **Taken over** (7865924618): p2 `pm:queue` #42121 (ruled A 7865852152; ships in the same release as #41801), #41803, #42120, #41987, #41952, #41951, #42003, #41993; p2 `pm:blocked` #41801, #41802, #41804; p3 `pm:queue` #42040, #42067; open without a pm label #41764, #41806, #41807.\n- **Rulings carried:** #41992 「只能在 Setup 改」 (7839921736); #42121 A (7865852152).\n- **Hot-file serial queue:** empty.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"

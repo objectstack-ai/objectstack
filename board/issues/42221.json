@@ -1,0 +1,33 @@
+{
+  "number": 42221,
+  "kind": "pull_request",
+  "title": "fix(formula)!: refuse timestamp() ordered against a number field beside a type-mismatch warning, as the field spelling is",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T15:47:16Z",
+  "updated_at": "2026-12-19T16:13:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42221",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs237ok6xAsLLMpuUhNAP4eX)_\n\nRefs #40820 (item 1, N1: the narrowing split out of PR #42155)\nRefs #39770 (claim amendment 3, comment 7869537961)\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — `skills/objectstack-formula/SKILL.md` rule 5 already teaches that the build refuses a date ordered against a number; this PR refuses one more spelling of that same shape and adds nothing an author writes differently\n\n## 维护者速读\n- 用户能看到什么变化：管理员写公式或流程条件时，把日期时间转成时间戳再和数字字段比大小，如果同一条件里另一处已有类型警告，以前只报警告就放行、运行时每条记录都出错；现在直接报错，与不转时间戳的写法一致。\n- 为什么做：流程与自动化每周扫尾卡里拆出的一项收紧，原先合在另一个扫尾改动里，因属于收紧规则单独提交。\n- 出错会怎样：最坏是某个本来就每条记录都会出错的条件，在保存或发布时被拒绝并提示改写方式；可以直接撤回。\n- 要你做什么：批准这次收紧并合并。\n\n## What changes\n\n`dateNumberFieldOrdering` (`packages/formula/src/validate.ts`) asks the `timestamp()`-call ordering (#40705) only where the source is otherwise clean. Beside a conjunct that draws a warning-graded `type-mismatch`, it never asked, so:\n\n| Source | Formula field / sharing rule | Flow condition, no declared outcome |\n|:---|:---|:---|\n| `record.title > 5 && record.due_date > record.amount` (field read) | error `date-number-ordering` | error `date-number-ordering-run-may-fail` |\n| `record.title > 5 && timestamp(record.picked_up_at) > record.amount`, before | warning `type-mismatch` only | warning `type-mismatch-run-may-fail` only |\n| same, after | error `date-number-ordering` | error `date-number-ordering-run-may-fail` |\n\nThe ask now also runs behind a maskable mismatch (the same `maskable` predicate the field-read asks above it use), with every field but the numbers typed `dyn`, so the mismatch met first does not mask the ordering after it. Where no mismatch exists the typing is unchanged (only date fields `dyn`).\n\nSites where the `type-mismatch` is already an error (`-fail-closed`, `-fail-open`, `-run-fails`) keep that error; the bare-name flow spelling (`title > 5 && timestamp(picked_up_at) > amount`) moves with the field read too. Every row of the parity table was measured before and after with a probe over all seven site hints; the only moves are the warning-to-error ones above.\n\n- `packages/formula/src/validate.ts`: `if (!mismatch)` → `if (maskable)`, typing per the above, `[#40820 N1]` comment.\n- `packages/formula/src/validate-date-number-timestamp-call-40705.test.ts`: a top-level `describe` in the existing #40705 harness — the exact case, parity with the field read at every site (both orders, plus the bare flow spelling), the run faulting, and a CONTROL (a warning beside a sound `timestamp()` ordering stays a warning). Red on main (1 failing), green here.\n- `packages/spec/src/migrations/entries/semantic/19.timestamp-call-number-field-ordering-refused.ts`: `surface` and `reason` name the spelling beside a warning-drawing conjunct.\n- `.changeset/40820-timestamp-call-ordering-behind-a-warning.md`: formula **minor**, spec patch, BREAKING with FROM → TO and the fix; ADR-0087 disposition `not-required (already-registered timestamp-call-number-field-ordering-refused)`.\n\n## Why\n\nA source that faults on every row validated with a warning only, at the sites where a warning does not block publish, while the field-read spelling of the same fault is refused. One strict verdict per shape (AGENTS.md Prime Directive #12).\n\n## Relation to PR #42155\n\n#42155 (N2, same `dateNumberFieldOrdering`, still open) lands first; this branch is built on `main` and rebases on it once it merges. The two edits touch adjacent lines; the original combined patch is the reference for the merged shape. Kept as a draft until then.\n\n## Verification\n\n- `packages/formula` full vitest: 82 files, 2742 tests passed.\n- New `describe` red on `origin/main`'s `validate.ts` (1 failed), green with the fix.\n- `packages/spec` `src/migrations/` vitest: 7 files, 272 passed (16 todo).\n- `pnpm --filter @objectstack/cli exec vitest run test/migrate-meta-engine-guidance.test.ts`: 3 passed (after building `@objectstack/cli^...`).\n- `dispatch-gates.mjs --commands` derived 98 gates; all green except, NOT MEASURED here: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure` (each past 300 s on the shared box), `check:dual-build-cjs-loads`, `check:lean-entry-closure` (exit 3, need every package built). `check-adr-0087-registration --base origin/main` and `check-plugin-teardown-shape --self-test` green on re-run (marker fix; shallow-clone fetch).\n- Dogfood battery: owed on the landing head via `needs:dogfood-battery`, after the rebase on #42155.\n\nOwed before landing: the rebase on #42155, the dogfood battery, a contract-tier L2 review, and the maintainer's approval of the narrowing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVEJEuUF2yHmHH1iY6\n"
+}

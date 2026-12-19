@@ -1,0 +1,37 @@
+{
+  "number": 42227,
+  "kind": "pull_request",
+  "title": "fix(service-analytics): a refused identifier-quote lowering logs the refused text next to the offset",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T16:04:07Z",
+  "updated_at": "2026-12-19T17:22:06Z",
+  "closed_at": "2026-12-19T17:22:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T17:22:04Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42227",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvRnpkZJA96VhUwnK5\n<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoTPHT1h8QR6gmMpUcpav18Y)_\nFixes #42035\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 运维在服务端日志里看到一次被拒的分析查询时,之前只有\"第几个字符出错\",现在同一行还写明是哪个对象、哪个别名或数据立方,以及出错位置前后的一小段语句;调用方收到的错误信息不变。\n- 为分析服务在 MySQL 上的标识符改写补齐运维诊断(上一轮 MySQL 引号修复评审留下的跟进项)。\n- 只有运维看日志时受影响:日志行写法不对最多是诊断信息不全,不影响查询结果,可直接撤回。\n- 无\n\n## What changes\n- `sql-identifier-quote.ts`: `lowerIdentifierQuotes` takes an optional `IdentifierQuoteRefusalLog` (`logger`, `subject`). On a refusal it writes ONE `error` line (falls back to `warn` when the logger has no `error`): the subject, the token kind, the offset, the text's length, and the text from 40 characters before the offset to 80 after it, JSON-quoted so a newline in the text cannot split the line. The thrown error (`INTERNAL_ERROR` / 500, its bounded message) is byte-identical with or without the log. Module header's \"What a refusal is\" section says so.\n- `read-scope-sql.ts` (one call site): passes the service's logger (`options.fixedReadLeafRefusal.logger`, the sink `AnalyticsService` already hands both strategies) and the subject `the read scope of object \"OBJECT\" under alias \"ALIAS\"`.\n- `strategies/native-sql-strategy.ts` (one call site, the statement exit): passes the same logger and `the statement for object \"OBJECT\" (cube \"CUBE\")`. The group-count window constant's lowering is untouched (a fixed string, it cannot refuse).\n\nCan the logged text carry caller values? Measured: no. Every value the compilers handle is bound as a parameter; the text holds identifiers and SQL the compilers and the host composed (e.g. a host's `coerceTemporalFilterColumn` repair). The read-scope test binds two sentinel values and asserts the line carries neither, and carries the `?` placeholders instead. The excerpt is still bounded, so the line stays a line on a long statement.\n\n**Read first** (by risk):\n1. `packages/services/service-analytics/src/sql-identifier-quote.ts`, the `unterminated` function: the log line and its bounds.\n2. `packages/services/service-analytics/src/strategies/native-sql-strategy.ts`, the `refusalLog` in `assembleStatement`.\n\n**Two-minute check:** `pnpm --filter @objectstack/service-analytics exec vitest run --maxWorkers=2 src/__tests__/identifier-quote-refusal-log.test.ts` shows 5 passed.\n\n## Tests\nNew `src/__tests__/identifier-quote-refusal-log.test.ts` (5 cases): the module function's line (subject, offset, length, excerpt; the thrown message equal to the no-log one), the excerpt bound on a long text, the read-scope exit (object and alias named, no bound value in the line), the native statement exit driven through `NativeSQLStrategy.generateSql` (object and cube named), and a CONTROL that a text that lowers writes nothing.\n\n<details><summary>Red first, then green</summary>\n\nBefore the change (test file only): `Tests  4 failed | 1 passed (5)`, each failure `expected [] to have a length of 1 but got +0`: no line was written.\n\nAfter, at `1a178631`: `vitest run identifier-quote-refusal-log.test.ts native-sql-mysql-identifier-quote.test.ts` — `Test Files  2 passed (2)`, `Tests  17 passed | 10 skipped (27)` (the skipped are the live PG / MySQL cells, run by CI's Temporal Conformance job). `pnpm --filter @objectstack/service-analytics typecheck` exit 0; full package `vitest run --maxWorkers=2` — `Test Files  236 passed (236)`, `Tests  6145 passed | 355 skipped (6500)`.\n</details>\n\n## Acceptance notes\n- The client-facing message is unchanged; the #41875 pins (`expectBoundedMessage`) still pass.\n- Out of this card's surface: one note was sent privately to the seat.\n\n## Verification\nLocal gates at `1a178631`: the `dispatch-gates --commands` derivation for this diff, 75 families: 72 exit 0; 3 NOT MEASURED (`check-plugin-teardown-shape --self-test` exit 3, its pinned commit is unreachable in a shallow checkout; `check:dual-build-cjs-loads` exit 3, needs every package dist; `check:query-options-erasure` exit 124, its repo-wide scan outran a 280 s cap after its self-test passed). `--ran` reconciliation: 75 derived, 72 run, 3 NOT-MEASURED, 0 UNRUN. Every family CI runs is read from this PR's check-runs.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvRnpkZJA96VhUwnK5\n\n"
+}

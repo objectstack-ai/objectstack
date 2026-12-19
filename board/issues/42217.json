@@ -1,0 +1,32 @@
+{
+  "number": 42217,
+  "kind": "pull_request",
+  "title": "fix(pm): reviewFace reads every Clause-② line of each text, not the first",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T15:21:58Z",
+  "updated_at": "2026-12-19T16:40:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42217",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42050\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：这是车队内部守卫工具的修正，审核分级现在会读取拉取请求正文里每一行变更声明，而不只是第一行。\n- 替车队审核席解决：上一轮修好的三个读取器之外，剩下这一个守卫读取器仍只读第一行，本次补齐。\n- 出错时只影响车队给拉取请求定的审核档位，不碰产品代码，可直接撤回。\n- 请维护者亲手合入（守卫工具改动，须人合）。\n\n## What changes\n\n`scripts/pm/record-recognisers.mjs`, `reviewFace`: each text in `declaredOn` (a changeset, or the PR body) is now split into lines, and each line is read alone by the one reader, `readClause2Line`. Before, the whole text went in at once and the reader stopped at the first declaring line. A PR body that folds two cards carries one `Clause-②:` line per card, so a malformed or narrowing line below a well-formed one went unread.\n\nThis is how the queue guard's `narrowingDeclarationsIn` and the three readers changed in PR #42048 already read a body. That PR added no shared reader, and `scripts/pm/clause2-line.mjs` stays untouched: no second parser.\n\nThe order is unchanged, and it now holds across lines the way it already held across texts:\n\n1. a `(narrowing)` arm on any line gives the narrowing face;\n2. otherwise a malformed line on any line reads UNREADABLE;\n3. otherwise the declaration face.\n\nA text of N lines answers exactly what N one-line texts answer. A text with one declaring line, or none, reads as before.\n\nRulings this keeps:\n\n- 6159870311 (B-prime with C): the tier follows the face, exact. REVIEW_FACES and `servedTierStands` are untouched.\n- 6184805932 (letter C): paths decide before any line is read, and `hits` is unchanged.\n- 6203713500 (letter B): `Clause-②: no (narrowing)` at the start of a line in the PR body or the changeset is the narrowing face. Any such line now counts, not only the first.\n- 6442046166 (letter A): the narrowing face's full-review flag is untouched.\n\nFirst files to read, by risk:\n\n1. `scripts/pm/record-recognisers.mjs`, the one `readings` line in `reviewFace`. Where its answer can move: the `label-write.mjs --handoff` record reading, which calls `recordVerdict` with `narrowingDeclared` set only when the tier tool found a narrowing, so a body without one is read line by line here; and `check-owed-reviews.mjs#owedFace` on a body with no narrowing found. The queue guard's narrowed leg cannot move: it always hands the narrowing line first, so the narrowing face wins whatever the lines below say.\n2. The same file, the five new rows at the end of the letter-B battery (four, plus the CRLF row from L2 S1), and that battery's floor (17 to 22).\n\n## Tests\n\n<details><summary>Self-test, and the importers</summary>\n\n- `node scripts/pm/record-recognisers.mjs --self-test`: exit 0, `532 cases pass` (527 on origin/main before the change), re-run at the pushed head 789433c5.\n- New rows: a malformed line below a well-formed one reads UNREADABLE, on the PR body and on one changeset; a narrowing line below a bare `no` reads the narrowing face, in either order and beside `yes (widening)`; one text of N lines equals N one-line texts, with narrowing deciding before malformed in either order; a CONTROL row where one declaring line or none reads as before; a CRLF row (L2 S1) where a CRLF carrier and a CRLF PR body each read exactly as their LF twin, the twin being a malformed or narrowing face.\n- Importers, exit 0 each: `check-owed-reviews.mjs --self-test`, `l1-face.mjs --self-test`, `check-changeset-no-major.mjs --self-test`, `check-governed-queue-guard.mjs --self-test`, `pnpm check:pm-label-write`.\n</details>\n\n<details><summary>Ablations: each an on-disk mutation of the one readings line, restored with git checkout HEAD</summary>\n\n- The unfixed whole-text call put back: exit 1, 3 of 531 red (malformed-below, narrowing-below, N-lines-as-N-texts).\n- Per line, but the last declaring line of each text wins: exit 1, 2 red.\n- Per line, with a near-miss line counted as malformed: exit 1, 2 red (the existing quoting-line row and the new CONTROL row).\n- The split changed from the CRLF-aware pattern to a plain newline split, at head 789433c5: exit 1, 1 of 532 red (the CRLF row).\n</details>\n\n<details><summary>Derived gates</summary>\n\n- `dispatch-gates --commands`: 64 commands. 62 exit 0, `pnpm check:pm-dispatch-gates` included (3096 fast-tier cases).\n- `pnpm check:i18n-coverage`: exit 3, PREREQUISITE NOT MET (no built dist; no package touched).\n- `check-self-test-workflow-commands.mjs`: NOT MEASURED locally (its 120s spawn of `check-adr-0087-registration.mjs --self-test` timed out on the dev box; that self-test alone passed in 314s). Neither script imports this file. Left to CI.\n</details>\n\n## Acceptance notes\n\n- Unpublished: the only path is under repo-root `scripts/` (root package is private), so this PR carries `skip-changeset`.\n- Tier H: `scripts/pm/record-recognisers.mjs` is a guard instrument on the governed register. The maintainer lands it.\n\n## Verification\n\nTwo minutes: `node scripts/pm/record-recognisers.mjs --self-test`. You should see `532 cases pass`. Then change the `readings` line in `reviewFace` back to `texts.map((text) => readClause2Line(text))` and run it again: four letter-B rows go red (the CRLF row among them), starting with the malformed-below-well-formed row.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH97V529sn2xjRdDcc4\n\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH97V529sn2xjRdDcc4 -->\n\n"
+}

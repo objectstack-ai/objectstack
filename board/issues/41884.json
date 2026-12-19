@@ -12,20 +12,18 @@
   },
   "labels": [
     "area:ai",
-    "pm:dispatched",
+    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [
-    "os-bill"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T03:37:15Z",
-  "updated_at": "2026-12-19T03:36:44Z",
+  "updated_at": "2026-12-19T15:15:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 10,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41884",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbGoh6tpGfshK9bGfH\n\nFiling gate: ③ (maintainer ruling) · Source: the maintainer tapped 「新卡考审批引擎」 at 2026-12-18T02:49Z, recorded as ruling 7828476284 on #41778 (row 2).\nType: Task · area:ai · priority:p1 (row of p1 #41778) · Parent: #41778 (row 2 is rewritten to point here) · Reader: zone ob-ai of `repo:objectstack@os-bill`.\nDedupe: `repo:objectstack-ai/objectstack is:issue approval scenario card engine` — #30984 (closed, scored other tags), #41778 (parent).\n\n## Business reason\nFive starter cards ask for approvals but model them as data, so README §approvals (`docs/qa/scenarios/README.md:477-483`) and `test/runner/prompt-trace.test.ts:132-160` keep `approvals.*` tags off them. The scorer's three approvals rows (`scenario-tags.ts:713/737/762`) therefore never score anything, and a wrong approval route costs no points.\n\n## Ask\nA **new scenario card** under `docs/qa/scenarios/` whose prompt asks for a real approval process: a multi-step route and an amount threshold, through the approval engine. It:\n1. declares the `approvals.*` tags the scorer already knows;\n2. gets its own verified build under `docs/qa/scenarios/builds/` with provenance;\n3. has checks that discriminate: a build without the route fails each declared tag (pinned by a degradation test).\nThe five existing cards stay untouched.\n\n## Done when\nThe card, its verified build and the discrimination pins have landed, and row 2 of #41778 is ticked with a link here."

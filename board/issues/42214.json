@@ -1,0 +1,37 @@
+{
+  "number": 42214,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a database the driver creates on MySQL or MariaDB is utf8mb4",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T15:18:28Z",
+  "updated_at": "2026-12-19T16:14:46Z",
+  "closed_at": "2026-12-19T16:14:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T16:14:45Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42214",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoPnptTbfcQsquo3dZT5R4KD)_\nFixes #42112\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7854025657, 7865428087\nSkills-docs: none — a driver boot statement; nothing a metadata author or an AI client writes changes\n\n## 维护者速读\n\n- 用户能看到什么变化:在 MySQL 或 MariaDB 上,数据库由平台自己创建时改为 utf8mb4 字符集,此后平台建的表按您的裁决区分大小写;已有的库不受影响。\n- 为什么做:把「从建表起就区分大小写」的裁决延伸到平台自己创建的数据库;此前服务器默认是 latin1 时,这项裁决够不到这些表。\n- 出错会怎样:只影响首次启动时新建的数据库;若出问题,表现为新库的字符集不对,直接撤回此改动即可恢复原行为。\n- 要你做什么:无\n\n## What changes\n\n- `createDatabase` (`packages/drivers/driver-sql/src/sql-driver-database-helpers.ts`) now runs its statement through a module-local `createDatabaseStatement`. On MySQL and MariaDB that statement is `CREATE DATABASE IF NOT EXISTS` NAME `CHARACTER SET utf8mb4`: it names the character set and no collation, so the server picks its own default collation for utf8mb4. The exact text collation stays per table, as PR #42082 applies it, and its gate (database character set is utf8mb4) now holds for every database the driver creates.\n- `IF NOT EXISTS` stays, so an existing database is never altered. PostgreSQL's statement is byte-identical.\n- The card's second item, the \"Knex emits no CHARACTER SET\" comment, is already gone on main. `git grep -n \"emits no CHARACTER SET\" -- packages/drivers/driver-sql/src` at base `436b9381c` returns no match (exit 1), so nothing was edited for it. `mysql-text-collation.ts` is untouched; #41874 PR 2 holds it.\n- One patch changeset for `@objectstack/driver-sql`.\n\n## Tests\n\nNew file `packages/drivers/driver-sql/src/sql-driver-database-helpers.test.ts`:\n\n- Pure DDL: the MySQL statement text, and PostgreSQL's unchanged text.\n- Live MySQL cell (`MYSQL_CELL`). Every connection the pins open sets the session's `character_set_server` to latin1, which is the value a `CREATE DATABASE` without the clause takes, so the pins can go red on any server default. A beforeAll CONTROL asserts the session answers latin1. Then:\n  - `driver.connect()` on a missing database creates it, and `information_schema.SCHEMATA` reads utf8mb4 with the server's `IS_DEFAULT` utf8mb4 collation.\n  - A table the driver creates there carries the exact collation (`utf8mb4_0900_bin`, or `utf8mb4_nopad_bin` on MariaDB).\n  - CONTROL: an existing latin1 database stays latin1 after `connect()` and after a direct `createDatabase()`.\n\nLocal runs used a private MySQL 8.0.46 (`--character-set-server=latin1`, random port, torn down). MariaDB was not measured; no binary is available in this container.\n\n<details><summary>Red on main, green after, ablation (head 1808fbfdb2)</summary>\n\n- Red, with main's statement: 3 failed, 2 passed. Received `CREATE DATABASE IF NOT EXISTS` NAME with no clause; SCHEMATA charset `latin1`; table collation `latin1_swedish_ci`, expected `utf8mb4_0900_bin`.\n- Green, latin1 server: `sql-driver-database-helpers.test.ts` 5 passed.\n- Green, same server switched to a utf8mb4 global default: helpers, `mysql-text-collation.test.ts` and `sql-driver-connect-bound.test.ts` all pass, 84 passed and 1 skipped (85).\n- Ablation, utf8mb4 server: removing only the `CHARACTER SET utf8mb4` clause gives 3 failed, 2 passed. Restored byte-identical (`cmp` against the saved file).\n- `pnpm --filter @objectstack/driver-sql exec vitest run --maxWorkers=2` (sqlite cells): 284 files passed, 14 skipped; 4760 tests passed, 281 skipped.\n- `pnpm --filter @objectstack/driver-sql typecheck`: exit 0. `tsc --listFiles` includes the new test file.\n\n</details>\n\n## Acceptance notes\n\n- The live harness (`live-dialect-matrix.globalsetup.ts`) creates each file's database with no character set. Running the live MySQL cell against a server whose default is latin1 therefore reds 11 of PR #42082's `mysql-text-collation.test.ts` pins. Those pins assume a utf8mb4 per-file database. This is local-environment only, because CI provisions MySQL 8.0 with a utf8mb4 default. Noted, not filed; carrier: none.\n- A host whose `connection.charset` names another character set still gets a utf8mb4 database. Its tables keep that connection's character set, as PR #42082 already handles by leaving the exact collation off.\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263 -->\n"
+}

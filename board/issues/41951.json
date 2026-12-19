@@ -2,8 +2,8 @@
   "number": 41951,
   "kind": "issue",
   "title": "Access adjustments: a pair row whose body cannot be read is served closed at hydration, not refused or dropped (ADR-0168 D4.7)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:package",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:16:54Z",
-  "updated_at": "2026-12-19T12:43:52Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T18:05:02Z",
+  "closed_at": "2026-12-19T16:34:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41951",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXqe2Et6uQLCdsQGWA\n\nCategory ② (fleet follow-up) · Source: dev reports 7830932478 (#41794, open question 3) and 7832619854 (#41796, out-of-scope finding) · Parent: #41276\n\n## 维护者速读\n- **问题**：ADR-0168 D4.7 规定，配对包里读不出来的调整行要往收紧的方向处理：对象按私有，岗位不分发任何权限集。#41794 和 #41796 只覆盖了「能注册、但值非法」的行。整行坏掉的行（JSON 解析不了、或缺 `extend`）在启动加载时还到不了注册表：对象这一侧会退回应用的值，变宽；岗位这一侧加载时直接抛 INVALID_METADATA。\n- **不用你定**：规则已经在 D4.7 里，这张卡只是把剩下一半补上。\n\n## What is measured\n- #41794 (PR #41895): the registry never sees an object_extension row that cannot be parsed or has no `extend`. Serving that object private needs the hydration call sites (`packages/metadata-protocol/src/protocol-diff-delete-load.ts`, `protocol-class-head.ts`).\n- #41796 (PR #41919): at boot hydration, a stored `position_extension` row whose body lacks `extend` throws INVALID_METADATA instead of being served as unreadable. The resync log line \"served as if absent\" also contradicts D4.7. Save always carries `extend`, so neither path can be reached through save.\n\n## Scope\n- At hydration and resync, a stored row of type `object_extension` or `position_extension` in an app's paired `.custom` package whose body cannot be read is served closed per D4.7. The object is private, and the position distributes no set, the app's own included. The row is named in the boot log. Boot does not throw and the row is not dropped silently.\n- The resync log sentence is corrected to match.\n- The target is taken from the row's stored name when the body has no `extend`. A row whose target can't be named at all is named in the boot log and closes nothing (D5 rows 2–4 stay unreachable).\n\nBlocked-by: #41794, #41796\n\n## Done when\nA pin each for an unparseable object row and an `extend`-less position row: boot succeeds, the target is served closed, and the boot log names the row. Deleting the row restores the app's value.\n\nIf-never-done: security — one corrupt pair row makes an object the customer had tightened serve the app's wider default, and a corrupt position row stops boot."

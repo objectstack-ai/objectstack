@@ -2,8 +2,8 @@
   "number": 41946,
   "kind": "issue",
   "title": "Docs: a book gated by systemPermission refuses with text that names a permission set",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:07:38Z",
-  "updated_at": "2026-12-19T14:05:05Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T18:12:47Z",
+  "closed_at": "2026-12-19T18:12:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 5,
   "locked": false,

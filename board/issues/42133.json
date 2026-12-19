@@ -2,8 +2,8 @@
   "number": 42133,
   "kind": "issue",
   "title": "Console: a suspended AI service account's record offers Unban, which is refused with an English toast naming an API path, and no action resumes the account",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T10:43:24Z",
-  "updated_at": "2026-12-19T11:25:09Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T17:14:02Z",
+  "closed_at": "2026-12-19T17:12:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42133",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nFiling gate: ① product defect with a named landing point and a reproduction · Source: fleet — cloud's acceptance run of objectstack-ai/cloud#5701 (zone c4-ai2, dev report objectstack-ai/cloud#5701 comment 7864865894, run notes `evidence/cloud-5701/run1-hosted/step6-note.md`).\nGrading: area:ai · Bug · suggested p2 (the console cannot finish an administrator's task; the API works) · size S.\nreach: zh-CN console on the hosted stack (cloud main `6a57cbe2f`, framework pin `15a0e9ed`), user record of an AI service account suspended through 封禁用户: 解除封禁 answers 409 with an English toast (evidence `step6-i-account-unban-refused.png`); the same account was resumed through `POST /api/v1/auth/service-account/resume` (200, `step6-i-account-resumed-via-api.png`).\n\n## 维护者速读\n- 问题：管理员在用户详情页暂停了 AI 服务账号后，页面上的「解除封禁」点了会报错，提示是英文、还写着一个接口地址；控制台里没有任何按钮能把这个账号恢复。\n- 做法：AI 服务账号的详情页不再显示「解除封禁」，换成「恢复 AI 服务账号」按钮，走已有的恢复接口；约一个 PR。\n- 要你做什么：无。\n\n## What is wrong (origin/main `c4ade50cc8`)\n- `packages/platform-objects/src/identity/sys-user.object.ts:358-384` — `unban_user` is offered on an AI service account's row (`PLAIN_BAN_PAIR_ROW`, `:112`, keeps the plain Ban / Unban pair on `AGENT_ROW`, `:102`). Its target `admin/unban-user` refuses every agent row.\n- `packages/plugins/plugin-auth/src/admin-ban-endpoints.ts:534-546` (`AGENT_ROW_UNBAN_REFUSAL`, returned at `:643`) — 409 `RESOURCE_CONFLICT`, an English sentence that names `POST /api/v1/auth/service-account/resume`; the console shows it verbatim.\n- The resume door exists (`packages/plugins/plugin-auth/src/auth-plugin.ts:4812`; who may call it: `service-account-lifecycle.ts:19-26`, an administrator of the account's organization or a platform administrator), but no `sys_user` action posts to it. The action's own AI text says so: `sys-user.object.ts:381` \"(the Console has no action for it)\". `register_service_account` (`:1090`) and `create_service_account_key` (`:1126`) show the pattern.\n\n## Fix direction\n- [ ] On an AI service account's row, offer a Resume action (`type: 'api'`, target `/api/v1/auth/service-account/resume`, `recordIdParam: 'userId'`), visible when the row is banned and the caller passes `SERVICE_ACCOUNT_ADMIN_VISIBLE` (`:63-66`); labels and success message in every locale pack.\n- [ ] Stop offering `unban_user` on an agent row (narrow its `visible` with `!(AGENT_ROW)`), so the refused button is gone.\n- [ ] The resume door's own 409 refusals (retired account, owner gone or disabled) reach the person in their language, not as an English sentence naming a route — at least the console shows a localized line keyed off the refusal.\n- [ ] Update the `unban_user` AI description at `:381` and `setup-go-live.doc.ts:163` to name the new action.\n- [ ] Pins: the action is offered only on a banned agent row to an org admin or platform admin; Unban is not offered on an agent row.\n\n## Premise re-check\n```\ngit show origin/main:packages/platform-objects/src/identity/sys-user.object.ts | grep -n \"service-account/resume\\|name: 'unban_user'\\|PLAIN_BAN_PAIR_ROW =\"\ngit show origin/main:packages/plugins/plugin-auth/src/admin-ban-endpoints.ts | grep -n \"AGENT_ROW_UNBAN_REFUSAL\"\n```\nIf a `service-account/resume` action target appears in `sys-user.object.ts`, this card is done.\n\nDedupe: `service account resume console` (0 matching), `service-account/resume` (0), `unban AI service account` (0), `resume suspended AI account` (0) — open issues, objectstack. Closed relatives: #31739 (accounts shipped), #40917 (agent page binding). Cloud half: objectstack-ai/cloud#5973.\nReader: the `repo:objectstack` seat that takes `area:ai` cards; one PR in `platform-objects` (plus translations).\n\nSource: fleet — seat repo:objectstack@os-bob, from objectstack-ai/cloud#5701's acceptance run.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"

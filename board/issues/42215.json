@@ -1,0 +1,37 @@
+{
+  "number": 42215,
+  "kind": "pull_request",
+  "title": "feat(spec,runtime): AI route user carries principalKind and onBehalfOf",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T15:19:30Z",
+  "updated_at": "2026-12-19T17:01:56Z",
+  "closed_at": "2026-12-19T17:01:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T17:01:54Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42215",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42197\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:托管版 AI 对话路由拿到的当前用户多了「是谁类型的身份、代谁行事」两项信息,界面不变。\n- 为 AI 员工专题解决:云端聊天里的工具调用要分清是本人还是代理账号在操作,这是它的前置一步。\n- 出错只会让新增的两项信息缺失或读错,现有字段不受影响,可直接撤回。\n- 无\n\n## What changes\n\n- `AIRouteUser` (`packages/spec/src/contracts/ai-service.ts`) gains optional `principalKind` and `onBehalfOf`, typed as `ExecutionContext['principalKind']` / `ExecutionContext['onBehalfOf']`, the same words and meaning as the tool execution context's members of the same name.\n- `handleAIRequest` (`packages/runtime/src/domains/ai.ts`) writes both from the request's execution context when it builds `req.user`, beside `impersonatedBy` and `credential`. Each key is absent, never `undefined`, when the context states nothing; `onBehalfOf` is copied by value (`userId`, plus `principalKind` when set), and only when `userId` is a string; kinds are tested against `undefined`, as the MCP caller-principal copy does.\n- Changeset: `@objectstack/spec` and `@objectstack/runtime`, patch.\n\nNo consumer in this repository reads the new members. The cloud half (pin bump, routes copy the pair onto the tool context, then fail-closed doors) is carried by #42028, as the card says.\n\n## Tests\n\nFive cases in a new `describe` in the existing harness `packages/runtime/src/domains/ai-request-user-credential.test.ts`:\n\n- a person's session through `dispatch()`: `principalKind: 'human'`, no `onBehalfOf` key;\n- an agent acting for a person: `'agent'` with `onBehalfOf` naming the person;\n- an AI service account acting for itself: `'agent'`, no `onBehalfOf` key;\n- a delegation link with no kind of its own: copied without one;\n- a context that states no kind: neither key.\n\n<details><summary>Local runs (head 28124db9 unless noted)</summary>\n\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/ai-request-user-credential.test.ts`: 14 passed (14).\n- Ablation (at fa6eb8bf): with `packages/runtime/src/domains/ai.ts` restored to `origin/main`, 3 failed | 10 passed (the absent-kind case passes either way, by design).\n- `pnpm --filter @objectstack/runtime typecheck` and `pnpm --filter @objectstack/spec typecheck`: exit 0 (after building `@objectstack/driver-turso`, which three unrelated runtime test files import).\n- `pnpm --filter @objectstack/spec check:api-surface` and `check:export-origins`: exit 0 (the surface lists `AIRouteUser` by name only).\n- `node scripts/check-plugin-teardown-shape.mjs --self-test`: NOT MEASURED, the shallow clone cannot reach its pinned positive control.\n\n</details>\n\n## Acceptance notes\n\n- File surface as the amended claim names it: `packages/spec/src/contracts/ai-service.ts` and `packages/runtime/src/domains/ai.ts`, plus the existing shared test harness for this route user (`ai-request-user-credential.test.ts`) and the changeset.\n- `principalKind` is carried as is, so a context that states none yields no key. The `ExecutionContext` assembler states it on every authenticated face, so in practice the key is present whenever `req.user` is.\n\n## Verification\n\nRead first: `packages/runtime/src/domains/ai.ts` (the `user = { ... }` literal), then the spec docblock.\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run src/domains/ai-request-user-credential.test.ts` shows 14 passed.\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHAXMXsG4nKop6pFPdc -->\n"
+}

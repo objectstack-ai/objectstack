@@ -2,8 +2,8 @@
   "number": 42035,
   "kind": "issue",
   "title": "service-analytics: a refused read-scope lowering logs a token kind and offset with no statement to read the offset against",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T16:19:32Z",
-  "updated_at": "2026-12-18T17:19:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T17:27:15Z",
+  "closed_at": "2026-12-19T17:22:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42035",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (operator diagnosis gap, read in the tree) · Source: fleet (L2 delta record 7840948895 on PR #41900 for #41875, nit N5)\nType: Bug · area:data · Grade: p3 — Impeded × operators diagnosing a refused analytics query: the server log names the token kind and an offset, but not the statement, object or alias the offset belongs to.\nIf-never-done: customer-visible — an operator reading a refused analytics query in the server log cannot locate the offending token, because the log carries an offset with nothing to count it in.\nreach: in-tree reading at merge dc69f0dd: the identifier-quote refusal path in `packages/services/service-analytics/src/sql-identifier-quote.ts` and its callers in `read-scope-sql.ts` / `strategies/native-sql-strategy.ts` (both exits).\nDedupe: `sql-identifier-quote refusal log`, `read scope offset` — no open card.\n\n## Done when\n- The server-side log line for the refusal carries the refused text (or the object and alias plus a bounded excerpt) next to the offset; the client-facing message stays bounded as today. A test reads the log line.\n\nReader: ot-data zone (os-tesla seat)."

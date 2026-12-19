@@ -1,0 +1,36 @@
+{
+  "number": 42197,
+  "kind": "issue",
+  "title": "AI routes: the route user (AIRouteUser) carries no principalKind / onBehalfOf, so a host's AI route cannot write the kind #41594 put on the tool context",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T14:22:24Z",
+  "updated_at": "2026-12-19T17:02:59Z",
+  "closed_at": "2026-12-19T17:01:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42197",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\n## What is wrong\n\n#41594 added `principalKind` and `onBehalfOf` to the tool execution context, and its docblock says a producer that sets the actor from an ExecutionContext writes them. The AI route user handed to a host's AI routes, `AIRouteUser` in `packages/spec/src/contracts/ai-service.ts` (about lines 1050-1086 at the cloud pin 15a0e9ed), has neither member. So the hosted edition's AI routes (cloud `packages/service-ai/src/routes/agent-routes.ts:1621-1631`, `tool-routes.ts:283-289`), which build the tool actor from `req.user`, have no contract-shaped value to copy. Deriving the kind in cloud (from the credential, or by re-reading `sys_user`) would be a consumer-side workaround and a second spelling of the kind.\n\nFound by the dev measuring #42028 (report on #42028, comment 7868686360). Background agent runs already carry the kind (cloud `engine-context.ts:125-133`); interactive chat tool calls do not.\n\n## Fix direction\n\n- `AIRouteUser` gains optional `principalKind` and `onBehalfOf`, the same words and meaning as #41594's tool-context members (precedent: #41594).\n- The framework AI domain (`packages/runtime/src/domains/ai.ts` or wherever `req.user` is built for AI routes) writes them from the ExecutionContext it already holds.\n- Then, in cloud (a follow-up the cloud half of #42028 carries): pin bump, the routes copy the two members into the tool context, and only after that the tool doors whose rule depends on the kind read them fail-closed. Reading fail-closed before the producer writes would refuse every hosted chat tool call.\n\n## Premise re-check\n\n- `git show origin/main:packages/spec/src/contracts/ai-service.ts | grep -n \"AIRouteUser\" -A40 | grep -n \"principalKind\\|onBehalfOf\"` → no hits.\n- `git grep -n \"principalKind\" origin/main -- packages/runtime/src/domains/` → no write into the AI route user.\n\nSource: seat repo:objectstack@os-bob, from the #42028 measurement.\nClause-② note: this widens a published contract (an optional member), so a contract-tier review is owed on its PR.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"
+}

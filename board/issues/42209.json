@@ -1,0 +1,31 @@
+{
+  "number": 42209,
+  "kind": "issue",
+  "title": "Discovery says whether hierarchy record-scope depths are enforced, and the permission-set adjustment door refuses a hierarchy depth when no resolver is mounted",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-19T14:43:30Z",
+  "updated_at": "2026-12-19T16:05:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42209",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ③ 维护者直派 「查询单独做，页面先保守」 — the maintainer, decision card tap in this account's fleet project, 2026-12-19T14:35:43Z (recorded as ruling 7868917464 on #41801, scope 6) · Source: topic #41276\n\n## 维护者速读\n- **问题**：权限集调整页（#41801）要知道本环境实际执行哪些记录范围档位。现在没有接口告诉它；调整入口也会接受一个本环境不执行的层级档位（比如\"本部门\"），存进去却不生效。\n- **本卡做**：服务器发布一个是/否的能力标记，说明是否装了层级范围解析器；没装时，调整入口拒收层级档位，给出与发布检查相同的说明和补救方法。\n- **发版**：与 #41801 同一个版本发出。\n\n## Scope\n1. One boolean discovery capability key, true exactly when a service is registered under `hierarchy-scope-resolver`. Both producers derive it from the one predicate the publish gate uses (`hierarchyResolverMounted`). A probe that cannot answer reports `false`.\n2. The permission-set adjustment door (#41798, PR #42115) refuses, on save and on dry run, a changed cell whose `readScope` or `writeScope` is a hierarchy depth when no resolver is mounted. It uses the sentence and remedy the publish gate uses (`findHierarchyScopeGrants`). It judges the derived difference only: a hierarchy depth that the app's own set ships, and that the request leaves untouched, is not refused.\n3. No ADR text changes: ADR-0168 R12's answer already says what the page does.\n\n## Done when\n- On the open showcase the key reads `false`, and a `PUT` storing `unit` answers a refusal (code + status) and stores nothing, over HTTP on a real server.\n- With a stand-in resolver registered, the key reads `true` and the same request is accepted. Then save again, delete and restore succeed.\n- A hierarchy depth the app's own set ships, left untouched by the request, is not refused (pinned).\n\nClause-②: yes (a new public discovery key) · Metadata-protocol: none · contract L2 at CONTRACT_REVIEW_TIER.\nRelease coupling: ships in the same release as #41801. The #41801 card thread reads the key once it exists; until then the page is fail-closed (ruling 7868917464 item 2).\nNot ruled here: Setup's own-set editor listing all five depths (ruling 7868917464 item 3); a separate card once the key exists.\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: `hierarchy-scope-resolver discovery` — 2 hits (#41801, the UI card this serves; #25467 closed refactor). None carry this key or refusal.\nGrade: priority:p2 — the same priority as #41801, whose release depends on it (ruling 7868917464).\nIf-never-done: customer-visible — an admin can store a record-scope depth the environment does not enforce, and the Setup page cannot tell which depths are real."
+}

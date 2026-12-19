@@ -1,0 +1,31 @@
+{
+  "number": 42234,
+  "kind": "issue",
+  "title": "Ban User confirmation on an AI agent row says \"after the unban\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-19T16:49:33Z",
+  "updated_at": "2026-12-19T17:18:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42234",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · card #42133 (PR #42230), out-of-scope finding from the dev report 7870407290 and L1 record 7870839386, zone oy-agent\nIf-never-done: shipped-text — the confirmation text shown before banning an AI agent describes the wrong step.\n\n## What\nOn AI agent rows, the Ban User confirmation copy reads \"after the unban\", which describes unbanning, not the ban the admin is confirming.\n\n## Done when\n- The Ban User confirmation copy on agent rows describes the ban, in en and zh-CN.\n\nDedupe words: Ban User confirmation copy, after the unban, agent row."
+}

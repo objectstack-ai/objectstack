@@ -2,8 +2,8 @@
   "number": 41933,
   "kind": "issue",
   "title": "Creating a shared Kanban view from the view dropdown's Add view card fails with 422: kanban.columns is sent as column objects",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:57:03Z",
-  "updated_at": "2026-12-19T13:02:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T14:39:32Z",
+  "closed_at": "2026-12-19T14:38:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41933",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41926 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:data · Bug · Broken for one view type with a workaround (create another type, or a personal Kanban) · UX rule: ordinary use of the view dropdown · measured, 2 repros plus controls → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `shared kanban view columns 422` (open and closed issues) → 42 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nUsers cannot create a shared Kanban view from the view dropdown at all: the save is refused 422 and nothing is created.\n\n## Finding\nQA-source: the qa-run record for unpinned:records-forms (ce0c0e20, 2026-12-18; not yet filed) · records-forms.saved-view-management · clause 2\n\nBuild: framework ce0c0e20 (console built from ui/ at the same sha), showcase app, seeded admin.\n\nReproduction:\n1. Sign in as admin@objectos.ai and open Tasks (showcase_task) on /view/showcase_task.default.\n2. Open the view dropdown and choose Add view.\n3. Enter a name (for example \"QA Shared Repro\"), pick type Kanban, Group by field Status, switch the card to Shared, press Create.\n4. The console sends POST /api/v1/packages/com.example.showcase/ensure-customization, then PUT /api/v1/meta/view/showcase_task.KEY?mode=draft&package=com.example.showcase.custom&createOnly=true with config.kanban.columns equal to the current view's columns as objects, such as [{field: title}, {field: project}, ...].\n5. The server answers 422 INVALID_METADATA \"config.kanban.columns.N — Invalid input: expected string, received object\". The console shows a \"Failed to save\" toast, and no view is created.\n\nExpected: the shared Kanban view is created draft-first and published like the shared Grid created from the same card, with kanban.columns as field-name strings.\nActual: the create is refused with 422, and the shared Kanban path from this card never succeeds.\n\nControls on the same build: the same card with type Grid and Shared succeeds (draft PUT, then POST /meta/view/NAME/publish). The same card with type Kanban and My views succeeds (POST /api/v1/data/sys_personal_view, kanban.columns as strings). Creating a Kanban through Manage views, then Add new view, then the Create View dialog also succeeds. Reproduced twice on fresh page loads.\n\nMechanism:\n- ui/packages/app-shell/src/views/newViewSpec.ts:74-75: buildNewViewSpec takes `config.columns` as `string[]` when it is non-empty. From the dropdown card, config.columns holds the current view's column objects ({field: ...}), not strings.\n- newViewSpec.ts:46 (the kanban COLUMN_MIRRORS entry `(block, columns) ARROW ({ ...block, columns })`) and newViewSpec.ts:87 (`spec[type] = mirror(...)`) copy them unnormalized into kanban.columns. KanbanConfigSchema.columns requires strings, so the server rejects the payload.\n- Caller: ui/packages/app-shell/src/views/objectViewViewCrud.tsx:338 (`buildAddViewSpec(config, objectDef)`, which calls buildNewViewSpec).\n- The top-level `columns` of a grid accepts objects, which is why the Grid control passes. The gallery mirror at newViewSpec.ts:49-52 likely has the same exposure for visibleFields; this was not driven.\n\nDedupe words: shared view, kanban columns, Add view card, newViewSpec, expected string"

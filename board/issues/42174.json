@@ -2,9 +2,9 @@
   "number": 42174,
   "kind": "pull_request",
   "title": "test(ui): the Setup navigation live spec expects the desktop Recent group where the landing is recorded",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -20,11 +20,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-19T13:04:28Z",
-  "updated_at": "2026-12-19T13:05:12Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-19T18:05:10Z",
+  "closed_at": "2026-12-19T18:05:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T18:05:08Z",
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42174",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D8kQ9h9MQnSBn8v1Qu3tsTd)_\nFixes #42103\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:用户无感,只改了夜间测试对「设置」菜单的预期,产品界面不变。\n- 为什么做:修复夜间测试一直报红的问题,让这一层测试重新能发现新的故障。\n- 出错会怎样:只影响夜间测试本身,最坏是这条测试再次报红,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nThe nightly `live` tier went red on the Setup navigation spec: the admin's desktop Setup menu drew an\neleventh group, `Recent`, after `Integrations & Developer`.\n\n**Cause: intended product behaviour, and the spec raced it.** The desktop sidebar draws a `Recent`\ndisclosure listing the active app's own recent visits (`UnifiedSidebar.tsx`: per-app on desktop\nsince objectstack#36112, a kept-state disclosure since #40000, commit `3591ecf4e`, 2026-12-06).\nThe route a role lands on in Setup is itself a recorded visit (`useTrackRouteAsRecent`): the admin\nlands on the System Overview **dashboard**, the department administrator on the Users list's\n**All Users view**. Both kinds are recorded, so both roles get a `Recent` group on their very\nfirst visit, a few dozen milliseconds after the ten groups draw. The spec's `expect.poll` passes\nthe first time the labels match, so it passed whenever that first read beat the recorded visit\nand failed when it did not. Nothing in the red window (`61f5eee6fd..702d910436`) touched the\nsidebar's Recent group, the tracker or the recent-items provider. The one live-spec edit in the\nwindow (#41887) changed a comment only. No product file changes here.\n\n**Measured per role and viewport** on a workspace backend at `eeccdafd` (a probe spec, not\ncommitted, that reads the menu 5 s after landing):\n\n| role | viewport | landing | Recent drawn |\n|---|---|---|---|\n| admin | desktop | `dashboard/system_overview` | yes |\n| deptAdmin | desktop | `sys_user/view/all_users` | yes |\n| auditor | desktop | `sys_user/view/all_users` | no |\n| all three | phone | app home | no (the phone's app home draws no Recent group) |\n\n**The edit** (`ui/e2e/live/helpers/setup-nav-39060.ts` only): `RoleExpectation` gains\n`recentOnDesktop`, and `viewportGroups(role, kind)` appends `Recent` to the ruled groups on a\ndesktop for the admin and the department administrator. The groups assertion is still exact:\nit now waits for `Recent` where the product draws it, and fails on any group nobody named. No\ntest is skipped, renamed or loosened.\n\n## Tests\n\n<details><summary>Red on main, green at head</summary>\n\n- **Red, base `eeccdafd`**: the full nightly list (`pnpm --dir ui run test:e2e:live:nightly`\n  against a local workspace backend and a `VITE_BASE_PATH=/` Console build) gave `1 failed, 47\n  passed (2.7m)`. The failure was `Setup navigation, admin, desktop › shows the groups…`, with\n  `+ \"Recent\"` after `\"Integrations & Developer\"`, the nightly's exact diff. Run alone on the same\n  backend, `Setup navigation, admin, desktop` also failed: `1 failed, 2 passed`, same diff.\n- The same spec had passed alone twice before that on a fresh backend: that is the race described\n  above, not a sign that the expectation was right.\n- **Green, head `1c06adcbc`**, the nightly's own runner on a fresh backend:\n  `cd examples/app-showcase && OS_TEST_TIERS=nightly pnpm exec vitest run\n  test/console-live-specs.live.test.ts` gave `48 passed (2.7m)` and `Tests 1 passed (1)`. All 18\n  setup-nav cases passed (3 roles × 2 viewports × 3 tests). The nightly list on the long-lived\n  backend also gave `48 passed (2.8m)`.\n- `tsc --noEmit -p ui/tsconfig.e2e.json`: exit 0.\n\n</details>\n\n<details><summary>Local gates (dispatch-gates --commands, 15 families, head 1c06adcbc)</summary>\n\nAll 15 derived families exit 0. `pnpm --dir ui exec vitest run scripts/` hit a 280 s timeout on its\nfirst try (exit 124). Re-run under the verify lock, it passed with exit 0: `Test Files 174 passed |\n2 skipped`. `--ran` reconciliation: 15 derived, 15 run, 0 not measured.\n\n</details>\n\n## Acceptance notes\n\n- The auditor lands on the same Users list as the department administrator, but no visit is\n  recorded for it, so its desktop draws no Recent group. The spec pins this as measured. I did not\n  look into why. If the auditor's landing starts being recorded, this spec goes red and names it.\n- The admin's Recent group lists **System Overview**, which is also pinned above the groups,\n  because the automatic landing counts as a visit. This is noted only.\n- No changeset: `ui/` is a private package and `ui/e2e/**` ships nowhere (`skip-changeset`).\n\n## Verification\n\nRead first: `viewportGroups` and the three `recentOnDesktop` values in\n`ui/e2e/live/helpers/setup-nav-39060.ts`. The hunk that carries the risk is the\n`expectRoleMenu` change, where the groups wait now includes `Recent` on a desktop.\n\nTwo-minute check: open `/apps/setup` as the seeded admin on a desktop window and scroll the sidebar\nto the bottom. Expected: a `Recent` group after `Integrations & Developer` that lists System\nOverview.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czCqVXnf6vELgV7cPg\n"

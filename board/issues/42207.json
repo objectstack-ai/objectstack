@@ -1,0 +1,33 @@
+{
+  "number": 42207,
+  "kind": "issue",
+  "title": "Follow-up to #40959: a duration measure's from/to columns get no query-side withheld-field answer at the analytics door",
+  "state": "open",
+  "state_reason": "reopened",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T14:36:10Z",
+  "updated_at": "2026-12-19T15:49:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42207",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\nFiling gate: ① (named landing: `packages/services/service-analytics/src/analytics-service.ts`, the field gates that `query`, `queryDataset` and `generateSql` run before `discloseWithheldField`; read at PR #42126 head 6e4fb7bd) · Source: fleet (contract review S5 in 7868256937 on PR #42126; os-dev report r3 7868822720 on #40959; L1-a R1 7868887184)\nGrade: area:package · Behaviour · Minor (one position of #40959's analytics half is carved out as an edge) · read, not run → priority:p3\nParent: #40959\nBlocked-by: #42126\nIf-never-done: shipped-text — after PR #42126, every analytics position that names a withheld field gets #40959's answer (the package sentence for an admitted caller, the typo sentence for everyone else) except a duration measure's `duration.from` / `duration.to`. The save door already folds those two names, so a dataset that saves cleanly can still give its admitted reader no package sentence at query time.\n\n## Finding\n- PR #42126 folds `duration.from` / `duration.to` at the save door (`dataset-field-unknown` judges them through the storage fold).\n- At the analytics query door, no field gate judges those two columns, so `discloseWithheldField` never sees a refusal for them. The PR body and changeset name this as an edge and leave it to a follow-up.\n\n## Expected\n- A duration measure's `duration.from` / `duration.to` over a withheld field is judged at the query door like any other measure field: refused with the same envelope (`400 INVALID_FIELD`, same member key), with the package sentence only for a caller admitted to both the object and the field (seat ruling 6958114040, and PR #42126's `withheldFieldDisclosable`), and the typo sentence for everyone else.\n- Pins on the same doubles PR #42126 uses for measure, dimension and `where`, plus one native-SQL case.\n- Adding the gate is a new refusal at the analytics door, so the claim declares it.\n\nDedupe: searched (REST search, is:issue is:open) `duration.from withheld` and `duration measure analytics withheld field` — none.\n\n**Dedupe words:** duration measure from to withheld field analytics query door package sentence typo sentence disclose follow-up 40959"
+}
