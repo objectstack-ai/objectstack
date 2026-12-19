@@ -24,11 +24,18 @@
  *    page re-reads (a concurrent edit), as the server's version pin also does.
  *
  * Nothing on this page opens Studio (epic ruling of 2026-12-14).
+ *
+ * objectstack#41801 — an installed app's set offers a metadata author 「调整」:
+ * the tabs edit the set in force, and a save sends it WHOLE to the server's
+ * adjustment door (a dry run first, so the dialog says what widens and who
+ * holds the set), which stores the difference. ⛔ No `permission_extension`
+ * row is written through the generic item doors from here.
  */
 
 import * as React from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -44,6 +51,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { ChevronDown } from 'lucide-react';
+import { customizationPackageId } from '@objectstack/spec/browser-safe';
 import { toast } from 'sonner';
 import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
@@ -84,9 +92,31 @@ import {
 } from './PermissionSetEditorTabs.js';
 import { EditSetDialog, NewSetDialog } from './SetFormDialogs.js';
 import { deleteSet, readSetForWrite, writeSetLive } from './permissionSetWrites.js';
+import {
+  adjustBaseOf,
+  adjustableContentOf,
+  adjustedCountOf,
+  adjustmentOf,
+  appDefinitionOf,
+  cellKey,
+  changedCellsBetween,
+  marksFromEdit,
+  marksFromServed,
+} from './permissionSetAdjustment.js';
+import { refusedCellOf, submitAdjustment, type AdjustmentOutcome } from './permissionSetAdjustmentWrites.js';
+import {
+  AdjustmentLogTab,
+  CompareWithAppDialog,
+  RestoreAllDialog,
+  SaveAdjustmentDialog,
+  type AdjustView,
+  type SaveCheck,
+} from './permissionSetAdjustmentUi.js';
 
-type TabId = 'objects' | 'system' | 'rules' | 'apps' | 'usage';
+type TabId = 'objects' | 'system' | 'rules' | 'apps' | 'usage' | 'history';
 const TABS: TabId[] = ['objects', 'system', 'rules', 'apps', 'usage'];
+/** An app's set adds 「调整记录」 (objectstack#41801). */
+const APP_SET_TABS: TabId[] = [...TABS, 'history'];
 
 /** The facets the editor changes; label and description are the edit dialog's. */
 const EDITED_KEYS = ['objects', 'fields', 'systemPermissions', 'tabPermissions', 'rowLevelSecurity'] as const;
@@ -187,12 +217,26 @@ export function PermissionSetPage(): React.ReactElement {
   const sourceOf = useSourceOf();
   const { label: objectLabel } = useObjectLabels();
   const set = data.sets.find((s) => s.name === name);
+  const isAppSet = !!set && sourceOf.set(set).kind === 'app';
+  const adjustment = React.useMemo(() => (set ? adjustmentOf(set) : null), [set]);
 
-  const base = React.useMemo<SetDefinition | null>(() => (set ? (definitionOf(set) as SetDefinition) : null), [set]);
+  // An app's set is drawn as it is in force: the server's composition with the organization's adjustment.
+  const base = React.useMemo<SetDefinition | null>(
+    () => (set ? (isAppSet ? adjustBaseOf(set, adjustment) : (definitionOf(set) as SetDefinition)) : null),
+    [set, isAppSet, adjustment],
+  );
+  const appDefinition = React.useMemo(() => (set && isAppSet ? appDefinitionOf(set) : null), [set, isAppSet]);
   const [draft, setDraft] = React.useState<SetDefinition | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
-  const [dialog, setDialog] = React.useState<'edit' | 'similar' | 'template' | 'delete' | null>(null);
+  const [dialog, setDialog] = React.useState<
+    'edit' | 'similar' | 'template' | 'delete' | 'compare' | 'restoreAll' | 'adjustSave' | null
+  >(null);
+  // objectstack#41801 — 「调整」 mode, the door's dry-run answer, and a refusal tied to one cell.
+  const [adjusting, setAdjusting] = React.useState(false);
+  const [saveCheck, setSaveCheck] = React.useState<SaveCheck | null>(null);
+  const [refused, setRefused] = React.useState<AdjustView['refused']>(null);
+  const [logKey, setLogKey] = React.useState(0);
   // objectstack#41585 — the sidebar's expand button leads the crumb row while
   // the sidebar is collapsed; placing it keeps the shell's corner fallback
   // from covering the crumbs.
@@ -202,10 +246,19 @@ export function PermissionSetPage(): React.ReactElement {
   React.useEffect(() => {
     setDraft(null);
     setSaveError(null);
+    setRefused(null);
   }, [base]);
+  // Another set leaves 「调整」 mode.
+  React.useEffect(() => setAdjusting(false), [name]);
 
   const current = draft ?? base;
-  const dirty = !!(draft && base && definitionsDiffer(facetsOf(draft), facetsOf(base)));
+  const dirty = !!(
+    draft &&
+    base &&
+    (adjusting
+      ? definitionsDiffer(adjustableContentOf(draft), adjustableContentOf(base))
+      : definitionsDiffer(facetsOf(draft), facetsOf(base)))
+  );
 
   // Leaving the set drops the draft; its own tabs keep it.
   React.useEffect(() => {
@@ -240,12 +293,27 @@ export function PermissionSetPage(): React.ReactElement {
   const label = permissionSetLabelOf(set);
   const packageId = typeof set._packageId === 'string' && set._packageId ? set._packageId : null;
   const declared = data.declaredCapabilities;
-  const onChange = editable ? (next: SetDefinition) => setDraft(next) : undefined;
+  const canAdjust = canWrite && source.kind === 'app';
+  const onChange = editable || (canAdjust && adjusting) ? (next: SetDefinition) => setDraft(next) : undefined;
+  const adjustedCount = adjustedCountOf(adjustment);
+  // The paired `.custom` package the set's adjustment row lives in: the served one, or the app's pair.
+  const derivedPair = packageId ? customizationPackageId(packageId) : null;
+  const pair = adjustment?.packageId ?? (derivedPair?.ok ? derivedPair.value : null);
+  const adjustView: AdjustView | undefined =
+    appDefinition && source.kind === 'app'
+      ? {
+          app: appDefinition,
+          marks: adjusting ? marksFromEdit(appDefinition, current) : marksFromServed(adjustment),
+          editing: adjusting && canAdjust,
+          refused,
+        }
+      : undefined;
   const used = usedByPositionsOf(set) ?? [];
   const people = setHolderCountOf(set);
   const direct = directHolderCountOf(set);
 
-  const guard = dirty ? anchorGuardOf(current, anchorsOf(set), declared) : null;
+  // An adjustment's audience floor is the door's (`audience_floor`), judged on the composed set it would store.
+  const guard = dirty && !adjusting ? anchorGuardOf(current, anchorsOf(set), declared) : null;
   const becameHighBit = dirty && !isHighPrivilege(base, declared) ? highPrivilegeBitOfSet(current, declared) : null;
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => ({
@@ -268,8 +336,78 @@ export function PermissionSetPage(): React.ReactElement {
       case 'usage':
         // No count is a fact for this reader (the served exception count is null): name the tab, print no number.
         return direct === null ? c('tab.usageBare') : c('tab.usage', { n: used.length + direct });
+      case 'history':
+        return c('tab.history');
     }
   };
+  const tabs = source.kind === 'app' ? APP_SET_TABS : TABS;
+
+  const adjustTarget = { name: set.name, packageId };
+  const doorFallback = (status: number) => c('save.failed', { reason: `HTTP ${status}` });
+
+  /** A refusal: the sentence in the save bar and, when it names a cell, beside that cell. */
+  function showRefusal(outcome: Extract<AdjustmentOutcome, { kind: 'refused' }>) {
+    const cell = refusedCellOf(outcome.path);
+    setRefused(cell ? { key: cellKey(cell.kind, cell.target, cell.cell), message: outcome.message } : null);
+    setSaveError(c('save.failed', { reason: outcome.message }));
+  }
+
+  /** 保存 in 「调整」 mode: ask the door what the save would do, then open the save dialog with its answer. */
+  async function checkAdjustment() {
+    if (!draft) return;
+    setSaving(true);
+    setSaveError(null);
+    setRefused(null);
+    try {
+      const outcome = await submitAdjustment(adjustTarget, draft, { dryRun: true }, doorFallback);
+      if (outcome.kind === 'refused') {
+        showRefusal(outcome);
+        return;
+      }
+      if (outcome.kind === 'saved' && outcome.outcome === 'unchanged') {
+        setSaveError(c('adj.save.unchanged'));
+        return;
+      }
+      setSaveCheck({ widened: outcome.widened, holders: outcome.holders });
+      setDialog('adjustSave');
+    } catch (err) {
+      setSaveError(c('save.failed', { reason: refusalSentence(err) }));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** The save itself; a widening the dry run did not see comes back as a confirm step in the same dialog. */
+  async function saveAdjustment(note: string, confirmWidening: boolean): Promise<string | null> {
+    if (!draft) return null;
+    const outcome = await submitAdjustment(adjustTarget, draft, { note, confirmWidening }, doorFallback);
+    if (outcome.kind === 'confirm') {
+      setSaveCheck({ widened: outcome.widened, holders: outcome.holders });
+      return outcome.message;
+    }
+    if (outcome.kind === 'refused') {
+      showRefusal(outcome);
+      return outcome.message;
+    }
+    toast.success(outcome.outcome === 'deleted' ? c('adj.restoreAll.done') : c('adj.save.saved'));
+    setAdjusting(false);
+    setLogKey((k) => k + 1);
+    await data.refresh();
+    return null;
+  }
+
+  /** 全部恢复: the app's own set, sent whole — the server deletes the row. The dialog is the confirmation. */
+  async function restoreAll(): Promise<string | null> {
+    if (!appDefinition) return null;
+    const outcome = await submitAdjustment(adjustTarget, appDefinition, { confirmWidening: true }, doorFallback);
+    if (outcome.kind !== 'saved') return outcome.message;
+    toast.success(c('adj.restoreAll.done'));
+    setAdjusting(false);
+    setDraft(null);
+    setLogKey((k) => k + 1);
+    await data.refresh();
+    return null;
+  }
 
   async function save() {
     if (!set || !base || !draft || guard) return;
@@ -317,7 +455,9 @@ export function PermissionSetPage(): React.ReactElement {
 
   const readOnlyLine =
     source.kind === 'app'
-      ? c(canWrite ? 'page.readOnlyApp' : 'page.readOnlyAppViewer', { app: source.app })
+      ? adjusting
+        ? null
+        : c(canWrite ? 'page.readOnlyApp' : 'page.readOnlyAppViewer', { app: source.app })
       : source.kind === 'platform'
         ? c('page.readOnlyPlatform')
         : null;
@@ -339,8 +479,27 @@ export function PermissionSetPage(): React.ReactElement {
             {label}
           </h1>
           <SourceBadge source={source} testId="permission-set-source" />
+          {adjustedCount > 0 && (
+            <Badge
+              variant="outline"
+              className="border-transparent bg-violet-100 text-[11px] font-normal text-violet-800 dark:bg-violet-950 dark:text-violet-200"
+              data-testid="permission-set-adjusted-badge"
+            >
+              {c('adj.badge', { n: adjustedCount })}
+            </Badge>
+          )}
           {isHighPrivilege(base, declared) && <HighPrivilegeTag />}
           <div className="ml-auto flex items-center gap-1.5">
+            {canAdjust && !adjusting && (
+              <Button size="sm" onClick={() => setAdjusting(true)} data-testid="permission-set-adjust">
+                {c('adj.adjust')}
+              </Button>
+            )}
+            {canAdjust && adjusting && !dirty && (
+              <Button size="sm" variant="outline" onClick={() => setAdjusting(false)} data-testid="permission-set-adjust-done">
+                {c('adj.done')}
+              </Button>
+            )}
             {canWrite && source.kind === 'app' && (
               <Button size="sm" variant="outline" onClick={() => setDialog('similar')} data-testid="permission-set-new-similar">
                 {c('page.newSimilar')}
@@ -376,12 +535,47 @@ export function PermissionSetPage(): React.ReactElement {
           </div>
         </div>
         <p className="mt-1 text-sm text-muted-foreground" data-testid="permission-set-page-intro">
-          {[typeof set.description === 'string' ? set.description.trim().replace(/[。.]+$/u, '') : '', usageLine(set, c)]
+          {[
+            typeof set.description === 'string' ? set.description.trim().replace(/[。.]+$/u, '') : '',
+            source.kind === 'app' && adjustedCount > 0 ? c('adj.intro', { app: source.app, n: adjustedCount }) : '',
+            usageLine(set, c),
+          ]
             .filter(Boolean)
             .join(' · ')}
         </p>
+        {source.kind === 'app' && (adjustedCount > 0 || adjustment?.status === 'unreadable') && (
+          <p className="mt-1 flex flex-wrap items-center gap-1 text-sm" data-testid="permission-set-adjusted-header">
+            {adjustedCount > 0 && (
+              <>
+                <span className="text-violet-800 dark:text-violet-200">{c('adj.header', { n: adjustedCount })}</span>
+                <span className="text-muted-foreground">·</span>
+                <button
+                  type="button"
+                  className="text-primary hover:underline"
+                  onClick={() => setDialog('compare')}
+                  data-testid="permission-set-compare-open"
+                >
+                  {c('adj.compare')}
+                </button>
+              </>
+            )}
+            {canAdjust && (
+              <>
+                {adjustedCount > 0 && <span className="text-muted-foreground">·</span>}
+                <button
+                  type="button"
+                  className="text-primary hover:underline"
+                  onClick={() => setDialog('restoreAll')}
+                  data-testid="permission-set-restore-all-open"
+                >
+                  {c('adj.restoreAll')}
+                </button>
+              </>
+            )}
+          </p>
+        )}
         <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="permission-set-tabs">
-          {TABS.map((tab) => (
+          {tabs.map((tab) => (
             <NavLink
               key={tab}
               to={`${paths.set}/${tab}`}
@@ -399,25 +593,42 @@ export function PermissionSetPage(): React.ReactElement {
         </nav>
       </div>
       <div className="flex-1 space-y-3 p-4 sm:p-6">
-        {readOnlyLine && !rest.startsWith('usage') && (
+        {adjustment?.status === 'unreadable' && (
+          <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-200" role="alert" data-testid="permission-set-adjustment-unreadable">
+            {c('adj.unreadable', { reason: adjustment.reason ?? '' })}
+          </div>
+        )}
+        {adjusting && source.kind === 'app' && !rest.startsWith('usage') && !rest.startsWith('history') && (
+          <div
+            className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
+            data-testid="permission-set-adjust-banner"
+          >
+            {c('adj.banner', { app: source.app })}
+          </div>
+        )}
+        {readOnlyLine && !rest.startsWith('usage') && !rest.startsWith('history') && (
           <div className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" data-testid="permission-set-read-only-line">
             {readOnlyLine}
           </div>
         )}
         <Routes>
           <Route index element={<Navigate to={`${paths.set}/objects`} replace />} />
-          <Route path="objects" element={<ObjectPermissionsTab definition={current} onChange={onChange} />} />
+          <Route path="objects" element={<ObjectPermissionsTab definition={current} onChange={onChange} adjust={adjustView} />} />
           <Route
             path="system"
-            element={<SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} />}
+            element={<SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} adjust={adjustView} />}
           />
-          <Route path="rules" element={<RecordRulesTab definition={current} onChange={onChange} />} />
-          <Route path="apps" element={<AppVisibilityTab definition={current} onChange={onChange} />} />
+          {/* Record access rules are never edited in an adjustment: the tab stays read-only. */}
+          <Route path="rules" element={<RecordRulesTab definition={current} onChange={adjusting ? undefined : onChange} adjust={adjustView} />} />
+          <Route path="apps" element={<AppVisibilityTab definition={current} onChange={onChange} adjust={adjustView} />} />
           <Route path="usage" element={<UsageTab set={set} />} />
+          {source.kind === 'app' && appDefinition && (
+            <Route path="history" element={<AdjustmentLogTab setName={set.name} pair={pair} app={appDefinition} refreshKey={logKey} />} />
+          )}
           <Route path="*" element={<Navigate to={`${paths.set}/objects`} replace />} />
         </Routes>
       </div>
-      {editable && dirty && (
+      {(editable || (canAdjust && adjusting)) && dirty && (
         <div
           className={cn(
             'sticky bottom-0 flex flex-wrap items-center gap-2 border-t px-4 py-2 text-sm sm:px-6',
@@ -451,17 +662,44 @@ export function PermissionSetPage(): React.ReactElement {
               </span>
             )}
           </span>
-          <Button size="sm" variant="outline" disabled={saving} onClick={() => setDraft(null)} data-testid="permission-set-discard">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={saving}
+            onClick={() => {
+              setDraft(null);
+              setRefused(null);
+              setSaveError(null);
+            }}
+            data-testid="permission-set-discard"
+          >
             {c('save.discard')}
           </Button>
           {!guard && (
-            <Button size="sm" disabled={saving} onClick={() => void save()} data-testid="permission-set-save">
+            <Button size="sm" disabled={saving} onClick={() => void (adjusting ? checkAdjustment() : save())} data-testid="permission-set-save">
               {saving ? c('save.saving') : c('save.save')}
             </Button>
           )}
         </div>
       )}
       {dialog === 'edit' && <EditSetDialog set={set} onClose={() => setDialog(null)} />}
+      {dialog === 'compare' && source.kind === 'app' && (
+        <CompareWithAppDialog label={label} app={source.app} adjustment={adjustment} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'restoreAll' && (
+        <RestoreAllDialog label={label} adjustment={adjustment} people={people} onConfirm={restoreAll} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'adjustSave' && saveCheck && draft && (
+        <SaveAdjustmentDialog
+          label={label}
+          changes={changedCellsBetween(base, draft)}
+          check={saveCheck}
+          usedBy={used}
+          people={people}
+          onSave={saveAdjustment}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {(dialog === 'similar' || dialog === 'template') && (
         <NewSetDialog
           from={set.name}

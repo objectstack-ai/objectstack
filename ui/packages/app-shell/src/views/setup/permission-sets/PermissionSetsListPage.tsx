@@ -47,6 +47,8 @@ import {
 } from './permissionSetsModel.js';
 import { HighPrivilegeTag, positionLabel, usePermissionSetsContext, useSourceOf } from './permissionSetsUi.js';
 import { NewSetDialog } from './SetFormDialogs.js';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, adjustmentOf as positionAdjustmentOf } from '../positions/positionsModel.js';
+import { adjustedCountOf, adjustmentOf, inForceDefinitionOf, supplementalPositionOf } from './permissionSetAdjustment.js';
 
 /** The create address below the list (`permission/new`): the list with the new-set form open. */
 export const NEW_SET_SEGMENT = 'new';
@@ -185,7 +187,18 @@ export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAt
                 ) : (
                   rows.map((s) => {
                     const used = usedByPositionsOf(s) ?? [];
-                    const high = isHighPrivilege(s, data.declaredCapabilities);
+                    // objectstack#41801 — an app's set is judged, and counted, as it is in force.
+                    const adjustment = adjustmentOf(s);
+                    const adjusted = adjustedCountOf(adjustment);
+                    const high = isHighPrivilege(inForceDefinitionOf(s, adjustment), data.declaredCapabilities);
+                    const onlyFor = supplementalPositionOf(
+                      s,
+                      (p) => {
+                        const position = data.positionsByName.get(p);
+                        return position ? (positionAdjustmentOf(position)?.addedSets ?? []).map((a) => a.name) : null;
+                      },
+                      ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+                    );
                     const description = typeof s.description === 'string' ? s.description : '';
                     const positions =
                       used.length === 0 ? (
@@ -216,6 +229,26 @@ export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAt
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium">{permissionSetLabelOf(s)}</span>
                             {high && <HighPrivilegeTag />}
+                            {adjusted > 0 && (
+                              <Badge
+                                variant="outline"
+                                className="border-transparent bg-violet-100 text-[11px] font-normal text-violet-800 dark:bg-violet-950 dark:text-violet-200"
+                                data-testid="permission-set-list-adjusted"
+                              >
+                                {c('list.adjusted', { n: adjusted })}
+                              </Badge>
+                            )}
+                            {onlyFor && (
+                              <Badge
+                                variant="outline"
+                                className="font-normal"
+                                title={c('list.positionOnlyTitle', { position: positionLabel(data.positionsByName, onlyFor) })}
+                                data-testid="permission-set-list-position-only"
+                                data-position={onlyFor}
+                              >
+                                {c('list.positionOnly')}
+                              </Badge>
+                            )}
                           </div>
                           {description && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{description}</div>}
                           {/* A narrow screen reads the row as one column. */}
