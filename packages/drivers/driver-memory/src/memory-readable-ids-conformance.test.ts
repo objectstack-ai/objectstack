@@ -158,7 +158,7 @@ describe('[ADR-0139 D3] InMemoryDriver — a ReadableIds parent in the legacy na
     await driver.connect();
     // The stores as the engine syncs and writes them: under the storage name.
     for (const parent of [LEGACY_TABLE, PLAIN]) {
-      await driver.syncSchema(parent, { fields: PARENT_FIELDS });
+      await driver.syncSchema(parent, { fields: { ...PARENT_FIELDS, tags: { type: 'multiselect', name: 'tags' } } });
       await driver.create(parent, { id: 'lp1', owner: 'reader', organization_id: 'org_a' });
       await driver.create(parent, { id: 'lp2', owner: 'someone_else', organization_id: 'org_a' });
       await driver.create(parent, { id: 'lp3', owner: 'reader', organization_id: 'org_a' });
@@ -176,5 +176,15 @@ describe('[ADR-0139 D3] InMemoryDriver — a ReadableIds parent in the legacy na
     expect(await driver.count(CHILD, { where: scoped(LEGACY_OBJECT) })).toBe(control.length);
     const out = await driver.aggregate(CHILD, { where: scoped(LEGACY_OBJECT), aggregations: [{ function: 'count', alias: 'n' }] });
     expect(Number((out[0] as any).n)).toBe(control.length);
+  });
+
+  // The scope is judged against the parent's declarations, found under its
+  // storage name: a scalar comparison over a multi-value field is refused
+  // there, as it is over the CONTROL, and never answered per element.
+  it('the scope is judged against the parent\'s declared fields', async () => {
+    const typed = (parent: string) => seamed({ record_id: { $in: ReadableIds.compose(ReadableIds.of(parent), { tags: 'a' }) } });
+    const control = await driver.find(CHILD, { where: typed(PLAIN) }).then(() => 'answered', (e) => e?.code);
+    expect(control).not.toBe('answered');
+    await expect(driver.find(CHILD, { where: typed(LEGACY_OBJECT) })).rejects.toMatchObject({ code: control });
   });
 });

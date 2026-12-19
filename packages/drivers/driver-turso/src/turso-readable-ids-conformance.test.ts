@@ -196,14 +196,15 @@ function declareLegacyParent(face: Face): void {
       }
       // The tables as the engine syncs them: `syncSchema(tableName, obj)`, the
       // storage name beside the object as authored.
-      await driver.syncSchema(LEGACY_TABLE, { ...PARENT, name: LEGACY_OBJECT });
-      await driver.syncSchema(PLAIN, { ...PARENT, name: PLAIN });
+      const fields = { ...PARENT.fields, amount: { type: 'number' } };
+      await driver.syncSchema(LEGACY_TABLE, { name: LEGACY_OBJECT, fields });
+      await driver.syncSchema(PLAIN, { name: PLAIN, fields });
       await driver.syncSchema(CHILD_TABLE, { ...CHILD, name: CHILD_TABLE });
       const opts = { bypassTenantAudit: true } as const;
       for (const parent of [LEGACY_TABLE, PLAIN]) {
-        await driver.create(parent, { id: 'lp1', owner: 'reader', organization_id: 'org_a' }, opts);
-        await driver.create(parent, { id: 'lp2', owner: 'someone_else', organization_id: 'org_a' }, opts);
-        await driver.create(parent, { id: 'lp3', owner: 'reader', organization_id: 'org_b' }, opts);
+        await driver.create(parent, { id: 'lp1', owner: 'reader', organization_id: 'org_a', amount: 10 }, opts);
+        await driver.create(parent, { id: 'lp2', owner: 'someone_else', organization_id: 'org_a', amount: 1 }, opts);
+        await driver.create(parent, { id: 'lp3', owner: 'reader', organization_id: 'org_b', amount: 1 }, opts);
       }
       for (const [i, p] of ['lp1', 'lp2', 'lp3'].entries()) {
         await driver.create(CHILD_TABLE, { id: `lc${i + 1}`, object_name: 'x', record_id: p, label: 'x', organization_id: 'org_a' }, opts);
@@ -222,6 +223,16 @@ function declareLegacyParent(face: Face): void {
       expect(await driver.count(CHILD_TABLE, { where: scoped(LEGACY_OBJECT) })).toBe(control.length);
       const out = await driver.aggregate(CHILD_TABLE, { where: scoped(LEGACY_OBJECT), aggregations: [{ function: 'count', alias: 'n' }] });
       expect(Number((out[0] as any).n)).toBe(control.length);
+    });
+
+    // The scope compiles against the parent's declared columns, found under its
+    // storage name: a text operator over a number column answers the
+    // contract's constant there, as it does over the CONTROL, and never a
+    // match over the number's text.
+    it('the scope compiles against the parent\'s declared columns', async () => {
+      const typed = (parent: string) => seamed({ record_id: { $in: ReadableIds.compose(ReadableIds.of(parent), { amount: { $contains: '1' } }) } });
+      const control = sortedIds(await driver.find(CHILD_TABLE, { where: typed(PLAIN) }));
+      expect(sortedIds(await driver.find(CHILD_TABLE, { where: typed(LEGACY_OBJECT) }))).toEqual(control);
     });
 
     it('the semi-join is walled with the outer read\'s tenant on the parent\'s table', async () => {

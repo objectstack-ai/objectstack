@@ -23,6 +23,7 @@ import { Logger, createLogger, compensatedSum } from '@objectstack/core';
 // one source for every driver.
 import { findMisplacedReadableIds, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
 import type { ComposedReadableIds } from '@objectstack/spec/data';
+import { StorageNameMapping } from '@objectstack/spec/system';
 import { Aggregator } from 'mingo';
 // [ADR-0139 D3] mingo's `Query`, able to compile the member test a composed
 // `ReadableIds` leaf lowers to: its readable ids hashed once per query, not
@@ -1491,10 +1492,20 @@ export class InMemoryDriver implements IDataDriver {
    * no parameter ceiling in process. No tenant wall is owed: this driver
    * refuses a tenant-scoped call and a multi-tenant boot
    * (`memory-tenancy-guard.ts`), so a read that reaches here has none.
+   *
+   * The parent is read under its STORAGE name, the one the engine hands this
+   * driver for every other read and write of the object
+   * (`ObjectQL#resolveObjectName`, `StorageNameMapping.resolveTableName`),
+   * ⛔ never the leaf's object name read as a store. The two differ for an
+   * object in the legacy `namespace__name` form only: its rows live under the
+   * name without the namespace, so a read by the name found none and the
+   * detail read answered an empty page. driver-sql resolves the leaf the same
+   * way (`readable-ids-leaf-object.ts`).
    */
   private readableParentIds(leaf: ComposedReadableIds): unknown[] {
-    let rows: Record<string, any>[] = this.readTable(leaf.object);
-    const mongoQuery = this.convertToMongoQuery(leaf.scope, leaf.object);
+    const parent = StorageNameMapping.resolveTableName({ name: leaf.object });
+    let rows: Record<string, any>[] = this.readTable(parent);
+    const mongoQuery = this.convertToMongoQuery(leaf.scope, parent);
     if (mongoQuery && Object.keys(mongoQuery).length > 0) rows = new Query(mongoQuery).find(rows).all() as Record<string, any>[];
     // [#23679] Marked, so the `$in` arm lowers this list to the member test
     // that hashes it once (`memory-readable-ids-member.ts`).
