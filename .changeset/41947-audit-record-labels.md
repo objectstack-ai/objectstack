@@ -1,5 +1,5 @@
 ---
-'@objectstack/platform-objects': patch
+'@objectstack/platform-objects': minor
 '@object-ui/plugin-grid': patch
 '@object-ui/app-shell': patch
 '@object-ui/fields': patch
@@ -8,7 +8,7 @@
 
 fix(console): the audit log names import jobs and setting changes by their labels, not by their api names
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: added
 Skills-docs: none — the sibling title faces object-ref and sharing-rule-ref are taught nowhere in skills/**, only in content/docs/data-modeling/field-types.mdx, where this PR teaches setting-ref in the same way; the face names a settings key on a platform object's title field, so an app author has no use for it
 
