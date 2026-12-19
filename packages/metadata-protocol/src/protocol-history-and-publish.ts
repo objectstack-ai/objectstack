@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRowRemovals, oldShapeFormRowNames, restoreOldShapeFormRowRemovals, type AppliedOldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import type { RuntimeAuthoringIssue, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
@@ -30,7 +31,7 @@ import { DraftConflictError, packagelessAddressAmbiguityRefusal } from './sys-me
 import { ConflictError } from '@objectstack/metadata-core';
 import type { MetadataItem } from '@objectstack/metadata-core';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { serveStoredHashTokens, servedContentHash } from './metadata-redaction.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
@@ -71,6 +72,7 @@ import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredE
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-refusal.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -824,7 +826,7 @@ export class ProtocolHistoryAndPublishFacet {
              */
             promotedDraft?: { body: unknown; hash: string };
         }> {
-        const singularType = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+        const singularType = pluralToSingular(request.type);
         if (!host.isOverlayAllowed(singularType)
             && !host.isRuntimeCreateAllowed(singularType)) {
             const err: any = new Error(
@@ -974,6 +976,13 @@ export class ProtocolHistoryAndPublishFacet {
             { verb: 'publish' },
         );
         if (unboundBase) throw unboundBase;
+        // [#40333, ADR-0146 D3 merge question 18] …and the type gate: a draft
+        // of another type never goes live in the organization customization
+        // package. See {@link organizationCustomizationTypeRefusal}.
+        const wrongType = organizationCustomizationTypeRefusal(
+            host.engine, { type: singularType, name: request.name, packageId: promoteInto }, 'publish',
+        );
+        if (wrongType) throw wrongType;
         // [#21207] A conflict refused at this door, keyed values or none in
         // the text and attributes, carrying its audit row. `draft-pin` is the
         // caller's `draftVersion` refused; `promotion` is the store's own
@@ -1232,6 +1241,19 @@ export class ProtocolHistoryAndPublishFacet {
                 registry: (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
             });
             if (picklistRefusal) throw picklistRefusal;
+        }
+        // [#41796] …and a `position_extension` draft, judged against the
+        // position and the sets as they stand at publish (ADR-0168 D3.2): the
+        // app may have dropped a set the draft removes, or a set it adds may
+        // have left. See {@link positionExtensionItemRefusal}.
+        if (draftForGate) {
+            const positionRefusal = positionExtensionItemRefusal(singularType, {
+                item: draftForGate.body,
+                name: request.name,
+                binding: promoteInto,
+                registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
+            });
+            if (positionRefusal) throw positionRefusal;
         }
         // [ADR-0144 D2 and D6, amended; #33593 ruling R1] …and the follow
         // door the published save of the same body asks (`saveMetaItem`, the
@@ -2443,7 +2465,7 @@ export class ProtocolHistoryAndPublishFacet {
                 const lockRefs: Array<{ type: string; name: string }> = [];
                 for (const d of ordered) {
                     const type = canonicalMetaType(d.type);
-                    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+                    const singular = pluralToSingular(type);
                     lockRefs.push({ type: singular, name: d.name });
                     if (singular === 'form' && typeof repo.lockNames === 'function') {
                         for (const view of await oldShapeFormRowNames(this, { name: d.name, packageId: d.packageId ?? null })) {

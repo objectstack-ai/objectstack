@@ -123,7 +123,7 @@ describe('RegistryComponentMeta (core registry) — the key-set pin (the asserti
     expect(noCanonicalKeyIsMissing).toBe(true);
   });
 
-  it('adds exactly the five registry-only keys, named', () => {
+  it('adds exactly the registry-only keys, named', () => {
     // The other half of the symmetric difference, pinned to a literal union
     // rather than to `keyof RegistryComponentMetaExtras` — comparing the extras
     // type against itself would be true by construction. Spelling them out
@@ -140,9 +140,13 @@ describe('RegistryComponentMeta (core registry) — the key-set pin (the asserti
     // general property of component metadata. This union is the pin the
     // dispatch for #6674 flagged in advance — a new key that does not update it
     // turns this case red on a change that has nothing to do with it.
+    //
+    // `drawsQuietFace` (objectstack#41762) is registry-only for the same
+    // reason: it says how `SchemaRenderer` hands this registration a binding's
+    // quiet face, a fact about the block's renderer, not about authored metadata.
     const registryOnlyKeys: Exact<
       OnlyOnRegistry,
-      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated'
+      'tier' | 'namespace' | 'skipFallback' | 'labelling' | 'deprecated' | 'drawsQuietFace'
     > = true;
 
     // And the extras type is the thing that supplies them, so the named type

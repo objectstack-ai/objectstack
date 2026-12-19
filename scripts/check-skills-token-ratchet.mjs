@@ -3455,7 +3455,24 @@ export const CEILINGS = new Map([
   // 「A:先削重复,余额按实测提高」: the new bullet is 771 bytes against those 217, 3694 -> 4248
   // bytes (+554) -> 1062 tokens, zero headroom.
   //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(4248 / 4)
-  ['skills/objectstack-ai/references/agents.md', 1062],
+  // RAISED 1062 -> 1317 (#41616): the page taught the trigger but not what a background run
+  // needs once the agent's Background tab and its route contract landed (ADR-0165 D3, D4, D6).
+  // Two new bullets, both cloud-marked: where the host serves
+  // `GET` / `PUT /api/v1/ai/agents/:agentName/background`, an organization administrator binds
+  // an AI service account of kind `agent` and turns the switch on (it starts off, a save made
+  // while it is off never runs, the binding grants nothing), and `notRunningReason` names one
+  // blocker from a closed list in fixing order (`not_configured` also where the route is not
+  // served, `no_trigger` also when none is published, `free_plan` and `no_seat` the host's);
+  // and the Runs tab tells a background run by its `trigger`, a run a check stopped by `skipped`
+  // with its `skipReason`, and a run a chain bound stopped (`same_agent`, `chain_cap`, `rate`)
+  // by its `chainRootRunId`. PAID DOWN FIRST in this file: the `access` / `permissions`
+  // bullet's "the AI service account its host binds to the agent" is now "the AI service
+  // account bound to the agent" (-4 bytes; who binds it is the new bullet's to say, so the two
+  // no longer read as a contradiction). No other line on the page restates another, so the
+  // remainder is raised at the measurement under ruling 6513306068 letter B
+  // 「A:先削重复,余额按实测提高」: 4248 -> 5267 bytes (+1019) -> 1317 tokens, zero headroom.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(5267 / 4)
+  ['skills/objectstack-ai/references/agents.md', 1317],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the
@@ -3477,15 +3494,15 @@ export const CEILINGS = new Map([
   ['skills/objectui/guides/auth-permissions.md', 3864], // -2 to the measurement (was 3866)
   ['skills/objectui/guides/data-integration.md', 4328], // -123 to the measurement (was 4451)
   ['skills/objectui/guides/i18n.md', 1411], // -2 to the measurement (was 1413)
-  ['skills/objectui/guides/mobile.md', 1349],
+  ['skills/objectui/guides/mobile.md', 1348], // -1 to the measurement (was 1349)
   ['skills/objectui/guides/page-builder.md', 3409], // -2 to the measurement (was 3411)
   ['skills/objectui/guides/plugin-development.md', 4178], // -6 to the measurement (was 4184)
   ['skills/objectui/guides/project-setup.md', 2726], // -1 to the measurement (was 2727)
   ['skills/objectui/guides/schema-expressions.md', 6569], // -2 to the measurement (was 6571)
   ['skills/objectui/guides/testing.md', 3101],
-  ['skills/objectui/rules/composition.md', 1624],
+  ['skills/objectui/rules/composition.md', 1623], // -1 to the measurement (was 1624)
   ['skills/objectui/rules/protocol.md', 4353], // -15 to the measurement (was 4368)
-  ['skills/objectui/rules/styling.md', 2699],
+  ['skills/objectui/rules/styling.md', 2685], // -14 to the measurement (was 2699)
 
   // ── the objectstack-ask skill joins the catalog — epic ruling 6940528935 (D5 A) ──
   // A new published skill for a client that answers a business question over
@@ -3669,7 +3686,22 @@ export const CEILINGS = new Map([
   // (the security.md paragraph was relocated, not cut). 4942 -> 5100 bytes, less the 27-byte stamp line:
   //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 27) / 4) == ceil(5073 / 4)
   // = 1269 (+40), the measured remainder only. Pinned AT the measurement, zero headroom.
-  ['skills/objectstack-mcp-build/SKILL.md', 1269],
+  // Raised for `describe_object_access` (objectstack#41790): the door gained the access
+  // read, and the file named a closed tool list without it, so a client on this skill
+  // answered "who can delete accounts?" from documentation or a set-by-set walk. Added:
+  // the tool's name in the frontmatter list and in § 1, a trigger clause for a permission
+  // question, and a closing section of three bullets (call it on the first ask; a
+  // `baseline` set is held beside what its row shows; every `notRead` part is said as not
+  // read). The section restates nothing else the tool's own description says. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST,
+  // each a restatement of `save_metadata_draft`'s own description, which the file names
+  // the authority: the opening paragraph's "it has no publish tool" (-27 bytes; § 5 still
+  // says never look for another way to publish); § 4's "parsed, and its reply says what a
+  // publish would answer" (-19); the refusals row's "For each one read `rule`, `path` and
+  // `hint`" (-43). 5093 -> 5652 bytes, less the 20-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 20) / 4) == ceil(5632 / 4)
+  // = 1408 (+139), the measured remainder only. Pinned AT the measurement, zero headroom.
+  ['skills/objectstack-mcp-build/SKILL.md', 1408],
 
   // ── the objectstack-project skill joins the catalog ──
   // A new published process skill: how a change moves through a metadata-app

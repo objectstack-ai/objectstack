@@ -52,6 +52,8 @@ import type { SecurityCatalogHolder } from './security-catalog-namespace.js';
 import { declaredDefaultRecordPages, defaultRecordPageHolderKey, holdsRecordPageSlot, misplacedDefaultPages, recordPageSlotKey } from './default-record-page.js';
 import type { DefaultRecordPageHolder, RecordPageSlot } from './default-record-page.js';
 import { overlaySlotEntriesOf, parseOverlaySlotKey, storedRowPackageOf } from './registry-top-level.js';
+import { storedSecurityCatalogRowHeldAgainst } from './security-catalog-stored-rows.js';
+import type { StoredSecurityCatalogSlot } from './security-catalog-stored-rows.js';
 import type { DefaultRecordPageConflict, SecurityCatalogNameConflict } from './registry-top-level.js';
 import {
   DefaultRecordPageConflictError, MisplacedDefaultPageError, SecurityCatalogNameConflictError,
@@ -547,17 +549,19 @@ export class NamespacesAndClaimsFacet {
         packageId: storedRowPackageOf(entry)!,
         stamped: (entry.item as { _packageId?: unknown } | null | undefined)?._packageId,
       }));
+      const slots = bare ? [{ packageId: null }, ...stored] : stored;
       for (const packageId of packageIds) {
         // [ADR-0048 N.3, #32780] A stored row in a package overlay slot is the
         // environment's too when it is held against the declaring package: the
         // declarer's own slot, a slot whose item is served as the declarer's,
         // or (a permission set) the slot of a package that meets the declarer
         // under the one predicate; any slot for a type of one holder per name.
-        const heldAgainst = (slot: { packageId: string; stamped: unknown }) => slot.packageId === packageId
-          || slot.stamped === packageId
-          || catalogType !== 'permission'
-          || permissionSetHoldersMeet(this.bareNameHolderNamespace(packageId), this.bareNameHolderNamespace(slot.packageId), name);
-        if (!bare && !stored.some(heldAgainst)) continue;
+        // [#42026] The one per-row judgment, which `os migrate
+        // security-catalog-overlays` asks of each stored row too
+        // ({@link storedSecurityCatalogRowHeldAgainst}).
+        const heldAgainst = (slot: StoredSecurityCatalogSlot) => storedSecurityCatalogRowHeldAgainst(
+          catalogType, name, packageId, slot, (id) => this.bareNameHolderNamespace(id));
+        if (!slots.some(heldAgainst)) continue;
         conflicts.push({ catalogType, name, incomingPackageId: packageId, existingHolder: { kind: 'environment' } });
       }
     }

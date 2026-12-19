@@ -94,10 +94,10 @@ import { computeDraftChangeCount } from './DraftReviewPanel.js';
 import { DraftReviewSheet } from './DraftReviewSheet.js';
 import { useDraftReviewArrival } from './useDraftReviewArrival.js';
 import {
-  SchemaForm,
   DRAWER_METADATA_ID_SCOPE,
   type SchemaFormIssue,
 } from './SchemaForm.js';
+import { ResourceDetailsForm, readItemPath } from './ResourceDetailsForm.js';
 import {
   collectPageComponentIds,
   formDeclaresWidget,
@@ -113,6 +113,7 @@ import {
 } from './conditionScope.js';
 import { mapLoaded, usePickerLoad } from './loadState.js';
 import { fetchStoreRetrieval, type KnowledgeStoreRetrieval } from './knowledgeRetrieval.js';
+import { loadAgentSkillCatalog, type AgentSkillCatalog } from './agentSkillCatalog.js';
 import { useCapabilityAudienceLoader } from './useCapabilityAudienceLoader.js';
 import {
   useMetadataClient,
@@ -852,7 +853,7 @@ function MetadataResourceEditPageImpl({
   React.useEffect(() => {
     if (!createMode || draftSeededRef.current || config.createBuildBody || !specCreateSeedForDraft) return;
     draftSeededRef.current = true;
-    const defaults = seedStructuralDefaults(specCreateSeedForDraft);
+    const defaults = seedStructuralDefaults(specCreateSeedForDraft, config.createSeedPlaceholders);
     setDraft((prev) => {
       const missing = Object.keys(defaults).filter((key) => !(key in prev));
       if (missing.length === 0) return prev;
@@ -861,7 +862,7 @@ function MetadataResourceEditPageImpl({
       for (const key of missing) next[key] = structuredClone(defaults[key]);
       return next;
     });
-  }, [createMode, config.createBuildBody, specCreateSeedForDraft]);
+  }, [createMode, config.createBuildBody, config.createSeedPlaceholders, specCreateSeedForDraft]);
   const [destructiveIssues, setDestructiveIssues] = React.useState<
     null | Array<{ kind?: string; path?: string; message?: string }>
   >(null);
@@ -1026,7 +1027,7 @@ function MetadataResourceEditPageImpl({
     const out: SchemaFormIssue[] = [];
     for (const field of requiredRowFields) {
       if (schemaRequired.includes(field) || props[field]?.default !== undefined) continue;
-      if (unset((draft as Record<string, unknown>)[field])) {
+      if (unset(readItemPath(draft as Record<string, unknown>, field))) {
         out.push({ path: field, message: t('engine.validation.fieldRequired', locale) });
       }
     }
@@ -1340,17 +1341,20 @@ function MetadataResourceEditPageImpl({
   // rendered as a completed, empty list and told the operator "object_name (no
   // objects detected)". See {@link usePickerLoad}.
   //
-  // Each entry keeps its authored label from the SAME response, so the picker
-  // can offer the label without a second list read; `objectNames` and
-  // `objectLabels` are both derived from this one state below.
-  const objectsState = usePickerLoad<Array<{ name: string; label?: string }>>(
+  // Each entry keeps its authored label and its served `isSystem` mark from the
+  // SAME response, so the picker can offer the label, and list the platform's
+  // own objects apart (objectstack#41697), without a second list read;
+  // `objectNames`, `objectLabels` and `objectSystemNames` are all derived from
+  // this one state below.
+  const objectsState = usePickerLoad<Array<{ name: string; label?: string; isSystem?: true }>>(
     React.useCallback(async () => {
-      const list = (await client.list('object')) as Array<{ name?: string; label?: unknown }>;
+      const list = (await client.list('object')) as Array<{ name?: string; label?: unknown; isSystem?: unknown }>;
       return list
-        .filter((x): x is { name: string; label?: unknown } => !!x?.name)
+        .filter((x): x is { name: string; label?: unknown; isSystem?: unknown } => !!x?.name)
         .map((x) => ({
           name: x.name,
           ...(typeof x.label === 'string' && x.label.trim() ? { label: x.label } : {}),
+          ...(x.isSystem === true ? { isSystem: true as const } : {}),
         }))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     }, [client]),
@@ -1427,6 +1431,32 @@ function MetadataResourceEditPageImpl({
             }
           : null,
       [client, declaresPermissionSets],
+    ),
+  );
+
+  // cloud#5879 — the skills an agent may name, for the `ref-multi:skill`
+  // picker: every listed skill judged for the agent's package by the rule the
+  // publish door and the hosted run share (`agentSkillCatalog.ts`). Loaded only
+  // when the form on screen declares that widget, and again when the agent's
+  // package is known (the layered read answers it) or moves.
+  const declaresAgentSkills = formDeclaresWidget(
+    createMode && config.createSchema ? undefined : entry?.form,
+    'ref-multi:skill',
+  );
+  // The package the agent is bound to: the layered read's, else the one the
+  // address names, else the one a create's save binds to (the same read the
+  // save path makes).
+  const agentSkillPackageId =
+    (layered?.packageId as string | undefined) ??
+    (ownerPackageId && ownerPackageId !== 'all' ? ownerPackageId : undefined) ??
+    (declaresAgentSkills ? readActivePackageBinding() : undefined);
+  const agentSkillsState = usePickerLoad<AgentSkillCatalog>(
+    React.useMemo(
+      () =>
+        declaresAgentSkills
+          ? () => loadAgentSkillCatalog(() => client.list('skill') as Promise<unknown[]>, agentSkillPackageId)
+          : null,
+      [client, declaresAgentSkills, agentSkillPackageId],
     ),
   );
 
@@ -1511,6 +1541,10 @@ function MetadataResourceEditPageImpl({
         objectsState.status === 'loaded'
           ? new Map(objectsState.data.flatMap((o) => (o.label ? [[o.name, o.label] as const] : [])))
           : undefined,
+      objectSystemNames:
+        objectsState.status === 'loaded'
+          ? new Set(objectsState.data.flatMap((o) => (o.isSystem ? [o.name] : [])))
+          : undefined,
       objectFields: mapLoaded(objectCatalogState, (catalog) => catalog.fields),
       objectActions: mapLoaded(objectCatalogState, (catalog) => catalog.actions),
       objectViews: objectViewsState,
@@ -1518,6 +1552,7 @@ function MetadataResourceEditPageImpl({
       permissionSets: permissionSetsState,
       loadCapabilityAudience,
       knowledgeRetrieval: knowledgeRetrievalState,
+      agentSkills: agentSkillsState,
     }),
     [
       type,
@@ -1528,6 +1563,7 @@ function MetadataResourceEditPageImpl({
       permissionSetsState,
       loadCapabilityAudience,
       knowledgeRetrievalState,
+      agentSkillsState,
     ],
   );
 
@@ -4193,7 +4229,8 @@ function MetadataResourceEditPageImpl({
                           )
                         ) : (
                           withReadOnlyReason(
-                            <SchemaForm
+                            <ResourceDetailsForm
+                              body={config.detailsBody}
                               schema={schema}
                               idPath={formIdPath}
                               form={createMode && config.createSchema ? undefined : entry?.form}
@@ -4225,7 +4262,8 @@ function MetadataResourceEditPageImpl({
               toolTabBody
             ) : (
               withReadOnlyReason(
-                <SchemaForm
+                <ResourceDetailsForm
+                  body={config.detailsBody}
                   schema={schema}
                   idPath={formIdPath}
                   form={createMode && config.createSchema ? undefined : entry?.form}

@@ -3123,7 +3123,7 @@ export class HttpDispatcher {
 
     /**
      * [#37944] A host's in-process authoring entry over this dispatcher's deps —
-     * the MCP draft door's five tools as the signed-in person
+     * the MCP draft door's tools as the signed-in person
      * (`./in-process-authoring.ts#createInProcessAuthoringRegistry`,
      * the published entry), placed as {@link dispatchHostAction} places its call.
      */

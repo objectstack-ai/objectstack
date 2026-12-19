@@ -207,6 +207,8 @@ export const esESGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_unit.fields.retired.label": "ca99ff610a094e8d",
   "objects.sys_unit.label": "f93104f23789c9b0",
   "objects.sys_unit.pluralLabel": "b52fcf82e54fdb7e",
+  "objects.sys_user._actions.ban_user.outcomeMessages.host_deferred": "a7700991068bfba1",
+  "objects.sys_user._actions.deactivate_managed_user.outcomeMessages.host_deferred": "a7700991068bfba1",
   "objects.sys_user._actions.import_sso_users.params.csv.label": "bfb77802b66a9222",
   "objects.sys_user.fields.source.options.idp_pending": "3751093c5b65b072",
   "objects.sys_work_calendar.fields.id.label": "00b0385c9c152888",

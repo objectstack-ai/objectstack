@@ -1065,7 +1065,9 @@ export type {
   TileGridBlockSchema,
   // `row-table` (#31856), the sixth product block.
   RowTableColumn,
+  RowTableSecondaryPart,
   RowTableRowAction,
+  RowTableRowActionParam,
   RowTableBlockProps,
   RowTableBlockSchema,
   // `avatar-stack`, the seventh.
@@ -1310,7 +1312,6 @@ export type {
 
 export {
   ACTION_LOCATIONS,
-  ActionLocationSchema,
   OBJECTUI_LOCAL_ACTION_TYPES,
   OBJECTUI_LOCAL_PARAM_FIELD_TYPES,
   ACTION_PARAM_FIELD_TYPES,

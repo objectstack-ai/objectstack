@@ -70,7 +70,8 @@
  *     registrant (`apps: []`): a plugin that registers an object an entry
  *     names and lands no nav id itself. `PlatformObjectsPlugin` is one — it
  *     registers `sys_exchange_rate`, which the Setup contribution
- *     `nav_exchange_rates` (shipped by `@objectstack/setup`) opens. That
+ *     `nav_exchange_rates` (shipped by `@objectstack/setup`) opens.
+ *     `SecurityPlugin` is another since #41584. That
  *     gate's roster is a NAV roster that holds every entry to at least one
  *     nav id and judges labels, not objects, so such a plugin is added here
  *     only.
@@ -98,7 +99,6 @@ import { CONNECT_AGENT_UI_BUNDLE } from '@objectstack/mcp';
 import {
   CLOUD_CONNECTION_UI_BUNDLE,
   MARKETPLACE_BROWSE_UI_BUNDLE,
-  MARKETPLACE_INSTALLED_UI_BUNDLE,
 } from '@objectstack/cloud-connection';
 
 type AppName = 'setup' | 'account';
@@ -125,7 +125,10 @@ type Contributor = {
 const CONTRIBUTORS: readonly Contributor[] = [
   { source: '@objectstack/setup', apps: ['setup'], load: () => ({ plugin: createSetupAppPlugin() }) },
   { source: '@objectstack/account', apps: ['account'], load: () => ({ plugin: createAccountAppPlugin() }) },
-  { source: '@objectstack/plugin-security', apps: ['setup'], load: () => ({ plugin: new SecurityPlugin({}) }) },
+  // Object-only since #41584: Positions and Permission Sets moved into the
+  // `@objectstack/setup` shell, and this plugin lands no Setup nav id any more.
+  // It still registers the objects those entries open.
+  { source: '@objectstack/plugin-security', apps: [], load: () => ({ plugin: new SecurityPlugin({}) }) },
   { source: '@objectstack/plugin-sharing', apps: ['setup'], load: () => ({ plugin: new SharingServicePlugin({}) }) },
   {
     source: '@objectstack/plugin-approvals',
@@ -153,7 +156,7 @@ const CONTRIBUTORS: readonly Contributor[] = [
     source: '@objectstack/cloud-connection',
     apps: ['setup'],
     load: () => ({
-      manifests: [CLOUD_CONNECTION_UI_BUNDLE, MARKETPLACE_BROWSE_UI_BUNDLE, MARKETPLACE_INSTALLED_UI_BUNDLE] as Manifest[],
+      manifests: [CLOUD_CONNECTION_UI_BUNDLE, MARKETPLACE_BROWSE_UI_BUNDLE] as Manifest[],
     }),
   },
   // Object-only: registers `sys_exchange_rate` (Setup → `nav_exchange_rates`)

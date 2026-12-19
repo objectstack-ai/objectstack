@@ -5,15 +5,21 @@ import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, 
 import type { ExportFieldMeta } from './import-field-meta.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
-  canServeApiOperation, isMultiValueField, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
-  STRUCTURED_JSON_TYPES,
+  canServeApiOperation, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
   type DisplayNameObjectMeta, type DroppedFieldsEvent, type EnableLike, type SearchFieldMeta,
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { CreateDataRequest, FindDataRequest, GetMetaItemRequest, UpdateDataRequest, ValidateDataIssue, ValidateDataRequest, ValidateDataResponse } from '@objectstack/spec/api';
 import { isMatchKeySets } from '@objectstack/spec/api';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
-import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-field.js';
+import {
+  findExisting as findExistingRecord, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
+  multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, type MatchVerdict,
+} from './match-key.js';
+
+// The match-key refusal moved to `match-key.ts` with the rest of the shared
+// match rule; re-exported here so this module's public surface is unchanged.
+export { multiValueMatchKeyRefusal };
 import { isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
 
 /**
@@ -254,6 +260,9 @@ export interface RunImportOptions {
    * matched by the first set whose fields are all non-blank on it, and a row
    * blank on every set fails with `BLANK_MATCH_KEY` (`skipBlankMatchKey` is
    * not consulted for that form). One key set keeps its own blank handling.
+   * In `update` / `upsert`, a row whose value for any of these fields is an
+   * object or an array fails with `NON_SCALAR_MATCH_KEY` and is neither
+   * matched nor created (ruling 7792937708 on #39764).
    */
   matchFields: string[] | string[][];
   /**
@@ -704,28 +713,13 @@ function mastersOf(fields: ServedReferenceTarget['fields']): ReferenceMaster[] {
 }
 
 /**
- * The column an update or upsert import's match lookup scopes by, and the
- * organization it scopes to; `null` when the lookup is the key alone.
- *
- * Why: the record a key names is the one in the organization a created row
- * would be stamped with, the context's `tenantId` (the engine's write target
- * in every posture). The key's unique index leads with that column, and under
- * the `single` posture the engine adds no tenant scope to a read (ADR-0131
- * D11), so a lookup on the key alone scanned the table once per row. Scoped,
- * it is one index probe.
- *
- * The column is the engine's own answer, read off the target's declaration:
- * a federated object (`isFederatedObject`) has none the platform may scope by,
- * and otherwise `resolveTenantFieldName` decides (`tenancy.enabled: false`,
- * then a declared `tenancy.tenantField`, then `organization_id`). Both are the
- * engine's bindings, which live in this package for exactly this asker.
- *
- * ⛔ The scope only ever narrows the lookup, never widens it: no organization
- * in the context, no declaration to read, or a read that fails, and the lookup
- * is the key alone, as before. A NULL tenant value is matched by nothing here:
- * NULL is not an owner (ADR-0131 D1), so it is not the caller's organization.
+ * The scope an update or upsert import's match lookup is narrowed by: the
+ * shared rule (`matchScopeOf` in `match-key.ts`, which says why and how)
+ * applied to the target's declaration as the protocol serves it. No
+ * organization in the context, no `getMetaItem`, or a read that fails, and
+ * the lookup is the key alone, as before.
  */
-async function matchScopeOf(
+async function loadMatchScope(
   p: ImportProtocolLike,
   objectName: string,
   context: { tenantId?: unknown } | undefined,
@@ -739,9 +733,7 @@ async function matchScopeOf(
   } catch {
     return null;
   }
-  if (!item || typeof item !== 'object' || isFederatedObject(item)) return null;
-  const field = resolveTenantFieldName(item);
-  return field ? { field, organization: tenantId } : null;
+  return matchScopeOf(item, context);
 }
 
 /**
@@ -845,62 +837,6 @@ function isScopeFilterRefusal(e: unknown, scope: Readonly<Record<string, unknown
   return (fields as unknown[]).some((f) => typeof f === 'string' && Object.prototype.hasOwnProperty.call(scope, f));
 }
 
-/**
- * [#27465] The refusal of a match key naming a field that holds a list or a
- * structured value, or `undefined` when every named field can be a key.
- *
- * A match key is an equality per field, and such a field has no one value to
- * compare: a `multiple: true` lookup cell coerces to an id ARRAY, which the
- * SQL driver refuses to bind for an implicit `$eq`, so every row of the import
- * failed on a raw driver message; and exact array or object equality would be
- * order- and serialization-sensitive even where a backend could evaluate it.
- * The population is the one stored as a JSON column, asked of the spec, never
- * re-spelled: `isMultiValueField` (a multi-capable type flagged `multiple:
- * true`, or an inherently multi option type: `multiselect`, `checkboxes`,
- * `tags`) and `STRUCTURED_JSON_TYPES` (`json`, `address`, `location`, …). A
- * single-value file field is a scalar id and stays a legal key. A name the
- * map does not carry is judged by nobody, as cell coercion passes it through.
- *
- * One rule, two callers: the import door refuses the request with it
- * (`prepareImportRequest`, `400 INVALID_REQUEST`, this `message`) before any
- * row, and {@link runImport} fails every row on its `fields` for a caller that
- * reaches the runner without that door (the connector pull writes a mapping's
- * `upsertKey` straight through), before any row is read or written. The row
- * sentence is the runner's own catalog entry by field label
- * (`validation.field.import_multi_value_match_key`), in the caller's locale
- * when it passes one and English otherwise, as the other sentences of the row
- * report are. `keyedBy` names what the door read the key from.
- */
-export function multiValueMatchKeyRefusal(
-  matchFields: string[] | string[][],
-  metaMap: ReadonlyMap<string, ExportFieldMeta>,
-  keyedBy = 'matchFields',
-): { fields: string[]; message: string } | undefined {
-  const fields: string[] = [];
-  const named: string[] = [];
-  for (const f of new Set<string>((matchFields as Array<string | string[]>).flat())) {
-    const meta = metaMap.get(f);
-    if (typeof meta?.type !== 'string') continue;
-    const multiple = meta.multiple === true;
-    if (STRUCTURED_JSON_TYPES.has(meta.type)) {
-      named.push(`"${f}" (${meta.type})`);
-    } else if (isMultiValueField({ type: meta.type, multiple })) {
-      named.push(`"${f}" (${meta.type}${multiple ? ', multiple: true' : ''})`);
-    } else {
-      continue;
-    }
-    fields.push(f);
-  }
-  if (fields.length === 0) return undefined;
-  const one = fields.length === 1;
-  return {
-    fields,
-    message: `${keyedBy} names ${named.join(', ')}, which ${one ? 'holds' : 'hold'} a list or a structured value, `
-      + `so ${one ? 'it' : 'they'} cannot identify a record: a match key compares one value per field. `
-      + 'Match on single-value fields (a code, a name, an email) instead.',
-  };
-}
-
 export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const {
     p, objectName, environmentId, context, rows, metaMap, translate: messageTranslator,
@@ -911,7 +847,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // One key set is the one-element case of ordered key sets, except for a row
   // blank on it: only the ordered form reports that row as an error.
   const blankKeyIsRowError = isMatchKeySets(matchFields);
-  const keySets: string[][] = blankKeyIsRowError ? matchFields : [matchFields as string[]];
+  const keySets: string[][] = matchKeySetsOf(matchFields);
   const createOnly = new Set(createOnlyFields ?? []);
   // The patch an update writes: the row minus its create-only columns. The
   // key set the row was matched by stays, as the value it was found by.
@@ -1072,39 +1008,26 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     return match;
   };
 
-  // Locate an existing record for update/upsert by matchFields, using the
-  // first key set whose fields are all non-blank on the row (and only that
-  // set: a miss on it is 'none', not a reason to try the next). Returns the
-  // record, or a sentinel: 'blank' (every key set has an empty field), 'none'
-  // (no match), 'ambiguous' (>1 match — too risky to update); and the key set
-  // the row was matched by.
-  const keySetOf = (data: Record<string, any>): string[] | undefined =>
-    keySets.find((set) => set.every((f) => {
-      const v = data[f];
-      return !(v === undefined || v === null || v === '');
-    }));
-  // The organization the match lookup is scoped to ({@link matchScopeOf}),
+  // Locate an existing record for update/upsert by matchFields: the shared
+  // rule (`match-key.ts`), read through this import's own `findData`, as the
+  // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'none',
+  // 'ambiguous') and the key set the row was matched by.
+  const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data);
+  // The organization the match lookup is scoped to ({@link loadMatchScope}),
   // read from the target's declaration once per import, on the first lookup.
   let matchScope: Promise<{ field: string; organization: string } | null> | undefined;
   const findExisting = async (
     data: Record<string, any>,
-  ): Promise<{ match: Record<string, any> | 'blank' | 'none' | 'ambiguous'; keySet: string[] }> => {
-    const keySet = keySetOf(data);
-    if (!keySet) return { match: 'blank', keySet: [] };
-    const filter: Record<string, any> = {};
-    const scope = await (matchScope ??= matchScopeOf(p, objectName, context));
-    // A key set that names the tenant column keeps the row's own value.
-    if (scope && !keySet.includes(scope.field)) filter[scope.field] = scope.organization;
-    for (const f of keySet) filter[f] = data[f];
-    const r = await p.findData(findArgsBase({
-      object: objectName,
-      query: { object: objectName, where: filter, limit: 2 },
-    }));
-    const recs = findRows(r);
-    if (recs.length === 0) return { match: 'none', keySet };
-    if (recs.length > 1) return { match: 'ambiguous', keySet };
-    return { match: recs[0], keySet };
-  };
+  ): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[] }> =>
+    findExistingRecord({
+      keySets,
+      data,
+      scope: keySetOf(data) ? await (matchScope ??= loadMatchScope(p, objectName, context)) : null,
+      read: async (where, limit) => findRows(await p.findData(findArgsBase({
+        object: objectName,
+        query: { object: objectName, where, limit },
+      }))),
+    });
 
   // One coercion context for every `coerceRow` call, so the key a row is
   // grouped by below is the value its own coercion produces.
@@ -1173,6 +1096,17 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
   /**
+   * [#39764 R-c, ruling 7792937708] The ROW refusal for a row whose value for
+   * a match key field is an object or an array (`NON_SCALAR_MATCH_KEY`), read
+   * the same way: `validation.field.import_non_scalar_match_key`, those fields
+   * by LABEL joined with `, ` in `{{label}}`, their API names in `{{field}}`.
+   */
+  const nonScalarMatchKeyMessage = (fields: readonly string[]): string =>
+    renderValidationMessage(
+      { messageKey: 'import_non_scalar_match_key', label: fields.map(fieldLabel).join(', '), field: fields.join(', ') },
+      { locale: coerceCtx.locale, translate: coerceCtx.translate },
+    );
+  /**
    * The ROW refusal for a row whose match key finds more than one stored
    * record (`AMBIGUOUS_MATCH`), read the same way as its siblings above:
    * `validation.field.import_ambiguous_match`, the key set the row was matched
@@ -1205,36 +1139,22 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
    * before. Insert mode matches nothing, so it has no keys.
    */
   const rowsSharingKey = async (): Promise<Map<number, { rowNos: number[]; keySet: string[] }>> => {
-    const shared = new Map<number, { rowNos: number[]; keySet: string[] }>();
-    if (writeMode === 'insert') return shared;
+    if (writeMode === 'insert') return new Map();
     const keyColumns = [...new Set(keySets.flat())];
-    const byKey = new Map<string, { at: number[]; keySet: string[] }>();
+    const keyed: Array<Record<string, unknown> | undefined> = [];
     for (let i = 0; i < rows.length; i++) {
       const cells: Record<string, unknown> = {};
       for (const f of keyColumns) if (Object.prototype.hasOwnProperty.call(rows[i], f)) cells[f] = rows[i][f];
-      let data: Record<string, unknown>;
       try {
         // The whole row is the scope source: a key column naming a detail is
         // resolved within the row's master as the row's own pass does, one
         // level deep (a master column outside the keys resolves unscoped).
         const coerced = await coerceRow(cells, metaMap, coerceCtx, rows[i]);
-        if (coerced.errors.length > 0) continue;
-        data = coerced.data;
-      } catch { continue; /* the row's own pass reports the throw */ }
-      const keySet = keySetOf(data);
-      if (keySet) {
-        const key = JSON.stringify([keySets.indexOf(keySet), keySet.map((f) => data[f])]);
-        const group = byKey.get(key);
-        if (group) group.at.push(i); else byKey.set(key, { at: [i], keySet });
-      }
+        keyed.push(coerced.errors.length > 0 ? undefined : coerced.data);
+      } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
-    for (const { at, keySet } of byKey.values()) {
-      if (at.length < 2) continue;
-      const rowNos = at.map((i) => i + 1);
-      for (const i of at) shared.set(i, { rowNos, keySet });
-    }
-    return shared;
+    return rowsSharingKeyOf(keyed, keySets);
   };
 
   const writeCtx = {
@@ -1709,12 +1629,24 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           // [#22183] This row's write context: the kept option values ride along.
           const rowCtx = writeCtxFor([keptOptionValues]);
           // 2. Decide create vs update vs skip.
-          let existing: Record<string, any> | 'blank' | 'none' | 'ambiguous' = 'none';
+          let existing: MatchVerdict = 'none';
           let matchedKeySet: string[] = [];
+          let nonScalarFields: string[] | undefined;
           let handled = false;
           if (writeMode !== 'insert') {
-            ({ match: existing, keySet: matchedKeySet } = await findExisting(data));
-            if (existing === 'ambiguous') {
+            ({ match: existing, keySet: matchedKeySet, nonScalarFields } = await findExisting(data));
+            if (existing === 'non_scalar') {
+              // [#39764 R-c] A key value that is an object or an array: never
+              // matched (it would read as a filter) and never created.
+              const fields = nonScalarFields ?? [];
+              errCount++;
+              results[i] = {
+                row: rowNo, ok: false, action: 'failed', code: 'NON_SCALAR_MATCH_KEY',
+                ...(fields[0] !== undefined ? { field: fields[0] } : {}),
+                error: nonScalarMatchKeyMessage(fields),
+              };
+              handled = true;
+            } else if (existing === 'ambiguous') {
               errCount++;
               results[i] = { row: rowNo, ok: false, action: 'failed', code: 'AMBIGUOUS_MATCH', error: ambiguousMatchMessage(matchedKeySet) };
               handled = true;

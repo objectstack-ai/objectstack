@@ -192,6 +192,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Banir usuário",
         description: "Banir este usuário? Ele será desconectado, não poderá entrar e suas chaves de API serão recusadas até o desbanimento, assim como seus tokens de acesso OAuth e as renovações de token. As chaves voltam a funcionar após o desbanimento. O banimento também suspende as contas de serviço de IA pelas quais ele é responsável, desativa os aplicativos OAuth que ele registrou e revoga as credenciais SCIM que ele emitiu; o desbanimento não restaura nada disso.",
         successMessage: "Usuário banido",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo do banimento"
@@ -206,6 +209,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Desativar usuário",
         description: "Desativar este usuário? Ele é desconectado e removido da organização de hospedagem, o que libera a vaga; ao reativá-lo, um novo convite é enviado. As contas de serviço de IA, apps OAuth e credenciais SCIM dele também são desativadas e não são restauradas.",
         successMessage: "Usuário desativado",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo"
@@ -1130,7 +1136,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Copiar link do convite",
         resultDialog: {
           title: "Link do convite",
-          description: "Qualquer pessoa que abrir este link pode aceitar o convite, portanto compartilhe-o apenas com a pessoa que você convidou. Ele deixa de funcionar quando o convite é aceito, recusado, cancelado ou expira.",
+          description: "Qualquer pessoa que abrir este link pode usar o convite, portanto compartilhe-o apenas com a pessoa convidada. Ele deixa de funcionar quando o convite é aceito, recusado, cancelado ou expira. Se este servidor não envia e-mails, a pessoa não consegue verificar o endereço depois de se cadastrar: um administrador da plataforma abre este convite e escolhe \"Adicionar diretamente à organização\", e a pessoa entra novamente.",
           acknowledge: "Concluído",
           fields: {
             acceptUrl: "Link do convite"
@@ -1418,13 +1424,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motivo da revogação",
-        help: "Por que a chave foi revogada, quando isso decide quem pode restaurá-la. Redefinição de senha pelo administrador: somente um administrador da plataforma pode restaurar a chave. Seed de desenvolvimento retirado: um servidor fora do modo de desenvolvimento retirou a chave porque o proprietário ainda tinha a senha do seed de desenvolvimento, e somente um administrador da plataforma pode restaurá-la. Fim da associação à organização: o proprietário saiu da organização e ninguém pode restaurar a chave; um membro cria uma nova. Suspensa por um administrador: um administrador da plataforma revogou uma chave que não é dele, e somente um administrador da plataforma pode restaurá-la. Desativada pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o proprietário, e ninguém pode restaurar a chave, nem mesmo depois que o proprietário for reativado; o proprietário cria uma nova. Limpo quando a chave é restaurada. Vazio para uma chave que o proprietário revogou na lista de Chaves de API.",
+        help: "Por que a chave foi revogada, quando isso decide quem pode restaurá-la. Redefinição de senha pelo administrador: somente um administrador da plataforma pode restaurar a chave. Seed de desenvolvimento retirado: um servidor fora do modo de desenvolvimento retirou a chave porque o proprietário ainda tinha a senha do seed de desenvolvimento, e somente um administrador da plataforma pode restaurá-la. Fim da associação à organização: o proprietário saiu da organização e ninguém pode restaurar a chave; um membro cria uma nova. Suspensa por um administrador: um administrador da plataforma revogou uma chave que não é dele, e somente um administrador da plataforma pode restaurá-la. Desativada pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o proprietário, e ninguém pode restaurar a chave, nem mesmo depois que o proprietário for reativado; o proprietário cria uma nova. Provedor SSO excluído: a exclusão do provedor SSO pelo qual o proprietário entrava o deixou sem outro método de login; o proprietário pode restaurar a chave depois de entrar novamente, ou um administrador da plataforma pode. Limpo quando a chave é restaurada. Vazio para uma chave que o proprietário revogou na lista de Chaves de API.",
         options: {
           admin_password_reset: "Redefinição de senha pelo administrador",
           dev_seed_retired: "Seed de desenvolvimento retirado",
           organization_membership_ended: "Fim da associação à organização",
           administrator_suspended: "Suspensa por um administrador",
-          scim_deactivated: "Desativada pelo diretório"
+          scim_deactivated: "Desativada pelo diretório",
+          sso_provider_deleted: "Provedor SSO excluído"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Escopo",
         help: "Escopos OAuth solicitados pelo dispositivo, separados por espaço"
+      },
+      sso_provider_id: {
+        label: "Provedor SSO",
+        help: "O provedor SSO pelo qual a sessão que aprovou o código entrou, se houver. Gerenciado pelo sistema; nunca exposto."
+      },
+      sso_provider_recorded: {
+        label: "Login registrado",
+        help: "Se a sessão que aprovou o código registrou como entrou. Gerenciado pelo sistema; nunca exposto."
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Excluir provedor de SSO",
-        description: "Excluir este provedor de SSO? Todo usuário vinculado a ele é desvinculado, inclusive usuários sem outro método de entrada vinculado (sem senha, sem outro provedor). Os mapeamentos de grupos do IdP e os conjuntos de permissões concedidos por eles são removidos junto. Esta ação não pode ser desfeita.",
+        description: "Excluir este provedor de SSO? Todo usuário vinculado a ele é desvinculado, inclusive usuários sem outro método de entrada vinculado (sem senha, sem outro provedor). Toda sessão iniciada por ele termina, inclusive a sua se você entrou por ele. Usuários que ficam sem outro método de login são desconectados em todos os lugares, suas chaves de API são suspensas (o proprietário as restaura depois de entrar novamente, ou um administrador da plataforma o faz) e os apps que autorizaram perdem o acesso; suas credenciais SCIM e os aplicativos OAuth que registraram são mantidos. Os mapeamentos de grupos do IdP e os conjuntos de permissões concedidos por eles são removidos junto. Esta ação não pode ser desfeita.",
         resultDialog: {
           title: "Provedor de SSO excluído",
           acknowledge: "Concluído",
@@ -2514,7 +2529,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "O que esta exclusão remove",
             linkedUsers: "Usuários desvinculados",
-            usersWithoutOtherSignIn: "Usuários sem outro método de entrada vinculado"
+            usersWithoutOtherSignIn: "Usuários sem outro método de entrada vinculado",
+            apiKeysSuspended: "Chaves de API suspensas",
+            authorizedAppsSuspended: "Apps autorizados cujo acesso termina"
           }
         }
       },

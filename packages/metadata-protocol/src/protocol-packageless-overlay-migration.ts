@@ -144,7 +144,7 @@ import {
     customizationBasePackageId,
 } from '@objectstack/spec/kernel';
 import { pairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { pluralToSingular, singularToPlural } from '@objectstack/spec/shared';
 import { storedRowDocument } from './item-lock.js';
 import { OVERLAY_MEMBER_COLUMN, overlayMemberOfBody, overlayMemberValue } from './migrations/overlay-index.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
@@ -311,7 +311,7 @@ const identityKey = (type: string, name: string, member: string | undefined, sta
  * five overlay types the move acts on.
  */
 const OVERRIDABLE_TYPE_SPELLINGS: readonly string[] = Object.freeze(
-    [...new Set(OVERRIDABLE_METADATA_TYPES.flatMap((type) => [type, SINGULAR_TO_PLURAL[type] ?? type]))].sort(),
+    [...new Set(OVERRIDABLE_METADATA_TYPES.flatMap((type) => [type, singularToPlural(type)]))].sort(),
 );
 
 /** The rows of the five overlay types, either spelling, the environment's only. */
@@ -422,7 +422,7 @@ export async function listPackagelessOverlays(
     const pairRows = new Map<string, any>();
     for (const row of rows) {
         if (isUnbound(row) || customizationBasePackageId(row.package_id) === null) continue;
-        const type = PLURAL_TO_SINGULAR[row.type] ?? row.type;
+        const type = pluralToSingular(row.type);
         pairRows.set(`${row.package_id}\u0000${identityKey(type, row.name, memberOf(row), row.state)}`, row);
     }
     // The pair's row of an item that shadows an unbound row in `state`: the
@@ -438,7 +438,7 @@ export async function listPackagelessOverlays(
     const listed: PackagelessOverlayRow[] = [];
     let environmentRows = 0;
     for (const row of rows) {
-        const type = PLURAL_TO_SINGULAR[row.type] ?? row.type;
+        const type = pluralToSingular(row.type);
         const name = String(row.name);
         const state = stateOf(row)!;
         const member = memberOf(row);
@@ -494,7 +494,7 @@ export async function listPackagelessOverlays(
         incompleteDeclarations.push({
             id: String(row.id),
             storedType: String(row.type),
-            type: PLURAL_TO_SINGULAR[row.type] ?? row.type,
+            type: pluralToSingular(row.type),
             name: String(row.name),
             state: stateOf(row)!,
             ...(member !== undefined ? { member } : {}),
@@ -784,7 +784,7 @@ export async function packagelessCloseSubject(
     request: PackagelessWriteSubject,
 ): Promise<OverlayWriteClose | null> {
     if (typeof request.packageId === 'string' && request.packageId.length > 0) return null;
-    const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+    const type = pluralToSingular(request.type);
     const shippers = this.overlayBaseShippers(request.type, request.name);
     if (shippers.length !== 1) return null; // environment metadata, or `multi_shipped`
     const base = shippers[0]!;
@@ -793,7 +793,7 @@ export async function packagelessCloseSubject(
     if (fix === null) return null;
 
     // The item's stored rows, both spellings, every package: the census's read.
-    const spellings = [...new Set([type, SINGULAR_TO_PLURAL[type] ?? type])];
+    const spellings = [...new Set([type, singularToPlural(type)])];
     let rows: any[] = [];
     try {
         rows = (await this.findEnvironmentRows('sys_metadata', {

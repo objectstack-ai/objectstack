@@ -206,7 +206,8 @@ describe('control cards — scored end to end against their golden builds', () =
     const complete = parsedBuild(stack);
     const full = scoreScenarioArtifact(complete, card);
     expect(full.score).toBe(1);
-    expect(full.unscored).toEqual([{ tag: 'ai.ask-data', reason: 'no check in the closed tag table' }]);
+    // ai.ask-data has a row that judges nothing of the artifact: the Run half grades it.
+    expect(full.unscored.map((u) => u.tag)).toEqual(['ai.ask-data']);
 
     for (const degrade of [
       (a: Bag) => { a.permissions = []; },
@@ -320,6 +321,9 @@ describe('every card — each write need is stated in its build prompt, for its 
     'asset_lifecycle:dept_manager:disposal_request:update': ["the manager of the asset's department decides a scrap request", 'deciding it updates the request'],
     'asset_lifecycle:asset_admin:disposal_request:update': ['once it is approved the asset administrator disposes of the asset'],
     'asset_lifecycle:employee:disposal_request:update': ROLE,
+    'capex_approval:requester:capex_request:create': ['An employee files a capex request'],
+    'capex_approval:requester:capex_request:update': ['and submits it for approval', 'The requester can cancel their own approved request'],
+    'capex_approval:dept_manager:department:update': ["A department's capex budget is set by Finance", 'the manager cannot change it'],
     'crm_account_with_contacts:sdr:contact:create': ROLE,
     'crm_account_with_contacts:sdr:contact:update': ROLE,
     'crm_account_with_contacts:sdr:contact:delete': ROLE,
@@ -358,7 +362,7 @@ describe('every card — each write need is stated in its build prompt, for its 
   };
 
   it('reads every card of the library, and every write need has a trace (a need with none is a red)', () => {
-    expect(library.length).toBe(9);
+    expect(library.length).toBe(10);
     expect(library.flatMap(writeNeeds).map((n) => n.key).sort()).toEqual(Object.keys(TRACES).sort());
   });
 

@@ -45,7 +45,7 @@
  * (`dashboard`, `report`, `email_template`) is never sealed, so never judged.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { getOverrideTypeClassification, namespacedHoldersMeet } from '@objectstack/spec/kernel';
 import {
     PACKAGE_SCOPED_TYPES,
@@ -85,7 +85,7 @@ export const OWN_PACKAGE_ITEM_TYPES: readonly PackageScopedType[] = Object.freez
 
 /** Is `type` (singular or plural) one {@link OWN_PACKAGE_ITEM_TYPES} lists? */
 function ownPackageItemType(type: string): PackageScopedType | undefined {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     return (OWN_PACKAGE_ITEM_TYPES as readonly string[]).includes(singular) ? singular as PackageScopedType : undefined;
 }
 

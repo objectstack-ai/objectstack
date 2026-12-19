@@ -3168,39 +3168,33 @@ function DeleteBehaviorField({
 
 /* ─────────────── Related list on the parent (relatedList*) ─────────────── */
 
-/** The three states of `relatedList`, as the control names them. */
-type RelatedListMode = 'shown' | 'hidden' | 'primary';
+/** The two states of `relatedList`, as the control names them. */
+type RelatedListMode = 'shown' | 'hidden';
 
 /**
- * The stored `relatedList` as one of the control's three states. `true` and
- * ABSENT read as `shown`: since objectstack#35889 every FK with no
- * `relatedList` is a tab by default, a `master_detail` one included (a field
- * group of the parent may still make that one a body table; the field
- * inspector does not see the parent's groups).
+ * The stored `relatedList` as one of the control's two states: `false` is
+ * `hidden`, anything else `shown`. Where a shown list sits (a tab, or a body
+ * table at a field group) is the PARENT's declaration (objectstack#41413):
+ * the field-group inspector places it, never this field. A stored `'primary'`
+ * or `true` (retired values the conversion strips) reads as `shown`, and
+ * picking `shown` clears it.
  */
 export function readRelatedListMode(value: unknown): RelatedListMode {
-  if (value === false) return 'hidden';
-  if (value === 'primary') return 'primary';
-  return 'shown';
+  return value === false ? 'hidden' : 'shown';
 }
 
 const RELATED_LIST_MODES: ReadonlyArray<{ mode: RelatedListMode; labelKey: string; helpKey: string }> = [
   { mode: 'shown', labelKey: 'designer.field.relatedList.shown', helpKey: 'designer.field.relatedList.help.shown' },
   { mode: 'hidden', labelKey: 'designer.field.relatedList.hidden', helpKey: 'designer.field.relatedList.help.hidden' },
-  { mode: 'primary', labelKey: 'designer.field.relatedList.primary', helpKey: 'designer.field.relatedList.help.primary' },
 ];
 
 /**
  * How this relationship's child records appear on the PARENT's record page —
  * the read-side mirror of `inlineEdit`, declared on the child's FK field.
  *
- *  - The three-state `relatedList` control: shown, hidden (`false`), and
- *    primary (`'primary'`), a core relationship. The relationship's default
- *    state leaves the key ABSENT: shown (objectstack#35889, every FK type);
- *    the other states write it. The primary state's wording,
- *    "Primary (in body)", follows the record-page v3 ruling that a primary
- *    related list is drawn in the record body as a full-width table (the
- *    rendering half is the record-page card objectstack#27069).
+ *  - The two-state `relatedList` control: shown (the key ABSENT) and hidden
+ *    (`false`). Where a shown list sits is the parent's field groups' to say
+ *    (objectstack#41413), so no state here places it in the record body.
  *  - `relatedListFilter`: the list's declared scope, a `FilterCondition` over
  *    THIS object's fields (the child's), edited with the same builder the
  *    dataset designer and the list toolbar use (`FilterConditionField`). It is
@@ -3230,9 +3224,11 @@ function RelatedListFields({
   const reference = typeof def.reference === 'string' && def.reference ? (def.reference as string) : '';
   const referenceLabel = useObjectLabel(reference || undefined);
   const setMode = (next: RelatedListMode) => {
-    if (next === mode) return;
+    // A stored retired value (`'primary'` / `true`) reads as `shown`; picking
+    // `shown` still clears it.
+    if (next === mode && def.relatedList === (next === 'hidden' ? false : undefined)) return;
     if (next === defaultMode) unsetDefKey('relatedList');
-    else patchDef({ relatedList: next === 'hidden' ? false : next === 'primary' ? 'primary' : true });
+    else patchDef({ relatedList: false });
   };
   const filterFields = React.useMemo(
     () => ownFields

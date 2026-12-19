@@ -16,8 +16,16 @@ export function dirsUp(path) {
 // The diff against a `Clause-②: no` line — what the patch text alone can show widened a published surface
 // ---------------------------------------------------------------------------
 
-/** The `@object-ui/i18n` locale modules: an added key line in one is a new pack key. */
-export const I18N_LOCALE_FILE = /^ui\/packages\/i18n\/src\/locales\/[^/]+\.ts$/;
+/**
+ * The `@object-ui/i18n` pack catalogues: an added key line in one is a new pack key. Two homes — the language packs
+ * (`src/locales/<tag>.ts`) and the lazy namespaces' partial packs (`src/namespaces/<ns>/<tag>.ts`, published through
+ * the `./namespaces/*` exports and merged into the same `TranslationKeys` face). Any `<ns>` directory reads, so a new
+ * namespace needs no edit here; a namespace's `index.ts` (its loader, an entry read for exports) and a module at the
+ * `namespaces/` root (the `packNamespace.ts` runtime) are no catalogue. The same holds in `locales/`: `index.ts` (the
+ * all-packs door), `registry.ts` (the lazy loaders, whose `'zh-Hans': () => import(…)` lines read as keys) and `rtl.ts`
+ * (text direction) are no catalogue — each is still a `./locales/*` entry, read for exports.
+ */
+export const I18N_LOCALE_FILE = /^ui\/packages\/i18n\/src\/(?:locales\/(?!(?:index|registry|rtl)\.ts$)[^/]+|namespaces\/[^/]+\/(?!index\.ts$)[^/]+)\.ts$/;
 const CODE_FILE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const DECLARATION_FILE = /\.d\.[mc]?ts$/;
 

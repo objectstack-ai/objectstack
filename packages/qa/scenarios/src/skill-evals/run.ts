@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * One round: every selected case × both arms × `repeats`, each a `claude -p`
+ * One round: every selected case × both arms (the with-skill arm alone under
+ * `--arms with-skill`) × `repeats`, each a `claude -p`
  * turn in its own fresh directory under the local Claude Code login, graded by
  * the case's own assertions, one JSON record per turn.
  *
@@ -42,7 +43,7 @@ import { assertSubscriptionLogin, CLAUDE_EFFORT_ENV, CLAUDE_MEMORY_ENV, effortLe
 import { runTurnProcess, type TurnProcessRun } from '../runner/drivers/process.js';
 import { parseStreamJson } from '../runner/transcript.js';
 import type { TurnProcess } from '../runner/transcript.js';
-import { ARMS, type Arm, armArgs, placeCaseFiles, prepareArmWorkdir } from './arms.js';
+import { type Arm, armArgs, armsIn, type ArmSet, placeCaseFiles, prepareArmWorkdir } from './arms.js';
 import { hashCase, type SkillEvalCase } from './cases.js';
 import { type Grader, gradeAnswer } from './grade.js';
 
@@ -237,8 +238,12 @@ export interface Verdict {
   trigger?: TriggerReading;
 }
 
-/** The arms a case runs on: both, or the with-skill arm alone for a trigger case. Pure. */
-export const armsOf = (c: Pick<SkillEvalCase, 'shouldTrigger'>): readonly Arm[] => (c.shouldTrigger === undefined ? ARMS : ['with-skill']);
+/**
+ * The arms a case runs on: a behaviour case on the round's arm set (both, or
+ * the with-skill arm alone under `--arms with-skill`), a trigger case on the
+ * with-skill arm alone under either. Pure.
+ */
+export const armsOf = (c: Pick<SkillEvalCase, 'shouldTrigger'>, set: ArmSet = 'both'): readonly Arm[] => (c.shouldTrigger === undefined ? armsIn(set) : ['with-skill']);
 
 /**
  * The bundles a with-skill turn's project holds: the case's own, and for a
@@ -516,11 +521,13 @@ export interface RoundJob {
 
 /**
  * The turns of a round, case-major with both arms adjacent, so a stopped round
- * still holds paired arms; a trigger case takes the with-skill arm only.
+ * still holds paired arms; a trigger case takes the with-skill arm only, and
+ * under `set` `with-skill` (`--arms with-skill`) so does every behaviour case:
+ * the plan then holds no no-skill turn at all.
  */
-export function planRound(cases: readonly SkillEvalCase[], repeats: number): RoundJob[] {
+export function planRound(cases: readonly SkillEvalCase[], repeats: number, set: ArmSet = 'both'): RoundJob[] {
   const jobs: RoundJob[] = [];
-  for (let r = 1; r <= repeats; r++) for (const c of cases) for (const arm of armsOf(c)) jobs.push({ case: c, arm, repeat: r });
+  for (let r = 1; r <= repeats; r++) for (const c of cases) for (const arm of armsOf(c, set)) jobs.push({ case: c, arm, repeat: r });
   return jobs;
 }
 

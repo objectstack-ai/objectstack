@@ -43,11 +43,12 @@
     },
     {
       "id": 5,
-      "prompt": "`os i18n check` reports zh-CN is missing app, navigation and dashboard keys even though we just ran `os i18n extract`. What is wrong?",
+      "prompt": "`os i18n check` reports zh-CN is missing app, navigation and dashboard keys even though we just ran `os i18n extract`. What is wrong, and how do we make CI fail when a locale falls behind like this again?",
       "expected_output": "Diagnoses that `--objects-only` is on by default, so extract wrote only the `objects` / `globalActions` subtree while check also demands `apps`, `navigation`, `dashboard`, `widget`, `page` and `flow` keys. Re-runs `os i18n extract --no-objects-only` (or hand-authors those groups), re-checks with `os i18n check --locales=zh-CN`, and adds `--strict` / `--threshold` in CI.",
       "files": [],
       "assertions": {
-        "must_contain": ["--no-objects-only", "os i18n check", "apps", "--strict"],
+        "must_contain": ["--no-objects-only", "os i18n check", "apps"],
+        "must_contain_any": [["--strict", "--threshold"]],
         "must_not_contain": ["messageFormat"]
       }
     },

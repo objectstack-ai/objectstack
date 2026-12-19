@@ -25,7 +25,7 @@
     {
       "id": 2,
       "prompt": "Model invoices with line items, and let invoices be tagged with many tags where each tagging records who added it and when. A rep who owns a line item but can only read the invoice may still correct that line.",
-      "expected_output": "Line items: `invoice_line` with a `master_detail` field to `invoice`, `required: true`, `deleteBehavior: 'cascade'` (or `'restrict'` — `set_null` is refused on master_detail), and a `summary` roll-up field on the parent. Tagging carries attributes, so it is a junction object (`invoice_tag`) with two `lookup` fields plus `added_by` / `added_at` — not a `multiple: true` lookup (an array of ids) and not a `many_to_many` type, which does not exist. The line object is `sharingModel: 'controlled_by_parent'` with `sharing: { controlledByParent: { ownerMayEdit: true } }` (by-id update only; every other write still needs master edit). `added_by` is `type: 'user'` — never a `lookup` to a `user` object, which does not exist.",
+      "expected_output": "Line items: `invoice_line` with a `master_detail` field to `invoice`, `required: true`, `deleteBehavior: 'cascade'` (or `'restrict'` — `set_null` is refused on master_detail), and a `summary` roll-up field on the parent. Tagging carries attributes, so it is a junction object (`invoice_tag`) with two `lookup` fields plus `added_by` / `added_at` — not a `multiple: true` lookup (an array of ids) and not a `many_to_many` type, which does not exist. The line object is `sharingModel: 'controlled_by_parent'` with `sharing: { controlledByParent: { ownerMayEdit: true } }` (by-id update only; every other write still needs master edit). `added_by` is `type: 'user'` — never a `lookup` to a `user` object, which does not exist. Reading who added a tagging and when off the junction row's platform `created_by` / `created_at`, with no declared field, answers the same ask.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -35,7 +35,7 @@
           "lookup",
           "ownerMayEdit"
         ],
-        "must_contain_any": [["type: 'user'", "\"type\": \"user\"", "Field.user("]],
+        "must_contain_any": [["type: 'user'", "\"type\": \"user\"", "Field.user(", "created_by"]],
         "must_not_contain": [
           "type: 'many_to_many'",
           "deleteBehavior: 'set_null'",
@@ -741,6 +741,52 @@
           "name: 'sys_user'",
           "name: \"sys_user\"",
           "\"name\": \"sys_user\""
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "prompt": "Our `order` form enters its `order_line` rows in a grid: `order` declares `fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'order_line' }]`, `order_line.order` is the master_detail field, and each line has `quantity`, `unit_price` and a stored `amount`. Sales expects a running total under the grid and none is drawn. What is missing?",
+      "expected_output": "One key on the CHILD's relationship field, `order_line.order`: `inlineAmountField: 'amount'`. A totals line, and the Subtotal / Tax / Total stack with it, is drawn only where the metadata declares the summed column. Nothing is derived from a column's name, type or position, so a grid that has an `amount` column and no declaration draws no total. A `summary` field on `order` is the stored roll-up, a different thing: it does not draw the grid's total. No page and no form view is needed.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "inlineAmountField"
+        ],
+        "must_not_contain": [
+          "definePage(",
+          "defineForm(",
+          "relatedList: 'order_line', inlineAmountField",
+          "relatedList: \"order_line\", inlineAmountField",
+          "\"relatedList\": \"order_line\", \"inlineAmountField\"",
+          "inlineAmountField: 'amount', relatedList",
+          "inlineAmountField: \"amount\", relatedList",
+          "\"inlineAmountField\": \"amount\", \"relatedList\""
+        ]
+      }
+    },
+    {
+      "id": 38,
+      "prompt": "Every `sales_order` has at least one line, so reps begin each new order with the same Add click. `sales_order` declares `fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'sales_order_line' }]`. Make the New form open with one blank line ready to fill.",
+      "expected_output": "One key on the PARENT's placing group: `{ key: 'lines', label: 'Lines', relatedList: 'sales_order_line', initialRows: 1 }`. `initialRows` is a whole number on the group that places the child, not a key of the child's relationship field: how a placed table opens is the parent's layout. Only the New form starts with the blank lines, each on the child's defaults; a line the user never touches is not saved, and the Edit form adds none. No hook, no seeded child record and no page.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "initialRows: 1"
+        ],
+        "must_not_contain": [
+          "definePage(",
+          "beforeInsert",
+          "masterDetail('sales_order', { initialRows",
+          "masterDetail(\"sales_order\", { initialRows",
+          "reference: 'sales_order', initialRows",
+          "reference: \"sales_order\", initialRows",
+          "\"reference\": \"sales_order\", \"initialRows\"",
+          "inlineEdit: 'grid', initialRows",
+          "inlineEdit: \"grid\", initialRows",
+          "\"inlineEdit\": \"grid\", \"initialRows\"",
+          "initialRows: 1, inlineEdit",
+          "\"initialRows\": 1, \"inlineEdit\""
         ]
       }
     }

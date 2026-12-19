@@ -197,6 +197,8 @@ discrimination test; ⛔ never match by area prefix.
 |:---|:---|
 | `records-forms.lookup` | carries a lookup field, and every lookup field resolves to an object the build or the platform serves |
 | `records-forms.master-detail-inline-edit` | has every master-detail field resolving, and one of them edited inline on its master: a field group of the master places the child (`fieldGroups[].relatedList`) |
+| `records-forms.master-detail-atomic-save` | saves every master-detail the card names (`expect.lookups[].masterDetail`) with its master in one batch: a `master_detail` field to that master, placed by a field group of the master, neither object's `enable` withholding the batch's `bulk` create and update. `unscored` on a card that names no master-detail |
+| `records-forms.activity-timeline` | keeps an object's follow-ups as records of their own: a dated object the card names references another it names (an `expect.lookups` row), that object's record page lists it, and its activity stream is on (`enable.activities` not false). It cannot tell a follow-up from any other dated child the card names |
 | `records-forms.roll-up-summary` | carries a roll-up summary, each reading a child object that relates back and, unless it counts, a child field that exists |
 | `records-forms.select-options` | carries a single-choice option field (`select`, `radio`), each offering at least two options |
 | `records-forms.formula-field` | carries a computed field (a `formula` field, or a stored field with an `expression`), each expression compiling at `record` scope against its object's columns |
@@ -208,9 +210,18 @@ discrimination test; ⛔ never match by area prefix.
 | `approvals.multi-step-approval` | carries an approval flow, bound to an object the card names, in which a second Approval node follows the first on its `approve` branch |
 | `approvals.dynamic-approver-routing` | routes an Approval node of a flow bound to an object the card names to an approver read off the record (`field`, `manager`, `expression`), each one able to name someone: a field holding a user, an expression over `current` / `trigger` / `vars` |
 | `automation.record-triggered-flow` | carries a record-triggered flow, each bound to an object it serves, one bound to an object the card names |
+| `automation.scheduled-flow` | carries a scheduled flow (a `schedule` trigger, not a time-relative sweep), each declaring a cadence the trigger can read (`config.schedule`) and running as `system` where it reads or writes records, one writing an object the card names |
+| `automation.time-relative-trigger` | carries a time-relative sweep (`config.timeRelative`), each parsing, sweeping a date or datetime field of an object it serves, its cadence readable and its filter inside the descriptor, running as `system` where it reads or writes records, one sweeping an object the card names |
 | `dashboards.widget-measures` | carries a dashboard widget with a measure, and every widget measure resolves on the dataset it binds |
 | `dashboards.report` | carries a report whose dataset binds an object the card names, every report selecting only measures and dimensions its datasets declare |
+| `ai.ask-data` | — never: always `unscored`, with the reason that the Run half grades an answer; what a build owes a question is judged by `expect`, the persona grants and the dataset checks |
 | `ai.agent-actions` | carries every action in `run.agentActions` on its object, AI-exposed and confirm-gated where the card says `confirm`, and only there (the agent-action checks) |
+
+The three `approvals.*` rows judge the platform approval engine's Approval node, so only a card that asks for an
+approval process declares them: `capex_approval` (the requester's manager, then the finance director above 50,000).
+The cards that keep approval history as rows carry none (`docs/qa/scenarios/README.md`, Approvals). No row judges
+the amount threshold between the two steps: the multi-step row reads the second step through any node on the
+first one's `approve` branch, the decision included.
 
 ## Running the cards in a Claude Code cloud session
 
@@ -1119,6 +1130,7 @@ claude auth status                                              # oauth_token
 pnpm install && pnpm --filter '@objectstack/scenarios^...' build   # the runner reads its dependencies' dist/
 pnpm --filter @objectstack/scenarios skill-evals --dry-run      # the plan and the argv; no login read, no model call
 pnpm --filter @objectstack/scenarios skill-evals                # every case × 2 arms
+pnpm --filter @objectstack/scenarios skill-evals --arms with-skill   # a routine round: every case × the with-skill arm, no no-skill turn
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --repeats 3   # a touched skill
 pnpm --filter @objectstack/scenarios skill-evals --skills-from 18.5.0   # a published @objectstack/skills version's bundles, on this checkout's cases
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --triggers-only   # its trigger cases alone
@@ -1185,6 +1197,15 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   installed as a competitor while another named bundle has one; alone, or under `--trigger-field own`, it is refused.
   The flag is refused beside `--regrade` or `--self-test`.
   `--dry-run` prints the reduced plan, and `--skills-from VERSION` runs it on the published bundles.
+- **`--arms with-skill`**: behaviour cases run on the with-skill arm alone, and no no-skill turn is asked, for a
+  routine round that measures the skills without paying for the baseline. `--arms both` is the default. Trigger cases
+  run on the with-skill arm under either. `round.json` records the set as `scope.armSet` on every round (`both` or
+  `with-skill`; a round recorded before the flag carries none and ran both). A `with-skill` round's summary says no
+  no-skill turn ran and leaves out every column that compares the arms, so it never reads as a lift measured against a
+  baseline: compare its rates only with another round's with-skill rates. `--regrade DIR` keeps the set, and the
+  absent arm is never counted as not run. The flag combines with `--case` and `--skills`, and is refused beside
+  `--triggers-only` (trigger cases take one arm already), `--regrade` and `--self-test`. `--dry-run` prints the
+  reduced plan.
 - **`--case KEY[,KEY]`**: the named cases alone, for an acceptance round on one or two cases. A key is the case's key
   as the summary and each record print it, `BUNDLE/FILE_STEM#ID` (`objectstack-query/filters-pagination-search#3`):
   ids repeat across a bundle's eval files, so a bundle and an id alone would not name one case. The flag repeats, and

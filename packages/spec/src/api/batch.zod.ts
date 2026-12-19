@@ -32,7 +32,7 @@ import { lazySchema } from '../shared/lazy-schema';
 export const BatchOperationType = z.enum([
   'create',    // Batch insert
   'update',    // Batch update
-  'upsert',    // Batch upsert (insert or update based on external ID)
+  'upsert',    // Batch upsert: update the record a row names, else insert — by `id`, or by the request's `matchFields`
   'delete',    // Batch delete
 ]);
 
@@ -49,7 +49,21 @@ export type BatchOperationType = z.input<typeof BatchOperationType>;
 export const BatchRecordSchema = lazySchema(() => z.object({
   id: z.string().optional().describe('Record ID (required for update/delete)'),
   data: RecordDataSchema.optional().describe('Record data (required for create/update/upsert)'),
-  externalId: z.string().optional().describe('External ID for upsert matching'),
+  // [#41614] `externalId` was declared "External ID for upsert matching" and
+  // never read: the upsert arm forked on `id` alone, so a row re-sent with the
+  // same external key was created once and then refused as a duplicate.
+  // Ruling 7777750322 (A) replaced it with the request-level `matchFields`
+  // below, the import's own key shape matched by the import's own rule, and
+  // tombstoned this key so a caller still sending it is told where the key
+  // went instead of having it silently stripped.
+  externalId: retiredKey(
+    '`records[].externalId` was removed from the batch request in @objectstack/spec 19.1.0 (ADR-0049 '
+    + 'enforce-or-remove) — it was never read: an upsert row carrying it was matched by `id` alone, so a '
+    + 'second send of the same key was refused as a duplicate instead of updating the record. Delete the '
+    + 'key, and name the fields that identify the record once, on the request: `matchFields: '
+    + '[\'erp_ref\']` beside `operation: \'upsert\'`, with each row carrying that field\'s value in its '
+    + '`data`.',
+  ),
 }));
 
 export type BatchRecord = z.input<typeof BatchRecordSchema>;
@@ -106,6 +120,24 @@ export type BatchOptions = z.input<typeof BatchOptionsSchema>;
 export type BatchOptionsParsed = z.infer<typeof BatchOptionsSchema>;
 
 /**
+ * The fields that identify an existing record for a write that names its
+ * record by field VALUES: one key set (`['email']`), or an ordered list of key
+ * sets (`[['credit_code'], ['country', 'registration_no']]`), each row matched
+ * by the first set whose fields are all non-blank on it.
+ *
+ * One shape for every door that takes the key — the import
+ * (`ImportRequestSchema` `matchFields`) and the batch upsert
+ * ({@link BatchUpdateRequestSchema} `matchFields`, #41614) — matched by one rule,
+ * `@objectstack/core`'s `match-key.ts`. Each door describes the key it takes.
+ */
+export const MatchFieldsSchema = lazySchema(() => z.union([
+  z.array(z.string()),
+  z.array(z.array(z.string()).min(1)).min(1),
+]));
+
+export type MatchFields = z.input<typeof MatchFieldsSchema>;
+
+/**
  * Batch Update Request Schema
  * Request payload for batch update operations
  * 
@@ -144,6 +176,57 @@ export const BatchUpdateRequestSchema = lazySchema(() => z.object({
   // `packages/spec/liveness/batch_endpoints.json`.
   records: z.array(BatchRecordSchema).describe('Array of records to process (server caps the count — see batch.maxBatchSize)'),
   options: BatchOptionsSchema.optional().describe('Batch operation options'),
+  // [#41614, ruling 7777750322] The import's key, the import's shape and the
+  // import's matching rule (`@objectstack/core` `match-key.ts`, shared by both
+  // doors): an upsert that names its records by field values instead of ids.
+  matchFields: MatchFieldsSchema.optional().describe(
+    'Upsert only: the fields that identify an existing record, so a row is matched by its own values '
+    + 'instead of by `id` (an ERP reference, an email, a code). The import\'s shape: one key set '
+    + '(`[\'erp_ref\']`), or an ordered list of key sets (`[[\'erp_ref\'], [\'email\']]`), where each row '
+    + 'is matched by the first set whose fields are all non-blank in its `data`, and only by that set. '
+    + 'The read check comes before match planning: a caller with no read access to the object gets one '
+    + '`403 PERMISSION_DENIED` for the request, before any row and before the key is checked against the '
+    + 'object, and nothing is written. The lookup runs as the caller: a record the caller cannot read is not a match, so '
+    + 'that row is created (on a unique key it then gets the duplicate refusal a plain create gets); a key '
+    + 'field the caller cannot read is refused with `400 INVALID_REQUEST` before any row, and one it reads '
+    + 'only masked fails the row. One match updates it, no match creates the row, two or more fail the row with '
+    + '`AMBIGUOUS_MATCH`. A row whose value for a key field is an object or an array fails with '
+    + '`NON_SCALAR_MATCH_KEY`: it is never matched and never created. '
+    + 'Rows of one request that carry the same key fail with `DUPLICATE_MATCH_KEY` and '
+    + 'none of them is written: under `continueOnError` each such row fails, otherwise the first one '
+    + 'fails, naming the others, and the run stops there. A row blank on every key set fails with '
+    + '`BLANK_MATCH_KEY`, with one key set too (the import creates such a row). Each key set must be '
+    + 'declared unique on the object (a unique field, or exactly the fields of a unique index), or the '
+    + 'request is refused with `400 INVALID_REQUEST` before any row; the import does not require this. Only within '
+    + 'the caller\'s organization. A key naming a field that holds a list or a structured value is refused '
+    + 'with `400 INVALID_REQUEST` before any row. Refused with any other `operation`, and on a row that '
+    + 'also carries `id`. Absent: upsert matches by `id`, as before.',
+  ),
+}).superRefine((body, ctx) => {
+  // [#41614] Declared ≠ enforced, the other way round: a key the door would
+  // ignore is refused rather than silently dropped. Same checks the protocol
+  // makes for an in-process caller (`protocol-batch-upsert-match.ts`).
+  if (body.matchFields === undefined) return;
+  if (body.operation !== 'upsert') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['matchFields'],
+      message: `matchFields applies to operation 'upsert' only; '${String(body.operation)}' matches records by id`,
+    });
+    return;
+  }
+  if ((body.matchFields as Array<string | string[]>).flat().length === 0) {
+    ctx.addIssue({ code: 'custom', path: ['matchFields'], message: 'matchFields names no field: name at least one field that identifies a record' });
+  }
+  body.records.forEach((record, i) => {
+    if (record.id !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['records', i, 'id'],
+        message: 'A row of a matchFields upsert is matched by its matchFields values: drop its `id`, or send the batch without matchFields to match by id',
+      });
+    }
+  });
 }));
 
 export type BatchUpdateRequest = z.input<typeof BatchUpdateRequestSchema>;

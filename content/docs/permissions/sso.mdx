@@ -383,6 +383,51 @@ const corpIm: OidcProviderEntry = {
 };
 ```
 
+### Add a provider from a plugin
+
+An `auth:configure` handler is heard only when its plugin is registered before
+`@objectstack/plugin-auth`, because the hook fires while the auth plugin starts.
+A plugin that comes later declares a dependency on the auth plugin and adds its
+entry from its own `init` with `addOidcProvider`, on the `auth` service:
+
+```ts
+import type { Plugin, PluginContext } from '@objectstack/core';
+import type { AuthManager } from '@objectstack/plugin-auth';
+
+export class CorpImSignInPlugin implements Plugin {
+  name = 'com.example.corp-im.sign-in';
+  version = '1.0.0';
+  dependencies = ['com.objectstack.auth']; // runs after the auth plugin
+
+  async init(ctx: PluginContext) {
+    const { served } = ctx.getService<AuthManager>('auth').addOidcProvider(corpIm);
+    if (!served) ctx.logger.warn('Corp IM sign-in: the deployment configures its own "corp-im" provider');
+  }
+}
+```
+
+- The entry is checked like an entry in the plugin's `oidcProviders` option, and
+  refused with the same error. An entry with no `providerId`, or one whose id
+  another plugin already added, is refused too.
+- It is served after the deployment's own providers. A later change to the
+  deployment's `oidcProviders` keeps it.
+- **The deployment's own entry wins.** When the deployment's `oidcProviders`
+  has an entry with the same `providerId`, that entry is served and the
+  plugin's is not: `addOidcProvider` answers `served: false`, and the server
+  logs it once.
+- The sign-in method floor counts it as a way in when it has a client ID and a
+  client secret. That is the rule that keeps email and password from being
+  turned off while no other sign-in method is left.
+- Like every `oidcProviders` entry, it never meets the audience gate, so
+  `disableSignUp: true` is its only stop on creating people (see
+  [OIDC provider fields](#oidc-provider-fields)).
+- It is a candidate for [direct sign-in](#skip-the-sign-in-page-direct-sign-in).
+  With direct sign-in on and no provider named, a second provider means the
+  choice is no longer unique: visitors see the sign-in page instead of going
+  straight to the identity provider. Name the provider with
+  `directSignIn.provider` or `OS_AUTH_DIRECT_SIGN_IN_PROVIDER` when a plugin
+  adds one beside yours.
+
 ### Domain verification (opt-in)
 
 A provider can claim an email **domain**, so that anyone signing in with an
@@ -1108,12 +1153,44 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
   upgrading and whenever it deletes a provider;
 - **removes its group mappings and the permission-set grants they projected**
   (the grants whose `reason` is the provider's projection marker), never a grant
-  made by hand or by SCIM.
+  made by hand or by SCIM;
+- **suspends the access of every user it leaves with no other sign-in method**
+  (no password and no other linked provider when the delete settles). For each
+  such user, every live session ends, whatever it was signed in through; every
+  live API key is revoked with `revoked_reason` `sso_provider_deleted`; and every
+  authorized app's access ends (its refresh tokens and the user's consent, so
+  the next connect asks again). A key suspended this way is restorable: its
+  owner restores it after signing in again, or a platform administrator does
+  (**Restore API Key** on the API Keys list). A key revoked for any other
+  reason is not restored by this rule. The SCIM credentials and the OAuth
+  applications such a user registered are left as they are. A user who keeps a
+  password or another linked provider is not touched.
+
+Before the delete, the confirmation says that every session signed in through
+the provider ends, your own included if you signed in through it, and counts the
+API keys suspended (`apiKeysSuspended`) and the authorized apps whose access
+ends (`authorizedAppsSuspended`) for the users left with no other sign-in
+method.
 
 The answer names each count: `unlinkedUsers`, `usersWithoutOtherSignIn`,
-`revokedSessions`, `removedGroupMappings` and `removedGrants`. When the cleanup
-after the delete fails, the answer says so (`dependentsRemoved: false`) and the
-failure is logged once at `error`.
+`revokedSessions`, `removedGroupMappings`, `removedGrants`, and for the users
+left with no other sign-in method `suspendedUsers`, `suspendedApiKeys` and
+`endedAuthorizedApps`. When the cleanup after the delete fails, the answer says
+so (`dependentsRemoved: false`) and the failure is logged once at `error`.
+
+**Which sessions record the provider.** A session minted from another session
+records what that session records, so deleting the provider ends it too: the
+session an impersonation opens, the administrator's session rotated on the
+bearer lane after it, and the session a device obtains with a code approved
+from an SSO session. An SSO sign-in whose provider cannot be read records
+neither a provider nor the marker, so the next delete or boot ends it, and the
+failure is logged at `error`. A sign-in that completes while its provider is
+being deleted checks the provider again once its session records it, and ends
+that session (`revoke_reason` `sso_provider_deleted`) when the provider is gone.
+A session minted from another session is checked the same way once it exists,
+so a device code approved through a provider before its delete and collected
+after it, or an impersonation started while the delete runs, opens no live
+session naming the deleted provider.
 
 **At every boot**, the projected grants and live sessions of a provider that no
 longer exists are removed too: a projected grant whose `reason` names a

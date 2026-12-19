@@ -71,7 +71,7 @@ const CONTRIBUTOR: Record<string, string> = {
   nav_settings_knowledge: 'packages/services/service-knowledge/src/knowledge-settings-contribution.ts',
   nav_search_terms: 'packages/services/service-segmenter/src/segmenter-service-plugin.ts',
   nav_knowledge_sync_states: 'packages/services/service-knowledge/src/knowledge-service-plugin.ts',
-  nav_permission_set_assignment: 'packages/plugins/plugin-security/src/security-plugin.ts',
+  nav_access_permission_sets: PLATFORM_NAV,
 };
 
 /**
@@ -222,13 +222,14 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   // The first-run checklist's external-assistant row names where the built-in
   // AI is set up, and the cloud welcome page's timezone line where the
   // timezone changes. zh-Hant's pack is generated from zh-Hans, and its
-  // converter words three of these groups and entries apart from the
-  // platform's hand-written zh-Hant bundle (共享 / 共用, 應用 / 應用程式,
-  // 區域 / 地區): those sentences are held by the zh-Hans rows instead.
+  // converter words two of these groups and entries apart from the platform's
+  // hand-written zh-Hant bundle (應用 / 應用程式, 區域 / 地區): those sentences
+  // are held by the zh-Hans rows instead. Both write the access group
+  // 訪問與共享, so the Studio refusal is held in zh-Hant too.
   ...UI_PACK_LOCALES.flatMap(([pack, locale]) => [
     { file: UI_PACK(pack), entries: ['nav_users'], locale, only: 'noDeliveryDescription:' },
+    { file: UI_PACK(pack), entries: ['nav_access_permission_sets'], locale, only: 'accessRequired:' },
     ...(pack === 'zh-Hant' ? [] : [
-      { file: UI_PACK(pack), entries: ['nav_permission_set_assignment'], locale, only: 'accessRequired:' },
       { file: UI_PACK(pack), entries: ['nav_settings_ai'], locale, only: pack === 'zh-Hans' ? '豆包' : 'Doubao' },
       { file: UI_PACK(pack), entries: ['nav_settings_localization'], locale, only: 'seeded:' },
     ]),

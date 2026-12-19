@@ -121,6 +121,7 @@ import {
   ObjectMasterDetailFormPropsSchema,
   ObjectKanbanPropsSchema,
   PageHeaderProps,
+  RecordLineItemsProps,
 } from '../ui/component.zod';
 
 // ---------------------------------------------------------------------------
@@ -391,6 +392,41 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
       'field.inlineEdit: false',
       () => FieldSchema.safeParse({ type: 'lookup', reference: 'order', inlineEdit: false }),
       'inlineEdit',
+    ),
+  ],
+  // #41413: a relationship field's layout values of `relatedList`, refused by the literal's own error map.
+  'field-related-list-placement-removed': [
+    refusal(
+      "field.relatedList: 'primary'",
+      () => FieldSchema.safeParse({ type: 'lookup', reference: 'order', relatedList: 'primary' }),
+      'relatedList',
+    ),
+    refusal(
+      'field.relatedList: true',
+      () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', relatedList: true }),
+      'relatedList',
+    ),
+  ],
+  // The two surfaces that save a parent total (`record:line_items`, the master-detail form's
+  // detail entry): `totalField` with no `amountField` is refused at `totalField`.
+  'master-detail-amount-field-defaulted': [
+    refusal(
+      'record:line_items totalField without amountField',
+      () => RecordLineItemsProps.safeParse({
+        childObject: 'crm_invoice_line',
+        relationshipField: 'invoice',
+        columns: [{ name: 'quantity' }],
+        totalField: 'total',
+      }),
+      'totalField',
+    ),
+    refusal(
+      'object-master-detail-form details[] entry totalField without amountField',
+      () => ObjectMasterDetailFormPropsSchema.safeParse({
+        objectName: 'crm_invoice',
+        details: [{ childObject: 'crm_invoice_line', totalField: 'total' }],
+      }),
+      'details',
     ),
   ],
   'declared-index-unique-scope': [

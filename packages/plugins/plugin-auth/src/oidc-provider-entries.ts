@@ -14,7 +14,9 @@
  *     key nothing reads is refused, never ignored). The `AuthManager`
  *     constructor runs it, and `applyConfigPatch` runs it again on the merged
  *     result, so an `auth:configure` handler's contribution (the hook fires
- *     before the manager is built) and a later patch are judged alike.
+ *     before the manager is built) and a later patch are judged alike;
+ *     `addOidcProvider` runs it on a plugin's entry alone and then, through
+ *     the patch, on the merged list (`auth-manager-oidc-contributions.ts`).
  *
  *  2. **What reaches the vendor** ({@link toGenericOAuthConfig}). The static
  *     fields plus the five vendor fields of D2: `getToken`, `getUserInfo`,
@@ -48,9 +50,10 @@ import type { OidcProviderConfig } from '@objectstack/spec/system';
 /**
  * One `oidcProviders` entry as plugin-auth takes it: the spec's published
  * entry plus the three vendor functions and the token-storage opt-in. The
- * functions are code, so they arrive only as a plugin option written in code
- * or from an `auth:configure` handler — never through a settings store, an
- * environment variable or any metadata (ADR-0166 D2).
+ * functions are code, so they arrive only as a plugin option written in code,
+ * from an `auth:configure` handler or through `AuthManager.addOidcProvider` —
+ * never through a settings store, an environment variable or any metadata
+ * (ADR-0166 D2).
  */
 export interface OidcProviderEntry extends OidcProviderConfig {
   /**
@@ -115,7 +118,8 @@ function entryProblems(entry: unknown): string[] {
     if (e[field] !== undefined && typeof e[field] !== 'function') {
       problems.push(
         `${field} is ${e[field] === null ? 'null' : typeof e[field]}, not a function — a provider function is code ` +
-          'and comes only from a plugin option written in code or an auth:configure handler; remove the field or pass the function',
+          'and comes only from a plugin option written in code, an auth:configure handler or addOidcProvider; remove the ' +
+          'field or pass the function',
       );
     }
   }

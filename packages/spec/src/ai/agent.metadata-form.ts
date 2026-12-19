@@ -19,7 +19,10 @@ export const agentForm = defineMetadataForm({
       fields: [
         { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
         { field: 'label', required: true, colSpan: 1, helpText: 'Display name (e.g., "Sales Assistant")' },
-        { field: 'role', colSpan: 2, helpText: 'Agent persona shown in the agent picker (e.g., "Customer Support Specialist"). Optional; defaults to "A helpful assistant."' },
+        // `required: false`: the key carries a default (`AGENT_DEFAULT_ROLE`),
+        // so the served JSON Schema lists it as required, and the row would
+        // draw a required star beside help text that says it is optional.
+        { field: 'role', required: false, colSpan: 2, helpText: 'Agent persona shown in the agent picker (e.g., "Customer Support Specialist"). Optional; defaults to "A helpful assistant."' },
         { field: 'description', widget: 'textarea', colSpan: 2, helpText: 'What this agent does, for the administrators who choose, review or switch it off' },
         { field: 'avatar', colSpan: 1, helpText: 'Avatar image URL' },
         { field: 'active', colSpan: 1, helpText: 'Enable/disable this agent' },
@@ -32,7 +35,16 @@ export const agentForm = defineMetadataForm({
       label: 'AI Configuration',
       description: 'Model selection, instructions, planning, and memory.',
       fields: [
-        { field: 'instructions', required: true, widget: 'textarea', helpText: 'System prompt — tell the agent how to behave and what it can do' },
+        // The placeholder is an example, never a value: a new agent's create
+        // form starts with this row empty (Studio leaves the create seed's
+        // stand-in text out of the draft), so the author writes the prompt.
+        {
+          field: 'instructions',
+          required: true,
+          widget: 'textarea',
+          placeholder: 'For example: You triage new support tickets. Read each ticket, set its priority and write a short summary for the person who picks it up.',
+          helpText: 'System prompt — tell the agent how to behave and what it can do',
+        },
         { field: 'model', type: 'composite', helpText: 'AI model configuration (model name, temperature, etc.)' },
         { field: 'planning', type: 'composite', helpText: 'Autonomous reasoning configuration: a runaway fuse counted in model calls, each one model call plus its tool batch, after which the agent stops (1–1000, default 10).' },
         { field: 'memory', type: 'composite', helpText: 'Long-term memory: distilled notes kept per user, recalled before each conversation and written by a reflection every reflectionInterval delivered interactions. When long-term memory is enabled, maxEntries and reflectionInterval are required. Enforced by the cloud AI runtime.' },
@@ -46,7 +58,8 @@ export const agentForm = defineMetadataForm({
       label: 'Capabilities',
       description: 'Skills and knowledge sources the agent can use.',
       fields: [
-        { field: 'skills', widget: 'string-tags', helpText: 'Skill names (Agent→Skill→Tool architecture)' },
+        { field: 'skills', widget: 'ref-multi:skill', helpText: 'Skills this agent uses. Only skills its app can use are offered; a skill flagged with a reason would fail its runs.' },
+        { field: 'webSearch', helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search." },
         // `knowledge` input removed with the block (#3896 close-out): the RAG
         // path never read the agent record — a form for it was false compliance.
       ],

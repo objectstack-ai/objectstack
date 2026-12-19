@@ -1723,6 +1723,10 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 mountPackagesRoute('post', '/:id/rollback', (req) => `/${req.params.id}/rollback`);
                 // ADR-0146 D3 — ensure the base's paired `.custom` package.
                 mountPackagesRoute('post', '/:id/ensure-customization', (req) => `/${req.params.id}/ensure-customization`);
+                // [#40333] ADR-0146 D3 — ensure the deployment's one organization
+                // customization package. A dot-less literal, which no package id
+                // can be, so no POST `/:id` route is shadowed (there is none).
+                mountPackagesRoute('post', '/ensure-organization-customization', () => '/ensure-organization-customization');
             };
 
             // Mounted at the UNSCOPED prefix right here, keeping the exact
@@ -2309,7 +2313,8 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // — the permission-set clone door (`domains/permission-set-clone.ts`),
             // mounted here for the same reason: its arm lives in the dispatcher's
             // `/security` domain. The REST server mounts nothing under
-            // `/security/permission-sets`.
+            // `/security/permission-sets`. [ADR-0168 D3.1] The object default
+            // visibility door's three routes are mounted here too, last.
             const registerSecurityActivationRoutes = (base: string) => {
                 server!.post(`${base}/security/_activation/:type/:name`, async (req: any, res: any) => {
                     try {
@@ -2345,6 +2350,51 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                         const result = await dispatcher.dispatch(
                             'POST',
                             `/security/permission-sets/${encodeURIComponent(req.params.name)}/clone`,
+                            deferRequestBody(req),
+                            req.query,
+                            { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+                // [ADR-0168 D3.1, #41795] The object default visibility door
+                // (`domains/object-default-visibility.ts`), mounted beside the
+                // clone door for its reason: its arm lives in the dispatcher's
+                // `/security` domain, and the REST server mounts nothing under
+                // `/security/object-default-visibility`. Unmounted, all three
+                // answered `404 ENDPOINT_NOT_FOUND` on the wire, so Setup's
+                // Access overview could neither read nor set a value.
+                server!.get(`${base}/security/object-default-visibility`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'GET', '/security/object-default-visibility', undefined, req.query, { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+                server!.get(`${base}/security/object-default-visibility/:object`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'GET',
+                            `/security/object-default-visibility/${encodeURIComponent(req.params.object)}`,
+                            undefined,
+                            req.query,
+                            { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+                server!.put(`${base}/security/object-default-visibility/:object`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'PUT',
+                            `/security/object-default-visibility/${encodeURIComponent(req.params.object)}`,
                             deferRequestBody(req),
                             req.query,
                             { request: req },

@@ -192,6 +192,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Ban User",
         description: "Ban this user? They will be signed out, unable to sign in, and their API keys refused until unbanned, as are their OAuth access tokens and token refreshes. The keys work again after the unban. The ban also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; the unban restores none of these.",
         successMessage: "User banned",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Ban Reason"
@@ -206,6 +209,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Deactivate User",
         description: "Deactivate this user? They are signed out and removed from the hosting organization, which frees their seat; reactivating sends a new invitation. The AI service accounts, OAuth apps and SCIM credentials they own are turned off too and are not restored.",
         successMessage: "User deactivated",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Reason"
@@ -1130,7 +1136,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Copy Invite Link",
         resultDialog: {
           title: "Invite link",
-          description: "Anyone who opens this link can accept the invitation, so share it only with the person you invited. It stops working once the invitation is accepted, declined, canceled or expires.",
+          description: "Anyone who opens this link can use the invitation, so share it only with the person you invited. It stops working once the invitation is accepted, declined, canceled or expires. If this server sends no mail, they cannot verify their address after signing up: a platform administrator then opens this invitation and chooses Add to Organization Directly, and they sign in again.",
           acknowledge: "Done",
           fields: {
             acceptUrl: "Invite link"
@@ -1418,13 +1424,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Revoke Reason",
-        help: "Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Development seed retired: a server outside development mode retired the key because its owner still had the development seed password, and only a platform administrator can restore it. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.",
+        help: "Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Development seed retired: a server outside development mode retired the key because its owner still had the development seed password, and only a platform administrator can restore it. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. SSO provider deleted: deleting the SSO provider the owner signed in through left the owner with no other sign-in method, and the owner can restore the key after signing in again, or a platform administrator can. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.",
         options: {
           admin_password_reset: "Administrator password reset",
           dev_seed_retired: "Development seed retired",
           organization_membership_ended: "Organization membership ended",
           administrator_suspended: "Suspended by an administrator",
-          scim_deactivated: "Deactivated by the directory"
+          scim_deactivated: "Deactivated by the directory",
+          sso_provider_deleted: "SSO provider deleted"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Scope",
         help: "Space-separated OAuth scopes requested by the device"
+      },
+      sso_provider_id: {
+        label: "SSO Provider",
+        help: "The SSO provider the approving session was signed in through, if any. System-managed; never served."
+      },
+      sso_provider_recorded: {
+        label: "Sign-in Recorded",
+        help: "Whether the approving session recorded how it was signed in. System-managed; never served."
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Delete SSO Provider",
-        description: "Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.",
+        description: "Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Every session signed in through it ends, your own included if you signed in through it. Users left with no other sign-in method are signed out everywhere, their API keys are suspended (the owner restores them after signing in again, or a platform administrator does) and the apps they authorized lose access; their SCIM credentials and registered OAuth applications are left. Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.",
         resultDialog: {
           title: "SSO provider deleted",
           acknowledge: "Done",
@@ -2514,7 +2529,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "What this delete removes",
             linkedUsers: "Users unlinked",
-            usersWithoutOtherSignIn: "Users with no other sign-in method linked"
+            usersWithoutOtherSignIn: "Users with no other sign-in method linked",
+            apiKeysSuspended: "API keys suspended",
+            authorizedAppsSuspended: "Authorized apps whose access ends"
           }
         }
       },

@@ -192,6 +192,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Bloquear usuario",
         description: "¿Bloquear a este usuario? Cerrará sesión, no podrá volver a iniciarla y sus claves de API se rechazarán hasta que se desbloquee, al igual que sus tokens de acceso OAuth y sus renovaciones de token. Las claves vuelven a funcionar tras el desbloqueo. El bloqueo también suspende las cuentas de servicio de IA de las que es responsable, desactiva las aplicaciones OAuth que registró y revoca las credenciales SCIM que emitió; el desbloqueo no restaura nada de esto.",
         successMessage: "Usuario bloqueado",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo del bloqueo"
@@ -206,6 +209,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Desactivar usuario",
         description: "¿Desactivar a este usuario? Se cerrará su sesión y se le quitará de la organización de alojamiento, lo que libera su plaza; al reactivarlo se envía una nueva invitación. Sus cuentas de servicio de IA, aplicaciones OAuth y credenciales SCIM también se desactivan y no se restauran.",
         successMessage: "Usuario desactivado",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motivo"
@@ -1130,7 +1136,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Copiar enlace de invitación",
         resultDialog: {
           title: "Enlace de invitación",
-          description: "Cualquiera que abra este enlace puede aceptar la invitación, así que compártelo solo con la persona que invitaste. Deja de funcionar cuando la invitación se acepta, se rechaza, se cancela o caduca.",
+          description: "Cualquiera que abra este enlace puede usar la invitación, así que compártalo solo con la persona invitada. Deja de funcionar cuando la invitación se acepta, se rechaza, se cancela o caduca. Si este servidor no envía correos, la persona no puede verificar su dirección tras registrarse: un administrador de la plataforma abre esta invitación y elige «Añadir directamente a la organización», y la persona vuelve a iniciar sesión.",
           acknowledge: "Hecho",
           fields: {
             acceptUrl: "Enlace de invitación"
@@ -1418,13 +1424,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué se revocó la clave, cuando eso decide quién puede restaurarla. Restablecimiento forzado de la contraseña por un administrador: solo un administrador de la plataforma puede restaurar la clave. Semilla de desarrollo retirada: un servidor fuera del modo de desarrollo retiró la clave porque su propietario aún tenía la contraseña de la semilla de desarrollo, y solo un administrador de la plataforma puede restaurarla. Fin de la pertenencia a la organización: el propietario dejó la organización y nadie puede restaurar la clave; un miembro crea una nueva. Suspendida por un administrador: un administrador de la plataforma revocó una clave que no es suya, y solo un administrador de la plataforma puede restaurarla. Desactivada por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al propietario, y nadie puede restaurar la clave, ni siquiera después de reactivar al propietario; el propietario crea una nueva. Se borra cuando la clave se restaura. Vacío para una clave que su propietario revocó desde la lista de claves de API.",
+        help: "Por qué se revocó la clave, cuando eso decide quién puede restaurarla. Restablecimiento forzado de la contraseña por un administrador: solo un administrador de la plataforma puede restaurar la clave. Semilla de desarrollo retirada: un servidor fuera del modo de desarrollo retiró la clave porque su propietario aún tenía la contraseña de la semilla de desarrollo, y solo un administrador de la plataforma puede restaurarla. Fin de la pertenencia a la organización: el propietario dejó la organización y nadie puede restaurar la clave; un miembro crea una nueva. Suspendida por un administrador: un administrador de la plataforma revocó una clave que no es suya, y solo un administrador de la plataforma puede restaurarla. Desactivada por el directorio: el directorio de la organización (SCIM) desactivó o eliminó al propietario, y nadie puede restaurar la clave, ni siquiera después de reactivar al propietario; el propietario crea una nueva. Proveedor SSO eliminado: al eliminar el proveedor SSO con el que iniciaba sesión el propietario, este quedó sin otro método de inicio de sesión; el propietario puede restaurar la clave después de volver a iniciar sesión, o puede hacerlo un administrador de la plataforma. Se borra cuando la clave se restaura. Vacío para una clave que su propietario revocó desde la lista de claves de API.",
         options: {
           admin_password_reset: "Restablecimiento forzado de la contraseña por un administrador",
           dev_seed_retired: "Semilla de desarrollo retirada",
           organization_membership_ended: "Fin de la pertenencia a la organización",
           administrator_suspended: "Suspendida por un administrador",
-          scim_deactivated: "Desactivada por el directorio"
+          scim_deactivated: "Desactivada por el directorio",
+          sso_provider_deleted: "Proveedor SSO eliminado"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Ámbito",
         help: "Ámbitos OAuth solicitados por el dispositivo, separados por espacios."
+      },
+      sso_provider_id: {
+        label: "Proveedor SSO",
+        help: "El proveedor SSO con el que inició sesión la sesión que aprobó el código, si lo hay. Gestionado por el sistema; nunca se expone."
+      },
+      sso_provider_recorded: {
+        label: "Inicio de sesión registrado",
+        help: "Si la sesión que aprobó el código registró cómo inició sesión. Gestionado por el sistema; nunca se expone."
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Eliminar proveedor SSO",
-        description: "¿Eliminar este proveedor SSO? Todos los usuarios vinculados a él quedan desvinculados, incluidos los usuarios sin otro método de inicio de sesión vinculado (sin contraseña ni otro proveedor). Sus asignaciones de grupos del IdP y los conjuntos de permisos que otorgaron se eliminan con él. Esta acción no se puede deshacer.",
+        description: "¿Eliminar este proveedor SSO? Todos los usuarios vinculados a él quedan desvinculados, incluidos los usuarios sin otro método de inicio de sesión vinculado (sin contraseña ni otro proveedor). Termina cada sesión iniciada a través de él, incluida la tuya si iniciaste sesión a través de él. Los usuarios que quedan sin otro método de inicio de sesión se desconectan en todas partes, sus claves de API se suspenden (el propietario las restaura después de volver a iniciar sesión, o lo hace un administrador de la plataforma) y las aplicaciones que autorizaron pierden el acceso; sus credenciales SCIM y las aplicaciones OAuth que registraron se mantienen. Sus asignaciones de grupos del IdP y los conjuntos de permisos que otorgaron se eliminan con él. Esta acción no se puede deshacer.",
         resultDialog: {
           title: "Proveedor SSO eliminado",
           acknowledge: "Hecho",
@@ -2514,7 +2529,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "Qué elimina esta eliminación",
             linkedUsers: "Usuarios desvinculados",
-            usersWithoutOtherSignIn: "Usuarios sin otro método de inicio de sesión vinculado"
+            usersWithoutOtherSignIn: "Usuarios sin otro método de inicio de sesión vinculado",
+            apiKeysSuspended: "Claves de API suspendidas",
+            authorizedAppsSuspended: "Aplicaciones autorizadas cuyo acceso termina"
           }
         }
       },

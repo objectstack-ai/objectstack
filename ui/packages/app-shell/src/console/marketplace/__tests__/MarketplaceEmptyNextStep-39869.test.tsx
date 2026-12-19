@@ -27,8 +27,12 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 }));
 let canAuthor = true;
 vi.mock('../../../hooks/useCanAuthorMetadata', () => ({ useCanAuthorMetadata: () => canAuthor }));
+// `open`: the console's in-place New Package dialog, where the shell mounts
+// one (`NewPackageDialogHost`); absent, the door navigates.
+let openInPlace: (() => void) | undefined;
 vi.mock('../../../hooks/useNewPackageDoorPath', () => ({
   useNewPackageDoorPath: () => '/apps/setup/component/developer/packages?face=admin&new=package',
+  useNewPackageDoor: () => ({ to: '/apps/setup/component/developer/packages?face=admin&new=package', open: openInPlace }),
 }));
 let aiStudio = true;
 vi.mock('../../../runtime-config', async (importOriginal) => ({
@@ -57,6 +61,7 @@ afterEach(() => {
   admin = true;
   canAuthor = true;
   aiStudio = true;
+  openInPlace = undefined;
   navigate.mockReset();
 });
 
@@ -69,6 +74,14 @@ describe('MarketplaceEmptyNextStep (objectstack#39869 item 5)', () => {
     expect(build).toHaveTextContent('New blank app');
     fireEvent.click(build);
     expect(navigate).toHaveBeenCalledWith('/apps/setup/component/developer/packages?face=admin&new=package');
+  });
+
+  it('opens the New Package dialog in place, without leaving the page, where the shell offers one', async () => {
+    openInPlace = vi.fn();
+    renderStep();
+    fireEvent.click(await screen.findByTestId('marketplace-empty-build'));
+    expect(openInPlace).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('CONTROL: a member is offered nothing', async () => {

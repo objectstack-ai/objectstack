@@ -360,14 +360,6 @@ const CONTRIBUTORS = [
     },
   },
   {
-    source: '@objectstack/plugin-security',
-    apps: ['setup'],
-    async load() {
-      const { SecurityPlugin } = await import('@objectstack/plugin-security');
-      return { plugin: new SecurityPlugin({}) };
-    },
-  },
-  {
     source: '@objectstack/plugin-sharing',
     apps: ['setup'],
     async load() {
@@ -495,7 +487,6 @@ const CONTRIBUTORS = [
         manifests: [
           mod.CLOUD_CONNECTION_UI_BUNDLE,
           mod.MARKETPLACE_BROWSE_UI_BUNDLE,
-          mod.MARKETPLACE_INSTALLED_UI_BUNDLE,
         ],
       };
     },

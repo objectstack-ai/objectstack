@@ -15,17 +15,19 @@
  * `navigationContributions` into the app they name — the merge
  * `GET /api/v1/meta/app/setup` serves:
  *
- *   - plugin present: the plugin still registers `MARKETPLACE_INSTALLED_UI_BUNDLE`
- *     under its id, and Setup's `group_apps_ai` carries no `nav_marketplace_installed`
- *     and no entry onto `developer:packages` from this package; no
- *     `marketplace_installed` page is served either (retired with #23933);
+ *   - plugin present: the plugin registers no manifest under the retired
+ *     bundle's id (`com.objectstack.cloud-connection.marketplace-installed-ui`),
+ *     and the engine holds no package by that id; Setup's `group_apps_ai`
+ *     carries no `nav_marketplace_installed` and no entry onto
+ *     `developer:packages` from this package; no `marketplace_installed` page is
+ *     served either (retired with #23933);
  *   - plugin absent: the same composition carries neither;
- *   - the bundle: still exported and importable, its id unchanged, with an
- *     empty `navigationContributions` and no `pages` — hosted tenants import and
- *     register it, so the export is the compatibility surface, not the entry.
+ *   - the package: `MARKETPLACE_INSTALLED_UI_BUNDLE` is no longer exported. It
+ *     had been empty since #36834 and was kept only while hosted tenants
+ *     imported it; nothing imports it now (#36935).
  *
  * Every absence is read with a positive control: Browse Marketplace
- * (`MARKETPLACE_BROWSE_UI_BUNDLE`, registered beside it) lands in the same
+ * (`MARKETPLACE_BROWSE_UI_BUNDLE`, registered in the same composition) lands in the same
  * `group_apps_ai` through the same read, and the Cloud Connection UI bundle serves
  * its `cloud_connection_settings` page through the same page listing, so "no
  * entry" is a reading of a group that does carry plugin entries, not of an empty
@@ -42,7 +44,8 @@ import '@objectstack/runtime';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
-import { MARKETPLACE_BROWSE_UI_BUNDLE, MARKETPLACE_INSTALLED_UI_BUNDLE } from './marketplace-ui.js';
+import * as marketplaceUi from './marketplace-ui.js';
+import * as cloudConnection from './index.js';
 import { CLOUD_CONNECTION_UI_BUNDLE } from './cloud-connection-ui.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
@@ -50,6 +53,13 @@ type Bag = Record<string, any>;
 
 /** The retired entry's id, and the component every package-list entry opens. */
 const RETIRED_ID = 'nav_marketplace_installed';
+/**
+ * The retired bundle's manifest id and export name, spelled here: the export is
+ * gone, and a pin that read the value it pins could not fail on it.
+ */
+const RETIRED_BUNDLE_ID = 'com.objectstack.cloud-connection.marketplace-installed-ui';
+const RETIRED_EXPORT = 'MARKETPLACE_INSTALLED_UI_BUNDLE';
+const { MARKETPLACE_BROWSE_UI_BUNDLE } = marketplaceUi;
 const PACKAGES_REF = 'developer:packages';
 
 /**
@@ -164,7 +174,7 @@ async function compose(withPlugin: boolean) {
         await plugin.start(ctx as never);
         await hooks.get('kernel:ready')?.();
     }
-    return { protocol, registered };
+    return { protocol, registered, ql };
 }
 
 /** Setup's `group_apps_ai` entries, as the metadata protocol serves the merged app. */
@@ -184,9 +194,13 @@ async function servedPageNames(protocol: any): Promise<string[]> {
 }
 
 describe('#36834 — "Installed Apps" is retired; Setup → Packages lists what is installed', () => {
-    it('plugin present: the bundle is still registered, and Setup carries no Installed Apps entry', async () => {
-        const { protocol, registered } = await compose(true);
-        expect(registered).toContain(MARKETPLACE_INSTALLED_UI_BUNDLE.id);
+    it('plugin present: no bundle is registered under the retired id, and Setup carries no Installed Apps entry', async () => {
+        const { protocol, registered, ql } = await compose(true);
+        // The plugin's own registrations, and the engine's package rows.
+        expect(registered).not.toContain(RETIRED_BUNDLE_ID);
+        expect(ql.registry.getPackage(RETIRED_BUNDLE_ID)).toBeUndefined();
+        // Control: the same read finds a bundle that IS registered.
+        expect(ql.registry.getPackage(MARKETPLACE_BROWSE_UI_BUNDLE.id)).toBeDefined();
 
         const items = await setupAppsGroup(protocol);
         const ids = items.map((i) => i?.id);
@@ -216,10 +230,36 @@ describe('#36834 — "Installed Apps" is retired; Setup → Packages lists what 
         expect(ids).toContain('nav_marketplace_browse');
     });
 
-    it('the bundle stays exported under its id, with no nav entry and no page', () => {
-        expect(MARKETPLACE_INSTALLED_UI_BUNDLE.id).toBe('com.objectstack.cloud-connection.marketplace-installed-ui');
-        expect(Object.keys(MARKETPLACE_INSTALLED_UI_BUNDLE)).not.toContain('pages');
-        // An array, so a host that walks it keeps working; empty, so it lands nothing.
-        expect(MARKETPLACE_INSTALLED_UI_BUNDLE.navigationContributions).toEqual([]);
+    it('the retired bundle is no longer exported, from its module or the package root', () => {
+        expect(Object.keys(marketplaceUi)).not.toContain(RETIRED_EXPORT);
+        expect(Object.keys(cloudConnection)).not.toContain(RETIRED_EXPORT);
+        // Control: the same reads see the browse bundle beside it.
+        expect(Object.keys(marketplaceUi)).toContain('MARKETPLACE_BROWSE_UI_BUNDLE');
+        expect(Object.keys(cloudConnection)).toContain('MARKETPLACE_BROWSE_UI_BUNDLE');
     });
+});
+
+/**
+ * #41661 — Browse Marketplace carries the gate of the page it opens. The page is
+ * an install surface: the console offers its route only to a workspace
+ * administrator who holds `manage_metadata` (Home's Install from Marketplace
+ * chip, its apps strip, the Add app menu), and the install-local doors refuse
+ * without it. Ungated, the entry put Apps & AI in front of a `setup.access`-only
+ * administrator (an auditor, an organization administrator, whose default set
+ * carries no `manage_metadata`), and the page then refused them.
+ *
+ * Read as served: the merged Setup app the metadata protocol answers, the
+ * document `GET /api/v1/meta/app/setup` filters per caller by each entry's
+ * `requiredPermissions`. The key is spelled here, not imported: a pin that read
+ * the value it pins could not fail on it.
+ */
+describe('#41661 — Browse Marketplace declares the capability its page requires', () => {
+    for (const withPlugin of [false, true]) {
+        it(`the served entry requires manage_metadata, and nothing else (install-local ${withPlugin ? 'present' : 'absent'})`, async () => {
+            const { protocol } = await compose(withPlugin);
+            const entry = (await setupAppsGroup(protocol)).find((i) => i?.id === 'nav_marketplace_browse');
+            expect(entry, 'Browse Marketplace is served in group_apps_ai').toBeDefined();
+            expect(entry?.requiredPermissions).toEqual(['manage_metadata']);
+        });
+    }
 });

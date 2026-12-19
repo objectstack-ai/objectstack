@@ -124,6 +124,7 @@ Installed package row whose manifest is the assembled package body
 | **docs** | `{ name: string; label?: string; description?: string; content: string; … }[]` | optional | Package documentation — flat Markdown items compiled from src/docs/*.md (ADR-0046) |
 | **books** | `{ name: string; label?: string; description?: string; slug?: string; … }[]` | optional | Documentation navigation spines — ordered groups with derived membership (ADR-0046 §6) |
 | **positions** | `{ name: string; label: string; description?: string; permissionSets?: string[]; … }[]` | optional | Positions — flat capability-distribution groups (ADR-0090 D3) |
+| **positionExtensions** | `{ extend: string; addSets?: object[]; removeSets?: string[]; basedOn?: string }[]` | optional | Permission sets added to or removed from installed apps' positions (the app's paired `.custom` package only) |
 | **sharingRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | Record Sharing Rules |
 | **queues** | `{ name: string; label: string; description?: string; members?: object[]; … }[]` | optional | [ADR-0142 D1] Ownership queues — named sets of people records can sit in until a member claims them |
 | **assignmentRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | [ADR-0142 D5] Assignment rules — route new ownerless records to a queue or a person, once, on insert |
@@ -208,7 +209,9 @@ Get installed package response
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
-| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 ### Nested Shape: `GetInstalledPackageResponse.data[option 2]`
 
@@ -228,7 +231,9 @@ Get installed package response
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
-| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 
 ---
@@ -261,7 +266,9 @@ This schema accepts one of the following structures:
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
-| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 ### Nested Shape: `InstalledPackageAtEitherStage[option 1].manifest`
 
@@ -325,7 +332,9 @@ This schema accepts one of the following structures:
 | **upgradeHistory** | `{ fromVersion: string; toVersion: string; upgradedAt: string; status: Enum<'success' \| 'failed' \| 'rolled_back'>; … }[]` | optional | Version upgrade history |
 | **registeredNamespaces** | `string[]` | optional | Namespace prefixes registered by this package |
 | **writable** | `boolean` | ✅ | Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server's own predicate, never stored |
-| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **disableable** | `boolean` | ✅ | Whether this server lets an org disable this package: the disable door's own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **uninstallable** | `boolean` | ✅ | Whether this server lets an org uninstall (delete) this package: the uninstall door's own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server's own predicate, never stored |
+| **admittedTypes** | `string[]` | optional | The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored |
 
 ### Nested Shape: `InstalledPackageAtEitherStage[option 2].manifest`
 
@@ -377,6 +386,7 @@ This schema accepts one of the following structures:
 | **docs** | `{ name: string; label?: string; description?: string; content: string; … }[]` | optional | Package documentation — flat Markdown items compiled from src/docs/*.md (ADR-0046) |
 | **books** | `{ name: string; label?: string; description?: string; slug?: string; … }[]` | optional | Documentation navigation spines — ordered groups with derived membership (ADR-0046 §6) |
 | **positions** | `{ name: string; label: string; description?: string; permissionSets?: string[]; … }[]` | optional | Positions — flat capability-distribution groups (ADR-0090 D3) |
+| **positionExtensions** | `{ extend: string; addSets?: object[]; removeSets?: string[]; basedOn?: string }[]` | optional | Permission sets added to or removed from installed apps' positions (the app's paired `.custom` package only) |
 | **sharingRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | Record Sharing Rules |
 | **queues** | `{ name: string; label: string; description?: string; members?: object[]; … }[]` | optional | [ADR-0142 D1] Ownership queues — named sets of people records can sit in until a member claims them |
 | **assignmentRules** | `{ name: string; label?: string; description?: string; object: string; … }[]` | optional | [ADR-0142 D5] Assignment rules — route new ownerless records to a queue or a person, once, on insert |

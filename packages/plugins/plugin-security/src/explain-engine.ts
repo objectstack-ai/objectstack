@@ -84,8 +84,9 @@ import {
   type UnresolvedPostureCause,
 } from './unresolved-posture.js';
 import { grantSetNameOf } from './grant-permission-set-name.js';
+import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { isExternalAudienceContext, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { isExternalAudienceContext, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import {
   batchedFixedReadLeafResolver,
   resolveFixedReadLeavesAtRecord,
@@ -803,12 +804,15 @@ async function collectGrantProvenance(
   ql: any,
   userId: string,
   nowMs: number,
+  tenantId?: string,
 ): Promise<{
   droppedGrants: DroppedGrant[];
   delegatedPositions: Array<{ name: string; from: string; until?: string }>;
+  directGrantUntil: Record<string, string | null>;
 }> {
   const droppedGrants: DroppedGrant[] = [];
   const delegatedPositions: Array<{ name: string; from: string; until?: string }> = [];
+  let directGrantUntil: Record<string, string | null> = {};
 
   try {
     const rows = await ql.find('sys_user_position', { where: { user_id: userId }, limit: 500, context: SYSTEM_CTX });
@@ -887,11 +891,17 @@ async function collectGrantProvenance(
           reported.add(n);
           droppedGrants.push({ kind: 'permission_set', name: n, state: 'deactivated' });
         }
+        // [#41642] When each direct grant ends is read only off the rows that
+        // CONFER their set, as the resolver counts them (§6b): resolved by the
+        // catalog (`holderOf`), not a stale column beside a grant bound to that
+        // holder, and not switched off at that holder. A row that confers
+        // nothing never lengthens, or opens, the end the dialog shows.
+        directGrantUntil = directGrantEnds(conferringGrantRows(activeRows, holderOf, grantRows, disabled), tenantId);
       }
     }
   } catch { /* table unavailable → no provenance to report */ }
 
-  return { droppedGrants, delegatedPositions };
+  return { droppedGrants, delegatedPositions, directGrantUntil };
 }
 
 /**
@@ -954,11 +964,12 @@ export async function buildContextForUser(
   // the moment someone is checking. `explain` therefore takes the force-fresh
   // path unconditionally, whatever `OS_AUTHZ_GRANTS_CACHE_TTL_MS` says.
   const grants = await resolveUserAuthzGrants(ql, userId, { tenantId, nowMs, bypassGrantsCache: true });
-  const { droppedGrants, delegatedPositions } = await collectGrantProvenance(ql, userId, nowMs);
+  const { droppedGrants, delegatedPositions, directGrantUntil } = await collectGrantProvenance(ql, userId, nowMs, tenantId);
   return {
     ...contextOfUserGrants(userId, grants),
     droppedGrants,
     delegatedPositions,
+    directGrantUntil,
     // [ADR-0068 D2] Not a second derivation: `derivePosture` returns
     // PLATFORM_ADMIN if and only if the resolver saw the unscoped
     // `admin_full_access` USER grant, so this reads that one verdict back.
@@ -1256,6 +1267,8 @@ export function intersectFieldMasks(
 }
 
 type FieldChannelEntry = NonNullable<ExplainLayer['fieldChannels']>[number];
+/** A `permission_set` contributor's structured source (ruling 「允许加只读字段」). */
+type ExplainContributorSource = NonNullable<NonNullable<ExplainLayer['contributors']>[number]['source']>;
 
 /**
  * [Field-axis split, ruling of record 6912661484] The `fls` layer's
@@ -1349,6 +1362,17 @@ function owdForPrincipal(
     declared: owd.declared,
     effect: 'private',
   };
+}
+
+/**
+ * [Ruling 「允许加只读字段」] The object's declared org-wide default as the
+ * `owd_baseline` layer's structured `owd.model`: one of the canonical four, or
+ * `null` when it declares none of them. Read from the same key
+ * {@link describeOwd} reads; it decides nothing.
+ */
+function owdModelOf(schema: any): 'private' | 'public_read' | 'public_read_write' | 'controlled_by_parent' | null {
+  const m = schema?.sharingModel ?? schema?.security?.sharingModel;
+  return m === 'private' || m === 'public_read' || m === 'public_read_write' || m === 'controlled_by_parent' ? m : null;
 }
 
 /** D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel). */
@@ -1679,9 +1703,12 @@ async function positionBindingsOf(deps: ExplainEngineDeps, positions: readonly s
     const boundBy = new Map<string, string>();
     for (const position of positions) {
       const entry = await catalog.resolve('position', position);
-      const listed = (entry?.definition as { permissionSets?: unknown } | undefined)?.permissionSets;
-      for (const name of Array.isArray(listed) ? listed : []) {
-        if (typeof name === 'string' && name !== '' && !boundBy.has(name)) boundBy.set(name, position);
+      if (!entry) continue;
+      // [ADR-0168 D3.2] The EFFECTIVE sets — the customer's adjustment
+      // composed beside the app's declaration by the one function every reader
+      // calls; an unreadable adjustment distributes none (D4.7).
+      for (const { name } of (await positionGrantedSets(catalog, entry)).sets) {
+        if (!boundBy.has(name)) boundBy.set(name, position);
       }
     }
     return boundBy;
@@ -3250,6 +3277,32 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     }
     return 'resolved';
   };
+  // [Ruling 「允许加只读字段」] `viaOf`'s channel as structure, read from the
+  // same facts, and emitted only where those facts establish it. `direct`
+  // needs the resolver's split to name the set; `position` alone needs the
+  // split read and NOT naming it. So no source when the split was tried and
+  // could not be read (`directUnread`), when the context carries none (an
+  // agent, guest or system self-explanation), when the position definitions
+  // could not be read, or when no channel the engine reads names the set
+  // (`viaOf`'s bare 'resolved', or a set conferred some other way).
+  const splitRead = Array.isArray(context?.directPermissions) && !directUnread;
+  const directUntil: Record<string, string | null> =
+    context?.directGrantUntil && typeof context.directGrantUntil === 'object' ? context.directGrantUntil : {};
+  const sourceOf = (name: string): ExplainContributorSource | undefined => {
+    if (baselineNames.includes(name)) return { kind: externalBaseline ? 'external_baseline' : 'baseline' };
+    if (!boundBy || !splitRead) return undefined;
+    const position = boundBy.get(name);
+    if (direct.includes(name)) {
+      // [#41642] When the user's own grant ends, where the rows were read.
+      const until = Object.prototype.hasOwnProperty.call(directUntil, name) ? { until: directUntil[name] } : {};
+      return position !== undefined ? { kind: 'direct', position, ...until } : { kind: 'direct', ...until };
+    }
+    return position !== undefined ? { kind: 'position', position } : undefined;
+  };
+  const setContributor = (n: string) => {
+    const source = sourceOf(n);
+    return { kind: 'permission_set' as const, name: n, via: viaOf(n), ...(source ? { source } : {}) };
+  };
   // [ADR-0091 D2 / ADR-0049 / commit 42b05af89] Held-but-dropped grant rows (populated by
   // buildContextForUser when explaining by userId): present, but contributing
   // nothing, each carrying the closed reason enumeration (`expired` |
@@ -3493,7 +3546,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
                     `owner, so it needs edit beside the transfer grant: the transfer grant alone transfers no record.`
                   : `No resolved permission set grants ${operation} on '${object}'` +
                   (secMeta.isPrivate ? " (object is 'private' posture — non-superuser '*' wildcards are excluded, ADR-0066 D2)." : '.'),
-    contributors: granting.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })),
+    contributors: granting.map(setContributor),
   });
 
   // ── 4. fls ─────────────────────────────────────────────────────────────
@@ -3616,6 +3669,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           ? 'all rows readable org-wide, writes owner-scoped.'
           : 'rows are org-shared at this baseline.'),
     contributors: [],
+    owd: { model: owdModelOf(schema), effect: owd.effect },
   });
 
   // ── 6. depth ───────────────────────────────────────────────────────────
@@ -3640,6 +3694,9 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     : null;
   const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentScope;
   const depthApplies = owd.effect !== 'public';
+  // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
+  // the same value `detail` names, published only as one of the canonical depths.
+  const reportedScope = SCOPE_ORDER.find((s) => s === scope);
   layers.push({
     layer: 'depth',
     verdict: !depthApplies ? 'not_applicable' : scope === 'own' ? 'neutral' : 'widens',
@@ -3653,6 +3710,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           : '') +
         `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).`,
     contributors: [],
+    ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });
 
   // ── 7. sharing ─────────────────────────────────────────────────────────
@@ -3711,7 +3769,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           ? `View All Data held via [${viewOnlySets.join(', ')}] does NOT bypass ownership for ${operation} — ` +
             `a write bypass requires Modify All Data (modifyAllRecords), so ownership and sharing still decide.`
           : 'No View/Modify All Data bypass.',
-    contributors: vamaEffective ? vamaSets.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })) : [],
+    contributors: vamaEffective ? vamaSets.map(setContributor) : [],
   });
 
   // ── 9. rls — the composed machine artifact ─────────────────────────────

@@ -192,6 +192,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "사용자 차단",
         description: "이 사용자를 차단하시겠습니까? 차단이 해제될 때까지 로그아웃되고 로그인할 수 없으며, API 키와 OAuth 액세스 토큰 및 토큰 갱신도 거부됩니다. 차단을 해제하면 키가 다시 작동합니다. 차단하면 이 사용자가 책임자인 AI 서비스 계정도 일시 중지되고, 등록한 OAuth 애플리케이션은 비활성화되며, 발급한 SCIM 자격 증명은 폐기됩니다. 차단을 해제해도 이들은 복원되지 않습니다.",
         successMessage: "사용자 차단됨",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "차단 사유"
@@ -206,6 +209,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "사용자 비활성화",
         description: "이 사용자를 비활성화할까요? 즉시 로그아웃되고 호스팅 조직에서 제거되어 좌석이 해제됩니다. 다시 활성화하면 새 초대가 전송됩니다. 이 사용자가 소유한 AI 서비스 계정, OAuth 앱, SCIM 자격 증명도 비활성화되며 복원되지 않습니다.",
         successMessage: "사용자를 비활성화했습니다",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "사유"
@@ -1130,7 +1136,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "초대 링크 복사",
         resultDialog: {
           title: "초대 링크",
-          description: "이 링크를 여는 사람은 누구나 초대를 수락할 수 있으므로 초대한 사람에게만 공유하세요. 초대가 수락, 거절, 취소되거나 만료되면 더 이상 작동하지 않습니다.",
+          description: "이 링크를 여는 사람은 누구나 초대를 사용할 수 있으므로 초대한 사람에게만 공유하세요. 초대가 수락, 거절, 취소되거나 만료되면 링크는 더 이상 작동하지 않습니다. 이 서버가 메일을 보내지 않으면 상대방은 가입 후 주소를 인증할 수 없습니다. 플랫폼 관리자가 이 초대를 열고 '조직에 바로 추가'를 선택하면, 상대방은 다시 로그인해 들어올 수 있습니다.",
           acknowledge: "완료",
           fields: {
             acceptUrl: "초대 링크"
@@ -1418,13 +1424,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "취소 사유",
-        help: "키가 취소된 이유로, 누가 키를 복원할 수 있는지를 결정합니다. 관리자 비밀번호 재설정: 플랫폼 관리자만 키를 복원할 수 있습니다. 개발 시드 폐기: 개발 모드가 아닌 서버가 소유자가 아직 개발 시드 비밀번호를 사용하고 있어 키를 폐기했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 조직 멤버십 종료: 소유자가 조직을 떠났으며 아무도 키를 복원할 수 없고, 구성원이 새 키를 만듭니다. 관리자에 의해 정지됨: 플랫폼 관리자가 본인 소유가 아닌 키를 취소했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 소유자를 비활성화하거나 삭제했으며, 소유자가 다시 활성화된 후에도 아무도 키를 복원할 수 없고, 소유자가 새 키를 만듭니다. 키가 복원되면 지워집니다. 소유자가 API 키 목록에서 취소한 키는 비어 있습니다.",
+        help: "키가 취소된 이유로, 누가 키를 복원할 수 있는지를 결정합니다. 관리자 비밀번호 재설정: 플랫폼 관리자만 키를 복원할 수 있습니다. 개발 시드 폐기: 개발 모드가 아닌 서버가 소유자가 아직 개발 시드 비밀번호를 사용하고 있어 키를 폐기했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 조직 멤버십 종료: 소유자가 조직을 떠났으며 아무도 키를 복원할 수 없고, 구성원이 새 키를 만듭니다. 관리자에 의해 정지됨: 플랫폼 관리자가 본인 소유가 아닌 키를 취소했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 소유자를 비활성화하거나 삭제했으며, 소유자가 다시 활성화된 후에도 아무도 키를 복원할 수 없고, 소유자가 새 키를 만듭니다. SSO 공급자 삭제됨: 소유자가 로그인에 사용한 SSO 공급자가 삭제되어 소유자에게 다른 로그인 방법이 남아 있지 않으며, 소유자는 다시 로그인한 후 키를 복원할 수 있고 플랫폼 관리자도 복원할 수 있습니다. 키가 복원되면 지워집니다. 소유자가 API 키 목록에서 취소한 키는 비어 있습니다.",
         options: {
           admin_password_reset: "관리자 비밀번호 재설정",
           dev_seed_retired: "개발 시드 폐기",
           organization_membership_ended: "조직 멤버십 종료",
           administrator_suspended: "관리자에 의해 정지됨",
-          scim_deactivated: "디렉터리에 의해 비활성화됨"
+          scim_deactivated: "디렉터리에 의해 비활성화됨",
+          sso_provider_deleted: "SSO 공급자 삭제됨"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "범위",
         help: "기기가 요청한 공백 구분 OAuth 범위"
+      },
+      sso_provider_id: {
+        label: "SSO 공급자",
+        help: "승인한 세션이 로그인에 사용한 SSO 공급자(있는 경우). 시스템에서 관리하며 외부에 제공되지 않습니다."
+      },
+      sso_provider_recorded: {
+        label: "로그인 기록됨",
+        help: "승인한 세션이 로그인 방식을 기록했는지 여부. 시스템에서 관리하며 외부에 제공되지 않습니다."
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "SSO 공급자 삭제",
-        description: "이 SSO 공급자를 삭제하시겠습니까? 연결된 모든 사용자의 연결이 해제되며, 여기에는 다른 로그인 방법이 연결되지 않은 사용자(비밀번호도, 다른 공급자도 없음)도 포함됩니다. IdP 그룹 매핑과 이를 통해 부여된 권한 집합도 함께 제거됩니다. 이 작업은 되돌릴 수 없습니다.",
+        description: "이 SSO 공급자를 삭제하시겠습니까? 연결된 모든 사용자의 연결이 해제되며, 여기에는 다른 로그인 방법이 연결되지 않은 사용자(비밀번호도, 다른 공급자도 없음)도 포함됩니다. 이 공급자를 통해 로그인한 모든 세션이 종료되며, 이 공급자로 로그인했다면 본인의 세션도 포함됩니다. 다른 로그인 방법이 남지 않은 사용자는 모든 곳에서 로그아웃되고, 그 API 키는 일시 중지되며(소유자가 다시 로그인한 후 복원하거나 플랫폼 관리자가 복원할 수 있음), 그 사용자가 승인한 앱은 접근 권한을 잃습니다. SCIM 자격 증명과 등록한 OAuth 애플리케이션은 그대로 남습니다. IdP 그룹 매핑과 이를 통해 부여된 권한 집합도 함께 제거됩니다. 이 작업은 되돌릴 수 없습니다.",
         resultDialog: {
           title: "SSO 공급자 삭제됨",
           acknowledge: "완료",
@@ -2514,7 +2529,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "이 삭제로 제거되는 항목",
             linkedUsers: "연결이 해제되는 사용자",
-            usersWithoutOtherSignIn: "다른 로그인 방법이 연결되지 않은 사용자"
+            usersWithoutOtherSignIn: "다른 로그인 방법이 연결되지 않은 사용자",
+            apiKeysSuspended: "일시 중지되는 API 키",
+            authorizedAppsSuspended: "접근이 종료되는 승인된 앱"
           }
         }
       },

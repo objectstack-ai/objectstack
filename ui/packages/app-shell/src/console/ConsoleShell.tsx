@@ -52,6 +52,7 @@ import {
   RecordPreferencesProvider,
 } from '../context/RecordPreferencesProvider.js';
 import { ThemeProvider } from '../chrome/ThemeProvider.js';
+import { NewPackageDialogHost } from '../hooks/NewPackageDialogHost.js';
 import { RedirectWithSplash } from '../chrome/RedirectWithSplash.js';
 import { ConsoleBootFallback } from './ConsoleBootShell.js';
 import { RemediationOverlay } from './RemediationOverlay.js';
@@ -240,7 +241,13 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                             (80% and up) or `blocked` (uploads and imports refused). */}
                         <StorageUsageBanner />
                       </ChromeBannerSlot>
-                      <Suspense fallback={<LoadingFallback />}>{children}</Suspense>
+                      {/* The console's in-place New Package dialog, for the
+                          new-package doors outside Setup → Packages (Home,
+                          「Add app」, `/ai`): they open it over the page the
+                          author is on instead of navigating to 「已安装应用」. */}
+                      <NewPackageDialogHost>
+                        <Suspense fallback={<LoadingFallback />}>{children}</Suspense>
+                      </NewPackageDialogHost>
                       {/* ADR-0069 — full-screen gate (expired password / required MFA) above all routes */}
                       <RemediationOverlay />
                       <NotificationSnackbar />

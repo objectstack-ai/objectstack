@@ -20,6 +20,7 @@
 import '@object-ui/core';
 import '@object-ui/plugin-detail';
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
 import { registerBuiltinAnchors } from './anchors';
@@ -63,9 +64,19 @@ const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {
   },
 };
 
+// A key the type declares as seed stand-in text (`createSeedPlaceholders`,
+// e.g. an agent's `instructions`) starts EMPTY on the create form, and the save
+// refuses it while it is blank and required (`unsetSeedPlaceholders`). The
+// spec seed's stand-in sentence never reaches the body, so the only way a
+// create gets through is the author typing the text: the guard types it, read
+// from the registry so a newly declared stand-in key is covered without an
+// edit here. The 'every declared seed stand-in key' case pins that it is a row.
+const TYPED_STAND_IN_TEXT = 'Conformance probe text typed by the author.';
+
 function placeholderFor(field: string, cfg: MetadataResourceConfig): unknown {
   const pick = REQUIRED_PICKS[cfg.type]?.[field];
   if (pick !== undefined) return pick;
+  if (cfg.createSeedPlaceholders?.includes(field)) return TYPED_STAND_IN_TEXT;
   switch (field) {
     case 'label': return 'Conformance Probe';
     case 'pluralLabel': return 'Conformance Probes';
@@ -124,6 +135,18 @@ describe('create-roundtrip conformance: default create output passes spec valida
     for (const t of ['dashboard', 'action', 'page', 'view', 'flow', 'skill', 'tool']) {
       expect(types.has(t), `authorable type '${t}' not discovered`).toBe(true);
     }
+  });
+
+  it('every declared seed stand-in key is a create-form row the author can fill', () => {
+    // The save refuses a blank required stand-in key, so a stand-in key the
+    // create form does not draw is a create that can never be saved. The
+    // typed text above stands in for the author only where a row exists.
+    const unfillable = authorable.flatMap((c) =>
+      (c.createSeedPlaceholders ?? [])
+        .filter((key) => !(c.createFields ?? ['label', 'name']).includes(key))
+        .map((key) => `${c.type}.${key}`),
+    );
+    expect(unfillable).toEqual([]);
   });
 
   for (const cfg of authorable) {

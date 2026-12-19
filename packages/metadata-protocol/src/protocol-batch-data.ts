@@ -54,6 +54,9 @@ import { engineCanRollBack, recordNotFoundError } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { staleSummaryAnswerLines, staleSummaryRefusalOrThrow, withEarnedAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
+import {
+    matchFieldsUpsertArm, planMatchFieldsUpsert, refuseMatchFieldsWithoutRead, type MatchFieldsUpsertPlan,
+} from './protocol-batch-upsert-match.js';
 
 /**
  * [#3455] Collapse a batch's per-row `DroppedFieldsEvent`s into one event per
@@ -173,7 +176,7 @@ export interface BatchDataHost {
 
 /** The body of `ObjectStackProtocolImplementation#batchData`; the method's docblock there is its contract. */
 export async function batchData(
-    this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildBatchDataResponse' | 'engine' | 'runAtomicBatchData' | 'runBatchDataLoop'>,
+    this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildBatchDataResponse' | 'engine' | 'getServicesRegistry' | 'runAtomicBatchData' | 'runBatchDataLoop'>,
     request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
     const { object, request: batchReq, context } = request;
     this.assertObjectRegistered(object); // [#3770]
@@ -190,6 +193,25 @@ export async function batchData(
     // create as non-system).
     const batchSchema = this.engine.registry?.getObject(object);
 
+    // [#41614] A request-level `matchFields` is judged before any row runs (a
+    // refusal here writes nothing), then planned once: the rows that share a
+    // key, the key sets. Absent, `matchPlan` is undefined and the upsert
+    // matches by `id` exactly as before. [#39764 R-a] The read check comes
+    // first: a caller who may not read the object is refused once, before
+    // the planning.
+    const readableFields = await refuseMatchFieldsWithoutRead({
+        object,
+        operation,
+        matchFields: batchReq.matchFields,
+        context,
+        security: this.getServicesRegistry?.().get('security') as Partial<ISecurityService> | undefined,
+        mayReadObject: () => callerMayReadObject.call(this, object, context),
+    });
+    const matchPlan = planMatchFieldsUpsert({
+        object, operation, matchFields: batchReq.matchFields, records, batchSchema,
+        ...(readableFields ? { readableFields } : {}),
+    });
+
     // ADR-0119 D4 — `atomic` is REAL or REFUSED, never silent best-effort.
     // This flag used to only `break` the loop: every write before the
     // failure stayed COMMITTED while the response called itself atomic and
@@ -204,10 +226,10 @@ export async function batchData(
     // existing caller's failure semantics. The declaration is aligned to
     // the enforced value instead; see the schema's note.
     if (options?.atomic === true) {
-        return await this.runAtomicBatchData({ object, operation, records, options, batchSchema, context });
+        return await this.runAtomicBatchData({ object, operation, records, options, batchSchema, context, ...(matchPlan ? { matchPlan } : {}) });
     }
 
-    const outcome = await this.runBatchDataLoop({ object, operation, records, options, batchSchema, context, atomic: false });
+    const outcome = await this.runBatchDataLoop({ object, operation, records, options, batchSchema, context, atomic: false, ...(matchPlan ? { matchPlan } : {}) });
     return this.buildBatchDataResponse(operation, records, options, outcome);
 }
 
@@ -221,12 +243,13 @@ export async function runAtomicBatchData(
     options: BatchUpdateRequest['options'];
     batchSchema: any;
     context: any;
+    matchPlan?: MatchFieldsUpsertPlan;
 }): Promise<BatchUpdateResponse> {
-    const { object, operation, records, options, batchSchema, context } = args;
+    const { object, operation, records, options, batchSchema, context, matchPlan } = args;
     return await this.runAtomicBatch({
         object,
         context,
-        runLoop: (trxCtx) => this.runBatchDataLoop({ object, operation, records, options, batchSchema, context: trxCtx, atomic: true }),
+        runLoop: (trxCtx) => this.runBatchDataLoop({ object, operation, records, options, batchSchema, context: trxCtx, atomic: true, ...(matchPlan ? { matchPlan } : {}) }),
         onCommit: (outcome) => this.buildBatchDataResponse(operation, records, options, outcome),
         onRollback: (outcome) => this.buildRolledBackBatchResponse(operation, records, outcome),
     });
@@ -406,6 +429,8 @@ interface BatchDataLoopArgs {
     batchSchema: any;
     context: any;
     atomic: boolean;
+    /** [#41614] The request's `matchFields` plan; absent, upsert matches by `id`. */
+    matchPlan?: MatchFieldsUpsertPlan;
 }
 
 /** The per-row loop of {@link runBatchDataLoop}, every operation's arm. */
@@ -413,7 +438,7 @@ async function runBatchDataRows(
     this: Pick<BatchDataHost, 'assertRecordExists' | 'engine' | 'getServicesRegistry'>,
     args: BatchDataLoopArgs,
 ): Promise<BatchDataLoopOutcome> {
-    const { object, operation, records, options, batchSchema, context, atomic } = args;
+    const { object, operation, records, options, batchSchema, context, atomic, matchPlan } = args;
     const results: BatchDataRowResult[] = [];
     let succeeded = 0;
     let failed = 0;
@@ -473,6 +498,34 @@ async function runBatchDataRows(
                     break;
                 }
                 case 'upsert': {
+                    if (matchPlan) {
+                        // [#41614] Matched by the request's `matchFields`, as the
+                        // caller, under this loop's context (the transaction's in
+                        // the atomic arm): `protocol-batch-upsert-match.ts` says
+                        // why each refusal is a refusal. It only picks the arm;
+                        // the writes below are the by-id arms' own calls, and the
+                        // row answers the write's result, never the looked-up
+                        // record.
+                        const arm = await matchFieldsUpsertArm({ engine: this.engine, object, record, index, plan: matchPlan, batchSchema, context });
+                        if ('updateId' in arm) {
+                            const dropped: DroppedFieldsEvent[] = [];
+                            const updated = byIdUpdateRecord(await this.engine.update(object, record.data || {}, { where: { id: arm.updateId }, onFieldsDropped: (e: DroppedFieldsEvent) => { dropped.push(e); }, ...ctxOpt } as any).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object)));
+                            if (updated == null) await this.assertRecordExists(object, arm.updateId, context);
+                            omitInternalFieldsFromWriteResponse(batchSchema, updated); // [#7823]
+                            results.push({ id: arm.updateId, success: true, data: updated, index, ...(dropped.length > 0 ? { droppedFields: dropped } : {}) });
+                        } else {
+                            const rowDropped: DroppedFieldsEvent[] = [];
+                            const created = await this.engine.insert(object, record.data || {}, {
+                                ...ctxOpt,
+                                onFieldsDropped: (e: DroppedFieldsEvent) => { rowDropped.push(e); },
+                            } as any).catch((e: unknown) => landedDespiteStaleSummary(e, atomic, object));
+                            omitInternalFieldsFromWriteResponse(batchSchema, created); // [#7823]
+                            const ev = mergeDroppedFieldEvents(rowDropped);
+                            results.push({ id: created.id, success: true, data: created, index, ...(ev.length > 0 ? { droppedFields: ev } : {}) });
+                        }
+                        succeeded++;
+                        break;
+                    }
                     if (record.id) {
                         // The update-or-insert fork asks what the CALLER can
                         // read. On the write doors a row the caller cannot

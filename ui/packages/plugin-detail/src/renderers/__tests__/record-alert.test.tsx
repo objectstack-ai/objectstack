@@ -70,8 +70,10 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 vi.mock('@object-ui/components', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  Alert: ({ children, className, role, ...rest }: any) => (
-    <div data-testid="alert" role={role} className={className} {...rest}>
+  // `variant` is read off so the stub can say what the renderer handed the
+  // primitive: `null` (no variant class, no `default` fallback) prints 'null'.
+  Alert: ({ children, className, role, variant, ...rest }: any) => (
+    <div data-testid="alert" data-variant={variant === null ? 'null' : variant} role={role} className={className} {...rest}>
       {children}
     </div>
   ),
@@ -89,6 +91,9 @@ vi.mock('@object-ui/components', async (importOriginal) => ({
 }));
 
 import { RecordAlertRenderer } from '../record-alert';
+// The alert block's severity map, the real one (the double above spreads the
+// actual module), so the banner is judged against the block's own source.
+import { ALERT_SEVERITY_CLASSES } from '@object-ui/components';
 // The real provider — the `@object-ui/react` double above spreads `actual`, so
 // the ambient predicate scope pinned at the bottom of this file is the shipped
 // one, not a stand-in for it.
@@ -153,8 +158,33 @@ describe('RecordAlertRenderer', () => {
   it('applies warning severity classes + warning icon', () => {
     render(<RecordAlertRenderer schema={{ properties: { severity: 'warning', title: 'Verify' } }} />);
     const alert = screen.getByTestId('alert');
-    expect(alert.className).toMatch(/amber/);
+    const classes = alert.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(['bg-warning-subtle', 'text-warning-subtle-foreground']));
+    expect(alert.className).not.toMatch(/amber/);
     expect(screen.getByTestId('alert-icon').getAttribute('data-name')).toBe('AlertTriangle');
+  });
+
+  // ADR-0167 D5: the banner draws each severity in the same F1 status pair as
+  // the `alert` block — read from the block's own map, never restated — with
+  // the pair alone picking the colours (`variant` null) and no raw palette
+  // class beside it. The tone is spelled out too, so a map that drifted for
+  // both surfaces at once still turns this red.
+  it.each([
+    ['info', 'info'],
+    ['warning', 'warning'],
+    ['error', 'danger'],
+    ['success', 'success'],
+  ] as const)('draws severity %s in the alert block\'s %s status pair', (severity, tone) => {
+    render(<RecordAlertRenderer schema={{ properties: { severity, title: 'T' } }} />);
+    const alert = screen.getByTestId('alert');
+    const classes = alert.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(ALERT_SEVERITY_CLASSES[severity].split(/\s+/)));
+    expect(classes).toEqual(
+      expect.arrayContaining([`bg-${tone}-subtle`, `text-${tone}-subtle-foreground`, `[&>svg]:text-${tone}-subtle-foreground`, 'border-transparent']),
+    );
+    expect(alert.className).not.toMatch(/\b(?:dark:)?(?:bg|text|border)-(?:blue|amber|emerald|destructive)\b/);
+    expect(alert.getAttribute('data-variant')).toBe('null');
+    expect(alert.getAttribute('data-severity')).toBe(severity);
   });
 
   it('respects an explicit icon override', () => {

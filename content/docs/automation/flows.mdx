@@ -2969,7 +2969,9 @@ and is read as `vars["current_user"]` / `vars["vars"]`.
    `null` on a row a system write, a seed or a guest left them empty in, and a
    `synced` object's `_sync_` columns can be `null` too, so they need the same
    guard; `created_at` and `updated_at` are stamped on every
-   stored row and need none.
+   stored row, so an ordering comparison on them needs none, but arithmetic on
+   them and a `previous.` read (`null` on a create) still need it, at
+   `os build` and the publish gate alike.
 </Callout>
 
 <Callout type="info">

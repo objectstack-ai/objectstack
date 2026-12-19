@@ -438,6 +438,25 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'landing',
     why: "planned, not yet rendered — each entry's `item` is refused at parse unless it names an openable entry of the app's own navigation, and its audience predicate is shape-checked, but no console opens an app on it until the landing redirect lands. A form control offered today would let an author set a landing nobody is sent to",
   },
+  // #41504 — a navigation row's `dataSource` is declared `[PLANNED — not yet
+  // rendered]` on the navigation item; the repeater's row inputs leave it out
+  // on purpose until a navigation renderer reads it.
+  {
+    kind: 'omit',
+    type: 'app',
+    path: 'navigation',
+    key: 'dataSource',
+    why: "planned, not yet rendered — a navigation item's `dataSource` is validated at parse and its describe is marked `[PLANNED — not yet rendered]`, but no navigation renderer reads it yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+  },
+  // #41739 — an area's navigation rows share the app's row inputs, so the
+  // same planned key is left out there for the same reason.
+  {
+    kind: 'omit',
+    type: 'app',
+    path: 'areas.navigation',
+    key: 'dataSource',
+    why: "planned, not yet rendered — an area's navigation items are the same item union as the app's own list, and their `dataSource` is the same `[PLANNED — not yet rendered]` key no navigation renderer reads yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+  },
   // #22228 — a field's cell formatting rules land spec-first the same way:
   // `planned` in the liveness ledger, read by no renderer until objectui's cell
   // card. Offering the key in the field form first would be the UI half of
@@ -534,6 +553,16 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     path: ROOT_PATH,
     key: 'lookupAutofill',
     why: "planned, not yet read — a lookup's pick autofill pairs (`[{ target, source, overwrite? }]`) are validated at parse (a single-value relationship; each target a writable field of the same object, named once) and their sources at `os validate` / `os build`, but no form or grid fills a field from them until the ui card's lookup widget writes the declared targets on pick. A form control offered today would let an author declare a fill nothing performs",
+  },
+  // Ruling A on #39156 — a field's create-time suggestion lands spec-first the
+  // same way: `planned` in the liveness ledger, read by no create form until
+  // that card's console half suggests the target's value from its source.
+  {
+    kind: 'omit',
+    type: 'field',
+    path: ROOT_PATH,
+    key: 'suggestFrom',
+    why: "planned, not yet read — a field's create-time suggestion (`{ field, transform }`) is validated at parse (a closed transform, `slugify` only; a field a person writes; a source that is another declared field of the same object), but no create form suggests a value from it until the console half of its ruling lands. A form control offered today would let an author declare a suggestion nothing makes",
   },
   {
     kind: 'omit',
@@ -708,7 +737,7 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     type: 'field',
     path: ROOT_PATH,
     key: 'relatedList',
-    why: "no registered widget spells this union (ruling record 5861442317): `true` / `false` or `'primary'`, and a boolean cannot be an option value while a union renders only its first arm on create, so a control would be a switch that never places the list in the record's body (`'primary'`)",
+    why: "no registered widget spells this union (ruling record 5861442317): since its layout arms `true` and `'primary'` were retired (#41413) the key is the lone value `false`, a one-arm union, and `false` cannot be an option value, so no select reaches it, while a switch would also write the refused `true`",
   },
   {
     kind: 'omit',
@@ -1747,9 +1776,12 @@ function editorTypeOf(type: string, key: string): string | undefined {
 function unspellableArmValuesOf(type: string, key: string): unknown[] | undefined {
   const node = unwrap(subSchemaOf(getMetadataTypeSchema(type), key));
   const d = node?.def ?? node?._def;
-  if (d?.type !== 'union' && d?.type !== 'discriminated_union') return undefined;
+  // A lone literal is a one-arm union (#41413: `field.relatedList` kept only
+  // `false` when its other arms were retired); it is read as its one arm.
+  const options = d?.type === 'literal' ? [node] : d?.type === 'union' || d?.type === 'discriminated_union' ? d.options : undefined;
+  if (!options) return undefined;
   const values: unknown[] = [];
-  for (const option of d.options ?? []) {
+  for (const option of options ?? []) {
     const od = unwrap(option)?.def;
     const finite: unknown[] =
       od?.type === 'boolean'
@@ -1839,9 +1871,9 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
     // The spelling rule itself, read rather than assumed.
     expect(FormSelectOptionSchema.safeParse({ label: 'probe', value: false }).success).toBe(false);
     expect(FormSelectOptionSchema.safeParse({ label: 'probe', value: 'primary' }).success).toBe(true);
-    // Lit: a `false` arm, and a boolean arm.
+    // Lit: a `false` arm, and a lone `false` literal (a one-arm union).
     expect(unspellableArmValuesOf('object', 'stageField')).toEqual([false]);
-    expect(unspellableArmValuesOf('field', 'relatedList')).toEqual([true, false]);
+    expect(unspellableArmValuesOf('field', 'relatedList')).toEqual([false]);
     // Dark: a union with no boolean or `false` arm, and a key that is no
     // union at all.
     expect(unspellableArmValuesOf('object', 'requiredPermissions')).toEqual([]);

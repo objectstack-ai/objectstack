@@ -43,6 +43,16 @@ export const COUNTRY_OPTIONS: ReadonlyArray<{ value: string; label: string }> = 
   .sort((a, b) => a.label.localeCompare(b.label, 'en'));
 
 /**
+ * The Company keys whose value, while nothing is saved, is the caller
+ * organization's own name (`sys_organization.name`): an administrator opening
+ * Company info on a fresh instance sees the name the organization already has,
+ * shown and not written until saved; a saved value wins (objectstack#41378).
+ * The settings service serves it on the default rung
+ * (`organization-name-default.ts`). Not re-exported from the package.
+ */
+export const COMPANY_ORGANIZATION_NAME_DEFAULT_KEYS: ReadonlySet<string> = new Set(['legal_name']);
+
+/**
  * Company — the workspace's legal organization identity.
  *
  * Distinct from `branding` (the product name / logo / accent colour the console

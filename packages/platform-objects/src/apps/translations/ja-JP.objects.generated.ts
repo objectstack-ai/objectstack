@@ -192,6 +192,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "利用停止",
         description: "このユーザーを利用停止にしますか？利用停止になるとサインアウトされ、解除されるまでサインインできず、API キーも拒否されます。OAuth アクセストークンとトークンの更新も同様に拒否されます。解除後はキーが再び使えるようになります。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止を解除してもこれらは元に戻りません。",
         successMessage: "ユーザーを利用停止にしました",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "利用停止の理由"
@@ -206,6 +209,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "ユーザーを無効化",
         description: "このユーザーを無効にしますか？すぐにサインアウトされ、ホスト組織から削除されてシートが解放されます。再有効化すると新しい招待が送信されます。本人の AI サービスアカウント、OAuth アプリ、SCIM 資格情報も無効になり、再有効化しても元に戻りません。",
         successMessage: "ユーザーを無効化しました",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "理由"
@@ -1130,7 +1136,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "招待リンクをコピー",
         resultDialog: {
           title: "招待リンク",
-          description: "このリンクを開いた人は誰でも招待を承諾できるため、招待した本人にのみ共有してください。招待が承諾、辞退、キャンセルされるか、期限が切れると、リンクは使えなくなります。",
+          description: "このリンクを開いた人は誰でも招待を使えるため、招待した本人にだけ共有してください。招待が承諾、辞退、取り消し、または期限切れになると、リンクは無効になります。このサーバーがメールを送信しない場合、相手はサインアップ後にアドレスを確認できません。プラットフォーム管理者がこの招待を開いて「組織に直接追加」を選ぶと、相手は再度サインインして参加できます。",
           acknowledge: "完了",
           fields: {
             acceptUrl: "招待リンク"
@@ -1418,13 +1424,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "失効理由",
-        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。開発用シードの廃止：開発モード以外で起動したサーバーが、所有者がまだ開発用シードのパスワードを使っていたためキーを廃止しました。キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
+        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。開発用シードの廃止：開発モード以外で起動したサーバーが、所有者がまだ開発用シードのパスワードを使っていたためキーを廃止しました。キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。SSO プロバイダーの削除：所有者がサインインに使っていた SSO プロバイダーが削除され、所有者に他のサインイン方法が残っていません。所有者は再度サインインした後にキーを復元でき、プラットフォーム管理者も復元できます。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
         options: {
           admin_password_reset: "管理者によるパスワードの強制リセット",
           dev_seed_retired: "開発用シードの廃止",
           organization_membership_ended: "組織メンバーシップの終了",
           administrator_suspended: "管理者による一時停止",
-          scim_deactivated: "ディレクトリによる無効化"
+          scim_deactivated: "ディレクトリによる無効化",
+          sso_provider_deleted: "SSO プロバイダーの削除"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "スコープ",
         help: "デバイスがリクエストするスペース区切りの OAuth スコープ"
+      },
+      sso_provider_id: {
+        label: "SSO プロバイダー",
+        help: "承認したセッションがサインインに使用した SSO プロバイダー（ある場合）。システム管理項目で、外部には提供されません。"
+      },
+      sso_provider_recorded: {
+        label: "サインイン記録済み",
+        help: "承認したセッションがサインイン方法を記録していたかどうか。システム管理項目で、外部には提供されません。"
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "SSO プロバイダーを削除",
-        description: "この SSO プロバイダーを削除しますか？リンクされているすべてのユーザーのリンクが解除されます。これには、他のサインイン方法がリンクされていないユーザー（パスワードも他のプロバイダーもないユーザー）も含まれます。IdP グループマッピングと、それによって付与された権限セットも一緒に削除されます。この操作は元に戻せません。",
+        description: "この SSO プロバイダーを削除しますか？リンクされているすべてのユーザーのリンクが解除されます。これには、他のサインイン方法がリンクされていないユーザー（パスワードも他のプロバイダーもないユーザー）も含まれます。このプロバイダー経由でサインインしたすべてのセッションが終了します。あなた自身がこのプロバイダー経由でサインインしている場合は、あなたのセッションも含まれます。他のサインイン方法が残らないユーザーはすべての場所でサインアウトされ、その API キーは停止され（所有者が再度サインインした後に復元でき、プラットフォーム管理者も復元できます）、そのユーザーが承認したアプリはアクセスを失います。SCIM 資格情報と登録した OAuth アプリケーションはそのまま残ります。IdP グループマッピングと、それによって付与された権限セットも一緒に削除されます。この操作は元に戻せません。",
         resultDialog: {
           title: "SSO プロバイダーを削除しました",
           acknowledge: "完了",
@@ -2514,7 +2529,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "この削除で削除されるもの",
             linkedUsers: "リンクが解除されるユーザー",
-            usersWithoutOtherSignIn: "他のサインイン方法がリンクされていないユーザー"
+            usersWithoutOtherSignIn: "他のサインイン方法がリンクされていないユーザー",
+            apiKeysSuspended: "停止される API キー",
+            authorizedAppsSuspended: "アクセスが終了する承認済みアプリ"
           }
         }
       },

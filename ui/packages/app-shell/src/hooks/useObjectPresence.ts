@@ -55,7 +55,6 @@
  */
 import { useCallback, useRef, useState } from 'react';
 import { useMetadata, type MetadataContextValue, type MetadataTypeStatus } from '@object-ui/react';
-import { useExpressionContext } from '../providers/ExpressionProvider.js';
 import { preferLocal } from '../utils/preferLocal.js';
 
 type ReadObjectScope = NonNullable<MetadataContextValue['readObjectScope']>;
@@ -257,28 +256,18 @@ export function objectPresence(
 /** {@link objectPresence} bound to the shell's metadata registry. */
 export function useObjectPresence(name: string): ObjectPresenceReading {
   const { getItemsByType, getTypeStatus, readObjectScope } = useMetadata();
-  // objectui#12811 — inside an app whose served item names its package, and
-  // while nothing has asked for the whole registry, the object is asked for by
-  // name through the app's object scope, rather than by loading every object.
-  //
-  // objectui#12980 — inside an app whose served item names NO package (an app
-  // created in the console is stored bound to none), on the same condition,
-  // the object is asked for by name through the names-only scope: the one
-  // name this hook is asked about is the whole set it needs.
-  //
-  // objectstack#29121 — outside an app (no app name: the home page, whose
-  // activity feeds ask about `sys_activity`) it is asked by name the same way.
-  // It used to read the whole registry there, which the home page then loaded
-  // on every visit for this one question.
-  const { app } = useExpressionContext();
-  const packageId = typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
+  // objectui#12980, objectstack#29121, objectstack#41809 — while nothing has
+  // asked for the whole registry, the object is asked for by name through the
+  // names-only scope, in any app and outside one: the one name this hook is
+  // asked about is the whole set it needs. Neither the whole registry nor an
+  // app's package list (every object of its package) is read for it.
   //
   // objectstack#28645 — it asks with `views: false` (the provider's hand-off,
   // `MetadataProvider`): whether an object is there reads no views, so this
   // question never reads the `/meta/view` list.
   if (readObjectScope && getTypeStatus?.('object') === 'idle') {
     const readNames = readObjectScope as ReadNamesWithoutViews;
-    const scope = readNames(packageId ? { packageId, names: [name], views: false } : { names: [name], views: false });
+    const scope = readNames({ names: [name], views: false });
     const definition = scope.settled ? definitionNamed(scope.objects, name) : undefined;
     const presence: ObjectPresence = !scope.settled ? 'unknown' : definition !== undefined ? 'present' : 'absent';
     return { presence, settled: scope.settled, definition };

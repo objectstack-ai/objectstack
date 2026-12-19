@@ -14,8 +14,8 @@ import type { Doc } from '@objectstack/spec/system';
  *
  * Principle (from the HotCRM reference docs): document only the *invisible*
  * rules, not what the Setup UI already shows. Deliberately a few short bullets:
- * the Users, Business Units, Position Members and Permission Set Grants
- * screens cover the rest, and the three pages this one links to (go-live,
+ * the Users, Business Units, Positions and Permission Sets screens cover the
+ * rest, and the three pages this one links to (go-live,
  * access, install and upgrade) carry the detail.
  *
  * The vocabulary is the platform's: permission set = capability, position =

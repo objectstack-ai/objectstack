@@ -24,7 +24,10 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
-/** The environments the picker lists; the first is picked on open. */
+/**
+ * The environments the picker lists. One listed is picked on open; with two
+ * listed none is, so the two-environment case picks Staging, then Production.
+ */
 const STAGING = { id: 'env_2', display_name: 'Staging', organization_id: 'org_1' };
 const PRODUCTION = { id: 'env_3', display_name: 'Production', organization_id: 'org_1' };
 let envs = [STAGING];

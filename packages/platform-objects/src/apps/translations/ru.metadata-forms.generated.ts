@@ -1487,6 +1487,18 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "columns.prefix": {
         label: "Префикс"
       },
+      "columns.prefix.field": {
+        label: "Поле",
+        helpText: "Поле, значение которого показывается перед значением ячейки."
+      },
+      "columns.prefix.type": {
+        label: "Отображение",
+        helpText: "Показывать значение как значок-метку или как обычный текст.",
+        options: {
+          badge: "Значок-метка",
+          text: "Текст"
+        }
+      },
       "columns.link": {
         label: "Основная ссылка"
       },
@@ -2166,6 +2178,160 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Навигация",
         helpText: "Дерево навигации — рекурсивная структура"
       },
+      "navigation.type": {
+        label: "Тип",
+        helpText: "Вид пункта меню. От него зависит, какие ещё настройки есть у пункта.",
+        options: {
+          object: "Объект",
+          dashboard: "Панель",
+          page: "Страница",
+          report: "Отчёт",
+          url: "Ссылка",
+          doc: "Документ",
+          component: "Компонент",
+          action: "Действие",
+          group: "Группа",
+          separator: "Разделитель"
+        }
+      },
+      "navigation.id": {
+        label: "ID пункта",
+        helpText: "Уникален в пределах приложения, строчными буквами в snake_case."
+      },
+      "navigation.label": {
+        label: "Подпись",
+        helpText: "Текст, который видят пользователи. Оставьте пустым, чтобы показывать название того, что открывает пункт."
+      },
+      "navigation.icon": {
+        label: "Значок",
+        helpText: "Имя значка Lucide (например, \"users\", \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "Объект",
+        helpText: "Объект, записи которого открывает этот пункт."
+      },
+      "navigation.viewName": {
+        label: "Представление",
+        helpText: "Представление списка, которое откроется. Оставьте пустым, чтобы открыть представление объекта по умолчанию."
+      },
+      "navigation.recordId": {
+        label: "ID записи",
+        helpText: "Открывает одну эту запись вместо списка."
+      },
+      "navigation.recordMode": {
+        label: "Режим записи",
+        helpText: "Открывает запись для просмотра или для редактирования. Действует только вместе с ID записи.",
+        options: {
+          view: "Просмотр",
+          edit: "Редактирование"
+        }
+      },
+      "navigation.filters": {
+        label: "Фильтры",
+        helpText: "Значения полей, по которым фильтруется открываемый список, вместо сохранённого представления. Не сочетается с представлением или ID записи."
+      },
+      "navigation.runAction": {
+        label: "Действие при открытии",
+        helpText: "Действие, диалог которого открывается при открытии списка объекта."
+      },
+      "navigation.dashboardName": {
+        label: "Панель",
+        helpText: "Панель, которую открывает этот пункт."
+      },
+      "navigation.pageName": {
+        label: "Страница",
+        helpText: "Страница, которую открывает этот пункт."
+      },
+      "navigation.reportName": {
+        label: "Отчёт",
+        helpText: "Отчёт, который открывает этот пункт. Оставьте пустым, чтобы открыть список отчётов приложения."
+      },
+      "navigation.url": {
+        label: "Адрес (URL)",
+        helpText: "Веб-адрес (http или https), адрес mailto: или путь внутри приложения, начинающийся с /."
+      },
+      "navigation.target": {
+        label: "Где открыть",
+        helpText: "Открывать ссылку в той же вкладке или в новой."
+      },
+      "navigation.book": {
+        label: "Книга",
+        helpText: "Книга, которую нужно открыть. Укажите книгу, документ или и то и другое."
+      },
+      "navigation.doc": {
+        label: "Документ",
+        helpText: "Документ, который нужно открыть, по имени. Если указана книга, он откроется внутри неё."
+      },
+      "navigation.componentRef": {
+        label: "Компонент",
+        helpText: "Зарегистрированный компонент, который показывает этот пункт (например, \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "Действие",
+        helpText: "Действие, которое выполняется при нажатии на пункт, и передаваемые ему значения."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Имя действия",
+        helpText: "Действие, которое нужно выполнить, по его имени (например, \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Параметры",
+        helpText: "Значения, передаваемые действию при выполнении. Какие из них читать, решает действие."
+      },
+      "navigation.params": {
+        label: "Параметры",
+        helpText: "Значения, передаваемые странице или компоненту, которые открывает этот пункт."
+      },
+      "navigation.expanded": {
+        label: "Развёрнута",
+        helpText: "Открыта ли группа на боковой панели изначально."
+      },
+      "navigation.children": {
+        label: "Вложенные пункты",
+        helpText: "Пункты меню, вложенные в этот."
+      },
+      "navigation.renamedFrom": {
+        label: "Прежние ID",
+        helpText: "Прежние ID этой группы. Пункты меню, которые другие пакеты добавляют под старым ID, по-прежнему попадают сюда."
+      },
+      "navigation.order": {
+        label: "Порядок",
+        helpText: "Позиция среди пунктов того же уровня. Меньшие числа идут первыми."
+      },
+      "navigation.badge": {
+        label: "Значок-метка",
+        helpText: "Короткий текст или число на пункте, например «Новое» или «3»."
+      },
+      "navigation.badgeVariant": {
+        label: "Стиль метки",
+        helpText: "Стиль метки.",
+        options: {
+          default: "Обычный",
+          secondary: "Второстепенный",
+          destructive: "Предупреждающий",
+          outline: "Контурный"
+        }
+      },
+      "navigation.keywords": {
+        label: "Ключевые слова",
+        helpText: "Другие слова, по которым можно найти этот пункт, например его прежнее название. Используются только в поиске."
+      },
+      "navigation.visible": {
+        label: "Условие видимости",
+        helpText: "Показывать пункт только когда это условие (CEL) истинно."
+      },
+      "navigation.requiredPermissions": {
+        label: "Необходимые разрешения",
+        helpText: "Разрешения, нужные, чтобы видеть этот пункт."
+      },
+      "navigation.requiresObject": {
+        label: "Требуемый объект",
+        helpText: "Скрывает пункт, если этот объект не установлен."
+      },
+      "navigation.requiresService": {
+        label: "Требуемая служба",
+        helpText: "Скрывает пункт, если эта служба не установлена."
+      },
       areas: {
         label: "Области",
         helpText: "Группировать пункты в сворачиваемые области"
@@ -2184,6 +2350,160 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "areas.navigation": {
         label: "Навигация области"
+      },
+      "areas.navigation.type": {
+        label: "Тип",
+        helpText: "Вид пункта меню. От него зависит, какие ещё настройки есть у пункта.",
+        options: {
+          object: "Объект",
+          dashboard: "Панель",
+          page: "Страница",
+          report: "Отчёт",
+          url: "Ссылка",
+          doc: "Документ",
+          component: "Компонент",
+          action: "Действие",
+          group: "Группа",
+          separator: "Разделитель"
+        }
+      },
+      "areas.navigation.id": {
+        label: "ID пункта",
+        helpText: "Уникален в пределах приложения, строчными буквами в snake_case."
+      },
+      "areas.navigation.label": {
+        label: "Подпись",
+        helpText: "Текст, который видят пользователи. Оставьте пустым, чтобы показывать название того, что открывает пункт."
+      },
+      "areas.navigation.icon": {
+        label: "Значок",
+        helpText: "Имя значка Lucide (например, \"users\", \"briefcase\")"
+      },
+      "areas.navigation.objectName": {
+        label: "Объект",
+        helpText: "Объект, записи которого открывает этот пункт."
+      },
+      "areas.navigation.viewName": {
+        label: "Представление",
+        helpText: "Представление списка, которое откроется. Оставьте пустым, чтобы открыть представление объекта по умолчанию."
+      },
+      "areas.navigation.recordId": {
+        label: "ID записи",
+        helpText: "Открывает одну эту запись вместо списка."
+      },
+      "areas.navigation.recordMode": {
+        label: "Режим записи",
+        helpText: "Открывает запись для просмотра или для редактирования. Действует только вместе с ID записи.",
+        options: {
+          view: "Просмотр",
+          edit: "Редактирование"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "Фильтры",
+        helpText: "Значения полей, по которым фильтруется открываемый список, вместо сохранённого представления. Не сочетается с представлением или ID записи."
+      },
+      "areas.navigation.runAction": {
+        label: "Действие при открытии",
+        helpText: "Действие, диалог которого открывается при открытии списка объекта."
+      },
+      "areas.navigation.dashboardName": {
+        label: "Панель",
+        helpText: "Панель, которую открывает этот пункт."
+      },
+      "areas.navigation.pageName": {
+        label: "Страница",
+        helpText: "Страница, которую открывает этот пункт."
+      },
+      "areas.navigation.reportName": {
+        label: "Отчёт",
+        helpText: "Отчёт, который открывает этот пункт. Оставьте пустым, чтобы открыть список отчётов приложения."
+      },
+      "areas.navigation.url": {
+        label: "Адрес (URL)",
+        helpText: "Веб-адрес (http или https), адрес mailto: или путь внутри приложения, начинающийся с /."
+      },
+      "areas.navigation.target": {
+        label: "Где открыть",
+        helpText: "Открывать ссылку в той же вкладке или в новой."
+      },
+      "areas.navigation.book": {
+        label: "Книга",
+        helpText: "Книга, которую нужно открыть. Укажите книгу, документ или и то и другое."
+      },
+      "areas.navigation.doc": {
+        label: "Документ",
+        helpText: "Документ, который нужно открыть, по имени. Если указана книга, он откроется внутри неё."
+      },
+      "areas.navigation.componentRef": {
+        label: "Компонент",
+        helpText: "Зарегистрированный компонент, который показывает этот пункт (например, \"metadata:directory\")."
+      },
+      "areas.navigation.actionDef": {
+        label: "Действие",
+        helpText: "Действие, которое выполняется при нажатии на пункт, и передаваемые ему значения."
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "Имя действия",
+        helpText: "Действие, которое нужно выполнить, по его имени (например, \"convert_lead\")."
+      },
+      "areas.navigation.actionDef.params": {
+        label: "Параметры",
+        helpText: "Значения, передаваемые действию при выполнении. Какие из них читать, решает действие."
+      },
+      "areas.navigation.params": {
+        label: "Параметры",
+        helpText: "Значения, передаваемые странице или компоненту, которые открывает этот пункт."
+      },
+      "areas.navigation.expanded": {
+        label: "Развёрнута",
+        helpText: "Открыта ли группа на боковой панели изначально."
+      },
+      "areas.navigation.children": {
+        label: "Вложенные пункты",
+        helpText: "Пункты меню, вложенные в этот."
+      },
+      "areas.navigation.renamedFrom": {
+        label: "Прежние ID",
+        helpText: "Прежние ID этой группы. Пункты меню, которые другие пакеты добавляют под старым ID, по-прежнему попадают сюда."
+      },
+      "areas.navigation.order": {
+        label: "Порядок",
+        helpText: "Позиция среди пунктов того же уровня. Меньшие числа идут первыми."
+      },
+      "areas.navigation.badge": {
+        label: "Значок-метка",
+        helpText: "Короткий текст или число на пункте, например «Новое» или «3»."
+      },
+      "areas.navigation.badgeVariant": {
+        label: "Стиль метки",
+        helpText: "Стиль метки.",
+        options: {
+          default: "Обычный",
+          secondary: "Второстепенный",
+          destructive: "Предупреждающий",
+          outline: "Контурный"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "Ключевые слова",
+        helpText: "Другие слова, по которым можно найти этот пункт, например его прежнее название. Используются только в поиске."
+      },
+      "areas.navigation.visible": {
+        label: "Условие видимости",
+        helpText: "Показывать пункт только когда это условие (CEL) истинно."
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "Необходимые разрешения",
+        helpText: "Разрешения, нужные, чтобы видеть этот пункт."
+      },
+      "areas.navigation.requiresObject": {
+        label: "Требуемый объект",
+        helpText: "Скрывает пункт, если этот объект не установлен."
+      },
+      "areas.navigation.requiresService": {
+        label: "Требуемая служба",
+        helpText: "Скрывает пункт, если эта служба не установлена."
       },
       defaultAgent: {
         label: "Агент по умолчанию",
@@ -3228,6 +3548,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  position_extension: {
+    label: "Расширение должности",
+    description: "Наборы разрешений, которые клиент добавляет к должности установленного приложения или удаляет из неё"
+  },
   capability: {
     label: "Возможность",
     description: "Разрешение, которое определяет пакет; вы выдаёте его через наборы разрешений"
@@ -3350,7 +3674,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       instructions: {
         label: "Инструкции",
-        helpText: "Системный промпт — расскажите агенту, как себя вести и что он может делать"
+        helpText: "Системный промпт — расскажите агенту, как себя вести и что он может делать",
+        placeholder: "Например: вы сортируете новые обращения в поддержку. Прочитайте каждое обращение, задайте ему приоритет и напишите краткое резюме для того, кто его возьмёт."
       },
       model: {
         label: "Модель",
@@ -3371,6 +3696,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       skills: {
         label: "Навыки",
         helpText: "Имена навыков (архитектура Агент→Навык→Инструмент)"
+      },
+      webSearch: {
+        label: "Web Search",
+        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
       },
       writeBack: {
         label: "Write Back",

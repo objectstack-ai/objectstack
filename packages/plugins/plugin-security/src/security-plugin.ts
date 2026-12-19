@@ -52,7 +52,7 @@ import {
 import {
   isVerifiedPlatformOwnerRow,
 } from './platform-owner-wall-bypass.js';
-import { isConfiguredPlatformAdminEmail, createSecurityCatalogReader, bindSecurityCatalogReader, securityCatalogReaderOf, readPositionGrantsInForce, countPositionHolders, describePermissionSetReach, resolveCatalogReference } from '@objectstack/core';
+import { isConfiguredPlatformAdminEmail, createSecurityCatalogReader, bindSecurityCatalogReader, securityCatalogReaderOf, readPositionGrantsInForce, countPositionHolders, describePermissionSetReach, resolveCatalogReference, positionGrantedSetsByName } from '@objectstack/core';
 // [#25223 cut 1] The leaf readers (policy collection, unresolved-posture
 // probes, field masks, field-name tables); the methods of the same names below
 // hand each body the members it reads (`ObjectInputsHost`).
@@ -232,6 +232,7 @@ import {
 // computation for the position page and the access overview.
 import {
   describeAccessOverview,
+  describeObjectAccess,
   describePositionObjectAccess,
   type PositionAccessHost,
 } from './security-plugin-position-access.js';
@@ -325,6 +326,7 @@ import {
   type ControlledByParentWriteOutcome,
   type PositionGrantSummary,
   type AccessOverview,
+  type ObjectAccess,
   type PositionObjectAccess,
   type PermissionSetUsageSummary,
   type ExplainAccessRequest,
@@ -1839,41 +1841,21 @@ export class SecurityPlugin implements Plugin {
       // can resolve them by name when SecurityPlugin middleware queries
       // `metadata.list('permissions')`.
       permissions: this.bootstrapPermissionSets,
-      // [ADR-0146 D1] No catalog entries: Setup carries no metadata catalog.
-      // Positions, capabilities and permission sets are listed in Studio's
-      // "All metadata" area (`/studio/~all/metadata`), where a position or a
-      // permission set is switched on and off on its own page (a capability
-      // has no switch), and an old Setup link to them redirects there. Setup
-      // keeps the people pages below (D7).
-      navigationContributions: [
-        {
-          // [ADR-0146 D7] The two ASSIGNMENT pages — who holds a position, and
-          // which users carry a permission set. The console binds each
-          // `componentRef` to its page (app-shell `builtinComponents`), and the
-          // pages read and write this plugin's assignment rows, so the entries
-          // live and die with this plugin. Gate: none of their own — the Setup
-          // app's `setup.access` and the ungated group anchor decide who sees them (ADR-0146 D7: the scope of
-          // `setup.access` and the delegated-administrator gate), and the writes
-          // the pages make keep their own server-side gates (the ADR-0090 D12
-          // delegated-admin gate among them).
-          //
-          // [#39058, epic #39050] They sit in Access & Sharing, after
-          // platform-objects' Positions and Permissions (100) and before
-          // plugin-sharing's Sharing Rules (200): the epic's table lists
-          // Position Members and Permission Set Grants there. The group is
-          // named directly, and it is not the one the retired
-          // `group_people_org` id reaches through `renamedFrom` (Users &
-          // Organization). Both groups are ungated, so who sees the two
-          // entries does not change.
-          app: 'setup',
-          group: 'group_access_sharing',
-          priority: 150,
-          items: [
-            { id: 'nav_position_holders', type: 'component', label: 'Position Members', keywords: ['Position Holders'], componentRef: 'security:position-holders', icon: 'user-check' },
-            { id: 'nav_permission_set_assignment', type: 'component', label: 'Permission Set Grants', keywords: ['Permission Set Assignment'], componentRef: 'security:permission-set-assignment', icon: 'key-round' },
-          ],
-        },
-      ],
+      // [ADR-0146 D1] No catalog entries: Setup carries no metadata catalog
+      // contributed from here. Positions and permission sets are Setup's own
+      // pages below the access directory, whose entries `@objectstack/
+      // platform-objects` contributes; capabilities are listed in Studio's
+      // "All metadata" area (`/studio/~all/metadata`) and on a permission set's
+      // system-functions tab.
+      //
+      // [objectstack#41584] No assignment entries either. The two ADR-0146 D7
+      // pages — who holds a position (`security:position-holders`), which
+      // users carry a permission set (`security:permission-set-assignment`) —
+      // left the navigation for everyone: who holds a position is that
+      // position's Members tab, and who carries a set is the set's Usage tab,
+      // where a personal grant asks for an expiry and a reason. The console
+      // keeps both refs bound, so a stored link still opens and is sent on to
+      // the tab, carrying its selection.
     });
 
     // [ADR-0131 D2, ADR-0090 D5] The six built-in positions and the `everyone`
@@ -2401,7 +2383,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2415,6 +2397,7 @@ export class SecurityPlugin implements Plugin {
         describeEffectiveAccess: (...a) => this.describeEffectiveAccess(...a),
         describePositionGrants: (...a) => this.describePositionGrants(...a),
         describeAccessOverview: (...a) => this.describeAccessOverview(...a),
+        describeObjectAccess: (...a) => this.describeObjectAccess(...a),
         describePositionObjectAccess: (...a) => this.describePositionObjectAccess(...a),
         describePermissionSetUsage: (...a) => this.describePermissionSetUsage(...a),
         get epoch() { return readEpoch(); },
@@ -4195,6 +4178,16 @@ export class SecurityPlugin implements Plugin {
     return describeAccessOverview.call(this.positionAccessHost(), context);
   }
 
+  /**
+   * `ISecurityService.describeObjectAccess` — per permission set and per
+   * position, what each grants on ONE object, on
+   * {@link describePositionObjectAccess}'s computation.
+   * The body lives in `security-plugin-position-access.ts` (see `PositionAccessHost`).
+   */
+  private describeObjectAccess(object: string, context?: any): Promise<ObjectAccess> {
+    return describeObjectAccess.call(this.positionAccessHost(), object, context);
+  }
+
   /** The members `security-plugin-position-access.ts` reads, read live. */
   private positionAccessHost(): PositionAccessHost {
     const readLogger = () => this.logger;
@@ -4345,7 +4338,20 @@ export class SecurityPlugin implements Plugin {
           permissionSets.push({ name, via: 'definition' });
         }
       }
-      summaries.push({ position, holderCount: holders.get(position) ?? null, permissionSets });
+      // [ADR-0168 D3.2] The customer's difference beside the app's own list,
+      // read by the one function the resolver reads the sets through.
+      const catalog = securityCatalogReaderOf(this.ql);
+      const read = catalog ? await positionGrantedSetsByName(catalog, position) : undefined;
+      const adjustment: PositionGrantSummary['adjustment'] = read
+        ? {
+          status: read.granted.adjustment,
+          adjusted: read.granted.adjustment !== 'none',
+          addedSets: read.granted.added.map((entry) => ({ ...entry })),
+          removedSets: [...read.granted.removed],
+          appPermissionSets: [...read.granted.declared],
+        }
+        : undefined;
+      summaries.push({ position, holderCount: holders.get(position) ?? null, permissionSets, ...(adjustment ? { adjustment } : {}) });
     }
     return summaries;
   }

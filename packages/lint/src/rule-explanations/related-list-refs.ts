@@ -31,16 +31,16 @@ export const RELATED_LIST_GROUP_NOT_BODY_EXPLANATION: RuleExplanation = {
   covers: 'which related list a field group may place',
   paragraphs: [
     'A field group\'s `relatedList` places one related list\'s table among the field sections of the ' +
-      'record\'s details column. It may place a list whose FK declares `relatedList: \'primary\'` (a body ' +
-      'table with or without a group), or a `master_detail` FK that declares no `relatedList`, which is a ' +
-      'tab of the record page until a group names it and then a body table at the group, inlined in the ' +
-      'parent\'s entry form too. Every other list is a tab (`relatedList: true`, or a `lookup` with no ' +
-      '`relatedList`), or hidden (`relatedList: false`), and a group cannot place it.',
-    'A group naming a side card or a hidden list draws nothing at the group, silently, so it is an ' +
+      'record\'s details column. Where a child\'s table sits is the parent\'s declaration, never the ' +
+      'child FK\'s: a group may place the list of any `lookup` or `master_detail` FK, which is a tab of ' +
+      'the record page until a group names it and then a body table at the group, inlined in the ' +
+      'parent\'s entry form too. Only a FK declaring `relatedList: false` derives no list, and a group ' +
+      'cannot place it.',
+    'A group naming a list its FK suppresses draws nothing at the group, silently, so it is an ' +
       'error, the verdict `defineStack` gives on `os validate` and `os build` and the runtime publish ' +
       'gate gives too. A bare child name names every FK of that child, so it is refused when any of ' +
-      'them is not a body table. The fix is on the relationship (mark it `relatedList: \'primary\'`), ' +
-      'in the name (`object.field` for the one FK that is a body table), or removing the group\'s ' +
+      'them declares `relatedList: false`. The fix is on the relationship (remove `relatedList: false`), ' +
+      'in the name (`object.field` for a FK that derives a list), or removing the group\'s ' +
       '`relatedList`.',
     'Judged on the children this rule can see, the same ones `related-list-ref-unknown` judges: a ' +
       'child outside the stack (another package\'s object) is not judged here.',
@@ -96,8 +96,13 @@ export const EXTENSION_PLACEMENT_NOT_APPLIED_EXPLANATION: RuleExplanation = {
       'it declares `relatedLists`, a group or field placement when it declares `fieldGroups`. Where it declares ' +
       'none, its automatic arrangement stays: the list shows in the automatic tab order and the field among the ' +
       'fields, after the object\'s own. Nothing is dropped.',
-    "A list entry's `label` and `columns` are not applied either. To title the list and choose its columns on " +
-      "every parent, write `relatedListTitle` / `relatedListColumns` on the child object's lookup field.",
+    "A list entry's `label` and `columns` are not applied either. They apply, with the position, once the " +
+      "extended object declares `relatedLists`: `['*']` keeps every other list in the automatic order and places " +
+      "this one first among them. Ask the extended object's owner to declare it when the object is not yours.",
+    "Where the extended object's `relatedLists` already covers the list (its bare child entry for `child.field`, " +
+      "or a relationship of the child for a bare child placement), that entry's position and display stand, and " +
+      "the placement's `label` and `columns` are not applied. An entry naming the list itself takes the " +
+      "`label` / `columns` it leaves out from the placement.",
     'A warning: the placement applies, unchanged, once the extended object declares its tab list or groups. ' +
       'This check sees the extended object only when it is in the same stack; the boot log names the same ' +
       'placement wherever the object comes from.',

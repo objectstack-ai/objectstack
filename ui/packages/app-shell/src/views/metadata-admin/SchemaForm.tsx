@@ -154,7 +154,7 @@ const REF_WALK_MAP_KEYS: ReadonlySet<string> = new Set([
  * reference, so every type that carries none renders from the very same object
  * it does today.
  */
-function inlineSchemaRefs(doc: JsonSchema | undefined): JsonSchema | undefined {
+export function inlineSchemaRefs(doc: JsonSchema | undefined): JsonSchema | undefined {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return doc;
 
   /** The target of a LOCAL pointer into this document's own definitions. */
@@ -345,7 +345,7 @@ function valueContradictions(branch: JsonSchema, value: Record<string, unknown>)
  * inputs instead of a raw JSON blob — and by `SchemaFormBody` for a
  * served schema whose TOP level is a union (the `view` type).
  */
-function resolveUnionBranch(
+export function resolveUnionBranch(
   schema: JsonSchema | undefined,
   value: unknown,
 ): JsonSchema | undefined {
@@ -882,8 +882,52 @@ export type FieldFace =
    * fallback we are announcing; absent for the last-resort (`small`) editor.
    */
   | { kind: 'raw-json'; hint?: string }
-  /** Every builtin branch: select / switch / number / input / tag input. */
-  | { kind: 'scalar'; effective: JsonSchema };
+  /**
+   * Every builtin branch: select / switch / number / input / tag input.
+   * `numberLiteral` is set on a text-or-number key ({@link textOrNumberType}):
+   * its text box then writes a number literal as that number, and any other
+   * text as the string it is.
+   */
+  | { kind: 'scalar'; effective: JsonSchema; numberLiteral?: 'number' | 'integer' };
+
+/**
+ * The numeric member of a TEXT-OR-NUMBER key, or `undefined` when the schema is
+ * not one.
+ *
+ * `z.toJSONSchema` collapses a union of bare primitives into ONE node with a
+ * type LIST — `z.union([z.string(), z.number()])` is served as
+ * `type: ['string', 'number']`, not as `anyOf` — so the union never reaches
+ * {@link resolveUnionBranch}, and every `effectiveType === …` test of the scalar
+ * chain missed it. The key fell through to the last-resort JSON editor, which
+ * showed a stored `NEW` as `"NEW"` and refused plain text an author typed into
+ * it, because `HOT` is not a JSON literal: an app menu entry's `badge` read as
+ * unsaved however it was edited (objectstack#41949).
+ *
+ * Only a list of a string and number / integer members is claimed: a text box
+ * holds every value such a key accepts. A list with any other member (a
+ * boolean, an array) keeps its face.
+ */
+function textOrNumberType(schema: JsonSchema | undefined): 'number' | 'integer' | undefined {
+  const list: unknown = schema?.type;
+  if (!Array.isArray(list) || !list.includes('string')) return undefined;
+  const numeric = list.filter((t) => t !== 'string');
+  if (numeric.length === 0 || !numeric.every((t) => t === 'number' || t === 'integer')) return undefined;
+  return numeric.includes('number') ? 'number' : 'integer';
+}
+
+/**
+ * What a text-or-number box writes for the text in it: nothing for an empty
+ * box, the number for text that IS a number literal in its canonical spelling
+ * (`3`, `-2.5`; an `integer` member only takes whole numbers), and the text
+ * itself for anything else — `007`, `3.0` and `1e3` are kept as typed, since
+ * reading them as numbers would change what the author wrote.
+ */
+function textOrNumberValue(text: string, numeric: 'number' | 'integer'): string | number | undefined {
+  if (text === '') return undefined;
+  const n = Number(text);
+  if (Number.isFinite(n) && String(n) === text && (numeric === 'number' || Number.isInteger(n))) return n;
+  return text;
+}
 
 /**
  * Resolve which face a field renders, from exactly the inputs `FieldControl`
@@ -963,6 +1007,13 @@ export function resolveFieldFace({
 
   // 3. The builtin scalar chain. Each of these branches spreads the host id onto
   // its own labelable control, so they are all one face as far as naming goes.
+  // A text-or-number key is a text box that also writes number literals. A
+  // value of neither kind (malformed metadata) keeps the JSON editor, which
+  // shows it rather than a text box that would overwrite it.
+  const numberLiteral = textOrNumberType(effective);
+  if (numberLiteral && (value == null || typeof value === 'string' || typeof value === 'number')) {
+    return { kind: 'scalar', effective: { ...effective, type: 'string' }, numberLiteral };
+  }
   const effectiveType = effective?.type as string | undefined;
   const hasOptions = Array.isArray(fieldSpec?.options) && fieldSpec.options.length > 0;
   const hasEnum = Array.isArray(effective?.enum) && (effective.enum as unknown[]).length > 0;
@@ -2006,10 +2057,14 @@ function fieldHostId(path: string): string {
 /* ----- inner field row ---------------------------------------------------- */
 
 /**
- * Set by a repeater row whose sub-fields were DERIVED from the item schema
- * (objectstack#41504): every row drawn beneath it — the nested form of an
- * object sub-field included — shows no schema description as help, only
- * curated help.
+ * Set by every repeater row, card or grid, its sub-fields derived from the item
+ * schema (objectstack#41504) or enumerated by the form (objectstack#41738):
+ * every row drawn beneath it — the nested form of an object sub-field included
+ * — shows no schema description as help, only curated help (a declared
+ * `helpText`, which the translation bundle localizes). The schema's
+ * `.describe()` is developer prose, English in every locale; an enumerated row
+ * that turned the rule off for itself showed that prose under every input that
+ * declared no help of its own, and under everything those inputs nest.
  */
 const NoSchemaHelpContext = React.createContext(false);
 
@@ -2066,9 +2121,9 @@ function FieldRow({
 }) {
   const locale = useMetadataLocale();
   const hostScope = usePredicateScope();
-  // A derived repeater row's sub-fields (and what they nest) take no schema
-  // description as help: with no form declaring them it is the spec's
-  // `.describe()` prose, written for developers and English in every locale.
+  // A repeater row's sub-fields (and what they nest) take no schema
+  // description as help: it is the spec's `.describe()` prose, written for
+  // developers and English in every locale.
   const helpFromSchema = !React.useContext(NoSchemaHelpContext);
   // `add10d8f9` — validation-display timing. `touched` flips on the first
   // focusout anywhere in this row (React's onBlur IS focusout, so it bubbles
@@ -2805,6 +2860,16 @@ function FieldControl({
   // that declares nothing keeps the value-driven choice.
   if (effectiveType === 'string') {
     const maxLength = fieldSpec?.maxLength;
+    // A text-or-number key shows a stored number as its digits, and writes a
+    // number literal back as a number (objectstack#41949).
+    const numberLiteral = face.numberLiteral;
+    const text = numberLiteral && typeof value === 'number' ? String(value) : ((value as string | undefined) ?? '');
+    const writeText = (next: string) =>
+      onChange(numberLiteral ? textOrNumberValue(next, numberLiteral) : next || undefined);
+    // The form row's declared `placeholder` (the spec's `FormField.placeholder`,
+    // served localized) greys in behind an empty box. It is never a value:
+    // nothing is written until the author types (objectstack#41697).
+    const placeholder = typeof fieldSpec?.placeholder === 'string' && fieldSpec.placeholder ? fieldSpec.placeholder : undefined;
     const declaredSingleLine = inferWidget(fieldSpec, undefined) === 'text';
     const valueReadsLong =
       typeof value === 'string' &&
@@ -2821,9 +2886,10 @@ function FieldControl({
           aria-labelledby={ariaLabelledBy}
           aria-required={ariaRequired}
           rows={4}
-          value={(value as string | undefined) ?? ''}
+          value={text}
+          placeholder={placeholder}
           maxLength={maxLength}
-          onChange={(e) => onChange(e.target.value || undefined)}
+          onChange={(e) => writeText(e.target.value)}
           readOnly={readOnly}
         />
       );
@@ -2833,9 +2899,10 @@ function FieldControl({
         id={id}
         aria-labelledby={ariaLabelledBy}
         aria-required={ariaRequired}
-        value={(value as string | undefined) ?? ''}
+        value={text}
+        placeholder={placeholder}
         maxLength={maxLength}
-        onChange={(e) => onChange(e.target.value || undefined)}
+        onChange={(e) => writeText(e.target.value)}
         readOnly={readOnly}
       />
     );
@@ -3124,9 +3191,10 @@ function RepeaterField({
    * member its own value selects, never the first row's — the sub-fields that
    * member declares, and each sub-field's `visibleWhen` evaluated against THIS
    * row's values. A derived sub-field takes its requirement from the row's
-   * schema (a required key with no `default`) and draws no schema description
-   * as help: that is the spec's developer prose, not author-facing help. A
-   * sub-field the form enumerated keeps its own `required` / `helpText`.
+   * schema (a required key with no `default`). A sub-field the form enumerated
+   * keeps its own `required` / `helpText`. Neither draws a schema description
+   * as help ({@link NoSchemaHelpContext}): that is the spec's developer prose,
+   * not author-facing help.
    */
   const rowView = (row: Record<string, unknown> | undefined) => {
     const rowItems = (unionRows ? repeaterRowSchema(itemUnion, row) : (schema.items as JsonSchema | undefined)) ?? {};
@@ -3281,6 +3349,10 @@ function RepeaterField({
 
   if (useGrid) {
     return (
+      // A grid cell draws no help line of its own, but a cell whose value is an
+      // object draws a nested form, and that form's rows follow the same rule
+      // as a card row's ({@link NoSchemaHelpContext}).
+      <NoSchemaHelpContext.Provider value>
       <div className="space-y-2" role="group" aria-labelledby={ariaLabelledBy}>
         <div className="overflow-x-auto rounded-md border border-border/50">
           <table className="w-full text-sm">
@@ -3381,6 +3453,7 @@ function RepeaterField({
           </Button>
         )}
       </div>
+      </NoSchemaHelpContext.Provider>
     );
   }
 
@@ -3420,7 +3493,7 @@ function RepeaterField({
               )}
             </div>
             {isOpen && (
-              <NoSchemaHelpContext.Provider value={!fieldsDeclared}>
+              <NoSchemaHelpContext.Provider value>
               <div className="p-3 space-y-3">
                 {shown.map(({ spec: s, sub, retained }) => (
                   <FieldRow

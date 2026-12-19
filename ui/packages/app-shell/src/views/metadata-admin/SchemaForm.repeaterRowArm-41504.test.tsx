@@ -19,17 +19,28 @@
  *  5. moving a filled row to another member keeps only the keys the new
  *     member declares, so a closed member accepts the row;
  *  6. the discriminator is the first input of a union row.
+ *
+ * objectstack#41738 extends 3. to EVERY repeater row: a row whose sub-fields
+ * the form enumerates showed the schema's `.describe()` prose under each input
+ * that declared no help of its own, and under everything it nests. Pinned on
+ * synthetic rows (card and grid layout), then on every enumerated repeater of
+ * every registered metadata form, drawn against the schema the server serves.
  */
 
 import { useState } from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { z } from 'zod';
 import { NavigationItemSchema } from '@objectstack/spec/ui';
+import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
+import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { SchemaForm } from './SchemaForm';
-// The form reaches both behind dynamic imports (the tool-binding widget, the
-// CEL condition builder); paid here at collection, never inside a case's clock.
+// The form reaches these behind dynamic imports (the tool-binding widget, the
+// CEL condition builder and its return-type inference); paid here at
+// collection, never inside a case's clock.
 import '@objectstack/metadata-core';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
 
 afterEach(cleanup);
 
@@ -270,4 +281,258 @@ describe('repeater rows resolve their own union member (objectstack#41504)', () 
     // The row's summary still names the entry, not its kind.
     expect(screen.getByRole('button', { name: /^#1\b/ }).textContent).toBe('#1 — accounts');
   });
+});
+
+/* ----- objectstack#41738 — no schema describe under an ENUMERATED row ------ */
+
+const ROW_PROSE = 'Developer prose for the row input that declares no help';
+const ROW_NESTED_PROSE = 'Developer prose inside the nested object form';
+const TOP_PROSE = 'Developer prose for a top-level input';
+
+const declaredRowSchema = {
+  type: 'object',
+  properties: {
+    note: { type: 'string', title: 'Note', description: TOP_PROSE },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', title: 'Name', description: ROW_PROSE },
+          caption: { type: 'string', title: 'Caption', description: 'Schema prose the declared help replaces' },
+          target: {
+            type: 'object',
+            title: 'Target',
+            properties: { field: { type: 'string', title: 'Field', description: ROW_NESTED_PROSE } },
+          },
+        },
+      },
+    },
+  },
+};
+
+function declaredRowForm(widget?: string) {
+  return {
+    sections: [{
+      label: 'Main',
+      fields: [
+        { field: 'note' },
+        {
+          field: 'items',
+          type: 'repeater',
+          ...(widget ? { widget } : {}),
+          fields: [
+            { field: 'name', label: 'Name' },
+            { field: 'caption', label: 'Caption', helpText: 'Declared, translated help' },
+            { field: 'target', label: 'Target' },
+          ],
+        },
+      ],
+    }],
+  } as never;
+}
+
+describe('an enumerated repeater row shows no schema describe as help (objectstack#41738)', () => {
+  it('card layout: an input with no declared help, and the nested form of an object input, show none; declared help stays', () => {
+    render(
+      <SchemaForm
+        schema={declaredRowSchema as never}
+        form={declaredRowForm()}
+        value={{ items: [{ name: 'a', target: {} }] }}
+        onChange={() => {}}
+      />,
+    );
+    // Control: outside any repeater row the schema describe is still the help.
+    expect(screen.getByText(TOP_PROSE)).toBeInTheDocument();
+    openRow(1);
+    expect(screen.getByText('Declared, translated help')).toBeInTheDocument();
+    // The nested form is drawn, so its absent help is a fact, not a closed row.
+    expect(screen.getByRole('group', { name: /Target/ })).toBeInTheDocument();
+    expect(screen.queryByText(ROW_PROSE)).toBeNull();
+    expect(screen.queryByText(ROW_NESTED_PROSE)).toBeNull();
+  });
+
+  it('grid layout: the nested form in a cell shows none', () => {
+    render(
+      <SchemaForm
+        schema={declaredRowSchema as never}
+        form={declaredRowForm('grid')}
+        value={{ items: [{ name: 'a', target: {} }] }}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByText(TOP_PROSE)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Target' })).toBeInTheDocument();
+    expect(screen.queryByText(ROW_NESTED_PROSE)).toBeNull();
+  });
+});
+
+type JsonNode = Record<string, any>;
+type FormEntry = { field?: string; type?: string; label?: string; helpText?: string; fields?: Array<FormEntry | string> };
+
+/** Every enumerated repeater (`type: 'repeater'` with declared `fields`) of every registered form, any depth. */
+function enumeratedRepeaters(): Array<{ id: string; type: string; path: string[]; spec: FormEntry; form: unknown }> {
+  const out: Array<{ id: string; type: string; path: string[]; spec: FormEntry; form: unknown }> = [];
+  const walk = (type: string, form: unknown, entries: Array<FormEntry | string>, prefix: string[]) => {
+    for (const e of entries) {
+      if (!e || typeof e !== 'object' || !e.field) continue;
+      const path = [...prefix, e.field];
+      if (e.type === 'repeater' && Array.isArray(e.fields) && e.fields.length > 0) {
+        out.push({ id: `${type}:${path.join('.')}`, type, path, spec: e, form });
+      }
+      if (Array.isArray(e.fields)) walk(type, form, e.fields, path);
+    }
+  };
+  for (const [type, form] of Object.entries(METADATA_FORM_REGISTRY)) {
+    const sections = ((form as { sections?: Array<{ fields?: FormEntry[] }> }).sections ?? []);
+    walk(type, form, sections.flatMap((sec) => sec.fields ?? []), []);
+  }
+  return out;
+}
+
+/** Every text a form declares (labels, help), so a describe that equals one is not read as a leak. */
+function declaredTexts(form: unknown): Set<string> {
+  const out = new Set<string>();
+  const visit = (n: unknown) => {
+    if (Array.isArray(n)) return n.forEach(visit);
+    if (!n || typeof n !== 'object') return;
+    for (const [k, v] of Object.entries(n)) {
+      if ((k === 'label' || k === 'helpText' || k === 'description') && typeof v === 'string') out.add(v);
+      else visit(v);
+    }
+  };
+  visit(form);
+  return out;
+}
+
+function servedSchema(type: string): JsonNode {
+  return z.toJSONSchema(getMetadataTypeSchema(type) as unknown as z.ZodType, { io: 'input', unrepresentable: 'any' }) as JsonNode;
+}
+
+/** A node's branches, through `$ref`, `anyOf`, `oneOf` and `allOf`. */
+function branchesOf(node: JsonNode | undefined, defs: JsonNode, out: JsonNode[] = [], seen = new Set<JsonNode>()): JsonNode[] {
+  const n = node && typeof node.$ref === 'string' ? defs[String(node.$ref).split('/').pop()!] : node;
+  if (!n || typeof n !== 'object' || seen.has(n)) return out;
+  seen.add(n);
+  out.push(n);
+  for (const arm of [...(n.anyOf ?? []), ...(n.oneOf ?? []), ...(n.allOf ?? [])]) branchesOf(arm, defs, out, seen);
+  return out;
+}
+
+/** The property node at a form path: through unions, and through an array's items or a map's values at each step. */
+function nodeAt(root: JsonNode, path: string[]): JsonNode | undefined {
+  const defs = root.$defs ?? {};
+  let cur: JsonNode[] = [root];
+  for (const seg of path) {
+    const next: JsonNode[] = [];
+    for (const c of cur) {
+      for (const b of branchesOf(c, defs)) {
+        if (b.properties?.[seg]) next.push(b.properties[seg]);
+        const inner = [b.type === 'array' ? b.items : undefined, typeof b.additionalProperties === 'object' ? b.additionalProperties : undefined];
+        for (const i of inner) if (i) for (const ib of branchesOf(i, defs)) if (ib.properties?.[seg]) next.push(ib.properties[seg]);
+      }
+    }
+    cur = next;
+  }
+  return cur[0];
+}
+
+/** Every `description` under a node (its own excluded), through refs, unions, properties and items. */
+function descriptionsUnder(node: JsonNode | undefined, defs: JsonNode): Set<string> {
+  const out = new Set<string>();
+  const seen = new Set<unknown>();
+  const visit = (n: unknown, own: boolean) => {
+    if (!n || typeof n !== 'object') return;
+    const d = typeof (n as JsonNode).$ref === 'string' ? defs[String((n as JsonNode).$ref).split('/').pop()!] : n;
+    if (!d || seen.has(d)) return;
+    seen.add(d);
+    const j = d as JsonNode;
+    if (!own && typeof j.description === 'string') out.add(j.description);
+    for (const arm of [...(j.anyOf ?? []), ...(j.oneOf ?? []), ...(j.allOf ?? [])]) visit(arm, own);
+    for (const p of Object.values(j.properties ?? {})) visit(p, false);
+    if (j.items) visit(j.items, false);
+    if (j.additionalProperties && typeof j.additionalProperties === 'object') visit(j.additionalProperties, false);
+  };
+  visit(node, true);
+  return out;
+}
+
+/**
+ * One row per union member (the discriminator set), or one row; each row's
+ * object-valued inputs start as `{}` so their nested forms are drawn.
+ */
+function rowsFor(arrayNode: JsonNode, defs: JsonNode, childFields: string[]): Array<Record<string, unknown>> {
+  const array = branchesOf(arrayNode, defs).find((b) => b.type === 'array' && b.items);
+  if (!array) return [{}];
+  const items = branchesOf(array.items, defs);
+  const members = items.filter((b) => b.type === 'object' && b.properties);
+  const top = items[0];
+  const union = (top.anyOf ?? top.oneOf) ? members.filter((m) => m !== top) : [];
+  const disc = union.length > 1
+    ? Object.keys(union[0].properties).find((k) => union.every((m) => m.properties?.[k]?.const !== undefined))
+    : undefined;
+  const shapes = disc ? union : [members[0] ?? {}];
+  return shapes.map((m) => {
+    const row: Record<string, unknown> = disc ? { [disc]: m.properties[disc].const } : {};
+    for (const f of childFields) {
+      const p = m.properties?.[f];
+      if (!p || f === disc) continue;
+      const arms = branchesOf(p, defs);
+      const objectArm = arms.some((b) => b.type === 'object' && b.properties && Object.keys(b.properties).length > 0);
+      if (objectArm && !arms.some((b) => b.type === 'string')) row[f] = {};
+    }
+    return row;
+  });
+}
+
+describe('every enumerated repeater of every registered form shows no schema describe under its rows (objectstack#41738)', () => {
+  const repeaters = enumeratedRepeaters();
+
+  it('controls: the enumeration finds the named repeaters', () => {
+    const ids = repeaters.map((r) => r.id);
+    expect(ids).toEqual(expect.arrayContaining(['view:columns', 'view:sort', 'app:navigation', 'app:areas', 'app:areas.navigation']));
+  });
+
+  for (const { id, type, path, spec, form } of repeaters) {
+    it(id, () => {
+      const root = servedSchema(type);
+      const defs = root.$defs ?? {};
+      const node = nodeAt(root, path);
+      expect(node, `${id}: no schema node at the path`).toBeDefined();
+      const declared = declaredTexts(form);
+      // A describe a form also declares as its own text may show.
+      const prose = new Set([...descriptionsUnder(node, defs)].filter((d) => !declared.has(d)));
+      const childFields = (spec.fields ?? []).map((c) => (typeof c === 'string' ? c : c.field!)).filter(Boolean);
+      const rows = rowsFor(node!, defs, childFields);
+      const { container } = render(
+        <SchemaForm
+          schema={{ type: 'object', $defs: defs, properties: { host: node } } as never}
+          form={{ sections: [{ label: 'Host', fields: [{ ...spec, field: 'host', helpText: 'Host' }] }] } as never}
+          value={{ host: rows }}
+          onChange={() => {}}
+        />,
+      );
+      const toggles = screen.queryAllByRole('button', { name: /^#\d+\b/ });
+      const leaks = new Set<string>();
+      const seen = new Set<string>();
+      // A help line is the muted line under a row's label (`FieldRow`).
+      const read = () => {
+        for (const el of container.querySelectorAll('div.text-xs.text-muted-foreground')) {
+          const text = el.textContent?.trim() ?? '';
+          seen.add(text);
+          if (prose.has(text)) leaks.add(text);
+        }
+      };
+      if (toggles.length === 0) read();
+      for (const toggle of toggles) {
+        fireEvent.click(toggle);
+        read();
+        fireEvent.click(toggle);
+      }
+      // Control: the selector reads the host row's own declared help, so a class
+      // rename turns this red instead of leaving the leak check reading nothing.
+      expect(seen.has('Host'), `${id}: the help-line selector found no help line`).toBe(true);
+      expect([...leaks], `${id}: schema describe shown under a row`).toEqual([]);
+    });
+  }
 });

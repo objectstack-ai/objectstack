@@ -48,10 +48,10 @@ describe('@objectstack/spec/browser-safe', () => {
   it('serves the names the console first load reads (positive control: the list is not empty)', () => {
     // A barrel that silently exported nothing would pass the identity loop
     // below vacuously; these are names the card names.
-    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST', 'FIELD_TYPES', 'ACTION_LOCATIONS', 'DATA_EVENT_TYPES', 'customizationPackageId', 'validateObjectNamespacePrefix', 'objectPermissionGrants', 'isValueDomainMember', 'PAGE_TEMPLATE_SLOTS', 'expressionBindableTextKeysFor', 'createEvalUser', 'isCustomizationPackage', 'BOOLEAN_VALUE_TYPES', 'compileListViewGroupRowsQuery', 'matchesLikePattern', 'FILTER_OPERATORS', 'resolveObjectPermissionVerb', 'RECORD_LOCKS_MAX_RECORD_IDS', 'isPackageSlottedMetaType', 'RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES']) {
+    for (const name of ['resolveI18nLabel', 'normalizeFilterOperator', 'VIEW_FILTER_OPERATORS', 'PLATFORM_LOCALE_TAGS', 'expandServedViewContainer', 'isViewFilterOrGroup', 'isDateMacroToken', 'isContextToken', 'isMultiValueField', 'parseFilterAST', 'isFilterAST', 'FIELD_TYPES', 'ACTION_LOCATIONS', 'DATA_EVENT_TYPES', 'customizationPackageId', 'validateObjectNamespacePrefix', 'objectPermissionGrants', 'isValueDomainMember', 'PAGE_TEMPLATE_SLOTS', 'expressionBindableTextKeysFor', 'createEvalUser', 'isCustomizationPackage', 'BOOLEAN_VALUE_TYPES', 'compileListViewGroupRowsQuery', 'matchesLikePattern', 'FILTER_OPERATORS', 'resolveObjectPermissionVerb', 'RECORD_LOCKS_MAX_RECORD_IDS', 'isPackageSlottedMetaType', 'RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES', 'emptyGroupValueFor', 'controlledByParentMasterOf', 'provisionPrimary', 'EXTENSION_FIELD_SUFFIX', 'readFieldGroupMembership', 'isVirtualSearchField', 'fieldValuePlainText', 'resolveCrudAffordances', 'relatedListsRemainderIndex', 'isFileRefusedValueShape', 'FIELD_DECLARED_KEYS']) {
       expect(names).toContain(name);
     }
-    expect(names.length).toBeGreaterThanOrEqual(153);
+    expect(names.length).toBeGreaterThanOrEqual(217);
   });
 
   it.each(names)('%s is the same object its home subpath serves', (name) => {
@@ -95,6 +95,13 @@ describe('@objectstack/spec/browser-safe', () => {
     expect(Ui.ActionLocationSchema.safeParse('global_nav').error?.issues[0]?.message).toMatch(/`global_nav` was removed/);
     expect(Api.StandardErrorCode.safeParse('CONCURRENT_LIMIT_EXCEEDED').error?.issues[0]?.message).toMatch(/RATE_LIMIT_EXCEEDED/);
     expect(Api.StandardErrorCode.enum.INVALID_FILTER).toBe('INVALID_FILTER');
+  });
+
+  it('a moved default is the value its schema supplies: one declaration, read by the parse', () => {
+    // `dateRange.defaultRange`: an authored date range that names no preset parses to the constant.
+    expect(Ui.DashboardSchema.shape.dateRange.parse({})?.defaultRange).toBe(BrowserSafe.DASHBOARD_DATE_RANGE_DEFAULT_RANGE);
+    expect(Ui.DashboardSchema.shape.dateRange.parse({ field: 'signed_at' })?.defaultRange).toBe('this_month');
+    expect(Ui.DATE_RANGE_DEFAULT_RANGES).toContain(BrowserSafe.DASHBOARD_DATE_RANGE_DEFAULT_RANGE);
   });
 
   it('the moved view filter-operator vocabulary still answers through ./ui unchanged', () => {

@@ -1866,14 +1866,14 @@ describe('RecordDetailView.relatedListsOrder-27241', () => {
       ...(relatedLists ? { relatedLists } : {}),
       fields: BASE_FIELDS,
     },
-    // `relatedList: true` keeps the owned child a side card here
-    // (objectstack#35597: a master_detail with no relatedList is a body table).
+    // No group of the parent names the owned child, so it is a side card here
+    // (objectstack#35889, objectstack#41413).
     {
       name: 'showcase_task',
       label: 'Task',
       pluralLabel: 'Tasks',
       managedBy: 'platform',
-      fields: { ...BASE_FIELDS, project: { type: 'master_detail', reference: PARENT, label: 'Project', relatedList: true } },
+      fields: { ...BASE_FIELDS, project: { type: 'master_detail', reference: PARENT, label: 'Project' } },
     },
     {
       name: 'showcase_note',
@@ -1980,12 +1980,13 @@ describe('RecordDetailView.relatedListsOrder-27241', () => {
  * objectstack#27478 (ruling B on objectstack#27055) — which related lists the
  * record page draws as BODY TABLES is `@objectstack/spec`'s
  * `isBodyTableRelationship`, the predicate the spec's refusal of a field group
- * naming a side card reads too: `relatedList: 'primary'`, or a `master_detail`
- * FK declaring no `relatedList` that a field group of the parent names
- * (objectstack#35889: unnamed, it is a tab; `inlineEdit` plays no part).
+ * naming a hidden list reads too: a `lookup` or `master_detail` FK not
+ * declaring `relatedList: false` that a field group of the parent names
+ * (objectstack#35889, objectstack#41413: unnamed, it is a tab; `inlineEdit`
+ * and the relation type play no part).
  *
  * objectstack#35889 item 4: a body table a group places keeps its tab, with
- * its count. `relatedList: true` keeps a list a tab even when a group names it.
+ * its count.
  *
  * Measured from a real `RecordDetailView` mount at 1440 px, details beside
  * the right column (the `relatedListsOrder-27241` harness).
@@ -2100,12 +2101,12 @@ describe('RecordDetailView.bodyTablePredicate-27478', () => {
     container.querySelector('[data-record-column="details"]')?.textContent ?? '';
 
   describe('RecordDetailView — body tables are the spec predicate\'s verdict (objectstack#27478, objectstack#35889)', () => {
-    it('a group-placed master_detail is a body table that keeps its tab; one with relatedList: true is a tab only, even named by a group', async () => {
-      const { container } = renderPage(objectsWith({ relatedList: true }, { placeTask: true }));
+    it('a group-placed plain lookup is a body table that keeps its tab (objectstack#41413)', async () => {
+      const { container } = renderPage(objectsWith({ type: 'lookup', inlineEdit: undefined }, { placeTask: true }));
       await waitFor(() => expect(cardOrder(container)).toHaveLength(3), { timeout: 5000 });
       expect(cardOrder(container)).toEqual(['showcase_line.quote', 'showcase_task.quote', 'showcase_note.quote']);
+      await waitFor(() => expect(detailsText(container)).toContain('Tasks'), { timeout: 5000 });
       expect(detailsText(container)).toContain('Lines');
-      expect(detailsText(container)).not.toContain('Tasks');
     });
 
     it('control: the same FK with no relatedList, named by a group, is a body table and keeps its tab', async () => {
@@ -2145,19 +2146,8 @@ describe('RecordDetailView.bodyTablePredicate-27478', () => {
       expect(detailsText(container)).not.toContain('Tasks');
     });
 
-    it("CONTROL — relatedList: 'primary' is a body table with no tab, as before, whether or not a group positions it", async () => {
-      for (const placeTask of [false, true]) {
-        cleanup();
-        RelatedCountStore._reset();
-        const { container } = renderPage(objectsWith({ inlineEdit: undefined, relatedList: 'primary' }, { placeTask }));
-        await waitFor(() => expect(cardOrder(container)).toHaveLength(2), { timeout: 5000 });
-        expect(cardOrder(container)).toEqual(['showcase_line.quote', 'showcase_note.quote']);
-        await waitFor(() => expect(detailsText(container)).toContain('Tasks'), { timeout: 5000 });
-      }
-    });
-
-    it('relatedList: true keeps it a tab', async () => {
-      const { container } = renderPage(objectsWith({ inlineEdit: undefined, relatedList: true }));
+    it('CONTROL — the same plain lookup no group names is a tab only (objectstack#41413)', async () => {
+      const { container } = renderPage(objectsWith({ type: 'lookup', inlineEdit: undefined }));
       await waitFor(() => expect(cardOrder(container)).toHaveLength(3), { timeout: 5000 });
       expect(cardOrder(container)).toEqual(['showcase_line.quote', 'showcase_task.quote', 'showcase_note.quote']);
       expect(detailsText(container)).not.toContain('Tasks');
@@ -2442,9 +2432,9 @@ describe('RecordDetailView.recordTabRowUrl-27524', () => {
       label: 'Task',
       pluralLabel: 'Tasks',
       managedBy: 'platform',
-      // `relatedList: true` keeps it a side list with a tab: a plain
-      // master_detail FK is an overview body table since objectstack#35597.
-      fields: { ...BASE_FIELDS, project: { type: 'master_detail', reference: PARENT, label: 'Project', relatedList: true } },
+      // No group of the parent names it, so it is a side list with a tab
+      // (objectstack#35889, objectstack#41413).
+      fields: { ...BASE_FIELDS, project: { type: 'master_detail', reference: PARENT, label: 'Project' } },
     },
     {
       name: 'showcase_note',

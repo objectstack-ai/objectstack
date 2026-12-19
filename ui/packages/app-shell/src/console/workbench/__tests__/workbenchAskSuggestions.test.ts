@@ -10,11 +10,16 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_WORKBENCH_ASK_SUGGESTIONS,
   appDeclaredAskQuestions,
+  appsDeclareAskCopy,
   overdueTaskCount,
   workbenchAskSuggestions,
   type WorkbenchAskState,
 } from '../workbenchAskSuggestions';
 import type { WorkbenchTasksReading } from '../WorkbenchTaskColumn';
+import { AiChatNavParamsSchema } from '@objectstack/spec/ui';
+
+// The schema the console reads through `useSpecUiRenderSchemasWhen` (#40029).
+const copySchemas = { AiChatNavParamsSchema };
 
 const t = (key: string) => `«${key}»`;
 
@@ -95,15 +100,21 @@ describe('workbenchAskSuggestions', () => {
 describe('appDeclaredAskQuestions', () => {
   it('reads each app\'s `ai:chat` entry\'s suggestions, nested in a group, in the apps\' order', () => {
     expect(
-      appDeclaredAskQuestions([appAsking('crm', ['Deals closing this month?']), { name: 'hr' }, appAsking('ops', ['Open incidents?'])]),
+      appDeclaredAskQuestions([appAsking('crm', ['Deals closing this month?']), { name: 'hr' }, appAsking('ops', ['Open incidents?'])], copySchemas),
     ).toEqual(['Deals closing this month?', 'Open incidents?']);
+  });
+
+  it('needs the schema only when an app\'s entry declares params (#40029)', () => {
+    expect(appsDeclareAskCopy([{ name: 'hr' }, appAsking('crm', ['Deals closing this month?'])])).toBe(true);
+    expect(appsDeclareAskCopy([{ name: 'hr' }])).toBe(false);
+    expect(appDeclaredAskQuestions([{ name: 'hr' }], undefined)).toEqual([]);
   });
 
   it('an entry whose params the spec refuses declares none, and says so once per app record', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const refused = appAsking('crm', 'not a list');
-    expect(appDeclaredAskQuestions([refused])).toEqual([]);
-    expect(appDeclaredAskQuestions([refused])).toEqual([]);
+    expect(appDeclaredAskQuestions([refused], copySchemas)).toEqual([]);
+    expect(appDeclaredAskQuestions([refused], copySchemas)).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });

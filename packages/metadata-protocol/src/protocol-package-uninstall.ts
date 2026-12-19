@@ -31,7 +31,8 @@
  * not move.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { isInstalledOrganizationCustomizationPackage, organizationCustomizationRefusalError } from '@objectstack/metadata-core';
 import { declaredUserMessage } from '@objectstack/types';
 import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
@@ -201,7 +202,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         for (const row of rows) {
             if (row?.state === 'draft' || typeof row?.name !== 'string') continue;
             const canonical = canonicalMetaType(String(row.type));
-            const type = PLURAL_TO_SINGULAR[canonical] ?? canonical;
+            const type = pluralToSingular(canonical);
             if (!this.shouldDropStorage(type, row.name, true, 'active') || asked.has(row.name)) continue;
             asked.add(row.name);
             let at: { candidates: readonly string[]; unbound: boolean };
@@ -414,9 +415,18 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
 
 /** The body of `ObjectStackProtocolImplementation#runUninstallGuards`; the method's docblock there is its contract. */
 export async function runUninstallGuards(
-    host: Pick<PackageUninstallHost, 'uninstallGuards'>,
+    host: Pick<PackageUninstallHost, 'uninstallGuards' | 'engine'>,
     request: Pick<DeletePackageRequest, 'packageId' | 'actor'>,
 ): Promise<void> {
+    // [#40333, ADR-0146 D3 merge question 21] The organization customization
+    // package is never uninstalled. The verb's own refusal, ahead of every
+    // registered guard, so each uninstall door that runs the guards — the
+    // environment-wide `deletePackage` and the marketplace's local uninstall —
+    // refuses it the same way, before anything is read or written.
+    const registry = (host.engine as { registry?: { getPackage?: (id: string) => unknown } } | undefined)?.registry;
+    if (isInstalledOrganizationCustomizationPackage(request.packageId, registry?.getPackage?.bind(registry))) {
+        throw organizationCustomizationRefusalError('uninstall');
+    }
     await askUninstallGuards(host.uninstallGuards, request);
 }
 

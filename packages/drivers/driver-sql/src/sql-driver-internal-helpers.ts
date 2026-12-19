@@ -41,6 +41,7 @@ import type { SqlDriver } from './sql-driver.js';
 import { fixedInnerReadPredicates } from './fixed-read-leaf-compile.js';
 import { castFixedReadLeafColumn, fixedReadLeafKeyReading, refuseFixedReadLeafKey } from './fixed-read-leaf-key-type.js';
 import { oracleUuidRawProjection } from './sql-driver-oracle-dialect.js';
+import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 
 /** What a fixed-read leaf's `$in` arm says of the outer column the subquery is compared with. */
 export interface FixedReadLeafOuter {
@@ -158,7 +159,8 @@ export class InternalHelpersFacet {
 
   /** The body of `SqlDriver#readableIdsSubquery`; the method's docblock there is its contract. */
   static readableIdsSubquery(this: Pick<InternalHelpersHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'remoteColumn'>, leaf: ComposedReadableIds, options?: DriverOptions): Knex.QueryBuilder {
-    const parent = leaf.object;
+    // [ADR-0139 D3] The parent's storage name, as every other read of it is addressed (`readable-ids-leaf-object.ts`).
+    const parent = readableIdsLeafObject(leaf);
     const sub = this.getBuilder(parent).select(this.remoteColumn(parent, 'id', 'id'));
     this.applyTenantScope(sub, parent, options);
     if (leaf.scope !== undefined) this.applyFilters(sub, leaf.scope, options);

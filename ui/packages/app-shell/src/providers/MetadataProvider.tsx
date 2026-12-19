@@ -749,8 +749,8 @@ function placingGroupInitialRows(fieldGroups: unknown, child: string, field: str
  * objectstack#35889 (maintainer ruling B, 「明细表应该改成指看分组的定义了」) —
  * a child is inlined in its parent's form ONLY when a field group of the
  * PARENT names it (`fieldGroups[].relatedList`) and a group may place it
- * (`@objectstack/spec`'s `isGroupPlaceableRelationship`: a plain
- * `master_detail` FK, or a `relatedList: 'primary'` one). That is the same
+ * (`@objectstack/spec`'s `isGroupPlaceableRelationship`: a `lookup` or
+ * `master_detail` FK not declaring `relatedList: false`, objectstack#41413). That is the same
  * test that puts its table into the record page's body, so the record page,
  * its forms and the record page's edit state carry the same tables.
  * `inlineEdit` on the FK no longer pulls a child in by itself: it only picks
@@ -1204,6 +1204,10 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   // and the names-only scope under NAMES_ONLY_SCOPE (objectui#12980), and
   // the batched names scope under NAMES_BATCH_SCOPE (objectstack#29444).
   const scopesRef = useRef<Map<ObjectScopeKey, ObjectScopeEntry>>(new Map());
+  // objectstack#41809 — the presence read's names asked in this task, not
+  // sent yet (`queueScopeNames`), and the answer each asked name waits for.
+  const presenceQueueRef = useRef<{ entry: ObjectScopeEntry; names: string[]; sent: Promise<void> } | null>(null);
+  const presenceReadsRef = useRef<Map<string, Promise<void>>>(new Map());
   // Types whose session entry this boot wrote under NO_ORG_SCOPE because the
   // active organization had not resolved yet (objectui#5243).
   const unscopedSeedTypesRef = useRef<Set<string>>(new Set<string>());
@@ -1598,11 +1602,26 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
 
       const started = Date.now();
       const preview = previewClientRef.current;
+      // objectstack#41809 — an object the presence read (the batched names
+      // scope) answered served is answered with the definition it carried,
+      // and one that read is still asking waits for it, rather than being read
+      // by name (objectstack#35306: the list door serves it through the same
+      // gate, mask and translation; the by-name envelope's extras ride the
+      // adapter's own copy, which `cloneServedObject` drops here anyway). So a
+      // lookup cell reading its target here (`getItem`) costs no request of
+      // its own. A name that read left out, absent or refused, is read by name.
+      const presence = type === 'object' && !preview ? scopesRef.current.get(NAMES_BATCH_SCOPE) : undefined;
+      const presenceState = presence?.names.get(name);
       const fetchItem: Promise<unknown> = preview
         ? preview.get(type, name)
-        : type === 'object'
-          ? readObjectThroughAdapter(name)
-          : adapterRef.current.getClient().meta.getItem(type, name);
+        : presence && (presenceState === 'answered' || presenceState === 'pending')
+          ? Promise.resolve(presenceState === 'pending' ? presenceReadsRef.current.get(name) : undefined).then(() => {
+              const served = presence.names.get(name) === 'answered' ? presence.items.find((it: any) => it?.name === name) : undefined;
+              return served ? { item: served } : readObjectThroughAdapter(name);
+            })
+          : type === 'object'
+            ? readObjectThroughAdapter(name)
+            : adapterRef.current.getClient().meta.getItem(type, name);
       const promise = fetchItem
         .then((res: unknown) => {
           const item = extractItem(res);
@@ -1826,6 +1845,29 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         );
     },
     [bump],
+  );
+
+  // objectstack#41809 — the names the presence read is asked in one task (the
+  // sidebar's capability gate, the account menu, a route's lookup targets,
+  // all rendering on the same landing) leave in ONE `?names=` request: each
+  // is pending at once, so no reader asks it twice, and the request goes out
+  // once the task that asked them is done.
+  const queueScopeNames = useCallback(
+    (entry: ObjectScopeEntry, names: readonly string[]): void => {
+      for (const name of names) entry.names.set(name, 'pending');
+      let queued = presenceQueueRef.current;
+      if (!queued || queued.entry !== entry) {
+        const next = { entry, names: [] as string[], sent: Promise.resolve() };
+        next.sent = Promise.resolve().then(() => {
+          if (presenceQueueRef.current === next) presenceQueueRef.current = null;
+          if (scopesRef.current.get(NAMES_BATCH_SCOPE) === entry) return fetchScopeNames(entry, next.names);
+        });
+        presenceQueueRef.current = queued = next;
+      }
+      queued.names.push(...names);
+      for (const name of names) presenceReadsRef.current.set(name, queued.sent);
+    },
+    [fetchScopeNames],
   );
 
   /** Refetch every scope in place: the items stay until the answers replace them. */
@@ -2316,7 +2358,29 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
                 entry.items = [...entry.items, bundled.value];
                 continue;
               }
+              // objectstack#41809 — a bundle on the wire is waited for, so a
+              // name it holds is never asked, and the names asked once it lands
+              // leave together (`queueScopeNames`).
+              if (bundled.state === 'pending') {
+                namesSettled = false;
+                continue;
+              }
             } else {
+              // objectstack#41809 — the names-only scope answers a name the
+              // entered app's bundle holds with the bundle's definition (the
+              // by-name answer itself) in the read that asks it, so a route
+              // reading its object here knows that object's lookup targets on
+              // the same render, and asks them with the chrome's names. Not
+              // from a bundle a whole-type invalidation left stale.
+              const peek = packageId === NAMES_ONLY_SCOPE ? peekBundle() : null;
+              const fresh = !!peek && !(peek.status === 'ready' && peek.items === staleBundleItemsRef.current);
+              const bundled = fresh ? readBundledItem('object', name) : BUNDLE_MISS;
+              if (bundled.state === 'hit') {
+                entry.names.set(name, 'answered');
+                entry.items = [...entry.items, bundled.value];
+                answeredFromPresence = true;
+                continue;
+              }
               // objectstack#35306 — the other way round: a name the presence
               // read has answered SERVED is answered with the definition that
               // read carried, and not asked again by name. The list door
@@ -2346,7 +2410,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
           }
         }
       }
-      if (toBatch.length > 0) void fetchScopeNames(entry, toBatch);
+      if (toBatch.length > 0) queueScopeNames(entry, toBatch);
       if (answeredFromPresence) bump(SCOPE_KEYS);
       // objectui#13052 — `settled` stays false while a name's read has
       // failed (a failure is not an answer, objectui#13009); `failed` names
@@ -2400,7 +2464,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         views: scopeViews.views,
       };
     },
-    [bump, fetchScopeList, fetchScopeName, fetchScopeNames, getEntry, peekBundle, readBundledItem, readType, viewsForObjects],
+    [bump, fetchScopeList, fetchScopeName, getEntry, peekBundle, queueScopeNames, readBundledItem, readType, viewsForObjects],
   );
 
   const value = useMemo<MetadataContextValue>(() => {

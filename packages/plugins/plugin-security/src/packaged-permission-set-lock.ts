@@ -17,6 +17,7 @@
  * ServiceNow-style explicit overlay layer (badge / customization list /
  * diff-vs-base / revert / upgrade skip-report). Recorded as the mature
  * direction if customer pull for in-place customization ever appears.
+ * [ADR-0168] (2026-12-17) adopts that in-place layer as the model; this lock on whole-set saves stays.
  *
  * ⛔ Also not chartered: any reap, merge or migration of overlays that already
  * exist. {@link detectPackagedPermissionSetOverlays} is a READING — count plus

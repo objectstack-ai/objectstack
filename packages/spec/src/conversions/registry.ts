@@ -140,12 +140,14 @@ import { actionTypeAskAiRemoved } from './entries/19/action-type-ask-ai-removed.
 import { agentAccessPermissionsRemoved } from './entries/19/agent-access-permissions-removed.js';
 import { agentModelProviderRemoved } from './entries/19/agent-model-provider-removed.js';
 import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
+import { fieldRelatedListPlacementRemoved } from './entries/19/field-related-list-placement-removed.js';
 import { formSharingPasswordDomainsRemoved } from './entries/19/form-sharing-password-domains-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
 import { formViewSubformsRemoved } from './entries/19/form-view-subforms-removed.js';
 import { knowledgeSourceContentFieldsToContent } from './entries/19/knowledge-source-content-fields-to-content.js';
 import { knowledgeSourceIdToName } from './entries/19/knowledge-source-id-to-name.js';
 import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-inert-keys-removed.js';
+import { masterDetailAmountFieldDefaulted } from './entries/19/master-detail-amount-field-defaulted.js';
 import { objectGridSingleClickEditRemoved } from './entries/19/object-grid-single-click-edit-removed.js';
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
 import { translationViewFormTailsToForms } from './entries/19/translation-view-form-tails-to-forms.js';
@@ -370,6 +372,10 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: agentAccessPermissionsRemoved, order: 2 },
   { conversion: agentModelProviderRemoved, order: 2 },
   { conversion: fieldInlineEditBooleanRemoved, order: 0.2 },
+  // It writes a relationship field's `relatedList` and appends to a parent's
+  // `fieldGroups`, which no other entry of this major writes, so the order is
+  // for reading.
+  { conversion: fieldRelatedListPlacementRemoved, order: 6.5 },
   // AFTER `viewFormsToFormItems`, as `formViewModalSizeRemoved` is: the move
   // hands each form to `forms[]`, where this delete reads its `sharing` block.
   // It deletes keys no other entry of this major writes, so the tie with
@@ -383,6 +389,11 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: knowledgeSourceContentFieldsToContent, order: 2 },
   { conversion: knowledgeSourceIdToName, order: 1 },
   { conversion: knowledgeSourceInertKeysRemoved, order: 3 },
+  // It writes `amountField` on a `record:line_items` node and an
+  // `object-master-detail-form` detail entry, which no other entry of this
+  // major writes, and reads `objects` (a child's `inlineAmountField`), which
+  // none rewrites, so the order is for reading.
+  { conversion: masterDetailAmountFieldDefaulted, order: 7 },
   { conversion: objectGridSingleClickEditRemoved, order: 0.1 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
   // ADR-0159 D8: the form tails of a translation bundle follow the forms

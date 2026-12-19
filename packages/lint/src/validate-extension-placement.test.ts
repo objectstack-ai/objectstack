@@ -51,7 +51,11 @@ describe('validateExtensionPlacement', () => {
     expect(findings[0].severity).toBe('warning');
     expect(findings[0].message).toContain("declares no `relatedLists`");
     expect(findings[0].message).toContain('label / columns are not applied either');
-    expect(findings[0].hint).toContain('relatedListTitle / relatedListColumns');
+    // [#41412] The remedy is the parent's own relatedLists, never the child FK's keys.
+    expect(findings[0].hint).toBe(
+      "Declare relatedLists on 'account' (ask its owner when it is not yours): ['*'] keeps every other list in the " +
+      'automatic order and places this one first among them, any label / columns this entry writes applied.',
+    );
   });
 
   it('names group and field placements on an object with no fieldGroups, the field\'s after included', () => {
@@ -92,5 +96,27 @@ describe('validateExtensionPlacement', () => {
   it('runs in the reference-integrity suite', () => {
     const findings = validateReferenceIntegrity(stackWith([{ list: 'contract', after: 'invoice' }]) as never);
     expect(findings.some((f) => f.rule === EXTENSION_PLACEMENT_ANCHOR_MISSING)).toBe(true);
+  });
+});
+
+describe('validateExtensionPlacement — a list the object already covers (#41664)', () => {
+  it.each([
+    ['the bare child covers child.field', ['contract'], { list: 'contract.account_id', label: 'Contracts' }, "'contract'"],
+    ['a relationship covers the bare child', ['contract.account_id'], { list: 'contract', columns: ['name'] }, "'contract.account_id'"],
+  ])('names %s with a label / columns, as the boot log does', (_label, relatedLists, entry, as) => {
+    const findings = validateExtensionPlacement(stackWith([entry], account({ relatedLists })));
+    expect(findings.map((f) => `${f.rule}@${f.path}`)).toEqual([`${EXTENSION_PLACEMENT_NOT_APPLIED}@objectExtensions[0].place[0]`]);
+    expect(findings[0].severity).toBe('warning');
+    expect(findings[0].message).toContain(`its relatedLists names it as ${as}, so this entry's label / columns are not applied`);
+  });
+
+  it('names nothing for a covered list with no label / columns, nor for one the object names by the same name (control)', () => {
+    expect(validateExtensionPlacement(stackWith([{ list: 'contract.account_id' }], account({ relatedLists: ['contract'] })))).toEqual([]);
+    expect(validateExtensionPlacement(stackWith([{ list: 'contract', label: 'Contracts' }], account({ relatedLists: ['contract'] })))).toEqual([]);
+  });
+
+  it('judges no anchor for a list the object names or covers: its entry keeps the position', () => {
+    expect(validateExtensionPlacement(stackWith([{ list: 'contract.account_id', after: 'invoice' }], account({ relatedLists: ['contract'] })))).toEqual([]);
+    expect(validateExtensionPlacement(stackWith([{ list: 'contract', after: 'invoice' }], account({ relatedLists: ['contract'] })))).toEqual([]);
   });
 });

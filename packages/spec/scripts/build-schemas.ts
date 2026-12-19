@@ -81,6 +81,7 @@ import {
   SCHEMA_MANIFEST_DIR_NAME,
   aggregateCategoryShards,
   authorableSurfaceShardTexts,
+  describeGitFailure,
   readShardedKeysAtRev,
   schemaManifestShardTexts,
   serializeShard,
@@ -2047,14 +2048,19 @@ function readCommittedSurfaceBase(): { raw: string; doc: AuthorableSurfaceBase }
  * (`resolveSurfaceBase()` used to hold a private copy of it; the anchor's
  * monotonicity guard needs the same one, at a different point in the script).
  */
-const gitInPackage: GitRun = (...args: string[]) =>
+const GIT_IN_PACKAGE_TIMEOUT_MS = 60_000;
+const gitInPackage: GitRun = (...args: string[]) => ({
   // A network-less environment that BLACKHOLES rather than refuses (proxied
   // air gaps do) would otherwise hang the whole build in the self-heal fetch.
-  spawnSync('git', args, {
+  ...spawnSync('git', args, {
     cwd: PKG_DIR,
     encoding: 'utf-8' as const,
-    timeout: 60_000,
-  });
+    timeout: GIT_IN_PACKAGE_TIMEOUT_MS,
+  }),
+  // Carried on the result so a killed call's message can name the limit
+  // (`describeGitFailure`): spawnSync reports the timeout, not its length.
+  timeoutMs: GIT_IN_PACKAGE_TIMEOUT_MS,
+});
 
 /**
  * Make one commit READABLE in this checkout, fetching it when the tree does not
@@ -2262,7 +2268,7 @@ function probeAncestry(git: GitRun, ancestor: string, descendant: string): Ances
       answer: 'unknown',
       reason: 'git-declined',
       status: probe.status,
-      stderr: (probe.stderr || '').trim().split('\n')[0] || '(no output)',
+      stderr: describeGitFailure(probe).split('\n')[0],
     };
   }
   // A negative, on the other hand, is only meaningful where history is WALKABLE —

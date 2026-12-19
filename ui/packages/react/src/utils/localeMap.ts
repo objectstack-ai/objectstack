@@ -28,8 +28,9 @@
  *
  * ## What a locale map is: the spec's answer, not a third one
  *
- * {@link isInlineLocaleMap} asks `@objectstack/spec`'s `InlineLocaleMapSchema`,
- * the schema the contract declares the form with: every key a BCP-47 tag or
+ * {@link isInlineLocaleMap} asks `@objectstack/spec` for the verdict of
+ * `InlineLocaleMapSchema`, the schema the contract declares the form with
+ * (through the spec's schema-free `matchesInlineLocaleMap`): every key a BCP-47 tag or
  * `default` (never `key` / `defaultValue`), every value a string. A value with
  * a non-string member, or with a key that is not a locale tag, is NOT a locale
  * map: it stays a data object and is handed over as authored, with nothing
@@ -65,23 +66,28 @@
  * Nothing may depend on that identity (AGENTS.md #10).
  */
 
-import { InlineLocaleMapSchema } from '@objectstack/spec/ui';
+import { matchesInlineLocaleMap } from '@objectstack/spec/browser-safe';
 import { isConfigBag } from './configBag.js';
 
 /**
  * Is this value an inline locale map, in `InlineLocaleMapSchema`'s sense?
  *
+ * The verdict is the spec's `matchesInlineLocaleMap`: the schema-free test the
+ * spec declares beside the key grammar `InlineLocaleMapSchema` is built from,
+ * pinned there to answer exactly what the schema answers. It is read instead
+ * of the schema because this runs on every render of every node, so it cannot
+ * wait for the schema graph, and that graph stays off the first load (#40029).
+ *
  * The member loop first is a fast reject and not a second definition: the
- * schema requires every value to be a string, so the loop can only turn away
- * what the schema turns away, and it does so without the schema's per-key
- * issue reporting. Most data objects carry a non-string member.
+ * spec's test requires every value to be a string, so the loop can only turn
+ * away what it turns away. Most data objects carry a non-string member.
  */
 export function isInlineLocaleMap(value: unknown): value is Record<string, string> {
   if (!isConfigBag(value)) return false;
   for (const member of Object.values(value)) {
     if (typeof member !== 'string') return false;
   }
-  return InlineLocaleMapSchema.safeParse(value).success;
+  return matchesInlineLocaleMap(value);
 }
 
 /** Visit one member. `locale` is the member's key (`en`, `zh-CN`, `default`). */

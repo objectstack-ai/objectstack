@@ -225,7 +225,21 @@ skill it names must exist and be an `ask`-surface skill (`surface: 'ask'` or
 by `os validate` and the package build, by the publish door, and by the install
 door (`422 VALIDATION_ERROR`, nothing installed). The build cannot see skills
 the platform registers at runtime, so skill existence is judged at publish and
-at install, against the environment's skills and the package's own. A package
+at install, against the environment's skills and the package's own. At publish
+each name must also resolve the way the agent's run resolves it (ADR-0150 D3):
+the agent's own package or its customization pair first, then a single holder
+among the packages its package declares as dependencies and the platform's
+built-in skills, which count side by side. An environment skill that belongs to
+no package resolves only for an agent bound to no package; for an agent in a
+package it is named in the refusal, never used. A name that only a package
+outside those dependencies holds,
+that two holders in that reach hold (two dependency packages, or one of them and
+a platform skill), or whose own-package holder is switched off is refused at
+publish. For an agent bound to no package, an environment skill of the name
+that is switched off is refused the same way. Studio's skill picker marks a
+refused name with the reason. It reads only the served skill list, which hides
+a built-in skill behind a package's own skill of the same name, so in that one
+case the picker can disagree with the publish door; the door decides. A package
 with `scope: 'system'` or `'cloud'` is the platform's own and is exempt at
 build; the install door judges every package, since the platform's own never
 arrive through it, and every agent the install would register: a package's own,
@@ -398,6 +412,7 @@ own `ask` / `build` records use exactly these fields):
 | `instructions` | System prompt / prime directives |
 | `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
 | `skills` | Skill names to attach (the primary Agent → Skill → Tool capability model) |
+| `webSearch` | ☁️ Optional boolean, default `false`: let a run search the web through the model provider's own search tool. The model writes the queries from what the run reads (the record, and whatever its skills read) and the provider runs them as web searches, so that text leaves the model call; the results are public web text that enters the run and can change the reply. Switching it on gives a run that outbound channel, and the person who publishes the agent decides that. Whether a run can search is the deployment's AI settings and the provider the model resolves to, judged at run time: a run the environment cannot give a search is refused (`web_search_unavailable`) before the model is called, never run without it. A run record counts the searches (`webSearches`) and keeps no query and no result. The open-source framework runs no agent, so the key is saved and stays idle there; the hosted runtime that reads it has not shipped yet |
 | `tools` | **Removed in protocol 17 (#3894)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). This is **not** a rename: there is no key the value moves to. Declare each tool on a **skill** instead — a platform tool by its registered name, or `action_<object>__<action>` (`action_<action>` when top-level) for one of your own AI-exposed Actions — and attach that skill through `skills` (ADR-0064) |
 | `knowledge` | **Removed in protocol 17 (#3896)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). Declaring `sources` / `indexes` here never scoped retrieval: `search_knowledge` takes `sourceIds` from the LLM's own tool-call arguments, not from the agent record, so an author who “scoped” access here scoped nothing. This is **not** a rename: there is no key the value moves to — delete the block. Restrict retrieval at the knowledge-service / source level (per-source permissions), and describe intended grounding in `instructions` so the model asks for the right sources |
 

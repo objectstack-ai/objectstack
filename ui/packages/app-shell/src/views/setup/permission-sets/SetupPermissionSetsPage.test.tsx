@@ -30,6 +30,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
+import { I18nProvider } from '@object-ui/i18n';
+import { builtInLocales } from '@object-ui/i18n/locales';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -444,5 +446,64 @@ describe('[#41585] the sidebar expand button in the permission-set page header',
     expect(screen.queryByTestId('shell-sidebar-expand')).toBeNull();
     expect(screen.queryByTestId('shell-sidebar-expand-fallback')).toBeNull();
     expect(within(row).getByTestId('permission-set-page-crumb')).toHaveTextContent(ZH['page.crumb']);
+  });
+});
+
+/**
+ * objectstack#41608 — the system-functions tab names a platform capability in
+ * the console's language (the locale pack's `capability.label`), not by the
+ * registry's English label; the switch's accessible name follows. A capability
+ * an app declares keeps its registry label, and a granted name the registry
+ * does not serve reads as itself.
+ */
+describe('[#41608] the system-functions tab names a platform capability from the locale pack', () => {
+  const packLabel = (pack: keyof typeof builtInLocales, key: string) =>
+    ((builtInLocales[pack] as { capability: { label: Record<string, string> } }).capability.label)[key];
+  const CAPABILITIES = [
+    { name: 'manage_users', label: 'REGISTRY Manage Users', description: 'Create and edit users.' },
+    { name: 'setup.access', label: 'REGISTRY Setup Access', description: 'Open Setup.' },
+    { name: 'approve_discount', label: '审批折扣', description: '', _packageId: CRM },
+  ];
+  const labels = () =>
+    Object.fromEntries(
+      screen.getAllByTestId('permission-set-capability-switch').map((sw) => [
+        sw.closest('[data-capability]')?.getAttribute('data-capability'),
+        sw.getAttribute('aria-label'),
+      ]),
+    );
+
+  beforeEach(() => {
+    data = served({
+      capabilities: CAPABILITIES,
+      sets: SETS.map((s) => (s.name === 'south_export' ? { ...s, systemPermissions: ['legacy_cap'] } : s)),
+    });
+  });
+
+  it('in a Chinese console, the zh pack names the platform capabilities', async () => {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <MemoryRouter initialEntries={[`${BASE}/south_export/system`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    const tab = await screen.findByTestId('permission-set-system');
+    expect(labels()).toEqual({
+      manage_users: packLabel('zh-Hans', 'manage_users'),
+      'setup.access': packLabel('zh-Hans', 'setup_access'),
+      approve_discount: '审批折扣',
+      legacy_cap: 'legacy_cap',
+    });
+    expect(tab).toHaveTextContent(packLabel('zh-Hans', 'manage_users'));
+    expect(tab).not.toHaveTextContent('REGISTRY');
+  });
+
+  it('with no locale provider, the English pack text, not the registry label', async () => {
+    mount('/south_export/system');
+    const tab = await screen.findByTestId('permission-set-system');
+    expect(labels().manage_users).toBe(packLabel('en', 'manage_users'));
+    expect(tab).not.toHaveTextContent('REGISTRY');
   });
 });

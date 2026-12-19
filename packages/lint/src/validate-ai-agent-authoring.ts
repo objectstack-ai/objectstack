@@ -28,7 +28,13 @@
  *  - `surface: 'build'` — the authoring product is the platform's;
  *  - a skill that is not an `ask`-surface skill (`surface: 'build'`), or,
  *    where the judge holds every skill the deployment has, one that does not
- *    exist.
+ *    exist; and where it also holds the agent's package and the package
+ *    registry (the publish gate), one the run would not resolve by ADR-0150
+ *    D3 — held only outside the package's declared dependencies, by two
+ *    holders in reach, beside a platform skill of the name, or switched off in
+ *    the agent's own package — judged by the one rule the run resolves with
+ *    (`resolveAgentSkillNames`, `@objectstack/metadata-core`), so an agent this
+ *    door admits never fails a run on a skill name;
  *  - a `trigger` on an agent with no `writeBack` (ADR-0165 D1): the trigger
  *    watches the write-back object, so without one it has nothing to watch;
  *  - a `trigger.condition` that is not a valid CEL predicate (ADR-0032 1a),
@@ -119,6 +125,14 @@
  */
 
 import { validateExpression } from '@objectstack/formula';
+import {
+  agentSkillCallerScope,
+  agentSkillHoldersFromRows,
+  agentSkillUnresolvedHint,
+  agentSkillUnresolvedSentence,
+  resolveAgentSkillNames,
+  type PackageClosureRegistry,
+} from '@objectstack/metadata-core';
 import { recordsOf } from './object-graph.js';
 import { isPlatformPackageManifest } from './validate-ai-tool-records.js';
 
@@ -166,6 +180,21 @@ export interface AiAgentAuthoringFinding {
 export interface AgentSkillCatalog {
   readonly skills: readonly unknown[];
   readonly complete: boolean;
+  /**
+   * [ADR-0150 D3] The agent's package as a caller, and the package registry
+   * its closure is read from. With it, a complete catalog judges each name by
+   * the rule the run resolves it with (`resolveAgentSkillNames`,
+   * `@objectstack/metadata-core`): the agent's own skill, its customization
+   * pair's, the one holder in its declared dependency closure, or the
+   * platform's; a switched-off own skill still holds the name. Each row's
+   * holder is read off it (`_packageId`, `_provenance: 'platform'`). Without
+   * it, only a name no skill carries is refused (an install door that states
+   * no registry).
+   */
+  readonly packages?: {
+    readonly callerPackageId: string | null | undefined;
+    readonly registry: PackageClosureRegistry;
+  };
 }
 
 /** One bound of ADR-0164 D1 a customer agent breaks. */
@@ -278,6 +307,10 @@ export function customerAgentBoundViolations(
       }
     }
   }
+  if (catalog.complete && catalog.packages !== undefined) {
+    out.push(...skillResolutionViolations(a, catalog, catalog.packages));
+    return out;
+  }
   const bySkillName = new Map<string, AnyRec>();
   for (const skill of recordsOf(catalog.skills)) {
     const skillName = strName(skill.name);
@@ -302,6 +335,45 @@ export function customerAgentBoundViolations(
         hint: "Name an `ask`-surface skill, or set the skill's `surface` to 'ask' or 'both'.",
       });
     }
+  }
+  return out;
+}
+
+/**
+ * [ADR-0150 D3, ADR-0164 D1] The agent's skill names judged by the rule the
+ * run resolves them with (`resolveAgentSkillNames`, the one copy): one
+ * violation per name that does not resolve, at the first index it is listed
+ * at, naming the skill and the reason.
+ */
+function skillResolutionViolations(
+  agent: AnyRec,
+  catalog: AgentSkillCatalog,
+  packages: NonNullable<AgentSkillCatalog['packages']>,
+): CustomerAgentBoundViolation[] {
+  const listed = Array.isArray(agent.skills) ? agent.skills : [];
+  const names: string[] = [];
+  const firstIndex = new Map<string, number>();
+  for (let si = 0; si < listed.length; si++) {
+    const skillName = strName(listed[si]);
+    if (skillName === undefined || firstIndex.has(skillName)) continue;
+    firstIndex.set(skillName, si);
+    names.push(skillName);
+  }
+  if (names.length === 0) return [];
+  const resolutions = resolveAgentSkillNames(
+    names,
+    agentSkillHoldersFromRows(recordsOf(catalog.skills)),
+    agentSkillCallerScope(packages.callerPackageId, packages.registry),
+    { agentSurface: 'ask' },
+  );
+  const out: CustomerAgentBoundViolation[] = [];
+  for (const r of resolutions) {
+    if (r.status !== 'unresolved') continue;
+    out.push({
+      key: `skills[${firstIndex.get(r.name)}]`,
+      message: agentSkillUnresolvedSentence(r),
+      hint: agentSkillUnresolvedHint(r.reason),
+    });
   }
   return out;
 }

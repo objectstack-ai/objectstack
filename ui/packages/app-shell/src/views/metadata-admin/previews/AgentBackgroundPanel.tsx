@@ -13,12 +13,13 @@
  *     sits under a running strip; a refusal by bound 1 never does (D6).
  *   - **Whose identity it runs as**: the bound AI service account, its state,
  *     its owner and its permission sets, with Change and a link to assign
- *     permissions; or, unbound, an empty state that points at the strip's one
- *     primary button rather than repeating it.
+ *     permissions; or, unbound, an empty state that points at the strip's Bind
+ *     button when the strip draws it, rather than repeating it.
  *   - **The background switch** (D3, "Two switches"): it stops background runs
  *     only; the test panel runs either way.
  *   - **When it runs**: the PUBLISHED trigger, the only one a background run
- *     uses (D2), with a mark when the draft has changed it.
+ *     uses (D2), with a mark when the draft has changed it, and a link to the
+ *     form's trigger field except under `free_plan`.
  *
  * Who may change what is the host's answer, `canChange` (ADR-0165 D4: an
  * administrator of the agent's organization). With `false` the panel draws
@@ -202,6 +203,22 @@ const ACCOUNT_STATE_TONE = {
   no_seat: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
 } as const;
 
+/**
+ * The host's reading of the bound account's grants against the write-back
+ * (`writeBackAccess`): a warning under the account for each value that would
+ * fail a run. `ok`, and an answer with no reading, draw nothing.
+ */
+const WRITE_BACK_ACCESS_KEY: Record<string, { canChange: string; readOnly: string }> = {
+  cannot_read_object: {
+    canChange: 'engine.agentBackground.account.writeBackAccess.cannotReadObject',
+    readOnly: 'engine.agentBackground.account.writeBackAccess.cannotReadObjectReadOnly',
+  },
+  cannot_edit_field: {
+    canChange: 'engine.agentBackground.account.writeBackAccess.cannotEditField',
+    readOnly: 'engine.agentBackground.account.writeBackAccess.cannotEditFieldReadOnly',
+  },
+};
+
 const ACCOUNT_STATE_KEY = {
   ok: 'engine.agentBackground.account.state.ok',
   suspended: 'engine.agentBackground.account.state.suspended',
@@ -226,6 +243,12 @@ function writeRefusalText(status: number, error: AiAgentBackgroundError, locale?
       return tr('engine.agentBackground.refused.accountSuspended', locale);
     case 'account_retired':
       return tr('engine.agentBackground.refused.accountRetired', locale);
+    case 'account_bound_elsewhere': {
+      const other = error.details?.boundAgent;
+      return other
+        ? tFormat('engine.agentBackground.refused.accountBoundElsewhere', locale, { agent: other.label || other.name })
+        : tr('engine.agentBackground.refused.accountBoundElsewhereUnnamed', locale);
+    }
     case 'free_plan':
       return tr('engine.agentBackground.refused.freePlan', locale);
     default:
@@ -299,8 +322,22 @@ export function AgentBackgroundPanel({
   const account = data?.account ?? null;
   const field = writeBack?.field ?? '';
   const object = writeBack?.object ?? '';
+  // `ok`, no reading, or a reading this console does not know: nothing to warn about.
+  const reading = data?.writeBackAccess;
+  const writeBackWarning =
+    reading && Object.prototype.hasOwnProperty.call(WRITE_BACK_ACCESS_KEY, reading) ? WRITE_BACK_ACCESS_KEY[reading] : undefined;
 
   const editTrigger = () => revealFormField('trigger');
+  // A host that answers `free_plan` may refuse saving the agent too (the cloud free plan does), so the
+  // trigger card offers no edit there; every other reason keeps the link (#41839).
+  const canEditTrigger = reason !== 'free_plan';
+  // The unbound empty state points at the strip's Bind button only when the strip draws it (#41839).
+  const bindDrawn = reason === 'no_account' && canChange;
+  const unboundHint = bindDrawn
+    ? 'engine.agentBackground.account.noneHint'
+    : canChange && reason === 'free_plan'
+      ? 'engine.agentBackground.account.noneHintFreePlan'
+      : 'engine.agentBackground.account.noneHintReadOnly';
   const openBind = () => {
     setWriteError(null);
     setBindOpen(true);
@@ -549,6 +586,23 @@ export function AgentBackgroundPanel({
                     </Link>
                   )}
                 </div>
+                {/* Named only when the page knows both names: the sentence never names an empty target. */}
+                {writeBackWarning && object && field && (
+                  <div
+                    className="flex items-start gap-1.5 border-t border-warning/40 bg-warning-subtle px-4 py-2.5 text-xs leading-relaxed text-warning-subtle-foreground sm:px-5"
+                    role="status"
+                    data-testid={`agent-background-write-back-access-${data.writeBackAccess}`}
+                  >
+                    <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {tFormat(canChange ? writeBackWarning.canChange : writeBackWarning.readOnly, locale, {
+                        account: account.name,
+                        object,
+                        field,
+                      })}
+                    </span>
+                  </div>
+                )}
               </>
             ) : (
               <div className="flex flex-col items-center gap-1.5 border-t px-4 py-6 text-center" data-testid="agent-background-unbound">
@@ -556,11 +610,8 @@ export function AgentBackgroundPanel({
                   <UserX aria-hidden className="h-5 w-5 text-muted-foreground" />
                 </span>
                 <span className="text-sm font-medium">{tr('engine.agentBackground.account.none', locale)}</span>
-                <span className="text-xs text-muted-foreground">
-                  {tr(
-                    canChange ? 'engine.agentBackground.account.noneHint' : 'engine.agentBackground.account.noneHintReadOnly',
-                    locale,
-                  )}
+                <span className="text-xs text-muted-foreground" data-testid="agent-background-unbound-hint">
+                  {tr(unboundHint, locale)}
                 </span>
               </div>
             )}
@@ -584,7 +635,7 @@ export function AgentBackgroundPanel({
         published={publishedTrigger}
         change={triggerDraftChange(publishedTrigger, draftTrigger)}
         writeBack={writeBack}
-        onEdit={editTrigger}
+        onEdit={canEditTrigger ? editTrigger : undefined}
         locale={locale}
       />
 
@@ -734,7 +785,8 @@ function TriggerCard({
   published?: AgentTriggerDef;
   change: TriggerDraftChange;
   writeBack?: AgentWriteBack;
-  onEdit: () => void;
+  /** Absent: the card offers no edit (the host would refuse the save). */
+  onEdit?: () => void;
   locale?: string;
 }) {
   const row = 'grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 border-t px-4 py-2.5 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:px-5';
@@ -756,9 +808,11 @@ function TriggerCard({
         </span>
       }
       aside={
-        <button type="button" onClick={onEdit} className="shrink-0 text-sm text-primary hover:underline" data-testid="agent-background-edit-trigger">
-          {tr('engine.agentBackground.trigger.edit', locale)}
-        </button>
+        onEdit && (
+          <button type="button" onClick={onEdit} className="shrink-0 text-sm text-primary hover:underline" data-testid="agent-background-edit-trigger">
+            {tr('engine.agentBackground.trigger.edit', locale)}
+          </button>
+        )
       }
     >
       {published ? (

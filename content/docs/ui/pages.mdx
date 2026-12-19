@@ -84,7 +84,7 @@ title, description and regions, laid out by its `template`, sit in one centred c
 type does not choose the width; the blocks do. The column is 720px wide, or 960px when the
 page holds a table anywhere in its tree, a table in a hidden tab included. A `main` region
 declared `width: 'full'` is the one way out, and makes the page full-bleed. The page's
-`title` is the column's one `h1`, 24px semibold (20px below 768px), drawn first in the
+`label` is the column's one `h1`, 24px semibold (20px below 768px), drawn first in the
 column; a titled `page:header` block takes its place. A source page (`kind: 'html'` or
 `'react'`) composes its own layout and keeps its type's width cap instead of the column.
 **A `home` page is not a landing
@@ -193,9 +193,9 @@ record has approval requests, and **动态** (Activity) last, each with its coun
 list is a tab by default, a `master_detail` child's too. The header carries the title
 (`nameField`) and, for an object with a `stageField`, a status tag whose menu moves the stage;
 the page draws no stage bar and no key-field strip (`highlightFields` feed hover cards, pickers
-and related-list columns). A relationship whose child field declares `relatedList: 'primary'`
-is part of the record's body: its list is a full-width table in the details, after the field
-sections drawn open, with no tab of its own. **动态**
+and related-list columns). A related list a field group of the parent names
+(`fieldGroups[].relatedList`) is part of the record's body: its list is a full-width table in
+the details, at that group's position, and keeps its tab. **动态**
 (`?related=timeline`) holds the record's system entries: its activity and, with
 `enable: { trackHistory: true }`, its field changes; there is no separate History tab. An object
 with `enable: { feeds: false, activities: false }` and no `trackHistory` gives the stream
@@ -373,7 +373,14 @@ and Edit forms still show the child's grid at that group; the record page draws 
 in the tab instead of **Details**, and the child's own related-list tab merges into it, so the
 child has one tab, which carries its count when the tab holds that one table. In the record's
 Edit state the table is edited in that tab, and its edited lines are kept when the reader opens
-another tab before saving; the page keeps its layout until Save or Cancel. Once every such table sits in a tab, the wide page pins **Details**
+another tab before saving. When Save is refused and nothing on screen shows a reason, the page
+opens the first tab that holds one: **Details**, then the field tabs in order, for a field the
+refusal names or a line of a table drawn there. Opening a table's ⤢ while editing shows that table
+where it is edited, its tab or **Details**, and the tab row marks that tab. The page keeps its
+layout until Save or Cancel: a page that began editing with **Details** pinned beside the tabs
+keeps both columns when the window narrows, even below the width that pins them, and lays itself
+out again after Save or Cancel. Nothing on the page says so; moving the editors to the narrow
+layout would drop their unsaved lines. Once every such table sits in a tab, the wide page pins **Details**
 beside the tabs again:
 
 ```ts
@@ -658,7 +665,7 @@ The API binding's rules:
 - **Same-origin only.** `read.url` must open with a single `/`. An absolute URL of any scheme (`https:`, `mailto:`, `javascript:`, …), a protocol-relative `//host`, a backslash the browser reads as a slash, a space or control character, and a relative path such as `./home` are all refused when the page is parsed (`definePage()`, `os validate`, `os build`), with the reason.
 - **No credentials in metadata.** The console reads the endpoint with its own signed-in fetch, so the read block has no `headers`, and a credential key such as `headers`, `credentials` or `token` is refused.
 - **Reads only.** `read.method` is optional and accepts `GET` alone; there is no `write` block.
-- **Rendered by the console.** The console reads the binding on every page element and binds the selected value as `data`: in the element's expression holes (`${data.used}`), in its `visibleWhen`, and in every element nested inside it. The console's generic `hero`, `stat`, `usage-bar`, `checklist`, `tile-grid`, `row-table` and `avatar-stack` blocks are built to take it as their `dataSource`; `row-table` lists the rows of an array in the answer as a table, with declared columns (`path`, `label`, and a `format` of `text`, `datetime` or `enum`) and, when it declares `rowActions`, a trailing "⋮" menu per row of the `url` or `api` actions whose `visible` predicate admits that row, `tile-grid` draws one tile per item of an array (in `columns` when declared, with an `empty` slot for none), and `avatar-stack` draws one avatar per item and a count of the rest. While the read is in flight the element shows a loading panel, and a refused binding or a failed read shows an error panel instead.
+- **Rendered by the console.** The console reads the binding on every page element and binds the selected value as `data`: in the element's expression holes (`${data.used}`), in its `visibleWhen`, and in every element nested inside it. The console's generic `hero`, `stat`, `usage-bar`, `checklist`, `tile-grid`, `row-table` and `avatar-stack` blocks are built to take it as their `dataSource`; `row-table` lists the rows of an array in the answer as a table, with declared columns (`path`, `label`, and a `format` of `text`, `datetime`, `enum` or `badge`; a `badge` column draws each value as a status chip, coloured by its `tones` map from value to one of `neutral`, `info`, `success`, `warning` or `danger` (a value the map does not name draws `neutral`) and labelled from the optional `enum` label map, else as written) a column may add a muted second line under its value with `secondary` (1 to 4 `{ path, label?, format? }` parts joined by " · ", drawn only when one has a value), and, when it declares `rowActions`, a trailing "⋮" menu per row of the `url` or `api` actions whose `visible` predicate admits that row (an action with `variant: 'danger'`, the object action's destructive mark, is drawn in the destructive colour and asks its `confirmText` with a destructive confirm button; an `api` action's `params` — `text`, `textarea` or `tags` inputs, each able to start from a row value through `defaultFrom` — are filled in one dialog headed by its `confirmText` and sent beside its `values`); below `md` each row is a stacked card with the menu beside its first column, `tile-grid` draws one tile per item of an array (in `columns` when declared, with an `empty` slot for none), and `avatar-stack` draws one avatar per item and a count of the rest. While the read is in flight the element shows a loading panel, and a refused binding or a failed read shows an error panel instead.
 
 #### Saved views and the object binding
 

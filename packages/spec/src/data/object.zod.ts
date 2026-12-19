@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { FieldSchema, FieldType, SelectOptionSchema, VALUE_DOMAIN_FIELD_TYPES } from './field.zod';
 import {
   BASE_FIELD_DISPLAY_WHITELIST,
+  CUSTOM_SHARING_MODELS,
   isExtensionFieldName,
+  isPlatformObjectSchema,
   type BaseFieldDisplayProperty,
   type BaseFieldOptionDisplayProperty,
 } from './field-customization';
@@ -16,7 +18,7 @@ import { ObjectListViewSchema } from '../ui/view.zod';
 /**
  * API Operations Enum
  */
-import { EvaluatedExpressionInputSchema, TemplateExpressionInputSchema, type EvaluatedExpression, type EvaluatedExpressionInput } from '../shared/expression.zod';
+import { EvaluatedExpressionInputSchema, TemplateExpressionInputSchema } from '../shared/expression.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { PUBLIC_AUTH_FEATURE_NAMES, lowerRequiresFeature } from '../kernel/public-auth-features';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
@@ -32,6 +34,7 @@ import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemain
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
+import { refuseDishonestSuggestFrom } from './field-suggest-from';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -76,6 +79,7 @@ import { injectedSystemColumnDefs } from './injected-system-column-provenance';
 // `userActions.transfer` refusal. The same cycle as above, one module further
 // (it reads `resolveInjectedSystemColumns`): called only at parse time.
 import { transferCascadeIneligibilityReason, transferIneligibilityReason } from './user-action-transfer';
+import { MANAGED_BY_WRITE_LOCKED_BUCKETS, resolveCrudAffordances } from './crud-affordances';
 import {
   BOOLEAN_VALUE_TYPES,
   CALENDAR_DATE_TYPES,
@@ -1597,25 +1601,24 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * everywhere; a child that exists nowhere is refused at `defineStack` (save a
    * platform-prefixed name, left to the runtime) and by a metadata write that
    * names no package, and a write into a package stores it, placing nothing.
-   * It names a list a group may place only (`isGroupPlaceableRelationship`,
-   * #27478, as amended by #35597 and #35889): an inbound FK declaring
-   * `relatedList: 'primary'` (the group positions that body table), or a
-   * `master_detail` FK that declares no `relatedList` (a tab by default; the
-   * group makes it a body table at this position in the record page and its
-   * edit state, and the parent's entry form inlines it at the same position;
-   * a form whose sections name no field group keeps it below its fields,
-   * #35889). A group
-   * naming a side card, or a list its FK hides with `relatedList: false`,
-   * draws nothing at the group, so it is refused wherever the child's fields
-   * are known: at `defineStack` and at the runtime metadata write door
-   * (`related-list-group-not-body`), naming each FK and the remedy (mark it
-   * `relatedList: 'primary'`, name only the body table as `object.field`, or
-   * remove the group's `relatedList`).
-   * Body tables no group places keep the record page's default position.
+   * It names a list a group may place (`isGroupPlaceableRelationship`,
+   * #27478, as amended by #35889 and #41413): any inbound `lookup` or
+   * `master_detail` FK that does not declare `relatedList: false`. The group
+   * makes it a body table at this position in the record page and its edit
+   * state, and the parent's entry form inlines it at the same position (a
+   * form whose sections name no field group keeps it below its fields,
+   * #35889). Where a child's table sits is the parent's declaration, never
+   * the FK's (#41407). A group naming a list its FK suppresses with
+   * `relatedList: false` draws nothing at the group, so it is refused
+   * wherever the child's fields are known: at `defineStack` and at the
+   * runtime metadata write door (`related-list-group-not-body`), naming each
+   * FK and the remedy (remove `relatedList: false` from it, name only a
+   * placeable list as `object.field`, or remove the group's `relatedList`).
+   * A list no group places is a tab.
    */
   relatedList: z.string().regex(RELATED_LIST_ENTRY_PATTERN, {
     error: relatedListNameError('A field group\'s relatedList is a child object name (e.g. "task") or object.field (e.g. "event.related_to"), in snake_case'),
-  }).optional().describe('Places a related list\'s body table at this position in the record\'s details column instead of a section of fields: names one inbound relationship, as a relatedLists entry does (child object, or object.field when that child has more than one relationship to this object). A group with relatedList holds no fields: a field that names it as its group is refused, and so is a fields list on it. The name is judged as a relatedLists entry is: refused when its child is in the stack with no inbound lookup / master_detail field, or exists nowhere (by os validate / os build, which leave a sys_ / cloud_ / ai_ name to the runtime, and by a metadata write that names no package); a write into a package stores it, and the record page places nothing for it. It names a body table only (a FK declaring relatedList: \'primary\', or a master_detail FK that declares no relatedList, which is a tab unless a group places it; placed, it is drawn here, and the parent\'s entry form inlines it here too, or below its fields when the form\'s sections name no field group): a group naming a side card or a list hidden by relatedList: false draws nothing, so it is refused where the child\'s fields are known (os validate / os build and the metadata write door), naming the FK and the remedy (set relatedList: \'primary\' on it, name only the body table as object.field when a bare child name also names a side card, or remove the group\'s relatedList).').meta({ title: 'Related List' }),
+  }).optional().describe('Places a related list\'s body table at this position in the record\'s details column instead of a section of fields: names one inbound relationship, as a relatedLists entry does (child object, or object.field when that child has more than one relationship to this object). A group with relatedList holds no fields: a field that names it as its group is refused, and so is a fields list on it. The name is judged as a relatedLists entry is: refused when its child is in the stack with no inbound lookup / master_detail field, or exists nowhere (by os validate / os build, which leave a sys_ / cloud_ / ai_ name to the runtime, and by a metadata write that names no package); a write into a package stores it, and the record page places nothing for it. Any lookup or master_detail list may be placed, and placed it is a body table: drawn here, and the parent\'s entry form inlines it here too, or below its fields when the form\'s sections name no field group; a list no group places is a tab. Where a child\'s table sits is the parent\'s declaration, never the FK\'s. A group naming a list its FK suppresses with relatedList: false draws nothing, so it is refused where the child\'s fields are known (os validate / os build and the metadata write door), naming the FK and the remedy (remove relatedList: false from it, name only a placeable list as object.field when a bare child name also names a suppressed one, or remove the group\'s relatedList).').meta({ title: 'Related List' }),
 
   /**
    * [#41374] How many blank lines the related list this group places starts
@@ -5239,7 +5242,7 @@ const ObjectSchemaBase = strictObject(
    * (`ui/packages/app-shell/src/utils/deriveRelatedLists.ts`) and the
    * synthesized page's tab list (`buildDefaultTabs`).
    */
-  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in registration order and as it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins. Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
+  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in registration order and as it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins, as do its own label and columns: where its entry names that list by the same name, a label or columns the entry leaves out come from that package\'s place entry (an entry that only covers it, the bare child for child.field or one relationship for the bare child, keeps its display as written). Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Whether the desktop
    * full standard record page pins the overview (the 概览 tab: the record's
@@ -5761,6 +5764,9 @@ const ObjectSchemaBase = strictObject(
   // [#27945] Each `lookupAutofill` target is a writable field of this object,
   // named once — the same door: only the object holds the field map.
   refuseDishonestLookupAutofill(object.name, object.fields, ctx);
+  // [ruling A on #39156] Each `suggestFrom.field` names another declared field
+  // of this object — the same door: only the object holds the field map.
+  refuseDishonestSuggestFrom(object.name, object.fields, ctx);
   // [#23809] Every option of the field `stageField` names declares its
   // lifecycle `kind` — the same door: only the object knows which field is
   // its stage.
@@ -6406,196 +6412,13 @@ export type ObjectAccessConfigParsed = z.infer<typeof ObjectAccessConfigSchema>;
 export type LifecycleClass = z.input<typeof LifecycleClassSchema>;
 export type Lifecycle = z.input<typeof LifecycleSchema>;
 
-/**
- * Resolved CRUD affordance matrix for an object — what generic
- * lifecycle actions UI clients should expose in their toolbars.
- *
- * Use {@link resolveCrudAffordances} to compute this from a schema; the
- * `managedBy` flag drives the defaults, and the optional `userActions`
- * block per-flag-overrides them. UI clients (`ObjectView`,
- * `RecordDetailView`, `RecordFormPage`, …) gate their buttons on this
- * matrix in combination with the user's permissions.
- *
- * The presence of an affordance here means "the *object* permits this
- * action conceptually"; the user still needs the matching permission
- * grant to execute it.
- */
-export interface CrudAffordances {
-  /** Generic "New" button (single record creation form). */
-  create: boolean;
-  /**
-   * CSV bulk-import wizard. `platform` is the only bucket that grants it by
-   * default; every other bucket — `config`, `system-data`, `engine-owned`,
-   * `append-only`, `better-auth` — makes it opt-in via
-   * `userActions: { import: true }`.
-   */
-  import: boolean;
-  /** Inline + form editing of existing rows. */
-  edit: boolean;
-  /** Row-level + bulk delete. */
-  delete: boolean;
-  /**
-   * The console's data Export entry: a CSV, XLSX or JSON download of the
-   * object's data (not a view's picture export). On by default in every
-   * bucket, append-only audit tables included.
-   */
-  exportCsv: boolean;
-  /**
-   * Per-record CEL predicates for the built-in row Edit action, present only
-   * when `userActions.edit` used the object form (objectui#2614). Evaluate
-   * per row against `record.*`; see {@link RowCrudActionOverrideSchema}.
-   */
-  editPredicates?: RowCrudPredicates;
-  /** Per-record CEL predicates for the built-in row Delete action. */
-  deletePredicates?: RowCrudPredicates;
-  /**
-   * CEL predicates for the generic New button, present only when
-   * `userActions.create` used the object form (#7692). Unlike the row
-   * predicates above these evaluate **once per toolbar**, against the record
-   * in scope where the toolbar renders — the host record on a related list,
-   * and nothing at all on a standalone object list. See
-   * {@link RowCrudActionOverrideSchema}.
-   */
-  createPredicates?: RowCrudPredicates;
-  /** Toolbar-scope CEL predicates for the CSV import entry; same binding as {@link createPredicates}. */
-  importPredicates?: RowCrudPredicates;
-}
-
-/**
- * Per-record gating predicates carried through {@link resolveCrudAffordances}.
- * Kept as authored (`string` shorthand or `{ dialect, source }` envelope) —
- * consumers hand them to the canonical CEL row-predicate evaluator untouched.
- */
-export interface RowCrudPredicates {
-  visibleWhen?: EvaluatedExpression | EvaluatedExpressionInput;
-  disabledWhen?: EvaluatedExpression | EvaluatedExpressionInput;
-}
-
-/**
- * Default affordance matrix per {@link ObjectSchemaBase.managedBy} bucket.
- * Mirrors how Salesforce / ServiceNow / Workday / Notion expose CRUD on
- * different categories of system tables.
- *
- *   platform     — full CRUD (user-owned business data)
- *   config       — admin authored: New/Edit/Delete OK, no CSV import
- *                  (definitions have nested envelopes; admins should use
- *                  a purpose-built "Import definition" action instead)
- *   system-data  — platform-defined schema holding admin/user-writable data
- *                  (RBAC link tables, prefs, messaging config). DEFAULT is
- *                  WRITABLE — the bucket exists to say "the data is yours" —
- *                  and an object that takes less NARROWS via `userActions`.
- *                  The ONE exception is CSV import, which is opt-IN here:
- *                  the bucket's charter members are the RBAC link tables, and
- *                  a bulk-import entry point on a grant table is a lever a
- *                  bucket default should not hand out by inheritance (#4671).
- *                  An object that genuinely wants the wizard writes
- *                  `userActions: { import: true }`.
- *                  Affordance declaration only; authz stays the delegated-admin
- *                  gate / RLS / permission sets (ADR-0103, renamed from the
- *                  locked-default `system` in v17 — #3355)
- *   engine-owned — runtime rows the engine owns end to end; no user writes.
- *                  The explicit, self-documenting successor to the old
- *                  engine-owned DEFAULT of `system`
- *   append-only  — audit log: View + Export only
- *   synced       — rows copied by a pull (ADR-0153 D4): the engine-owned
- *                  row, and `userActions` cannot open a write on it
- *                  ({@link MANAGED_BY_WRITE_LOCKED_BUCKETS})
- *   better-auth  — identity tables owned by better-auth driver; CRUD
- *                  routed through purpose-built actions (Invite, Reset
- *                  PW, Revoke, …)
- */
-const CRUD_AFFORDANCE_DEFAULTS: Record<NonNullable<ServiceObject['managedBy']> | 'platform', CrudAffordances> = {
-  platform:       { create: true,  import: true,  edit: true,  delete: true,  exportCsv: true },
-  config:         { create: true,  import: false, edit: true,  delete: true,  exportCsv: true },
-  'system-data':  { create: true,  import: false, edit: true,  delete: true,  exportCsv: true },
-  'engine-owned': { create: false, import: false, edit: false, delete: false, exportCsv: true },
-  'append-only':  { create: false, import: false, edit: false, delete: false, exportCsv: true },
-  synced:         { create: false, import: false, edit: false, delete: false, exportCsv: true },
-  'better-auth':  { create: false, import: false, edit: false, delete: false, exportCsv: true },
-};
-
-/**
- * [ADR-0153 D4] The buckets on which `userActions` may not open a write verb —
- * a named exception to ADR-0103 D1 ("the resolved affordance is the policy"),
- * where on every other bucket `userActions` overrides the default row.
- *
- * `synced` alone: no member writer is the point of the bucket, since a member's
- * edit to a pulled row is kept or overwritten by the next pull with no word.
- * Read by {@link resolveCrudAffordances}, which keeps `create` / `import` /
- * `edit` / `delete` at the bucket's closed default whatever `userActions` says;
- * by `ObjectSchema`, which refuses a `userActions` that opens one at parse;
- * and by the `/me/permissions` clamp (`@objectstack/core`), which reads
- * `userActions` directly. `exportCsv` is not a write and is not locked.
- */
-export const MANAGED_BY_WRITE_LOCKED_BUCKETS: ReadonlySet<string> = new Set(['synced']);
-
-/**
- * Resolve the effective CRUD affordance matrix for an object schema.
- *
- * Starts from the bucket default keyed off `managedBy` (defaulting to
- * `'platform'` if unset) and applies the per-flag overrides in
- * `userActions`. Returns a fresh object so callers can mutate safely.
- *
- * @example
- * ```ts
- * const aff = resolveCrudAffordances(sysApprovalRequestSchema);
- * // → { create:false, import:false, edit:false, delete:false, exportCsv:true }
- * ```
- */
-export function resolveCrudAffordances(
-  obj: Pick<ServiceObject, 'managedBy' | 'userActions'> | { managedBy?: string; userActions?: ServiceObject['userActions'] },
-): CrudAffordances {
-  const bucket = (obj?.managedBy ?? 'platform') as keyof typeof CRUD_AFFORDANCE_DEFAULTS;
-  const base = CRUD_AFFORDANCE_DEFAULTS[bucket] ?? CRUD_AFFORDANCE_DEFAULTS.platform;
-  const authored = obj?.userActions ?? {};
-  // [ADR-0153 D4] On a write-locked bucket the four write verbs stay at the
-  // bucket's closed default whatever `userActions` says; only `exportCsv`,
-  // which is not a write, is still the author's.
-  const overrides = MANAGED_BY_WRITE_LOCKED_BUCKETS.has(bucket)
-    ? { exportCsv: authored.exportCsv }
-    : authored;
-  const create = normalizeRowCrudOverride(overrides.create, base.create);
-  const imp = normalizeRowCrudOverride(overrides.import, base.import);
-  const edit = normalizeRowCrudOverride(overrides.edit, base.edit);
-  const del = normalizeRowCrudOverride(overrides.delete, base.delete);
-  const out: CrudAffordances = {
-    create:    create.enabled,
-    import:    imp.enabled,
-    edit:      edit.enabled,
-    delete:    del.enabled,
-    exportCsv: overrides.exportCsv ?? base.exportCsv,
-  };
-  if (create.predicates) out.createPredicates = create.predicates;
-  if (imp.predicates) out.importPredicates = imp.predicates;
-  if (edit.predicates) out.editPredicates = edit.predicates;
-  if (del.predicates) out.deletePredicates = del.predicates;
-  return out;
-}
-
-/**
- * Collapse a `userActions` CRUD override — bare boolean or
- * `{ enabled, visibleWhen, disabledWhen }` object — onto the bucket default.
- * The predicates pass through as authored; `predicates` is only set when at
- * least one predicate is present, so the boolean-only path stays
- * byte-identical to the pre-#2614 result. Shared by all four predicate-
- * carrying flags: `edit`/`delete` (per row) and `create`/`import` (per
- * toolbar, #7692) — the collapse is the same, only the binding differs.
- */
-function normalizeRowCrudOverride(
-  override: boolean | { enabled?: boolean; visibleWhen?: unknown; disabledWhen?: unknown } | null | undefined,
-  base: boolean,
-): { enabled: boolean; predicates?: RowCrudPredicates } {
-  if (override == null) return { enabled: base };
-  if (typeof override === 'boolean') return { enabled: override };
-  const enabled = override.enabled ?? base;
-  const visibleWhen = override.visibleWhen as RowCrudPredicates['visibleWhen'];
-  const disabledWhen = override.disabledWhen as RowCrudPredicates['disabledWhen'];
-  if (visibleWhen == null && disabledWhen == null) return { enabled };
-  const predicates: RowCrudPredicates = {};
-  if (visibleWhen != null) predicates.visibleWhen = visibleWhen;
-  if (disabledWhen != null) predicates.disabledWhen = disabledWhen;
-  return { enabled, predicates };
-}
+// The CRUD affordance matrix (`CrudAffordances`, `resolveCrudAffordances`,
+// `MANAGED_BY_WRITE_LOCKED_BUCKETS`) is declared in the zod-free
+// `./crud-affordances` and re-exported here, so a browser's first load can
+// read it from `@objectstack/spec/browser-safe` without this schema graph
+// (#40029).
+export { MANAGED_BY_WRITE_LOCKED_BUCKETS, resolveCrudAffordances } from './crud-affordances';
+export type { CrudAffordances, RowCrudPredicates } from './crud-affordances';
 
 // =================================================================
 // Object Ownership Model
@@ -6935,9 +6758,16 @@ export const ObjectExtensionGroupPlacementSchema = lazySchema(() => strictObject
 /**
  * [#35901] Place ONE child list this extension's package brings (a child
  * object of the package that points at the extended object, or
- * `object.field` for one of its relationships) among the extended object's
- * record-page tabs, after or before one of them, with that list's own title
- * and columns as a `relatedLists` entry carries them.
+ * `object.field` for one of its relationships; #41412: also `child.field`
+ * where this package's own extension of another package's child adds that
+ * lookup) among the extended object's record-page tabs, after or before one
+ * of them, with that list's own title and columns as a `relatedLists` entry
+ * carries them. Where the extended object names the list itself, by the same
+ * name, its entry's own position, label and columns win, and a key it leaves
+ * out comes from here (#41412); an entry that only covers it (the bare child
+ * for `child.field`, or one relationship for the bare child) keeps its
+ * position and display, and this label and these columns are not applied;
+ * where it declares no `relatedLists`, none of it applies.
  */
 export const ObjectExtensionListPlacementSchema = lazySchema(() => strictObject({
   surface: 'this list placement',
@@ -6952,14 +6782,14 @@ export const ObjectExtensionListPlacementSchema = lazySchema(() => strictObject(
         `${RECORD_PAGE_BUILTIN_TABS.map((n) => `'${n}'`).join(', ')} are the record page's built-in tabs, placed by ` +
         'the extended object itself: a list placement names a child list this package brings.',
     })
-    .describe('The child list this package brings: a child object of this package that points at the extended object, or object.field.'),
+    .describe('The child list this package brings: a child object of this package that points at the extended object, or object.field for one of its relationships, or for a lookup this package\'s own extension of another package\'s child adds.'),
   after: z.string().regex(RELATED_LIST_ENTRY_PATTERN, { error: relatedListNameError(RELATED_LIST_ENTRY_NAME_MESSAGE) }).optional()
     .describe('Place it right after this tab: a relatedLists entry name of the extended object (a child object, object.field, or a built-in tab).'),
   before: z.string().regex(RELATED_LIST_ENTRY_PATTERN, { error: relatedListNameError(RELATED_LIST_ENTRY_NAME_MESSAGE) }).optional()
     .describe('Place it right before this tab. Write `after` or `before`, not both.'),
-  label: z.string().min(1).optional().describe("This list's title on the record page, as a relatedLists entry's label."),
+  label: z.string().min(1).optional().describe("This list's title on the record page, as a relatedLists entry's label. Where the extended object's relatedLists names the list itself, by the same name, its entry's own label wins; an entry that only covers it (the bare child for child.field, or one relationship for the bare child) keeps its own display and this label is not applied."),
   columns: z.array(z.string().min(1)).min(1).optional()
-    .describe("This list's columns, as field names of the child object, as a relatedLists entry's columns."),
+    .describe("This list's columns, as field names of the child object, as a relatedLists entry's columns. Where the extended object's relatedLists names the list itself, by the same name, its entry's own columns win; an entry that only covers it (the bare child for child.field, or one relationship for the bare child) keeps its own display and these columns are not applied."),
 }));
 
 /**
@@ -7004,10 +6834,14 @@ function objectExtensionPlaceDescription(): string {
     '`{ group: { key, label, … }, after | before }` — a field group of this extension\'s own (its `fields` may ' +
     'name only fields this extension adds, its `relatedList` only a child list of this package), right after ' +
     'or before a group of the extended object; `{ list, after | before, label?, columns? }` — a child list of ' +
-    'this package (a child object of the same package that points at the extended object, or object.field), ' +
+    'this package (a child object of the same package that points at the extended object, or object.field; ' +
+    'also child.field where this package\'s own extension of another package\'s child adds that lookup), ' +
     'right after or before a tab of the extended object (a relatedLists entry name, a built-in tab included), ' +
     'with that tab\'s own title and columns (each column a field of the child, judged as a relatedLists ' +
-    'entry\'s columns are). Write `after` or `before`, or neither for the end. An anchor may be an item another ' +
+    'entry\'s columns are; where the extended object\'s `relatedLists` names the list itself, by the same name, its own position, ' +
+    'label and columns win, and a `label` or `columns` its entry leaves out comes from this entry; an entry that ' +
+    'only covers it, the bare child for child.field or one relationship for the bare child, keeps its position ' +
+    'and display, and this entry\'s `label` and `columns` are not applied). Write `after` or `before`, or neither for the end. An anchor may be an item another ' +
     'placement brings, whatever order the two are written or registered in. An anchor nobody has puts the ' +
     'item at the end of its group, of the groups, or of the tabs (before the approvals ' +
     'and activity-stream tabs). Where the extended object\'s `relatedLists` holds the bare entry "*" (the ' +
@@ -7018,8 +6852,9 @@ function objectExtensionPlaceDescription(): string {
     'gives the same order. Placement arranges what the extended object declares: list placements apply when it ' +
     'declares `relatedLists`, group and field placements when it declares `fieldGroups`. Where it declares ' +
     'none, its automatic arrangement stays as it is and the item still shows there: the list in the automatic ' +
-    'tab order, with this entry\'s `label` and `columns` not applied either (write them on the child\'s own ' +
-    'lookup field as `relatedListTitle` / `relatedListColumns`, which apply on every parent), and the field ' +
+    'tab order, with this entry\'s `label` and `columns` not applied either (both apply, with the position, ' +
+    'once the extended object declares `relatedLists`: `["*"]` keeps every other list in the automatic order ' +
+    'and places this one first among them), and the field ' +
     'among the fields in declaration order, its `after` / `before` not applied. The boot log names each ' +
     'placement that did not apply, with the object and the package; `os validate` names it too when the ' +
     'extended object is in the same stack. A child list another package brings shows even when the extended object\'s `relatedLists` ' +
@@ -7027,7 +6862,8 @@ function objectExtensionPlaceDescription(): string {
     'tabs. An extension places only its own ' +
     'items: a field outside its own `fields` is refused here; a field the extended object declares (an owner ' +
     'field this extension redeclares for its display is still the owner\'s), a group key the extended object ' +
-    'declares, and a list (or a group\'s `relatedList`) that is not a child object of its package are refused ' +
+    'declares, and a list (or a group\'s `relatedList`) that is not a child object of its package (nor, for a ' +
+    'list, child.field for a lookup its own extension adds) are refused ' +
     'at `defineStack` where the objects are known; the merge skips each of them too, with a warning naming ' +
     'whose item it is. A ' +
     'group key another package\'s extension already adds is not refused: the merge adds it once and names the ' +
@@ -7395,6 +7231,101 @@ function objectExtensionRelatedListsDescription(): string {
 }
 
 /**
+ * [ADR-0168 D5 rows 2–4] Why an object takes no default visibility from an
+ * adjustment, or `undefined` when it takes one. Asked of the object as its
+ * app declares it (the owner's definition, or the object served), by the
+ * judge at save, by the registry fold (which leaves the key unapplied there,
+ * whatever it holds, ADR-0168 D4.7) and by the Setup door:
+ *
+ *  - `platform_object` — a platform object: `isSystem`, or a `sys_` name
+ *    ({@link isPlatformObjectSchema}, the sharing service's own reading);
+ *  - `controlled_by_parent` — the app declares the object a detail, whose
+ *    access follows its master;
+ *  - `no_owner_field` — the object carries no `owner_id` column, declared or
+ *    injected (`ownership: 'org' | 'none'`), so the sharing service's read and
+ *    write filters pass it through and a stored value would change nothing.
+ */
+export type ObjectDefaultVisibilityUnavailability = 'platform_object' | 'controlled_by_parent' | 'no_owner_field';
+
+/** See {@link ObjectDefaultVisibilityUnavailability}. Tolerant of an unparsed definition. */
+export function objectDefaultVisibilityUnavailability(object: unknown): ObjectDefaultVisibilityUnavailability | undefined {
+  if (typeof object !== 'object' || object === null || Array.isArray(object)) return undefined;
+  const def = object as Record<string, unknown>;
+  if (isPlatformObjectSchema(def)) return 'platform_object';
+  if (def.sharingModel === 'controlled_by_parent') return 'controlled_by_parent';
+  const fields = def.fields;
+  // The owner anchor is the injected-column plan's `owner_id`, or one the object declares itself.
+  const declaresOwner = typeof fields === 'object' && fields !== null && Object.prototype.hasOwnProperty.call(fields, 'owner_id');
+  if (!declaresOwner && !resolveInjectedSystemColumns(def).owner) return 'no_owner_field';
+  return undefined;
+}
+
+/**
+ * [ADR-0168 D5 rows 2–4] The sentence for an object that takes no default
+ * visibility from an adjustment: what the object is, why, and what to do. The
+ * ONE sentence: the item save (`objectExtensionItemRefusal`, `@objectstack/metadata-protocol`)
+ * and the Setup door (`@objectstack/runtime`) both answer it. A
+ * `controlled_by_parent` detail's sentence names its master
+ * ({@link detailMasterOf}), with the master object's label where `labelOf`
+ * answers one.
+ */
+export function objectDefaultVisibilityUnavailableMessage(
+  object: string,
+  reason: ObjectDefaultVisibilityUnavailability,
+  definition?: unknown,
+  labelOf?: (object: string) => string | undefined,
+): string {
+  if (reason === 'platform_object') {
+    return `Object '${object}' is a platform object: its default visibility is the platform's and takes no ` +
+      'adjustment (ADR-0168 D5). Grant or restrict access to it with permission sets instead.';
+  }
+  if (reason === 'controlled_by_parent') {
+    const master = detailMasterOf(definition);
+    const label = master === undefined ? undefined : labelOf?.(master);
+    const named = master === undefined
+      ? 'its master record'
+      : `its master '${label ?? master}'${label !== undefined && label !== master ? ` (${master})` : ''}`;
+    return `Object '${object}' follows ${named}: who sees one of its records is decided by who sees that master ` +
+      'record, so it has no default visibility of its own to adjust (ADR-0168 D5). ' +
+      `Adjust ${master === undefined ? 'the master object' : `'${master}'`} instead.`;
+  }
+  return `Object '${object}' has no owner field, so its records have no owner to restrict to and its default ` +
+    'visibility changes nothing (ADR-0168 D5). Restrict access to it with permission sets instead.';
+}
+
+/** The master a `controlled_by_parent` detail names: its first `master_detail` field's `reference`. */
+export function detailMasterOf(definition: unknown): string | undefined {
+  const fields = typeof definition === 'object' && definition !== null && !Array.isArray(definition)
+    ? (definition as { fields?: unknown }).fields
+    : undefined;
+  if (typeof fields !== 'object' || fields === null) return undefined;
+  for (const field of Object.values(fields as Record<string, { type?: unknown; reference?: unknown } | null>)) {
+    if (field !== null && typeof field === 'object' && field.type === 'master_detail' &&
+      typeof field.reference === 'string' && field.reference !== '') {
+      return field.reference;
+    }
+  }
+  return undefined;
+}
+
+/** [ADR-0168 D3.1] The extension's `sharingModel` description. */
+function objectExtensionSharingModelDescription(): string {
+  return (
+    'The default record visibility (OWD) of the extended object for internal members, as the customer sets ' +
+    'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`. ' +
+    'Tighter or wider than the app\'s value alike, it wins and is never compared with the app\'s (ADR-0168 ' +
+    'D2). Written only by the object extension of the paired `.custom` package of the App the object belongs ' +
+    'to, normally through Setup, which writes this key alone and drops a value equal to the app\'s. Any other ' +
+    'package is refused at publish, by `os validate` / `os build` and at install, and what reaches the ' +
+    'registry past those doors is not applied and is named in the boot log. Refused, and never applied, on a ' +
+    'platform object, on an object the app declares `controlled_by_parent`, and on an object with no owner ' +
+    'field. `controlled_by_parent` is not a value of it. A stored value that is not one of the three serves ' +
+    'the object `private` until the row is repaired or deleted (ADR-0168 D4.7). Removing the key, or ' +
+    'disabling the package, serves the app\'s value again.'
+  );
+}
+
+/**
  * Object Extension Entry — used in `objectExtensions` array.
  * Declares fields/config to merge into an existing object owned by another package.
  * 
@@ -7430,7 +7361,8 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
     // The merge in `objectql/src/engine.ts` copies EXACTLY the declared keys
     // (extend / fields / fieldPatches / label / pluralLabel / description /
     // validations / indexes / priority, and the paired `.custom` package's
-    // fieldGroups / relatedLists / actionLayout) onto the extension def.
+    // fieldGroups / relatedLists / actionLayout / [ADR-0168 D3.1] sharingModel)
+    // onto the extension def.
     // Anything else is not "unsupported yet" — there is no slot for it to
     // arrive through.
     actions:
@@ -7617,6 +7549,24 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
    * {@link objectExtensionRelatedListsDescription}.
    */
   relatedLists: z.array(ObjectExtensionRelatedListEntrySchema).optional().describe(objectExtensionRelatedListsDescription()),
+
+  /**
+   * [ADR-0168 D3.1] The extended object's default record visibility as the
+   * customer sets it, written by the object extension of the base's paired
+   * `.custom` package and by no other (`CUSTOM_ACCESS_KEYS`). Applied by role
+   * at the registry fold (`applyCustomSharingModel` in `@objectstack/objectql`),
+   * never as a scalar of the priority merge; refused for any other writer where
+   * `fieldGroups` is. `controlled_by_parent` is not a value of it. See
+   * {@link objectExtensionSharingModelDescription}.
+   */
+  sharingModel: z.enum(CUSTOM_SHARING_MODELS, {
+    error: (issue) => (issue.code === 'invalid_value'
+      ? `An object extension's \`sharingModel\` is one of ${CUSTOM_SHARING_MODELS.map((m) => `'${m}'`).join(', ')}: ` +
+        `${JSON.stringify(issue.input)} is not. \`controlled_by_parent\` is not a default visibility an ` +
+        'adjustment sets: a detail\'s access follows its master, and an object the app declares a detail takes ' +
+        'no adjustment (ADR-0168 D3.1).'
+      : undefined),
+  }).optional().describe(objectExtensionSharingModelDescription()),
 
   /** Merge priority. Higher number applied later (wins on conflict). Default: 200 */
   priority: z.number().int().min(0).max(999).default(200).describe('Merge priority (higher = applied later)'),

@@ -1,7 +1,5 @@
 # Upgrade — the layers in detail, worked examples and templates
 
-What `SKILL.md` does not hold, in the order of a run.
-
 ## 0 · Preflight
 
 ### Establish the FROM major — do not guess it
@@ -12,17 +10,25 @@ Three sources, in order of authority:
    checked by the boot handshake. Every scaffold and example writes the caret
    form (`engines: { protocol: '^19' }`), and an exact `'16.0.0'` is only a
    range of one.
-2. **The last `@objectstack/spec` major the project ever installed** — read the
+2. **The last `@objectstack/spec` release the project installed** — read the
    lockfile history (`git log -p pnpm-lock.yaml | grep -m5 '@objectstack/spec'`)
-   when the manifest is absent or stale.
+   when the manifest is absent, stale, or names no minor.
 3. **Ask.** A manifest that says 16 on a project last touched two years ago is a
    claim, not a measurement. The lower major is never the default because a
    default flip ([3.3](#33-validate)) stamps its constraint onto a source
    already past that major.
 
-Arriving several majors late is the designed-for case: `os migrate meta --from 16`
-replays every step in order, with no requirement to upgrade one major at a time —
-down to the chain's support floor, 16 today.
+`--from` takes `N`, `N.m` or `N.m.p`. A bare `N` reads as N's latest release
+and skips step N. `N.m` also replays the step-N entries first shipped after
+that release, then every later step: an app on 18.2 passes `--from 18.2`.
+The scaffold's `'^18'` names no minor; source 2 does. A bare-major run that
+skipped such entries counts them in one line, `… first shipped after 18.0
+may have been missed`, and names the rerun: run it unless the app was on the
+latest 18.x. `--json` omits the line.
+
+Several majors late is the designed-for case: `os migrate meta --from 16`
+replays every later step in one run, down to the chain's support floor, 16
+today.
 
 ### Make the work reviewable before you change anything
 
@@ -31,9 +37,8 @@ git checkout -b upgrade/protocol-19
 mkdir -p .upgrade
 ```
 
-The `.upgrade/` directory is the deliverable's workspace: the machine outputs
-and the human output (`REPORT.md`). Keeping them in the repo for the review and
-deleting them on merge is usual; decide it with the owner.
+Keeping `.upgrade/` in the repo for the review and deleting it on merge is
+usual; decide it with the owner.
 
 ### Re-install the skills from the moved catalog
 
@@ -123,12 +128,6 @@ os migrate meta --stored --apply --yes       # rewrite the rows
 
 `--stored` takes no `--from`: a stored row carries its own history, so the
 pass replays the whole chain.
-
-### Data migrations are not metadata migrations
-
-The run ends by naming each per-deployment data gate, what staying un-run
-costs, and that `--apply` is the only writing mode: read that output, do not
-re-derive it. Each runs against a deployment's own database.
 
 ## 2 · Semantic residue
 
@@ -250,8 +249,6 @@ Then sweep the project's `*.md` (READMEs, ADRs), comments, seed fixtures, and
 its AI conventions file, which the next agent loads before it writes anything.
 
 ## 3 · Acceptance
-
-Four artifacts. Three are machine-checked; the fourth is the one a human reads.
 
 ### 3.1 Typed
 
@@ -426,5 +423,6 @@ export const SupportBot = defineAgent({
 | `MigrationFloorError` | `--from` is older than the chain's support floor. | Upgrade to the floor by an older route first; the floor is a release-policy boundary, not an oversight. |
 
 Every `--json` failure above carries a stable `error` code to branch on:
-`stored_only_flag`, `missing_from_major`, `unsupported_from_major`,
-`confirmation_required`, `database_busy`.
+`stored_only_flag`, `missing_from_major`, `invalid_from` (a `--from` such as
+`^18` or `18.x`), `unsupported_from_major`, `confirmation_required`,
+`database_busy`.

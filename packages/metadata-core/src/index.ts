@@ -200,6 +200,14 @@ export {
     type PlatformReservedInstalledPackage,
 } from './platform-reserved-markers.js';
 
+// [#40333, ADR-0146 D3] The organization customization package as the doors
+// meet it — which installed package is it (id AND namespace), and the five
+// acts every door refuses on it, one sentence each. Here beside the reserved
+// markers, whose id exemption it shares, so the runtime's HTTP doors, the
+// protocol's primitives, the registry's boot seed and the package service's
+// hydration ask one predicate.
+export * from './organization-customization-package.js';
+
 // [ADR-0141, ADR-0150 D3 · epic #31527 child R2] A package's declared
 // dependency closure — the one walk the save door, the runtime authoring gate,
 // Studio's object pickers and the package-scoped resolution rule all read
@@ -216,3 +224,9 @@ export * from './package-closure.js';
 // runtime) judges a bare name by the one rule the runtime resolves it with.
 // `@objectstack/core` re-exports every name, so its public API is unchanged.
 export * from './package-scoped-resolution.js';
+
+// [ADR-0150 D3, ADR-0164 D1] Which skill each name in a customer agent's
+// `skills[]` means — the one judgement the publish door (`@objectstack/lint`),
+// Studio's skill picker and the hosted run share, so an agent the door admits
+// never fails a run on a skill that does not resolve.
+export * from './agent-skill-resolution.js';

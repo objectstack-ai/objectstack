@@ -10,7 +10,7 @@ import {
   UNMANAGED_INSTALL_REFUSING_DISPOSITIONS,
   unmanagedInstallValueCarries,
 } from './kernel/unmanaged-install';
-import { PLURAL_TO_SINGULAR, pluralToSingular } from './meta-spelling/manifest-collection-spelling';
+import { pluralToSingular } from './meta-spelling/manifest-collection-spelling';
 import { findNamespaceObjectNameClashes, namespacedHoldersMeet, validateObjectNamespacePrefix } from './kernel/namespace-prefix';
 import { validateNamespaceNotAddressLiteral } from './kernel/address-grammar';
 import { PLATFORM_CAPABILITY_TOKENS, RETIRED_PLATFORM_CAPABILITY_GUIDANCE } from './kernel/platform-capabilities';
@@ -88,10 +88,14 @@ import { JobSchema } from './system/job.zod';
 
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
+import { PositionExtensionSchema } from './identity/position-extension.zod';
+import { AUDIENCE_ANCHOR_POSITIONS } from './identity/position.zod';
+import { BUILTIN_IDENTITY_NAMES } from './identity/builtin-identity-names';
 import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-from';
 import { PermissionSetSchema, findHierarchyScopeGrants } from './security/permission.zod';
 import { judgePermissionSetOwnerBinding } from './security/permission-set-owner-binding';
 import { judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from './kernel/collection-item-owner-stamp';
+import { isCustomizationPackage } from './kernel/customization-package';
 import { refuseAuthoredToolPlatformStamp } from './ai/tool-platform-stamp';
 import { CapabilityDeclarationSchema } from './security/capabilities';
 import { SharingRuleSchema } from './security/sharing.zod';
@@ -466,6 +470,110 @@ interface VisibleObjectExtension {
   /** `ext.priority ?? 200`, the registry's own default (`engine.ts`, the `objectExtensions` loop). */
   readonly priority: number;
   readonly fields: Record<string, unknown>;
+}
+
+/**
+ * [ADR-0168 D3] Who writes a position extension: only an app's paired
+ * `.custom` package. A package that is not a pair (`<base>.custom`, ADR-0146
+ * D3) carrying `positionExtensions` is refused here, at the build — the same
+ * refusal the install and the item doors give — so `os validate` / `os build`
+ * say it before anything is published. Whether the pair's base declares the
+ * targeted position is the install's question: the build sees one package.
+ *
+ * Judged per package: the stack's own `manifest.id` for its top level, and
+ * each `packages[i].manifest.id` for that body.
+ *
+ * Each entry of a pair is judged too, by the rules of ADR-0168 D3.2 the body
+ * shows by itself ({@link positionExtensionBodyIssues}); the rules that need the
+ * app's declaration and the installed sets are the item doors' judge
+ * (`protocol-position-extension-item.ts`), which asks these again.
+ */
+function applyPositionExtensionPairGate(
+  config: { manifest?: unknown; positionExtensions?: unknown; packages?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const judge = (body: Record<string, unknown> | undefined, id: unknown, path: (string | number)[]): void => {
+    const entries = body?.positionExtensions;
+    if (!Array.isArray(entries) || entries.length === 0) return;
+    if (isCustomizationPackage(id)) {
+      entries.forEach((entry: unknown, i: number) => {
+        for (const issue of positionExtensionBodyIssues(asRecord(entry))) {
+          ctx.addIssue({ code: 'custom', path: [...path, i, ...issue.path], message: issue.message });
+        }
+      });
+      return;
+    }
+    const named = typeof id === 'string' && id !== '' ? `package '${id}'` : 'a package with no `manifest.id`';
+    ctx.addIssue({
+      code: 'custom',
+      path,
+      message: `\`positionExtensions\` are written only by an app's paired \`.custom\` package (ADR-0168 D3), and ${named} `
+        + 'is not one. Move these entries into the pair of the app that declares each position '
+        + '(`<app id>.custom`), or delete them.',
+    });
+  };
+  judge(config as Record<string, unknown>, asRecord(config.manifest)?.id, ['positionExtensions']);
+  if (Array.isArray(config.packages)) {
+    config.packages.forEach((entry: unknown, i: number) => {
+      const body = asRecord(asRecord(entry)?.manifest);
+      judge(body, body?.id, ['packages', i, 'manifest', 'positionExtensions']);
+    });
+  }
+}
+
+const UNADJUSTABLE_POSITIONS: ReadonlySet<string> = new Set<string>([...AUDIENCE_ANCHOR_POSITIONS, ...BUILTIN_IDENTITY_NAMES]);
+
+/**
+ * [ADR-0168 D3.2] The rules a `positionExtensions` entry shows by itself:
+ *
+ *  - the target is not a built-in audience anchor (`everyone`, `guest`) or a
+ *    reserved built-in identity — those positions are the platform's (D5 row 2);
+ *  - an added set is listed once (by name: a position names each set once),
+ *    and is not also removed;
+ *  - at least one list says something: an adjustment of nothing is no
+ *    adjustment — deleting the entry is what restores the app's declaration.
+ *
+ * A malformed entry is the element schema's to refuse; this reads only what
+ * it can.
+ */
+function positionExtensionBodyIssues(entry: Record<string, unknown> | undefined): Array<{ path: (string | number)[]; message: string }> {
+  if (entry === undefined || typeof entry.extend !== 'string') return [];
+  const issues: Array<{ path: (string | number)[]; message: string }> = [];
+  const target = entry.extend;
+  if (UNADJUSTABLE_POSITIONS.has(target)) {
+    issues.push({
+      path: ['extend'],
+      message: `Position '${target}' is a built-in position of the platform and no position extension adjusts it `
+        + '(ADR-0168 D5). Give its holders a permission set through a position an app declares instead.',
+    });
+  }
+  const added = Array.isArray(entry.addSets) ? entry.addSets : [];
+  const removed = new Set((Array.isArray(entry.removeSets) ? entry.removeSets : []).filter((n): n is string => typeof n === 'string'));
+  const seen = new Set<string>();
+  added.forEach((set: unknown, i: number) => {
+    const name = typeof set === 'object' && set !== null ? (set as { name?: unknown }).name : undefined;
+    if (typeof name !== 'string') return;
+    if (seen.has(name)) {
+      issues.push({ path: ['addSets', i], message: `Permission set '${name}' is added twice. List it once.` });
+      return;
+    }
+    seen.add(name);
+    if (removed.has(name)) {
+      issues.push({ path: ['addSets', i], message: `Permission set '${name}' is both added and removed. Keep it in one list.` });
+    }
+  });
+  if (added.length === 0 && removed.size === 0) {
+    issues.push({
+      path: [],
+      message: `The position extension of '${target}' adds and removes nothing. Delete it instead: `
+        + 'deleting the extension is what returns the app\'s own permission sets.',
+    });
+  }
+  return issues;
 }
 
 /**
@@ -988,6 +1096,24 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
     .superRefine(refuseDishonestPositionRenamedFrom)
     .optional()
     .describe('Positions — flat capability-distribution groups (ADR-0090 D3)'),
+  /**
+   * [ADR-0168 D3.2] Position Extensions: the permission sets a customer adds to
+   * or removes from an installed app's position, carried by the app's paired
+   * `.custom` package (one entry per position, keyed by `extend`). Only the
+   * pair declares them; any other package is refused at the build and at the
+   * install.
+   *
+   * @example
+   * ```ts
+   * positionExtensions: [{
+   *   extend: 'crm_sales_rep',
+   *   addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }],
+   * }]
+   * ```
+   */
+  positionExtensions: z.array(PositionExtensionSchema).optional().describe(
+    'Permission sets added to or removed from installed apps\' positions (the app\'s paired `.custom` package only)',
+  ),
   /**
    * Permission Sets — the ADR-0090 app-category collection.
    *
@@ -1723,6 +1849,7 @@ export const COMPOSE_KEY_DISPOSITIONS = Object.freeze({
   docs: 'concat',
   books: 'concat',
   positions: 'concat',
+  positionExtensions: 'concat',
   permissions: 'concat',
   capabilities: 'concat',
   sharingRules: 'concat',
@@ -2438,7 +2565,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(applyPermissionSetOwnerBindingGate)
   .superRefine(applyCollectionItemOwnerStampGate)
   .superRefine(refuseAuthoredToolPlatformStamp)
-  .superRefine(applyControlledByParentExtensionGate));
+  .superRefine(applyControlledByParentExtensionGate)
+  .superRefine(applyPositionExtensionPairGate));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
@@ -2909,8 +3037,8 @@ function validateUnmanagedInstallMode(config: ObjectStackDefinition): string[] {
   const findings: string[] = [];
   const judge = (value: unknown, key: string, where: string): void => {
     if (!unmanagedInstallValueCarries(value)) return;
-    const type = PLURAL_TO_SINGULAR[key];
-    if (type !== undefined) {
+    const type = pluralToSingular(key);
+    if (type !== key) {
       if (RUNTIME_UNCREATABLE_TYPES.has(type)) {
         const count = Array.isArray(value) ? value.length : Object.keys(value as object).length;
         findings.push(
@@ -3357,7 +3485,7 @@ function collectDuplicateFunctionNameErrors(config: ObjectStackDefinition): stri
  * The identity is the string the registrars key an entry by: `name` for 26
  * collections, the `(name, locale)` pair for `emailTemplates` (an i18n bundle
  * is one name across several locales), the extended object (`extend`) for
- * `objectExtensions`, and for `views` the slot every registrar files the entry
+ * `objectExtensions`, the adjusted position (`extend`) for `positionExtensions`, and for `views` the slot every registrar files the entry
  * under — an aggregated container under the object it binds to
  * ({@link deriveViewContainerObject}), any other entry under its own `name`,
  * falling back to the same derivation.
@@ -3533,6 +3661,18 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
       'The runtime applies one extension of a target object per package, so only the last of these ' +
       "entries' fields register and the others' are silently dropped.",
     remedy: (object) => `Merge them into a single \`objectExtensions\` entry for '${object}'.`,
+  },
+  positionExtensions: {
+    identity: (entry) => {
+      if (!entry || typeof entry !== 'object') return undefined;
+      const extend = (entry as { extend?: unknown }).extend;
+      return typeof extend === 'string' && extend ? extend : undefined;
+    },
+    subject: (position) => `Position extension of '${position}'`,
+    consequence: () =>
+      'The runtime keeps one adjustment of a position per package, so only the last of these entries '
+      + 'is applied and the others are silently dropped.',
+    remedy: (position) => `Merge them into a single \`positionExtensions\` entry for '${position}'.`,
   },
 } satisfies Partial<Record<keyof ObjectStackDefinition, SameStackEntryIdentity>>);
 
@@ -4967,6 +5107,9 @@ function collectRelatedListNameErrors(
   return errors;
 }
 
+/** [#41664] Shared-lookup placement warnings already printed this process (warn-once, as the notices below). */
+const warnedSharedLookupPlacements = new Set<string>();
+
 /**
  * [#35901] An object extension places only what its own package brings
  * (`ObjectExtensionSchema.place`). The parse judges fields and the entry's
@@ -4979,7 +5122,10 @@ function collectRelatedListNameErrors(
  *    object (a `lookup` / `master_detail` field whose `reference` is it, or
  *    the one `object.field`). A child the body does not define belongs to the
  *    extended object's package or to another one, and is that owner's to
- *    arrange;
+ *    arrange, except (#41412) a list placement's `child.field` where THIS
+ *    body's extension of `child` adds `field`, a lookup / master_detail to
+ *    the extended object the child's owner does not declare: that
+ *    relationship, and so its list, is this package's;
  *  - a placed group's `key` must not be one of the extended object's own
  *    group keys, where this stack defines that object: the group would be
  *    the owner's, which an extension does not arrange.
@@ -5017,6 +5163,24 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
     }
   }
 
+  // [#41664] Every body that adds `field` to `child` through an extension: the
+  // registry serves such a field from ONE of them (the first in fold order), and
+  // a list placement of `child.field` applies only for that one.
+  const fieldAdders = new Map<string, string[]>();
+  for (const { body, at } of bodies) {
+    if (!Array.isArray(body.objectExtensions)) continue;
+    for (const ext of body.objectExtensions) {
+      const record = asRecord(ext);
+      if (!record || typeof record.extend !== 'string') continue;
+      for (const field of Object.keys(asRecord(record.fields) ?? {})) {
+        const key = `${record.extend}.${field}`;
+        const list = fieldAdders.get(key) ?? [];
+        if (!list.includes(at)) list.push(at);
+        fieldAdders.set(key, list);
+      }
+    }
+  }
+
   const errors: string[] = [];
   for (const { body, at } of bodies) {
     if (!Array.isArray(body.objectExtensions)) continue;
@@ -5030,10 +5194,17 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
         }
       }
     }
+    // [#41412] …and the fields this body's extensions add to an object it does
+    // not define: a lookup it adds there makes `child.field` a list it brings.
+    const addedElsewhere = new Map<string, Record<string, unknown>>();
     for (const ext of body.objectExtensions) {
       const record = asRecord(ext);
-      if (!record || typeof record.extend !== 'string' || !own.has(record.extend)) continue;
-      own.set(record.extend, { ...own.get(record.extend), ...asRecord(record.fields) });
+      if (!record || typeof record.extend !== 'string') continue;
+      if (own.has(record.extend)) {
+        own.set(record.extend, { ...own.get(record.extend), ...asRecord(record.fields) });
+      } else {
+        addedElsewhere.set(record.extend, { ...addedElsewhere.get(record.extend), ...asRecord(record.fields) });
+      }
     }
 
     body.objectExtensions.forEach((ext: unknown, j: number) => {
@@ -5045,16 +5216,26 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
           .map((g) => asRecord(g)?.key)
           .filter((key): key is string => typeof key === 'string'),
       );
-      const judgeList = (name: string, where: string): void => {
+      const judgeList = (name: string, where: string, takesAddedLookup: boolean): void => {
         const dot = name.indexOf('.');
         const child = dot === -1 ? name : name.slice(0, dot);
         const field = dot === -1 ? undefined : name.slice(dot + 1);
-        const fields = own.get(child);
+        // [#41412] A list placement may also name `child.field` where this
+        // body's own extension of `child` adds `field` (the child's owner does
+        // not declare it): the relationship is this package's, so its list is.
+        const added = takesAddedLookup && field !== undefined && !own.has(child)
+          && !Object.prototype.hasOwnProperty.call(asRecord(definedAnywhere.get(child)?.fields) ?? {}, field)
+          ? asRecord(addedElsewhere.get(child))
+          : undefined;
+        const fields = own.get(child) ?? (added !== undefined && field !== undefined && field in added ? added : undefined);
         if (!fields) {
           errors.push(
             `${at}objectExtensions[${j}] (extending '${target}') ${where} names '${name}', which is not a child ` +
-              'object this package defines: an extension places only a child list its own package brings. The ' +
-              `lists of '${target}' and of other packages are arranged by their owners. Define '${child}' in this ` +
+              'object this package defines: an extension places only a child list its own package brings' +
+              (takesAddedLookup
+                ? ` (a child object it defines, or child.field where its own extension of that child adds the lookup to '${target}')`
+                : '') +
+              `. The lists of '${target}' and of other packages are arranged by their owners. Define '${child}' in this ` +
               'package, or remove the placement.',
           );
           return;
@@ -5071,7 +5252,27 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
               `field whose reference is '${target}', so it is no child list of '${target}'. Point a field of ` +
               `'${child}' at '${target}', or remove the placement.`,
           );
+          return;
         }
+        // [#41664] Accepted through a lookup this body ADDS: when another body
+        // of the stack adds the same field to the child, the registry serves the
+        // field from the first of them in fold order and skips the others'
+        // placement at boot. A warning, never a refusal: which body folds first
+        // is the boot's (priority, then registration order), not the stack's.
+        const others = own.has(child) || added === undefined || field === undefined
+          ? []
+          : (fieldAdders.get(`${child}.${field}`) ?? []).filter((other) => other !== at);
+        if (others.length === 0) return;
+        const warning =
+          `defineStack: ${at}objectExtensions[${j}] (extending '${target}') ${where} names '${name}', a lookup ` +
+          `this package adds to '${child}', but ${others.map((other) => (other === '' ? 'the top level' : `'${other.slice(0, -1)}'`)).join(', ')} ` +
+          `also add${others.length === 1 ? 's' : ''} '${field}' to '${child}'. The registry serves that field from the first of ` +
+          'them in fold order, and only that package\'s placement of the list applies: this one is skipped at boot ' +
+          'when another package folds first (the boot log names it). Add the lookup in one package only, or give ' +
+          'each package a field name of its own.';
+        if (warnedSharedLookupPlacements.has(warning)) return;
+        warnedSharedLookupPlacements.add(warning);
+        console.warn(warning);
       };
       const targetFields = asRecord(definedAnywhere.get(target)?.fields) ?? {};
       const judgeOwnerField = (name: unknown, where: string): void => {
@@ -5086,14 +5287,14 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
       (record.place as unknown[]).forEach((entry: unknown, k: number) => {
         const placement = asRecord(entry);
         if (!placement) return;
-        if (typeof placement.list === 'string') judgeList(placement.list, `place[${k}].list`);
+        if (typeof placement.list === 'string') judgeList(placement.list, `place[${k}].list`, true);
         judgeOwnerField(placement.field, `place[${k}]`);
         const group = asRecord(placement.group);
         if (!group) return;
         if (Array.isArray(group.fields)) {
           group.fields.forEach((name: unknown, f: number) => judgeOwnerField(name, `place[${k}].group.fields[${f}]`));
         }
-        if (typeof group.relatedList === 'string') judgeList(group.relatedList, `place[${k}].group.relatedList`);
+        if (typeof group.relatedList === 'string') judgeList(group.relatedList, `place[${k}].group.relatedList`, false);
         if (typeof group.key === 'string' && targetGroups.has(group.key)) {
           errors.push(
             `${at}objectExtensions[${j}] (extending '${target}') place[${k}] adds group '${group.key}', which is ` +

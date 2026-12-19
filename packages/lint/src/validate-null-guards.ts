@@ -103,9 +103,13 @@
  * and `requiredWhen` rows since #34196, which measured `organization_id` null
  * when the rules run on every create (the driver fills it afterwards) and
  * `owner_id` / `created_by` null on a system write. The five `_sync_`
- * provenance columns of a `managedBy: 'synced'` object are judged at the flow
- * and hook rows only: the validation-rule and `requiredWhen` rows leave them
- * out, unmeasured there (`RULE_SITE_UNMEASURED_COLUMNS`).
+ * provenance columns of a `managedBy: 'synced'` object are judged at every
+ * covered row and none is left out (#41005): `_sync_source`,
+ * `_sync_external_id`, `_sync_pulled_at`, `_sync_run_id` and
+ * `_sync_deleted_at` are all kept, measured `null` where a condition reads
+ * them — all five on a row a system-context write (not the pull) created,
+ * `_sync_run_id` on a pull no ledger keeps the run of, `_sync_deleted_at` on
+ * every row no delete has marked.
  *
  * The three exclusions that are *not* self-evident, and the one covered row
  * whose wiring is not either, spelled out because a surface excluded without
@@ -326,7 +330,9 @@
  *    field-existence / bare-reference verdicts, which it never did before.
  */
 
-import { parseCelToAst } from '@objectstack/formula';
+import { analyzeRelationshipTraversals, parseCelToAst } from '@objectstack/formula';
+import { injectedSystemColumnDefs, isInjectedColumnDefinition, referenceTargetOf } from '@objectstack/spec/data';
+import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { CelAstNode } from '@objectstack/formula';
 
 /**
@@ -819,5 +825,165 @@ export function nullGuardMessage(
     `${OUTCOME_CLAUSE[outcome]}. ` +
     `The predicate compares a value that is null. ${NULL_GUARD_HINT}` +
     (finding.operand.startsWith('previous.') ? PREVIOUS_GUARD_CLAUSE(finding.operand) : '')
+  );
+}
+
+/**
+ * [#41833] A validation rule that reads THROUGH a nullable reference
+ * (`record.parent.name`) without a guard the engine honours.
+ *
+ * The operator null guard above judges a value the predicate compares; a hop
+ * faults earlier and wider. ObjectQL resolves every one-hop read a rule makes
+ * BEFORE it evaluates the predicate (`resolveTraversalScope` in
+ * `rule-validator.ts`), and on a write where the reference is empty there is
+ * no related record to read, so the write is refused ("no single related
+ * record") whichever operator reads the hop: measured on the engine with an
+ * optional lookup empty, `record.parent.name > 'a'`, `== 'x'`, `!= 'x'` and
+ * `has(record.parent.name)` all refused, and so did a read through an injected
+ * reference a system write leaves empty (`owner_id`, `created_by`) or that the
+ * rules read before the driver fills it (`organization_id`).
+ *
+ * No guard inside the same predicate helps: the hop is resolved before any
+ * `&&` / `||` short-circuits, and `record.parent != null && record.parent.name
+ * ...` reads `parent` both as a value and through the relationship, which the
+ * engine refuses on every write (the shared validator's traversal-conflict
+ * finding, so such a reference is left to it here). The guard the engine
+ * honours is a `conditional` rule whose `when` proves the reference set on
+ * the branch that reads through it: `then` under `when: record.parent !=
+ * null`, `otherwise` under `when: record.parent == null`, measured to accept
+ * the empty write and judge the set one. {@link enclosingGuardKeys} reads those
+ * proofs down the chain of enclosing `conditional`s.
+ *
+ * Judged only where a hop is served — a validation rule's `condition` and
+ * `when`, top level and nested. A field rule (`requiredWhen` and its
+ * siblings) is refused for reading through a reference at all, and a formula
+ * `expression` reads null through an empty reference rather than refusing.
+ */
+export interface NullableHopFinding {
+  /** The reference field read through, e.g. `parent`. */
+  field: string;
+  /** The related fields read through it, sorted, e.g. `['name']`. */
+  columns: string[];
+  /** The reference is a column the platform injects, which the author cannot make required. */
+  injected: boolean;
+}
+
+/** An enclosing `conditional` rule's `when` source, and the branch the judged predicate sits in. */
+export interface EnclosingWhen {
+  whenSource: string | undefined;
+  branch: 'then' | 'otherwise';
+}
+
+/**
+ * object name → its single-valued references a validation rule can read empty
+ * (the `nullable` index the rule site judges, the injected columns included),
+ * each mapped to whether it is the column the platform injects. A list-valued
+ * reference and a hop into the stored-metadata-body family are refused by
+ * their own checks, so neither is here. Read lazily, per object, the first
+ * time one of its rules is judged: an object no rule is judged on is never
+ * read here, so a carrier the spec cannot read is refused by the pass that
+ * owns that verdict.
+ */
+export function nullableReferenceReader(
+  objects: ReadonlyArray<Record<string, unknown>>,
+  fieldsOf: (obj: Record<string, unknown>) => Array<[string, Record<string, unknown>]>,
+  nullable: ReadonlyMap<string, ReadonlySet<string>>,
+  listValued: ReadonlyMap<string, readonly string[]>,
+): (objectName: string) => ReadonlyMap<string, boolean> {
+  const idx = new Map<string, Map<string, boolean>>();
+  return (objectName) => {
+    let refs = idx.get(objectName);
+    if (refs) return refs;
+    refs = new Map();
+    idx.set(objectName, refs);
+    const obj = objects.find((o) => o.name === objectName);
+    const names = nullable.get(objectName);
+    if (!obj || !names) return refs;
+    const own = new Map(fieldsOf(obj));
+    const injectedDefs = injectedSystemColumnDefs(obj);
+    for (const fname of names) {
+      const def = own.get(fname) ?? injectedDefs[fname];
+      const target = def ? referenceTargetOf(def)?.trim() : undefined;
+      if (!def || !target || isStoredMetadataBodyObject(target) || listValued.get(objectName)?.includes(fname)) continue;
+      const injected = injectedDefs[fname];
+      refs.set(fname, injected !== undefined && isInjectedColumnDefinition(def, injected));
+    }
+    return refs;
+  };
+}
+
+/**
+ * The guard keys (`record.<field>`) the enclosing `conditional`s prove
+ * non-null on the branch the judged predicate sits in: a `then` runs when its
+ * `when` is TRUE, an `otherwise` when it is FALSE, and the proofs of every
+ * level down the chain hold together.
+ */
+export function enclosingGuardKeys(enclosing: readonly EnclosingWhen[]): Set<string> {
+  const keys = new Set<string>();
+  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE };
+  for (const { whenSource, branch } of enclosing) {
+    const ast = whenSource?.trim() ? parseCelToAst(whenSource) : null;
+    if (!ast) continue;
+    for (const key of branch === 'then' ? truthGuards(ast, r) : falseGuards(ast, r)) keys.add(key);
+  }
+  return keys;
+}
+
+/**
+ * Every reference in `nullableReferences` the source reads through one hop on
+ * the `record` root, unless `presumed` (the enclosing `when`s' proofs) holds
+ * `record.<field>`. A reference also read as a value, or read more than one hop
+ * deep, is left to the traversal checks that refuse it on every write.
+ * Returns `[]` for a source that does not parse.
+ */
+export function findUnguardedNullableHops(
+  source: string,
+  opts: { nullableReferences: ReadonlyMap<string, boolean>; presumed?: ReadonlySet<string> },
+): NullableHopFinding[] {
+  if (typeof source !== 'string' || !source.trim() || opts.nullableReferences.size === 0) return [];
+  const analysis = analyzeRelationshipTraversals(source, 'record');
+  if (!analysis) return [];
+  const findings: NullableHopFinding[] = [];
+  for (const [field, columns] of analysis.traversals) {
+    const injected = opts.nullableReferences.get(field);
+    if (injected === undefined) continue;
+    if (analysis.bareFields.has(field) || analysis.multiHopFields.has(field)) continue;
+    if (opts.presumed?.has(`record.${field}`)) continue;
+    findings.push({ field, columns: [...columns].sort(), injected });
+  }
+  return findings;
+}
+
+/**
+ * The finding's message: the reference, why it can be empty, what the engine
+ * does then, why an in-predicate test is no guard, and the two repairs in the
+ * engine's own guard spelling (`referenceGuardRepair`). An injected reference
+ * cannot be made required, so only the `conditional` repair is offered for
+ * one. `outcome`: an advisory rule (`'fail-open'`) is skipped on that write
+ * rather than refusing it.
+ */
+export function nullableHopMessage(
+  subject: string,
+  objectName: string | undefined,
+  finding: NullableHopFinding,
+  outcome: Extract<NullGuardOutcome, 'fail-closed' | 'fail-open'>,
+): string {
+  const { field } = finding;
+  const owner = objectName ? `'${objectName}'` : 'this object';
+  const columns = finding.columns.map((c) => `'${c}'`).join(', ');
+  const why = finding.injected
+    ? `\`${field}\` is a reference the platform injects on ${owner}, and a write can leave it empty when the rule runs`
+    : `${owner} declares \`${field}\` as an optional reference (no \`required: true\`, no \`defaultValue\`)`;
+  const consequence = outcome === 'fail-open'
+    ? 'the rule is skipped on that write: it is advisory, so the write proceeds and its advisory never fires'
+    : 'the write is refused before the rule is evaluated ("no single related record")';
+  return (
+    `${subject} reads ${columns} through \`record.${field}\`, and ${why}. On a write where \`${field}\` is ` +
+    `empty there is no related record to read, so ${consequence} — whichever operator reads it, \`==\` included. ` +
+    `A test inside the same predicate is no guard: the hop is resolved before the predicate is evaluated, and ` +
+    `\`record.${field} != null && ...\` reads \`${field}\` both as a value and through the relationship, which is ` +
+    `refused on every write. To skip the rule while \`${field}\` is empty, make it the \`then\` of a \`conditional\` ` +
+    `rule whose \`when\` is \`record.${field} != null\`.` +
+    (finding.injected ? '' : ` To refuse an empty \`${field}\`, make \`${field}\` required (\`required: true\`).`)
   );
 }

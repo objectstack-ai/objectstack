@@ -232,6 +232,318 @@ describe('the API binding\'s panel titles read the page\'s language (objectui#12
   });
 });
 
+describe('the API binding\'s quiet face: `face: \'quiet\'` (objectstack#41762)', () => {
+  beforeEach(() => {
+    ComponentRegistry.register('api-probe', ApiProbe);
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister?.('api-probe');
+  });
+
+  const quietBinding = (url: string, extra: Record<string, unknown> = {}) =>
+    ({ provider: 'api', read: { url }, path: 'data', face: 'quiet', ...extra }) as ElementApiDataSource;
+  const renderIn = (language: string, schema: ApiProbeNode, apiFetch: ApiFetch) =>
+    render(
+      <I18nProvider persistLanguage={false} config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <SchemaRendererContext.Provider value={{ dataSource: null as DataSource | null, apiFetch }}>
+          <SchemaRenderer schema={schema} />
+        </SchemaRendererContext.Provider>
+      </I18nProvider>,
+    );
+
+  it('draws an inline muted placeholder while the read is in flight: no loading block', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    renderWithFetch(
+      { type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-quiet'), properties: { content: '${data.members.count}' } },
+      apiFetch,
+    );
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face.tagName).toBe('SPAN');
+    expect(face).toHaveAttribute('data-state', 'loading');
+    expect(face).toHaveAttribute('aria-busy', 'true');
+    expect(face.querySelector('[aria-hidden="true"]')?.textContent).toBe('\u2014');
+    expect(screen.queryByTestId('api-probe-resolving-view')).toBeNull();
+    expect(screen.queryByTestId('api-probe')).toBeNull();
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.getByTestId('api-probe-content').textContent).toBe('3'));
+    expect(screen.queryByTestId('api-probe-datasource-quiet')).toBeNull();
+  });
+
+  it('draws the same placeholder on a failed read, with no alert, and keeps the failure as its accessible text', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({ error: 'nope' }, 503));
+    renderWithFetch({ type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-quiet-503') }, apiFetch);
+    await waitFor(() => expect(screen.getByTestId('api-probe-datasource-quiet')).toHaveAttribute('data-state', 'error'));
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face.querySelector('[aria-hidden="true"]')?.textContent).toBe('\u2014');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('api-probe-datasource-error')).toBeNull();
+    // Discoverable, quietly: the hover title and the screen-reader text name the failure.
+    expect(face.getAttribute('title')).toContain('503');
+    expect(face.querySelector('.sr-only')?.textContent).toContain('503');
+    expect(screen.queryByTestId('api-probe')).toBeNull();
+  });
+
+  it('draws the placeholder for a refused binding, naming the refusal, and sends no request', () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse(HOME));
+    renderWithFetch(
+      { type: 'api-probe', dataSource: quietBinding('https://evil.example/api/v1/cloud/home') },
+      apiFetch,
+    );
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face).toHaveAttribute('data-state', 'refused');
+    expect(face.getAttribute('title')).toContain('same-origin');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('titles the failure in the page\'s language', async () => {
+    renderIn(
+      'zh-CN',
+      { type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-quiet-zh-503') },
+      vi.fn<ApiFetch>(async () => jsonResponse({}, 503)),
+    );
+    await waitFor(() => expect(screen.getByTestId('api-probe-datasource-quiet')).toHaveAttribute('data-state', 'error'));
+    const face = screen.getByTestId('api-probe-datasource-quiet');
+    expect(face.getAttribute('title')).toMatch(/^无法读取此组件的 API 数据源/);
+    expect(face.querySelector('.sr-only')?.textContent).toMatch(/^无法读取此组件的 API 数据源/);
+  });
+
+  it('still precedes `visibleWhen`: the placeholder stands while the read is in flight, then the predicate decides', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    renderWithFetch(
+      {
+        type: 'api-probe',
+        dataSource: quietBinding('/api/v1/cloud/home-quiet-hidden'),
+        visibleWhen: '${data.members.count > 5}',
+        properties: { content: 'shown' },
+      },
+      apiFetch,
+    );
+    expect(screen.getByTestId('api-probe-datasource-quiet')).toBeInTheDocument();
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.queryByTestId('api-probe-datasource-quiet')).toBeNull());
+    expect(screen.queryByTestId('api-probe')).toBeNull();
+  });
+
+  it('CONTROL: `face: \'panel\'` and an omitted face keep today\'s loading block and error panel', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({}, 503));
+    renderWithFetch(
+      { type: 'api-probe', dataSource: quietBinding('/api/v1/cloud/home-panel-503', { face: 'panel' }) },
+      apiFetch,
+    );
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByTestId('api-probe-datasource-quiet')).toBeNull();
+    expect(await screen.findByTestId('api-probe-datasource-error')).toHaveAttribute('role', 'alert');
+  });
+});
+
+/**
+ * A block that draws its own figure beside static copy, such as a labelled
+ * stat, declares `drawsQuietFace` on its registration: the quiet branch hands
+ * it the binding's state instead of replacing it with the dash.
+ */
+function OwnFaceProbe({
+  schema,
+  elementApiPending,
+}: {
+  schema: { properties?: Record<string, unknown> };
+  elementApiPending?: { state: string; message?: string; face: React.ReactNode };
+}) {
+  return (
+    <div data-testid="own-face-probe">
+      <span data-testid="own-face-probe-label">{String(schema.properties?.label ?? '')}</span>
+      <span data-testid="own-face-probe-state">{elementApiPending?.state ?? 'ready'}</span>
+      <span data-testid="own-face-probe-message">{elementApiPending?.message ?? ''}</span>
+      <span data-testid="own-face-probe-value">
+        {elementApiPending ? elementApiPending.face : String(schema.properties?.value ?? '')}
+      </span>
+    </div>
+  );
+}
+
+describe('a block that draws the quiet face itself (objectstack#41762)', () => {
+  beforeEach(() => {
+    ComponentRegistry.register('own-face-probe', OwnFaceProbe, { drawsQuietFace: true });
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister?.('own-face-probe');
+  });
+
+  const quiet = (url: string, extra: Record<string, unknown> = {}) =>
+    ({ provider: 'api', read: { url }, path: 'data', face: 'quiet', ...extra }) as ElementApiDataSource;
+  const node = (dataSource: ElementApiDataSource, extra: Record<string, unknown> = {}) =>
+    ({
+      type: 'own-face-probe',
+      dataSource,
+      properties: { label: 'Members', value: '${data.members.count}' },
+      ...extra,
+    }) as unknown as ApiProbeNode;
+
+  it('is drawn while the read is in flight, handed the loading state and the dash for its figure', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    renderWithFetch(node(quiet('/api/v1/cloud/own-face-loading')), apiFetch);
+    expect(screen.getByTestId('own-face-probe-label').textContent).toBe('Members');
+    expect(screen.getByTestId('own-face-probe-state').textContent).toBe('loading');
+    const face = screen.getByTestId('own-face-probe-datasource-quiet');
+    expect(screen.getByTestId('own-face-probe-value')).toContainElement(face);
+    expect(face).toHaveAttribute('data-state', 'loading');
+    expect(face.querySelector('[aria-hidden="true"]')?.textContent).toBe('\u2014');
+    expect(screen.queryByRole('alert')).toBeNull();
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.getByTestId('own-face-probe-value').textContent).toBe('3'));
+    expect(screen.getByTestId('own-face-probe-state').textContent).toBe('ready');
+    expect(screen.queryByTestId('own-face-probe-datasource-quiet')).toBeNull();
+  });
+
+  it('is handed a failed read with its message, and the dash carries the failure', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({}, 503));
+    renderWithFetch(node(quiet('/api/v1/cloud/own-face-503')), apiFetch);
+    await waitFor(() => expect(screen.getByTestId('own-face-probe-state').textContent).toBe('error'));
+    expect(screen.getByTestId('own-face-probe-message').textContent).toContain('503');
+    const face = screen.getByTestId('own-face-probe-datasource-quiet');
+    expect(face.getAttribute('title')).toContain('503');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is handed a refused binding, and nothing is read', () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse(HOME));
+    renderWithFetch(node(quiet('https://evil.example/api/v1/cloud/home')), apiFetch);
+    expect(screen.getByTestId('own-face-probe-state').textContent).toBe('refused');
+    expect(screen.getByTestId('own-face-probe-datasource-quiet').getAttribute('title')).toContain('same-origin');
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it('still precedes `visibleWhen`: drawn while the read is in flight, then the predicate decides', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    renderWithFetch(
+      node(quiet('/api/v1/cloud/own-face-hidden'), { visibleWhen: '${data.members.count > 5}' }),
+      apiFetch,
+    );
+    expect(screen.getByTestId('own-face-probe-state').textContent).toBe('loading');
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.queryByTestId('own-face-probe')).toBeNull());
+  });
+
+  it('CONTROL: the panel face is unchanged for such a block — the loading block, then the error panel, in its place', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({}, 503));
+    renderWithFetch(node(quiet('/api/v1/cloud/own-face-panel-503', { face: 'panel' })), apiFetch);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByTestId('own-face-probe')).toBeNull();
+    expect(await screen.findByTestId('own-face-probe-datasource-error')).toHaveAttribute('role', 'alert');
+    expect(screen.queryByTestId('own-face-probe')).toBeNull();
+  });
+});
+
+/**
+ * A declaring block that puts what the renderer hands it on its root, as most
+ * blocks do: the scoped class, the aria props, `data-obj-*` and the authored
+ * `data-testid`. It throws while pending when asked to, so the node's error
+ * boundary can be seen.
+ */
+function FramedOwnFaceProbe({
+  schema,
+  elementApiPending,
+  ...rest
+}: {
+  schema: { className?: string; properties?: Record<string, unknown> };
+  elementApiPending?: { state: string; message?: string; face: React.ReactNode };
+} & Record<string, unknown>) {
+  if (elementApiPending && schema.properties?.throwWhilePending) throw new Error('pending draw failed');
+  return (
+    <div data-schema-class={schema.className ?? ''} {...(rest as Record<string, string>)}>
+      <span data-testid="framed-probe-value">
+        {elementApiPending ? elementApiPending.face : String(schema.properties?.value ?? '')}
+      </span>
+    </div>
+  );
+}
+
+describe('the quiet hand-off draws the declaring block in the node\'s own frame (objectstack#41762)', () => {
+  beforeEach(() => {
+    ComponentRegistry.register('framed-own-face-probe', FramedOwnFaceProbe, { drawsQuietFace: true });
+  });
+  afterEach(() => {
+    ComponentRegistry.unregister?.('framed-own-face-probe');
+  });
+
+  const framed = (url: string, extra: Record<string, unknown> = {}) =>
+    ({
+      type: 'framed-own-face-probe',
+      id: 'seat_count',
+      className: 'inline-flex',
+      responsiveStyles: { xsmall: { display: 'none' } },
+      ariaLabel: 'Seats in use',
+      role: 'group',
+      testId: 'seat-count',
+      dataSource: { provider: 'api', read: { url }, path: 'data', face: 'quiet' },
+      properties: { value: '${data.members.count}' },
+      ...extra,
+    }) as unknown as ApiProbeNode;
+
+  /** What the node's frame put on the block's root and beside it. */
+  const frameOf = (container: HTMLElement) => {
+    const root = screen.getByTestId('seat-count');
+    const scopeClass = Array.from(root.classList).find((c) => c !== 'inline-flex');
+    return {
+      ariaLabel: root.getAttribute('aria-label'),
+      role: root.getAttribute('role'),
+      objId: root.getAttribute('data-obj-id'),
+      objType: root.getAttribute('data-obj-type'),
+      authoredClass: root.classList.contains('inline-flex'),
+      scoped: !!scopeClass && root.getAttribute('data-schema-class')!.includes(scopeClass),
+      styleTag: !!scopeClass && !!container.querySelector(`style[data-os-scope="${scopeClass}"]`),
+    };
+  };
+  const FRAMED = {
+    ariaLabel: 'Seats in use',
+    role: 'group',
+    objId: 'seat_count',
+    objType: 'framed-own-face-probe',
+    authoredClass: true,
+    scoped: true,
+    styleTag: true,
+  };
+
+  it('while the read is in flight, the block has the frame it has once the binding answers', async () => {
+    let answer!: (r: Response) => void;
+    const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const { container } = renderWithFetch(framed('/api/v1/cloud/framed-loading'), apiFetch);
+    expect(screen.getByTestId('framed-own-face-probe-datasource-quiet')).toHaveAttribute('data-state', 'loading');
+    expect(frameOf(container)).toEqual(FRAMED);
+    answer(jsonResponse(HOME));
+    await waitFor(() => expect(screen.getByTestId('framed-probe-value').textContent).toBe('3'));
+    expect(frameOf(container)).toEqual(FRAMED);
+  });
+
+  it('on a failed read, the block keeps the same frame', async () => {
+    const apiFetch = vi.fn<ApiFetch>(async () => jsonResponse({}, 503));
+    const { container } = renderWithFetch(framed('/api/v1/cloud/framed-503'), apiFetch);
+    await waitFor(() =>
+      expect(screen.getByTestId('framed-own-face-probe-datasource-quiet')).toHaveAttribute('data-state', 'error'));
+    expect(frameOf(container)).toEqual(FRAMED);
+  });
+
+  it('a throw while pending is caught by the node\'s error boundary', () => {
+    const quietConsole = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const apiFetch = vi.fn<ApiFetch>(() => new Promise<Response>(() => undefined));
+      renderWithFetch(
+        framed('/api/v1/cloud/framed-throw', { properties: { value: '${data.members.count}', throwWhilePending: true } }),
+        apiFetch,
+      );
+      const fallback = screen.getByRole('alert');
+      expect(fallback.textContent).toContain('Component "framed-own-face-probe" failed to render');
+      expect(fallback.textContent).toContain('pending draw failed');
+    } finally {
+      quietConsole.mockRestore();
+    }
+  });
+});
+
 describe('selectElementApiPath', () => {
   it('walks dotted keys and numeric array segments', () => {
     expect(selectElementApiPath(HOME, 'data.environments.0.hostname')).toEqual({ found: true, value: 'acme.objectos.app' });

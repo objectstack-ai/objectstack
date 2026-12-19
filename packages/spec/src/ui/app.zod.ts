@@ -361,7 +361,7 @@ const navItemSurface = (variant: NavItemVariant): StrictObjectOptions => ({
  */
 const BaseNavItemSchema = z.object({
   /** Unique identifier for the item */
-  id: SnakeCaseIdentifierSchema.describe('Unique identifier for this navigation item (lowercase snake_case)'),
+  id: SnakeCaseIdentifierSchema.describe('Unique identifier for this navigation item (lowercase snake_case)').meta({ title: 'ID' }),
   
   /**
    * Display label — OPTIONAL since the cloud#2021 / objectui#9868 letter-A
@@ -406,7 +406,7 @@ const BaseNavItemSchema = z.object({
     + "by its target's label and never translated by matching its text. Every real destination must have identity "
     + 'and text: identity is the target, text is inherited at render. No stored inherited flag; nothing is '
     + 'materialised for the absent case.',
-  ),
+  ).meta({ title: 'Label' }),
   
   /**
    * Search aliases — other words a person may type to find this entry (#39052).
@@ -448,19 +448,19 @@ const BaseNavItemSchema = z.object({
     + 'characters; at least 1, at most 20. The command palette reads it on the eight leaf kinds, object, dashboard, '
     + 'page, report, component, url, doc and action entries (an action hit is drawn apart and runs the action), '
     + 'and on a group, whose keywords find the entries under it.',
-  ),
+  ).meta({ title: 'Keywords' }),
 
   /** Icon name (Lucide) */
-  icon: z.string().optional().describe('Icon name'),
+  icon: z.string().optional().describe('Icon name').meta({ title: 'Icon' }),
 
   /** Sort order within the same level (lower numbers appear first) */
-  order: z.number().optional().describe('Sort order within the same level (lower = first)'),
+  order: z.number().optional().describe('Sort order within the same level (lower = first)').meta({ title: 'Order' }),
 
   /** Badge text or count displayed on the navigation item (e.g. "3", "New") */
-  badge: z.union([z.string(), z.number()]).optional().describe('Badge text or count displayed on the item'),
+  badge: z.union([z.string(), z.number()]).optional().describe('Badge text or count displayed on the item').meta({ title: 'Badge' }),
 
   /** Visual variant for the badge (consumed by objectui NavigationRenderer) */
-  badgeVariant: z.enum(['default', 'secondary', 'destructive', 'outline']).optional().describe('Visual variant of the nav badge. Declared to match the objectui NavigationRenderer read (inverse-drift fix, liveness audit /).'),
+  badgeVariant: z.enum(['default', 'secondary', 'destructive', 'outline']).optional().describe('Visual variant of the nav badge. Declared to match the objectui NavigationRenderer read (inverse-drift fix, liveness audit /).').meta({ title: 'Badge Variant' }),
 
   /** 
    * Visibility condition. 
@@ -476,7 +476,7 @@ const BaseNavItemSchema = z.object({
    * such an entry is REFUSED at parse, at this key, with the fix
    * ({@link navItemVisibleDataNeedsDataSource}).
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Visibility predicate (CEL). e.g. P`\'org_admin\' in current_user.positions`. An entry that declares `dataSource` reads that binding\'s selected value here as `data`, e.g. `data.total == 1` (planned: no console renders `dataSource` yet); an entry with no `dataSource` has no `data` to read, and a `visible` that reads `data` there is refused at parse: declare `dataSource` on the entry, or drop the `data.*` read.'),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Visibility predicate (CEL). e.g. P`\'org_admin\' in current_user.positions`. An entry that declares `dataSource` reads that binding\'s selected value here as `data`, e.g. `data.total == 1` (planned: no console renders `dataSource` yet); an entry with no `dataSource` has no `data` to read, and a `visible` that reads `data` there is refused at parse: declare `dataSource` on the entry, or drop the `data.*` read.').meta({ title: 'Visible' }),
 
   /**
    * One API data source for this entry — the page element's API binding,
@@ -528,10 +528,10 @@ const BaseNavItemSchema = z.object({
    */
   dataSource: ElementApiDataSourceSchema.optional().describe(
     '[PLANNED — not yet rendered] One API data source for this navigation entry, the page element\'s API binding by reference: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the value `path` selects, which this entry\'s `visible` reads as `data` (e.g. `data.total == 1`). Only `visible` reads it: `label` and the target keys (`recordId`, `filters`, `params`) take no `data` read, and the binding is not published to `children`. The same refusals as the page element\'s binding apply: `read.url` must be a same-origin API path, `method` is `GET` alone, and no credential key is written. No console renders it yet, so until the navigation renderer reads it, a `visible` that reads `data` has nothing to read.',
-  ),
+  ).meta({ title: 'Data Source' }),
 
   /** Permissions required to see/access this navigation item */
-  requiredPermissions: z.array(z.string()).optional().describe('Permissions required to access this item'),
+  requiredPermissions: z.array(z.string()).optional().describe('Permissions required to access this item').meta({ title: 'Required Permissions' }),
 
   /**
    * Capability gate — registered object name.
@@ -547,7 +547,7 @@ const BaseNavItemSchema = z.object({
    * Independent of `visible` (CEL) and `requiredPermissions` (RBAC) —
    * this gates on runtime *capability*, not user authorization.
    */
-  requiresObject: z.string().optional().describe('Hide/disable this entry unless the named object is registered in the runtime'),
+  requiresObject: z.string().optional().describe('Hide/disable this entry unless the named object is registered in the runtime').meta({ title: 'Requires Object' }),
 
   /**
    * Capability gate — registered service name.
@@ -556,7 +556,7 @@ const BaseNavItemSchema = z.object({
    * (e.g. `'ai'`, `'tenant'`, `'realtime'`). Hide the entry when the
    * service isn't installed.
    */
-  requiresService: z.string().optional().describe('Hide/disable this entry unless the named kernel service is registered'),
+  requiresService: z.string().optional().describe('Hide/disable this entry unless the named kernel service is registered').meta({ title: 'Requires Service' }),
 });
 
 /**
@@ -597,8 +597,8 @@ const BaseNavItemSchema = z.object({
  */
 export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface('object'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('object'),
-  objectName: z.string().describe('Target object name'),
+  type: z.literal('object').meta({ title: 'Type' }),
+  objectName: z.string().describe('Target object name').meta({ title: 'Object' }),
   /**
    * The rule this sentence states is the console's (read points recorded in
    * `liveness/app.json`, row `navigation.viewName`): an entry with no `viewName` links to the bare object
@@ -609,7 +609,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    */
   viewName: z.string().optional().describe(
     'Default list view to open. When omitted, the console opens the object\'s default list view, else its first declared list view; `all` names the console\'s fallback tab, which exists only for an object that declares no list view. Ignored when `recordId` is set.',
-  ),
+  ).meta({ title: 'View' }),
   /**
    * When set, navigate straight to the detail page of this specific
    * record instead of the object's list view. Supports template
@@ -627,14 +627,14 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    */
   recordId: z.string().optional().describe(
     'Navigate directly to this record id instead of the list view. Supports template vars: {current_user_id}, {current_org_id}.',
-  ),
+  ).meta({ title: 'Record ID' }),
   /**
    * Open the record in view (default) or edit mode. Only meaningful
    * when `recordId` is set.
    */
   recordMode: z.enum(['view', 'edit']).optional().describe(
     'Open the record in view (default) or edit mode. Only meaningful when `recordId` is set.',
-  ),
+  ).meta({ title: 'Record Mode' }),
   /**
    * URL filter conditions — the entry targets the parameterized bare data
    * surface (`/:objectName/data`, objectui ADR-0055) with each entry
@@ -659,7 +659,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    */
   filters: z.record(z.string(), z.string()).optional().describe(
     'URL filter conditions — targets the /:objectName/data bare surface via filter[<field>]=<value> params instead of a saved view. Values support template vars {current_user_id}, {current_org_id}. Mutually exclusive with recordId/viewName.',
-  ),
+  ).meta({ title: 'Filters' }),
   /**
    * Deep-link open (#4848): after landing on the object's LIST surface, the
    * shell opens this declared action's own dialog — the entry navigates AND
@@ -694,7 +694,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    */
   runAction: z.string().optional().describe(
     'Opens the action\'s own dialog (its params or its declared confirmation) on arrival at the object\'s list surface (deep-link "navigate = open action"). An address opens an action\'s dialog, never runs it: an action with no dialog of its own (no params, no confirmText) is neither opened nor run. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId.',
-  ),
+  ).meta({ title: 'Run Action' }),
 }));
 
 /**
@@ -755,8 +755,8 @@ export function objectNavTargetExclusivity(
  */
 export const DashboardNavItemSchema = lazySchema(() => strictObject(navItemSurface('dashboard'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('dashboard'),
-  dashboardName: z.string().describe('Target dashboard name'),
+  type: z.literal('dashboard').meta({ title: 'Type' }),
+  dashboardName: z.string().describe('Target dashboard name').meta({ title: 'Dashboard' }),
 }));
 
 /**
@@ -765,10 +765,10 @@ export const DashboardNavItemSchema = lazySchema(() => strictObject(navItemSurfa
  */
 export const PageNavItemSchema = lazySchema(() => strictObject(navItemSurface('page'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('page'),
-  pageName: z.string().describe('Target custom page component name'),
+  type: z.literal('page').meta({ title: 'Type' }),
+  pageName: z.string().describe('Target custom page component name').meta({ title: 'Page' }),
   // OPEN by design: the page owns its own param contract.
-  params: z.record(z.string(), z.unknown()).optional().describe('Parameters passed to the page context'),
+  params: z.record(z.string(), z.unknown()).optional().describe('Parameters passed to the page context').meta({ title: 'Params' }),
 }));
 
 /** The subject every refusal of a navigation entry's `url` opens with. */
@@ -787,7 +787,7 @@ const NAV_URL_SUBJECT = "A `type: 'url'` navigation entry's `url`";
  */
 export const UrlNavItemSchema = lazySchema(() => strictObject(navItemSurface('url'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('url'),
+  type: z.literal('url').meta({ title: 'Type' }),
   url: z
     .string()
     .superRefine((value, ctx) => {
@@ -798,8 +798,8 @@ export const UrlNavItemSchema = lazySchema(() => strictObject(navItemSurface('ur
       'Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with '
       + 'a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a '
       + 'template are refused.',
-    ),
-  target: z.enum(['_self', '_blank']).default('_self').describe('Link target window'),
+    ).meta({ title: 'URL' }),
+  target: z.enum(['_self', '_blank']).default('_self').describe('Link target window').meta({ title: 'Target' }),
 }));
 
 /**
@@ -818,14 +818,14 @@ export const UrlNavItemSchema = lazySchema(() => strictObject(navItemSurface('ur
  */
 export const ReportNavItemSchema = lazySchema(() => strictObject(navItemSurface('report'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('report'),
+  type: z.literal('report').meta({ title: 'Type' }),
   reportName: z
     .string()
     .optional()
     .describe(
       'Target report name. Omit it and the entry opens the app\'s report index (the reports the app ships '
       + 'that the member may open) instead of one report.',
-    ),
+    ).meta({ title: 'Report' }),
 }));
 
 /**
@@ -834,7 +834,7 @@ export const ReportNavItemSchema = lazySchema(() => strictObject(navItemSurface(
  */
 export const ActionNavItemSchema = lazySchema(() => strictObject(navItemSurface('action'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('action'),
+  type: z.literal('action').meta({ title: 'Type' }),
   actionDef: strictObject(
     {
       surface: "this nav item's action definition",
@@ -847,7 +847,7 @@ export const ActionNavItemSchema = lazySchema(() => strictObject(navItemSurface(
     actionName: z.string().describe('Action machine name to execute'),
     // OPEN by design: the action owns its own param contract.
     params: z.record(z.string(), z.unknown()).optional().describe('Parameters passed to the action'),
-  }).describe('Action definition to execute when clicked'),
+  }).describe('Action definition to execute when clicked').meta({ title: 'Action' }),
 }));
 
 /**
@@ -871,11 +871,11 @@ export const ActionNavItemSchema = lazySchema(() => strictObject(navItemSurface(
  */
 export const ComponentNavItemSchema = lazySchema(() => strictObject(navItemSurface('component'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('component'),
-  componentRef: z.string().describe('Component registry key (e.g. "metadata:directory")'),
+  type: z.literal('component').meta({ title: 'Type' }),
+  componentRef: z.string().describe('Component registry key (e.g. "metadata:directory")').meta({ title: 'Component' }),
   // OPEN by design: props are the component's own contract — except for
   // `componentRef: 'ai:chat'`, whose params `checkAiChatNavParams` judges.
-  params: z.record(z.string(), z.unknown()).optional().describe("Props passed to the component. For `componentRef: 'ai:chat'` they are the AI inquiry page's copy, judged by `AiChatNavParamsSchema`."),
+  params: z.record(z.string(), z.unknown()).optional().describe("Props passed to the component. For `componentRef: 'ai:chat'` they are the AI inquiry page's copy, judged by `AiChatNavParamsSchema`.").meta({ title: 'Params' }),
 }));
 
 /**
@@ -927,20 +927,20 @@ const DOC_NAV_TARGET_NAME = /^[a-z][a-z0-9_]*$/;
  */
 export const DocNavItemSchema = lazySchema(() => strictObject(navItemSurface('doc'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('doc'),
+  type: z.literal('doc').meta({ title: 'Type' }),
   book: z.string().min(1).optional().describe(
     'Book to open (a declared `book` name, or the package id for the package\'s implicit book). Alone: opens the '
     + 'book at its first readable page with the book sidebar; membership is derived by rule, so docs added later '
     + 'appear under this entry with no navigation edit. With `doc`: that page in this book\'s context. At least '
     + 'one of `book` / `doc` is required.',
-  ),
+  ).meta({ title: 'Book' }),
   doc: z.string().regex(DOC_NAV_TARGET_NAME, {
     message: 'A doc target is a doc NAME — the source filename stem in lowercase snake_case '
       + '(`crm_lead_guide`, not `crm_lead_guide.md` or `docs/crm_lead_guide`).',
   }).optional().describe(
     'Doc to open (the doc name = its source filename stem, lowercase snake_case). Alone: its book context is the '
     + 'doc\'s own book, else the package\'s implicit book. At least one of `book` / `doc` is required.',
-  ),
+  ).meta({ title: 'Doc' }),
 }).refine(requiredOneOf(['book', 'doc']), {
   message: 'A `doc` navigation item needs a target: set `book` (opens that book at its first readable page), '
     + '`doc` (opens that page), or both (that page in that book\'s context).',
@@ -958,13 +958,13 @@ export const DocNavItemSchema = lazySchema(() => strictObject(navItemSurface('do
  */
 export const GroupNavItemSchema = lazySchema(() => strictObject(navItemSurface('group'), {
   ...BaseNavItemSchema.shape,
-  type: z.literal('group'),
+  type: z.literal('group').meta({ title: 'Type' }),
   // ADR-0087 D3 `ui-nav-group-expanded-default-open`: a group that says
   // nothing opens; `expanded: false` is how an author keeps one closed.
   expanded: z.boolean().default(true).describe(
     'Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed '
     + 'until the user opens it. A group holding the current route opens whatever it declares.',
-  ),
+  ).meta({ title: 'Expanded' }),
   /**
    * [#39053] The group ids THIS group replaced. A `navigationContributions[]`
    * entry whose `group` names one of them lands in this group, and the
@@ -985,7 +985,7 @@ export const GroupNavItemSchema = lazySchema(() => strictObject(navItemSurface('
     + 'retired groups merged into this one are all listed. Each entry once; never this group\'s own id; never an id '
     + 'another entry of the app still declares; never an old id another group also claims; only on groups in the '
     + "app's `navigation` (contributions never fold into `areas`).",
-  ),
+  ).meta({ title: 'Renamed From' }),
   // children property is added in the recursive definition below
 }));
 
@@ -996,9 +996,9 @@ export const GroupNavItemSchema = lazySchema(() => strictObject(navItemSurface('
  * (inverse-drift fix, liveness audit #1878/#1891/#1894).
  */
 const SeparatorNavItemSchema = lazySchema(() => strictObject(navItemSurface('separator'), {
-  type: z.literal('separator'),
-  id: SnakeCaseIdentifierSchema.optional().describe('Optional id for the separator'),
-  order: z.number().optional().describe('Sort order within the same level (lower = first)'),
+  type: z.literal('separator').meta({ title: 'Type' }),
+  id: SnakeCaseIdentifierSchema.optional().describe('Optional id for the separator').meta({ title: 'ID' }),
+  order: z.number().optional().describe('Sort order within the same level (lower = first)').meta({ title: 'Order' }),
 }));
 
 /** Separator branch — internal, mirrors {@link SeparatorNavItemSchema}. */
@@ -1302,7 +1302,7 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
   // mistyped `type` gets "Invalid discriminator value" instead of that wall.
   z.discriminatedUnion('type', [
     ObjectNavItemSchema.extend({
-      children: z.array(NavigationItemSchema).optional().describe('Child navigation items (e.g. specific views)'),
+      children: z.array(NavigationItemSchema).optional().describe('Child navigation items (e.g. specific views)').meta({ title: 'Children' }),
     }).strict().superRefine(objectNavTargetExclusivity),
     DashboardNavItemSchema,
     PageNavItemSchema,
@@ -1313,7 +1313,7 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
     DocNavItemSchema,
     SeparatorNavItemSchema,
     GroupNavItemSchema.extend({
-      children: z.array(NavigationItemSchema).describe('Child navigation items'),
+      children: z.array(NavigationItemSchema).describe('Child navigation items').meta({ title: 'Children' }),
     }).strict(),
     // The members are lazySchema Proxies and a superRefine-wrapped variant, so
     // the array is widened for the discriminator-typed overload; runtime

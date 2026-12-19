@@ -37,7 +37,8 @@
  */
 
 import * as React from 'react';
-import { isVirtualSearchField, type SearchFieldMeta } from '@objectstack/spec/data';
+import { type SearchFieldMeta } from '@objectstack/spec/data';
+import { isVirtualSearchField } from '@objectstack/spec/browser-safe';
 import { isSystemManagedField, type DataSource } from '@object-ui/types';
 import { useObjectLabel } from '@object-ui/i18n';
 import { conditionCandidatesOf, conditionOptionsOf, type ConditionCandidateField } from '@object-ui/plugin-list';

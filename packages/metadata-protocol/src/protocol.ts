@@ -64,6 +64,8 @@ import type {
     ImportUnmanagedPackageRequest,
     EnsureCustomizationPackageRequest,
     EnsureCustomizationPackageResponse,
+    EnsureOrganizationCustomizationPackageRequest,
+    EnsureOrganizationCustomizationPackageResponse,
 } from '@objectstack/spec/api';
 // [ADR-0131 D6] The `unmanaged` install mode: its request is PARSED through
 // the published declaration, and the pure half of the import (what a package
@@ -178,6 +180,7 @@ import {
     runUpdateManyLoop,
     updateManyData,
 } from './protocol-batch-data.js';
+import type { MatchFieldsUpsertPlan } from './protocol-batch-upsert-match.js';
 // [#25467 cut 2] The metadata diagnostics sweep (`getMetaDiagnostics`); the method of
 // the same name below hands the body the members it reads (`MetaDiagnosticsHost`).
 import { getMetaDiagnostics } from './protocol-meta-diagnostics.js';
@@ -261,7 +264,7 @@ import {
     packagePersistService,
     updatePackage,
 } from './protocol-package-install.js';
-import type { ImportUnmanagedPackageAnswer } from './protocol-package-install.js';
+import type { ImportUnmanagedPackageAnswer, InstallPackageDoorMembers } from './protocol-package-install.js';
 // [#25467 cut 8] The runtime authoring gate and the restored-body doors.
 import {
     assertRuntimeAuthoringRules,
@@ -379,6 +382,7 @@ import { refuseUnmintableMetaType } from './protocol-unmintable-meta-type.js';
 // [#25467 cut 33] The deployment's SDUI component manifest, and the load-time page `requires` report against it.
 import { reportPageRequiresAbsentAtLoad, resolveSduiManifest } from './protocol-sdui-manifest.js';
 // [#25467 cut 35] The environment's own `sys_metadata` rows: the family read, the one-row read, the served row and the package-less address.
+import { platformSkillHolderRows } from './protocol-agent-skill-platform-rows.js';
 import { findEnvironmentRow, findEnvironmentRows, findServedOverlayRow, packagelessAddress, packagelessContentPackage } from './protocol-environment-rows.js';
 // [#25467 cut 35] The stored rows of a collection, folded over the registered ones.
 import { foldStoredCollection, type StoredCollectionTargetFold } from './protocol-stored-collection-fold.js';
@@ -387,6 +391,8 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // ADR-0146 D3 — the ensure door of a base's paired `.custom` package, and the
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
+// [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
+import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
 // [#25467 cut 35] The unmanaged import: the names it would collide with, and the rollback of a failed one.
 import { rollBackUnmanagedImport, unmanagedImportCollisions } from './protocol-unmanaged-import.js';
 // [#27762] The own-reference rule for a datasource body's `external.credentialsRef` on the save door.
@@ -1482,6 +1488,10 @@ export class ObjectStackProtocolImplementation implements
      * {@link runUninstallCleanups} exists — asked before that door's first
      * write, so every uninstall door answers the guards' verdict, and no door
      * holds a copy of it.
+     *
+     * [#40333] Ahead of every guard it refuses the organization customization
+     * package itself (`409 RESOURCE_CONFLICT`, ADR-0146 D3): that package is
+     * never uninstalled.
      */
     async runUninstallGuards(request: Pick<DeletePackageRequest, 'packageId' | 'actor'>): Promise<void> {
         return runUninstallGuards(protocolHost(this), request);
@@ -1943,6 +1953,7 @@ export class ObjectStackProtocolImplementation implements
             settledNotifyChannelRoster: (...a) => this.settledNotifyChannelRoster(...a),
             tenancyPostureInForce: (...a) => this.tenancyPostureInForce(...a),
             servicesRegistry: () => this.getServicesRegistry,
+            platformSkillRows: () => platformSkillHolderRows(readEngine, (...a) => this.findEnvironmentRows(...a), (...a) => this.convertStoredItem(...a)),
         };
         return host;
     }
@@ -5727,10 +5738,12 @@ export class ObjectStackProtocolImplementation implements
     batchData(request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
+        const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof batchData> = {
             assertObjectRegistered: (...a) => this.assertObjectRegistered(...a),
             buildBatchDataResponse: (...a) => this.buildBatchDataResponse(...a),
             get engine() { return readEngine(); },
+            get getServicesRegistry() { return readGetServicesRegistry(); },
             runAtomicBatchData: (...a) => this.runAtomicBatchData(...a),
             runBatchDataLoop: (...a) => this.runBatchDataLoop(...a),
         };
@@ -5750,6 +5763,7 @@ export class ObjectStackProtocolImplementation implements
         options: BatchUpdateRequest['options'];
         batchSchema: any;
         context: any;
+        matchPlan?: MatchFieldsUpsertPlan;
     }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const host: ThisParameterType<typeof runAtomicBatchData> = {
@@ -5823,6 +5837,7 @@ export class ObjectStackProtocolImplementation implements
         batchSchema: any;
         context: any;
         atomic: boolean;
+        matchPlan?: MatchFieldsUpsertPlan;
     }): Promise<BatchDataLoopOutcome> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
@@ -6547,10 +6562,20 @@ export class ObjectStackProtocolImplementation implements
      * packaged item's in-place write on every topology. A caller whose write
      * never reaches the repository has no such second layer, so it is
      * answered here on every topology. The removal side
-     * agrees: the `/meta` door never removes a packaged base on any topology
-     * (on a host-config kernel with no overlay row its delete is a no-op that
-     * leaves the artifact standing, and with one the repository's delete gate
-     * refuses).
+     * is NOT topology-independent, as the step-18 migration entry
+     * `package-less-row-exact-address-by-type-class` declares, and
+     * `refusesPackagelessRemoval` (`./protocol-packageless-removal-verdict.ts`)
+     * is the one copy of that split. On an environment kernel `deleteMetaItem`
+     * asks this verdict for a delete naming no package, so a packaged base's
+     * stored row of every sealed type whose overlay does not merge at read is
+     * refused `403 NOT_OVERRIDABLE` (an origin-gated type's repair excepted).
+     * A host-config kernel (no `environmentId`) skips this door: a removal
+     * that takes the repository path meets the repository's delete gate,
+     * which mirrors the same seal, while a type that allows neither an
+     * overlay nor runtime creation (`job`, `queue`, `sharing_rule`,
+     * `assignment_rule`, `agent`, `api`) takes the legacy raw-engine path,
+     * which removes the stored row. The shipped artifact itself stands on
+     * both topologies.
      *
      * ## What it deliberately does NOT answer
      *
@@ -6643,6 +6668,8 @@ export class ObjectStackProtocolImplementation implements
      * it: `deletable` is true while there is such a row to remove, false once
      * there is none. Every other removal verdict ignores it. The diagnostics
      * tile passes none (it counts `lock !== 'none'`, which both answers are).
+     * [#41347] A second store fact: an `addressRow` at `readPackageId` that is
+     * not its package's own item keeps `deletable` the name's verdict.
      */
     private servedLockState(
         type: string,
@@ -6652,12 +6679,14 @@ export class ObjectStackProtocolImplementation implements
         itemLock: ItemLock,
         storedRowServed = false,
         readPackageId?: string | null,
+        addressRow?: { package_id?: unknown; metadata?: unknown } | null,
     ): ReturnType<typeof resolveLockState> {
         // [#25467 cut 10] The body moved to `protocol-lock-state.ts` (see `LockStateHost`).
         const host: ThisParameterType<typeof servedLockState> = {
+            engine: this.engine,
             packagedBaseRefusal: (...a) => this.packagedBaseRefusal(...a),
         };
-        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed, readPackageId);
+        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed, readPackageId, addressRow);
     }
 
     /**
@@ -11419,8 +11448,15 @@ export class ObjectStackProtocolImplementation implements
      * durable disabled-package FILE is not this seam's to write (it is keyed by
      * environment, which this request does not carry); see the comment on the
      * flag arms below.
+     *
+     * [#40333] `request.admitOrganizationCustomization` is a door's own member
+     * ({@link InstallPackageDoorMembers}), never the wire's: `true` admits the
+     * organization customization package's id under the platform prefix when
+     * the manifest declares its namespace (ADR-0146 D3). Such a package is
+     * refused `409 RESOURCE_CONFLICT` when the request asks
+     * `enableOnInstall: false` — it is never installed disabled.
      */
-    installPackage(request: InstallPackageRequest): Promise<InstallPackageResponse> {
+    installPackage(request: InstallPackageRequest & InstallPackageDoorMembers): Promise<InstallPackageResponse> {
         // [#25467 cut 7] The body moved to `protocol-package-install.ts` (see `PackageInstallHost`).
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof installPackage> = {
@@ -11469,6 +11505,38 @@ export class ObjectStackProtocolImplementation implements
             installPackage: (...a) => this.installPackage(...a),
         };
         return ensureCustomizationPackage.call(host, request);
+    }
+
+    /**
+     * [#40333] ADR-0146 D3 (as amended 2026-12-09) — ensure the deployment's
+     * one organization customization package
+     * (`com.objectstack.organization-customization`, namespace
+     * `org_customization`): answer it when it is installed, create it when it
+     * is absent (`created` says which). Its ONE creation path, served over
+     * HTTP as `POST /api/v1/packages/ensure-organization-customization`. It
+     * creates through {@link installPackage}, admitting the package's id, so
+     * the package lands in the registry and in `sys_packages` together as a
+     * writable, authored package.
+     *
+     * Refused, before anything is written: a request carrying any key
+     * (`400`), no registry (`503`), a package installed under the id that does
+     * not declare the namespace — never adopted or rewritten (`409`) — and the
+     * namespace owned by another package (`422 NAMESPACE_CONFLICT`). The
+     * request and the answer are
+     * `EnsureOrganizationCustomizationPackageRequestSchema` /
+     * `EnsureOrganizationCustomizationPackageResponseSchema`
+     * (`@objectstack/spec/api`).
+     */
+    ensureOrganizationCustomizationPackage(
+        request: EnsureOrganizationCustomizationPackageRequest = {},
+    ): Promise<EnsureOrganizationCustomizationPackageResponse> {
+        // The body lives in `protocol-organization-customization-package.ts`.
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof ensureOrganizationCustomizationPackage> = {
+            get engine() { return readEngine(); },
+            installPackage: (...a) => this.installPackage(...a),
+        };
+        return ensureOrganizationCustomizationPackage.call(host, request);
     }
 
     /**

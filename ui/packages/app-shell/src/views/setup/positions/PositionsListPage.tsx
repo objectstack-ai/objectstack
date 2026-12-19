@@ -9,10 +9,13 @@
  *  - columns position / source / people / permission sets used; the built-in
  *    everyone and guest first;
  *  - the people column is the server's count (`_holderCount`), "—" when it
- *    served none; the sets column is the sets the server says the position
+ *    served none, titled with why (the guest row: guests are signed-out
+ *    visitors, so the server never counts them — objectstack#41587); the sets column is the sets the server says the position
  *    grants;
  *  - the everyone row says how many app suggestions wait for a decision;
  *  - a row opens the position's page in Setup, never Studio;
+ *  - an app's position the organization adjusted in place is marked 「已调整」
+ *    (the served `_adjustment`, objectstack#41800);
  *  - "New position" is offered only to a caller who may author.
  */
 
@@ -36,6 +39,7 @@ import { AlertCircle, Plus, Search, Users } from 'lucide-react';
 import { PageHeader } from '../../../layout/PageHeader.js';
 import { usePositionsCopy } from './positionsCopy.js';
 import {
+  adjustmentOf,
   everyoneSuggestions,
   holderCountOf,
   isEveryone,
@@ -46,6 +50,7 @@ import {
   orderPositions,
 } from './positionsModel.js';
 import {
+  AdjustedBadge,
   PeopleCount,
   SourceBadge,
   positionLabelOf,
@@ -176,7 +181,10 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                         }}
                       >
                         <TableCell>
-                          <div className="font-medium">{positionLabelOf(p)}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium">{positionLabelOf(p)}</span>
+                            {adjustmentOf(p)?.adjusted && <AdjustedBadge testId="setup-position-adjusted" />}
+                          </div>
                           {note && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{note}</div>}
                           {/* A narrow screen reads the row as one column: source, count and sets below the name. */}
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground md:hidden">
@@ -196,7 +204,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                           <SourceBadge source={sourceOfItem.position(p)} />
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
-                          <PeopleCount count={holderCountOf(p)} />
+                          <PeopleCount count={holderCountOf(p)} reason={isGuest(p.name) ? 'guest' : 'unknown'} />
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
                           <div className="flex flex-wrap gap-1" data-testid="setup-position-sets">

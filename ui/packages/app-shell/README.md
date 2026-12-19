@@ -540,7 +540,7 @@ viewer's language.
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
 | `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
-| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText? }]`, `rowActionsFallback?` |
+| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText?, variant?, params? }]`, `rowActionsFallback?` |
 | `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
@@ -583,7 +583,7 @@ block cannot draw, draws the binding's error panel instead of an empty table:
 A `row-table` may declare `rowActions` (objectstack#40180): each row draws a
 trailing "⋮" menu of the actions it admits, the list view row menu's trigger
 and dropdown. An action is `{ name, label, visible?, type, target, values?,
-confirmText? }`: `name` a snake_case id, `visible` a CEL predicate over the row
+confirmText?, variant? }`: `name` a snake_case id, `visible` a CEL predicate over the row
 as `record` (a row it rejects does not offer the action), and `type` / `target`
 / `confirmText` the page button's `url` and `api` vocabulary, run through the
 page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
@@ -592,7 +592,13 @@ starts with `/` or `http(s)://`), and an `api` action `POST`s `values`
 (`{ key: dotted row path }`, read from the row; a key opening with `_` and
 `recordId` are the runner's own and refused) after its confirmation. On success the page's bound lists read
 again; a refusal shows the server's sentence. A row that admits no action draws
-`rowActionsFallback`, or nothing. A key an action does not read, or a value it
+`rowActionsFallback`, or nothing. An action that destroys or revokes something
+declares `variant: 'danger'` (objectstack#41480), the object action's own key
+and value: its menu entry is drawn in the destructive colour and its
+`confirmText` is asked with a destructive confirm button, as the record delete
+asks. `danger` is the one value taken — every row action is a menu entry, so
+the button styles (`primary`, `secondary`, `ghost`, `link`) would draw nothing
+different. A key an action does not read, or a value it
 cannot use, draws the error panel naming it:
 
 ```json
@@ -610,6 +616,65 @@ cannot use, draws the error panel naming it:
   "rowActionsFallback": { "en": "Managed in Studio" }
 }
 ```
+
+An `api` action may declare `params` (objectstack#41731): inputs the person
+fills in before it runs, drawn by the page's action runner in one dialog that
+`confirmText` heads (no yes/no question is asked first). An input is `{ name,
+label, type, required?, placeholder?, helpText?, defaultFrom? }`: `type` is `text` (one line),
+`textarea` (several lines) or `tags` (a list of strings, sent as a list);
+`name` is the request key, sent beside `values` and never one of its keys;
+`label`, `placeholder` and `helpText` are strings or inline translation maps;
+`defaultFrom` is a dotted path into the row the input starts from (a `tags`
+input takes the strings of a list there, a text input a string or number).
+An empty required input keeps the dialog open with the sentence naming it. A
+host whose action runner has no param-collection handler cannot draw that
+dialog, so there the block does not run the action and the row says it failed.
+
+A column may declare `secondary`, a muted second line under its value: 1 to 4
+parts `{ path, label?, format? }` joined by " · ", each a row value led by its
+optional word and drawn as text or, with `format: "datetime"`, as an instant. A
+part whose value is missing is left out, and the line is drawn only when one
+part has a value:
+
+```json
+{
+  "columns": [
+    { "path": "name", "label": { "en": "Name", "zh-CN": "名称" } },
+    {
+      "path": "state",
+      "label": { "en": "Status", "zh-CN": "状态" },
+      "format": "badge",
+      "enum": { "on": { "en": "On", "zh-CN": "已启用" }, "off": { "en": "Turned off", "zh-CN": "已停用" } },
+      "tones": { "on": "success" },
+      "secondary": [
+        { "path": "disabled.byName", "label": { "en": "By", "zh-CN": "操作人" } },
+        { "path": "disabled.reason" }
+      ]
+    }
+  ],
+  "rowActions": [
+    {
+      "name": "turn_off",
+      "label": { "en": "Turn off", "zh-CN": "停用" },
+      "visible": "record.state == 'on'",
+      "type": "api",
+      "target": "/api/v1/ai-governance/workforce/disable",
+      "values": { "actorId": "id" },
+      "confirmText": { "en": "Turn this AI off in this organization?", "zh-CN": "在本组织停用这个 AI 吗?" },
+      "params": [
+        { "name": "reason", "label": { "en": "Reason", "zh-CN": "原因" }, "type": "textarea", "required": true }
+      ]
+    }
+  ]
+}
+```
+
+Below `md` (the console's phone width) each row is a stacked card instead of a
+table row: the first column on top with the row's "⋮" menu in the corner (a
+44 px target), then every other column as its label and value, second lines
+included, so a row's status and its actions are on the first screen without
+scrolling sideways. A row that offers no action draws `rowActionsFallback` on
+its own line under the first column.
 
 `tile-grid` wraps its 112 px tiles to the container's width; with `columns` it
 lays them out in columns that fill the row instead — a count at every width, or
@@ -1450,7 +1515,7 @@ Below, two columns (one on a narrow page):
   (`approvalsInbox.snapshotChanged`) with its current value beside it. If the
   record cannot be read, nothing is marked and the card says so. Below the
   card, the record's child tables (owned `master_detail` children and
-  `relatedList: 'primary'` tables), read-only, with their CURRENT rows and a
+  lists a field group places as body tables), read-only, with their CURRENT rows and a
   note saying so: the snapshot keeps the record's own row only. Without the
   target object's definition, or with no snapshot, the record is not drawn.
   A request served with `payload_withheld: true` (its values not served to

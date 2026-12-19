@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -1501,7 +1501,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // handlers on this seam cannot drift apart from each other, and so a reader
   // added here later has the key declared rather than reaching for a cast.
   const paramCollectionHandler = useCallback((params: ActionParamDef[], action?: ConsoleActionDispatch, interpolate?: (text: string) => string, run?: Parameters<ParamCollectionHandler>[3], interpolateRead?: Parameters<ParamCollectionHandler>[4], notices?: Parameters<ParamCollectionHandler>[5]) => {
-    return new Promise<Record<string, any> | null>((resolve) => {
+    // Async inside, as `useConsoleActionRuntime`'s handler is: a declared
+    // `preflight` block is judged by a schema loaded on demand (#40029), and
+    // the dialog opens with that verdict made.
+    return new Promise<Record<string, any> | null>((resolve) => { void (async () => {
       // Related-list row actions retarget a CHILD object (e.g. sys_member rows
       // on an org record page) and stash the clicked row under
       // `params._rowRecord` — resolve field-backed params against the
@@ -1585,7 +1588,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // over, its URL filled by the runner's `interpolateRead`.
         // Its `fields` row labels read the bundle's
         // `…preflight.fields.PATH` strings first (objectstack#31937).
-        companion: resolveParamDialogCompanion(objForI18n, action?.name, row, {
+        companion: await resolveParamDialogCompanion(objForI18n, action?.name, row, {
           preflight: action?.preflight
             ? actionPreflight(objForI18n, action?.name, action.preflight)
             : action?.preflight,
@@ -1593,7 +1596,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           interpolateRead,
         }),
       });
-    });
+    })(); });
   }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language]);
 
   // Global undo/redo (Ctrl+Z), backed by the dataSource — the success toast's
@@ -2668,6 +2671,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // neighbours since objectstack#27545): their payloads are asked once this
   // record's has answered, so a step either way opens from an answer already
   // on its way. Keyed on the ids' CONTENT (AGENTS.md #10).
+  //
+  // A neighbour's open asks the streams the page asks THEN, so its prefetch is
+  // keyed on the streams too (objectstack#41789): a stream part that changes
+  // after the open — the history source, known once the object list that
+  // names `sys_audit_log` has loaded — asks the neighbours again with the
+  // request their open will send. This record's own payload is not asked
+  // again (the ref above).
+  const recordPageStreamsKey = JSON.stringify(recordPageStreams);
   const upcoming = useContext(RecordDrawerUpcomingContext);
   const upcomingKey = upcoming.filter((u) => u.objectName === objectName).map((u) => u.recordId).join('\n');
   useEffect(() => {
@@ -2675,8 +2686,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (!opened || !recordPagePlan || !upcomingKey || !objectName) return;
     if (typeof dataSource?.prefetchRecordPage !== 'function') return;
     let cancelled = false;
-    // A neighbour's page asks the streams this one asked, so its prefetch does too.
-    const request = recordPageRequestOf({ ...JSON.parse(recordPagePlan), ...recordPageStreamsRef.current });
+    // A neighbour's page asks the streams this one asks, so its prefetch does too.
+    const request = recordPageRequestOf({ ...JSON.parse(recordPagePlan), ...JSON.parse(recordPageStreamsKey) });
     const prefetch = () => {
       if (cancelled) return;
       for (const upcomingId of upcomingKey.split('\n')) dataSource.prefetchRecordPage!(objectName, upcomingId, request);
@@ -2685,7 +2696,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     return () => {
       cancelled = true;
     };
-  }, [recordPagePlan, upcomingKey, objectName, dataSource]);
+  }, [recordPagePlan, recordPageStreamsKey, upcomingKey, objectName, dataSource]);
   const [claiming, setClaiming] = useState(false);
   const claimingRef = useRef(false);
   const handleClaim = useCallback(async () => {
@@ -3112,6 +3123,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               : userName,
             user_avatar: u?.image ?? null,
             changes: changes.length > 0 ? changes : undefined,
+            // A record write served without its values: the stream and the
+            // history tab say "Details not shown for now" instead of dropping
+            // the entry (`auditRowDetailsWithheld`).
+            ...(auditRowDetailsWithheld(it) ? { detailsWithheld: true } : {}),
           };
         });
 
@@ -3687,7 +3702,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // affordances (+ New / View All / row navigation) are wired downstream
     // by `RelatedRecordActionsBridge`.
     // The DEFAULT order of the related lists (objectstack#27055,
-    // objectstack#27069): `relatedList: 'primary'` lists first, then the rest,
+    // objectstack#27069): body tables (lists a field group places) first, then the rest,
     // each group in `deriveRelatedLists`' order — the object's declared
     // `relatedLists` first, in that order (`resolveRelatedListOrder`), then
     // the derived order (owned before lookup, then declaration). It is the
@@ -3699,10 +3714,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     ];
     const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
-      // objectstack#27055, Target 8 — the record's own BODY: a list the author
-      // marks `relatedList: 'primary'`, or a `master_detail` FK declaring no
-      // `relatedList` that one of this object's field groups places
-      // (objectstack#35889; unplaced, it is a tab). That is
+      // objectstack#27055, Target 8 — the record's own BODY: a `lookup` or
+      // `master_detail` list (its FK not declaring `relatedList: false`) that
+      // one of this object's field groups places (objectstack#35889,
+      // objectstack#41413; unplaced, it is a tab). That is
       // `isPrimary`: `deriveRelatedLists` sets it from `@objectstack/spec`'s
       // `isBodyTableRelationship` (objectstack#27478), the one predicate the
       // spec's refusal of a field group naming a side card reads too, so no
@@ -3747,12 +3762,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // the node is a different fact from "the author said nothing".
         ...(declaredFilter ? { filter: declaredFilter } : {}),
         ...(childObjectDef?.icon ? { icon: childObjectDef.icon } : {}),
-        // `relatedList: 'primary'` prominence flag (ADR-0085), and the body
-        // verdict above: a body list is a table in the Details tab.
+        // The body verdict above: a body list is a table in the Details tab.
         ...(isPrimary ? { isPrimary: true } : {}),
         ...(isBody ? { isBody: true } : {}),
         // objectstack#35889 item 4 — a body table a field group makes one
-        // keeps its tab as well; a `'primary'` one does not.
+        // keeps its tab as well.
         ...(keepsTab ? { keepsTab: true } : {}),
         // objectstack#41112 — a pointer list only `child.field` names: the
         // tab strip ranks it by the derivation's own reading.
@@ -4770,8 +4784,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // places in its Details tab are the record's body tables (a page drawn as
   // its strip; the laid-out page reads the same off its details column).
   // objectstack#35597 — an AUTHORED page's body tables are the related lists
-  // it places whose relationship is one (a `master_detail` FK with no
-  // `relatedList`, or `'primary'`): drawn when empty, with the server's totals.
+  // it places whose relationship is one (a `lookup` / `master_detail` FK not
+  // declaring `relatedList: false`): drawn when empty, with the server's totals.
   // A plain computation: this point is below the view's early returns, where
   // no hook may run.
   const bodyTableIds = namedPageBlocked

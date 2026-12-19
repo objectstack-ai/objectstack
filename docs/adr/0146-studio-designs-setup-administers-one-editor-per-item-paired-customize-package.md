@@ -34,6 +34,8 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended in place** (2026-12-09, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), maintainer, verbatim: on 2026-12-08, as the card's filing line records it, 「C 整个部署一个固定的「组织定制包」」; on two decision cards tapped on 2026-12-09, as ruling record [`7541385016`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7541385016) carries them, 「专用新包,只收岗位和权限集」 on 「组织定制包用哪个身份、收哪些类型?」 and 「「组织定制」」 on 「这个固定包在界面上叫什么名字?」; and twice on 2026-12-09 in the project chat of the card thread's project, as ruling record [`7549422592`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7549422592) carries them, at 10:38:24Z on the package's id, 「com.objectstack.organization-customization」, and at 10:44:04Z on the proposal that an install over the package add and update items and delete none, 「同意 只增改、不删」): the deployment has one fixed **organization customization package**, shown as 「组织定制」, with the id `com.objectstack.organization-customization`. It is a dedicated package, neither a pair nor the platform pair, and it takes positions and permission sets and no other type. Setup's create of a position or a permission set lands in it without the ask; an ensure door creates it on first use; it is never disabled or uninstalled; and it is exported and installed through the doors every package uses, an install over it adding and updating items and deleting none ([D3](#d3)'s paragraph *The organization customization package*, [D6](#d6)'s note of this date, [merge questions 16 to 23](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge)). For a position or a permission set created in Setup, and for nothing else, this reverses two things the maintainer's answer of 2026-11-28 approved, verbatim 「一、不开工作区定制包，「没地方放」的情形怎么处理，就按照你的方案」 ([comment 7234139193](https://github.com/objectstack-ai/objectstack/issues/37424#issuecomment-7234139193)): that no workspace customization package is built, and Q-a, that Setup's new permission sets and positions ask for a package. It supersedes in part ADR-0084's *Organization-level content* and ADR-0070 D3 and D4 for the same case, each clause quoted in a row added to the [Supersede table](#supersede-table), each record's Status line carrying a pointer of this date. Q-b and Q-d of that answer stand; ADR-0070 D1 stands, and the kernel defaults no create into this package; the platform pair `com.objectstack.kernel.custom` stays as [D3](#d3) has it, not created in this version. It lands by the hand-merge or authorized approval of the PR cut from #40333.
 · **Amended in place** (2026-12-11, [ADR-0164](./0164-customer-agents.md), card [#40901](https://github.com/objectstack-ai/objectstack/issues/40901), on the maintainer's ruling of that day on objectstack-ai/cloud#5023, verbatim as that card records it: 「都同意」; the card's scope item, verbatim: 「agent 不再只走代码，仍不可覆盖（`allowOrgOverride`/环境覆盖保持关）」): `agent` is no longer one of the types ADR-0126 places outside the regimes as code, since an administrator may build an agent in a package the customer writes; it stays off [D2](#d2)'s "Which types" list, no declared override applies to one, and what [D6](#d6) refuses for it stands (the note of this date under D2's "Which types"). It lands by the maintainer's merge of the PR cut from #40901.
 · **Amended in place** (2026-12-13, card [#41133](https://github.com/objectstack-ai/objectstack/issues/41133) of epic [#37424](https://github.com/objectstack-ai/objectstack/issues/37424), on the maintainer's re-ruling of question 1 on that epic, verbatim, as the card records it: 「按收窄版重裁」): one clarifying sentence is added to [D1](#d1)'s amendment of 2026-11-26 — lifecycle actions on a self-authored package are authoring actions, gated on `manage_metadata`, so they sit on Studio's side of the Studio/Setup split — with a note beside it on how that bullet's own "Disabling, enabling and deleting a package stay Setup's" and the sentence's "self-authored package" are read. D1's ruling itself is unchanged, and no other sentence of this record changes; which rows Studio's ⋯ menu gains and what stays in Setup → Packages are [ADR-0084](./0084-application-builder-information-architecture.md)'s, amended the same day. It lands by the hand-merge or authorized approval of the PR cut from #41133.
+· **Amended by note** (2026-12-16, card [#41584](https://github.com/objectstack-ai/objectstack/issues/41584), on the maintainer's phase-1 console acceptance, recorded in hand-over comment [`7765975662`](https://github.com/objectstack-ai/objectstack/issues/34584#issuecomment-7765975662) on [#34584](https://github.com/objectstack-ai/objectstack/issues/34584), verbatim: 「对所有人都收掉」): the old Permission Set Grants entry and its page are retired from Setup for everyone, which overrides [D7](#d7)'s placement of the two assignment pages in the scope of `setup.access`; the note of this date under D7 says what is retired, what replaces it and what stays as written. It is an add-only note: no sentence of this record is rewritten. The note describes the navigation PR [#41659](https://github.com/objectstack-ai/objectstack/pull/41659) ships and lands after it. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #41584.
+· **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」 and 「包括岗位和权限集的自定义」): [D6](#d6)'s second rule no longer means that an installed app's permission sets and positions cannot be customized. They are adjusted in place, under their own names, through a difference item of the app's paired `.custom` package; what the rule refuses, a same-name whole item of `permission`, `position` or `capability`, stands. [D10](#d10)'s object extension gains one key that reaches access, `sharingModel`, written by the pair alone. The notes of this date under D6 and D10 say what is superseded and what stays, and "Which types" in [D2](#d2) points at the D6 note; no sentence of this record is rewritten. It lands by the maintainer's merge of the PR cut from #41793.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -478,7 +480,7 @@ conditions 1–3; no door in this epic), `page`, `app`, `dataset`, `doc`, `book`
 (`packages/spec/src/kernel/metadata-plugin.zod.ts#allowRuntimeCreate`), and the closed list is a constant the write gate
 reads, never a judgement the gate makes. Three types are excluded whatever the registry says — the ones the security
 catalog holds one name per deployment for: **permission sets, positions and capabilities are not overridable**
-([D6](#d6); ADR-0048's 2026-10-08 addendum, ADR-0131 D3). `object` is **extended**, never replaced ([D10](#d10));
+([D6](#d6); ADR-0048's 2026-10-08 addendum, ADR-0131 D3). (Read with the note of 2026-12-17 under [D6](#d6).) `object` is **extended**, never replaced ([D10](#d10));
 `field` rides with its object. The types ADR-0126 §3 assigns outside the regimes as code (`hook`, `job`, `api`,
 `agent`, …) stay outside: customization of those is a new version of the package. **`form`** (amended 2026-11-24, [ADR-0159](./0159-forms-are-their-own-metadata-type-public-forms-are-form-items-view-is-lists-only.md) D4) is on the list from the change that adds the type to the registry: a declared override of a base's form in the paired `.custom` replaces that form whole, and it is what Setup's public-form switch writes. A `view` override of a form stored before that change is the same override; ADR-0159 D7's ceremony moves it to `form` with its `overrides` declaration and its `basedOn` unchanged, and until it is moved the anonymous form doors keep reading its withdrawal (ADR-0159 D6).
 **`picklist_extension`** (amended 2026-12-04, ruling record 7406020670 on
@@ -877,6 +879,19 @@ Maintainer, verbatim: 「「Edit {app} in Studio」代码包/已安装包一律�
 > unchanged. The first bullet holds for that package as it does for `.custom`: there is one per deployment, and
 > neither its name nor its id, which both say organization, adds an organization axis.
 
+> **Note (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793)) — superseded in part by
+> [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md).**
+> The second bullet's "the base's sets are read-only and switchable through the ledger as today" no longer
+> describes what a customer can do with the access an installed app ships. Maintainer, verbatim:
+> 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」 and 「包括岗位和权限集的自定义」. An installed app's permission set and
+> position are adjusted in place, under their own names, through a difference item of the app's paired `.custom`
+> package (`permission_extension`, `position_extension`; ADR-0168 D3). The item stores only what the customer
+> changed, and the effective value is composed at read (ADR-0168 D2). What the bullet refuses stands: no same-name
+> whole item of `permission`, `position` or `capability` is a declared override, and a difference item is no second
+> holder of the name, since it is stored under its target's name as the object extension of [D10](#d10) is.
+> Capabilities are untouched. A set or a position the customer creates stays where the note above puts it. The
+> bullet is left as written; read "not overridable" and "read-only" with this note.
+
 ### D7 — Setup pages the move owes {#d7}
 
 Administration reached through Setup's metadata pages today gets a page of its own under Setup before those routes
@@ -887,6 +902,23 @@ child of ADR-0142's landing (a row for its console step at that record's accepta
 never inside a metadata page either way. Each is a people-and-organization page (the scope of `setup.access` and the
 delegated-administrator gate), not a metadata page. ⛔ The redirects do not retire a Setup → Metadata route whose
 administrative action has no Setup home yet.
+
+> **Note (2026-12-16, card [#41584](https://github.com/objectstack-ai/objectstack/issues/41584), describing what PR [#41659](https://github.com/objectstack-ai/objectstack/pull/41659) ships, landing after it; the maintainer's
+> phase-1 console acceptance, recorded in hand-over comment
+> [`7765975662`](https://github.com/objectstack-ai/objectstack/issues/34584#issuecomment-7765975662) on [#34584](https://github.com/objectstack-ai/objectstack/issues/34584)).**
+> On the old Permission Set Grants entry, the maintainer ruled, verbatim: 「对所有人都收掉」. The entry and its page
+> are retired for everyone, a caller who holds `setup.access` without `studio.access` included, and Setup offers no
+> separate grant page in their place. This overrides the placement above in one respect: the two assignment pages
+> are no longer people-and-organization pages in the scope of `setup.access` and the delegated-administrator gate.
+> The card retires the Position Members entry and page with it. Who holds a position is the position's Members tab,
+> and who carries a permission set is the set's Usage tab. Both are reached from Setup → Access & Sharing →
+> Positions and Permission Sets, entries gated on `studio.access` like the access directory whose lists they open.
+> The gates are not changed by this note: a caller with `setup.access` and without `studio.access` loses both
+> the direct-grant entry and the Position Members page until those gates are revisited, and that revisit is a decision of its own. On capabilities,
+> the maintainer ruled, verbatim: 「只留在 Studio」. Setup draws no capabilities entry, so the cross-package
+> directory that [D1](#d1)'s amendment of 2026-11-26 moves to Setup is reached there without its capabilities list.
+> The last sentence above stands: the old addresses redirect to the pages that now hold their action. No other
+> sentence of D7 changes.
 
 ### D8 — One effective read: package-less, base-named, layered, list and export reads agree, and the code package that ships a name is always a candidate {#d8}
 
@@ -1110,6 +1142,17 @@ second rule above has it.
 > shape, not the reference: a name that is no action of the object, or one not placed in the arm's scope, is refused
 > by design mode's Save and by the CLI rule
 > (`packages/lint/src/validate-object-action-layout.ts#validateObjectActionLayout`) only.
+
+> **Note (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793)) — amended in place by
+> [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md).**
+> The pair's object extension gains one key that reaches access: `sharingModel`, the object's default visibility,
+> which the customer may set tighter or wider than the base declares (ADR-0168 D3.1). Maintainer, verbatim:
+> 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」. Only the object's paired `.custom` package may write it. It is
+> judged at the doors where the arrangement keys of the notes above are judged, and applied by role at the
+> registry fold, never as a scalar of `mergeObjectDefinitions`. "Extended, never replaced", the `__c` rule and
+> the display-property whitelist stand as written: the whitelist's "no permission" speaks of what a patch of a
+> base field may alter, and the new key is the object's, not a field's. The key is declared here and exists from
+> the card that enforces it (#41794), not before.
 
 ### D11 — Migration, then closure: package-less overlay rows become declared overrides, the package-less write closes, and the stopgaps retire {#d11}
 

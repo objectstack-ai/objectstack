@@ -15,6 +15,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  isPlaceholderEmail,
 } from '@object-ui/components';
 import type { HighlightField } from '@object-ui/types';
 import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled } from '@object-ui/core';
@@ -472,13 +473,17 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                           // Hover reveals the full value; for option-backed
                           // fields prefer the option LABEL over the raw
                           // stored value ('Technology', not 'technology').
+                          // A placeholder email is never shown (ruling
+                          // 7828495574): the cell draws it as empty, so the
+                          // hover carries nothing either.
                           title={
                             (Array.isArray((enrichedField as any).options)
                               ? (enrichedField as any).options.find(
                                   (o: any) => o?.value === value,
                                 )?.label
                               : undefined) ??
-                            (typeof value === 'string' || typeof value === 'number'
+                            ((typeof value === 'string' && !isPlaceholderEmail(value)) ||
+                            typeof value === 'number'
                               ? String(value)
                               : undefined)
                           }

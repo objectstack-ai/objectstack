@@ -55,6 +55,19 @@ import { isNowDefaultValue, SqlDriverStatics as SqlDriver } from './sql-driver.j
 import type { SqlDriver as SqlDriverClass } from './sql-driver.js';
 
 /**
+ * [#37333] The MySQL column DEFAULT of a textual column (`varchar(n)` or TEXT)
+ * whose field declares `NOW()`: the current instant in its canonical text,
+ * `YYYY-MM-DDTHH:MM:SS.sssZ` in UTC — the value the SQLite `NOW()` default
+ * stores in a non-temporal column (`sqliteNowColumnDefaultSql`). An expression
+ * DEFAULT, the only kind a TEXT column takes (MySQL 8.0.13+, MariaDB 10.2+).
+ * `utc_timestamp(3)` reads the UTC clock whatever the session's time zone, and
+ * its text is always three fractional digits. Measured on MySQL 8.0.46: an
+ * omitting insert stores `2026-12-16T22:41:49.647Z`; an `ADD COLUMN … NOT NULL`
+ * with it on a populated table fills the existing rows with that instant.
+ */
+export const MYSQL_NOW_TEXT_COLUMN_DEFAULT_SQL = "(concat(replace(cast(utc_timestamp(3) as char), ' ', 'T'), 'Z'))";
+
+/**
  * The `SqlDriver` members the bodies of {@link ColumnCreationFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
  * the class), so a change to a member's signature on the class is a change
@@ -706,7 +719,7 @@ export class ColumnCreationFacet {
   }
 
   /** The body of `SqlDriver#createColumn`; the method's docblock there is its contract. */
-  static createColumn(this: Pick<ColumnCreationHost, 'applyDeclaredColumnDefault' | 'declaredVarcharLength' | 'isMysql' | 'isSqlite' | 'jsonColumn' | 'keyableTextLength' | 'mediaColumnIsJson'>, table: Knex.CreateTableBuilder, name: string, field: any, keyed?: { unique: boolean }, tenantColumn: boolean = false, addedToPopulatedTable: boolean = false) {
+  static createColumn(this: Pick<ColumnCreationHost, 'applyDeclaredColumnDefault' | 'declaredVarcharLength' | 'isMysql' | 'isSqlite' | 'jsonColumn' | 'keyableTextLength' | 'knex' | 'mediaColumnIsJson'>, table: Knex.CreateTableBuilder, name: string, field: any, keyed?: { unique: boolean }, tenantColumn: boolean = false, addedToPopulatedTable: boolean = false) {
     // [#37258] `storage.notNull` on a column ADDED to a table that already
     // holds rows: every existing row would hold NULL in it, so the database
     // refuses `ADD COLUMN … NOT NULL` with no DEFAULT (SQLite: `Cannot add a
@@ -810,17 +823,23 @@ export class ColumnCreationFacet {
     // on MySQL 8.0.46: existing rows take it on ADD COLUMN and an omitting
     // insert stores it. So the column is declared through `specificType`,
     // which knex's compiler does not strip, and {@link applyDeclaredColumnDefault}
-    // is asked for the expression form. Only for a literal default: `NOW()`
-    // on a text column keeps the old behaviour (no DEFAULT), because
-    // `nowColumnDefault` has no text-column expression on MySQL.
+    // is asked for the expression form.
+    //
+    // [#37333] A `NOW()` default takes the same `specificType` road: the
+    // column DEFAULT is then {@link MYSQL_NOW_TEXT_COLUMN_DEFAULT_SQL}, set
+    // below, since `nowColumnDefault` has no expression a text column takes on
+    // MySQL. Before, the column got no DEFAULT at all.
     let mysqlTextDefault = false;
     const textColumn = () => {
-      if (this.isMysql && emitsDeclaredColumnDefault(field) && !isNowDefaultValue(field.defaultValue)) {
-        mysqlTextDefault = true;
+      if (this.isMysql && emitsDeclaredColumnDefault(field)) {
+        mysqlTextDefault = !isNowDefaultValue(field.defaultValue);
         return table.specificType(name, 'text');
       }
       return table.text(name);
     };
+    // [#37333] Set by the two arms whose column is textual (`varchar(n)` or
+    // TEXT): the string family and the text family.
+    let textualColumn = false;
     switch (type) {
       case 'string':
       case 'email':
@@ -860,6 +879,7 @@ export class ColumnCreationFacet {
         // report a fresh table used to raise against itself.
         const declared = this.declaredVarcharLength(field);
         col = declared === null ? textColumn() : table.string(name, declared);
+        textualColumn = true;
         break;
       }
       case 'text':
@@ -961,6 +981,7 @@ export class ColumnCreationFacet {
         //     a named refusal and never a silently weaker constraint.
         const keyable = keyed ? this.keyableTextLength(field) : null;
         col = keyable === null ? textColumn() : table.string(name, keyable);
+        textualColumn = true;
         break;
       }
       case 'integer':
@@ -1234,7 +1255,16 @@ export class ColumnCreationFacet {
       // added to a populated table with no DEFAULT its rows can take — see the
       // head of this method.
       if (notNull || tenantColumn) col.notNullable();
-      if (!withholdsNowDefault) this.applyDeclaredColumnDefault(col, field, type, mysqlTextDefault);
+      // [#37333] `NOW()` on a textual MySQL column: `nowColumnDefault` answers
+      // `CURRENT_TIMESTAMP`, which MySQL refuses on any column that is not
+      // DATETIME or TIMESTAMP ("Invalid default value"): the whole CREATE TABLE
+      // failed for a `varchar(n)` column, and a TEXT column was given no
+      // DEFAULT. The column takes the canonical instant as text instead.
+      if (this.isMysql && textualColumn && isNowDefaultValue(field.defaultValue)) {
+        col.defaultTo(this.knex.raw(MYSQL_NOW_TEXT_COLUMN_DEFAULT_SQL));
+      } else if (!withholdsNowDefault) {
+        this.applyDeclaredColumnDefault(col, field, type, mysqlTextDefault);
+      }
     }
   }
 }

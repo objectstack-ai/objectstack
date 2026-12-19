@@ -531,7 +531,11 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
   const fieldFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
     fs.filter((f) => f.rule === FIELD_RULE_OPTION_LABEL);
 
-  const atDoor = (item: unknown, objects: unknown[] = [ORDER]) =>
+  // [#41714] The header places the line's master_detail with a field group: after #41413 that, not the
+  // field type, is what draws the line grid whose columns (and the header bound as `parent`) are judged.
+  const PLACING = { ...ORDER, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'fx_line.order' }] };
+
+  const atDoor = (item: unknown, objects: unknown[] = [PLACING]) =>
     runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
 
   /** Every ruled display position, each holding `pred(record root)` or, on the column's requiredWhen, `parentPred`. */
@@ -629,7 +633,7 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
         { name: 'c', readonlyWhen: "record.status == 'Confirmed'" }, // the HEADER's label, not the line's
         { name: 'd', requiredWhen: "record.status in ['Open', 'closed']" }, // the line's label beside a value
       ];
-      const errs = displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, line({}, {}, { inlineColumns: columns })] }));
+      const errs = displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, line({}, {}, { inlineColumns: columns })] }));
       expect(errs.map((f) => [f.path, f.hint])).toEqual([
         ['objects.fx_line.fields.order.inlineColumns[0].readonlyWhen', "Compare with the option's value: write 'confirmed' in place of 'Confirmed'"],
         ['objects.fx_line.fields.order.inlineColumns[3].requiredWhen', "Compare with the option's value: write 'open' in place of 'Open'"],
@@ -681,7 +685,7 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, lookup] })).toEqual([]);
       // Control: the same columns on the master_detail field are refused on both roots.
       const master = line({}, {}, { inlineColumns: columns });
-      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, master] })).map((f) => f.path)).toEqual([
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, master] })).map((f) => f.path)).toEqual([
         'objects.fx_line.fields.order.inlineColumns[0].readonlyWhen',
         'objects.fx_line.fields.order.inlineColumns[0].requiredWhen',
       ]);
@@ -1148,7 +1152,10 @@ describe('#40293 — object-door display positions comparing a choice field with
   const displayFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
     fs.filter((f) => f.rule === DISPLAY_RULE_OPTION_LABEL);
 
-  const atDoor = (item: unknown, objects: unknown[] = [ORDER]) =>
+  // #41413: the header places the line's lists (the bare child names its lookup `dossier` and its master_detail
+  // `order`) with a field group, which is what makes each draw a line grid (#41714: a master_detail too).
+  const PLACING = { ...ORDER, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'fx_line' }] };
+  const atDoor = (item: unknown, objects: unknown[] = [PLACING]) =>
     runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
 
   /**
@@ -1171,7 +1178,6 @@ describe('#40293 — object-door display positions comparing a choice field with
           type: 'lookup',
           label: 'Dossier',
           reference: 'fx_order',
-          relatedList: 'primary',
           inlineColumns: [{ name: 'note', readonlyWhen: spell('record.status', own), requiredWhen: spell('parent.status', header) }],
         },
       },
@@ -1235,7 +1241,7 @@ describe('#40293 — object-door display positions comparing a choice field with
   it('the build and validate commands refuse the same positions with the door\'s findings', () => {
     const body = everyPosition(EQ, true);
     const door = displayFindings(atDoor(body).errors);
-    const stack = { objects: [ORDER, body] };
+    const stack = { objects: [PLACING, body] };
     for (const command of ['build', 'validate'] as const) {
       expect(displayFindings(runAuthoringRules(command, { normalized: stack, parsed: stack })), command).toEqual(door);
     }
@@ -1244,7 +1250,7 @@ describe('#40293 — object-door display positions comparing a choice field with
   describe('#40293 — what is not judged', () => {
     it('a comparison with a field that is not a choice field is untouched, in every position', () => {
       const text = (read: string, literal: string) => `${read.split('.')[0]}.name == '${literal}'`;
-      expect(validateValidationRuleOptionLabels({ objects: [ORDER, everyPosition(text, true)] })).toEqual([]);
+      expect(validateValidationRuleOptionLabels({ objects: [PLACING, everyPosition(text, true)] })).toEqual([]);
     });
 
     it('a column\'s own options are read only on a column that declares a choice `type`', () => {
@@ -1252,13 +1258,13 @@ describe('#40293 — object-door display positions comparing a choice field with
       const untyped = { name: 'size', options: [{ label: 'Large', value: 'lg' }] };
       for (const column of [flag, untyped]) {
         const body = line({}, {}, { inlineColumns: [column, { name: 'note', readonlyWhen: "record.size == 'Large'" }] });
-        expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] }), JSON.stringify(column)).toEqual([]);
+        expect(validateValidationRuleOptionLabels({ objects: [PLACING, body] }), JSON.stringify(column)).toEqual([]);
       }
     });
 
     it('a column\'s own options answer for its own name only: another column\'s child field keeps the child\'s options', () => {
       const body = line({}, {}, { inlineColumns: [SIZE_COLUMN, { name: 'note', readonlyWhen: "record.status == 'Open' && record.size == 'sm'" }] });
-      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).map((f) => f.hint)).toEqual([
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, body] })).map((f) => f.hint)).toEqual([
         "Compare with the option's value: write 'open' in place of 'Open'",
       ]);
     });
@@ -1274,7 +1280,7 @@ describe('#40293 — object-door display positions comparing a choice field with
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, body] })).toEqual([]);
     });
 
-    it('a lookup that draws no line grid (not `relatedList: \'primary\'`) has its `inlineColumns` left unjudged on either root', () => {
+    it('a lookup that draws no line grid (no field group of its target places it, #41413) has its `inlineColumns` left unjudged on either root', () => {
       const columns = [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Confirmed'" }];
       for (const relatedList of [undefined, true, false]) {
         const body = line({}, { dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList, inlineColumns: columns } });
@@ -1283,17 +1289,17 @@ describe('#40293 — object-door display positions comparing a choice field with
     });
 
     it('a field\'s `uiReadonlyWhen` `parent.F` is not judged where the grid has no single header', () => {
-      const OTHER = { ...ORDER, name: 'fx_other' };
+      const OTHER = { ...PLACING, name: 'fx_other' };
       const note = { type: 'text', label: 'Note', uiReadonlyWhen: "parent.status == 'Confirmed'" };
       // Two grid-drawing relationships to two different headers: no single `parent`.
-      const two = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_other', relatedList: 'primary' } });
-      expect(validateValidationRuleOptionLabels({ objects: [ORDER, OTHER, two] })).toEqual([]);
-      // The only master_detail draws no grid (an auxiliary panel): nothing binds `parent`.
-      const panel = line({}, { note }, { relatedList: true });
+      const two = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_other' } });
+      expect(validateValidationRuleOptionLabels({ objects: [PLACING, OTHER, two] })).toEqual([]);
+      // The only master_detail derives no list (`relatedList: false`): nothing binds `parent`.
+      const panel = line({}, { note }, { relatedList: false });
       expect(validateValidationRuleOptionLabels({ objects: [ORDER, panel] })).toEqual([]);
       // Control: two grid-drawing relationships to the SAME header bind it.
-      const same = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order', relatedList: 'primary' } });
-      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [ORDER, same] })).map((f) => f.path)).toEqual([
+      const same = line({}, { note, dossier: { type: 'lookup', label: 'Dossier', reference: 'fx_order' } });
+      expect(displayFindings(validateValidationRuleOptionLabels({ objects: [PLACING, same] })).map((f) => f.path)).toEqual([
         'objects.fx_line.fields.note.uiReadonlyWhen',
       ]);
     });
@@ -1535,5 +1541,75 @@ describe('#40293 — form and page predicates comparing a choice field with an o
     it('a form bound to an object the snapshot does not carry is not judged', () => {
       expect(displayFindings(atFormDoor(form(LABEL, LABEL), [TASK]).errors)).toEqual([]);
     });
+  });
+});
+
+/**
+ * [#41714] After #41413 a child's line grid is drawn at a field group of the
+ * header that places it, and nowhere else (`attachInlineSubforms`), for a
+ * `master_detail` as for a lookup: item 1, an unplaced master_detail draws no
+ * grid, so its columns and the header bound as `parent` are not judged. Item
+ * 2: the group may come from any layer the header is SERVED with, its own
+ * `fieldGroups`, an extension's `place` group, or a `.custom` arrangement
+ * (`servedFieldGroupsByObject`).
+ */
+describe('#41714 — a line grid is judged where a served group of the header places it', () => {
+  const ORDER = {
+    name: 'fx_order',
+    label: 'Order',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Confirmed', value: 'confirmed' }, { label: 'Draft', value: 'draft' }] },
+    },
+  };
+  const LINES_GROUP = { key: 'lines', label: 'Lines', relatedList: 'fx_line.order' };
+  /** A line under `fx_order` whose grid columns and hand lock compare with labels on both roots. */
+  const LINE = {
+    name: 'fx_line',
+    label: 'Line',
+    sharingModel: 'controlled_by_parent',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }, { label: 'Closed', value: 'closed' }] },
+      note: { type: 'text', label: 'Note', uiReadonlyWhen: "parent.status == 'Confirmed'" },
+      order: {
+        type: 'master_detail',
+        label: 'Order',
+        reference: 'fx_order',
+        inlineColumns: [{ name: 'note', readonlyWhen: "record.status == 'Open'", requiredWhen: "parent.status == 'Draft'" }],
+      },
+    },
+  };
+  const GRID_PATHS = [
+    'objects.fx_line.fields.note.uiReadonlyWhen',
+    'objects.fx_line.fields.order.inlineColumns[0].readonlyWhen',
+    'objects.fx_line.fields.order.inlineColumns[0].requiredWhen',
+  ];
+  const gridPaths = (stack: Record<string, unknown>) =>
+    validateValidationRuleOptionLabels(stack)
+      .filter((f) => f.rule === DISPLAY_RULE_OPTION_LABEL)
+      .map((f) => f.path)
+      .sort();
+
+  it('⭐ item 1: an unplaced master_detail draws no line grid, so neither root of its grid is judged', () => {
+    expect(gridPaths({ objects: [ORDER, LINE] })).toEqual([]);
+    // Control: the header's own group places it, and every grid position is judged.
+    expect(gridPaths({ objects: [{ ...ORDER, fieldGroups: [LINES_GROUP] }, LINE] })).toEqual(GRID_PATHS);
+  });
+
+  it('⭐ item 2: a group an extension places on the header draws the grid', () => {
+    const owned = { ...ORDER, fieldGroups: [{ key: 'main', label: 'Main' }] };
+    const placing = { extend: 'fx_order', place: [{ group: LINES_GROUP }] };
+    expect(gridPaths({ objects: [owned, LINE], objectExtensions: [placing] })).toEqual(GRID_PATHS);
+    // A header that declares no `fieldGroups` applies no group placement: no grid.
+    expect(gridPaths({ objects: [ORDER, LINE], objectExtensions: [placing] })).toEqual([]);
+  });
+
+  it('⭐ item 2: a `.custom` arrangement replaces the header\'s groups whole, adding or taking the grid', () => {
+    const arranging = (fieldGroups: unknown[]) => ({ extend: 'fx_order', fieldGroups });
+    expect(gridPaths({ objects: [ORDER, LINE], objectExtensions: [arranging([LINES_GROUP])] })).toEqual(GRID_PATHS);
+    const owned = { ...ORDER, fieldGroups: [LINES_GROUP] };
+    expect(gridPaths({ objects: [owned, LINE], objectExtensions: [arranging([{ key: 'main', label: 'Main' }])] })).toEqual([]);
   });
 });

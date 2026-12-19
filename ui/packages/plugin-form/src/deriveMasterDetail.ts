@@ -21,6 +21,7 @@ import {
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
 } from '@objectstack/spec/browser-safe';
+import type { Field as SpecField } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import { effectiveUiReadonlyWhen, fieldReadOnlyByHand, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
 
@@ -215,6 +216,35 @@ function applyPickerColumnProps(col: GridColumn, d: any): void {
 }
 
 /**
+ * The child lookup FIELD's picker keys, carried onto its `lookup` column in
+ * memory (objectstack#41749): `lookupFilters` and `allowCreate`, read by the
+ * grid's lookup cell exactly as the record form's picker reads them off the
+ * field. Never authored `inlineColumns` keys: the spec's inline column
+ * declares neither, so the field's declaration is the only one there is, and
+ * an authored column, typed or not, carries it too.
+ *
+ * Carried only onto a column over the field's own target: the filters name
+ * fields of that object, and a column an author pointed at another object
+ * would send them to the wrong one. A `{ $record }` entry rides along as
+ * declared; the cell is not a record form, so its picker leaves the entry out
+ * (the spec's `lookupFilters` contract).
+ */
+type LookupColumnPicker = Pick<SpecField, 'lookupFilters' | 'allowCreate'>;
+
+function withLookupPicker(col: GridColumn, d: Record<string, unknown> | null | undefined): GridColumn {
+  if (col.type !== 'lookup' || !d || d.reference == null || col.reference !== d.reference) return col;
+  const lookupFilters = Array.isArray(d.lookupFilters) && d.lookupFilters.length > 0
+    ? (d.lookupFilters as LookupColumnPicker['lookupFilters'])
+    : undefined;
+  const allowCreate = typeof d.allowCreate === 'boolean' ? d.allowCreate : undefined;
+  if (lookupFilters === undefined && allowCreate === undefined) return col;
+  const next = { ...col } as GridColumn & LookupColumnPicker;
+  if (lookupFilters !== undefined) next.lookupFilters = lookupFilters;
+  if (allowCreate !== undefined) next.allowCreate = allowCreate;
+  return next;
+}
+
+/**
  * Find the field on the child object that points back to the parent — the
  * master_detail/lookup field whose `reference` is the parent object. Prefer
  * `master_detail` over `lookup` when both exist.
@@ -335,7 +365,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return col;
+  return withLookupPicker(col, d);
 }
 
 /**
@@ -429,8 +459,10 @@ export function hydrateColumns(
     if (col.type) {
       if (col.type === 'currency') reportCurrencyColumnScale(col, childSchema?.name, false);
       // explicit type — respect the author's choice, save the child field's
-      // hand lock, which no authored column may open (objectstack#36806)
-      return withHandLock(col, (fields as any)[col.name], childSchema);
+      // hand lock, which no authored column may open (objectstack#36806), and
+      // its lookup's picker keys, which no column declares (objectstack#41749)
+      const def = (fields as any)[col.name];
+      return withLookupPicker(withHandLock(col, def, childSchema), def);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -461,7 +493,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return next;
+    return withLookupPicker(next, d);
   });
 }
 

@@ -25,6 +25,11 @@
  *    these keys at publish, at `os validate` and at the install door. The
  *    pair is the `.custom` package of the App the object belongs to; what
  *    another `.custom` package writes under these keys is not applied.
+ * 4. **Only the paired `.custom` package sets an installed object's default
+ *    visibility** (ADR-0168 D3.1; maintainer, verbatim: 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」).
+ *    {@link CUSTOM_ACCESS_KEYS} are the access keys its object extension
+ *    writes, judged at the same doors as the arrangement keys and applied by
+ *    the same fold, by role.
  *
  * Constants and pure predicates, imports nothing. The shape that carries a
  * per-field patch is `ObjectExtensionSchema.fieldPatches`
@@ -148,4 +153,67 @@ export function extensionArrangementKeys(extension: unknown): CustomArrangementK
   if (typeof extension !== 'object' || extension === null || Array.isArray(extension)) return [];
   const body = extension as Record<string, unknown>;
   return CUSTOM_ARRANGEMENT_KEYS.filter((key) => body[key] !== undefined && body[key] !== null);
+}
+
+/**
+ * [ADR-0168 D3.1] The access keys of an object extension only the object's
+ * paired `.custom` package writes: today `sharingModel`, the object's default
+ * record visibility as the customer sets it, tighter or wider than the app's
+ * (`ObjectExtensionSchema.sharingModel`). Applied by role at the registry fold
+ * (never as a scalar of the priority merge, where any extending package would
+ * win) and refused for any other writer at the doors the arrangement keys are
+ * refused at (publish, `os validate` / `os build`, the install door).
+ *
+ * The ONE list: the fold and the judge read it through
+ * {@link extensionAccessKeys}.
+ */
+export const CUSTOM_ACCESS_KEYS = Object.freeze(['sharingModel'] as const);
+
+/** One of {@link CUSTOM_ACCESS_KEYS}. */
+export type CustomAccessKey = (typeof CUSTOM_ACCESS_KEYS)[number];
+
+/**
+ * [ADR-0168 D3.1] The values an object extension's `sharingModel` takes:
+ * `controlled_by_parent` is not one of them (a detail's access follows its
+ * master, and an object the app declares a detail takes no adjustment).
+ * Ordered narrowest first, so a value's index reads how wide it is.
+ */
+export const CUSTOM_SHARING_MODELS = Object.freeze(['private', 'public_read', 'public_read_write'] as const);
+
+/** One of {@link CUSTOM_SHARING_MODELS}. */
+export type CustomSharingModel = (typeof CUSTOM_SHARING_MODELS)[number];
+
+/** Whether `value` is one of {@link CUSTOM_SHARING_MODELS}. */
+export function isCustomSharingModel(value: unknown): value is CustomSharingModel {
+  return typeof value === 'string' && (CUSTOM_SHARING_MODELS as readonly string[]).includes(value);
+}
+
+/**
+ * [ADR-0168 D3.1] The {@link CUSTOM_ACCESS_KEYS} an object extension body
+ * writes, in the list's order. A key counts as written when the body carries
+ * any value under it (one that is not a valid value included: the fold reads
+ * that as an unreadable difference, ADR-0168 D4.7); `undefined` and `null` do
+ * not. Tolerant of an unparsed body, so every door and the fold share one
+ * reading.
+ */
+export function extensionAccessKeys(extension: unknown): CustomAccessKey[] {
+  if (typeof extension !== 'object' || extension === null || Array.isArray(extension)) return [];
+  const body = extension as Record<string, unknown>;
+  return CUSTOM_ACCESS_KEYS.filter((key) => body[key] !== undefined && body[key] !== null);
+}
+
+/**
+ * [ADR-0168 D5 row 2] A platform (system) object: one the registry marks
+ * `isSystem` (the `Object.isSystem` metadata field, not the elevation flag of
+ * an execution context), or one named with the platform's `sys_` prefix. The
+ * ONE spelling of that test: the sharing service's default for an unset
+ * `sharingModel` (`effectiveSharingModel`, `@objectstack/plugin-sharing`), its
+ * sharing-rule object picker, and the default-visibility adjustment's
+ * unavailability (`objectDefaultVisibilityUnavailability`, `object.zod.ts`) all ask it.
+ * Tolerant of an unparsed definition.
+ */
+export function isPlatformObjectSchema(schema: unknown): boolean {
+  if (typeof schema !== 'object' || schema === null) return false;
+  if ('isSystem' in schema && schema.isSystem === true) return true;
+  return 'name' in schema && typeof schema.name === 'string' && schema.name.startsWith('sys_');
 }

@@ -17,8 +17,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundNotRunningReasonSchema,
+  AiAgentBackgroundRefusalReasonSchema,
   AiAgentBackgroundSchema,
   AiAgentBackgroundUpdateRequestSchema,
+  AiAgentBackgroundWriteBackAccessSchema,
 } from './index';
 
 const account = {
@@ -88,6 +90,16 @@ describe('AiAgentBackgroundSchema', () => {
     expect(AiAgentBackgroundSchema.safeParse({ ...running, lastRefusal: { ...refusal, bound: 'same_agent' } }).success).toBe(false);
   });
 
+  it('takes each reading of the write-back grants, and parses an answer from a host that made no check', () => {
+    for (const writeBackAccess of AiAgentBackgroundWriteBackAccessSchema.options) {
+      expect(AiAgentBackgroundSchema.safeParse({ ...running, writeBackAccess }).success, writeBackAccess).toBe(true);
+    }
+    expect(AiAgentBackgroundWriteBackAccessSchema.options).toEqual(['ok', 'cannot_read_object', 'cannot_edit_field']);
+    // An older host omits the slot: the answer still parses, and nothing is claimed.
+    expect(AiAgentBackgroundSchema.parse(running).writeBackAccess).toBeUndefined();
+    expect(AiAgentBackgroundSchema.safeParse({ ...running, writeBackAccess: 'cannot_write' }).success).toBe(false);
+  });
+
   it('takes each account state, and refuses an unknown one', () => {
     for (const state of ['ok', 'suspended', 'retired', 'no_seat']) {
       expect(AiAgentBackgroundSchema.safeParse({ ...running, account: { ...account, state } }).success, state).toBe(true);
@@ -122,11 +134,33 @@ describe('AiAgentBackgroundErrorSchema', () => {
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'account_not_agent' } },
       { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'account_suspended' } },
       { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'account_retired' } },
+      { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'account_bound_elsewhere' } },
       { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'free_plan' } },
     ];
     for (const c of cases) {
       expect(AiAgentBackgroundErrorSchema.safeParse({ message: 'refused', ...c }).success, c.details.reason).toBe(true);
     }
+  });
+
+  it('names the agent an account already serves only when the host says which, and only by name and label', () => {
+    const elsewhere = { code: 'RESOURCE_CONFLICT', message: 'bound elsewhere', httpStatus: 409 } as const;
+    const named = AiAgentBackgroundErrorSchema.parse({
+      ...elsewhere,
+      details: { reason: 'account_bound_elsewhere', boundAgent: { name: 'invoice_triage', label: 'Invoice triage' } },
+    });
+    expect(named.details?.boundAgent).toEqual({ name: 'invoice_triage', label: 'Invoice triage' });
+    // A caller who may not read the other agent gets the reason alone.
+    expect(AiAgentBackgroundErrorSchema.parse({ ...elsewhere, details: { reason: 'account_bound_elsewhere' } }).details?.boundAgent)
+      .toBeUndefined();
+    expect(
+      AiAgentBackgroundErrorSchema.safeParse({ ...elsewhere, details: { reason: 'account_bound_elsewhere', boundAgent: { label: 'x' } } }).success,
+    ).toBe(false);
+  });
+
+  it('answers the first refusal that holds: an account bound elsewhere ranks after its own state and before the plan', () => {
+    const options = AiAgentBackgroundRefusalReasonSchema.options;
+    expect(options.indexOf('account_bound_elsewhere')).toBe(options.indexOf('account_retired') + 1);
+    expect(options.indexOf('free_plan')).toBe(options.indexOf('account_bound_elsewhere') + 1);
   });
 
   it("parses the door's answers and a non-administrator's refusal, which carry no details", () => {

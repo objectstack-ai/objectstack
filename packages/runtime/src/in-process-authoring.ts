@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The in-process entry to the light authoring door: the five tools the MCP
+ * The in-process entry to the light authoring door: the six tools the MCP
  * draft door serves (`./domains/mcp-authoring.ts`), with the same contract, read
  * gates and verdicts, for an AI assistant that runs in the server process and
  * acts as the signed-in person (a host's in-app ask turn). It is built by the
@@ -72,11 +72,11 @@ export interface InProcessAuthoringRequest {
     environmentId?: string;
 }
 
-/** The five tools, bound to one person for one turn. */
+/** The six tools, bound to one person for one turn. */
 export interface InProcessAuthoringRegistry {
     /** Whether the person holds `manage_metadata`: the one verdict both methods read. */
     readonly admitted: boolean;
-    /** The five tools' definitions when admitted; none otherwise. */
+    /** The six tools' definitions when admitted; none otherwise. */
     getAll(): AIToolDefinition[];
     /**
      * One tool call, answered as the MCP door answers it: a `tool-result`
@@ -87,9 +87,9 @@ export interface InProcessAuthoringRegistry {
 }
 
 /**
- * The light authoring door's five tools (`list_metadata_items`,
- * `get_metadata_item`, `list_drafts`, `save_metadata_draft`,
- * `delete_metadata_draft`), in process, as the signed-in person. Build one per
+ * The light authoring door's six tools (`list_metadata_items`,
+ * `get_metadata_item`, `list_drafts`, `describe_object_access`,
+ * `save_metadata_draft`, `delete_metadata_draft`), in process, as the signed-in person. Build one per
  * turn: the admission is read once, here, and both `getAll` and `execute` read
  * that verdict.
  *

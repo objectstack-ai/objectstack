@@ -53,9 +53,9 @@ import type { FieldPatchTargetMiss } from '@objectstack/metadata-core';
 import { scalarOverridesPackagedBase } from '@objectstack/spec/system';
 import { SEARCH_COMPANION_FIELD, provisionSearchCompanion } from './search-companion.js';
 import { provisionSyncProvenanceIndex, stripProvisionedSyncProvenanceIndexFrom } from './sync-provenance-index.js';
-import { applyExtensionPlacements, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
+import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
-import { applyCustomArrangement, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
+import { applyCustomArrangement, applyCustomSharingModel, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
@@ -896,7 +896,7 @@ export class ObjectRegistrationFacet {
    * {@link foldObjectExtendersOnto} can apply it to a body that never came
    * from this registry without growing a second copy of the merge.
    */
-  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
+  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'isPackageDisabled' | 'objectContributors' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
     // [ADR-0029 D9.2a] Computed ONCE, over the base the fold starts from — never
     // re-derived from the running `merged`, which would make an extender's own
     // scalar look "authored" to the next extender and silently invert
@@ -992,6 +992,7 @@ export class ObjectRegistrationFacet {
     // anchors an extension names are the object's as served.
     const placing = placementContributorsOf(contributors, ownFields);
     if (placing.length > 0) {
+      const folding = new Set(contributors.map((c) => c.packageId));
       const placed = applyExtensionPlacements(merged, placing, {
         objectName: String(merged.name ?? baseDefinition.name ?? ''),
         ownerGroupKeys: fieldGroupKeysOf(owner),
@@ -1000,6 +1001,15 @@ export class ObjectRegistrationFacet {
           const childOwner = fqn === undefined ? undefined : this.getObjectOwner(fqn);
           if (childOwner === undefined) return undefined;
           return childOwner.packageId ?? null;
+        },
+        // [#41412] Who adds a child's lookup: a list placement's `child.field` is that package's.
+        // [#41664] Read off the child's contributors as its served fold keeps them: a
+        // disabled package's extension adds no field there, unless this fold carries
+        // that package itself (the storage fold, an `asEnabled` preview).
+        lookupPackageOf: (child, field, parent) => {
+          const fqn = this.resolveObjectKey(child);
+          return fieldAdderOf(fqn === undefined ? undefined : this.objectContributors.get(fqn), field, parent,
+            (c) => this.isPackageDisabled(c.packageId) && !folding.has(c.packageId));
         },
       });
       merged = placed.object;
@@ -1015,6 +1025,15 @@ export class ObjectRegistrationFacet {
     });
     merged = arranged.object;
     this.reportExtensionPlacements(arranged.notes);
+    // [ADR-0168 D3.1] …and the object's default visibility as the customer
+    // sets it, by the same role: only the pair's `sharingModel`, never a
+    // scalar of the priority merge above (ADR-0168 R9).
+    const access = applyCustomSharingModel(merged, contributors, {
+      objectName: String(merged.name ?? baseDefinition.name ?? ''),
+      customizationPairs: () => pairsOf(contributors.find((c) => c.ownership === 'own')?.packageId, installedManifestsOf(this)),
+    });
+    merged = access.object;
+    this.reportExtensionPlacements(access.notes);
     if (tenantRules) this.reportChangedRuleCopies(contributors, baseDefinition);
     // A picklist-bound field is served with its list's options resolved onto
     // it — here, in the fold every object read and the write door share, so

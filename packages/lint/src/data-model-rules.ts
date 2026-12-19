@@ -35,6 +35,7 @@ import {
 } from '@objectstack/spec/data';
 import { VALUE_DOMAIN_FIELD_NAMES, type ValueDomain } from '@objectstack/spec/shared';
 import { injectedColumnDefsFor } from './system-fields.js';
+import { servedFieldGroupsByObject } from './object-graph.js';
 
 export type Severity = 'error' | 'warning' | 'suggestion';
 
@@ -305,6 +306,16 @@ const LONG_TEXT_OR_JSON_TYPES: ReadonlySet<string> = new Set([
   'textarea', 'richtext', 'markdown', 'html', 'code', 'json',
 ]);
 
+/**
+ * [#41714] What the data-model rules read beyond the object list: the stack
+ * the objects come from, whose extensions place field groups on them and whose
+ * `.custom` package may arrange them ({@link servedFieldGroupsByObject}).
+ * Absent, the objects are read as a stack of their own.
+ */
+export interface DataModelLintOptions {
+  readonly stack?: unknown;
+}
+
 /** The rule id {@link lintInlineEditBulk} reports under. */
 export const RELATIONSHIP_INLINE_EDIT_NEEDS_BULK = 'relationship/inline-edit-needs-bulk';
 
@@ -329,9 +340,10 @@ export const RELATIONSHIP_INLINE_EDIT_NEEDS_BULK = 'relationship/inline-edit-nee
  * rule id keeps its name (`inline-edit-needs-bulk`), which every suppression
  * and explanation already cites.
  */
-export function lintInlineEditBulk(objects: any[]): LocatedLintIssue[] {
+export function lintInlineEditBulk(objects: any[], options: DataModelLintOptions = {}): LocatedLintIssue[] {
   const issues: LocatedLintIssue[] = [];
   if (!Array.isArray(objects)) return issues;
+  const servedGroups = servedFieldGroupsByObject(options.stack ?? { objects });
   const indexByName = new Map<string, number>();
   objects.forEach((o, j) => {
     if (typeof o?.name === 'string' && !indexByName.has(o.name)) indexByName.set(o.name, j);
@@ -346,7 +358,7 @@ export function lintInlineEditBulk(objects: any[]): LocatedLintIssue[] {
       if (!parent) continue;
       const parentIndex = indexByName.get(parent);
       if (parentIndex === undefined) continue;
-      if (!fieldGroupsPlaceRelationship(objects[parentIndex]?.fieldGroups, child.name, fieldName)) continue;
+      if (!fieldGroupsPlaceRelationship(servedGroups.get(parent), child.name, fieldName)) continue;
       for (const target of [parent, child.name]) {
         const j = indexByName.get(target);
         if (j === undefined || reported.has(target)) continue;
@@ -1417,7 +1429,7 @@ export function lintOptionColors(
  * Pure and deterministic — safe to call from both the `lint` command and the
  * metadata-generation scorer.
  */
-export function lintDataModel(objects: any[]): LintIssue[] {
+export function lintDataModel(objects: any[], options: DataModelLintOptions = {}): LintIssue[] {
   // R10/R12 live in their own exported functions so `os validate`/`os build`
   // can run those rules without pulling in the whole best-practice sweep
   // (#3991, ADR-0120 D5b/D5c) — here `os lint` picks both up. R11 is not
@@ -1444,11 +1456,10 @@ export function lintDataModel(objects: any[]): LintIssue[] {
   }
   // objectstack#35889 — a child is inlined in its parent's entry form only when
   // one of the PARENT's field groups places it (`fieldGroups[].relatedList`),
-  // not by its FK's `inlineEdit`; R5 and R6 read that.
-  const fieldGroupsByObject = new Map<string, unknown>();
-  for (const o of objects) {
-    if (typeof o?.name === 'string' && !fieldGroupsByObject.has(o.name)) fieldGroupsByObject.set(o.name, o.fieldGroups);
-  }
+  // not by its FK's `inlineEdit`; R5 and R6 read that. [#41714] The groups
+  // the parent is SERVED with: its own, those its extensions place, or its
+  // `.custom` arrangement.
+  const fieldGroupsByObject = servedFieldGroupsByObject(options.stack ?? { objects });
   const formInlines = (childName: string, fieldName: string, def: any, parent: string): boolean =>
     isGroupPlaceableRelationship(def) && fieldGroupsPlaceRelationship(fieldGroupsByObject.get(parent), childName, fieldName);
 
@@ -1675,9 +1686,9 @@ export function lintDataModel(objects: any[]): LintIssue[] {
         // A field group of the parent that places them satisfies it
         // (objectstack#35889: that, not the FK's `inlineEdit`, inlines a child
         // in the parent's form and its record page's body). Only a FK a group
-        // MAY place is asked: one declaring `relatedList: true` / `false` would
-        // have its group refused (`related-list-group-not-body`), so the
-        // author chose a tab, or no list, on purpose.
+        // MAY place is asked: one declaring `relatedList: false` would have its
+        // group refused (`related-list-group-not-body`), so the author chose
+        // no list on purpose.
         if (isLineItemName(obj.name) && isGroupPlaceableRelationship(def) && !formInlines(obj.name, fieldName, def, parent)) {
           const groupLabel = String(typeof obj.label === 'string' && obj.label ? obj.label : obj.name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
           issues.push({

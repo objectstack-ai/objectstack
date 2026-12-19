@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
@@ -22,8 +22,27 @@ import {
   triggerDraftChange,
   type AgentBackgroundPanelProps,
 } from './AgentBackgroundPanel';
-import { listAgentAccountsFrom, type AgentAccountOption } from './AgentBackgroundBindDialog';
-import { fetchAgentBackground, isBackgroundIdle, type AgentBackgroundState } from './agent-run-api';
+import {
+  AgentBackgroundBindDialog,
+  SETUP_USERS_PATH,
+  listAgentAccountsFrom,
+  type AgentAccountOption,
+} from './AgentBackgroundBindDialog';
+import { MemoryRouter } from 'react-router-dom';
+import { NAV_RUN_ACTION_PARAM } from '../../../urlParams';
+import {
+  fetchAgentBackground,
+  isBackgroundIdle,
+  readBackgroundAnswer,
+  updateAgentBackground,
+  useAgentBackground,
+  useReloadOnReturn,
+  type AgentBackgroundState,
+} from './agent-run-api';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+// The zh catalogue loads lazily; a sentence asserted in zh-CN needs it in hand before the first render.
+await loadStudioCatalogue('zh');
 
 afterEach(() => {
   cleanup();
@@ -140,6 +159,21 @@ describe('#40917 AgentBackgroundPanel — why it is not running', () => {
     expect(screen.getByText(/The free plan cannot turn it on/)).toBeTruthy();
   });
 
+  // #41824 — a host that answers `free_plan` may refuse saving the agent and the Test run too (the cloud
+  // free plan does), so the strip promises neither: it says only that an upgrade turns background runs on.
+  it.each([
+    ['en', 'Background runs come with the paid plans. After upgrading, they can be turned on here.', /Test run|trigger/i],
+    ['zh-CN', '后台运行只在付费套餐提供。升级后可在这里开启。', /试运行|触发/],
+  ])('free plan, %s: the body promises no trigger edit and no Test run, only the upgrade', (locale, body, promise) => {
+    renderPanel(
+      ready(background({ switch: { enabled: false }, notRunningReason: 'free_plan', links: { plan: 'https://cloud.test/billing/plans' } })),
+      { locale },
+    );
+    const strip = screen.getByTestId('agent-background-reason-free_plan');
+    expect(within(strip).getByText(body)).toBeTruthy();
+    expect(within(strip).queryByText(promise)).toBeNull();
+  });
+
   it('paused: says who turned it off, and Resume sends enabled: true and installs the answer', async () => {
     const after = background({ switch: { enabled: true } });
     const bodies = stubPut(200, ok(after));
@@ -186,6 +220,85 @@ describe('#40917 AgentBackgroundPanel — why it is not running', () => {
     expect(switchEl().disabled).toBe(false);
     fireEvent.click(switchEl());
     await waitFor(() => expect(bodies).toEqual([{ enabled: false }]));
+  });
+});
+
+// #41839 — under `free_plan` the panel offers no step the free plan refuses or does not draw: the trigger card
+// has no "Change in the form" (the cloud free plan refuses the agent save), and the unbound empty state does
+// not point at a Bind button the strip does not draw. Every other reason keeps both as they were.
+describe('#41839 AgentBackgroundPanel — free plan offers no step it cannot take', () => {
+  const freePlan = (over: Partial<AiAgentBackground> = {}) =>
+    ready(
+      background({
+        account: null,
+        switch: { enabled: false },
+        notRunningReason: 'free_plan',
+        links: { plan: 'https://cloud.test/billing/plans' },
+        ...over,
+      }),
+    );
+
+  it.each([
+    ['en', 'Background runs use an AI service account’s identity, never a person’s. Bind one after upgrading to a paid plan.', /Bind account|Change in the form/],
+    ['zh-CN', '后台运行只用 AI 服务账号的身份，不会用任何人的身份。升级到付费套餐后再绑定账号。', /「绑定账号」|在表单里修改/],
+  ])('%s: no trigger edit link, and the unbound hint names the upgrade, not a missing button', (locale, hint, dangling) => {
+    renderPanel(freePlan(), { locale });
+    expect(screen.queryByTestId('agent-background-edit-trigger')).toBeNull();
+    expect(screen.queryByTestId('agent-background-bind')).toBeNull();
+    expect(screen.getByTestId('agent-background-unbound-hint').textContent).toBe(hint);
+    expect(screen.getByTestId('agent-background-panel').textContent).not.toMatch(dangling);
+    // The strip's one next step is still the plans link.
+    expect(screen.getByTestId('agent-background-plan').getAttribute('href')).toBe('https://cloud.test/billing/plans');
+  });
+
+  it('free plan with no published trigger: the card says there is none and offers no edit', () => {
+    renderPanel(freePlan(), { publishedTrigger: undefined, draftTrigger: undefined });
+    expect(screen.getByTestId('agent-background-no-trigger')).toBeTruthy();
+    expect(screen.queryByTestId('agent-background-edit-trigger')).toBeNull();
+  });
+
+  it('free plan, read only: the identity sentence alone, with no upgrade step', () => {
+    renderPanel(freePlan({ canChange: false }));
+    expect(screen.getByTestId('agent-background-unbound-hint').textContent).toBe(
+      'Background runs use an AI service account’s identity, never a person’s.',
+    );
+    expect(screen.queryByTestId('agent-background-edit-trigger')).toBeNull();
+  });
+
+  it('no account (the strip draws Bind): the trigger edit link and the hint that points at Bind stay', () => {
+    renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason: 'no_account' })));
+    expect(screen.getByTestId('agent-background-bind')).toBeTruthy();
+    expect(screen.getByTestId('agent-background-edit-trigger').textContent).toBe('Change in the form');
+    expect(screen.getByTestId('agent-background-unbound-hint').textContent).toContain('Use “Bind account” above');
+  });
+
+  it.each(['agent_disabled', 'agent_inactive', 'no_trigger'] as const)(
+    '%s and unbound: the strip draws no Bind, so the hint does not point at one; the edit link stays',
+    (notRunningReason) => {
+      renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason })));
+      expect(screen.queryByTestId('agent-background-bind')).toBeNull();
+      expect(screen.getByTestId('agent-background-unbound-hint').textContent).not.toContain('Bind account');
+      expect(screen.getByTestId('agent-background-edit-trigger')).toBeTruthy();
+    },
+  );
+
+  it.each(['paused', 'no_seat', 'account_suspended'] as const)('%s: the trigger edit link stays', (notRunningReason) => {
+    renderPanel(
+      ready(
+        background({
+          account: { ...ACCOUNT, state: notRunningReason === 'no_seat' ? 'no_seat' : notRunningReason === 'account_suspended' ? 'suspended' : 'ok' },
+          switch: { enabled: false },
+          notRunningReason,
+        }),
+      ),
+    );
+    expect(screen.getByTestId('agent-background-edit-trigger')).toBeTruthy();
+  });
+
+  it('running: the trigger edit link stays', () => {
+    renderPanel(ready(background()));
+    expect(screen.getByTestId('agent-background-running')).toBeTruthy();
+    expect(screen.getByTestId('agent-background-edit-trigger')).toBeTruthy();
   });
 });
 
@@ -356,10 +469,209 @@ describe('#40917 AgentBackgroundPanel — binding an account', () => {
     expect(screen.queryByTestId('agent-background-write-error')).toBeNull();
   });
 
+  /** Open the bind dialog, pick the first account, press Bind, and read the alert it answers. */
+  async function bindRefused(reply: unknown, locale?: string): Promise<string | null> {
+    stubPut(409, reply);
+    renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), {
+      listAccounts: async () => ACCOUNTS,
+      locale,
+    });
+    fireEvent.click(screen.getByTestId('agent-background-bind'));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByTestId('agent-background-bind-confirm'));
+    const text = (await within(dialog).findByRole('alert')).textContent;
+    expect(screen.getByTestId('agent-background-bind-dialog')).toBeTruthy();
+    return text;
+  }
+
+  const boundElsewhere = (boundAgent?: { name: string; label?: string }) =>
+    refusal({
+      code: 'RESOURCE_CONFLICT',
+      message: 'account serves another agent',
+      details: { reason: 'account_bound_elsewhere', ...(boundAgent ? { boundAgent } : {}) },
+    });
+
+  it('an account that already serves another agent: names that agent when the host does, in en and zh-CN', async () => {
+    expect(await bindRefused(boundElsewhere({ name: 'invoice_triage', label: 'Invoice triage' }))).toBe(
+      'That account already runs “Invoice triage” in the background. Each AI service account serves one agent: choose another account or register a new one.',
+    );
+    cleanup();
+    expect(await bindRefused(boundElsewhere({ name: 'invoice_triage' }), 'zh-CN')).toBe(
+      '这个账号已在后台运行 AI 员工「invoice_triage」。一个 AI 服务账号只服务一个 AI 员工：换一个账号，或注册新的。',
+    );
+  });
+
+  it('an account that already serves an agent the caller may not read: the reason alone, in en and zh-CN', async () => {
+    expect(await bindRefused(boundElsewhere())).toBe(
+      'That account already runs another agent in the background. Each AI service account serves one agent: choose another account or register a new one.',
+    );
+    cleanup();
+    expect(await bindRefused(boundElsewhere(), 'zh-CN')).toBe(
+      '这个账号已在后台运行另一个 AI 员工。一个 AI 服务账号只服务一个 AI 员工：换一个账号，或注册新的。',
+    );
+  });
+
   it('says so when the organization has no AI service account', async () => {
     renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), { listAccounts: async () => [] });
     fireEvent.click(screen.getByRole('button', { name: 'Bind account' }));
     expect(await screen.findByTestId('agent-background-bind-none')).toBeTruthy();
+  });
+});
+
+describe('#41751 AgentBackgroundPanel — the host\'s check of the account\'s write-back grants', () => {
+  const SENTENCES = {
+    en: {
+      cannot_edit_field: {
+        canChange:
+          '“Ticket AI” can read support_ticket but cannot edit “ai_summary”. Every background run would fail when it writes back. Assign it permissions first.',
+        readOnly:
+          '“Ticket AI” can read support_ticket but cannot edit “ai_summary”. Every background run would fail when it writes back, until an organization administrator assigns it permissions.',
+      },
+      cannot_read_object: {
+        canChange:
+          '“Ticket AI” cannot read support_ticket. A background run could not read the record it starts on or write “ai_summary”, so every run would fail. Assign it permissions first.',
+        readOnly:
+          '“Ticket AI” cannot read support_ticket. A background run could not read the record it starts on or write “ai_summary”, so every run would fail until an organization administrator assigns it permissions.',
+      },
+    },
+    'zh-CN': {
+      cannot_edit_field: {
+        canChange: '「Ticket AI」能读 support_ticket，但改不了「ai_summary」：每次后台运行写回时都会失败。先给它分配权限。',
+        readOnly: '「Ticket AI」能读 support_ticket，但改不了「ai_summary」：在组织管理员给它分配权限之前，每次后台运行写回时都会失败。',
+      },
+      cannot_read_object: {
+        canChange: '「Ticket AI」读不了 support_ticket：后台运行既读不到触发它的记录，也写不了「ai_summary」，每次都会失败。先给它分配权限。',
+        readOnly: '「Ticket AI」读不了 support_ticket：后台运行既读不到触发它的记录，也写不了「ai_summary」，在组织管理员给它分配权限之前每次都会失败。',
+      },
+    },
+  } as const;
+
+  it('warns under the account for each reading, in en and zh-CN, with a read-only sentence for a viewer who cannot change it', () => {
+    for (const locale of ['en', 'zh-CN'] as const) {
+      for (const reading of ['cannot_edit_field', 'cannot_read_object'] as const) {
+        for (const canChange of [true, false]) {
+          renderPanel(ready(background({ writeBackAccess: reading, canChange })), { locale });
+          expect(screen.getByTestId(`agent-background-write-back-access-${reading}`).textContent, `${locale} ${reading} ${canChange}`).toBe(
+            SENTENCES[locale][reading][canChange ? 'canChange' : 'readOnly'],
+          );
+          cleanup();
+        }
+      }
+    }
+  });
+
+  it('draws nothing for ok, nor for an older host that answers no reading', () => {
+    renderPanel(ready(background({ writeBackAccess: 'ok' })));
+    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+    cleanup();
+    renderPanel(ready(background()));
+    expect(screen.getByTestId('agent-background-account')).toBeTruthy();
+    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+  });
+
+  it('draws nothing when the page does not know both write-back names, rather than naming an empty target', () => {
+    renderPanel(ready(background({ writeBackAccess: 'cannot_edit_field' })), { writeBack: undefined });
+    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+    cleanup();
+    renderPanel(ready(background({ writeBackAccess: 'cannot_edit_field' })), { writeBack: { object: 'support_ticket', field: '' } });
+    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+  });
+
+  it('a reading this console does not know is dropped, and the rest of the answer still reads', async () => {
+    const newer = { ...background(), writeBackAccess: 'cannot_see_record' };
+    expect(AiAgentBackgroundSchema.safeParse(newer).success).toBe(false);
+    expect(readBackgroundAnswer(newer)).toEqual(background());
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: newer }), { status: 200 })));
+    const result = await fetchAgentBackground('ticket_summarizer');
+    expect(result.kind).toBe('ok');
+    expect(result.kind === 'ok' && 'writeBackAccess' in result.data).toBe(false);
+    // A known reading, and every other member, pass through untouched; a broken answer still fails the parse.
+    expect(readBackgroundAnswer(background({ writeBackAccess: 'ok' }))).toEqual(background({ writeBackAccess: 'ok' }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: { ...newer, canChange: 'yes' } }), { status: 200 })));
+    expect((await fetchAgentBackground('ticket_summarizer')).kind).toBe('unknown');
+    // The PUT answer is read the same way.
+    stubPut(200, { success: true, data: newer });
+    const put = await updateAgentBackground('ticket_summarizer', { enabled: true });
+    expect(put.kind).toBe('ok');
+    expect(put.kind === 'ok' && 'writeBackAccess' in put.data).toBe(false);
+  });
+
+  it('shows the reading the PUT answers once the bind lands', async () => {
+    const after = background({ writeBackAccess: 'cannot_edit_field' });
+    stubPut(200, ok(after));
+    const { onChanged } = renderPanel(ready(background({ account: null, notRunningReason: 'no_account' })), {
+      listAccounts: async () => [{ id: 'usr_ai', name: 'Ticket AI', suspended: false }],
+    });
+    fireEvent.click(screen.getByTestId('agent-background-bind'));
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    fireEvent.click(within(dialog).getByTestId('agent-background-bind-confirm'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(after));
+    cleanup();
+    // The host's page re-renders the panel with the answer it was handed.
+    renderPanel(ready(onChanged.mock.calls[0][0]));
+    expect(screen.getByTestId('agent-background-write-back-access-cannot_edit_field')).toBeTruthy();
+  });
+});
+
+describe('#41751 the background state hook', () => {
+  it('drops a read that started before a PUT answer was installed', async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+    const seen: { state?: AgentBackgroundState; replace?: (d: AiAgentBackground) => void } = {};
+    function Probe() {
+      const { state, replace } = useAgentBackground('ticket_summarizer', true, 0);
+      seen.state = state;
+      seen.replace = replace;
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(seen.replace).toBeDefined());
+    const written = background({ writeBackAccess: 'ok' });
+    act(() => seen.replace!(written));
+    // The older read lands after the write: it would put back the pre-write state.
+    await act(async () => {
+      answer(new Response(JSON.stringify(ok(background({ account: null, notRunningReason: 'no_account' }))), { status: 200 }));
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(seen.state).toEqual({ status: 'ready', data: written });
+  });
+});
+
+describe('#41751 the Background tab reads again when the person comes back to the page', () => {
+  function Probe({ active, reload }: { active: boolean; reload: () => void }) {
+    useReloadOnReturn(active, reload);
+    return null;
+  }
+
+  it('reloads on focus and on becoming visible while shown, once for a back-to-back pair, and never while hidden or inactive', () => {
+    const now = vi.spyOn(Date, 'now');
+    let t = 10_000;
+    now.mockImplementation(() => t);
+    const reload = vi.fn();
+    const { rerender, unmount } = render(<Probe active reload={reload} />);
+    fireEvent.focus(window);
+    expect(reload).toHaveBeenCalledTimes(1);
+    // The visibility event that arrives with the focus is the same return.
+    fireEvent(document, new Event('visibilitychange'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    t += 5_000;
+    fireEvent(document, new Event('visibilitychange'));
+    expect(reload).toHaveBeenCalledTimes(2);
+    // Leaving the page is not a return.
+    t += 5_000;
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(reload).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+    // Another tab shown: nothing is read.
+    rerender(<Probe active={false} reload={reload} />);
+    t += 5_000;
+    fireEvent.focus(window);
+    expect(reload).toHaveBeenCalledTimes(2);
+    unmount();
+    now.mockRestore();
   });
 });
 
@@ -431,5 +743,67 @@ describe('the bind dialog account list counts grants in the database', () => {
   it('a source with no grouped door shows no count', async () => {
     const list = await listAgentAccountsFrom({ find: vi.fn(async () => ({ data: ACCOUNTS })) })();
     expect(list.every((a) => a.permissionSetCount === undefined)).toBe(true);
+  });
+});
+
+describe('#41777 AgentBackgroundBindDialog — registering a new AI service account from the dialog', () => {
+  const FIRST: AgentAccountOption[] = [{ id: 'usr_ai', name: 'Ticket AI', suspended: false }];
+  const AFTER: AgentAccountOption[] = [...FIRST, { id: 'usr_new', name: 'Invoice AI', suspended: false }];
+
+  function renderDialog(listAccounts: () => Promise<AgentAccountOption[]>) {
+    render(
+      <MemoryRouter>
+        <AgentBackgroundBindDialog
+          open
+          onOpenChange={() => undefined}
+          agentLabel="Ticket Summarizer"
+          onBind={async () => undefined}
+          listAccounts={listAccounts}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it('the link opens the users list with the register action requested through the list deep link, in a new tab', async () => {
+    renderDialog(async () => FIRST);
+    const link = (await screen.findByRole('link', { name: 'Register a new AI service account' })) as HTMLAnchorElement;
+    const href = new URL(link.getAttribute('href') ?? '', 'http://x');
+    expect(href.pathname).toBe(SETUP_USERS_PATH);
+    expect(href.searchParams.get(NAV_RUN_ACTION_PARAM)).toBe('register_service_account');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('coming back to the tab reads the accounts again, keeping the pick, so the new account can be bound', async () => {
+    const listAccounts = vi.fn(async () => FIRST);
+    renderDialog(listAccounts);
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    fireEvent.click((await within(dialog).findAllByRole('radio'))[0]);
+    expect(listAccounts).toHaveBeenCalledTimes(1);
+
+    listAccounts.mockImplementation(async () => AFTER);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(within(dialog).getAllByRole('radio')).toHaveLength(2));
+    expect(listAccounts).toHaveBeenCalledTimes(2);
+    const options = within(dialog).getAllByRole('radio');
+    expect(options[0].getAttribute('aria-checked')).toBe('true');
+    expect(options[1].textContent).toContain('Invoice AI');
+  });
+
+  it('a failed read on return leaves the accounts already shown', async () => {
+    const listAccounts = vi.fn(async () => FIRST);
+    renderDialog(listAccounts);
+    const dialog = await screen.findByTestId('agent-background-bind-dialog');
+    await within(dialog).findAllByRole('radio');
+    listAccounts.mockImplementation(async () => {
+      throw new Error('offline');
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(listAccounts).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
+    expect(screen.queryByTestId('agent-background-bind-failed')).toBeNull();
   });
 });

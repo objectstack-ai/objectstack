@@ -52,7 +52,10 @@ import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
  * and Oracle, the `UPDLOCK` table hint on SQL Server, and nothing at all on
  * SQLite, whose single-connection pool and database lock already keep another
  * writer from changing a returned row behind the transaction: it waits, or one
- * side fails busy (the capability's TSDoc in `data/driver.zod.ts`).
+ * side fails busy (the capability's TSDoc in `data/driver.zod.ts`). That
+ * behaviour is measured on PostgreSQL, MySQL and SQLite only
+ * (`sql-driver-34373-lock-rows.test.ts`); on SQL Server and Oracle only the
+ * compiled SQL above is known.
  *
  * A request with no `transaction` is refused, PRECONDITION_REQUIRED / 428: a
  * read outside a transaction has nothing to hold the lock to (on PostgreSQL a

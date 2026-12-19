@@ -1487,6 +1487,18 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "columns.prefix": {
         label: "Prefix"
       },
+      "columns.prefix.field": {
+        label: "Field",
+        helpText: "The field whose value is shown before the cell value."
+      },
+      "columns.prefix.type": {
+        label: "Display",
+        helpText: "Show the value as a badge or as plain text.",
+        options: {
+          badge: "Badge",
+          text: "Text"
+        }
+      },
       "columns.link": {
         label: "Primary Link"
       },
@@ -2166,6 +2178,160 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Navigation",
         helpText: "Nav tree — recursive structure"
       },
+      "navigation.type": {
+        label: "Type",
+        helpText: "What kind of menu item this is. It decides which other settings the item offers.",
+        options: {
+          object: "Object",
+          dashboard: "Dashboard",
+          page: "Page",
+          report: "Report",
+          url: "Link",
+          doc: "Doc",
+          component: "Component",
+          action: "Action",
+          group: "Group",
+          separator: "Separator"
+        }
+      },
+      "navigation.id": {
+        label: "ID",
+        helpText: "Unique within the app, in lowercase snake_case."
+      },
+      "navigation.label": {
+        label: "Label",
+        helpText: "The text people see. Leave it empty to show the name of what the item opens."
+      },
+      "navigation.icon": {
+        label: "Icon",
+        helpText: "Lucide icon name (e.g. \"users\", \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "Object",
+        helpText: "The object whose records this item opens."
+      },
+      "navigation.viewName": {
+        label: "View",
+        helpText: "The list view to open. Leave it empty to open the object's default view."
+      },
+      "navigation.recordId": {
+        label: "Record ID",
+        helpText: "Open this one record instead of a list."
+      },
+      "navigation.recordMode": {
+        label: "Record Mode",
+        helpText: "Open the record for viewing or for editing. Used only with a record ID.",
+        options: {
+          view: "View",
+          edit: "Edit"
+        }
+      },
+      "navigation.filters": {
+        label: "Filters",
+        helpText: "Field values that filter the list it opens, in place of a saved view. Not combined with a view or a record ID."
+      },
+      "navigation.runAction": {
+        label: "Run Action",
+        helpText: "An action whose dialog opens when the object's list opens."
+      },
+      "navigation.dashboardName": {
+        label: "Dashboard",
+        helpText: "The dashboard this item opens."
+      },
+      "navigation.pageName": {
+        label: "Page",
+        helpText: "The page this item opens."
+      },
+      "navigation.reportName": {
+        label: "Report",
+        helpText: "The report this item opens. Leave it empty to open the app's list of reports."
+      },
+      "navigation.url": {
+        label: "URL",
+        helpText: "A web address (http or https), a mailto: address, or an in-app path that starts with /."
+      },
+      "navigation.target": {
+        label: "Target",
+        helpText: "Open the link in the same tab or in a new one."
+      },
+      "navigation.book": {
+        label: "Book",
+        helpText: "The book to open. Set a book, a doc, or both."
+      },
+      "navigation.doc": {
+        label: "Doc",
+        helpText: "The doc to open, by its name. With a book, it opens inside that book."
+      },
+      "navigation.componentRef": {
+        label: "Component",
+        helpText: "The registered component this item shows (e.g. \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "Action",
+        helpText: "The action to run when the item is clicked, and the values passed to it."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Action Name",
+        helpText: "The action to run, by its name (e.g. \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Params",
+        helpText: "Values passed to the action when it runs. The action decides which it reads."
+      },
+      "navigation.params": {
+        label: "Params",
+        helpText: "Values passed to the page or component this item opens."
+      },
+      "navigation.expanded": {
+        label: "Expanded",
+        helpText: "Whether the group starts open in the sidebar."
+      },
+      "navigation.children": {
+        label: "Children",
+        helpText: "The menu items nested under this one."
+      },
+      "navigation.renamedFrom": {
+        label: "Renamed From",
+        helpText: "Earlier IDs of this group. Menu items other packages add under an old ID still land here."
+      },
+      "navigation.order": {
+        label: "Order",
+        helpText: "Position among items at the same level. Lower numbers come first."
+      },
+      "navigation.badge": {
+        label: "Badge",
+        helpText: "A short text or number shown on the item, such as \"New\" or \"3\"."
+      },
+      "navigation.badgeVariant": {
+        label: "Badge Variant",
+        helpText: "The badge's style.",
+        options: {
+          default: "Default",
+          secondary: "Secondary",
+          destructive: "Destructive",
+          outline: "Outline"
+        }
+      },
+      "navigation.keywords": {
+        label: "Keywords",
+        helpText: "Other words people may search for to find this item, such as its old name. Used by search only."
+      },
+      "navigation.visible": {
+        label: "Visible",
+        helpText: "Show the item only when this condition (CEL) is true."
+      },
+      "navigation.requiredPermissions": {
+        label: "Required Permissions",
+        helpText: "Permissions a person needs to see this item."
+      },
+      "navigation.requiresObject": {
+        label: "Requires Object",
+        helpText: "Hide the item unless this object is installed."
+      },
+      "navigation.requiresService": {
+        label: "Requires Service",
+        helpText: "Hide the item unless this service is installed."
+      },
       areas: {
         label: "Areas",
         helpText: "Group items into collapsible areas"
@@ -2184,6 +2350,160 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "areas.navigation": {
         label: "Navigation"
+      },
+      "areas.navigation.type": {
+        label: "Type",
+        helpText: "What kind of menu item this is. It decides which other settings the item offers.",
+        options: {
+          object: "Object",
+          dashboard: "Dashboard",
+          page: "Page",
+          report: "Report",
+          url: "Link",
+          doc: "Doc",
+          component: "Component",
+          action: "Action",
+          group: "Group",
+          separator: "Separator"
+        }
+      },
+      "areas.navigation.id": {
+        label: "ID",
+        helpText: "Unique within the app, in lowercase snake_case."
+      },
+      "areas.navigation.label": {
+        label: "Label",
+        helpText: "The text people see. Leave it empty to show the name of what the item opens."
+      },
+      "areas.navigation.icon": {
+        label: "Icon",
+        helpText: "Lucide icon name (e.g. \"users\", \"briefcase\")"
+      },
+      "areas.navigation.objectName": {
+        label: "Object",
+        helpText: "The object whose records this item opens."
+      },
+      "areas.navigation.viewName": {
+        label: "View",
+        helpText: "The list view to open. Leave it empty to open the object's default view."
+      },
+      "areas.navigation.recordId": {
+        label: "Record ID",
+        helpText: "Open this one record instead of a list."
+      },
+      "areas.navigation.recordMode": {
+        label: "Record Mode",
+        helpText: "Open the record for viewing or for editing. Used only with a record ID.",
+        options: {
+          view: "View",
+          edit: "Edit"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "Filters",
+        helpText: "Field values that filter the list it opens, in place of a saved view. Not combined with a view or a record ID."
+      },
+      "areas.navigation.runAction": {
+        label: "Run Action",
+        helpText: "An action whose dialog opens when the object's list opens."
+      },
+      "areas.navigation.dashboardName": {
+        label: "Dashboard",
+        helpText: "The dashboard this item opens."
+      },
+      "areas.navigation.pageName": {
+        label: "Page",
+        helpText: "The page this item opens."
+      },
+      "areas.navigation.reportName": {
+        label: "Report",
+        helpText: "The report this item opens. Leave it empty to open the app's list of reports."
+      },
+      "areas.navigation.url": {
+        label: "URL",
+        helpText: "A web address (http or https), a mailto: address, or an in-app path that starts with /."
+      },
+      "areas.navigation.target": {
+        label: "Target",
+        helpText: "Open the link in the same tab or in a new one."
+      },
+      "areas.navigation.book": {
+        label: "Book",
+        helpText: "The book to open. Set a book, a doc, or both."
+      },
+      "areas.navigation.doc": {
+        label: "Doc",
+        helpText: "The doc to open, by its name. With a book, it opens inside that book."
+      },
+      "areas.navigation.componentRef": {
+        label: "Component",
+        helpText: "The registered component this item shows (e.g. \"metadata:directory\")."
+      },
+      "areas.navigation.actionDef": {
+        label: "Action",
+        helpText: "The action to run when the item is clicked, and the values passed to it."
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "Action Name",
+        helpText: "The action to run, by its name (e.g. \"convert_lead\")."
+      },
+      "areas.navigation.actionDef.params": {
+        label: "Params",
+        helpText: "Values passed to the action when it runs. The action decides which it reads."
+      },
+      "areas.navigation.params": {
+        label: "Params",
+        helpText: "Values passed to the page or component this item opens."
+      },
+      "areas.navigation.expanded": {
+        label: "Expanded",
+        helpText: "Whether the group starts open in the sidebar."
+      },
+      "areas.navigation.children": {
+        label: "Children",
+        helpText: "The menu items nested under this one."
+      },
+      "areas.navigation.renamedFrom": {
+        label: "Renamed From",
+        helpText: "Earlier IDs of this group. Menu items other packages add under an old ID still land here."
+      },
+      "areas.navigation.order": {
+        label: "Order",
+        helpText: "Position among items at the same level. Lower numbers come first."
+      },
+      "areas.navigation.badge": {
+        label: "Badge",
+        helpText: "A short text or number shown on the item, such as \"New\" or \"3\"."
+      },
+      "areas.navigation.badgeVariant": {
+        label: "Badge Variant",
+        helpText: "The badge's style.",
+        options: {
+          default: "Default",
+          secondary: "Secondary",
+          destructive: "Destructive",
+          outline: "Outline"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "Keywords",
+        helpText: "Other words people may search for to find this item, such as its old name. Used by search only."
+      },
+      "areas.navigation.visible": {
+        label: "Visible",
+        helpText: "Show the item only when this condition (CEL) is true."
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "Required Permissions",
+        helpText: "Permissions a person needs to see this item."
+      },
+      "areas.navigation.requiresObject": {
+        label: "Requires Object",
+        helpText: "Hide the item unless this object is installed."
+      },
+      "areas.navigation.requiresService": {
+        label: "Requires Service",
+        helpText: "Hide the item unless this service is installed."
       },
       defaultAgent: {
         label: "Default Agent",
@@ -3228,6 +3548,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  position_extension: {
+    label: "Position Extension",
+    description: "Permission sets a customer adds to or removes from an installed app's position"
+  },
   capability: {
     label: "Capability",
     description: "A permission a package defines; you grant it through permission sets"
@@ -3350,7 +3674,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       instructions: {
         label: "Instructions",
-        helpText: "System prompt — tell the agent how to behave and what it can do"
+        helpText: "System prompt — tell the agent how to behave and what it can do",
+        placeholder: "For example: You triage new support tickets. Read each ticket, set its priority and write a short summary for the person who picks it up."
       },
       model: {
         label: "Model",
@@ -3370,7 +3695,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       skills: {
         label: "Skills",
-        helpText: "Skill names (Agent→Skill→Tool architecture)"
+        helpText: "Skills this agent uses. Only skills its app can use are offered; a skill flagged with a reason would fail its runs."
+      },
+      webSearch: {
+        label: "Web Search",
+        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
       },
       writeBack: {
         label: "Write Back",

@@ -80,8 +80,6 @@ export const ru: TranslationData = {
         nav_teams: { label: 'Команды' },
         nav_organizations: { label: 'Организации' },
         nav_invitations: { label: 'Приглашения' },
-        nav_position_holders: { label: 'Участники должностей', keywords: ['Занимающие должности'] },
-        nav_permission_set_assignment: { label: 'Предоставление наборов разрешений', keywords: ['Назначение наборов разрешений'] },
 
         nav_sharing_rules: { label: 'Правила общего доступа' },
         nav_record_shares: { label: 'Сведения о доступе', keywords: ['Общий доступ к записям'] },
@@ -99,7 +97,8 @@ export const ru: TranslationData = {
         nav_scim_credentials: { label: 'Учётные данные SCIM' },
         nav_api_keys: { label: 'API-ключи' },
         nav_access_overview: { label: 'Обзор доступа' },
-        nav_access_directory: { label: 'Должности и разрешения' },
+        nav_access_positions: { label: 'Должности', keywords: ['Участники должностей'] },
+        nav_access_permission_sets: { label: 'Наборы разрешений', keywords: ['Предоставление наборов разрешений'] },
 
         // Approvals: the engine's tables, kept as the admin view. The inbox left
         // Setup for the approvals app; its key is tombstoned in

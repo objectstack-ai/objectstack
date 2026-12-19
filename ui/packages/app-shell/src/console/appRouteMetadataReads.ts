@@ -47,7 +47,9 @@ export const APP_ROUTE_METADATA_READS: ReadonlyArray<{ path: string; reads: read
   { path: 'metadata/:type/:name', reads: OBJECT },
   { path: 'metadata/:type/:name/history', reads: OBJECT },
   { path: 'metadata/package/*', reads: NONE },
-  // ObjectView, ObjectDataPage, RecordFormPage: the object definition.
+  // ObjectView, ObjectDataPage, RecordFormPage: the object definition, through
+  // the app's object scope where it applies (`appObjectScope.ts`; the forms
+  // and the data list since objectstack#41809), else the whole bucket.
   { path: ':objectName', reads: OBJECT },
   { path: ':objectName/new', reads: OBJECT },
   { path: ':objectName/view/:viewId', reads: OBJECT },

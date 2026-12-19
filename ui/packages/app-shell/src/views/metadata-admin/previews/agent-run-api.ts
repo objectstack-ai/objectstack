@@ -23,7 +23,11 @@
  *   - `refused`        a failure envelope whose `error` reads as the contract's
  *                      `AiAgentRunErrorSchema` AND carries one of the refusal
  *                      codes the contract names: the request was turned away
- *                      before the model was called;
+ *                      before the model was called. On the run route, also a
+ *                      host's allowance refusal (`makeAiAgentRunErrorSchema`):
+ *                      a 429 whose code is outside the contract's set and whose
+ *                      `details` read as `AiAgentRunAllowanceDetailsSchema`
+ *                      ({@link readAllowanceRefusal});
  *   - `unknown`        any other answer: a code outside the contract (a gateway's
  *                      TIMEOUT, a limiter's RATE_LIMIT_EXCEEDED), a server error,
  *                      a 5xx with no envelope, or a 2xx whose `data` the contract
@@ -40,13 +44,20 @@ import * as React from 'react';
 import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
+  AiAgentBackgroundWriteBackAccessSchema,
+  AiAgentRunAllowanceDetailsSchema,
+  AiAgentRunErrorCodeSchema,
   AiAgentRunErrorSchema,
   AiAgentRunResponseSchema,
+  AiAgentRunSkipReasonSchema,
   AiAgentRunsResponseSchema,
+  StandardErrorCode,
+  makeAiAgentRunErrorSchema,
   type AiAgentBackground,
   type AiAgentBackgroundError,
   type AiAgentBackgroundUpdateRequest,
   type AiAgentRun,
+  type AiAgentRunAllowanceError,
   type AiAgentRunError,
   type AiAgentRunRequest,
   type AiAgentRunResponse,
@@ -79,6 +90,38 @@ const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'QUOTA_EXCEEDED',
 ]);
 
+/** What the run route's `refused` answer carries: a named refusal, or a host's allowance refusal. */
+export type AgentRunRefusal = AiAgentRunError | AiAgentRunAllowanceError;
+
+/** An error code as ADR-0112 spells one (SCREAMING_SNAKE). */
+const ERROR_CODE_SPELLING = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * A host's allowance refusal of a run (objectstack#41765), or `null`.
+ *
+ * The allowance codes are the host's, registered in its own ledger, so this
+ * bundle cannot list them. It recognises the refusal by what the contract
+ * fixes instead: the status is 429, the code is spelled as a code and is
+ * neither one of the run contract's own (`AiAgentRunErrorCodeSchema`) nor a
+ * standard code (`StandardErrorCode`: a host registers its own), and the whole
+ * `error` parses with `makeAiAgentRunErrorSchema` for that code, so its
+ * `details` are the allowance details (`messageEn`, `resetsAt`, …). A 429 with
+ * anything else, a limiter's RATE_LIMIT_EXCEEDED included, is not one.
+ */
+export function readAllowanceRefusal(status: number, raw: Record<string, unknown> | null): AiAgentRunAllowanceError | null {
+  if (status !== 429 || !raw) return null;
+  const code = raw.code;
+  if (typeof code !== 'string' || !ERROR_CODE_SPELLING.test(code)) return null;
+  if (AiAgentRunErrorCodeSchema.safeParse(code).success || StandardErrorCode.safeParse(code).success) return null;
+  return makeAiAgentRunErrorSchema([code]).safeParse(raw).success ? (raw as AiAgentRunAllowanceError) : null;
+}
+
+/** Whether a `refused` run answer is a host's allowance refusal (its details are the allowance details). */
+export function isAllowanceRefusal(error: AgentRunRefusal | null | undefined): error is AiAgentRunAllowanceError {
+  const details = error?.details as Record<string, unknown> | undefined;
+  return !!details && !('reason' in details) && AiAgentRunAllowanceDetailsSchema.safeParse(details).success;
+}
+
 interface ParseableSchema {
   safeParse(value: unknown): { success: boolean };
 }
@@ -92,27 +135,62 @@ function agentPath(agentName: string): string {
   return `${apiBase()}/ai/agents/${encodeURIComponent(agentName)}`;
 }
 
+/**
+ * A host newer than this bundle can record a skip word the bundle's
+ * `AiAgentRunSkipReasonSchema` does not hold yet. The contract's own reading of
+ * an unknown `error.code` (its jsdoc on `AiAgentRunErrorCodeSchema`: shown as a
+ * generic failure "rather than refusing the body") applies to it the same way:
+ * a skipped run whose `skipReason` is a word this bundle does not know reads as
+ * a skipped run with no reason, and the rest of the page is shown.
+ *
+ * Narrow on purpose: only a string `skipReason` outside the enum, on a run whose
+ * `status` is `skipped`, is dropped. Every other shape — a non-string word, an
+ * unknown word on a run that is not skipped, any other field off the contract —
+ * is left as it came and still fails the page's parse (`unknown`).
+ */
+function dropUnknownSkipReasons(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || !Array.isArray((data as { runs?: unknown }).runs)) return data;
+  const page = data as { runs: unknown[] };
+  let changed = false;
+  const runs = page.runs.map((run) => {
+    if (!run || typeof run !== 'object') return run;
+    const { skipReason, status } = run as { skipReason?: unknown; status?: unknown };
+    if (status !== 'skipped' || typeof skipReason !== 'string') return run;
+    if (AiAgentRunSkipReasonSchema.safeParse(skipReason).success) return run;
+    changed = true;
+    const { skipReason: _unknown, ...rest } = run as Record<string, unknown>;
+    return rest;
+  });
+  return changed ? { ...page, runs } : data;
+}
+
 async function classify<T, E = AiAgentRunError>(
   res: Response,
   dataSchema: ParseableSchema,
   errorSchema: ParseableSchema = AiAgentRunErrorSchema,
+  readData: (data: unknown) => unknown = (data) => data,
+  readHostRefusal?: (status: number, raw: Record<string, unknown> | null) => E | null,
 ): Promise<AgentRunCallResult<T, E>> {
   const body = (await res.json().catch(() => null)) as
     | { success?: boolean; data?: T; error?: unknown }
     | null;
+  if (body && body.data !== undefined) body.data = readData(body.data) as T;
   const raw = body && typeof body.error === 'object' && body.error !== null ? (body.error as Record<string, unknown>) : null;
   if (res.status === 501 || (res.status === 404 && raw?.code === 'ROUTE_NOT_FOUND')) {
     return { kind: 'not_configured' };
   }
   if (res.ok && body && body.success !== false && body.data !== undefined) {
-    return dataSchema.safeParse(body.data).success
-      ? { kind: 'ok', data: body.data }
+    const data = readData(body.data) as T;
+    return dataSchema.safeParse(data).success
+      ? { kind: 'ok', data }
       : { kind: 'unknown', status: res.status };
   }
   if (body === null && res.ok) return { kind: 'offline' };
   if (raw && REFUSAL_CODES.has(String(raw.code)) && errorSchema.safeParse(raw).success) {
     return { kind: 'refused', status: res.status, error: raw as E };
   }
+  const hostRefusal = readHostRefusal?.(res.status, raw);
+  if (hostRefusal) return { kind: 'refused', status: res.status, error: hostRefusal };
   const message = typeof raw?.message === 'string' && raw.message ? raw.message : undefined;
   return { kind: 'unknown', status: res.status, ...(message ? { message } : {}) };
 }
@@ -122,7 +200,7 @@ export async function runAgent(
   agentName: string,
   request: AiAgentRunRequest,
   signal?: AbortSignal,
-): Promise<AgentRunCallResult<AiAgentRunResponse>> {
+): Promise<AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>> {
   try {
     const res = await authFetch(`${agentPath(agentName)}/run`, {
       method: 'POST',
@@ -131,7 +209,13 @@ export async function runAgent(
       body: JSON.stringify(request),
       signal,
     });
-    return await classify<AiAgentRunResponse>(res, AiAgentRunResponseSchema);
+    return await classify<AiAgentRunResponse, AgentRunRefusal>(
+      res,
+      AiAgentRunResponseSchema,
+      AiAgentRunErrorSchema,
+      undefined,
+      readAllowanceRefusal,
+    );
   } catch {
     return { kind: 'offline' };
   }
@@ -161,7 +245,7 @@ export async function fetchAgentRuns(
       headers: { 'Content-Type': 'application/json' },
       signal,
     });
-    return await classify<AiAgentRunsResponse>(res, AiAgentRunsResponseSchema);
+    return await classify<AiAgentRunsResponse>(res, AiAgentRunsResponseSchema, AiAgentRunErrorSchema, dropUnknownSkipReasons);
   } catch {
     return { kind: 'offline' };
   }
@@ -307,6 +391,51 @@ export function formatRunSeconds(ms: number | undefined): string | null {
 // ── The background routes ─────────────────────────────────────────────────
 
 /** `GET .../background`: the agent's background state as the host keeps it. */
+const WRITE_BACK_ACCESS_VALUES: ReadonlySet<string> = new Set(AiAgentBackgroundWriteBackAccessSchema.options);
+
+/**
+ * The background answer as this console reads it: a `writeBackAccess`
+ * reading it does not know (a value a newer host added) is dropped, so an
+ * advisory reading never fails the whole answer and blanks the tab. Every
+ * other member is judged by the contract as it stands.
+ */
+export function readBackgroundAnswer(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const reading = (data as { writeBackAccess?: unknown }).writeBackAccess;
+  if (reading === undefined || (typeof reading === 'string' && WRITE_BACK_ACCESS_VALUES.has(reading))) return data;
+  const { writeBackAccess: _unknown, ...rest } = data as Record<string, unknown>;
+  return rest;
+}
+
+/**
+ * Re-read while the Background tab is shown and the person comes back to the
+ * page (the window regains focus or the document becomes visible again): the
+ * fix for a warning on the tab, such as assigning the account permissions, is
+ * made in another tab. Back-to-back focus and visibility events within a
+ * second count once.
+ */
+export function useReloadOnReturn(active: boolean, reload: () => void): void {
+  const reloadRef = React.useRef(reload);
+  reloadRef.current = reload;
+  React.useEffect(() => {
+    if (!active || typeof window === 'undefined') return;
+    let last = 0;
+    const onReturn = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - last < 1000) return;
+      last = now;
+      reloadRef.current();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [active]);
+}
+
 export async function fetchAgentBackground(
   agentName: string,
   signal?: AbortSignal,
@@ -317,7 +446,12 @@ export async function fetchAgentBackground(
       headers: { 'Content-Type': 'application/json' },
       signal,
     });
-    return await classify<AiAgentBackground, AiAgentBackgroundError>(res, AiAgentBackgroundSchema, AiAgentBackgroundErrorSchema);
+    return await classify<AiAgentBackground, AiAgentBackgroundError>(
+      res,
+      AiAgentBackgroundSchema,
+      AiAgentBackgroundErrorSchema,
+      readBackgroundAnswer,
+    );
   } catch {
     return { kind: 'offline' };
   }
@@ -338,7 +472,12 @@ export async function updateAgentBackground(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    return await classify<AiAgentBackground, AiAgentBackgroundError>(res, AiAgentBackgroundSchema, AiAgentBackgroundErrorSchema);
+    return await classify<AiAgentBackground, AiAgentBackgroundError>(
+      res,
+      AiAgentBackgroundSchema,
+      AiAgentBackgroundErrorSchema,
+      readBackgroundAnswer,
+    );
   } catch {
     return { kind: 'offline' };
   }
@@ -359,7 +498,10 @@ export function isBackgroundIdle(state: AgentBackgroundState): boolean {
 /**
  * The agent's background state, read when `enabled` first turns on and again
  * on each `reloadKey` change. `replace` installs the answer a `PUT` returned,
- * which is the same shape, without a second read.
+ * which is the same shape, without a second read. Once a state is shown, a
+ * re-read that fails keeps it, and a re-read that started before the latest
+ * `PUT` answer was installed is dropped: it would put back what the write
+ * changed.
  */
 export function useAgentBackground(
   agentName: string,
@@ -367,16 +509,20 @@ export function useAgentBackground(
   reloadKey: number,
 ): { state: AgentBackgroundState; replace: (data: AiAgentBackground) => void } {
   const [state, setState] = React.useState<AgentBackgroundState>({ status: 'loading' });
+  // Bumped by each installed `PUT` answer: a read that started before it carries an older state.
+  const writes = React.useRef(0);
 
   React.useEffect(() => {
     if (!enabled || !agentName) return;
     const controller = new AbortController();
     let alive = true;
+    const startedAfter = writes.current;
     setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     (async () => {
       const result = await fetchAgentBackground(agentName, controller.signal);
-      if (!alive) return;
-      setState(toBackgroundState(result));
+      if (!alive || writes.current !== startedAfter) return;
+      // A re-read that fails keeps the state already shown rather than replacing it with the failure.
+      setState((prev) => (prev.status === 'ready' && result.kind !== 'ok' ? prev : toBackgroundState(result)));
     })();
     return () => {
       alive = false;
@@ -384,7 +530,10 @@ export function useAgentBackground(
     };
   }, [agentName, enabled, reloadKey]);
 
-  const replace = React.useCallback((data: AiAgentBackground) => setState({ status: 'ready', data }), []);
+  const replace = React.useCallback((data: AiAgentBackground) => {
+    writes.current += 1;
+    setState({ status: 'ready', data });
+  }, []);
   return { state, replace };
 }
 

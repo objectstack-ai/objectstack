@@ -21,7 +21,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ComponentRegistry, ExpressionEvaluator, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
-import type { ComponentInput } from '@object-ui/core';
+import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordContext, useAction, useCapabilityGate, usePredicateScope, usePageVariables, useInlineEdit, useActionTextLocalizer, useMetadataItem, reportUnresolvableVisibilityPredicate, resolveInlineAriaProps, buildNodeEvaluationScope } from '@object-ui/react';
@@ -2131,7 +2131,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // evalCtx below only had record fields, so every `ctx.user`-gated header
   // action was silently filtered out.
   const predicateScope = usePredicateScope();
-  const { execute } = useAction();
+  const { execute, runner } = useAction();
   // [ADR-0066 D4 / framework#3923] Shared capability gate — see filterAction.
   const mayInvoke = useCapabilityGate();
   const isMobile = useIsMobile();
@@ -2598,21 +2598,28 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // declaration interpolated fine from `record_row`. Dispatching a fresh object
   // also keeps ActionRunner's collected-params merge (which writes
   // `action.params` in place) from mutating the authored schema node between
-  // invocations. Non-record hosts (no RecordContext data) dispatch unchanged.
+  // invocations. Non-record hosts (no RecordContext data) dispatch an
+  // unchanged shape, as a fresh copy for the same reason: the localized def
+  // this renderer hands over is kept across renders.
   //
   // One exception on both paths (objectui#10462, ruling A on objectui#10289):
   // an OBJECT `params` is carried as values only for a `type: 'api'` action,
   // the objectstack#5777 payload window. On any other type it is dropped, with
   // a development warning, and the stash alone rides `params`.
   const record = ctx?.data;
-  const dispatchHeaderAction = React.useCallback((action: any) => {
+  const dispatchHeaderAction = React.useCallback((action: any, setQuiet: (quiet: boolean) => void) => {
+    const run = (def: ActionDef) => {
+      const releaseAnswer = runner.onResultDialogOpen(def, () => setQuiet(true));
+      const releaseParams = runner.onParamDialog(def, setQuiet);
+      return execute(def).finally(() => { releaseAnswer(); releaseParams(); });
+    };
     const { params: rawParams, ...rest } = (action ?? {}) as Record<string, any>;
     const values = Array.isArray(rawParams)
       ? undefined
       : readActionEntryParamValues({ ...rest, params: rawParams }, rest.type || rest.actionType, 'page:header');
     if (!record || typeof record !== 'object') {
       const dropsObjectParams = rawParams != null && !Array.isArray(rawParams) && values === undefined;
-      return execute(dropsObjectParams ? rest : action);
+      return run(dropsObjectParams ? rest : { ...action });
     }
     const dispatch: any = { ...rest };
     if (Array.isArray(rawParams)) {
@@ -2621,8 +2628,8 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     } else {
       dispatch.params = { ...(values || {}), _rowRecord: record };
     }
-    return execute(dispatch);
-  }, [record, execute]);
+    return run(dispatch);
+  }, [record, execute, runner]);
 
   // An action whose click is still in flight — the launch that opens its
   // dialog, or the run itself — is busy: `aria-busy`, a spinner in place of
@@ -2631,21 +2638,29 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // busy. The ref is the guard and the only one on an inline button, which
   // stays focusable while busy (`aria-disabled`, never native `disabled`) so a
   // dialog the click opened can hand focus back to it on close. The state is
-  // what draws the face.
+  // what draws the face, less the QUIET keys: a run whose param or result
+  // dialog waits on the person keeps its guard, not its face (action-button.tsx).
   const pendingActionKeysRef = React.useRef<Set<string>>(new Set());
   const [pendingActionKeys, setPendingActionKeys] = React.useState<ReadonlySet<string>>(() => new Set());
+  const quietActionKeysRef = React.useRef<Set<string>>(new Set());
+  const [quietActionKeys, setQuietActionKeys] = React.useState<ReadonlySet<string>>(() => new Set());
   /** Runs a header action; answers whether it is still running (a promise it returned is pending). */
   const runHeaderAction = React.useCallback((action: any, key: string): boolean => {
     if (pendingActionKeysRef.current.has(key)) return true;
+    const setQuiet = (quiet: boolean) => {
+      if (quiet) quietActionKeysRef.current.add(key); else quietActionKeysRef.current.delete(key);
+      setQuietActionKeys(new Set(quietActionKeysRef.current));
+    };
     const outcome: unknown = typeof action.onClick === 'function'
       ? action.onClick()
-      : dispatchHeaderAction(action);
+      : dispatchHeaderAction(action, setQuiet);
     if (!outcome || typeof (outcome as PromiseLike<unknown>).then !== 'function') return false;
     pendingActionKeysRef.current.add(key);
     setPendingActionKeys(new Set(pendingActionKeysRef.current));
     const settle = () => {
       pendingActionKeysRef.current.delete(key);
       setPendingActionKeys(new Set(pendingActionKeysRef.current));
+      setQuiet(false);
     };
     Promise.resolve(outcome).then(settle, (err: unknown) => {
       settle();
@@ -2956,7 +2971,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       // and its bottom bar its 44.
       const rowHeight = !barFace && !action.size ? 'sm:h-7' : undefined;
       const actionKey = action.name || action.id || `header-action-${idx}`;
-      const pending = pendingActionKeys.has(actionKey);
+      const pending = pendingActionKeys.has(actionKey) && !quietActionKeys.has(actionKey);
       const disabled = isActionDisabled(action);
       const icon = typeof action.icon === 'string' ? action.icon : null;
       const disabledReason = disabledReasonFor(action);
@@ -3027,7 +3042,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     const renderMenuItem = (action: any, idx: number, idBase: string, separateAt: number) => {
       const label = resolveLabel(action);
       const itemKey = action.name || action.id || `overflow-action-${idx}`;
-      const pending = pendingActionKeys.has(itemKey);
+      const pending = pendingActionKeys.has(itemKey) && !quietActionKeys.has(itemKey);
       const disabled = isActionDisabled(action) || pending;
       const icon = typeof action.icon === 'string' ? action.icon : null;
       const isDestructive = isDestructiveAction(action);

@@ -349,9 +349,12 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
   const iconPosition = props.iconPosition ?? 'left';
   const icon = props.icon ? <LazyIcon name={props.icon} className="h-4 w-4" /> : null;
 
-  const { execute: runAction } = useAction();
+  const { execute: runAction, runner } = useAction();
   const localizeActionTexts = useActionTextLocalizer();
   const [running, setRunning] = React.useState(false);
+  // The press guard, for the whole run: the face is off while a param dialog
+  // is open (see `runPayload`), so `running` no longer stops a second press.
+  const inFlight = React.useRef(false);
   const declaredAction = props.action;
 
   // The ONE forward site: builds the object a run hands to the runner from
@@ -434,15 +437,21 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
 
   const runPayload = React.useCallback(
     async (payload: ActionDef | undefined) => {
-      if (!payload || running) return;
+      if (!payload || inFlight.current) return;
+      inFlight.current = true;
       setRunning(true);
+      // Off while the param dialog waits on the person (see action-button.tsx);
+      // an inline action declares no `resultDialog`, so the face ends at the answer.
+      const releaseParams = runner.onParamDialog(payload, (open) => setRunning(!open));
       try {
         await runAction(payload);
       } finally {
+        releaseParams();
+        inFlight.current = false;
         setRunning(false);
       }
     },
-    [runAction, running],
+    [runAction, runner],
   );
 
   const handleClick = React.useCallback(() => forwardDeclaredAction(runPayload), [forwardDeclaredAction, runPayload]);

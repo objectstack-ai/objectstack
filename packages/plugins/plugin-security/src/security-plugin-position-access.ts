@@ -30,14 +30,34 @@
  *    default record visibility widens from. So `null` here reads "the
  *    object's default decides", which is what a holder gets;
  *  - the attribution: `PermissionEvaluator.checkObjectPermission` per set, the
- *    per-set verdict `explain` lists as its grant sources.
+ *    per-set verdict `explain` lists as its grant sources;
+ *  - the field reads (#41447): the three states `explain`'s field layer
+ *    reports — hidden, served masked, readable — from the compositions it
+ *    reads them from, with no caller context: the binary mask
+ *    (`PermissionEvaluator.getFieldPermissions` with
+ *    `foldFieldRequiredPermissions`), the read path's masking rules
+ *    (`computeReadPartialMaskRules`) and the same-record computed-field fold
+ *    (`foldComputedFieldReads`); see {@link fieldReadsOf};
+ *  - the capabilities (#41447): `PermissionEvaluator.getSystemPermissions`,
+ *    the union a holder's `requiredPermissions` gates are judged against.
  *
  * No holder is read or counted, and no grant row: the description is the
  * position's, not a person's.
  *
+ * ## One object (`describeObjectAccess`)
+ *
+ * "Who may delete accounts" asked of the same computation, turned around: each
+ * catalog set ALONE and each position's own sets, through
+ * {@link objectAccessEntryOf} for the one object asked, so a set's row reads
+ * what that set grants and a position's row is its 能做什么 row for that object.
+ * The counts are the permission-set list's and the overview's, behind the same
+ * row reads. Neither counts the member baseline, which is applied at set
+ * resolution rather than by a position or a grant row: a baseline set's row
+ * says `baseline` instead, and the `everyone` row carries it.
+ *
  * ## Who may ask
  *
- * Both reads admit only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY}
+ * Every read here admits only a holder of {@link ACCESS_ADMINISTRATION_CAPABILITY}
  * (`studio.access`, the capability the Setup access pages ask), or a system
  * caller ({@link assertAccessAdministrator}). The answer lists every object a
  * position reaches, registered or not, including objects the caller's own
@@ -63,6 +83,8 @@ import {
   countPositionHolders,
   describePermissionSetReach,
   permissionSetAddressKey,
+  permissionSetSwitchedOff,
+  readDisabledCatalogNames,
   readPositionGrantsInForce,
   securityCatalogReaderOf,
   type PermissionSetExceptionHolder,
@@ -72,8 +94,14 @@ import type {
   AccessOverview,
   AccessOverviewObject,
   AccessOverviewPosition,
+  ObjectAccess,
+  ObjectAccessPermissionSet,
+  ObjectAccessPosition,
+  ObjectAccessVerbs,
+  PositionCapabilityAccess,
   PositionObjectAccess,
   PositionObjectAccessEntry,
+  PositionObjectAccessField,
   PositionObjectAccessSet,
   PositionObjectAccessSetVia,
 } from '@objectstack/spec/contracts';
@@ -81,6 +109,14 @@ import { objectPermissionGrants, type EffectiveObjectPermission, type Permission
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { PermissionDeniedError } from './errors.js';
+import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
+import {
+  computePartialMaskRules,
+  computeQueryGuardFieldPerms,
+  computeReadPartialMaskRules,
+  foldFieldRequiredPermissions,
+} from './security-plugin-object-inputs.js';
+import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
 
 /**
  * The `SecurityPlugin` members this module reads — every one of them, and no
@@ -201,38 +237,137 @@ export async function describeObjectAccessOfSets(
   const merged = buildEffectiveObjectPermissions(sets, this.effectiveObjectPermissionsSource());
   const entries: PositionObjectAccessEntry[] = [];
   for (const object of Object.keys(merged).filter((name) => name !== '*').sort()) {
-    const permission = merged[object] as EffectiveObjectPermission;
-    const grants = (verb: Parameters<typeof objectPermissionGrants>[1]) => objectPermissionGrants(permission, verb);
-    const allowRead = grants('allowRead');
-    const allowCreate = grants('allowCreate');
-    const allowEdit = grants('allowEdit');
-    const allowDelete = grants('allowDelete');
-    const allowExport = grants('allowExport');
-    const allowTransfer = grants('allowTransfer');
-    if (!allowRead && !allowCreate && !allowEdit && !allowDelete && !allowExport && !allowTransfer) continue;
-    const { isPrivate } = await this.getObjectSecurityMeta(object);
-    const evaluator = this.permissionEvaluator;
-    const grantedBy = sets
-      .filter((set) => ['find', 'insert', 'update', 'delete', 'transfer'].some(
-        (op) => evaluator.checkObjectPermission(op, object, [set], { isPrivate }),
-      ))
-      .map((set) => set.name);
-    entries.push({
-      object,
-      allowRead,
-      allowCreate,
-      allowEdit,
-      allowDelete,
-      allowExport,
-      allowTransfer,
-      readScope: allowRead ? (evaluator.getDeclaredScope('read', object, [...sets], { isPrivate }) ?? null) : null,
-      writeScope: allowEdit || allowDelete
-        ? (evaluator.getDeclaredScope('write', object, [...sets], { isPrivate }) ?? null)
-        : null,
-      grantedBy,
-    });
+    const entry = await objectAccessEntryOf.call(this, object, merged[object] as EffectiveObjectPermission, sets, true);
+    if (entry) entries.push(entry);
   }
   return entries;
+}
+
+/**
+ * One object's row of {@link describeObjectAccessOfSets}: the verbs `permission`
+ * (the merged map's entry for `object`) grants, the declared record depth and
+ * the per-set attribution, and — with `withFields` — the field reads.
+ * `undefined` when it grants no verb. The one body both the per-object reader
+ * ({@link describeObjectAccess}) and the per-position reader run.
+ */
+async function objectAccessEntryOf(
+  this: Pick<PositionAccessHost, 'getObjectSecurityMeta' | 'permissionEvaluator'>,
+  object: string,
+  permission: EffectiveObjectPermission | undefined,
+  sets: readonly PermissionSet[],
+  withFields: boolean,
+): Promise<PositionObjectAccessEntry | undefined> {
+  if (!permission) return undefined;
+  const grants = (verb: Parameters<typeof objectPermissionGrants>[1]) => objectPermissionGrants(permission, verb);
+  const allowRead = grants('allowRead');
+  const allowCreate = grants('allowCreate');
+  const allowEdit = grants('allowEdit');
+  const allowDelete = grants('allowDelete');
+  const allowExport = grants('allowExport');
+  const allowTransfer = grants('allowTransfer');
+  if (!allowRead && !allowCreate && !allowEdit && !allowDelete && !allowExport && !allowTransfer) return undefined;
+  const meta = await this.getObjectSecurityMeta(object);
+  const { isPrivate } = meta;
+  const evaluator = this.permissionEvaluator;
+  const grantedBy = sets
+    .filter((set) => ['find', 'insert', 'update', 'delete', 'transfer'].some(
+      (op) => evaluator.checkObjectPermission(op, object, [set], { isPrivate }),
+    ))
+    .map((set) => set.name);
+  return {
+    object,
+    allowRead,
+    allowCreate,
+    allowEdit,
+    allowDelete,
+    allowExport,
+    allowTransfer,
+    readScope: allowRead ? (evaluator.getDeclaredScope('read', object, [...sets], { isPrivate }) ?? null) : null,
+    writeScope: allowEdit || allowDelete
+      ? (evaluator.getDeclaredScope('write', object, [...sets], { isPrivate }) ?? null)
+      : null,
+    grantedBy,
+    fields: withFields ? fieldReadsOf.call(this, object, sets, meta) : [],
+  };
+}
+
+/**
+ * [#41447] One object's field reads for `sets`, as `explain`'s field layer
+ * (`fls`) reports them for a principal holding exactly these sets, from the
+ * same compositions, never a second derivation:
+ *
+ *  - the binary mask: the evaluator's field merge (`getFieldPermissions`,
+ *    row-blind: no row is held, so a row-conditioned entry reads as its lock)
+ *    with the per-field capability requirements folded in
+ *    (`foldFieldRequiredPermissions`) — explain's `getFieldMask`;
+ *  - the masking rules the read path serves (`computeReadPartialMaskRules`,
+ *    over the raw evaluator map, so a rule never softens an explicit deny) —
+ *    explain's `getPartialMaskRules`;
+ *  - the computed fields withheld for reading a hidden or masked field on the
+ *    same record (`foldComputedFieldReads`) — explain's
+ *    `getComputedFieldsWithheld` without its reference hops, which read the
+ *    caller's grants on other objects: a position has no caller, so a
+ *    computed field withheld only through a reference is not reported here;
+ *  - the write side: explain's edit channel, the mask's `editable` and the
+ *    computed fields not served whole (`computedFieldsNotServedWhole` over
+ *    `computeQueryGuardFieldPerms`), again without reference hops.
+ *
+ * A field is listed when any of these names it; sorted by field name. A field
+ * none names is absent: it follows the object grant.
+ */
+function fieldReadsOf(
+  this: Pick<PositionAccessHost, 'permissionEvaluator'>,
+  object: string,
+  sets: readonly PermissionSet[],
+  meta: Awaited<ReturnType<PositionAccessHost['getObjectSecurityMeta']>>,
+): PositionObjectAccessField[] {
+  const held = [...sets];
+  const required = meta.fieldRequiredPermissions ?? {};
+  // The plugin's own methods are these bodies over its evaluator; the host
+  // below is that wiring, with the position's evaluator.
+  const evaluator = this.permissionEvaluator;
+  const host = {
+    permissionEvaluator: evaluator,
+    computePartialMaskRules: (...a: Parameters<typeof computePartialMaskRules>) =>
+      computePartialMaskRules.call({ permissionEvaluator: evaluator }, ...a),
+    foldFieldRequiredPermissions: (...a: Parameters<typeof foldFieldRequiredPermissions>) =>
+      foldFieldRequiredPermissions.call({ permissionEvaluator: evaluator }, ...a),
+  };
+  const basePerms = evaluator.getFieldPermissions(object, held);
+  const mask = host.foldFieldRequiredPermissions(basePerms, required, held);
+  const secMeta = { ...meta, fieldRequiredPermissions: required, fieldMaskingRules: meta.fieldMaskingRules ?? {} };
+  const partialRules = computeReadPartialMaskRules.call(host, secMeta, held, null, basePerms, null);
+  const { withheld } = foldComputedFieldReads(mask, meta.computedFieldInputs, Object.keys(partialRules), []);
+  const notWhole = computedFieldsNotServedWhole(
+    meta.computedFieldInputs,
+    computeQueryGuardFieldPerms.call(host, object, secMeta, held, null, []),
+  );
+  const names = new Set([...Object.keys(mask), ...Object.keys(partialRules), ...withheld]);
+  return [...names].sort().map((field) => ({
+    field,
+    read: withheld.has(field)
+      ? 'hidden'
+      : field in partialRules
+        ? 'masked'
+        : mask[field]?.readable === false ? 'hidden' : 'readable',
+    editable: mask[field]?.editable !== false && !notWhole.has(field),
+  }));
+}
+
+/**
+ * [#41447] The capabilities `sets` grant together — the evaluator's union
+ * (`getSystemPermissions`), in the order the sets first name them — each with
+ * the sets that carry it, asked of the evaluator one set at a time.
+ */
+export function describeCapabilitiesOfSets(
+  this: Pick<PositionAccessHost, 'permissionEvaluator'>,
+  sets: readonly PermissionSet[],
+): PositionCapabilityAccess[] {
+  const evaluator = this.permissionEvaluator;
+  return [...evaluator.getSystemPermissions([...sets])].map((name) => ({
+    name,
+    grantedBy: sets.filter((set) => evaluator.getSystemPermissions([set]).has(name)).map((set) => set.name),
+  }));
 }
 
 /**
@@ -278,7 +413,8 @@ export async function describePositionObjectAccess(
     : await resolvePositionPrincipalSets.call(this, name, options?.includeEveryone === true, context);
   const permissionSets: PositionObjectAccessSet[] = sets.map(({ set, via }) => ({ name: set.name, via }));
   const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set));
-  return { position: name, includesEveryone, permissionSets, objects };
+  const capabilities = describeCapabilitiesOfSets.call(this, sets.map((s) => s.set));
+  return { position: name, includesEveryone, permissionSets, objects, capabilities };
 }
 
 /** The `platform_admin` built-in identity: may always access everything, said once, not per object. */
@@ -401,4 +537,108 @@ export async function describeAccessOverview(
     exceptionHolderCount: exceptions ? (exceptions.get(object) ?? 0) : null,
   }));
   return { organizationId: tenantId ?? null, positions, objects };
+}
+
+/** The verbs and depths of an entry, without its object, attribution and fields. */
+function verbsOf(entry: PositionObjectAccessEntry): ObjectAccessVerbs {
+  return {
+    allowRead: entry.allowRead,
+    allowCreate: entry.allowCreate,
+    allowEdit: entry.allowEdit,
+    allowDelete: entry.allowDelete,
+    allowExport: entry.allowExport,
+    allowTransfer: entry.allowTransfer,
+    readScope: entry.readScope,
+    writeScope: entry.writeScope,
+  };
+}
+
+/**
+ * The body of `SecurityPlugin#describeObjectAccess`; the spec member's docblock is its contract.
+ *
+ * Per row, the same two steps as the position page: the sets (one catalog set
+ * alone, or a position's own sets in force by {@link resolvePositionPrincipalSets}),
+ * then {@link objectAccessEntryOf} over the merged map
+ * (`buildEffectiveObjectPermissions`, the plugin's schema source) for the one
+ * object. A set's positions and people are `describePermissionSetReach`'s, the
+ * read `describePermissionSetUsage` serves; a position's holders are
+ * `countPositionHolders`', as the overview counts them. Each count behind the
+ * read of the rows it counts.
+ */
+export async function describeObjectAccess(
+  this: PositionAccessHost,
+  object: string,
+  context?: any,
+): Promise<ObjectAccess> {
+  assertAccessAdministrator(context, 'describing who may act on an object');
+  const name = typeof object === 'string' ? object.trim() : '';
+  if (name === '') throw new TypeError('[Security] describeObjectAccess needs an object name.');
+  const tenantId = typeof context?.tenantId === 'string' && context.tenantId !== '' ? context.tenantId : undefined;
+  const catalog = securityCatalogReaderOf(this.ql);
+  // No reader bound to this engine means the catalog cannot be read: a read
+  // failure, never an answer that nobody may act on the object.
+  if (!catalog) throw new Error('[Security] Who may act on an object cannot be read: no security catalog reader is bound to this engine.');
+
+  const source = this.effectiveObjectPermissionsSource();
+  const disabledPackage = source?.isObjectPackageDisabled?.(name) === true;
+  const registered = !disabledPackage
+    && ((source?.allSchemas?.() ?? []) as Array<{ name?: unknown }>).some((schema) => schema?.name === name);
+  const entryFor = async (sets: readonly PermissionSet[]) => {
+    const merged = buildEffectiveObjectPermissions(sets, source);
+    return objectAccessEntryOf.call(this, name, merged[name] as EffectiveObjectPermission | undefined, sets, false);
+  };
+
+  // The sets: every catalog holder of a set, each alone; a switched-off one grants nothing.
+  const setEntries = (await catalog.list('permission'))
+    .filter((entry) => typeof entry?.name === 'string' && entry.name !== '');
+  const disabled = await readDisabledCatalogNames(this.ql, [], [...new Set(setEntries.map((entry) => entry.name))]);
+  const maySetCount = tenantId !== undefined
+    && await this.canReadObject('sys_user_position', context)
+    && await this.canReadObject('sys_user_permission_set', context);
+  const reach = await describePermissionSetReach(this.ql, maySetCount ? tenantId : undefined);
+  const permissionSets: ObjectAccessPermissionSet[] = [];
+  for (const entry of setEntries) {
+    const packageId = entry.packageId ?? null;
+    if (permissionSetSwitchedOff(disabled, packageId, entry.name)) continue;
+    const set = { ...(entry.definition as unknown as PermissionSet), name: entry.name } as PermissionSet;
+    const access = await entryFor([set]);
+    if (!access) continue;
+    permissionSets.push({
+      permissionSet: entry.name,
+      packageId,
+      ...verbsOf(access),
+      // The baseline is applied at set resolution, never by a position or a
+      // grant row, so the reach below does not count it: the row says so.
+      baseline: entry.name === EXTERNAL_DEFAULT_PERMISSION_SET
+        ? 'external'
+        : this.baselinePermissionSets.includes(entry.name) ? 'member' : null,
+      positions: [...(reach.positionsBySet.get(entry.name) ?? [])],
+      holderCount: reach.holders ? reach.holders.get(entry.name) ?? 0 : null,
+      directHolderCount: reach.directHolders ? reach.directHolders.get(entry.name) ?? 0 : null,
+    });
+  }
+
+  // The positions, as the overview lists them.
+  const positionNames = [...new Set(
+    (await catalog.list('position'))
+      .map((entry) => entry.name)
+      .filter((position) => typeof position === 'string' && position !== '' && position !== GUEST_POSITION && position !== PLATFORM_ADMIN_POSITION),
+  )].sort();
+  const holders = tenantId && await this.canReadObject('sys_user_position', context)
+    ? await countPositionHolders(this.ql, tenantId, positionNames)
+    : undefined;
+  const positions: ObjectAccessPosition[] = [];
+  for (const position of positionNames) {
+    const { sets } = await resolvePositionPrincipalSets.call(this, position, false, context);
+    const access = await entryFor(sets.map((s) => s.set));
+    if (!access) continue;
+    positions.push({
+      position,
+      holderCount: holders ? holders.get(position) ?? null : null,
+      ...verbsOf(access),
+      grantedBy: access.grantedBy,
+    });
+  }
+
+  return { object: name, registered, organizationId: tenantId ?? null, permissionSets, positions };
 }

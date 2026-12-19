@@ -333,6 +333,27 @@ describe('a flow or hook condition over an injected system column is judged by w
     }
   });
 
+  it('⭐ LIT — on a synced object an unguarded ordering over each `_sync_` provenance column is refused at every flow slot and at a hook, at both doors (#41005)', () => {
+    // Measured on the engine: a hook `condition` on a row a system-context
+    // write created (not the pull) read all five `_sync_` columns as `null`,
+    // on every insert and update event; on the pull's own writes
+    // `_sync_deleted_at` was `null` on every one, and `_sync_run_id` where no
+    // ledger keeps the run. So none of the five is left out at these sites.
+    const synced = { ...account, name: 'crm_synced_account', managedBy: 'synced' };
+    for (const [column, condition] of [
+      ['_sync_source', "record._sync_source > 'a'"],
+      ['_sync_external_id', "record._sync_external_id > 'a'"],
+      ['_sync_pulled_at', "record._sync_pulled_at > timestamp('2025-01-01T00:00:00Z')"],
+      ['_sync_run_id', "record._sync_run_id > 'a'"],
+      ['_sync_deleted_at', "record._sync_deleted_at > timestamp('2025-01-01T00:00:00Z')"],
+    ] as const) {
+      for (const write of writes(condition, 'crm_synced_account')) {
+        expect(atBuild(write, [synced]).filter(nullGuardOn(column)), label(write, condition)).toHaveLength(1);
+        expect(atDoor(write, [applyInjectedSystemColumns(synced)]).filter(nullGuardOn(column)), label(write, condition)).toHaveLength(1);
+      }
+    }
+  });
+
   it('⭐ LIT — an unguarded ordering over an injected column a stored row can hold null in is still refused at the door', () => {
     for (const column of ['owner_id', 'created_by', 'updated_by', 'owning_business_unit_id', 'queue']) {
       const condition = `record.${column} > 'a'`;
@@ -374,11 +395,11 @@ describe('a flow or hook condition over an injected system column is judged by w
     }
   });
 
-  it('⭐ LIT — a hook whose events include `beforeInsert` is still judged on `created_at` / `updated_at`: it can run before the stamp', () => {
+  it('⭐ LIT — a hook whose events include `beforeInsert` below priority 10 is still judged on `created_at` / `updated_at`: it runs before the stamp', () => {
     const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
     for (const events of [['beforeInsert'], ['beforeInsert', 'beforeUpdate']]) {
       for (const object of ['crm_account', ['crm_account']]) {
-        const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events }, collection: 'hooks' };
+        const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events, priority: 5 }, collection: 'hooks' };
         expect(atDoor(write).filter(nullGuardOn('created_at')), `${events.join(',')}: ${condition}`).toHaveLength(1);
       }
     }
@@ -487,14 +508,14 @@ describe('a flow or hook condition over an injected system column is judged by w
     });
   }
 
-  it('⭐ LIT — os build refuses an ordering over `created_at` / `updated_at` at a `beforeInsert` hook, and only there, as the door does', () => {
+  it('⭐ LIT — os build refuses an ordering over `created_at` / `updated_at` at a `beforeInsert` hook below priority 10, and only there, as the door does', () => {
     for (const condition of [
       "record.created_at > timestamp('2025-01-01T00:00:00Z')",
       'record.updated_at > record.created_at',
     ]) {
       for (const events of [['beforeInsert'], ['beforeInsert', 'beforeUpdate']]) {
         for (const object of ['crm_account', ['crm_account']]) {
-          const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events }, collection: 'hooks' };
+          const write: Write = { type: 'hook', item: { ...hookOn(object, condition), events, priority: 5 }, collection: 'hooks' };
           expect(atBuild(write).filter((f) => f.message.includes('declares as nullable')).length, `${events.join(',')}: ${condition}`)
             .toBeGreaterThan(0);
           expect(atBuild(write), `${events.join(',')}: ${condition}`).toEqual(atDoor(write));
@@ -509,6 +530,147 @@ describe('a flow or hook condition over an injected system column is judged by w
         expect(atDoor(write), label(write, condition)).toEqual([]);
       }
     }
+  });
+
+  // #34194 — hooks run in ascending `priority` and the stamp
+  // (`sys_stamp_audit_insert`) sits at 10, so only a `beforeInsert` hook below
+  // 10 reads `created_at` / `updated_at` as null. Reading on the engine's
+  // insert path (real `ObjectQLPlugin`, the hook binder; member, system and
+  // context-less writes alike): a condition at priority 1, 5 or 9 read both
+  // null, at 10, 11, 50, 100 or none read the stamped values. At 10 the tie
+  // keeps registration order, and the stamp is registered in
+  // `ObjectQLPlugin.start`, before any package's hooks are bound: a hook at 10
+  // runs after it, so it is judged as a stamped row.
+  describe('a `beforeInsert` hook is judged on `created_at` / `updated_at` by its priority (#34194)', () => {
+    const ordering = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+    const isNullGuard = (f: { message: string }) => f.message.includes('declares as nullable');
+    const beforeInsertAt = (priority: number | undefined, condition = ordering): Write => ({
+      type: 'hook',
+      item: { ...hookOn('crm_account', condition), events: ['beforeInsert'], ...(priority === undefined ? {} : { priority }) },
+      collection: 'hooks',
+    });
+
+    it('⭐ LIT — priority 5 runs before the stamp: refused at the build and at the door', () => {
+      const write = beforeInsertAt(5);
+      expect(atBuild(write).filter(nullGuardOn('created_at'))).toHaveLength(1);
+      expect(atBuild(write)).toEqual(atDoor(write));
+    });
+
+    it('⭐ LIT — the default priority (100, none declared) runs after the stamp: accepted at the build and at the door', () => {
+      for (const priority of [undefined, 100]) {
+        const write = beforeInsertAt(priority);
+        expect(atBuild(write), `priority ${String(priority)}`).toEqual([]);
+        expect(atDoor(write), `priority ${String(priority)}`).toEqual([]);
+      }
+    });
+
+    it('⭐ LIT — priority 10, the stamp\'s own: the hook is bound after the stamp and reads it stamped, so it is accepted at both doors; 9 is refused', () => {
+      expect(atBuild(beforeInsertAt(10))).toEqual([]);
+      expect(atDoor(beforeInsertAt(10))).toEqual([]);
+      expect(atBuild(beforeInsertAt(9)).filter(nullGuardOn('created_at'))).toHaveLength(1);
+      expect(atDoor(beforeInsertAt(9)).filter(nullGuardOn('created_at'))).toHaveLength(1);
+    });
+
+    it('⭐ LIT — a hook that also lists `beforeInsert` with `beforeUpdate` at the default priority is accepted: every event reads a stamped row', () => {
+      const write: Write = { ...beforeInsertAt(undefined), item: { ...beforeInsertAt(undefined).item, events: ['beforeInsert', 'beforeUpdate'] } };
+      expect(atBuild(write)).toEqual([]);
+      expect(atDoor(write)).toEqual([]);
+    });
+
+    it('⭐ CONTROL — after the stamp only the ordering is left out: arithmetic, a `previous.` read (null on an insert) and the other injected columns keep their verdict, the same at the build as at the door', () => {
+      for (const [condition, column] of [
+        ["record.updated_at - record.created_at > duration('1h')", 'created_at'],
+        ['record.updated_at > previous.updated_at', undefined],
+        ["record.owner_id > 'a'", 'owner_id'],
+      ] as const) {
+        for (const priority of [undefined, 10]) {
+          const write = beforeInsertAt(priority, condition);
+          const door = atDoor(write).filter(isNullGuard);
+          expect(door.length, `${condition} @ ${String(priority)}`).toBeGreaterThan(0);
+          if (column) expect(door.filter(nullGuardOn(column)).length, condition).toBeGreaterThan(0);
+          expect(atBuild(write).filter(isNullGuard), `${condition} @ ${String(priority)}`).toEqual(door);
+        }
+      }
+    });
+
+    it('⭐ CONTROL — on an object the platform provisions no storage for there is no stamp: refused at every priority, at the build as at the door', () => {
+      const external = { ...account, external: { datasource: 'remote', remoteName: 'ACCOUNT' } };
+      for (const priority of [5, undefined]) {
+        const write = beforeInsertAt(priority);
+        const door = atDoor(write, [applyInjectedSystemColumns(external)]).filter(isNullGuard);
+        expect(door.filter(nullGuardOn('created_at')), `priority ${String(priority)}`).toHaveLength(1);
+        expect(atBuild(write, [external]).filter(isNullGuard), `priority ${String(priority)}`).toEqual(door);
+      }
+    });
+  });
+
+  // #41856 — `os build` left `created_at` / `updated_at` out of every flow and
+  // hook site but a `beforeInsert` hook, while the door judges both over the
+  // served object everywhere and leaves out only an ordering over the current
+  // row's column (#33246). So arithmetic on either column and a `previous.`
+  // read were accepted at the build and refused at publish, on an after-stamp
+  // hook and on a record-triggered flow alike.
+  describe('`created_at` / `updated_at` at an after-stamp hook and a record-triggered flow: os build gives the door\'s null-guard verdict (#41856)', () => {
+    const isNullGuard = (f: { message: string }) => f.message.includes('declares as nullable');
+    const ARITHMETIC = "record.updated_at - record.created_at > duration('1h')";
+    const PREVIOUS = "previous.created_at > timestamp('2025-01-01T00:00:00Z')";
+    const AFTER_STAMP_EVENTS = [['afterInsert'], ['afterUpdate'], ['afterDelete'], ['beforeUpdate'], ['beforeDelete'], ['afterInsert', 'afterUpdate']];
+    const hookWrites = (condition: string, events: string[]): Write[] => (['crm_account', ['crm_account']] as const).map((object) => ({
+      type: 'hook', item: { ...hookOn(object as string | string[], condition), events }, collection: 'hooks',
+    }));
+    const flowWrites = (condition: string): Write[] => ['record-after-create', 'record-after-update', 'record-after-delete'].flatMap((triggerType) =>
+      (['start', 'edge', 'branch'] as const).map((slot): Write => ({ type: 'flow', item: flowAt(slot, condition, 'crm_account', triggerType), collection: 'flows' })));
+    /** The same null-guard findings at both doors, and at least one: refused at the build as at the door. */
+    const expectBuildRefusesAsDoor = (write: Write, condition: string, column: string) => {
+      const door = atDoor(write).filter(isNullGuard);
+      expect(door.filter((f) => f.message.includes(`\`${column}\``)).length, label(write, condition)).toBeGreaterThan(0);
+      expect(atBuild(write).filter(isNullGuard), label(write, condition)).toEqual(door);
+    };
+
+    it('⭐ LIT — arithmetic on both columns is refused at the build as at the door, on every after-stamp hook event', () => {
+      for (const events of AFTER_STAMP_EVENTS) {
+        for (const write of hookWrites(ARITHMETIC, events)) expectBuildRefusesAsDoor(write, ARITHMETIC, 'record.created_at');
+      }
+    });
+
+    it('⭐ LIT — a `previous.created_at` ordering is refused at the build as at the door, on every after-stamp hook event', () => {
+      for (const events of AFTER_STAMP_EVENTS) {
+        for (const write of hookWrites(PREVIOUS, events)) expectBuildRefusesAsDoor(write, PREVIOUS, 'previous.created_at');
+      }
+    });
+
+    it('⭐ LIT — the same two conditions are refused at the build as at the door at every slot of a record-triggered flow', () => {
+      for (const write of flowWrites(ARITHMETIC)) expectBuildRefusesAsDoor(write, ARITHMETIC, 'record.created_at');
+      for (const write of flowWrites(PREVIOUS)) expectBuildRefusesAsDoor(write, PREVIOUS, 'previous.created_at');
+    });
+
+    it('⭐ LIT — a hook on a read and a write event keeps the ordering verdict at the build as at the door: not every event reads a stamped row', () => {
+      const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+      for (const write of hookWrites(condition, ['afterFind', 'afterUpdate'])) expectBuildRefusesAsDoor(write, condition, 'record.created_at');
+    });
+
+    it('⭐ CONTROL — an ordering over the current row\'s column stays accepted at both, and so does a guarded `previous.` read', () => {
+      for (const condition of [
+        "record.created_at > timestamp('2025-01-01T00:00:00Z')",
+        'record.updated_at > record.created_at',
+        "previous != null && previous.created_at != null && previous.created_at > timestamp('2025-01-01T00:00:00Z')",
+      ]) {
+        for (const write of [...AFTER_STAMP_EVENTS.flatMap((events) => hookWrites(condition, events)), ...flowWrites(condition)]) {
+          expect(atBuild(write), label(write, condition)).toEqual([]);
+          expect(atDoor(write), label(write, condition)).toEqual([]);
+        }
+      }
+    });
+
+    it('⭐ CONTROL — on an object the platform provisions no storage for, the ordering is refused at the build as at the door', () => {
+      const external = { ...account, external: { datasource: 'remote', remoteName: 'ACCOUNT' } };
+      const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+      for (const write of [...hookWrites(condition, ['afterUpdate']), ...flowWrites(condition)]) {
+        const door = atDoor(write, [applyInjectedSystemColumns(external)]).filter(isNullGuard);
+        expect(door.filter(nullGuardOn('created_at')), label(write, condition)).toHaveLength(1);
+        expect(atBuild(write, [external]).filter(isNullGuard), label(write, condition)).toEqual(door);
+      }
+    });
   });
 
   it('⭐ CONTROL — the guarded spelling publishes and builds over every injected column', () => {
@@ -653,11 +815,13 @@ describe('a validation rule or requiredWhen over an injected system column is ju
   });
 
   // A `managedBy: 'synced'` object also carries the five `_sync_` provenance
-  // columns (ADR-0153 D4). Whether a rule on such an object reads one of them
-  // as `null` was never measured: the pull stamps `_sync_source`,
-  // `_sync_external_id` and `_sync_pulled_at` before the import runner writes
-  // the row, and no member write reaches the bucket. So the two rule sites
-  // leave all five out, and judge only the measured columns the object carries.
+  // columns (ADR-0153 D4). [#41005] Measured on the engine: a system-context
+  // write is not the pull and may create a synced row, and the engine refuses
+  // a `_sync_` key in any write but the pull's, so such a row holds `null` in
+  // all five, and a validation rule ordering any of them unguarded refused the
+  // create; `_sync_run_id` is also `null` on a pull no ledger keeps the run
+  // of, and `_sync_deleted_at` on every row no delete has marked. So the two
+  // rule sites judge all five, as the flow and hook sites do.
   const synced: Rec = { ...account, name: 'crm_synced_account', managedBy: 'synced' };
   const SYNC_COLUMN_READS: ReadonlyArray<[string, string]> = [
     ['_sync_source', "record._sync_source > 'a'"],
@@ -667,10 +831,24 @@ describe('a validation rule or requiredWhen over an injected system column is ju
     ['_sync_deleted_at', "record._sync_deleted_at > timestamp('2025-01-01T00:00:00Z')"],
   ];
 
-  it('⭐ CONTROL — on a synced object an unguarded ordering over each `_sync_` provenance column builds and publishes: unmeasured, so not judged at these two sites', () => {
+  it('⭐ LIT — on a synced object an unguarded ordering over each `_sync_` provenance column is refused at both doors, with the same finding (#41005)', () => {
+    const noPath = ({ rule, where, message }: { rule: string; where: string; message: string }) => ({ rule, where, message });
     for (const [column, condition] of SYNC_COLUMN_READS) {
       for (const site of SITES) {
         const obj = objectWith(site, condition, synced);
+        const build = atBuild(obj);
+        expect(build.filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);
+        expect(build, `${site}: ${column}`).toHaveLength(1);
+        expect(atDoor(obj).map(noPath), `${site}: ${column}`).toEqual(build.map(noPath));
+      }
+    }
+  });
+
+  it('⭐ CONTROL — on a synced object the guarded spelling of each `_sync_` column builds and publishes (#41005)', () => {
+    for (const [column, condition] of SYNC_COLUMN_READS) {
+      const guarded = `record.${column} != null && ${condition}`;
+      for (const site of SITES) {
+        const obj = objectWith(site, guarded, synced);
         expect(atBuild(obj), `${site}: ${column}`).toEqual([]);
         expect(atDoor(obj), `${site}: ${column}`).toEqual([]);
       }
@@ -693,5 +871,134 @@ describe('a validation rule or requiredWhen over an injected system column is ju
     });
     expect(judged("record.owner_id > 'a'").filter(nullGuardOn('owner_id'))).toHaveLength(1);
     expect(judged("record.owner_id != null && record.owner_id > 'a'")).toEqual([]);
+  });
+});
+
+describe('a field an objectExtensions entry adds gets the field-rule verdicts a declared field gets, at os build and at the object_extension door (#41004)', () => {
+  // Measured on the engine: the registry folds an extension's field into its
+  // target, and a `requiredWhen: 'record.amount > 1000'` on it refused the
+  // create with `amount` empty ("could not be evaluated … dyn<null> > int"),
+  // exactly as on a declared field, while `os validate` and the
+  // `object_extension` door returned no finding for the extension's field.
+  const account = {
+    name: 'crm_account',
+    label: 'Account',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      amount: { type: 'number', label: 'Amount' },
+      parent_acct: { type: 'lookup', label: 'Parent', reference: 'crm_account' },
+    },
+  };
+  const note = (requiredWhen: string) => ({ type: 'text', label: 'Note', requiredWhen });
+  const shape = (f: { rule: string; where: string; message: string }) => ({ rule: f.rule, where: f.where, message: f.message });
+  const atBuild = (stack: Rec) => runAuthoringRules('build', { normalized: stack, parsed: stack })
+    .filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+  const declaredAtBuild = (requiredWhen: string) => atBuild({ objects: [{ ...account, fields: { ...account.fields, note: note(requiredWhen) } }] });
+  const extendedAtBuild = (requiredWhen: string) => atBuild({ objects: [account], objectExtensions: [{ extend: 'crm_account', fields: { note: note(requiredWhen) } }] });
+  const extendedAtDoor = (requiredWhen: string) => {
+    const { errors, advisories } = runRuntimeAuthoringRules({
+      type: 'object_extension',
+      item: { extend: 'crm_account', fields: { note: note(requiredWhen) } },
+      context: { objects: [applyInjectedSystemColumns(account)] },
+    });
+    return [...errors, ...advisories].filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+  };
+  /** The declared field's finding, relocated to the extension entry. */
+  const atEntry = (findings: Array<{ rule: string; where: string; message: string }>) => findings.map((f) => ({
+    ...f, where: f.where.replace("object 'crm_account' · field", "object 'crm_account' · objectExtensions[0] · field"),
+  }));
+
+  for (const [title, source] of [
+    ['an unguarded ordering over a nullable field (the null guard)', 'record.amount > 1000'],
+    ['an unguarded ordering over an injected column', "record.owner_id > 'a'"],
+    ['a read through a reference (the #20078 traversal refusal)', "record.parent_acct.name == 'x'"],
+    ['a bare field reference', 'amount > 1000'],
+    ['an unknown field', 'record.amout > 1000'],
+    ['a `parent` read on an object with no master', 'parent.amount > 1000'],
+  ] as const) {
+    it(`⭐ LIT — ${title}: the declared field's finding, located at the entry, at both doors`, () => {
+      const declared = declaredAtBuild(source);
+      expect(declared, source).toHaveLength(1);
+      expect(declared[0]!.where).toBe("object 'crm_account' · field 'note' requiredWhen");
+      expect(extendedAtBuild(source), source).toEqual(atEntry(declared));
+      expect(extendedAtDoor(source), source).toEqual(atEntry(declared));
+    });
+  }
+
+  it('⭐ LIT — the traversal refusal judges an added field\'s `readonlyWhen` too', () => {
+    const stack = { objects: [account], objectExtensions: [{ extend: 'crm_account', fields: { note: { type: 'text', label: 'Note', readonlyWhen: "record.parent_acct.name == 'x'" } } }] };
+    const found = atBuild(stack);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.where).toBe("object 'crm_account' · objectExtensions[0] · field 'note' readonlyWhen");
+  });
+
+  it('⭐ CONTROL — the guarded spelling builds and publishes', () => {
+    const guarded = 'record.amount != null && record.amount > 1000';
+    expect(extendedAtBuild(guarded)).toEqual([]);
+    expect(extendedAtDoor(guarded)).toEqual([]);
+  });
+
+  it('⭐ CONTROL — on a target the stack does not declare, the `parent` gate is not decided and no field is refused as unknown', () => {
+    const stack = { objectExtensions: [{ extend: 'other_pkg_account', fields: { note: note('parent.amount > 1000 || record.amout > 1') } }] };
+    expect(atBuild(stack)).toEqual([]);
+  });
+});
+
+describe('a validation rule or formula reading through an injected lookup is judged as through a declared one (#34195)', () => {
+  // Measured on the engine: a validation rule reading `record.owner_id.nmae`
+  // refused every write ("'sys_user' declares no 'nmae'"), whatever
+  // `owner_id` held; `record.owner_id != null && record.owner_id.name ==
+  // 'Ann'` refused every write ("reads a reference field both through the
+  // relationship and as a value"); a formula reading `record.owner_id.nmae`
+  // read null on every row, and one reading `record.owner_id.name` read the
+  // owner's name. Both doors accepted all of them.
+  const user = { name: 'sys_user', label: 'User', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+  const account = { name: 'crm_account', label: 'Account', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+  const withRule = (rule: Rec) => ({ ...account, validations: [{ name: 'probe_rule', message: 'Probe', severity: 'error', ...rule }] });
+  const withFormula = (expression: string) => ({ ...account, fields: { ...account.fields, owner_name: { type: 'formula', label: 'Owner name', returnType: 'text', expression } } });
+  const messages = (objects: Rec[]) => {
+    const stack = { objects };
+    return runAuthoringRules('build', { normalized: stack, parsed: stack })
+      .filter((f) => f.rule === EXPRESSION_INVALID).map((f) => f.message);
+  };
+  const atDoor = (obj: Rec) => {
+    const { errors, advisories } = runRuntimeAuthoringRules({
+      type: 'object', item: obj, context: { objects: [applyInjectedSystemColumns(obj), applyInjectedSystemColumns(user)] },
+    });
+    return [...errors, ...advisories].filter((f) => f.rule === EXPRESSION_INVALID).map((f) => f.message);
+  };
+  const unknownLeaf = (m: string) => m.startsWith('unknown field `nmae` on `sys_user`');
+  const both = (m: string) => m.includes('`record.owner_id` is read BOTH through the relationship');
+
+  it('⭐ LIT — a leaf the target does not declare is refused at a validation rule, at both doors', () => {
+    const obj = withRule({ type: 'script', condition: "record.owner_id.nmae == 'x'" });
+    expect(messages([obj, user]).filter(unknownLeaf)).toHaveLength(1);
+    expect(atDoor(obj).filter(unknownLeaf)).toHaveLength(1);
+  });
+
+  it('⭐ LIT — a leaf the target does not declare is refused at a formula field', () => {
+    expect(messages([withFormula('record.owner_id.nmae'), user]).filter((m) => m.startsWith('unknown field `nmae` on `sys_user`: this formula'))).toHaveLength(1);
+  });
+
+  it('⭐ LIT — the reference read both through the hop and as a plain value is refused, whatever the target', () => {
+    const obj = withRule({ type: 'script', condition: "record.owner_id != null && record.owner_id.name == 'x'" });
+    expect(messages([obj, user]).filter(both)).toHaveLength(1);
+    expect(messages([obj]).filter(both)).toHaveLength(1);
+    expect(atDoor(obj).filter(both)).toHaveLength(1);
+  });
+
+  it('⭐ CONTROL — a declared leaf, and the guard as a `conditional` rule\'s `when`, build and publish', () => {
+    const obj = withRule({
+      type: 'conditional', when: 'record.owner_id != null',
+      then: { name: 'probe_then', type: 'script', condition: "record.owner_id.name == 'x'", message: 'Probe', severity: 'error' },
+    });
+    expect(messages([obj, user])).toEqual([]);
+    expect(atDoor(obj)).toEqual([]);
+    expect(messages([withFormula('record.owner_id.name'), user])).toEqual([]);
+  });
+
+  it('⭐ CONTROL — with the target outside the stack the leaf is not judged, as for a declared lookup', () => {
+    expect(messages([withRule({ type: 'script', condition: "record.owner_id.nmae == 'x'" })]).filter(unknownLeaf)).toEqual([]);
   });
 });

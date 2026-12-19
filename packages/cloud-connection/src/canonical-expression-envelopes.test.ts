@@ -13,10 +13,10 @@
  * next page authored beside it, which would ship bare with every
  * authoring-time signal green.
  *
- * `MarketplaceInstalledPage` (`MARKETPLACE_INSTALLED_UI_BUNDLE`) was the
- * second page until #23933: the bundle's "Installed Apps" entry now opens
- * Setup → Packages filtered to Source = marketplace, and the page is no longer
- * shipped, so it left this population with its declaration.
+ * `MarketplaceInstalledPage`, from the install-local plugin's own UI bundle,
+ * was the second page until #23933: the page is no longer shipped (installed
+ * packages are listed by Setup → Packages, and that bundle has since been
+ * removed), so it left this population with its declaration.
  *
  * The detector lives in `@objectstack/lint` (`page-envelope-audit.ts` — its
  * header carries the hazard and the three-door design; its own test file

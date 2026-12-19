@@ -27,7 +27,7 @@ import {
     applyInjectedSystemColumns,
     stripInjectedSystemColumns,
 } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR, canonicalMetaUrlType, metaUrlSpellingRefusal } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType, metaUrlSpellingRefusal, pluralToSingular } from '@objectstack/spec/shared';
 import { type FormView, type MetadataListViewParsed } from '@objectstack/spec/ui';
 import { METADATA_FORM_REGISTRY, METADATA_LIST_REGISTRY } from '@objectstack/spec/system';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
@@ -37,6 +37,7 @@ import {
     OBJECT_EXTENSION_TYPE,
 } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_ITEM_SCHEMA, PICKLIST_EXTENSION_TYPE } from './protocol-picklist-extension-item.js';
+import { POSITION_EXTENSION_ITEM_SCHEMA, POSITION_EXTENSION_TYPE } from './protocol-position-extension-item.js';
 
 /**
  * Canonical Zod schema per metadata type lives in
@@ -564,7 +565,7 @@ const HAND_CRAFTED_SCHEMAS: Record<string, Record<string, unknown>> = {
  *     yet called `registerMetadataTypeSchema()`) fall through unvalidated.
  */
 function resolveOverlaySchema(type: string, _item: unknown): z.ZodTypeAny | null {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     // [#28574] `object_extension` has no `BUILTIN_METADATA_TYPE_SCHEMAS` entry
     // (the spec ruling on the card), so its schema is bound here, the door's
     // own resolver: `ObjectExtensionSchema` over the body without its envelope.
@@ -572,6 +573,8 @@ function resolveOverlaySchema(type: string, _item: unknown): z.ZodTypeAny | null
     // [#39536] Its twin `picklist_extension`, for the same reason:
     // `PicklistExtensionSchema` over the body without its envelope.
     if (singular === PICKLIST_EXTENSION_TYPE) return PICKLIST_EXTENSION_ITEM_SCHEMA as unknown as z.ZodTypeAny;
+    // [ADR-0168 D3.2] And `position_extension`: `PositionExtensionSchema` over the body without its envelope.
+    if (singular === POSITION_EXTENSION_TYPE) return POSITION_EXTENSION_ITEM_SCHEMA as unknown as z.ZodTypeAny;
     return getMetadataTypeSchema(singular) ?? null;
 }
 

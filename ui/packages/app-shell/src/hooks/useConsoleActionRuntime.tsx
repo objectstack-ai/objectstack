@@ -403,7 +403,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         // over, its URL filled by the runner's `interpolateRead`.
         // Its `fields` row labels read the bundle's
         // `…preflight.fields.PATH` strings first (objectstack#31937).
-        companion: resolveParamDialogCompanion(objForI18n, action?.name, row, {
+        companion: await resolveParamDialogCompanion(objForI18n, action?.name, row, {
           preflight: action?.preflight
             ? actionPreflight(objForI18n, action?.name, action.preflight)
             : action?.preflight,

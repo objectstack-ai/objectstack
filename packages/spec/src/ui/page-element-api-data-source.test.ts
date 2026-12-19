@@ -178,7 +178,8 @@ describe('no credential in metadata — the console\'s signed-in fetch is reused
       properties: Record<string, { properties?: Record<string, unknown>; additionalProperties?: unknown }>;
       additionalProperties?: unknown;
     };
-    expect(Object.keys(json.properties).sort()).toEqual(['path', 'provider', 'read']);
+    // `face` (#41762) says how the element draws the binding; it carries no credential.
+    expect(Object.keys(json.properties).sort()).toEqual(['face', 'path', 'provider', 'read']);
     expect(Object.keys(json.properties.read.properties!).sort()).toEqual(['method', 'url']);
     expect(json.additionalProperties).toBe(false);
     expect(json.properties.read.additionalProperties).toBe(false);
@@ -224,6 +225,32 @@ describe('`path` — a dotted path into the response', () => {
       expect(issuesAt(r, 'dataSource.path').map((i) => i.code)).toEqual(['invalid_format']);
     },
   );
+});
+
+describe('`face` — how a page element draws the binding before it answers (#41762)', () => {
+  it('admits `quiet` and `panel` at the component door, and an omitted face', () => {
+    for (const face of ['quiet', 'panel', undefined]) {
+      const r = apiComponent({ url: '/api/v1/cloud/home' }, face === undefined ? {} : { face });
+      expect(r.success, String(face)).toBe(true);
+      expect(issuesAt(r, 'dataSource').map((i) => i.code)).not.toContain('unrecognized_keys');
+    }
+  });
+
+  it('refuses any other face, at `dataSource.face`', () => {
+    const r = ElementApiDataSourceSchema.safeParse({ provider: 'api', read: { url: '/api/x' }, face: 'hidden' });
+    expect(r.success).toBe(false);
+    expect(issuesAt(r, 'face').map((i) => i.code)).toEqual(['invalid_value']);
+  });
+
+  it('is published as a closed enum on the JSON Schema, with no default', () => {
+    const json = z.toJSONSchema(ElementApiDataSourceSchema) as unknown as {
+      properties: { face: { enum: string[]; default?: unknown } };
+      required?: string[];
+    };
+    expect([...json.properties.face.enum].sort()).toEqual(['panel', 'quiet']);
+    expect(json.properties.face.default).toBeUndefined();
+    expect(json.required ?? []).not.toContain('face');
+  });
 });
 
 describe('the API arm is closed', () => {

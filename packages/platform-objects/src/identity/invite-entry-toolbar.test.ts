@@ -14,9 +14,9 @@
 // authored (no synthesized strip, no `buildDefaultTabs`), giving exactly
 // Members / Invitations / Teams with Members at index 0. (It was a slotted page
 // whose `tabs` slot replaced the strip until that slot retired,
-// objectstack#27053.) The `relatedList: 'primary'` prominence key is a
-// different mechanism and no object under `identity/` declares it; on a full
-// page it would not move this page if one did. So this pin's premise is declared metadata, not folklore —
+// objectstack#27053.) A parent object's `relatedLists` / `fieldGroups`
+// placement is a different mechanism; on a full page it would not move this
+// page. So this pin's premise is declared metadata, not folklore —
 // but the declaration is one directory over, not in the objects it constrains.
 //
 // Two halves are pinned here, because the fix has two failure modes and they

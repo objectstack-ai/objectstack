@@ -1487,6 +1487,18 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "columns.prefix": {
         label: "Prefijo"
       },
+      "columns.prefix.field": {
+        label: "Campo",
+        helpText: "El campo cuyo valor se muestra antes del valor de la celda."
+      },
+      "columns.prefix.type": {
+        label: "Visualización",
+        helpText: "Muestra el valor como distintivo o como texto sin formato.",
+        options: {
+          badge: "Distintivo",
+          text: "Texto"
+        }
+      },
       "columns.link": {
         label: "Enlace principal"
       },
@@ -2166,6 +2178,160 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Navegación",
         helpText: "Árbol de navegación — estructura recursiva"
       },
+      "navigation.type": {
+        label: "Tipo",
+        helpText: "Qué clase de elemento de menú es. Decide qué otros ajustes ofrece el elemento.",
+        options: {
+          object: "Objeto",
+          dashboard: "Panel",
+          page: "Página",
+          report: "Informe",
+          url: "Enlace",
+          doc: "Documento",
+          component: "Componente",
+          action: "Acción",
+          group: "Grupo",
+          separator: "Separador"
+        }
+      },
+      "navigation.id": {
+        label: "ID del elemento",
+        helpText: "Único dentro de la aplicación, en snake_case en minúsculas."
+      },
+      "navigation.label": {
+        label: "Etiqueta",
+        helpText: "El texto que ve la gente. Déjelo vacío para mostrar el nombre de lo que abre el elemento."
+      },
+      "navigation.icon": {
+        label: "Icono",
+        helpText: "Nombre de icono Lucide (p. ej. \"users\", \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "Objeto",
+        helpText: "El objeto cuyos registros abre este elemento."
+      },
+      "navigation.viewName": {
+        label: "Vista",
+        helpText: "La vista de lista que se abre. Déjela vacía para abrir la vista predeterminada del objeto."
+      },
+      "navigation.recordId": {
+        label: "ID de registro",
+        helpText: "Abre este registro concreto en lugar de una lista."
+      },
+      "navigation.recordMode": {
+        label: "Modo del registro",
+        helpText: "Abre el registro para verlo o para editarlo. Solo se usa con un ID de registro.",
+        options: {
+          view: "Ver",
+          edit: "Editar"
+        }
+      },
+      "navigation.filters": {
+        label: "Filtros",
+        helpText: "Valores de campo que filtran la lista que se abre, en lugar de una vista guardada. No se combina con una vista ni con un ID de registro."
+      },
+      "navigation.runAction": {
+        label: "Acción al abrir",
+        helpText: "Una acción cuyo cuadro de diálogo se abre al abrir la lista del objeto."
+      },
+      "navigation.dashboardName": {
+        label: "Panel",
+        helpText: "El panel que abre este elemento."
+      },
+      "navigation.pageName": {
+        label: "Página",
+        helpText: "La página que abre este elemento."
+      },
+      "navigation.reportName": {
+        label: "Informe",
+        helpText: "El informe que abre este elemento. Déjelo vacío para abrir la lista de informes de la aplicación."
+      },
+      "navigation.url": {
+        label: "Dirección URL",
+        helpText: "Una dirección web (http o https), una dirección mailto: o una ruta de la aplicación que empiece por /."
+      },
+      "navigation.target": {
+        label: "Destino",
+        helpText: "Abre el enlace en la misma pestaña o en una nueva."
+      },
+      "navigation.book": {
+        label: "Libro",
+        helpText: "El libro que se abre. Indique un libro, un documento o ambos."
+      },
+      "navigation.doc": {
+        label: "Documento",
+        helpText: "El documento que se abre, por su nombre. Con un libro, se abre dentro de ese libro."
+      },
+      "navigation.componentRef": {
+        label: "Componente",
+        helpText: "El componente registrado que muestra este elemento (p. ej. \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "Acción",
+        helpText: "La acción que se ejecuta al hacer clic en el elemento y los valores que recibe."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Nombre de la acción",
+        helpText: "La acción que se ejecuta, por su nombre (p. ej., \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Parámetros",
+        helpText: "Valores que se pasan a la acción al ejecutarse. La acción decide cuáles lee."
+      },
+      "navigation.params": {
+        label: "Parámetros",
+        helpText: "Valores que se pasan a la página o al componente que abre este elemento."
+      },
+      "navigation.expanded": {
+        label: "Expandido",
+        helpText: "Si el grupo empieza abierto en la barra lateral."
+      },
+      "navigation.children": {
+        label: "Elementos hijos",
+        helpText: "Los elementos de menú anidados bajo este."
+      },
+      "navigation.renamedFrom": {
+        label: "ID anteriores",
+        helpText: "ID anteriores de este grupo. Los elementos de menú que otros paquetes añaden bajo un ID antiguo siguen llegando aquí."
+      },
+      "navigation.order": {
+        label: "Orden",
+        helpText: "Posición entre los elementos del mismo nivel. Los números menores van primero."
+      },
+      "navigation.badge": {
+        label: "Distintivo",
+        helpText: "Un texto corto o un número que se muestra en el elemento, como \"Nuevo\" o \"3\"."
+      },
+      "navigation.badgeVariant": {
+        label: "Estilo del distintivo",
+        helpText: "El estilo del distintivo.",
+        options: {
+          default: "Predeterminado",
+          secondary: "Secundario",
+          destructive: "Destacado en rojo",
+          outline: "Contorno"
+        }
+      },
+      "navigation.keywords": {
+        label: "Palabras clave",
+        helpText: "Otras palabras con las que la gente puede buscar este elemento, como su nombre anterior. Solo se usan en la búsqueda."
+      },
+      "navigation.visible": {
+        label: "Condición de visibilidad",
+        helpText: "Muestra el elemento solo cuando esta condición (CEL) es verdadera."
+      },
+      "navigation.requiredPermissions": {
+        label: "Permisos necesarios",
+        helpText: "Los permisos que necesita una persona para ver este elemento."
+      },
+      "navigation.requiresObject": {
+        label: "Objeto requerido",
+        helpText: "Oculta el elemento si este objeto no está instalado."
+      },
+      "navigation.requiresService": {
+        label: "Servicio requerido",
+        helpText: "Oculta el elemento si este servicio no está instalado."
+      },
       areas: {
         label: "Áreas",
         helpText: "Agrupa elementos en áreas plegables"
@@ -2184,6 +2350,160 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "areas.navigation": {
         label: "Navegación"
+      },
+      "areas.navigation.type": {
+        label: "Tipo",
+        helpText: "Qué clase de elemento de menú es. Decide qué otros ajustes ofrece el elemento.",
+        options: {
+          object: "Objeto",
+          dashboard: "Panel",
+          page: "Página",
+          report: "Informe",
+          url: "Enlace",
+          doc: "Documento",
+          component: "Componente",
+          action: "Acción",
+          group: "Grupo",
+          separator: "Separador"
+        }
+      },
+      "areas.navigation.id": {
+        label: "ID del elemento",
+        helpText: "Único dentro de la aplicación, en snake_case en minúsculas."
+      },
+      "areas.navigation.label": {
+        label: "Etiqueta",
+        helpText: "El texto que ve la gente. Déjelo vacío para mostrar el nombre de lo que abre el elemento."
+      },
+      "areas.navigation.icon": {
+        label: "Icono",
+        helpText: "Nombre de icono Lucide (p. ej. \"users\", \"briefcase\")"
+      },
+      "areas.navigation.objectName": {
+        label: "Objeto",
+        helpText: "El objeto cuyos registros abre este elemento."
+      },
+      "areas.navigation.viewName": {
+        label: "Vista",
+        helpText: "La vista de lista que se abre. Déjela vacía para abrir la vista predeterminada del objeto."
+      },
+      "areas.navigation.recordId": {
+        label: "ID de registro",
+        helpText: "Abre este registro concreto en lugar de una lista."
+      },
+      "areas.navigation.recordMode": {
+        label: "Modo del registro",
+        helpText: "Abre el registro para verlo o para editarlo. Solo se usa con un ID de registro.",
+        options: {
+          view: "Ver",
+          edit: "Editar"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "Filtros",
+        helpText: "Valores de campo que filtran la lista que se abre, en lugar de una vista guardada. No se combina con una vista ni con un ID de registro."
+      },
+      "areas.navigation.runAction": {
+        label: "Acción al abrir",
+        helpText: "Una acción cuyo cuadro de diálogo se abre al abrir la lista del objeto."
+      },
+      "areas.navigation.dashboardName": {
+        label: "Panel",
+        helpText: "El panel que abre este elemento."
+      },
+      "areas.navigation.pageName": {
+        label: "Página",
+        helpText: "La página que abre este elemento."
+      },
+      "areas.navigation.reportName": {
+        label: "Informe",
+        helpText: "El informe que abre este elemento. Déjelo vacío para abrir la lista de informes de la aplicación."
+      },
+      "areas.navigation.url": {
+        label: "Dirección URL",
+        helpText: "Una dirección web (http o https), una dirección mailto: o una ruta de la aplicación que empiece por /."
+      },
+      "areas.navigation.target": {
+        label: "Destino",
+        helpText: "Abre el enlace en la misma pestaña o en una nueva."
+      },
+      "areas.navigation.book": {
+        label: "Libro",
+        helpText: "El libro que se abre. Indique un libro, un documento o ambos."
+      },
+      "areas.navigation.doc": {
+        label: "Documento",
+        helpText: "El documento que se abre, por su nombre. Con un libro, se abre dentro de ese libro."
+      },
+      "areas.navigation.componentRef": {
+        label: "Componente",
+        helpText: "El componente registrado que muestra este elemento (p. ej. \"metadata:directory\")."
+      },
+      "areas.navigation.actionDef": {
+        label: "Acción",
+        helpText: "La acción que se ejecuta al hacer clic en el elemento y los valores que recibe."
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "Nombre de la acción",
+        helpText: "La acción que se ejecuta, por su nombre (p. ej., \"convert_lead\")."
+      },
+      "areas.navigation.actionDef.params": {
+        label: "Parámetros",
+        helpText: "Valores que se pasan a la acción al ejecutarse. La acción decide cuáles lee."
+      },
+      "areas.navigation.params": {
+        label: "Parámetros",
+        helpText: "Valores que se pasan a la página o al componente que abre este elemento."
+      },
+      "areas.navigation.expanded": {
+        label: "Expandido",
+        helpText: "Si el grupo empieza abierto en la barra lateral."
+      },
+      "areas.navigation.children": {
+        label: "Elementos hijos",
+        helpText: "Los elementos de menú anidados bajo este."
+      },
+      "areas.navigation.renamedFrom": {
+        label: "ID anteriores",
+        helpText: "ID anteriores de este grupo. Los elementos de menú que otros paquetes añaden bajo un ID antiguo siguen llegando aquí."
+      },
+      "areas.navigation.order": {
+        label: "Orden",
+        helpText: "Posición entre los elementos del mismo nivel. Los números menores van primero."
+      },
+      "areas.navigation.badge": {
+        label: "Distintivo",
+        helpText: "Un texto corto o un número que se muestra en el elemento, como \"Nuevo\" o \"3\"."
+      },
+      "areas.navigation.badgeVariant": {
+        label: "Estilo del distintivo",
+        helpText: "El estilo del distintivo.",
+        options: {
+          default: "Predeterminado",
+          secondary: "Secundario",
+          destructive: "Destacado en rojo",
+          outline: "Contorno"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "Palabras clave",
+        helpText: "Otras palabras con las que la gente puede buscar este elemento, como su nombre anterior. Solo se usan en la búsqueda."
+      },
+      "areas.navigation.visible": {
+        label: "Condición de visibilidad",
+        helpText: "Muestra el elemento solo cuando esta condición (CEL) es verdadera."
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "Permisos necesarios",
+        helpText: "Los permisos que necesita una persona para ver este elemento."
+      },
+      "areas.navigation.requiresObject": {
+        label: "Objeto requerido",
+        helpText: "Oculta el elemento si este objeto no está instalado."
+      },
+      "areas.navigation.requiresService": {
+        label: "Servicio requerido",
+        helpText: "Oculta el elemento si este servicio no está instalado."
       },
       defaultAgent: {
         label: "Agente predeterminado",
@@ -3228,6 +3548,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "Extensión de posición",
+    description: "Conjuntos de permisos que un cliente añade a la posición de una aplicación instalada o quita de ella"
+  },
   capability: {
     label: "Capacidad",
     description: "Permiso que define un paquete; se concede mediante conjuntos de permisos"
@@ -3350,7 +3674,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       instructions: {
         label: "Instrucciones",
-        helpText: "Prompt del sistema — indica al agente cómo comportarse y qué puede hacer"
+        helpText: "Prompt del sistema — indica al agente cómo comportarse y qué puede hacer",
+        placeholder: "Por ejemplo: clasificas los nuevos tickets de soporte. Lee cada ticket, fija su prioridad y escribe un breve resumen para quien lo atienda."
       },
       model: {
         label: "Modelo",
@@ -3370,7 +3695,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "Habilidades",
-        helpText: "Nombres de skill (arquitectura Agent→Skill→Tool)"
+        helpText: "Skills que usa este agente. Solo se ofrecen las que su app puede usar; una skill marcada con un motivo haría fallar sus ejecuciones."
+      },
+      webSearch: {
+        label: "Búsqueda web",
+        helpText: "Permite que una ejecución busque en la web con la herramienta de búsqueda propia del proveedor del modelo. Desactivada por defecto. El modelo redacta las consultas a partir de lo que lee la ejecución (el registro y todo lo que lean sus habilidades), y el proveedor las ejecuta como búsquedas web, así que ese texto sale de la llamada al modelo. Los resultados son texto de la web pública: entran en la ejecución y pueden cambiar la respuesta. Aún no tiene efecto: hasta que se publique el entorno de ejecución alojado que lee este ajuste, una ejecución ni busca ni se rechaza. Después, la ejecución se rechaza si la configuración de IA de este entorno o el proveedor del modelo no permiten la búsqueda web."
       },
       writeBack: {
         label: "Destino de escritura",

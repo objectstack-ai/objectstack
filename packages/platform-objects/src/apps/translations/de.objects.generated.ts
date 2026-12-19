@@ -192,6 +192,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Benutzer sperren",
         description: "Diesen Benutzer sperren? Er wird abgemeldet, kann sich nicht anmelden, und seine API-Schlüssel werden bis zur Entsperrung abgelehnt, ebenso seine OAuth-Zugriffstoken und Token-Aktualisierungen. Nach der Entsperrung funktionieren die Schlüssel wieder. Die Sperre setzt außerdem die KI-Dienstkonten aus, für die der Benutzer verantwortlich ist, deaktiviert die von ihm registrierten OAuth-Anwendungen und widerruft die von ihm erstellten SCIM-Anmeldedaten; das Entsperren stellt nichts davon wieder her.",
         successMessage: "Benutzer gesperrt",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Sperrgrund"
@@ -206,6 +209,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Benutzer deaktivieren",
         description: "Diesen Benutzer deaktivieren? Er wird abgemeldet und aus der Hosting-Organisation entfernt, wodurch sein Platz frei wird; bei der Reaktivierung wird eine neue Einladung gesendet. Seine KI-Dienstkonten, OAuth-Apps und SCIM-Zugangsdaten werden ebenfalls deaktiviert und nicht wiederhergestellt.",
         successMessage: "Benutzer deaktiviert",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Grund"
@@ -1130,7 +1136,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Einladungslink kopieren",
         resultDialog: {
           title: "Einladungslink",
-          description: "Jeder, der diesen Link öffnet, kann die Einladung annehmen; teilen Sie ihn daher nur mit der eingeladenen Person. Er funktioniert nicht mehr, sobald die Einladung angenommen, abgelehnt, storniert wurde oder abgelaufen ist.",
+          description: "Jeder, der diesen Link öffnet, kann die Einladung nutzen; teilen Sie ihn daher nur mit der eingeladenen Person. Er funktioniert nicht mehr, sobald die Einladung angenommen, abgelehnt, storniert wird oder abläuft. Versendet dieser Server keine E-Mails, kann die Person ihre Adresse nach der Registrierung nicht bestätigen: Ein Plattformadministrator öffnet dann diese Einladung und wählt „Direkt zur Organisation hinzufügen“, und die Person meldet sich erneut an.",
           acknowledge: "Fertig",
           fields: {
             acceptUrl: "Einladungslink"
@@ -1418,13 +1424,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Widerrufsgrund",
-        help: "Warum der Schlüssel widerrufen wurde, sofern das entscheidet, wer ihn wiederherstellen kann. Passwortzurücksetzung durch Administrator: Nur ein Plattformadministrator kann den Schlüssel wiederherstellen. Entwicklungs-Seed zurückgezogen: Ein Server außerhalb des Entwicklungsmodus hat den Schlüssel zurückgezogen, weil sein Eigentümer noch das Passwort des Entwicklungs-Seeds hatte, und nur ein Plattformadministrator kann ihn wiederherstellen. Mitgliedschaft in der Organisation beendet: Der Eigentümer hat die Organisation verlassen, und niemand kann den Schlüssel wiederherstellen; ein Mitglied legt einen neuen an. Von einem Administrator gesperrt: Ein Plattformadministrator hat einen Schlüssel widerrufen, der ihm nicht gehört, und nur ein Plattformadministrator kann ihn wiederherstellen. Durch das Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Eigentümer deaktiviert oder gelöscht, und niemand kann den Schlüssel wiederherstellen, auch nicht nach der Reaktivierung des Eigentümers; der Eigentümer legt einen neuen an. Wird beim Wiederherstellen des Schlüssels gelöscht. Leer bei einem Schlüssel, den sein Eigentümer in der Liste der API-Schlüssel widerrufen hat.",
+        help: "Warum der Schlüssel widerrufen wurde, sofern das entscheidet, wer ihn wiederherstellen kann. Passwortzurücksetzung durch Administrator: Nur ein Plattformadministrator kann den Schlüssel wiederherstellen. Entwicklungs-Seed zurückgezogen: Ein Server außerhalb des Entwicklungsmodus hat den Schlüssel zurückgezogen, weil sein Eigentümer noch das Passwort des Entwicklungs-Seeds hatte, und nur ein Plattformadministrator kann ihn wiederherstellen. Mitgliedschaft in der Organisation beendet: Der Eigentümer hat die Organisation verlassen, und niemand kann den Schlüssel wiederherstellen; ein Mitglied legt einen neuen an. Von einem Administrator gesperrt: Ein Plattformadministrator hat einen Schlüssel widerrufen, der ihm nicht gehört, und nur ein Plattformadministrator kann ihn wiederherstellen. Durch das Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Eigentümer deaktiviert oder gelöscht, und niemand kann den Schlüssel wiederherstellen, auch nicht nach der Reaktivierung des Eigentümers; der Eigentümer legt einen neuen an. SSO-Anbieter gelöscht: Durch das Löschen des SSO-Anbieters, über den sich der Eigentümer angemeldet hat, blieb dem Eigentümer keine andere Anmeldemethode; der Eigentümer kann den Schlüssel nach erneuter Anmeldung wiederherstellen, oder ein Plattformadministrator kann es. Wird beim Wiederherstellen des Schlüssels gelöscht. Leer bei einem Schlüssel, den sein Eigentümer in der Liste der API-Schlüssel widerrufen hat.",
         options: {
           admin_password_reset: "Passwortzurücksetzung durch Administrator",
           dev_seed_retired: "Entwicklungs-Seed zurückgezogen",
           organization_membership_ended: "Mitgliedschaft in der Organisation beendet",
           administrator_suspended: "Von einem Administrator gesperrt",
-          scim_deactivated: "Durch das Verzeichnis deaktiviert"
+          scim_deactivated: "Durch das Verzeichnis deaktiviert",
+          sso_provider_deleted: "SSO-Anbieter gelöscht"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Bereich",
         help: "Durch Leerzeichen getrennte OAuth-Bereiche, die das Gerät anfordert"
+      },
+      sso_provider_id: {
+        label: "SSO-Anbieter",
+        help: "Der SSO-Anbieter, über den sich die genehmigende Sitzung angemeldet hat, falls vorhanden. Vom System verwaltet; wird nie ausgegeben."
+      },
+      sso_provider_recorded: {
+        label: "Anmeldung erfasst",
+        help: "Ob die genehmigende Sitzung erfasst hat, wie sie angemeldet wurde. Vom System verwaltet; wird nie ausgegeben."
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "SSO-Anbieter löschen",
-        description: "Diesen SSO-Anbieter löschen? Jeder damit verknüpfte Benutzer wird getrennt, auch Benutzer ohne andere verknüpfte Anmeldemethode (kein Passwort, kein anderer Anbieter). Seine IdP-Gruppenzuordnungen und die damit vergebenen Berechtigungssätze werden mit entfernt. Dies kann nicht rückgängig gemacht werden.",
+        description: "Diesen SSO-Anbieter löschen? Jeder damit verknüpfte Benutzer wird getrennt, auch Benutzer ohne andere verknüpfte Anmeldemethode (kein Passwort, kein anderer Anbieter). Jede darüber angemeldete Sitzung endet, auch Ihre eigene, wenn Sie sich darüber angemeldet haben. Benutzer ohne andere Anmeldemethode werden überall abgemeldet, ihre API-Schlüssel werden gesperrt (der Eigentümer stellt sie nach erneuter Anmeldung wieder her, oder ein Plattformadministrator tut es) und die von ihnen autorisierten Apps verlieren den Zugriff; ihre SCIM-Anmeldedaten und registrierten OAuth-Anwendungen bleiben erhalten. Seine IdP-Gruppenzuordnungen und die damit vergebenen Berechtigungssätze werden mit entfernt. Dies kann nicht rückgängig gemacht werden.",
         resultDialog: {
           title: "SSO-Anbieter gelöscht",
           acknowledge: "Fertig",
@@ -2514,7 +2529,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "Was dieses Löschen entfernt",
             linkedUsers: "Getrennte Benutzer",
-            usersWithoutOtherSignIn: "Benutzer ohne andere verknüpfte Anmeldemethode"
+            usersWithoutOtherSignIn: "Benutzer ohne andere verknüpfte Anmeldemethode",
+            apiKeysSuspended: "Gesperrte API-Schlüssel",
+            authorizedAppsSuspended: "Autorisierte Apps, deren Zugriff endet"
           }
         }
       },

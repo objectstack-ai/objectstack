@@ -119,7 +119,6 @@ const PLAIN_OBJECT = {
     approvals: {
       type: 'lookup',
       reference: 'leave_approval',
-      relatedList: true,
       relatedListFilter: { created_at: { $gte: 'last_30_days' } },
     },
   },

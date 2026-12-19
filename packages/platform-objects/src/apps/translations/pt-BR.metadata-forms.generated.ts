@@ -1487,6 +1487,18 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "columns.prefix": {
         label: "Prefixo"
       },
+      "columns.prefix.field": {
+        label: "Campo",
+        helpText: "O campo cujo valor aparece antes do valor da célula."
+      },
+      "columns.prefix.type": {
+        label: "Exibição",
+        helpText: "Mostra o valor como selo ou como texto simples.",
+        options: {
+          badge: "Selo",
+          text: "Texto"
+        }
+      },
       "columns.link": {
         label: "Link principal"
       },
@@ -2166,6 +2178,160 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Navegação",
         helpText: "Árvore de navegação — estrutura recursiva"
       },
+      "navigation.type": {
+        label: "Tipo",
+        helpText: "Que tipo de item de menu é este. Ele define quais outras configurações o item oferece.",
+        options: {
+          object: "Objeto",
+          dashboard: "Painel",
+          page: "Página",
+          report: "Relatório",
+          url: "Endereço",
+          doc: "Documento",
+          component: "Componente",
+          action: "Ação",
+          group: "Grupo",
+          separator: "Separador"
+        }
+      },
+      "navigation.id": {
+        label: "ID do item",
+        helpText: "Único dentro do app, em snake_case minúsculo."
+      },
+      "navigation.label": {
+        label: "Rótulo",
+        helpText: "O texto que as pessoas veem. Deixe vazio para mostrar o nome do que o item abre."
+      },
+      "navigation.icon": {
+        label: "Ícone",
+        helpText: "Nome do ícone Lucide (por exemplo \"users\", \"briefcase\")"
+      },
+      "navigation.objectName": {
+        label: "Objeto",
+        helpText: "O objeto cujos registros este item abre."
+      },
+      "navigation.viewName": {
+        label: "Visualização",
+        helpText: "A visualização de lista a abrir. Deixe vazio para abrir a visualização padrão do objeto."
+      },
+      "navigation.recordId": {
+        label: "ID do registro",
+        helpText: "Abre este único registro em vez de uma lista."
+      },
+      "navigation.recordMode": {
+        label: "Modo do registro",
+        helpText: "Abre o registro para visualizar ou para editar. Usado apenas com um ID de registro.",
+        options: {
+          view: "Visualizar",
+          edit: "Editar"
+        }
+      },
+      "navigation.filters": {
+        label: "Filtros",
+        helpText: "Valores de campo que filtram a lista aberta, no lugar de uma visualização salva. Não combina com uma visualização nem com um ID de registro."
+      },
+      "navigation.runAction": {
+        label: "Ação ao abrir",
+        helpText: "Uma ação cuja caixa de diálogo se abre quando a lista do objeto é aberta."
+      },
+      "navigation.dashboardName": {
+        label: "Painel",
+        helpText: "O painel que este item abre."
+      },
+      "navigation.pageName": {
+        label: "Página",
+        helpText: "A página que este item abre."
+      },
+      "navigation.reportName": {
+        label: "Relatório",
+        helpText: "O relatório que este item abre. Deixe vazio para abrir a lista de relatórios do app."
+      },
+      "navigation.url": {
+        label: "Endereço URL",
+        helpText: "Um endereço web (http ou https), um endereço mailto: ou um caminho do app que comece com /."
+      },
+      "navigation.target": {
+        label: "Destino",
+        helpText: "Abre o link na mesma aba ou em uma nova."
+      },
+      "navigation.book": {
+        label: "Livro",
+        helpText: "O livro a abrir. Defina um livro, um documento ou ambos."
+      },
+      "navigation.doc": {
+        label: "Documento",
+        helpText: "O documento a abrir, pelo nome. Com um livro, ele abre dentro desse livro."
+      },
+      "navigation.componentRef": {
+        label: "Componente",
+        helpText: "O componente registrado que este item mostra (por exemplo \"metadata:directory\")."
+      },
+      "navigation.actionDef": {
+        label: "Ação",
+        helpText: "A ação executada quando o item é clicado e os valores passados a ela."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Nome da ação",
+        helpText: "A ação a executar, pelo nome (ex.: \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Parâmetros",
+        helpText: "Valores passados à ação quando ela é executada. A ação decide quais lê."
+      },
+      "navigation.params": {
+        label: "Parâmetros",
+        helpText: "Valores passados à página ou ao componente que este item abre."
+      },
+      "navigation.expanded": {
+        label: "Expandido",
+        helpText: "Se o grupo começa aberto na barra lateral."
+      },
+      "navigation.children": {
+        label: "Itens filhos",
+        helpText: "Os itens de menu aninhados sob este."
+      },
+      "navigation.renamedFrom": {
+        label: "IDs anteriores",
+        helpText: "IDs anteriores deste grupo. Itens de menu que outros pacotes adicionam sob um ID antigo continuam chegando aqui."
+      },
+      "navigation.order": {
+        label: "Ordem",
+        helpText: "Posição entre os itens do mesmo nível. Números menores vêm primeiro."
+      },
+      "navigation.badge": {
+        label: "Selo",
+        helpText: "Um texto curto ou número exibido no item, como \"Novo\" ou \"3\"."
+      },
+      "navigation.badgeVariant": {
+        label: "Estilo do selo",
+        helpText: "O estilo do selo.",
+        options: {
+          default: "Padrão",
+          secondary: "Secundário",
+          destructive: "Alerta",
+          outline: "Contorno"
+        }
+      },
+      "navigation.keywords": {
+        label: "Palavras-chave",
+        helpText: "Outras palavras que as pessoas podem pesquisar para encontrar este item, como o nome antigo. Usadas só na pesquisa."
+      },
+      "navigation.visible": {
+        label: "Condição de visibilidade",
+        helpText: "Mostra o item só quando esta condição (CEL) for verdadeira."
+      },
+      "navigation.requiredPermissions": {
+        label: "Permissões necessárias",
+        helpText: "As permissões de que uma pessoa precisa para ver este item."
+      },
+      "navigation.requiresObject": {
+        label: "Objeto necessário",
+        helpText: "Oculta o item a menos que este objeto esteja instalado."
+      },
+      "navigation.requiresService": {
+        label: "Serviço necessário",
+        helpText: "Oculta o item a menos que este serviço esteja instalado."
+      },
       areas: {
         label: "Áreas",
         helpText: "Agrupar itens em áreas recolhíveis"
@@ -2184,6 +2350,160 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "areas.navigation": {
         label: "Navegação da área"
+      },
+      "areas.navigation.type": {
+        label: "Tipo",
+        helpText: "Que tipo de item de menu é este. Ele define quais outras configurações o item oferece.",
+        options: {
+          object: "Objeto",
+          dashboard: "Painel",
+          page: "Página",
+          report: "Relatório",
+          url: "Endereço",
+          doc: "Documento",
+          component: "Componente",
+          action: "Ação",
+          group: "Grupo",
+          separator: "Separador"
+        }
+      },
+      "areas.navigation.id": {
+        label: "ID do item",
+        helpText: "Único dentro do app, em snake_case minúsculo."
+      },
+      "areas.navigation.label": {
+        label: "Rótulo",
+        helpText: "O texto que as pessoas veem. Deixe vazio para mostrar o nome do que o item abre."
+      },
+      "areas.navigation.icon": {
+        label: "Ícone",
+        helpText: "Nome do ícone Lucide (por exemplo \"users\", \"briefcase\")"
+      },
+      "areas.navigation.objectName": {
+        label: "Objeto",
+        helpText: "O objeto cujos registros este item abre."
+      },
+      "areas.navigation.viewName": {
+        label: "Visualização",
+        helpText: "A visualização de lista a abrir. Deixe vazio para abrir a visualização padrão do objeto."
+      },
+      "areas.navigation.recordId": {
+        label: "ID do registro",
+        helpText: "Abre este único registro em vez de uma lista."
+      },
+      "areas.navigation.recordMode": {
+        label: "Modo do registro",
+        helpText: "Abre o registro para visualizar ou para editar. Usado apenas com um ID de registro.",
+        options: {
+          view: "Visualizar",
+          edit: "Editar"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "Filtros",
+        helpText: "Valores de campo que filtram a lista aberta, no lugar de uma visualização salva. Não combina com uma visualização nem com um ID de registro."
+      },
+      "areas.navigation.runAction": {
+        label: "Ação ao abrir",
+        helpText: "Uma ação cuja caixa de diálogo se abre quando a lista do objeto é aberta."
+      },
+      "areas.navigation.dashboardName": {
+        label: "Painel",
+        helpText: "O painel que este item abre."
+      },
+      "areas.navigation.pageName": {
+        label: "Página",
+        helpText: "A página que este item abre."
+      },
+      "areas.navigation.reportName": {
+        label: "Relatório",
+        helpText: "O relatório que este item abre. Deixe vazio para abrir a lista de relatórios do app."
+      },
+      "areas.navigation.url": {
+        label: "Endereço URL",
+        helpText: "Um endereço web (http ou https), um endereço mailto: ou um caminho do app que comece com /."
+      },
+      "areas.navigation.target": {
+        label: "Destino",
+        helpText: "Abre o link na mesma aba ou em uma nova."
+      },
+      "areas.navigation.book": {
+        label: "Livro",
+        helpText: "O livro a abrir. Defina um livro, um documento ou ambos."
+      },
+      "areas.navigation.doc": {
+        label: "Documento",
+        helpText: "O documento a abrir, pelo nome. Com um livro, ele abre dentro desse livro."
+      },
+      "areas.navigation.componentRef": {
+        label: "Componente",
+        helpText: "O componente registrado que este item mostra (por exemplo \"metadata:directory\")."
+      },
+      "areas.navigation.actionDef": {
+        label: "Ação",
+        helpText: "A ação executada quando o item é clicado e os valores passados a ela."
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "Nome da ação",
+        helpText: "A ação a executar, pelo nome (ex.: \"convert_lead\")."
+      },
+      "areas.navigation.actionDef.params": {
+        label: "Parâmetros",
+        helpText: "Valores passados à ação quando ela é executada. A ação decide quais lê."
+      },
+      "areas.navigation.params": {
+        label: "Parâmetros",
+        helpText: "Valores passados à página ou ao componente que este item abre."
+      },
+      "areas.navigation.expanded": {
+        label: "Expandido",
+        helpText: "Se o grupo começa aberto na barra lateral."
+      },
+      "areas.navigation.children": {
+        label: "Itens filhos",
+        helpText: "Os itens de menu aninhados sob este."
+      },
+      "areas.navigation.renamedFrom": {
+        label: "IDs anteriores",
+        helpText: "IDs anteriores deste grupo. Itens de menu que outros pacotes adicionam sob um ID antigo continuam chegando aqui."
+      },
+      "areas.navigation.order": {
+        label: "Ordem",
+        helpText: "Posição entre os itens do mesmo nível. Números menores vêm primeiro."
+      },
+      "areas.navigation.badge": {
+        label: "Selo",
+        helpText: "Um texto curto ou número exibido no item, como \"Novo\" ou \"3\"."
+      },
+      "areas.navigation.badgeVariant": {
+        label: "Estilo do selo",
+        helpText: "O estilo do selo.",
+        options: {
+          default: "Padrão",
+          secondary: "Secundário",
+          destructive: "Alerta",
+          outline: "Contorno"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "Palavras-chave",
+        helpText: "Outras palavras que as pessoas podem pesquisar para encontrar este item, como o nome antigo. Usadas só na pesquisa."
+      },
+      "areas.navigation.visible": {
+        label: "Condição de visibilidade",
+        helpText: "Mostra o item só quando esta condição (CEL) for verdadeira."
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "Permissões necessárias",
+        helpText: "As permissões de que uma pessoa precisa para ver este item."
+      },
+      "areas.navigation.requiresObject": {
+        label: "Objeto necessário",
+        helpText: "Oculta o item a menos que este objeto esteja instalado."
+      },
+      "areas.navigation.requiresService": {
+        label: "Serviço necessário",
+        helpText: "Oculta o item a menos que este serviço esteja instalado."
       },
       defaultAgent: {
         label: "Agente padrão",
@@ -3228,6 +3548,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "Extensão de cargo",
+    description: "Conjuntos de permissões que um cliente adiciona ao cargo de um aplicativo instalado ou remove dele"
+  },
   capability: {
     label: "Capacidade",
     description: "Uma permissão que um pacote define; você a concede por meio de conjuntos de permissões"
@@ -3350,7 +3674,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       instructions: {
         label: "Instruções",
-        helpText: "Prompt do sistema — diga ao agente como se comportar e o que ele pode fazer"
+        helpText: "Prompt do sistema — diga ao agente como se comportar e o que ele pode fazer",
+        placeholder: "Por exemplo: você faz a triagem dos novos tickets de suporte. Leia cada ticket, defina a prioridade e escreva um resumo curto para quem for atendê-lo."
       },
       model: {
         label: "Modelo",
@@ -3371,6 +3696,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       skills: {
         label: "Habilidades",
         helpText: "Nomes das habilidades (arquitetura Agente→Habilidade→Ferramenta)"
+      },
+      webSearch: {
+        label: "Web Search",
+        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
       },
       writeBack: {
         label: "Write Back",

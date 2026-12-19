@@ -11,12 +11,11 @@
  * DOM-free, so both surfaces can share one validated implementation.
  */
 
+import { ObjectSchema, type ControlledByParentMasterShape } from '@objectstack/spec/data';
 import {
   CONTROLLED_BY_PARENT_MASTER_INVALID,
-  ObjectSchema,
   controlledByParentMasterOf,
-  type ControlledByParentMasterShape,
-} from '@objectstack/spec/data';
+} from '@objectstack/spec/browser-safe';
 import { readFields, writeFields, type FieldEntry } from '../metadata-admin/previews/object-fields-io.js';
 
 /**

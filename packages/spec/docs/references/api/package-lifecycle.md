@@ -23,7 +23,13 @@ rather than a transcription: `ImportUnmanagedPackageRequestSchema` /
 `ImportUnmanagedPackageResponseSchema` (ADR-0131 D6) declare a protocol verb
 no route serves yet, and `EnsureCustomizationPackageRequestSchema` /
 `EnsureCustomizationPackageResponseSchema` (ADR-0146 D3) declare the ensure
-door of a base's paired `.custom` package — see their own docblocks.
+door of a base's paired `.custom` package — see their own docblocks. A third
+pair, `EnsureOrganizationCustomizationPackageRequestSchema` /
+`EnsureOrganizationCustomizationPackageResponseSchema` (ADR-0146 D3, as
+amended 2026-12-09), declares the organization customization package's
+ensure door, `POST /api/v1/packages/ensure-organization-customization`,
+whose producer (`ensureOrganizationCustomizationPackage`,
+`@objectstack/metadata-protocol`) parses its request through it.
 
 `packages.publish`'s contract is NOT here: its producer
 (`MetadataManager.publishPackage`) already has an exact published schema,
@@ -44,8 +50,8 @@ authored after that retirement per the ruling's sequencing (3A).
 ## TypeScript Usage
 
 ```typescript
-import { DiscardPackageDraftsResponseSchema, DuplicatePackageResponseSchema, EnsureCustomizationPackageRequestSchema, EnsureCustomizationPackageResponseSchema, GetPackageCustomizationsRequestSchema, GetPackageCustomizationsResponseSchema, ImportUnmanagedPackageRequestSchema, ImportUnmanagedPackageResponseSchema, ListPackageCommitsResponseSchema, MoveIntoPackageItemSchema, MoveIntoPackageMovedItemSchema, MoveIntoPackageRefusedItemSchema, MoveIntoPackageRequestSchema, MoveIntoPackageResponseSchema, PackageExportBundleSchema, PackageExportManifestSchema, PackagePublishResultSchema, RevertPackageCommitResponseSchema, RollbackToPackageCommitResponseSchema } from '@objectstack/spec/api';
-import type { DiscardPackageDraftsResponse, DuplicatePackageResponse, EnsureCustomizationPackageRequest, EnsureCustomizationPackageResponse, GetPackageCustomizationsRequest, GetPackageCustomizationsResponse, ImportUnmanagedPackageRequest, ImportUnmanagedPackageResponse, ListPackageCommitsResponse, MoveIntoPackageItem, MoveIntoPackageMovedItem, MoveIntoPackageRefusedItem, MoveIntoPackageRequest, MoveIntoPackageResponse, PackageExportBundle, PackageExportManifest, PackagePublishResult, RevertPackageCommitResponse, RollbackToPackageCommitResponse } from '@objectstack/spec/api';
+import { DiscardPackageDraftsResponseSchema, DuplicatePackageResponseSchema, EnsureCustomizationPackageRequestSchema, EnsureCustomizationPackageResponseSchema, EnsureOrganizationCustomizationPackageRequestSchema, EnsureOrganizationCustomizationPackageResponseSchema, GetPackageCustomizationsRequestSchema, GetPackageCustomizationsResponseSchema, ImportUnmanagedPackageRequestSchema, ImportUnmanagedPackageResponseSchema, ListPackageCommitsResponseSchema, MoveIntoPackageItemSchema, MoveIntoPackageMovedItemSchema, MoveIntoPackageRefusedItemSchema, MoveIntoPackageRequestSchema, MoveIntoPackageResponseSchema, PackageExportBundleSchema, PackageExportManifestSchema, PackagePublishResultSchema, RevertPackageCommitResponseSchema, RollbackToPackageCommitResponseSchema } from '@objectstack/spec/api';
+import type { DiscardPackageDraftsResponse, DuplicatePackageResponse, EnsureCustomizationPackageRequest, EnsureCustomizationPackageResponse, EnsureOrganizationCustomizationPackageRequest, EnsureOrganizationCustomizationPackageResponse, GetPackageCustomizationsRequest, GetPackageCustomizationsResponse, ImportUnmanagedPackageRequest, ImportUnmanagedPackageResponse, ListPackageCommitsResponse, MoveIntoPackageItem, MoveIntoPackageMovedItem, MoveIntoPackageRefusedItem, MoveIntoPackageRequest, MoveIntoPackageResponse, PackageExportBundle, PackageExportManifest, PackagePublishResult, RevertPackageCommitResponse, RollbackToPackageCommitResponse } from '@objectstack/spec/api';
 
 // Validate data
 const result = DiscardPackageDraftsResponseSchema.parse(data);
@@ -138,6 +144,34 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **dependencyRange** | `string` | ✅ | The range the pair declares on its base in `manifest.dependencies`. A created pair declares `^<major>` of the base's version at creation; an existing pair answers the range it declares, unchanged. |
 | **created** | `boolean` | ✅ | True when this call created the pair; false when the pair was already installed and was returned unchanged. |
 | **writable** | `boolean` | ✅ | Whether the pair is a writable package — the verdict the package read doors serve as `writable`. A created pair is writable; an existing pair delivered by code or an installed artifact is not, and its items are authored where it is built. |
+
+
+---
+
+## EnsureOrganizationCustomizationPackageRequest
+
+Request of the organization customization package's ensure door. It takes no input: the package's id, namespace, name and the two types it takes are fixed constants of the spec, never requested. Any key is refused.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+
+
+---
+
+## EnsureOrganizationCustomizationPackageResponse
+
+Answer of the organization customization package's ensure door: 201 when this call created it, 200 when it was already installed.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **packageId** | `'com.objectstack.organization-customization'` | ✅ | The organization customization package: `com.objectstack.organization-customization`, one per deployment and never one per organization. |
+| **namespace** | `'org_customization'` | ✅ | Its namespace, `org_customization`, declared by its manifest and never derived from its id. An install of this id is admitted only with it. |
+| **created** | `boolean` | ✅ | True when this call created the package; false when it was already installed and was returned unchanged. |
+| **writable** | `boolean` | ✅ | Whether the package is writable — the verdict the package read doors serve as `writable`. A created package is writable: Setup's creates of positions and permission sets save into it. |
 
 
 ---

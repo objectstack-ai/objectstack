@@ -5,6 +5,10 @@
  * window read the way the resolver reads it, the organization-calendar end day
  * (inclusive, stored as the next day's 00:00), the filters and their counts,
  * and which picks re-use an ended row.
+ *
+ * objectstack#41805 — the three plans of phase 2 (an edit is one update of
+ * the changed columns; a move and a re-add are one atomic batch) and the
+ * mapping of a refused batch's `failedOperation` back to the step it names.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -14,6 +18,8 @@ import {
   endDayOf,
   filterCounts,
   inFilter,
+  editsInPlace,
+  failedStepOf,
   isPickableEndDay,
   isRowAlreadyGone,
   isRowAlreadyThere,
@@ -22,6 +28,9 @@ import {
   newRowPayload,
   outsideDelegatedPositionScope,
   planAdditions,
+  planEdit,
+  planMove,
+  planReAdd,
   statusOf,
   validUntilForEndDay,
   type MemberRow,
@@ -32,6 +41,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 function row(over: Partial<MemberRow> & { id: string; userId: string }): MemberRow {
   return {
+    position: 'sales_rep',
     organizationId: 'org_1',
     businessUnitId: null,
     validFrom: null,
@@ -205,5 +215,115 @@ describe('a position outside a delegated scope', () => {
         'auditor',
       ),
     ).toBe(true);
+  });
+});
+
+describe('objectstack#41805 — an edit in place is one update of the columns that changed', () => {
+  const zone = 'Asia/Shanghai';
+  // Shown as the end day 2027-03-31: stored as the next day's Shanghai midnight.
+  const until = Date.parse('2027-03-31T16:00:00.000Z');
+  const held = row({ id: 'r1', userId: 'u1', validUntil: until, businessUnitId: 'bu_east', reason: 'acting' });
+  const same = { endDay: '2027-03-31', businessUnitId: 'bu_east', reason: 'acting' };
+
+  it('changing only the end day writes only valid_until, the next day’s 00:00 in the zone', () => {
+    expect(planEdit(held, { ...same, endDay: '2027-06-30' }, zone)).toEqual({ valid_until: '2027-06-30T16:00:00.000Z' });
+  });
+
+  it('a save that changed nothing writes nothing, and an untouched day never moves a stored instant', () => {
+    expect(planEdit(held, same, zone)).toBeNull();
+    const odd = row({ id: 'r2', userId: 'u1', validUntil: Date.parse('2027-03-31T09:30:00.000Z') });
+    expect(planEdit(odd, { endDay: '2027-03-31', businessUnitId: null, reason: '' }, zone)).toBeNull();
+  });
+
+  it('long-term, following the person and a cleared note write nulls', () => {
+    expect(planEdit(held, { endDay: null, businessUnitId: null, reason: '  ' }, zone)).toEqual({
+      valid_until: null,
+      business_unit_id: null,
+      reason: null,
+    });
+  });
+});
+
+describe('objectstack#41805 — a move and a re-add are one atomic batch', () => {
+  const zone = 'UTC';
+  const choice = { endDay: null, businessUnitId: 'bu_east', reason: 'promoted' };
+  const current = row({ id: 'r1', userId: 'u1', businessUnitId: 'bu_east' });
+
+  it('a move removes the row it leaves, then writes the row of the new position', () => {
+    const plan = planMove(current, 'sales_rep', 'sales_manager', [], choice, NOW, zone);
+    expect(plan).toEqual({
+      operations: [
+        { object: 'sys_user_position', action: 'delete', id: 'r1' },
+        {
+          object: 'sys_user_position',
+          action: 'create',
+          data: { user_id: 'u1', position: 'sales_manager', business_unit_id: 'bu_east', reason: 'promoted' },
+        },
+      ],
+      steps: ['removal', 'assignment'],
+    });
+  });
+
+  it("a person's ended row of the new position is removed in the same batch, before the new row", () => {
+    const ended = row({ id: 'old_mgr', userId: 'u1', position: 'sales_manager', validUntil: NOW - DAY });
+    const plan = planMove(current, 'sales_rep', 'sales_manager', [ended], choice, NOW, zone);
+    expect(plan).not.toBeTypeOf('string');
+    if (typeof plan === 'string') return;
+    expect(plan.operations.map((o) => [o.action, o.id ?? null])).toEqual([
+      ['delete', 'r1'],
+      ['delete', 'old_mgr'],
+      ['create', null],
+    ]);
+    expect(plan.steps).toEqual(['removal', 'endedRemoval', 'assignment']);
+  });
+
+  it('a person who already holds the new position, or a move onto the same one, is refused before any write', () => {
+    const holding = row({ id: 'mgr', userId: 'u1', position: 'sales_manager' });
+    expect(planMove(current, 'sales_rep', 'sales_manager', [holding], choice, NOW, zone)).toBe('alreadyHolds');
+    expect(planMove(current, 'sales_rep', 'sales_rep', [], choice, NOW, zone)).toBe('samePosition');
+  });
+
+  it('re-adding a person whose row has ended removes that row and writes a fresh one, in one batch', () => {
+    expect(planReAdd('sales_rep', 'u6', 'ended_row', { endDay: '2027-03-31', businessUnitId: null, reason: '' }, zone)).toEqual({
+      operations: [
+        { object: 'sys_user_position', action: 'delete', id: 'ended_row' },
+        { object: 'sys_user_position', action: 'create', data: { user_id: 'u6', position: 'sales_rep', valid_until: '2027-04-01T00:00:00.000Z' } },
+      ],
+      steps: ['endedRemoval', 'assignment'],
+    });
+  });
+});
+
+describe("objectstack#41805 — a refused batch's failedOperation names the step", () => {
+  const plan = {
+    operations: [],
+    steps: ['removal', 'endedRemoval', 'assignment'] as const,
+  } as unknown as Parameters<typeof failedStepOf>[1];
+
+  it('reads the index the client SDK carries on details, and the flat body', () => {
+    expect(failedStepOf({ details: { failedOperation: { index: 0, object: 'sys_user_position' } } }, plan)).toBe('removal');
+    expect(failedStepOf({ details: { failedOperation: { index: 2 } } }, plan)).toBe('assignment');
+    expect(failedStepOf({ failedOperation: { index: 1 } }, plan)).toBe('endedRemoval');
+  });
+
+  it('a refusal of the request as a whole, or an index outside the plan, names no step', () => {
+    expect(failedStepOf({ code: 'BATCH_NOT_ATOMIC' }, plan)).toBeNull();
+    expect(failedStepOf({ details: { failedOperation: { index: 3 } } }, plan)).toBeNull();
+    expect(failedStepOf(null, plan)).toBeNull();
+  });
+});
+
+describe('objectstack#41805 — who may edit a row in place', () => {
+  const scope = { setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: [] };
+  it('a tenant-level administrator and a delegate who manages assignments; the server decides with no report', () => {
+    expect(editsInPlace(null)).toBe(true);
+    expect(editsInPlace({ isTenantAdmin: true, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] })).toBe(true);
+    expect(editsInPlace({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: [], assignablePositions: [] })).toBe(true);
+  });
+  it('not an organization administrator, whose right creates and removes rows only', () => {
+    expect(editsInPlace({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] })).toBe(false);
+    expect(
+      editsInPlace({ isTenantAdmin: false, scopes: [{ ...scope, manageAssignments: false }], placeableBusinessUnitIds: [], assignablePositions: [] }),
+    ).toBe(false);
   });
 });

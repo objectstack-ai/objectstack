@@ -12,10 +12,28 @@
  * opens cannot disagree (ruling ① on #41282). This page labels, filters and
  * folds; it decides nothing.
  *
- * Read-only in phase 1: it offers no write, so the read-only admin sees the
- * same page, with one line saying they may view but not change.
- * "Check if someone can access" opens the existing explain panel
- * (`AccessExplainPanel`), the server's `explain` contract.
+ * Phase 2 (objectstack#41795, ADR-0168 D3.1): who sees an object's records
+ * by default is read from, and changed through, the default visibility door
+ * (`GET` / `PUT /security/object-default-visibility`), for a caller who holds
+ * metadata management. Each adjustable row offers 修改, which opens
+ * {@link DefaultVisibilityDialog}; an adjusted row is marked 已调整 with the
+ * app's value and 恢复应用默认. A widening is confirmed in the dialog and sent
+ * with `confirmWidening`; the door's "confirmation required" answer turns
+ * into that same confirm step, never into a raw error. Restoring the app's
+ * value is not confirmed by the door, so a restore that widens says so on its
+ * face. The three objects that take no adjustment (a detail that follows its
+ * master, an object with no owner field, a platform object) say why instead.
+ * ⛔ The page writes the one key through the door and nothing else: no
+ * metadata save of the object extension, on any path. The change note waits
+ * on the door's audit note, so the dialog has no note field yet.
+ *
+ * The read-only admin, a delegated admin and anyone else without metadata
+ * management see the values and no picker, with one line saying they may
+ * view but not change. Under a walled tenancy posture the door refuses even
+ * the read to an organization's administrator: the page says so in a
+ * sentence and offers no picker.
+ * "Check if someone can access" opens {@link ExplainAccessDialog}, which asks
+ * the server's `explain` contract and answers in plain words (objectstack#41583).
  *
  * Gated as the positions pages are ({@link holdsAccessDirectoryCapability}):
  * the overview must not widen who reads the catalog they read.
@@ -23,14 +41,32 @@
 
 import * as React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Alert, AlertDescription, Badge, Button, Input, Skeleton, cn } from '@object-ui/components';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Skeleton,
+  cn,
+} from '@object-ui/components';
+import { createAuthenticatedFetch } from '@object-ui/auth';
+import { actionErrorDetail } from '@object-ui/core';
 import { useAdapter } from '@object-ui/react';
+import { toast } from 'sonner';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { usePermissions } from '@object-ui/permissions';
 import { Info } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
-import { AccessExplainPanel } from '../../metadata-admin/AccessExplainPanel.js';
+import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
+import { apiBase } from '../../../utils/apiBase.js';
 import {
   ACCESS_DIRECTORY_CAPABILITY,
   ACCESS_DIRECTORY_PATH,
@@ -38,16 +74,31 @@ import {
   holdsAccessDirectoryCapability,
 } from '../accessDirectory.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
-import { positionLabelOf } from '../positions/positionsUi.js';
+import { positionLabelOf, setLabelOf, sourceLabel } from '../positions/positionsUi.js';
+import { sourceOf } from '../positions/positionsModel.js';
+import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
+import { ExplainAccessDialog, type ExplainObjectOption } from './ExplainAccessDialog.js';
 import {
+  DEFAULT_VISIBILITY_CHOICES,
+  DEFAULT_VISIBILITY_PATH,
+  changeSentenceKeys,
+  defaultVisibilityEntriesOf,
+  defaultVisibilityEntryOf,
+  detailsOf,
+  explainPickerGroups,
+  isConfirmationRequired,
+  isWidening,
+  masterOf,
   overviewRows,
   sharingCopyKey,
+  unavailabilityCopyKey,
   visibleRows,
   type AccessOverviewAnswer,
   type AccessOverviewFilter,
   type AccessOverviewRow,
+  type DefaultVisibilityEntry,
   type ServedObject,
 } from './accessOverviewModel.js';
 
@@ -64,6 +115,39 @@ type Read =
   | { state: 'ready'; value: AccessOverviewAnswer }
   | { state: 'unserved' }
   | { state: 'failed'; message: string };
+
+/** The default visibility door's read, as the page holds it. */
+type VisibilityRead =
+  | { state: 'off' }
+  | { state: 'loading' }
+  | { state: 'ready'; entries: Map<string, DefaultVisibilityEntry> }
+  | { state: 'walled' }
+  | { state: 'failed'; message: string };
+
+/** What a call to the door answered: its status and its parsed body. */
+interface DoorAnswer {
+  ok: boolean;
+  status: number;
+  json: unknown;
+}
+
+/**
+ * One call to the default visibility door. The door is server-only (no client
+ * SDK method), so it is called as this package calls its sibling server-only
+ * doors: the console's authenticated fetch against {@link apiBase}.
+ */
+async function callDefaultVisibilityDoor(object?: string, body?: Record<string, unknown>): Promise<DoorAnswer> {
+  const url = `${apiBase()}${DEFAULT_VISIBILITY_PATH}${object === undefined ? '' : `/${encodeURIComponent(object)}`}`;
+  const res = await createAuthenticatedFetch()(url, {
+    method: body === undefined ? 'GET' : 'PUT',
+    credentials: 'include',
+    headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const json = await res.json().catch(() => null);
+  const refused = (json as { success?: unknown } | null)?.success === false;
+  return { ok: res.ok && !refused, status: res.status, json };
+}
 
 /** A position's page address, on its "What they can do" tab. */
 export function positionWhatPath(position: string): string {
@@ -100,6 +184,45 @@ function AccessOverview(): React.ReactElement {
   const [limit, setLimit] = React.useState(ACCESS_OVERVIEW_PAGE_SIZE);
   const [systemOpen, setSystemOpen] = React.useState(false);
   const [explainOpen, setExplainOpen] = React.useState(false);
+  const { c: positionsC } = usePositionsCopy();
+  // objectstack#41583 — the shell's sidebar-expand button, drawn at the title's
+  // left edge while the sidebar is collapsed, so it never covers the title.
+  const renderSidebarExpand = useShellSidebarExpandSlot();
+  const [visibilityRead, setVisibility] = React.useState<VisibilityRead>({ state: 'loading' });
+  const visibility: VisibilityRead = canWrite ? visibilityRead : { state: 'off' };
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const [restoring, setRestoring] = React.useState<string | null>(null);
+  const [focus, setFocus] = React.useState<string | null>(null);
+
+  // The door asks the metadata door's own verdicts: a caller without metadata
+  // management is never offered a change, so the read is not asked.
+  React.useEffect(() => {
+    if (!canWrite) return;
+    let live = true;
+    callDefaultVisibilityDoor().then(
+      (answer) => {
+        if (!live) return;
+        if (answer.ok) setVisibility({ state: 'ready', entries: defaultVisibilityEntriesOf(answer.json) });
+        // A metadata manager refused the read: the walled catalog (ADR-0131 D3).
+        else if (answer.status === 403) setVisibility({ state: 'walled' });
+        else setVisibility({ state: 'failed', message: actionErrorDetail(answer.json, `HTTP ${answer.status}`) });
+      },
+      (err: unknown) => live && setVisibility({ state: 'failed', message: failureText(err) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [canWrite, attempt]);
+
+  /** The door's answer for one object replaces that object's entry: no reload. */
+  const applyEntry = React.useCallback((entry: DefaultVisibilityEntry) => {
+    setVisibility((prev) => {
+      if (prev.state !== 'ready') return prev;
+      const entries = new Map(prev.entries);
+      entries.set(entry.object, entry);
+      return { state: 'ready', entries };
+    });
+  }, []);
 
   React.useEffect(() => {
     if (!adapter) return;
@@ -139,11 +262,15 @@ function AccessOverview(): React.ReactElement {
     [positionsData.packages, c],
   );
 
+  const servedObjects = React.useMemo(
+    () => (Array.isArray(objectItems) ? objectItems : []) as ServedObject[],
+    [objectItems],
+  );
   const rows = React.useMemo(
     () => (read.state === 'ready'
-      ? overviewRows(read.value, (Array.isArray(objectItems) ? objectItems : []) as ServedObject[])
+      ? overviewRows(read.value, servedObjects, canWrite && visibilityRead.state === 'ready' ? visibilityRead.entries : undefined)
       : []),
-    [read, objectItems],
+    [read, servedObjects, visibilityRead, canWrite],
   );
   const counts = React.useMemo(() => {
     const all = visibleRows(rows, '', 'all', appLabel);
@@ -155,6 +282,45 @@ function AccessOverview(): React.ReactElement {
     [rows, query, filter, appLabel],
   );
   React.useEffect(() => setLimit(ACCESS_OVERVIEW_PAGE_SIZE), [query, filter]);
+
+  // 跟随「主表」 moves to the master's row: drawn (past the page limit if need
+  // be), scrolled to, and marked until the next move.
+  const focusAt = focus ? shown.findIndex((r) => r.object === focus) : -1;
+  const drawn = Math.max(limit, focusAt + 1);
+  React.useEffect(() => {
+    if (!focus) return;
+    const el = document.querySelector<HTMLElement>(`[data-testid="access-overview-row"][data-object="${CSS.escape(focus)}"]`);
+    el?.scrollIntoView?.({ block: 'center' });
+  }, [focus, focusAt]);
+  const labelOf = React.useCallback(
+    (object: string) => rows.find((r) => r.object === object)?.label,
+    [rows],
+  );
+  const goToMaster = (master: string) => {
+    setQuery('');
+    setFilter('all');
+    setFocus(master);
+  };
+
+  const restore = async (row: AccessOverviewRow) => {
+    setRestoring(row.object);
+    try {
+      // `null` restores the app's value; the door asks no confirmation for it.
+      const answer = await callDefaultVisibilityDoor(row.object, { sharingModel: null });
+      const entry = answer.ok ? defaultVisibilityEntryOf(answer.json) : undefined;
+      if (entry) {
+        applyEntry(entry);
+        toast.success(c('owd.restored', { object: row.label, owd: c(sharingCopyKey(entry.effective)) }));
+      } else {
+        toast.error(c('owd.saveFailed', { reason: actionErrorDetail(answer.json, `HTTP ${answer.status}`) }));
+      }
+    } catch (err) {
+      toast.error(c('owd.saveFailed', { reason: failureText(err) }));
+    } finally {
+      setRestoring(null);
+    }
+  };
+  const editingRow = editing ? rows.find((r) => r.object === editing) : undefined;
 
   const holderCountOf = React.useCallback(
     (position: string) =>
@@ -182,7 +348,7 @@ function AccessOverview(): React.ReactElement {
       </div>
     );
   } else {
-    const page = shown.slice(0, limit);
+    const page = shown.slice(0, drawn);
     body = (
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full min-w-[640px] text-sm" data-testid="access-overview-table">
@@ -195,7 +361,13 @@ function AccessOverview(): React.ReactElement {
           </thead>
           <tbody>
             {page.map((row) => (
-              <tr key={row.object} className="border-t align-top" data-testid="access-overview-row" data-object={row.object}>
+              <tr
+                key={row.object}
+                className={cn('border-t align-top', focus === row.object && 'bg-primary/5 ring-1 ring-inset ring-primary/40')}
+                data-testid="access-overview-row"
+                data-object={row.object}
+                data-focused={focus === row.object ? 'true' : undefined}
+              >
                 <td className="px-3 py-2.5">
                   <div className="font-medium">{row.label}</div>
                   <div className="text-xs text-muted-foreground">{appLabel(row.packageId, row)}</div>
@@ -204,8 +376,17 @@ function AccessOverview(): React.ReactElement {
                   <WhoCell row={row} c={c} positionLabel={positionLabel} holderCountOf={holderCountOf} onOpen={openPosition} />
                 </td>
                 <td className="px-3 py-2.5" data-testid="access-overview-default">
-                  <div>{c(sharingCopyKey(row.sharingModel))}</div>
-                  {row.system ? <div className="text-xs text-muted-foreground">{c('owd.platform')}</div> : null}
+                  <DefaultCell
+                    row={row}
+                    c={c}
+                    canChange={visibility.state === 'ready'}
+                    restoring={restoring === row.object}
+                    masterLabel={(master) => labelOf(master)}
+                    masterOf={(object) => masterOf(servedObjects, object)}
+                    onEdit={() => setEditing(row.object)}
+                    onRestore={() => void restore(row)}
+                    onGoToMaster={goToMaster}
+                  />
                 </td>
               </tr>
             ))}
@@ -216,11 +397,11 @@ function AccessOverview(): React.ReactElement {
                 </td>
               </tr>
             ) : null}
-            {shown.length > limit ? (
+            {shown.length > drawn ? (
               <tr className="border-t">
                 <td colSpan={3} className="px-3 py-2">
-                  <Button size="sm" variant="ghost" onClick={() => setLimit((n) => n + ACCESS_OVERVIEW_PAGE_SIZE)} data-testid="access-overview-more">
-                    {c('more', { n: Math.min(ACCESS_OVERVIEW_PAGE_SIZE, shown.length - limit) })}
+                  <Button size="sm" variant="ghost" onClick={() => setLimit(drawn + ACCESS_OVERVIEW_PAGE_SIZE)} data-testid="access-overview-more">
+                    {c('more', { n: Math.min(ACCESS_OVERVIEW_PAGE_SIZE, shown.length - drawn) })}
                   </Button>
                 </td>
               </tr>
@@ -253,6 +434,30 @@ function AccessOverview(): React.ReactElement {
   }
 
   const positionOptions = positionsData.positions.filter((p) => p.name !== 'guest' && p.name !== 'platform_admin');
+  // Two positions under one label are told apart by where each comes from.
+  const labelCounts = new Map<string, number>();
+  for (const p of positionOptions) labelCounts.set(positionLabelOf(p), (labelCounts.get(positionLabelOf(p)) ?? 0) + 1);
+  const optionLabel = (p: (typeof positionOptions)[number]): string => {
+    const label = positionLabelOf(p);
+    const n = holderCountOf(p.name);
+    if ((labelCounts.get(label) ?? 0) > 1) {
+      const source = sourceLabel(sourceOf(p, positionsData.packages, { position: true }), positionsC);
+      return n === null ? c('byPosition.source', { position: label, source }) : c('byPosition.optionSource', { position: label, source, n });
+    }
+    return n === null ? label : c('byPosition.option', { position: label, n });
+  };
+  // objectstack#41687 — the picker groups as the table classifies: the apps,
+  // then the platform objects the table shows, then the ones it folds, last.
+  const explainObjects: ExplainObjectOption[] = (() => {
+    const groups = explainPickerGroups(rows, (row) => appLabel(row.packageId, row), c('app.none'));
+    const option = (app: string) => (row: AccessOverviewRow) => ({ name: row.object, label: row.label, app });
+    return [
+      ...groups.apps.flatMap(({ app, rows: list }) => list.map(option(app))),
+      ...groups.platform.map(option(c('app.platform'))),
+      ...groups.otherSystem.map(option(c('app.otherSystem', { n: groups.otherSystem.length }))),
+    ];
+  })();
+  const setLabel = (name: string) => setLabelOf(positionsData.setsByName, name);
 
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="access-overview-page">
@@ -263,6 +468,18 @@ function AccessOverview(): React.ReactElement {
             <AlertDescription>{c('readOnly')}</AlertDescription>
           </Alert>
         ) : null}
+        {visibility.state === 'walled' ? (
+          <Alert data-testid="access-overview-owd-walled">
+            <Info className="h-4 w-4" />
+            <AlertDescription>{c('owd.walled')}</AlertDescription>
+          </Alert>
+        ) : null}
+        {visibility.state === 'failed' ? (
+          <Alert data-testid="access-overview-owd-failed">
+            <Info className="h-4 w-4" />
+            <AlertDescription>{c('owd.readFailed', { reason: visibility.message })}</AlertDescription>
+          </Alert>
+        ) : null}
         {rows.some((row) => row.exceptionHolderCount === null) ? (
           <Alert data-testid="access-overview-exceptions-unknown">
             <Info className="h-4 w-4" />
@@ -270,6 +487,7 @@ function AccessOverview(): React.ReactElement {
           </Alert>
         ) : null}
         <div className="flex flex-wrap items-start gap-2">
+          {renderSidebarExpand ? <div className="shrink-0">{renderSidebarExpand()}</div> : null}
           <div className="min-w-0 flex-1">
             <h1 className="text-lg font-semibold">{c('title')}</h1>
             <p className="text-sm text-muted-foreground">{c('subtitle')}</p>
@@ -308,19 +526,36 @@ function AccessOverview(): React.ReactElement {
             aria-label={c('byPosition')}
           >
             <option value="">{c('byPosition')}</option>
-            {positionOptions.map((p) => {
-              const n = holderCountOf(p.name);
-              return (
-                <option key={p.name} value={p.name}>
-                  {n === null ? positionLabelOf(p) : c('byPosition.option', { position: positionLabelOf(p), n })}
-                </option>
-              );
-            })}
+            {positionOptions.map((p) => (
+              <option key={p.name} value={p.name}>
+                {optionLabel(p)}
+              </option>
+            ))}
           </select>
         </div>
         {body}
       </div>
-      <AccessExplainPanel open={explainOpen} onOpenChange={setExplainOpen} />
+      <ExplainAccessDialog
+        open={explainOpen}
+        onOpenChange={setExplainOpen}
+        objects={explainObjects}
+        positionLabel={positionLabel}
+        setLabel={setLabel}
+      />
+      {editingRow?.visibility ? (
+        <DefaultVisibilityDialog
+          open
+          onOpenChange={(open) => !open && setEditing(null)}
+          objectLabel={editingRow.label}
+          entry={editingRow.visibility}
+          details={detailsOf(servedObjects, editingRow.object).map((d) => labelOf(d.name) ?? d.label ?? '').filter(Boolean)}
+          onSaved={(entry) => {
+            applyEntry(entry);
+            setEditing(null);
+            toast.success(c('owd.saved', { object: editingRow.label, owd: c(sharingCopyKey(entry.effective)) }));
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -382,5 +617,280 @@ function WhoCell({
         </span>
       ) : null}
     </div>
+  );
+}
+
+type Copy = ReturnType<typeof useAccessOverviewCopy>['c'];
+
+/**
+ * The 默认谁能看到记录 cell: the value served, and — from the door's entry —
+ * the 已调整 mark with the app's value and 恢复应用默认, the 修改 button, or
+ * the reason the object takes no adjustment.
+ */
+function DefaultCell({
+  row,
+  c,
+  canChange,
+  restoring,
+  masterLabel,
+  masterOf: masterOfObject,
+  onEdit,
+  onRestore,
+  onGoToMaster,
+}: {
+  row: AccessOverviewRow;
+  c: Copy;
+  canChange: boolean;
+  restoring: boolean;
+  masterLabel: (object: string) => string | undefined;
+  masterOf: (object: string) => string | undefined;
+  onEdit: () => void;
+  onRestore: () => void;
+  onGoToMaster: (master: string) => void;
+}): React.ReactElement {
+  const entry = row.visibility;
+  let reason: React.ReactNode = null;
+  if (entry && !entry.adjustable && entry.reason) {
+    if (entry.reason === 'controlled_by_parent') {
+      const master = masterOfObject(row.object);
+      const label = master ? masterLabel(master) : undefined;
+      reason = master && label ? (
+        <button
+          type="button"
+          className="text-left text-xs text-primary underline decoration-dotted underline-offset-2 hover:decoration-solid"
+          onClick={() => onGoToMaster(master)}
+          data-testid="access-overview-owd-reason"
+          data-reason={entry.reason}
+        >
+          {c(unavailabilityCopyKey(entry.reason), { master: label })}
+        </button>
+      ) : (
+        <div className="text-xs text-muted-foreground" data-testid="access-overview-owd-reason" data-reason={entry.reason}>
+          {c('owd.controlled_by_parent')}
+        </div>
+      );
+    } else {
+      reason = (
+        <div className="text-xs text-muted-foreground" data-testid="access-overview-owd-reason" data-reason={entry.reason}>
+          {c(unavailabilityCopyKey(entry.reason))}
+        </div>
+      );
+    }
+  } else if (!entry && row.system) {
+    reason = <div className="text-xs text-muted-foreground">{c('owd.platform')}</div>;
+  }
+  // The door restores the app's value with no confirmation, so a restore that
+  // widens says so on its face.
+  const restoreWidens = entry ? isWidening(entry.effective, entry.appDefault) : false;
+  return (
+    <div className="space-y-0.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span data-testid="access-overview-owd-value">{c(sharingCopyKey(row.sharingModel))}</span>
+        {entry?.adjusted ? (
+          <Badge
+            variant="outline"
+            className="border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300"
+            data-testid="access-overview-owd-adjusted"
+          >
+            {c('owd.adjusted')}
+          </Badge>
+        ) : null}
+        {canChange && entry?.adjustable ? (
+          <Button size="sm" variant="outline" className="ml-auto h-7 px-2 text-xs" onClick={onEdit} data-testid="access-overview-owd-edit">
+            {c('owd.edit')}
+          </Button>
+        ) : null}
+      </div>
+      {entry?.adjusted ? (
+        <div className="text-xs text-muted-foreground" data-testid="access-overview-owd-app-default">
+          {c('owd.appDefault', { owd: c(sharingCopyKey(entry.appDefault)) })}
+          {canChange ? (
+            <>
+              {' · '}
+              <button
+                type="button"
+                className="text-left text-primary hover:underline disabled:opacity-50"
+                disabled={restoring}
+                onClick={onRestore}
+                data-testid="access-overview-owd-restore"
+                data-widens={String(restoreWidens)}
+              >
+                {c(restoreWidens ? 'owd.restoreWidens' : 'owd.restore')}
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {reason}
+    </div>
+  );
+}
+
+/**
+ * The change dialog (mockup `owd`): the three values, each with what it
+ * means, the current one and the app's marked; the consequence sentences of
+ * the change (ADR-0168 S3 (c), S5 (c)); for a widening an explicit confirm,
+ * sent as `confirmWidening`. `impact` is the slot the impact read fills (who
+ * is affected, by name and count); until it is served the fixed sentences
+ * stand alone. No note field yet: the door takes no change note.
+ */
+export function DefaultVisibilityDialog({
+  open,
+  onOpenChange,
+  objectLabel,
+  entry,
+  details,
+  impact,
+  onSaved,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  objectLabel: string;
+  entry: DefaultVisibilityEntry;
+  /** The labels of the details that follow this object. */
+  details: readonly string[];
+  /** Who the change reaches, when the impact read serves it. */
+  impact?: React.ReactNode;
+  onSaved: (entry: DefaultVisibilityEntry) => void;
+}): React.ReactElement {
+  const { c } = useAccessOverviewCopy();
+  const [choice, setChoice] = React.useState<string>(entry.effective);
+  const [confirmed, setConfirmed] = React.useState(false);
+  const [serverAsked, setServerAsked] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [failure, setFailure] = React.useState<string | null>(null);
+
+  const changed = choice !== entry.effective;
+  const widensCurrent = changed && isWidening(entry.effective, choice);
+  // The door confirms a value wider than the app's, whatever the current one is.
+  const widerThanApp = changed && choice !== entry.appDefault && isWidening(entry.appDefault, choice);
+  const needsConfirm = changed && (widensCurrent || widerThanApp || serverAsked);
+  const sentences = changeSentenceKeys(entry.effective, choice);
+  const canSave = changed && !saving && (!needsConfirm || confirmed);
+
+  const choose = (value: string) => {
+    setChoice(value);
+    setConfirmed(false);
+    setServerAsked(false);
+    setFailure(null);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setFailure(null);
+    try {
+      const answer = await callDefaultVisibilityDoor(entry.object, {
+        sharingModel: choice,
+        ...(needsConfirm && confirmed ? { confirmWidening: true } : {}),
+      });
+      const saved = answer.ok ? defaultVisibilityEntryOf(answer.json) : undefined;
+      if (saved) {
+        onSaved(saved);
+      } else if (isConfirmationRequired(answer.status, answer.json)) {
+        // The door asks to confirm: the confirm step, never its sentence.
+        setServerAsked(true);
+        setConfirmed(false);
+      } else {
+        setFailure(actionErrorDetail(answer.json, `HTTP ${answer.status}`));
+      }
+    } catch (err) {
+      setFailure(failureText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[520px]" data-testid="owd-dialog">
+        <DialogHeader>
+          <DialogTitle>{c('owd.dialog.title', { object: objectLabel })}</DialogTitle>
+          <DialogDescription>{c('owd.dialog.intro')}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2" role="radiogroup" aria-label={c('col.default')}>
+          {DEFAULT_VISIBILITY_CHOICES.map((value) => (
+            <label
+              key={value}
+              className={cn(
+                'flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm',
+                choice === value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50',
+              )}
+              data-testid="owd-choice"
+              data-value={value}
+            >
+              <input
+                type="radio"
+                name="owd-choice"
+                className="mt-1"
+                value={value}
+                checked={choice === value}
+                onChange={() => choose(value)}
+              />
+              <span className="min-w-0">
+                <span className="font-medium">{c(sharingCopyKey(value))}</span>
+                {entry.effective === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.current')}</span> : null}
+                {entry.appDefault === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
+                <span className="block text-xs text-muted-foreground">
+                  {c(value === 'private' ? 'owd.desc.private' : value === 'public_read' ? 'owd.desc.public_read' : 'owd.desc.public_read_write')}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {changed ? (
+          <div
+            className={cn(
+              'space-y-1.5 rounded-md border px-3 py-2 text-sm',
+              widensCurrent
+                ? 'border-destructive/30 bg-danger-subtle text-danger-subtle-foreground'
+                : 'border-info/30 bg-info-subtle text-info-subtle-foreground',
+            )}
+            data-testid="owd-consequence"
+            data-widening={String(widensCurrent)}
+          >
+            <p>
+              {widensCurrent ? <b>{c('owd.widening')}</b> : null}
+              {sentences
+                .filter((key) => key !== 'owd.change.external')
+                .map((key) => c(key, { object: objectLabel }))
+                .join(' ')}
+            </p>
+            {details.length > 0 ? (
+              <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('explain.list')), object: objectLabel })}</p>
+            ) : null}
+            {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
+            {impact ? <div data-testid="owd-impact">{impact}</div> : null}
+          </div>
+        ) : null}
+        {needsConfirm ? (
+          <div className="space-y-1">
+            {!widensCurrent ? (
+              <p className="text-sm text-muted-foreground" data-testid="owd-confirm-needed">
+                {widerThanApp
+                  ? c('owd.widerThanApp', { owd: c(sharingCopyKey(entry.appDefault)) })
+                  : c('owd.confirmNeeded')}
+              </p>
+            ) : null}
+            <label className="flex cursor-pointer items-start gap-2 text-sm" data-testid="owd-confirm">
+              <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              <span>{c('owd.confirm')}</span>
+            </label>
+          </div>
+        ) : null}
+        {failure ? (
+          <p className="text-sm text-destructive" role="alert" data-testid="owd-failed">
+            {c('owd.saveFailed', { reason: failure })}
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="owd-cancel">
+            {c('owd.cancel')}
+          </Button>
+          <Button onClick={() => void save()} disabled={!canSave} data-testid="owd-save">
+            {saving ? c('owd.saving') : c('owd.save')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

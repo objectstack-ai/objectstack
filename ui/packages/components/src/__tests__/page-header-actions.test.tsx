@@ -6,7 +6,7 @@
  * actions such as Lead → "Convert Lead" silently disappear.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useEffect, useMemo, useState } from 'react';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
@@ -15,6 +15,7 @@ import type {
   ActionDef,
   ActionResult,
   ParamCollectionHandler,
+  ResultDialogHandler,
 } from '@object-ui/core';
 import {
   ActionProvider,
@@ -692,6 +693,40 @@ describe('PageHeaderRenderer — record dispatch shape (objectui#3391)', () => {
       target: '/api/v1/misc/ping',
     });
   });
+
+  it('opens the param dialog again on a second click outside a record context', async () => {
+    // The runner writes the collected values into `action.params` IN PLACE,
+    // so each click must dispatch its own copy: a def kept across renders
+    // would carry the first click's values map in place of the param-def
+    // ARRAY, and the second click would ask for nothing.
+    const paramDefs = [{ name: 'ping_note', type: 'text', required: true }];
+    let answered = 0;
+    const onParamCollection = vi.fn<ParamCollectionHandler>(async () => ({
+      ping_note: `answer ${++answered}`,
+    }));
+    const action = {
+      name: 'no_record_params_ask_twice',
+      type: 'api',
+      locations: ['record_page'],
+      label: 'Ask Twice',
+      target: '/api/v1/misc/ping',
+      params: paramDefs,
+    };
+    const { api } = renderWithApiHandler({ action, onParamCollection });
+    const button = screen.getByRole('button', { name: /Ask Twice/i });
+
+    fireEvent.click(button);
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button.hasAttribute('aria-busy')).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+
+    expect(onParamCollection).toHaveBeenCalledTimes(2);
+    expect(onParamCollection.mock.calls[1][0]).toEqual(paramDefs);
+    expect((api.mock.calls[0][0] as any).params).toEqual({ ping_note: 'answer 1' });
+    expect((api.mock.calls[1][0] as any).params).toEqual({ ping_note: 'answer 2' });
+    expect(action.params).toBe(paramDefs);
+  });
 });
 
 // #2358 — the three action-visibility traps. NOTE: the diagnostics warn ONCE
@@ -1108,4 +1143,117 @@ describe('PageHeaderRenderer — in-flight header action (objectstack#34933)', (
     expect(document.activeElement).toBe(trigger);
   });
 
+});
+
+// A header action's busy face (`aria-busy`, the spinner) is drawn only while
+// its request is out: not while a param dialog waits on the person before
+// anything is sent, and not behind the result dialog the answer opens. The
+// click guard is unchanged: a second click while the run is in flight
+// dispatches nothing. The shape `action:button` has; see
+// `renderers/action/__tests__/action-result-dialog-loading.test.tsx`.
+describe('PageHeaderRenderer — the busy face is drawn only while the request is out', () => {
+  type Host = 'record page' | 'no record';
+  const HOSTS: Host[] = ['record page', 'no record'];
+  const PARAMS = [{ name: 'name', label: 'Name', type: 'text', required: true }];
+  const RESULT = { resultDialog: { title: 'Key created', fields: [{ path: 'key' }] } };
+  const KEY = 'osk_one_time_value';
+
+  let close: (values: Record<string, unknown> | null) => void;
+  let acknowledge: () => void;
+  let paramDialog: ReturnType<typeof vi.fn<ParamCollectionHandler>>;
+  let resultDialog: ReturnType<typeof vi.fn<ResultDialogHandler>>;
+  let script: ReturnType<typeof vi.fn<(action: ActionDef) => Promise<ActionResult>>>;
+  beforeEach(() => {
+    paramDialog = vi.fn<ParamCollectionHandler>(
+      () => new Promise<Record<string, any> | null>((resolve) => { close = resolve; }),
+    );
+    resultDialog = vi.fn<ResultDialogHandler>(() => new Promise<void>((resolve) => { acknowledge = resolve; }));
+    script = vi.fn(async () => ({ success: true, data: { key: KEY } }));
+  });
+
+  const isBusy = (button: HTMLElement) =>
+    button.getAttribute('aria-busy') === 'true' || button.querySelector('[data-header-action-pending]') !== null;
+
+  function mountAndClick(host: Host, extra: Record<string, unknown>) {
+    const header = (
+      <PageHeader
+        schema={{
+          type: 'page:header',
+          title: 'Keys',
+          actions: [{ name: 'create_api_key', label: 'Create key', type: 'script', locations: ['record_page'], ...extra }],
+        }}
+      />
+    );
+    render(
+      <ActionProvider handlers={{ script }} onParamCollection={paramDialog} onResultDialog={resultDialog} onToast={vi.fn()}>
+        {host === 'record page' ? (
+          <RecordContextProvider objectName="lead" recordId="lead-1" data={{ id: 'lead-1' }} objectSchema={{ name: 'lead', label: 'Lead' }}>
+            {header}
+          </RecordContextProvider>
+        ) : header}
+      </ActionProvider>,
+    );
+    const button = screen.getByRole('button', { name: /Create key/i });
+    fireEvent.click(button);
+    return button;
+  }
+
+  it.each(HOSTS)('%s — not busy while the result dialog is open', async (host) => {
+    const button = mountAndClick(host, RESULT);
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    expect(resultDialog.mock.calls[0][1]).toEqual({ key: KEY });
+    await waitFor(() => expect(isBusy(button), `${host}: busy behind the open result dialog`).toBe(false));
+    await act(async () => { acknowledge(); });
+    expect(isBusy(button)).toBe(false);
+  });
+
+  it.each(HOSTS)('%s — not busy while the param dialog is open', async (host) => {
+    const button = mountAndClick(host, { params: PARAMS });
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+    expect(script).not.toHaveBeenCalled();
+    await waitFor(() => expect(isBusy(button), `${host}: busy behind the open param dialog`).toBe(false));
+    await act(async () => { close(null); });
+  });
+
+  it.each(HOSTS)('%s — busy once the collected values go out, and not behind the result dialog the answer opens', async (host) => {
+    let answer!: (result: ActionResult) => void;
+    script.mockImplementation(() => new Promise<ActionResult>((resolve) => { answer = resolve; }));
+    const button = mountAndClick(host, { params: PARAMS, ...RESULT });
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+
+    await act(async () => { close({ name: 'ci' }); });
+    await waitFor(() => expect(script).toHaveBeenCalledTimes(1));
+    expect(script.mock.calls[0][0].params).toEqual(expect.objectContaining({ name: 'ci' }));
+    expect(isBusy(button), `${host}: not busy while the collected values are in flight`).toBe(true);
+
+    await act(async () => { answer({ success: true, data: { key: KEY } }); });
+    await waitFor(() => expect(resultDialog).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isBusy(button), `${host}: busy behind the open result dialog`).toBe(false));
+    await act(async () => { acknowledge(); });
+    await waitFor(() => expect(isBusy(button)).toBe(false));
+  });
+
+  it.each(HOSTS)('%s — a cancelled param dialog leaves the face idle', async (host) => {
+    const button = mountAndClick(host, { params: PARAMS });
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+    await act(async () => { close(null); });
+    expect(script).not.toHaveBeenCalled();
+    await waitFor(() => expect(isBusy(button)).toBe(false));
+  });
+
+  it('a second click while the param dialog is open does not dispatch again', async () => {
+    const button = mountAndClick('record page', { params: PARAMS });
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(paramDialog, 'a second param dialog opened while the first was open').toHaveBeenCalledTimes(1);
+
+    // Released once the dialog is cancelled: a click opens it again.
+    await act(async () => { close(null); });
+    await waitFor(() => expect(isBusy(button)).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(paramDialog).toHaveBeenCalledTimes(2));
+    await act(async () => { close(null); });
+  });
 });

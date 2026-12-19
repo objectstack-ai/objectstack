@@ -9,8 +9,9 @@
  * Kept free of the chat UI so the page's rules are unit-tested without it.
  */
 
-import { AiChatNavParamsSchema, type AiChatNavParamsParsed } from '@objectstack/spec/ui';
 import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
+import type { AiChatNavParamsParsed } from '@objectstack/spec/ui';
+import type { SpecUiRenderSchemas } from '@object-ui/react';
 import { chatConversationScope } from '../../hooks/chatScope.js';
 
 /**
@@ -74,17 +75,42 @@ export interface AiChatPageCopy {
   suggestions: string[];
 }
 
+/** The schema {@link readAiChatPageCopy} judges an entry's `params` with. */
+export type AiChatPageCopySchemas = Pick<SpecUiRenderSchemas, 'AiChatNavParamsSchema'>;
+
+/**
+ * Does the entry declare `params`, so that reading its copy needs the schema?
+ * A render reads the schema through `useSpecUiRenderSchemasWhen` with this
+ * answer, so an entry that declares nothing never waits for it (#40029).
+ */
+export function aiChatEntryDeclaresCopy(entry: AiChatNavEntry | undefined): boolean {
+  return entry?.params !== undefined;
+}
+
 /**
  * The copy the entry's `params` declare, judged by `AiChatNavParamsSchema`.
  * The spec refuses a malformed record when the app is saved, so one that
  * still arrives here (an app stored before the shape was declared) is read
  * as declaring nothing: the page draws its neutral copy, and says why once
  * on the console. ⛔ Never a key-by-key salvage of a refused record.
+ *
+ * The schema is handed in, loaded on demand (`useSpecUiRenderSchemasWhen`,
+ * #40029); it is needed only when {@link aiChatEntryDeclaresCopy}, and an entry
+ * that declares `params` with no schema handed in is a caller's mistake,
+ * thrown rather than read as declaring nothing.
  */
-export function readAiChatPageCopy(entry: AiChatNavEntry | undefined): AiChatPageCopy {
+export function readAiChatPageCopy(
+  entry: AiChatNavEntry | undefined,
+  schemas: AiChatPageCopySchemas | undefined,
+): AiChatPageCopy {
   const params = entry?.params;
   if (params === undefined) return { suggestions: [] };
-  const verdict = AiChatNavParamsSchema.safeParse(params);
+  if (!schemas) {
+    throw new Error(
+      '[ai:chat] readAiChatPageCopy: the entry declares params, and no AiChatNavParamsSchema was handed in to judge them.',
+    );
+  }
+  const verdict = schemas.AiChatNavParamsSchema.safeParse(params);
   if (!verdict.success) {
     console.warn(
       '[ai:chat] The navigation entry\'s params do not match AiChatNavParamsSchema; the page shows its default copy.',

@@ -58,6 +58,14 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 // whole budget. The specifier must match `loadFormula`'s exactly — ESM caches
 // by resolved specifier, and a different spelling warms a different entry.
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+// The rest of the module graph's dynamic imports this file reaches —
+// `celAuthoring.ts` (lint), `ToolBindingFields.tsx` (metadata-core) and
+// `anchors.ts` (plugin-detail): their first load is paid at collection, never
+// inside a clocked case (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@object-ui/plugin-detail';
 
 // objectui#4697 — `ConditionBuilder` calls `useObjectFields(objectName)`
 // unconditionally, so a mount-time fetch would escape to the real network. The
@@ -243,10 +251,12 @@ describe('ConditionWidget — no `WidgetContext` at all is byte-for-byte unchang
  *  - the other spec-schema types — served by the generic
  *    editor through `clientValidation`'s loader table rather than by a
  *    registered resource row, so they reach `conditionScopeForMetadataType`
- *    without ever appearing in `listMetadataResources()`.
+ *    without ever appearing in `listMetadataResources()`. A type that gains a
+ *    registered row leaves this list, and the "every registered metadata
+ *    resource has a ruled row" case then holds its verdict (`agent`,
+ *    registered for its create form by objectstack#41697).
  */
 const RULED_BEYOND_THE_REGISTRY = [
-  'agent',
   'analytics_cube',
   'api',
   'connector',

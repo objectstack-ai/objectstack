@@ -45,7 +45,8 @@
 // of them.
 
 import { describe, expect, it, vi } from 'vitest';
-import { celEngine, toEvalPermissions } from '@objectstack/formula';
+import { celEngine } from '@objectstack/formula';
+import { toEvalPermissions } from '@objectstack/formula/eval-permissions';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 import { AuditPlugin } from '@objectstack/plugin-audit';

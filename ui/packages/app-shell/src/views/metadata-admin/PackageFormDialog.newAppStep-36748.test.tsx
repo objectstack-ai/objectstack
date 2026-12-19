@@ -515,9 +515,12 @@ function mounts(component: string): string[] {
 describe('every create-package door offers 「同时创建应用」 (objectstack#37134)', () => {
   // The resource list's door moved into the create ask's "New package…"
   // (objectstack#38149), which the list, the editor and the app creates mount.
-  it('Setup → Packages (its button and the `?new=package` door), the create ask (objectstack#38149) and Studio’s package switcher (objectstack#37456) mount CreatePackageDialog', () => {
+  // The console's in-place host (Home, 「Add app」 and `/ai` open it over the
+  // current page instead of navigating to Setup → Packages) mounts it too.
+  it('Setup → Packages (its button and the `?new=package` door), the create ask (objectstack#38149), Studio’s package switcher (objectstack#37456) and the console’s in-place host mount CreatePackageDialog', () => {
     const doors = mounts('CreatePackageDialog').map((m) => m.split(':')[0]);
     expect(doors.sort()).toEqual([
+      'hooks/NewPackageDialogHost.tsx',
       'views/metadata-admin/PackageCreateAsk.tsx',
       'views/metadata-admin/PackagesPage.tsx',
       'views/studio-design/StudioPackageSwitcher.tsx',

@@ -29,7 +29,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 
-import { ObjectGrid } from '../ObjectGrid';
+import { ObjectGrid, OBJECT_GRID_TABLE_DENSITY } from '../ObjectGrid';
+import { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from '../objectGridCompactRow';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
 
@@ -215,5 +216,30 @@ describe('ObjectGrid rowHeight — off-spec resolves at the state boundary (#444
       </ActionProvider>,
     );
     await waitFor(() => expectDensity(container, 'compact'));
+  });
+});
+
+/**
+ * The compact row as other tables take it (`../objectGridCompactRow`, read by
+ * the page `row-table` block): the grid draws exactly those classes, so the
+ * two tables cannot drift apart.
+ */
+describe('ObjectGrid compact row — the shared class source (objectstack#41645)', () => {
+  it("a compact data cell carries the shared body-cell class verbatim, in the column copy's order", async () => {
+    const { container } = await renderAndSettle();
+    const { dataCell } = cellsOf(container);
+    expect(OBJECT_GRID_COMPACT_CELL_CLASS).toBe(COLUMN_COPY.compact.join(' '));
+    expect(dataCell.className).toContain(OBJECT_GRID_COMPACT_CELL_CLASS);
+  });
+
+  it('the shared header class is the grid header: its `px-3` on every header cell, the rest from the table frame', async () => {
+    const { container } = await renderAndSettle();
+    const head = container.querySelector('thead th:not(.min-w-10)');
+    expect(head, 'expected a data column header').toBeTruthy();
+    expect(head!.classList.contains('px-3'), head!.className).toBe(true);
+    const frame = OBJECT_GRID_TABLE_DENSITY.split(' ');
+    for (const token of OBJECT_GRID_COMPACT_HEAD_CLASS.split(' ').filter((t) => t !== 'px-3')) {
+      expect(frame, `the grid frame should give every header cell ${token}`).toContain(`[&_thead_th]:${token}`);
+    }
   });
 });

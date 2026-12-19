@@ -9,6 +9,7 @@
 // Enterprise-level DataTable Component (Airtable-like)
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { cn } from '../../lib/utils';
+import { isPlaceholderEmail } from '../../lib/placeholder-email';
 import { resolveIcon } from '../action/resolve-icon';
 import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
@@ -5587,7 +5588,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                 // FOREIGN-KEY column either (objectui#13377): its
                                 // raw value is the referenced record's id, which
                                 // the drawn name (or "Restricted record") withholds.
-                                title={!isFit && !col.masked && !col.foreignKey && cellValue != null && typeof cellValue !== 'object' ? String(cellValue) : undefined}
+                                // None on a PLACEHOLDER email either (ruling
+                                // 7828495574): the cell draws it as empty, and
+                                // a hover must not show what the cell withholds.
+                                title={!isFit && !col.masked && !col.foreignKey && cellValue != null && typeof cellValue !== 'object' && !isPlaceholderEmail(cellValue) ? String(cellValue) : undefined}
                                 // The cell half of the drawn-size read the
                                 // auto width is estimated from (objectui#11682).
                                 data-auto-width-key={autoWidthKey(col)}

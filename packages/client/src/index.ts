@@ -158,6 +158,7 @@ import type {
   MoveIntoPackageResponse,
   DuplicatePackageResponse,
   EnsureCustomizationPackageResponse,
+  EnsureOrganizationCustomizationPackageResponse,
   CloneFlowRequest,
   CloneFlowResponse,
   // [#35928] The record-update preview's request and its payload.
@@ -230,7 +231,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { ExplainDecision } from '@objectstack/spec/security';
+import type { ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -3739,6 +3740,29 @@ export class ObjectStackClient {
         });
         return this.unwrapResponse<EnsureCustomizationPackageResponse>(res);
     },
+
+    /**
+     * [#40333] ADR-0146 D3 (as amended 2026-12-09): ensure the deployment's
+     * one organization customization package
+     * (`com.objectstack.organization-customization`, namespace
+     * `org_customization`), which holds the positions and permission sets an
+     * administrator creates. The server answers the package, creating it when
+     * absent (`created: true`, HTTP 201) or returning it unchanged (`created:
+     * false`, HTTP 200); its id, namespace and name are the platform's, never
+     * sent.
+     *
+     * Refused, with nothing written: a package installed under the id that
+     * does not declare the namespace — never adopted (409); another package
+     * owning the namespace (422 `NAMESPACE_CONFLICT`). Under a walled tenancy
+     * posture only the platform operator may call it.
+     */
+    ensureOrganizationCustomization: async (): Promise<EnsureOrganizationCustomizationPackageResponse> => {
+        const route = this.getRoute('packages');
+        const res = await this.fetch(`${this.baseUrl}${route}/ensure-organization-customization`, {
+            method: 'POST',
+        });
+        return this.unwrapResponse<EnsureOrganizationCustomizationPackageResponse>(res);
+    },
   };
 
   /**
@@ -7063,11 +7087,12 @@ export class ObjectStackClient {
        * (`ExplainRequestSchema` in `@objectstack/spec` is the authority;
        * this method forwards the body verbatim and does not itself
        * validate it). Sent via the POST transport; the GET query form is
-       * the same contract. (#3587 gap closure)
+       * the same contract. (#3587 gap closure) `operation` is the spec's
+       * `ExplainOperation`, `export` included (#41642).
        */
       explain: async (request: {
           object: string;
-          operation?: 'read' | 'create' | 'update' | 'delete' | 'transfer' | 'restore' | 'purge';
+          operation?: ExplainOperation;
           userId?: string;
           recordId?: string;
           recordIds?: string[];
@@ -7938,7 +7963,12 @@ export class ObjectStackClient {
      * another user.
      */
     conversations: {
-      /** Create a conversation. */
+      /**
+       * Create a conversation. `packageId` names the app it is started in
+       * (`CreateAiConversationRequestSchema.packageId`): the server records it
+       * only when it ships an app the caller can see and otherwise drops it
+       * without an error, so read the returned row's `packageId` to know.
+       */
       create: async (request?: CreateAiConversationRequest): Promise<AiConversation> => {
         const route = this.getRoute('ai');
         const res = await this.fetch(`${this.baseUrl}${route}/conversations`, {
@@ -7948,13 +7978,18 @@ export class ObjectStackClient {
         return this.unwrapResponse<AiConversation>(res);
       },
 
-      /** List the caller's conversations, newest first. */
+      /**
+       * List the caller's conversations, newest first. `packageId` lists only
+       * those started in that app (`ListAiConversationsRequestSchema.packageId`);
+       * each row carries the app it was started in, absent when none.
+       */
       list: async (options?: ListAiConversationsRequest): Promise<AiConversation[]> => {
         const route = this.getRoute('ai');
         const params = new URLSearchParams();
         if (options?.agentId) params.set('agentId', options.agentId);
         if (options?.limit !== undefined) params.set('limit', String(options.limit));
         if (options?.cursor) params.set('cursor', options.cursor);
+        if (options?.packageId) params.set('packageId', options.packageId);
         const qs = params.toString();
         const res = await this.fetch(`${this.baseUrl}${route}/conversations${qs ? `?${qs}` : ''}`);
         const body = await this.unwrapResponse<ListAiConversationsResponse>(res);

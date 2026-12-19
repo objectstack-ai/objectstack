@@ -20,14 +20,16 @@
  */
 
 import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 
 /**
  * ADR-0146 D3 as amended 2026-12-09 (ruling records 7541385016, 7549422592):
  * the deployment's one organization customization package, shown as
- * 「组织定制」, where Setup's create of a position lands without the ask.
+ * 「组织定制」, where Setup's create of a position lands without the ask. The
+ * id is the spec's constant, re-exported here for this view's siblings.
  */
-export const ORGANIZATION_CUSTOMIZATION_PACKAGE_ID = 'com.objectstack.organization-customization';
+export { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID };
 
 /** The prefix of the platform's own packages. */
 const PLATFORM_PACKAGE_PREFIX = 'com.objectstack.';
@@ -115,6 +117,20 @@ export function sourceOf(
 /** Whether the page offers writes on a position of this source (the server decides each write). */
 export function isEditableSource(source: PositionSource): boolean {
   return source.kind === 'own';
+}
+
+/**
+ * [ADR-0168 D3.2, objectstack#41800] Whether the page offers to ADJUST a
+ * position in place: add sets to it, remove the app's own sets from it, add a
+ * single permission, restore the app's default. Only an installed app's
+ * position, and only for a caller who may author metadata. A built-in anchor
+ * (everyone, guest) and a platform position are neither editable nor
+ * adjustable; an own position is edited, never adjusted. A separate question
+ * from {@link isEditableSource}: an adjustment writes a `position_extension`
+ * row of the app's pair, ⛔ never the app's `position` item.
+ */
+export function isAdjustableSource(source: PositionSource, canAuthor: boolean): boolean {
+  return canAuthor && source.kind === 'app';
 }
 
 /** The served holder count, or `null` when no count is a fact for this caller (never 0). */
@@ -288,4 +304,386 @@ export function objectGrantGroups(set: ServedPermissionSet): Array<{ objects: st
 /** How many system functions a set grants. */
 export function systemPermissionCount(set: ServedPermissionSet): number {
   return Array.isArray(set.systemPermissions) ? set.systemPermissions.filter((s) => typeof s === 'string').length : 0;
+}
+
+// ─── Phase 2: an app's position adjusted in place (objectstack#41800) ───────
+
+/**
+ * [ADR-0168 D3.2] The customer's difference on an app's position as the
+ * position list serves it (`_adjustment`, `PositionAdjustmentSummary` of
+ * `@objectstack/spec/contracts`): the server reads the pair's
+ * `position_extension` row beside the app's own list, so every list the page
+ * draws comes from here, ⛔ never from a row composed in the browser (R1).
+ */
+export interface PositionAdjustment {
+  status: 'none' | 'adjusted' | 'unreadable';
+  /** `true` for `adjusted` and `unreadable`: the position is not the app's declaration. */
+  adjusted: boolean;
+  /** The sets the customer added, each with the package written on it. */
+  addedSets: Array<{ name: string; package?: string }>;
+  /** The app's sets the customer removed that the app still declares. */
+  removedSets: string[];
+  /** The app's own list, as its position declares it. */
+  appPermissionSets: string[];
+}
+
+const ADJUSTMENT_STATUSES = new Set(['none', 'adjusted', 'unreadable']);
+
+function stringsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const v of value) if (typeof v === 'string' && v !== '' && !out.includes(v)) out.push(v);
+  return out;
+}
+
+/** The served adjustment, or `null` when the server serves none (one that predates it). */
+export function adjustmentOf(position: ServedPosition): PositionAdjustment | null {
+  const raw = position._adjustment;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.status !== 'string' || !ADJUSTMENT_STATUSES.has(r.status)) return null;
+  const addedSets: PositionAdjustment['addedSets'] = [];
+  for (const entry of Array.isArray(r.addedSets) ? r.addedSets : []) {
+    const name = entry && typeof entry === 'object' ? (entry as { name?: unknown }).name : undefined;
+    const pkg = entry && typeof entry === 'object' ? (entry as { package?: unknown }).package : undefined;
+    if (typeof name !== 'string' || name === '' || addedSets.some((a) => a.name === name)) continue;
+    addedSets.push(typeof pkg === 'string' && pkg !== '' ? { name, package: pkg } : { name });
+  }
+  return {
+    status: r.status as PositionAdjustment['status'],
+    adjusted: r.adjusted === true || r.status !== 'none',
+    addedSets,
+    removedSets: stringsOf(r.removedSets),
+    appPermissionSets: stringsOf(r.appPermissionSets),
+  };
+}
+
+/** One set an adjusted position lists: the app's own, or one the organization added. */
+export interface AdjustedSetRow {
+  name: string;
+  origin: 'app' | 'added';
+  /** The package an added set is read from, as written on the row; absent: the environment's reference. */
+  package?: string;
+}
+
+/**
+ * The sets an app's position distributes once adjusted, as the server's
+ * adjustment lists them: the app's own less the removed, in the app's order,
+ * then the added (`PositionExtensionSchema`'s rule, read here only to lay the
+ * served lists out — the composition enforced is the server's).
+ */
+export function adjustedSetRows(adjustment: PositionAdjustment): AdjustedSetRow[] {
+  const removed = new Set(adjustment.removedSets);
+  const rows: AdjustedSetRow[] = adjustment.appPermissionSets
+    .filter((name) => !removed.has(name))
+    .map((name) => ({ name, origin: 'app' as const }));
+  for (const added of adjustment.addedSets) {
+    if (rows.some((r) => r.name === added.name)) continue;
+    rows.push({ name: added.name, origin: 'added', ...(added.package ? { package: added.package } : {}) });
+  }
+  return rows;
+}
+
+/** The two columns of 「对照应用默认」: only the sets that differ from the app's default. */
+export interface AppDefaultDifference {
+  name: string;
+  /** Distributed now (with the adjustment). */
+  now: boolean;
+  /** Distributed by the app's default. */
+  appDefault: boolean;
+}
+
+export function appDefaultDifferences(adjustment: PositionAdjustment): AppDefaultDifference[] {
+  const app = new Set(adjustment.appPermissionSets);
+  const out: AppDefaultDifference[] = [];
+  for (const name of adjustment.removedSets) if (app.has(name)) out.push({ name, now: false, appDefault: true });
+  for (const added of adjustment.addedSets) if (!app.has(added.name)) out.push({ name: added.name, now: true, appDefault: false });
+  return out;
+}
+
+/** A `position_extension` row as this page writes it (`PositionExtensionSchema`). */
+export interface PositionExtensionBody {
+  extend: string;
+  addSets?: Array<{ name: string; package?: string }>;
+  removeSets?: string[];
+  basedOn?: string;
+}
+
+/** One change the page makes to an adjustment. */
+export type ExtensionChange =
+  /** 「添加权限集」: add a set, with the package it is read from when the page knows it (R6). */
+  | { kind: 'add'; name: string; package?: string }
+  /** 「移除」 on a set the organization added: drop its entry. */
+  | { kind: 'drop-added'; name: string }
+  /** 「移除」 on one of the app's own sets: leave it out. */
+  | { kind: 'remove-app'; name: string }
+  /** 「恢复」 on the grey line of a removed app set: distribute it again. */
+  | { kind: 'restore-app'; name: string }
+  /** 「恢复应用默认」: the row goes. */
+  | { kind: 'restore-all' };
+
+/**
+ * The row as authored, read back to the keys the schema declares — the
+ * registry stamps `name` (= `extend`) and the `_` decorations on a read, and
+ * the strict schema refuses any key it does not declare.
+ */
+export function extensionBodyOf(item: Record<string, unknown> | null, position: string): PositionExtensionBody | null {
+  if (!item) return null;
+  const addSets: Array<{ name: string; package?: string }> = [];
+  for (const entry of Array.isArray(item.addSets) ? item.addSets : []) {
+    const name = entry && typeof entry === 'object' ? (entry as { name?: unknown }).name : undefined;
+    const pkg = entry && typeof entry === 'object' ? (entry as { package?: unknown }).package : undefined;
+    if (typeof name === 'string' && name !== '') addSets.push(typeof pkg === 'string' && pkg !== '' ? { name, package: pkg } : { name });
+  }
+  const removeSets = stringsOf(item.removeSets);
+  return {
+    extend: typeof item.extend === 'string' && item.extend ? item.extend : position,
+    ...(addSets.length > 0 ? { addSets } : {}),
+    ...(removeSets.length > 0 ? { removeSets } : {}),
+    ...(typeof item.basedOn === 'string' && item.basedOn ? { basedOn: item.basedOn } : {}),
+  };
+}
+
+/**
+ * The next `position_extension` row: the row as authored (or none), one
+ * change applied. `null` when the change leaves nothing to keep — both lists
+ * empty — which the server refuses to store (ADR-0168 D3.2 rule 5): the row is
+ * deleted instead, and the position is the app's declaration again.
+ * `basedOn` is the app's version at the write (advice only), else the row's.
+ */
+export function nextExtension(
+  current: PositionExtensionBody | null,
+  position: string,
+  change: ExtensionChange,
+  basedOn: string | null,
+): PositionExtensionBody | null {
+  if (change.kind === 'restore-all') return null;
+  let addSets = [...(current?.addSets ?? [])];
+  let removeSets = [...(current?.removeSets ?? [])];
+  switch (change.kind) {
+    case 'add':
+      if (!addSets.some((a) => a.name === change.name)) {
+        addSets.push(change.package ? { name: change.name, package: change.package } : { name: change.name });
+      }
+      break;
+    case 'drop-added':
+      addSets = addSets.filter((a) => a.name !== change.name);
+      break;
+    case 'remove-app':
+      if (!removeSets.includes(change.name)) removeSets.push(change.name);
+      break;
+    case 'restore-app':
+      removeSets = removeSets.filter((n) => n !== change.name);
+      break;
+  }
+  if (addSets.length === 0 && removeSets.length === 0) return null;
+  const version = basedOn ?? current?.basedOn ?? null;
+  return {
+    extend: position,
+    ...(addSets.length > 0 ? { addSets } : {}),
+    ...(removeSets.length > 0 ? { removeSets } : {}),
+    ...(version ? { basedOn: version } : {}),
+  };
+}
+
+/**
+ * The sets the position would distribute after `change`, predicted from the
+ * served rows — for the save dialog's words only (what is added, what is
+ * removed, which delegates lose reach). The write and its effect are the
+ * server's.
+ */
+export function rowsAfter(adjustment: PositionAdjustment, change: ExtensionChange): AdjustedSetRow[] {
+  const rows = adjustedSetRows(adjustment);
+  switch (change.kind) {
+    case 'add':
+      return rows.some((r) => r.name === change.name)
+        ? rows
+        : [...rows, { name: change.name, origin: 'added', ...(change.package ? { package: change.package } : {}) }];
+    case 'drop-added':
+    case 'remove-app':
+      return rows.filter((r) => r.name !== change.name);
+    case 'restore-app': {
+      const restored = adjustedSetRows({ ...adjustment, removedSets: adjustment.removedSets.filter((n) => n !== change.name) });
+      return restored;
+    }
+    case 'restore-all':
+      return adjustment.appPermissionSets.map((name) => ({ name, origin: 'app' as const }));
+  }
+}
+
+/** What a change adds to and removes from the sets a position distributes, by name. */
+export function changeSummary(before: readonly AdjustedSetRow[], after: readonly AdjustedSetRow[]): { added: string[]; removed: string[] } {
+  const was = new Set(before.map((r) => r.name));
+  const now = new Set(after.map((r) => r.name));
+  return {
+    added: after.filter((r) => !was.has(r.name)).map((r) => r.name),
+    removed: before.filter((r) => !now.has(r.name)).map((r) => r.name),
+  };
+}
+
+/**
+ * [ADR-0168 D4 decision 5] The one supplemental set of a position, created by
+ * 「添加权限」: `position_` + the position's name + `_extra`, a customer set
+ * only this position uses, labelled 「〈岗位名〉· 补充权限」.
+ */
+export function supplementalSetName(position: string): string {
+  return `position_${position}_extra`;
+}
+
+/** A single permission 「添加权限」 grants: one object, the operations, and the record scope. */
+export type SingleOp = 'read' | 'create' | 'edit' | 'delete' | 'export';
+
+export const SINGLE_OPS: readonly SingleOp[] = ['read', 'create', 'edit', 'delete', 'export'];
+
+/** The record scopes the spec declares (`ObjectAccessScopeSchema`); `null`: the object's default decides. */
+export type RecordScope = 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org';
+
+export const RECORD_SCOPES: readonly RecordScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+
+export interface SinglePermission {
+  object: string;
+  ops: SingleOp[];
+  scope: RecordScope | null;
+}
+
+const SINGLE_FLAG: Record<SingleOp, string> = {
+  read: 'allowRead',
+  create: 'allowCreate',
+  edit: 'allowEdit',
+  delete: 'allowDelete',
+  export: 'allowExport',
+};
+
+/**
+ * The supplemental set's `objects` with one single permission added: the
+ * operations granted (never one taken away), reading implied by every other
+ * operation, and the scope set on reading, and on writing when an edit or a
+ * delete is granted. Every other object stays as it is.
+ */
+export function withSinglePermission(
+  objects: Record<string, Record<string, unknown>> | undefined,
+  grant: SinglePermission,
+): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = { ...(objects ?? {}) };
+  const row: Record<string, unknown> = { ...(out[grant.object] ?? {}) };
+  const ops = new Set<SingleOp>(grant.ops);
+  if (ops.size > 0) ops.add('read');
+  for (const op of ops) row[SINGLE_FLAG[op]] = true;
+  if (grant.scope) {
+    if (ops.has('read')) row.readScope = grant.scope;
+    if (ops.has('edit') || ops.has('delete')) row.writeScope = grant.scope;
+  }
+  out[grant.object] = row;
+  return out;
+}
+
+/** The supplemental set's `objects` without one object's grants. */
+export function withoutObject(
+  objects: Record<string, Record<string, unknown>> | undefined,
+  object: string,
+): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = { ...(objects ?? {}) };
+  delete out[object];
+  return out;
+}
+
+/** The single permissions a supplemental set holds, one per object, in its order. */
+export function singlePermissionsOf(set: ServedPermissionSet | undefined): SinglePermission[] {
+  const objects = set?.objects && typeof set.objects === 'object' ? set.objects : {};
+  const out: SinglePermission[] = [];
+  for (const [object, perm] of Object.entries(objects)) {
+    if (!perm || typeof perm !== 'object') continue;
+    const ops = SINGLE_OPS.filter((op) => (perm as Record<string, unknown>)[SINGLE_FLAG[op]] === true);
+    if (ops.length === 0) continue;
+    const scope = (perm as Record<string, unknown>).readScope;
+    out.push({ object, ops, scope: typeof scope === 'string' && (RECORD_SCOPES as readonly string[]).includes(scope) ? (scope as RecordScope) : null });
+  }
+  return out;
+}
+
+// ─── Delegated administrators who lose reach (ADR-0168 M3, S37 = A) ─────────
+
+/** A set a position distributes, with the package it is read from when known. */
+export interface DistributedSet {
+  name: string;
+  /** The holder; `undefined` when no single holder is known (judged by name, as the gate judges an unresolved one). */
+  package?: string | null;
+}
+
+/** A delegate set that staffs a position today and would not after the change. */
+export interface DelegateReachLoss {
+  /** The delegate set carrying the `adminScope`. */
+  delegateSet: string;
+  /** The sets the position would distribute that its allowlist does not name. */
+  offList: string[];
+}
+
+function parseMaybeJson(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The holder a set name resolves to, read from package `from` (ADR-0150 D3):
+ * that package's own set of the name, else the one holder that serves the
+ * name; `undefined` when several do and none is `from`'s.
+ */
+export function holderOf(name: string, from: string | null, sets: readonly ServedPermissionSet[]): string | null | undefined {
+  const named = sets.filter((s) => s.name === name);
+  if (from !== null && named.some((s) => packageIdOf(s) === from)) return from;
+  return named.length === 1 ? packageIdOf(named[0]) : undefined;
+}
+
+/** The sets an adjusted position's rows distribute, each with its holder as the catalog reads it. */
+export function distributedSetsOf(
+  rows: readonly AdjustedSetRow[],
+  appPackage: string | null,
+  sets: readonly ServedPermissionSet[],
+): DistributedSet[] {
+  return rows.map((row) => ({
+    name: row.name,
+    package: row.origin === 'added' && row.package ? row.package : holderOf(row.name, row.origin === 'app' ? appPackage : null, sets),
+  }));
+}
+
+/**
+ * [ADR-0168 M3] The delegated administrators a change takes out of reach. The
+ * delegate gate (`assertAssignmentWrite`) lets a delegate place, edit or
+ * remove a holder only when EVERY set the position distributes is on the
+ * allowlist of the delegate set's `adminScope` (`assignablePermissionSets`,
+ * each name read from the delegate set's own package), so a set added off a
+ * delegate's list takes the position out of that delegate's reach — fail-closed
+ * (S37 = A). Named here: each served delegate set with `manageAssignments`
+ * whose allowlist covers the position before the change and not after.
+ * The people holding each delegate set are not served to this page; the
+ * dialog's typed slot carries them once a read serves them.
+ */
+export function delegatesLosingReach(
+  before: readonly DistributedSet[],
+  after: readonly DistributedSet[],
+  sets: readonly ServedPermissionSet[],
+): DelegateReachLoss[] {
+  const out: DelegateReachLoss[] = [];
+  for (const carrier of sets) {
+    const scope = parseMaybeJson(carrier.adminScope);
+    if (!scope || typeof scope !== 'object') continue;
+    const s = scope as Record<string, unknown>;
+    if (typeof s.businessUnit !== 'string' || s.manageAssignments !== true) continue;
+    const allowlist = stringsOf(s.assignablePermissionSets);
+    const from = packageIdOf(carrier);
+    const allows = (set: DistributedSet): boolean => {
+      if (!allowlist.includes(set.name)) return false;
+      if (set.package === undefined) return true;
+      const allowed = holderOf(set.name, from, sets);
+      return allowed === undefined || allowed === set.package;
+    };
+    if (!before.every(allows)) continue;
+    const offList = after.filter((set) => !allows(set)).map((set) => set.name);
+    if (offList.length > 0) out.push({ delegateSet: carrier.name, offList });
+  }
+  return out;
 }

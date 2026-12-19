@@ -192,6 +192,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "停權使用者",
         description: "要停權該使用者嗎？停權後會立即登出，在解除停權前無法再次登入，其 API 金鑰也會被拒絕，OAuth 存取權杖與權杖續期同樣被拒絕。解除停權後這些金鑰恢復可用。停權還會暫停該使用者負責的 AI 服務帳號、停用其註冊的 OAuth 應用程式並撤銷其建立的 SCIM 憑證；解除停權不會恢復這些。",
         successMessage: "使用者已停權",
+        outcomeMessages: {
+          host_deferred: "已在本系統停用；與雲端的同步稍後完成"
+        },
         params: {
           banReason: {
             label: "停權原因"
@@ -206,6 +209,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "停用使用者",
         description: "停用該使用者？對方會立即登出並被移出託管組織，釋放席位；重新啟用會重新傳送邀請。其名下的 AI 服務帳號、OAuth 應用程式和 SCIM 憑證也會停用，重新啟用後不會恢復。",
         successMessage: "使用者已停用",
+        outcomeMessages: {
+          host_deferred: "已在本系統停用；與雲端的同步稍後完成"
+        },
         params: {
           banReason: {
             label: "原因"
@@ -1130,7 +1136,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "複製邀請連結",
         resultDialog: {
           title: "邀請連結",
-          description: "任何開啟此連結的人都可以接受該邀請，請只分享給您邀請的人。邀請被接受、拒絕、取消或過期後，連結即失效。",
+          description: "任何開啟此連結的人都可以使用該邀請，請只分享給您邀請的人。邀請被接受、拒絕、取消或過期後，連結即失效。如果此伺服器不傳送郵件，對方註冊後無法驗證電子郵件：請由平台管理員開啟這份邀請，點「直接加入組織」，對方重新登入即可進入。",
           acknowledge: "完成",
           fields: {
             acceptUrl: "邀請連結"
@@ -1418,13 +1424,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤銷原因",
-        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。開發種子已退役：伺服器在非開發模式下啟動時，因擁有者仍在使用開發種子密碼而退役了該金鑰，只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
+        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。開發種子已退役：伺服器在非開發模式下啟動時，因擁有者仍在使用開發種子密碼而退役了該金鑰，只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。SSO 提供者已刪除：刪除擁有者登入所用的 SSO 提供者後，擁有者再無其他登入方式，擁有者重新登入後可以恢復該金鑰，平台管理員也可以恢復。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
         options: {
           admin_password_reset: "管理員強制重設密碼",
           dev_seed_retired: "開發種子已退役",
           organization_membership_ended: "組織成員資格已結束",
           administrator_suspended: "已被管理員暫停",
-          scim_deactivated: "已被目錄停用"
+          scim_deactivated: "已被目錄停用",
+          sso_provider_deleted: "SSO 提供者已刪除"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "範圍",
         help: "裝置請求的、以空格分隔的 OAuth scopes"
+      },
+      sso_provider_id: {
+        label: "SSO 提供者",
+        help: "核准此裝置的工作階段透過哪個 SSO 提供者登入（如有）。由系統管理，從不對外提供。"
+      },
+      sso_provider_recorded: {
+        label: "已記錄登入方式",
+        help: "核准此裝置的工作階段是否記錄了其登入方式。由系統管理，從不對外提供。"
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "刪除 SSO 提供方",
-        description: "刪除此 SSO 提供方嗎？關聯到它的每個使用者都會被解除關聯，包括沒有關聯其他登入方式（沒有密碼，也沒有其他提供方）的使用者。它的 IdP 群組對應以及由這些對應授予的權限集也會一併移除。此操作無法復原。",
+        description: "刪除此 SSO 提供方嗎？關聯到它的每個使用者都會被解除關聯，包括沒有關聯其他登入方式（沒有密碼，也沒有其他提供方）的使用者。透過它登入的每個工作階段都會結束，如果你是透過它登入的，你自己的工作階段也包括在內。因此再無其他登入方式的使用者會在所有地方被登出，他們的 API 金鑰會被暫停（擁有者重新登入後可恢復，平台管理員也可恢復），他們授權的應用程式會失去存取權限；他們的 SCIM 憑證和註冊的 OAuth 應用程式保持不變。它的 IdP 群組對應以及由這些對應授予的權限集也會一併移除。此操作無法復原。",
         resultDialog: {
           title: "SSO 提供方已刪除",
           acknowledge: "完成",
@@ -2514,7 +2529,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "此次刪除將移除的內容",
             linkedUsers: "被解除關聯的使用者",
-            usersWithoutOtherSignIn: "沒有關聯其他登入方式的使用者"
+            usersWithoutOtherSignIn: "沒有關聯其他登入方式的使用者",
+            apiKeysSuspended: "已暫停的 API 金鑰",
+            authorizedAppsSuspended: "存取將終止的已授權應用程式"
           }
         }
       },

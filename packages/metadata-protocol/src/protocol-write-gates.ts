@@ -39,7 +39,7 @@ import { managedItemSealedSentence } from './packaged-base-regime.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { itemDiscriminator, pairsOf } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { baseAddressServesMember, readOnlyShippingPackages, shippingPackageIds } from './protocol-environment-rows.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
@@ -66,6 +66,16 @@ import type { ProtocolHost } from './protocol-host.js';
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 import type { ObjectStackProtocolImplementationStaticsHost } from './protocol.js';
 
+/**
+ * [ADR-0168 D3.2] Is this registry item a stored row's registration rather
+ * than a package's artifact? The `position_extension` sync stamps the mark
+ * (`registerStoredPositionExtension`, `_storedRow: true`) and its resync
+ * withdraws by it; {@link ProtocolWriteGatesFacet.isArtifactBacked} reads it.
+ */
+function isStoredRowRegistration(item: unknown): boolean {
+    return item !== null && typeof item === 'object' && (item as { _storedRow?: unknown })._storedRow === true;
+}
+
 export class ProtocolWriteGatesFacet {
     /**
      * [#6960] Does this type's registry entry carry the removal carve-out
@@ -80,7 +90,7 @@ export class ProtocolWriteGatesFacet {
      * update. See the call site for the ruling that licenses the asymmetry.
      */
     static mergesOverlayAtRead(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'OVERLAY_CAPABLE_TYPES'>, type: string): boolean {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         return this.OVERLAY_CAPABLE_TYPES.has(singular)
             || this.OVERLAY_CAPABLE_TYPES.has(type);
     }
@@ -95,7 +105,7 @@ export class ProtocolWriteGatesFacet {
      * `OS_METADATA_WRITABLE` hatch has no say in it.
      */
     static registryAllowsOverlay(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'OVERLAY_ALLOWED_TYPES'>, type: string): boolean {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         return this.OVERLAY_ALLOWED_TYPES.has(singular)
             || this.OVERLAY_ALLOWED_TYPES.has(type);
     }
@@ -112,7 +122,7 @@ export class ProtocolWriteGatesFacet {
      */
     static isOverlayAllowed(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'envWritableTypes' | 'registryAllowsOverlay'>, type: string): boolean {
         if (this.registryAllowsOverlay(type)) return true;
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         const env = this.envWritableTypes();
         return env.has(singular) || env.has(type);
     }
@@ -159,7 +169,7 @@ export class ProtocolWriteGatesFacet {
      * not close anything; it would only make residue unclearable.
      */
     static isRuntimeCreateAllowed(this: Pick<ObjectStackProtocolImplementationStaticsHost, 'RUNTIME_CREATE_ALLOWED_TYPES' | 'STATIC_REGISTRY_TYPES'>, type: string): boolean {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         if (this.RUNTIME_CREATE_ALLOWED_TYPES.has(singular)
             || this.RUNTIME_CREATE_ALLOWED_TYPES.has(type)) {
             return true;
@@ -181,7 +191,7 @@ export class ProtocolWriteGatesFacet {
      * except the types {@link CODE_ONLY_TYPE_REMEDY} names explicitly.
      */
     static codeOnlySourceHint(type: string): string {
-        const singular = PLURAL_TO_SINGULAR[type] ?? type;
+        const singular = pluralToSingular(type);
         const named = ObjectStackProtocolImplementation.CODE_ONLY_TYPE_REMEDY[singular];
         if (named) return named;
         const entry = DEFAULT_METADATA_TYPE_REGISTRY.find((e) => e.type === singular);
@@ -213,7 +223,7 @@ export class ProtocolWriteGatesFacet {
             // bound either way (`sharing_rule`: 473).
             + (packagedBaseRegimeRow(type)?.regime === 'C'
                 ? ''
-                : ` An operator may set OS_METADATA_WRITABLE=${PLURAL_TO_SINGULAR[type] ?? type} to grant a runtime escape hatch. `
+                : ` An operator may set OS_METADATA_WRITABLE=${pluralToSingular(type)} to grant a runtime escape hatch. `
                     + `See docs/adr/0005-metadata-customization-overlay.md.`)
         );
         (err as any).code = 'NOT_CREATABLE';
@@ -275,13 +285,30 @@ export class ProtocolWriteGatesFacet {
      * {@link isNestedArtifactField} and [#21899] {@link isDeclaredCodeDatasource}
      * for the two declared types whose artifacts are not standalone registry
      * items at all.
+     *
+     * [ADR-0168 D3.2, ADR-0131 D6] …and a STORED ROW the registry holds under
+     * a package is not an artifact. A `position_extension` row is the one type
+     * whose sync registers the row itself as an item stamped with the pair
+     * that wrote it (`registerStoredPositionExtension`: the security catalog
+     * reads the pair off the item), so the artifact lookup answers it exactly
+     * as it answers a shipped item. The sync marks that registration
+     * `_storedRow: true` ({@link isStoredRowRegistration}), and a holder so
+     * marked ships nothing: the row it stands for is environment authoring,
+     * saved and removed as such. A code pair's `positionExtensions` entry is
+     * unmarked and stays artifact-backed; so does a name another package ships
+     * beside a stored row, read from every shipper ({@link shippedArtifactsOf})
+     * when the first holder is a stored row.
      */
-    static isArtifactBacked(host: Pick<ProtocolHost, 'isDeclaredCodeDatasource' | 'isNestedArtifactField' | 'lookupArtifactItem'>, type: string, name: string): boolean {
+    static isArtifactBacked(host: Pick<ProtocolHost, 'isDeclaredCodeDatasource' | 'isNestedArtifactField' | 'lookupArtifactItem' | 'shippedArtifactsOf'>, type: string, name: string): boolean {
         // `lookupArtifactItem` only returns items whose `_packageId` marks a
         // genuine code package (the `'sys_metadata'` rehydration sentinel is
         // excluded), and — via `SchemaRegistry.getArtifactItem` — is immune
         // to plain-key shadows hydrated from overlay rows.
-        if (host.lookupArtifactItem(type, name) !== undefined) return true;
+        const artifact = host.lookupArtifactItem(type, name);
+        if (artifact !== undefined) {
+            if (!isStoredRowRegistration(artifact)) return true;
+            if (host.shippedArtifactsOf(type, name).some((shipped) => !isStoredRowRegistration(shipped))) return true;
+        }
         return host.isNestedArtifactField(type, name) || host.isDeclaredCodeDatasource(type, name);
     }
 
@@ -416,7 +443,7 @@ export class ProtocolWriteGatesFacet {
      *    declaration has two tiers and this closes only the overlay one.
      */
     static isNestedArtifactField(host: Pick<ProtocolHost, 'lookupArtifactItem'>, type: string, name: string): boolean {
-        if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'field') return false;
+        if (pluralToSingular(type) !== 'field') return false;
         // `<object>.<field>` — both halves are snake_case and carry no dot of
         // their own, so the FIRST separator is the only one.
         const sep = name.indexOf('.');

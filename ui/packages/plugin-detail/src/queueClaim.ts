@@ -64,10 +64,15 @@ export function recordSitsInQueue(record: unknown): string | null {
  * Does an explain decision for `operation: 'transfer'` admit the principal's
  * CLAIM of the record? True exactly when a layer's record attribution carries
  * the `queue_claim` rule with `effect: 'admits'` — the engine's report of the
- * sharing verdict the ownership gate reads for a claim. Anything else,
+ * sharing verdict the ownership gate reads for a claim — or, for the record
+ * page's verdict form, when its `queueClaim` says so. Anything else,
  * including a malformed answer, is `false`.
  */
 export function queueClaimAdmitted(decision: unknown): boolean {
+  // objectstack#41787 — the record page's verdict form carries the attribution
+  // as one fact, `queueClaim`, in place of the per-layer trace.
+  const queueClaim = (decision as { queueClaim?: unknown } | null | undefined)?.queueClaim;
+  if (typeof queueClaim === 'boolean') return queueClaim;
   const layers = (decision as { layers?: unknown } | null | undefined)?.layers;
   if (!Array.isArray(layers)) return false;
   return layers.some((layer) => {

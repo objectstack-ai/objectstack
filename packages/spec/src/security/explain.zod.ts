@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { ObjectAccessScopeSchema } from './permission.zod';
 
 /**
  * [ADR-0090 D6] Access-explanation contract — `explain(principal, object,
@@ -257,7 +258,80 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
      * enum rather than growing a second per-cause shape or a sibling array.
      */
     state: z.enum(['active', 'expired', 'deactivated']).optional(),
+    /**
+     * Read-only OUTPUT (maintainer ruling 「允许加只读字段」): the channel
+     * `via` names, as structure, for a `permission_set` contributor of the
+     * `object_crud` and `vama_bypass` layers — the sets that granted the
+     * operation — so a consumer can say where a granting set came from
+     * without parsing `via`:
+     *
+     *  - `position` — a held position's definition names the set; `position`
+     *    is that position.
+     *  - `direct` — the user's own grant row names the set (a personal
+     *    exception); `position`, when present, is a held position whose
+     *    definition ALSO names it, so revoking either leaves the other.
+     *  - `baseline` — the additive member baseline every member holds.
+     *  - `external_baseline` — the baseline an external member holds instead.
+     *
+     * Present only where the engine established the channel, so every
+     * emitted `source` is true without reading `via`: `direct` needs the
+     * resolver's split of the user's own grants to name the set, and
+     * `position` needs that split read and NOT naming it. Omitted otherwise:
+     * when the user's direct grants could not be read (`via` then says so),
+     * when the context carries no split at all (an agent, guest or system
+     * explaining itself), when the position definitions could not be read,
+     * and when no channel the engine reads names the set (`via` is the bare
+     * `resolved`, or the set was conferred another way). Also omitted on
+     * every other layer and contributor kind (the `principal` layer's list
+     * of held sets keeps `via` alone), and by engines that predate it.
+     * Reports only what the engine already resolved: it never changes a
+     * verdict.
+     *
+     * `until` (#41642, same ruling), `direct` only: when the user's own grant
+     * window closes — the ADR-0091 `valid_until` (the exclusive bound), as an
+     * ISO-8601 instant, of the user's window-active grant rows that confer the
+     * set in the organization explained. `null` = no end date: at least one
+     * such row is open-ended. Several rows ending at different times report
+     * the latest. Omitted when the engine did not read those rows (a principal
+     * explaining itself, whose context carries no rows), could not read a
+     * bound from them, or holds the set through no row of that organization
+     * (the Default Organization's platform-standing anchor), on every other
+     * `kind`, and by engines that predate it.
+     */
+    source: z.object({
+      kind: z.enum(['position', 'direct', 'baseline', 'external_baseline']),
+      position: z.string().optional(),
+      until: z.string().nullable().optional()
+        .describe('direct only: the exclusive end (ADR-0091 valid_until, as an ISO-8601 instant) of the user\'s own grant window for the set in the organization explained, over the rows that confer it; null = no end date (a conferring row is open-ended); the latest end when several rows confer it. Omitted when the rows were not read (a principal explaining itself), no bound could be read, or no row of that organization confers it (the platform-standing anchor), and on every other kind.'),
+    }).optional()
+      .describe('permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Present only where the channel was established: omitted when the user\'s direct grants were not read (unreadable, or a context with no split such as an agent, guest or system caller), when the position definitions could not be read, and when no channel the engine reads names the set (via is the bare resolved, or the set was conferred another way). For direct, `until` says when the user\'s own grant ends (null = no end date).'),
   })).default([]),
+  /**
+   * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `depth` layer
+   * only: the effective record depth the layer's `detail` names, as a value.
+   * Present when the depth axis applies (the record baseline is not already
+   * org-wide) and the depth is one of the five canonical values; it answers
+   * which records the operation reaches when
+   * `allowed` is true and means nothing otherwise. Omitted on every other
+   * layer, and by engines that predate it.
+   */
+  scope: ObjectAccessScopeSchema.optional()
+    .describe('depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed.'),
+  /**
+   * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `owd_baseline`
+   * layer only: the record baseline the layer's `detail` names, as values.
+   * `model` is the object's declared org-wide default, `null` when it declares
+   * none of the canonical four (the engine then applies the system default or
+   * fails closed, as `effect` says). `effect` is the baseline THIS principal
+   * meets for THIS operation: `private` (owner-visible only), `read` (all rows
+   * readable, writes owner-scoped) or `public` (org-shared). The two can
+   * differ: an external principal meets `private` on a `public_read` object.
+   */
+  owd: z.object({
+    model: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).nullable(),
+    effect: z.enum(['private', 'read', 'public']),
+  }).optional()
+    .describe('owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public.'),
   /**
    * [Field-axis split, ruling of record 6912661484] `fls` layer only: for each
    * field of the object, the channel that cast the winning READ vote and the

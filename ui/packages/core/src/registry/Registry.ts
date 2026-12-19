@@ -152,8 +152,9 @@ export type ComponentDeprecation = {
 /**
  * The keys the REGISTRY adds on top of the one `ComponentMeta` declaration:
  * registration mechanics (`tier` / `namespace` / `skipFallback`), the
- * host-labelling contract (`labelling`), and the authoring-time
- * `deprecated` declaration. None of the five has a counterpart on
+ * host-labelling contract (`labelling`), the authoring-time
+ * `deprecated` declaration, and the quiet-face hand-off (`drawsQuietFace`).
+ * None of them has a counterpart on
  * the general type in `@object-ui/types`, and none is being moved there —
  * publishing registry mechanics on the general type was the alternative
  * objectui#6067 weighed and rejected.
@@ -247,6 +248,26 @@ export type RegistryComponentMetaExtras = {
    * type is registered.
    */
   deprecated?: ComponentDeprecation;
+  /**
+   * That this block draws an API binding's QUIET face itself (objectstack#41762).
+   * Absent ⇒ `SchemaRenderer` draws it: while a binding that declares
+   * `face: 'quiet'` is loading, refused or failed, an inline dash stands in the
+   * node's place. A block that draws one figure beside static copy, such as a
+   * labelled `stat`, declares `true` and is rendered in that place instead,
+   * handed `elementApiPending: { state, message, face }`, where `face` is the
+   * renderer's dash for that state: it keeps its static copy and draws `face`
+   * where its bound figure goes. Only the quiet face is handed over; the panel
+   * face replaces every block, and both are drawn before `visibleWhen` is
+   * decided. Consequence: on a refused binding or a failed read the binding
+   * never answers, so `visibleWhen` is never decided, and a declaring block
+   * whose predicate would have hidden it shows its authored static copy (beside
+   * the dash) for as long as the failure stands, where the plain dash and the
+   * panel show none. `visibleWhen` hides a block, it does not guard data, so
+   * declare this only on a block whose static copy may be seen by anyone the
+   * page reaches. The type of the handed prop is `ElementApiPending`
+   * (`@object-ui/react`).
+   */
+  drawsQuietFace?: boolean;
 };
 
 /**

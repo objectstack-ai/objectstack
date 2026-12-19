@@ -19,8 +19,10 @@
 import '@testing-library/jest-dom/vitest';
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
-import { inferFormulaReturn } from '@objectstack/formula';
+import { inferFormulaReturn } from '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';

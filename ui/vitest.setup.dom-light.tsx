@@ -20,6 +20,7 @@
 
 import './vitest.setup.base';
 import { installBuiltInLocaleCatalogues } from './vitest.setup.i18n-catalogues';
+import { installSpecUiRenderSchemas } from './vitest.setup.spec-ui-render-schemas';
 import '@testing-library/jest-dom';
 // objectui#7479 — the nine non-`en` locale catalogues are `import()`ed on
 // demand now, so a suite that mounts a provider in `zh` and asserts on the same
@@ -29,6 +30,10 @@ import '@testing-library/jest-dom';
 // this as the thing that keeps the payload claim honest — it is not, and it
 // names the three mechanisms that are.
 installBuiltInLocaleCatalogues();
+// objectstack#40029 — the spec/ui schemas a first render parses with are
+// `import()`ed now; this is the state `main.tsx` reaches by starting their load
+// at boot (read the setup module's header).
+await installSpecUiRenderSchemas();
 import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 

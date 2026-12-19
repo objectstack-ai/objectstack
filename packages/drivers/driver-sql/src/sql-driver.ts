@@ -394,9 +394,9 @@ export class SqlDriver implements IDataDriver {
       // collation's, as for this datasource's `where` (the latitude the bit's
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
-      // `find()` honours `DriverOptions.lockRows` inside a transaction (see
-      // `lockRowsIfAsked` in `sql-driver-crud.ts`): `FOR UPDATE` / `UPDLOCK`,
-      // and on SQLite the single-connection pool and the database lock. A
+      // `find()` honours `DriverOptions.lockRows` inside a transaction
+      // (`lockRowsIfAsked`): measured on PostgreSQL, MySQL and SQLite only, not
+      // on SQL Server or Oracle (the bit's TSDoc in `data/driver.zod.ts`). A
       // subclass whose transport takes no transaction handle (TursoDriver's
       // remote mode, `transactionsUnsupported`) is never sent the key: the
       // engine sends it only inside a transaction.
@@ -8129,10 +8129,10 @@ export class SqlDriver implements IDataDriver {
   /**
    * The driver-native column DEFAULT for a `defaultValue: 'NOW()'` field.
    *
-   * Postgres/MySQL use native `now()` — a real zone-aware TIMESTAMP that never
-   * had the ambiguity below. On MySQL a `datetime` default carries the
-   * column's fractional-seconds precision ({@link MYSQL_DATETIME_PRECISION}),
-   * because MySQL refuses a mismatched one outright (#21241); it is also the
+   * Postgres/MySQL give a `datetime` native `now()`; a textual column stores the
+   * canonical UTC instant as text, like SQLite's datetime below. On MySQL a
+   * `datetime` default carries the column's fractional-seconds precision
+   * ({@link MYSQL_DATETIME_PRECISION}), which MySQL refuses mismatched (#21241); it is also the
    * expression the builtin audit columns default with, routed through here
    * ({@link createAuditTimestampColumn}). SQLite has no timestamp type and `knex.fn.now()`
    * compiles to `CURRENT_TIMESTAMP`, which renders a timezone-NAIVE,

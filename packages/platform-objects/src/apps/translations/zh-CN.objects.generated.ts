@@ -192,6 +192,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "封禁用户",
         description: "要封禁该用户吗？封禁后会立即登出，在解除封禁前无法再次登录，其 API 密钥也会被拒绝，OAuth 访问令牌与令牌续期同样被拒绝。解除封禁后这些密钥恢复可用。封禁还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；解除封禁不会恢复这些。",
         successMessage: "用户已封禁",
+        outcomeMessages: {
+          host_deferred: "已在本系统停用；与云端的同步稍后完成"
+        },
         params: {
           banReason: {
             label: "封禁原因"
@@ -206,6 +209,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "停用用户",
         description: "停用该用户？对方会立即登出并被移出托管组织，释放席位；重新启用会重新发送邀请。其名下的 AI 服务账号、OAuth 应用和 SCIM 凭据也会停用，重新启用后不会恢复。",
         successMessage: "用户已停用",
+        outcomeMessages: {
+          host_deferred: "已在本系统停用；与云端的同步稍后完成"
+        },
         params: {
           banReason: {
             label: "原因"
@@ -1130,7 +1136,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "复制邀请链接",
         resultDialog: {
           title: "邀请链接",
-          description: "任何打开此链接的人都可以接受该邀请，请只分享给您邀请的人。邀请被接受、拒绝、取消或过期后，链接即失效。",
+          description: "任何打开此链接的人都可以使用该邀请，请只分享给您邀请的人。邀请被接受、拒绝、取消或过期后，链接即失效。如果此服务器不发送邮件，对方注册后无法验证邮箱：请由平台管理员打开这份邀请，点“直接加入组织”，对方重新登录即可进入。",
           acknowledge: "完成",
           fields: {
             acceptUrl: "邀请链接"
@@ -1418,13 +1424,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤销原因",
-        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。开发种子已退役：服务器在非开发模式下启动时，因所有者仍在使用开发种子密码而退役了该密钥，只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
+        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。开发种子已退役：服务器在非开发模式下启动时，因所有者仍在使用开发种子密码而退役了该密钥，只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。SSO 提供方已删除：删除所有者登录所用的 SSO 提供方后，所有者再无其他登录方式，所有者重新登录后可以恢复该密钥，平台管理员也可以恢复。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
         options: {
           admin_password_reset: "管理员强制重置密码",
           dev_seed_retired: "开发种子已退役",
           organization_membership_ended: "组织成员资格已结束",
           administrator_suspended: "已被管理员暂停",
-          scim_deactivated: "已被目录停用"
+          scim_deactivated: "已被目录停用",
+          sso_provider_deleted: "SSO 提供方已删除"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "范围",
         help: "设备请求的、以空格分隔的 OAuth scopes"
+      },
+      sso_provider_id: {
+        label: "SSO 提供方",
+        help: "批准此设备的会话通过哪个 SSO 提供方登录（如有）。由系统管理，从不对外提供。"
+      },
+      sso_provider_recorded: {
+        label: "已记录登录方式",
+        help: "批准此设备的会话是否记录了其登录方式。由系统管理，从不对外提供。"
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "删除 SSO 提供方",
-        description: "删除此 SSO 提供方？关联到它的每个用户都会被解除关联，包括没有关联其他登录方式（没有密码，也没有其他提供方）的用户。它的 IdP 组映射以及由这些映射授予的权限集也会一并移除。此操作无法撤销。",
+        description: "删除此 SSO 提供方？关联到它的每个用户都会被解除关联，包括没有关联其他登录方式（没有密码，也没有其他提供方）的用户。通过它登录的每个会话都会结束，如果你是通过它登录的，你自己的会话也包括在内。因此再无其他登录方式的用户会在所有地方被登出，他们的 API 密钥会被暂停（所有者重新登录后可恢复，平台管理员也可恢复），他们授权的应用会失去访问权限；他们的 SCIM 凭据和注册的 OAuth 应用保持不变。它的 IdP 组映射以及由这些映射授予的权限集也会一并移除。此操作无法撤销。",
         resultDialog: {
           title: "SSO 提供方已删除",
           acknowledge: "完成",
@@ -2514,7 +2529,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "此次删除将移除的内容",
             linkedUsers: "被解除关联的用户",
-            usersWithoutOtherSignIn: "没有关联其他登录方式的用户"
+            usersWithoutOtherSignIn: "没有关联其他登录方式的用户",
+            apiKeysSuspended: "已暂停的 API 密钥",
+            authorizedAppsSuspended: "访问将终止的已授权应用"
           }
         }
       },

@@ -81,6 +81,7 @@ import type { Knex } from 'knex';
 import { describeFixedReadLeaf, refuseFixedReadLeafOnce } from '@objectstack/core';
 import type { ReadableIdsRefusalLog } from '@objectstack/core';
 import { isComposedReadableIds, isFixedReadLeaf } from '@objectstack/spec/data';
+import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 
 /** The PostgreSQL type a leaf's inner read casts `record_id` to: the outer key's base type. */
 export interface FixedReadLeafKeyCast {
@@ -193,7 +194,7 @@ function collectLeafKeyObjects(node: unknown, object: string, out: Set<string>, 
   if (seen.has(node)) return;
   seen.add(node);
   if (isComposedReadableIds(node)) {
-    if (node.scope !== undefined) collectLeafKeyObjects(node.scope, node.object, out, seen);
+    if (node.scope !== undefined) collectLeafKeyObjects(node.scope, readableIdsLeafObject(node), out, seen);
     return;
   }
   if (Array.isArray(node)) {

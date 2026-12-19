@@ -105,12 +105,14 @@
  * not: a field's `uiReadonlyWhen` read as `parent.F` (the line grid carries the
  * field's hand lock onto its column and binds the header as `parent`; judged
  * against the options of the one object every grid-drawing relationship of
- * the line references, `isGroupPlaceableRelationship`); a line-grid column
+ * the line references: a relationship a field group of its target places,
+ * `master_detail` included since #41714); a line-grid column
  * that declares its own choice options (`type: 'select'` or `'multiselect'`
  * opts it out of hydration, so `record.NAME` in that grid's column predicates
  * reads the column's options, not the child field's); the `inlineColumns` of
- * a `relatedList: 'primary'` lookup, on both roots (the one lookup whose
- * columns reach a grid, `attachInlineSubforms`); and the `visibleWhen` /
+ * a lookup a field group of its target places, on both roots (the one lookup
+ * whose columns reach a grid, `attachInlineSubforms`; #41413 retired the FK's
+ * `'primary'`, which no longer says where a list sits); and the `visibleWhen` /
  * `disabledWhen` of a `userActions` row CRUD override on `edit`, `delete` and
  * `transfer` (`useRowPredicate` → `evalRowPredicate`, this object's row as
  * `record`). Not judged: a `create` or `import` override (evaluated against
@@ -183,9 +185,9 @@
  * (its `conditionalFormatting` is not a key: the parse refuses it).
  */
 
-import { isGroupPlaceableRelationship, referenceTargetOf } from '@objectstack/spec/data';
+import { fieldGroupsPlaceRelationship, isGroupPlaceableRelationship, referenceTargetOf } from '@objectstack/spec/data';
 import { indexSelectOptions, optionLabelComparisons, selectOptionsOf, type FieldReads, type SelectOptions } from './flow-select-options.js';
-import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
+import { objectExtensionsByTarget, objectsAsServed, recordsOf, servedFieldGroupsByObject } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 import { MAX_RULE_NESTING_DEPTH, walkObjectValidationRules } from './validate-rule-compilability.js';
 import { formItemName, formItemSites } from './view-walk.js';
@@ -556,17 +558,27 @@ const ROW_ACTION_VERBS = ['edit', 'delete', 'transfer'] as const;
 const ROW_ACTION_SLOTS = ['visibleWhen', 'disabledWhen'] as const;
 
 /**
- * [#40293] The object a relationship field draws a line grid for, when its
- * `inlineColumns` are read at all: a `master_detail` field's (as ruled under
- * #39792), and a `lookup` field's only where its related list is `'primary'`,
- * the one lookup the console places as a body table (`isGroupPlaceableRelationship`,
- * the test `attachInlineSubforms` reads its columns through). `undefined` for
- * any other field, or a target in a shape no reader can read.
+ * [#41413] object name → its served `fieldGroups`, the declaration that places a child's grid:
+ * [#41714] the one reader of them, its extensions' placed groups and its `.custom` arrangement included.
  */
-function lineGridHeaderOf(field: AnyRec): string | undefined {
-  if (field.type === 'master_detail') return masterOf(field);
-  if (field.type !== 'lookup' || !isGroupPlaceableRelationship(field as never)) return undefined;
-  return relationTargetOf(field);
+type FieldGroupsByObject = ReadonlyMap<string, unknown>;
+
+/**
+ * [#40293] The object a relationship field draws a line grid for, when its
+ * `inlineColumns` are read at all: a `master_detail` or `lookup` field's only
+ * where a field group of the object it references places it
+ * (`isGroupPlaceableRelationship` and `fieldGroupsPlaceRelationship`, the
+ * test `attachInlineSubforms` reads its columns through). #41413 moved that
+ * placement off the FK onto the parent's group for both types, so [#41714] an
+ * unplaced `master_detail` draws no grid either: its list is a tab.
+ * `undefined` for any other field, or a target in a shape no reader can read.
+ */
+function lineGridHeaderOf(field: AnyRec, child: string, groups: FieldGroupsByObject): string | undefined {
+  if (field.type !== 'lookup' && field.type !== 'master_detail') return undefined;
+  if (!isGroupPlaceableRelationship(field as never)) return undefined;
+  const target = relationTargetOf(field);
+  if (target === undefined || typeof field.name !== 'string') return undefined;
+  return fieldGroupsPlaceRelationship(groups.get(target), child, field.name) ? target : undefined;
 }
 
 /** The object a relationship field references, or `undefined` in a shape no reader can read. */
@@ -580,14 +592,14 @@ function relationTargetOf(field: AnyRec): string | undefined {
 
 /**
  * [#40293] object name → the header its line grid binds as `parent`, for each
- * served object whose grid-drawing relationship fields (a `master_detail`
- * field with no `relatedList` or `'primary'`, a `'primary'` lookup:
- * `isGroupPlaceableRelationship`) all reference ONE object. The grid binds the header it is drawn under, so
+ * served object whose grid-drawing relationship fields (a `master_detail` or
+ * lookup its target's field group places: {@link lineGridHeaderOf}) all
+ * reference ONE object. The grid binds the header it is drawn under, so
  * with two different headers a `parent.F` read names no single object and is
  * left unjudged, as is an object one such field of which two extensions tie on
  * (which definition is served is registration order).
  */
-function lineGridHeaders(stack: AnyRec): Map<string, string> {
+function lineGridHeaders(stack: AnyRec, groups: FieldGroupsByObject): Map<string, string> {
   const out = new Map<string, string>();
   const served = objectsAsServed(stack);
   const extensions = served.tied.size > 0 ? objectExtensionsByTarget(stack) : undefined;
@@ -601,7 +613,7 @@ function lineGridHeaders(stack: AnyRec): Map<string, string> {
   for (const obj of served.objects) {
     if (typeof obj.name !== 'string' || !obj.name) continue;
     if (tiedOnARelation(obj.name)) continue;
-    const placeable = recordsOf(obj.fields).filter((f) => isGroupPlaceableRelationship(f as never));
+    const placeable = recordsOf(obj.fields).filter((f) => lineGridHeaderOf(f, obj.name as string, groups) !== undefined);
     const headers = new Set(placeable.map(relationTargetOf).filter((h): h is string => h !== undefined));
     if (headers.size === 1) out.set(obj.name, [...headers][0]!);
   }
@@ -686,7 +698,8 @@ function judgeDisplayRules(
     }
   }
 
-  const headers = lineGridHeaders(stack);
+  const placingGroups: FieldGroupsByObject = servedFieldGroupsByObject(stack);
+  const headers = lineGridHeaders(stack, placingGroups);
   for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
     judge(celSourceOf(field.uiReadonlyWhen), own(objectName, VALIDATION_RULE_READS), 'uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
     // [#40293] The line grid carries the field's hand lock onto its column and
@@ -696,10 +709,11 @@ function judgeDisplayRules(
       judge(celSourceOf(field.uiReadonlyWhen), own(header, PARENT_READS), 'line uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
     }
     judge(celSourceOf(field.settledWhen), own(objectName, ROW_READS), 'settledWhen', `${where} settledWhen`, `${basePath}.settledWhen`);
-    // The line grid of a `master_detail` field, and [#40293] of a `'primary'`
-    // lookup's: any other field's `inlineColumns` draw no grid, and are not judged.
+    // [#40293, #41714] The line grid of a `master_detail` or lookup field a
+    // field group of its target places: any other field's `inlineColumns`
+    // draw no grid, and are not judged.
     if (!Array.isArray(field.inlineColumns)) continue;
-    const gridHeader = lineGridHeaderOf(field);
+    const gridHeader = lineGridHeaderOf(field, objectName, placingGroups);
     if (gridHeader === undefined) continue;
     // The line is a row of THIS object; the header is the object the field
     // references. [#40293] A column that declares its own choice options is

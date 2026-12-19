@@ -332,6 +332,10 @@ const EXTRA_ENTRIES = {
     'src/data/filter-operator-vocabulary.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/data/filter-text-match.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/security/object-permission-verbs.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/dashboard-date-range-default.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/inline-locale-map.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/crud-affordances.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/field-value-shapes.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'api-surface':
       'Export snapshot used by downstream compatibility checks — one file per published entry point since #5837.',
     'spec-changes.json': 'Machine-readable spec change log driving the upgrade guide.',

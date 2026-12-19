@@ -292,6 +292,36 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.in-process-readers.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.in-process-readers.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.in-process-readers.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/metadata-read-advisor.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/migrations/recorded-by-sentinel.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -2967,6 +2997,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/seed-loader-repeated-key-41938.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-repeated-key-41938.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-repeated-key-41938.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/seed-loader-replay.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -4997,6 +5042,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/explain-direct-grant-until.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/explain-engine.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -6062,6 +6112,11 @@
       "pinned": 2
     },
     {
+      "file": "packages/runtime/src/domains/api-action-forward.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/runtime/src/domains/automation-notify-slack-composition.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6088,6 +6143,11 @@
     },
     {
       "file": "packages/runtime/src/domains/catalog-activation-package-scoped.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/keys-mint-interactive-session.pin.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -6933,6 +6993,11 @@
     },
     {
       "file": "packages/services/service-queue/src/job-queue-retention.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-settings/src/company-legal-name-default.test.ts",
       "verb": "update",
       "pinned": 1
     },

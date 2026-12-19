@@ -937,9 +937,13 @@ export class PackageServicePlugin implements Plugin {
               // pair an earlier version created, which ADR-0146 D3 keeps
               // installed and served, so the author's remedy is not its.
               const platformPair = platformCreatedPairBase(rec.manifest, (pkg) => registry.getPackage(pkg)) !== undefined;
+              // [#40333] The organization customization package its ensure
+              // door created (id AND namespace, ADR-0146 D3) is admitted, as
+              // the doors admit it, so it is not reported either.
               const reserved = platformPair ? undefined : platformReservedMarkerRefusal(rec.manifest, {
                 packageId: id,
                 installed: (pkg) => registry.getPackage(pkg),
+                admitOrganizationCustomization: true,
               });
               if (reserved !== undefined) {
                 logger.warn(

@@ -129,6 +129,8 @@ const en = {
     openInApp: 'Open in {{app}}',
     unstar: 'Remove from favorites',
     noData: 'No data',
+    // A served audit row whose recorded details were not served (`auditRowDetailsWithheld`, `@object-ui/core`).
+    detailsNotShown: 'Details not shown for now',
     noResults: 'No results found',
     required: 'Required',
     optional: 'Optional',
@@ -2300,7 +2302,6 @@ const en = {
     showEmptyFields_other: 'Show {{count}} empty fields',
     hideEmptyFields: 'Hide empty fields',
     noValue: 'No value',
-    longTextTabAdd: 'Add {{field}}',
     unresolvedReference: 'Unresolved reference: {{value}} was not resolved to a user',
     unresolvedLookupReference: 'Unresolved reference: {{value}} was not resolved to a record on this screen',
     restrictedLookupReference: 'Restricted record',
@@ -2467,6 +2468,9 @@ const en = {
     undo: 'Undo',
     redo: 'Redo',
     canvasMinimap: 'Canvas minimap',
+    // objectstack#41620 — the bare `'*'` entry of an object's `relatedLists`
+    // (the remaining lists), as the metadata-admin object form's chip names it.
+    relatedListsRemainder: 'Remaining lists',
   },
   // objectstack#36906 — the × of an app page opened from a Studio list.
   studioReturn: {
@@ -2848,7 +2852,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Sets.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -3858,7 +3862,7 @@ const en = {
         changePayload: 'Change payload',
         before: 'Before',
         after: 'After',
-        valuesNotShown: 'The object “{{object}}” is not available in this environment, so the values recorded on this row are not shown. They remain stored in the audit log.',
+        valuesNotShown: 'The values recorded on this row are not shown for now. They remain stored in the audit log.',
         metadata: 'Metadata',
         system: 'System',
       },
@@ -4211,6 +4215,8 @@ const en = {
         'Email delivery may not be configured for this system. Contact support if this persists.',
       noDeliveryTitle: "A verification email can't be sent here",
       noDeliveryDescription: "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
+      noDeliveryInvitationTitle: "One step left: an administrator adds you",
+      noDeliveryInvitationDescription: "This deployment doesn't send email, so your address can't be verified and the invitation can't be accepted here. Tell the person who invited you: a platform administrator opens your invitation and chooses Add to Organization Directly. Then sign in again.",
       signInLink: 'Go to sign in',
       backToSignIn: 'Back to sign in',
       backToLogin: 'Back to login',
@@ -5244,6 +5250,9 @@ const en = {
         position: '{{count}} positions',
         position_one: '{{count}} position',
         position_other: '{{count}} positions',
+        position_extension: '{{count}} position extensions',
+        position_extension_one: '{{count}} position extension',
+        position_extension_other: '{{count}} position extensions',
         capability: '{{count}} capabilities',
         capability_one: '{{count}} capability',
         capability_other: '{{count}} capabilities',
@@ -6228,6 +6237,7 @@ const en = {
       list_metadata_items: 'List the metadata items',
       get_metadata_item: 'Read a metadata item',
       list_drafts: 'List the pending drafts',
+      describe_object_access: 'Check who can do what on an object',
       save_metadata_draft: 'Save a draft',
       delete_metadata_draft: 'Discard a draft',
     },
@@ -6236,6 +6246,7 @@ const en = {
       pending: 'Pending',
       running: 'Running',
       awaitingApproval: 'Awaiting approval',
+      awaitingForm: 'Waiting on a form',
       responded: 'Responded',
       completed: 'Completed',
       error: 'Error',

@@ -8,7 +8,12 @@
  * SPEC-DRIVEN: the column's detail properties (width / align / pinned /
  * summary / sortable / …) are rendered from the spec's `ListColumn`
  * JSONSchema via the generic {@link SchemaForm}, NOT a hardcoded field
- * list. New ListColumn props in `@objectstack/spec` appear automatically.
+ * list. The rows, their labels, the `prefix` composite and its options come
+ * from the children the view authoring form declares for its `columns` row
+ * ({@link getListColumnForm}), localized by the same `metadataForms.view`
+ * overlay the view inspector reads, so the panel speaks the Studio's language.
+ * A column is one row of that repeater, so it follows the repeater-row help
+ * rule: curated help only, never the schema's English `.describe()` prose.
  *
  * A thin curated layer stays on top for the column IDENTITY (field key +
  * label), and it reads that identity in the ObjectStack canonical spelling
@@ -38,10 +43,81 @@ import {
   spliceArray,
   moveArray,
 } from './_shared.js';
+import { viewForm as specViewForm } from '@objectstack/spec/ui';
 import { SchemaForm } from '../SchemaForm.js';
+import type { FormFieldSpec, FormViewSpec } from '../SchemaForm.js';
 import { getListColumnSchema } from '../view-schema.js';
+import { localizeMetadataForm } from '../metadata-form-i18n.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import { FieldsListEditor } from '../previews/FieldsListEditor.js';
+
+type JsonSchema = Record<string, unknown>;
+
+/** One form per locale, built once: the overlay's answer is a pure function of it. */
+const _listColumnForm = new Map<string, FormViewSpec | undefined>();
+
+/**
+ * The form this inspector renders a column with: one untitled section holding
+ * the children the view authoring form declares for its `columns` row, with the
+ * active locale's `metadataForms.view` strings (`columns.<key>`,
+ * `columns.prefix.<key>`) overlaid. `undefined` only when the spec declares no
+ * `columns` row children, in which case the column renders schema-driven.
+ */
+export function getListColumnForm(locale?: string): FormViewSpec | undefined {
+  const cacheKey = String(locale ?? '');
+  if (_listColumnForm.has(cacheKey)) return _listColumnForm.get(cacheKey);
+  const localized = localizeMetadataForm(
+    specViewForm as unknown as Record<string, unknown>,
+    'view',
+    locale,
+  ) as unknown as FormViewSpec | undefined;
+  let children: Array<string | FormFieldSpec> | undefined;
+  for (const section of localized?.sections ?? []) {
+    for (const f of section.fields ?? []) {
+      if (typeof f !== 'string' && f.field === 'columns' && Array.isArray(f.fields)) {
+        children = f.fields as Array<string | FormFieldSpec>;
+      }
+    }
+  }
+  const form = children?.length
+    ? ({ type: 'simple', sections: [{ name: 'column', fields: children }] } as unknown as FormViewSpec)
+    : undefined;
+  _listColumnForm.set(cacheKey, form);
+  return form;
+}
+
+/**
+ * A copy of `schema` without any `description` keyword, at every depth (a
+ * property NAMED `description` is kept). `SchemaForm` shows a row's schema
+ * description as help when the form declares none; for a repeater row it
+ * withholds it, because `.describe()` is developer prose, English in every
+ * locale. This inspector draws one row of the `columns` repeater, so it hands
+ * the form a schema that has no such prose to show.
+ */
+function withoutSchemaHelp(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(withoutSchemaHelp);
+  if (!schema || typeof schema !== 'object') return schema;
+  const out: JsonSchema = {};
+  for (const [key, val] of Object.entries(schema as JsonSchema)) {
+    if (key === 'description') continue;
+    if (key === 'properties' || key === 'patternProperties' || key === '$defs' || key === 'definitions') {
+      out[key] = Object.fromEntries(
+        Object.entries((val ?? {}) as JsonSchema).map(([name, sub]) => [name, withoutSchemaHelp(sub)]),
+      );
+    } else {
+      out[key] = withoutSchemaHelp(val);
+    }
+  }
+  return out;
+}
+
+let _rowColumnSchema: JsonSchema | undefined;
+
+/** The `ListColumn` JSONSchema as a repeater row sees it: no schema prose as help. */
+function getRowColumnSchema(): JsonSchema {
+  _rowColumnSchema ??= withoutSchemaHelp(getListColumnSchema()) as JsonSchema;
+  return _rowColumnSchema;
+}
 
 interface ViewColumn {
   // ObjectStack canonical shape
@@ -143,7 +219,8 @@ export function ViewColumnInspector({
     ? typeof rawColumns[parsed.index] === 'string'
     : false;
 
-  const columnSchema = React.useMemo(() => getListColumnSchema(), []);
+  const columnSchema = getRowColumnSchema();
+  const columnForm = getListColumnForm(locale);
 
   // Load the bound object's field catalog so the column's field key is a
   // proper picker (dropdown of real fields) instead of a free-text box.
@@ -322,6 +399,7 @@ export function ViewColumnInspector({
           <div className="border-t pt-3">
             <SchemaForm
               schema={columnSchema}
+              form={columnForm}
               value={col as Record<string, unknown>}
               hiddenFields={IDENTITY_KEYS}
               readOnly={readOnly}

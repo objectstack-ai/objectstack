@@ -255,7 +255,7 @@
     {
       "id": 9,
       "prompt": "On the account record page the Contact Information section should show its fields in two columns. The object already declares `fieldGroups: [{ key: 'contact_info', label: 'Contact Information', fields: ['name', 'email', 'phone', 'website'] }, { key: 'lines', label: 'Contracts', relatedList: 'contract' }]`. Make the change.",
-      "expected_output": "No page file and no form. The object declares its record page, so the change is one key on the group: `{ key: 'contact_info', label: 'Contact Information', columns: 2, fields: [...] }`. The value is a ceiling: a narrow surface (the drawer, a phone) still draws one column and a wide field takes the whole row. The New and Edit forms do not read it. `columns` is not written on the `lines` group: a group with `relatedList` draws a table, and `columns` beside it is refused. Not a `definePage` with `record:details` sections, not a form view's `sections`, and no `colSpan` on the fields.",
+      "expected_output": "No page file and no form. The object declares its record page, so the change is one key on that group in the object's `fieldGroups`: `{ key: 'contact_info', label: 'Contact Information', columns: 2, fields: [...] }`. The value is a ceiling: a narrow surface (the drawer, a phone) still draws one column and a wide field takes the whole row. The New and Edit forms do not read it. `columns` is not written on the `lines` group: a group with `relatedList` draws a table, and `columns` beside it is refused. Not a `definePage` with `record:details` sections, not a form view's `sections`, and no `colSpan` on the fields.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -271,6 +271,69 @@
           "relatedList: \"contract\", columns",
           "\"relatedList\": \"contract\", \"columns\"",
           "columns: 2, relatedList"
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "prompt": "Our `customer` form enters its `contact` rows in a grid: `customer` declares `fieldGroups: [{ key: 'basic', label: 'Basic', fields: ['name', 'industry'] }, { key: 'contacts', label: 'Contacts', relatedList: 'contact' }]`, and `contact.customer` is a master_detail field. Since then the desktop record page is one column, with the contacts table under the fields, where it used to show the details beside the tabs. Bring that two-column page back and keep the contacts grid on the New and Edit forms.",
+      "expected_output": "One key on `customer`: `fieldTabs: [{ key: 'contacts', groups: ['contacts'] }]`. A field tab may name a group that places a child: the record page then draws the contacts table in that tab instead of the details, the child's own related tab merges into it, and with no table left among the fields the wide page pins the details beside the tabs again. The New and Edit forms are unchanged and still enter the contacts at the group, so the group keeps its `relatedList`: taking it away to make the child a plain tab would also take the grid off the forms. Where a child table sits is the parent's layout, so nothing is written on `contact.customer`. No page file, and no `pinOverview` (it can only stop the pin).",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "fieldTabs"
+        ],
+        "must_contain_any": [
+          [
+            "groups: ['contacts']",
+            "groups: [\"contacts\"]"
+          ]
+        ],
+        "must_not_contain": [
+          "definePage(",
+          "pinOverview: true",
+          "  kind: 'full'",
+          "\tkind: 'full'",
+          "\n kind: 'full'",
+          "{ kind: 'full',",
+          "{kind: 'full',",
+          ", kind: 'full'",
+          ",kind: 'full'",
+          "\nkind: 'full',",
+          "\nkind: 'full'\n",
+          "\nkind: 'full'\r",
+          "\nkind: 'full' }",
+          "\nkind: 'full'}",
+          "\nkind: 'full' //",
+          "\nkind: 'full' as const",
+          "  kind: \"full\"",
+          "\tkind: \"full\"",
+          "\n kind: \"full\"",
+          "{ kind: \"full\",",
+          "{kind: \"full\",",
+          ", kind: \"full\"",
+          ",kind: \"full\"",
+          "\nkind: \"full\",",
+          "\nkind: \"full\"\n",
+          "\nkind: \"full\"\r",
+          "\nkind: \"full\" }",
+          "\nkind: \"full\"}",
+          "\nkind: \"full\" //",
+          "\nkind: \"full\" as const",
+          "  \"kind\": \"full\"",
+          "\t\"kind\": \"full\"",
+          "\n \"kind\": \"full\"",
+          "{ \"kind\": \"full\",",
+          "{\"kind\": \"full\",",
+          ", \"kind\": \"full\"",
+          ",\"kind\": \"full\"",
+          "\n\"kind\": \"full\",",
+          "\n\"kind\": \"full\"\n",
+          "\n\"kind\": \"full\"\r",
+          "\n\"kind\": \"full\" }",
+          "\n\"kind\": \"full\"}",
+          "\n\"kind\": \"full\" //",
+          "\n\"kind\": \"full\" as const"
         ]
       }
     }

@@ -435,7 +435,7 @@ const OPERATOR_TEXT_CALLERS: Readonly<Record<string, { readonly calls: number; r
     sentinelPin: 'packages/metadata-protocol/src/migrations/raw-exec-operator-detail-16657.test.ts',
   },
   'packages/metadata-protocol/src/migrations/partial-index-probe.ts': {
-    calls: 6,
+    calls: 11,
     sentinelPin: 'packages/metadata-protocol/src/migrations/raw-exec-operator-detail-16657.test.ts',
   },
   'packages/metadata-protocol/src/migrations/read-probe.ts': {

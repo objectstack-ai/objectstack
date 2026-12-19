@@ -339,12 +339,34 @@ describe('sys_setting row-identity uniqueness (#8629)', () => {
             expect(message).toContain('os migrate duplicates');
             // The repointing (#8725) is only done if the FALSE referral is gone.
             expect(message).not.toContain('os migrate plan');
-            // #9434 stays out of THIS arm: a conflict means real rows blocked a
-            // build the server was willing to attempt, which only SQLite and
-            // PostgreSQL ever are. MySQL refuses the statement outright and
-            // lands in `unsupported`, so backticks here would be wrong for
-            // every reader who can actually reach this line.
+            // A SQLite/PostgreSQL reader gets the bare spelling; the MySQL one
+            // goes to a MySQL reader only (next case).
             expect(message).not.toContain(buildSysSettingDuplicateProbeSqlMysql());
+        });
+
+        it('[#41873] a MySQL conflict prints the MySQL-spelled row query — the bare one is ERROR 1064 there', async () => {
+            // Since MySQL 8.0.13+ builds the index, real rows block the probe on
+            // MySQL too, and `key` is reserved there. The verdict is reached by
+            // the classifier on MySQL's own error, as the live suite measures.
+            const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
+            const mysqlConflict: IndexExec = async (sql: string) => {
+                if (/information_schema\.tables/.test(sql)) return [[{ 1: 1 }], []];
+                if (/information_schema\.statistics/.test(sql)) return [[], []];
+                if (/^CREATE UNIQUE INDEX/.test(sql)) {
+                    throw Object.assign(new Error("Duplicate entry 'x' for key 'sys_setting.idx_sys_setting_identity_probe'"), {
+                        code: 'ER_DUP_ENTRY',
+                        errno: 1062,
+                    });
+                }
+                if (/^SELECT COUNT/.test(sql)) return [[{ duplicate_keys: 1, duplicate_rows: 2 }], []];
+                return [[], []];
+            };
+            const result = await ensureSysSettingIdentityIndex(mysqlConflict, logger, { client: 'mysql2' });
+
+            expect(result.status).toBe('conflict');
+            const [message] = logger.error.mock.calls[0]!;
+            expect(message).toContain(buildSysSettingDuplicateProbeSqlMysql());
+            expect(message).not.toContain(buildSysSettingDuplicateProbeSql());
         });
 
         it('the shipped query lists the offending rows, on the folded key', () => {
@@ -423,6 +445,25 @@ describe('sys_setting row-identity uniqueness (#8629)', () => {
                     "(organization_id, namespace, key, scope, COALESCE(user_id, ''))",
             );
             expect(buildSysSettingIdentityIndexSql(SYS_SETTING_IDENTITY_INDEX_NAME)).not.toMatch(/where/i);
+        });
+
+        it('[#41873] MySQL gets its own statement: one functional key part over the digest of the same key parts', () => {
+            // Byte pin for a reviewer to read against MySQL's manual; whether it
+            // BUILDS is a server's answer, measured in the live-mysql suite.
+            expect(buildSysSettingIdentityIndexSql(SYS_SETTING_IDENTITY_INDEX_NAME, 'mysql2')).toBe(
+                'CREATE UNIQUE INDEX `uniq_sys_setting_organization_id_namespace_key_scope_user_id` ON `sys_setting` ' +
+                    "((UNHEX(SHA2(CONCAT(`organization_id`, 0x1f, `namespace`, 0x1f, `key`, 0x1f, `scope`, 0x1f, " +
+                    "COALESCE(`user_id`, '')), 256))))",
+            );
+            expect(buildSysSettingIdentityIndexSql(SYS_SETTING_IDENTITY_INDEX_NAME, 'mysql')).toBe(
+                buildSysSettingIdentityIndexSql(SYS_SETTING_IDENTITY_INDEX_NAME, 'mysql2'),
+            );
+            // Every other dialect keeps the statement it had, byte for byte.
+            for (const client of [undefined, 'pg', 'sqlite3', 'better-sqlite3']) {
+                expect(buildSysSettingIdentityIndexSql(SYS_SETTING_IDENTITY_INDEX_NAME, client)).toBe(
+                    buildSysSettingIdentityIndexSql(SYS_SETTING_IDENTITY_INDEX_NAME),
+                );
+            }
         });
 
         it('the index name is the DECLARED one, on the 60-character boundary', () => {
@@ -594,6 +635,12 @@ describe('sys_setting row-identity uniqueness (#8629)', () => {
             // the old message contained the bare statement and read fine.
             expect(message).toContain(buildSysSettingDuplicateProbeSqlMysql());
             expect(message).not.toContain(buildSysSettingDuplicateProbeSql());
+            // [#41873] The cause it names is the one that can be true where
+            // this arm is reached: no functional key part on this server. It no
+            // longer tells a MySQL 8.0.13+ operator that MySQL cannot do it.
+            expect(message).toContain('MySQL before 8.0.13 and MariaDB have none');
+            expect(message).toContain('MySQL 8.0.13 and later build it');
+            expect(message).not.toContain('there is no in-dialect fix');
         });
 
         it('an unclassifiable failure is still reported at error, with the previous index kept', async () => {

@@ -15,6 +15,8 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_DRAFT_RUN_WRITES_MESSAGE,
   AiAgentRunErrorSchema,
+  AiAgentRunAllowanceDetailsSchema,
+  makeAiAgentRunErrorSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
   AiAgentRunSchema,
@@ -153,12 +155,22 @@ describe('AiAgentRunSchema — a background run (ADR-0165, #40917)', () => {
   it('parses a skipped run with each reason ADR-0165 D3 and D6 name, and the host\'s', () => {
     for (const skipReason of [
       'no_account', 'account_suspended', 'account_retired', 'agent_disabled', 'agent_inactive', 'agent_changed',
-      'paused', 'record_not_readable', 'same_agent', 'chain_cap', 'rate', 'free_plan', 'no_seat',
-      'budget_exhausted', 'check_unavailable',
+      'paused', 'record_not_readable', 'condition_not_met', 'field_locked', 'expired', 'same_agent', 'chain_cap',
+      'rate', 'free_plan', 'no_seat', 'budget_exhausted', 'agent_run_cap', 'web_search_unavailable',
+      'check_unavailable',
     ]) {
       const skipped = { ...background, status: 'skipped', writeBack: 'none', skipReason };
       expect(AiAgentRunSchema.safeParse(skipped).success, skipReason).toBe(true);
     }
+  });
+
+  it('parses a run skipped before the entrance, and a run still running, with no subject (#41708)', () => {
+    const { startedBy: _s, ...noSubject } = background;
+    for (const skipReason of ['agent_inactive', 'condition_not_met', 'expired', 'agent_run_cap']) {
+      expect(AiAgentRunSchema.safeParse({ ...noSubject, status: 'skipped', writeBack: 'none', skipReason }).success, skipReason).toBe(true);
+    }
+    const { endedAt: _e, durationMs: _d, ...open } = noSubject as Record<string, unknown>;
+    expect(AiAgentRunSchema.safeParse({ ...open, status: 'running', writeBack: 'none' }).success).toBe(true);
   });
 
   it('parses a run skipped with no account bound, which has no subject', () => {
@@ -182,6 +194,7 @@ describe('AiAgentRunErrorSchema', () => {
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'draft_outside_bounds', violations: ['surface build'] } },
       { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'agent_has_no_write_back' } },
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'record_not_of_write_back_object' } },
+      { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'web_search_unavailable' } },
     ];
     for (const c of cases) {
       expect(AiAgentRunErrorSchema.safeParse({ message: 'refused', ...c }).success, c.details.reason).toBe(true);
@@ -204,5 +217,90 @@ describe('AiAgentRunErrorSchema', () => {
     expect(parsed.code).toBe('RESOURCE_CONFLICT');
     expect(parsed.httpStatus).toBe(409);
     expect(parsed.details?.reason).toBe('agent_has_no_write_back');
+  });
+});
+
+describe('makeAiAgentRunErrorSchema: a host\'s allowance refusal (objectstack#41765)', () => {
+  const HostRunError = makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED', 'ACME_FREE_QUOTA_EXHAUSTED'] as const);
+  const spentWeek = {
+    code: 'ACME_ALLOWANCE_EXHAUSTED',
+    message: '本周的 AI 额度已用完，将于 2026-12-21 重置；如需立即继续可购买额度包。',
+    category: 'rate_limit',
+    details: {
+      messageEn: 'Your AI allowance for this week is used up. It resets on 2026-12-21, or buy a credit pack to continue now.',
+      upgrade: false,
+      topUp: true,
+      resetsTonight: false,
+      resetsAt: '2026-12-21T09:30:00.000Z',
+    },
+  };
+
+  it('parses the allowance refusal with a registered code, as chat answers it', () => {
+    const parsed = HostRunError.parse(spentWeek);
+    expect(parsed.code).toBe('ACME_ALLOWANCE_EXHAUSTED');
+    expect(parsed.details).toEqual(spentWeek.details);
+    // Free's shape: no topUp, the next step is an upgrade.
+    const free = { ...spentWeek, code: 'ACME_FREE_QUOTA_EXHAUSTED', details: { messageEn: 'x', upgrade: true, resetsTonight: false, resetsAt: '2026-12-21T09:30:00.000Z' } };
+    expect(HostRunError.safeParse(free).success).toBe(true);
+  });
+
+  it('still parses every answer the run contract names', () => {
+    expect(HostRunError.safeParse({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_disabled' } }).success).toBe(true);
+    expect(HostRunError.safeParse({ code: 'UNAUTHENTICATED', message: 'x' }).success).toBe(true);
+  });
+
+  it('refuses a details with neither a named reason nor the allowance fields', () => {
+    for (const details of [{}, { note: 'spent' }, { messageEn: 'spent' }, { resetsAt: '2026-12-21T09:30:00.000Z' }]) {
+      expect(HostRunError.safeParse({ ...spentWeek, details }).success, JSON.stringify(details)).toBe(false);
+      expect(HostRunError.safeParse({ ...spentWeek, code: 'QUOTA_EXCEEDED', details }).success, JSON.stringify(details)).toBe(false);
+    }
+    expect(HostRunError.safeParse({ ...spentWeek, details: { ...spentWeek.details, resetsAt: 'next Monday' } }).success).toBe(false);
+  });
+
+  it('refuses a code the host did not register, and the allowance details on a standard code', () => {
+    expect(HostRunError.safeParse({ ...spentWeek, code: 'OTHER_ALLOWANCE_EXHAUSTED' }).success).toBe(false);
+    expect(HostRunError.safeParse({ ...spentWeek, code: 'QUOTA_EXCEEDED' }).success).toBe(false);
+    // A registered allowance code is always the allowance refusal: it carries its details.
+    expect(HostRunError.safeParse({ code: 'ACME_ALLOWANCE_EXHAUSTED', message: 'x' }).success).toBe(false);
+  });
+
+  it('leaves AiAgentRunErrorSchema as it was: no host code, no allowance details', () => {
+    expect(AiAgentRunErrorSchema.safeParse(spentWeek).success).toBe(false);
+    expect(AiAgentRunErrorSchema.safeParse({ ...spentWeek, code: 'QUOTA_EXCEEDED' }).success).toBe(false);
+  });
+
+  it('refuses, at construction, a caller code that is not the host\'s own: empty, mis-spelled, a run-contract or a standard code', () => {
+    for (const code of ['', 'acme_allowance_exhausted', 'Acme-Allowance', 'QUOTA_EXCEEDED', 'ROUTE_NOT_FOUND', 'RATE_LIMIT_EXCEEDED']) {
+      expect(() => makeAiAgentRunErrorSchema([code]), JSON.stringify(code)).toThrow(TypeError);
+    }
+    expect(() => makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED'])).not.toThrow();
+  });
+
+  it('declares the allowance details on their own schema', () => {
+    expect(AiAgentRunAllowanceDetailsSchema.safeParse(spentWeek.details).success).toBe(true);
+    expect(AiAgentRunAllowanceDetailsSchema.safeParse({ reason: 'agent_disabled' }).success).toBe(false);
+  });
+});
+
+describe('AiAgentRunSchema.webSearches (cloud#5791)', () => {
+  it('parses a run with its search count, zero included', () => {
+    expect(AiAgentRunSchema.parse({ ...run, webSearches: 3 }).webSearches).toBe(3);
+    expect(AiAgentRunSchema.parse({ ...run, webSearches: 0 }).webSearches).toBe(0);
+  });
+
+  it('parses a run recorded before the count, which has none', () => {
+    expect(AiAgentRunSchema.parse(run).webSearches).toBeUndefined();
+  });
+
+  it('refuses a negative or fractional count', () => {
+    expect(AiAgentRunSchema.safeParse({ ...run, webSearches: -1 }).success).toBe(false);
+    expect(AiAgentRunSchema.safeParse({ ...run, webSearches: 1.5 }).success).toBe(false);
+  });
+
+  it('counts searches only: the queries and results are not part of the record (ADR-0164 point 7)', () => {
+    const parsed = AiAgentRunSchema.parse({ ...run, webSearches: 1, webSearchQueries: ['acme corp'], webSearchResults: ['…'] });
+    expect(parsed).not.toHaveProperty('webSearchQueries');
+    expect(parsed).not.toHaveProperty('webSearchResults');
+    expect(Object.keys(AiAgentRunSchema.shape).filter((k) => k.startsWith('webSearch'))).toEqual(['webSearches']);
   });
 });

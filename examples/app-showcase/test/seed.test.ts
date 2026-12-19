@@ -158,7 +158,7 @@ describe('showcase stack', () => {
     expect(edit).toEqual([
       { key: 'contact', label: 'Contact', fields: ['name', 'email', 'phone'] },
       { key: 'work', label: 'Work', fields: ['company', 'title', 'account'] },
-      { key: 'status', label: 'Status', fields: ['stage', 'lead_score'] },
+      { key: 'status', label: 'Status', fields: ['stage', 'lead_source', 'lead_score'] },
       { key: 'notes', label: 'Notes', fields: ['notes'] },
     ]);
 

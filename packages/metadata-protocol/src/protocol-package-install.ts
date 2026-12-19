@@ -47,7 +47,16 @@
 
 import type { ObjectStackProtocolImplementation, PackagePersistService } from './protocol.js';
 import { packagePersistFailureError } from './protocol.js';
-import { assertDeclaredDependencies, assertProtocolCompat, platformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import {
+    assertDeclaredDependencies,
+    assertProtocolCompat,
+    isInstalledOrganizationCustomizationPackage,
+    isOrganizationCustomizationManifest,
+    organizationCustomizationManifestRefusal,
+    organizationCustomizationRefusalError,
+    platformReservedMarkerError,
+    platformReservedMarkerRefusal,
+} from '@objectstack/metadata-core';
 // [#24086] The install door's own manifest declaration — `ManifestSchema` with
 // `scope` narrowed to `project` — judged whole at the top of `installPackage`.
 import { PackageInstallManifestSchema } from '@objectstack/spec/api';
@@ -218,10 +227,30 @@ export interface PackageInstallHost {
     packagePersistService: ObjectStackProtocolImplementation['packagePersistService'];
 }
 
+/**
+ * [#40333] What an in-process door adds to the install request — never a key
+ * of the wire contract (`InstallPackageRequestSchema`), and never read from a
+ * request body: each door that sets it says so in code.
+ */
+export interface InstallPackageDoorMembers {
+    /**
+     * `true` at a door that admits the organization customization package
+     * (ADR-0146 D3): its id under the platform prefix is then not refused when
+     * the manifest declares the package's namespace (`@objectstack/metadata-core`'s
+     * reserved-marker predicate). Set by the package's ensure door and the
+     * HTTP install door (for that manifest only); absent everywhere else, so a
+     * duplicate's target and the unmanaged import still refuse the id. The
+     * `sys_packages` boot hydration (`@objectstack/service-package`) admits it
+     * too, on the reserved-marker predicate itself rather than through this
+     * primitive.
+     */
+    admitOrganizationCustomization?: boolean;
+}
+
 /** The body of `ObjectStackProtocolImplementation#installPackage`; the method's docblock there is its contract. */
 export async function installPackage(
     this: Pick<PackageInstallHost, 'engine' | 'packageInstallUndo' | 'packagePersistService'>,
-    request: InstallPackageRequest): Promise<InstallPackageResponse> {
+    request: InstallPackageRequest & InstallPackageDoorMembers): Promise<InstallPackageResponse> {
     // [#19417] ⭐ THE PRIMITIVE PARSES THE `id` LEG — the declaration, by
     // reference, ahead of every write and every derivation below.
     //
@@ -369,8 +398,27 @@ export async function installPackage(
     const reservedRefusal = platformReservedMarkerRefusal({ ...manifest, namespace: heldNamespace }, {
         packageId: manifest.id,
         installed: (id) => this.engine.registry.getPackage?.(id),
+        admitOrganizationCustomization: request.admitOrganizationCustomization === true,
     });
     if (reservedRefusal !== undefined) throw platformReservedMarkerError(reservedRefusal);
+
+    // [#40333, ADR-0146 D3 merge questions 20–21] The organization
+    // customization package, which only an admitting caller gets past the
+    // predicate above with: an install over the package already installed
+    // would edit its manifest (`409`, the act the manifest door refuses), and
+    // only the manifest its ensure door writes installs (`400`) — asked here
+    // as at the HTTP door, so every admitting caller of this primitive is
+    // held to it, not only the door (whose no-protocol limb never reaches
+    // here). The ensure door calls this only when the package is absent, with
+    // that manifest. And it is never installed disabled. All before any write.
+    if (isOrganizationCustomizationManifest({ ...manifest, namespace: heldNamespace })) {
+        if (this.engine.registry.getPackage?.(manifest.id)) throw organizationCustomizationRefusalError('edit-manifest');
+        const manifestRefused = organizationCustomizationManifestRefusal(manifest);
+        if (manifestRefused !== undefined) {
+            throw Object.assign(new Error(manifestRefused), { statusCode: 400, code: 'INVALID_REQUEST' });
+        }
+        if (request.enableOnInstall === false) throw organizationCustomizationRefusalError('install-disabled');
+    }
 
     // Studio-authored writable packages arrive WITHOUT a namespace. The
     // protocol mandates a package namespace whose prefix every object name
@@ -524,6 +572,11 @@ export async function updatePackage(
     packageId: string;
     patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> };
 }): Promise<{ package: any; message: string }> {
+    // [#40333, ADR-0146 D3 merge question 21] The organization customization
+    // package's manifest is the platform's: refused before the registry edit.
+    if (isInstalledOrganizationCustomizationPackage(request.packageId, (id) => this.engine.registry.getPackage?.(id))) {
+        throw organizationCustomizationRefusalError('edit-manifest');
+    }
     // [#21243] The row as it stood before the patch — copied, because
     // `updatePackageManifest` edits the row and its manifest IN PLACE.
     const prior = snapshotPackageRow(this.engine.registry.getPackage?.(request.packageId));

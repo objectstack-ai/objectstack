@@ -54,7 +54,12 @@
  *     path (`formatDateTime`, `@object-ui/core`, the `datetime` cell's face),
  *     and draws a list it cannot read with the binding's error face. Its
  *     declared row actions (objectstack#40180) are `./rowTableActions`: a
- *     trailing "⋮" menu per row, run through the page's action runner.
+ *     trailing "⋮" menu per row, run through the page's action runner. Below
+ *     `md` (the console's phone width) each row is a stacked card instead
+ *     (objectstack#41731), the approvals inbox's two faces
+ *     (objectstack#35449): a table a phone cannot hold hid every column past
+ *     the second, the row's status and its "⋮" among them, in a sideways
+ *     scroller.
  *   - `avatar-stack` and `hero`'s avatar draw the `Avatar` primitive
  *     (`@object-ui/components`): the picture, else the letters on the launcher
  *     tile's solid palette colour keyed by the name, so one name keeps one
@@ -74,7 +79,7 @@ import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, Plus } from 'lucide-react';
 import { ComponentRegistry, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
-import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator } from '@object-ui/react';
+import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, type ElementApiPending } from '@object-ui/react';
 import {
   Avatar,
   AvatarFallback,
@@ -93,6 +98,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { formatDisplayNumber, pickLocalized, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { OBJECT_GRID_COMPACT_CELL_CLASS, OBJECT_GRID_COMPACT_HEAD_CLASS } from '@object-ui/plugin-grid/core';
 import { getPersonInitials } from '@object-ui/types';
 import type { DeclaredNode } from '@object-ui/types';
 import { getIcon } from '../../utils/getIcon.js';
@@ -301,21 +307,38 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
 // stat
 // ---------------------------------------------------------------------------
 
-export function StatBlock({ schema, className }: BlockRendererProps) {
+/**
+ * The stat draws a quiet binding's pending face itself (objectstack#41762,
+ * `drawsQuietFace` on its registration): while the binding is loading, refused
+ * or failed, `SchemaRenderer` hands it the state and the binding's dash, and the
+ * stat keeps its label and hint and draws only its value as that dash. Its node
+ * is not evaluated yet then, so a label or hint that holds a `${…}` hole is
+ * left out rather than drawn as source text: until the binding answers, and for
+ * good on a refused binding or a failed read, which never answers.
+ */
+interface StatBlockProps extends BlockRendererProps {
+  elementApiPending?: ElementApiPending;
+}
+
+export function StatBlock({ schema, className, elementApiPending }: StatBlockProps) {
   const props = propsOf(schema);
   const { language } = useObjectTranslation();
   const locale = useDisplayLocale();
   const value = finite(props.value);
-  const shown = value !== undefined
-    ? formatDisplayNumber(value, { locale })
-    : typeof props.value === 'string' && props.value !== ''
-      ? props.value
-      : '—';
-  const hint = pickLocalized(props.hint, language);
+  const shown = elementApiPending
+    ? elementApiPending.face
+    : value !== undefined
+      ? formatDisplayNumber(value, { locale })
+      : typeof props.value === 'string' && props.value !== ''
+        ? props.value
+        : '—';
+  const settled = (text: string | undefined) => (elementApiPending && text?.includes('${') ? undefined : text);
+  const label = settled(pickLocalized(props.label, language));
+  const hint = settled(pickLocalized(props.hint, language));
   return (
     <Card className={cn('border-border/70', className)} data-testid="stat-block">
       <CardContent className="space-y-1 p-4">
-        <p className="text-xs font-medium text-muted-foreground">{pickLocalized(props.label, language)}</p>
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
         <p className="text-2xl font-semibold tabular-nums tracking-tight" data-testid="stat-value">{shown}</p>
         {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
@@ -535,14 +558,81 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
 // ---------------------------------------------------------------------------
 
 /** The formats a `row-table` column draws; anything else is refused. */
-const ROW_TABLE_FORMATS = new Set(['text', 'datetime', 'enum']);
+const ROW_TABLE_FORMATS = new Set(['text', 'datetime', 'enum', 'badge']);
+
+/** The keys one part of a column's second line reads, in the order its refusal names them. */
+const ROW_TABLE_SECONDARY_KEYS = ['path', 'label', 'format'] as const;
+
+/** How many parts a column's second line joins at most. */
+const ROW_TABLE_SECONDARY_MAX_PARTS = 4;
+
+/** A dotted path into one row: the grammar of a column's `path`. */
+const ROW_TABLE_PATH_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
+
+/**
+ * One part of a column's second line (objectstack#41731): a row value, led by
+ * an optional word (`Turned off by`), as text or as an instant.
+ */
+interface RowTableSecondaryPart {
+  path: string;
+  label?: unknown;
+  format: 'text' | 'datetime';
+}
 
 /** One column, read from the props bag. */
 interface RowTableColumn {
   path: string;
   label: unknown;
-  format: 'text' | 'datetime' | 'enum';
+  format: 'text' | 'datetime' | 'enum' | 'badge';
   enum?: Record<string, unknown>;
+  /** For `format: 'badge'`: each value's tone (ADR-0167 D5); a value it does not name is `neutral`. */
+  tones?: Record<string, StatusTone>;
+  /** A muted line under the value, its parts joined by " · "; drawn only when one of them has a value. */
+  secondary?: RowTableSecondaryPart[];
+}
+
+/**
+ * A column's second line, or the one sentence saying why it cannot read it.
+ * Refused, never dropped: a part naming the wrong member would otherwise just
+ * never draw, which reads exactly like a row that has nothing to say.
+ */
+function readRowTableSecondary(
+  authored: unknown,
+  at: string,
+): { ok: true; parts: RowTableSecondaryPart[] } | { ok: false; message: string } {
+  if (!Array.isArray(authored) || authored.length === 0 || authored.length > ROW_TABLE_SECONDARY_MAX_PARTS) {
+    return {
+      ok: false,
+      message: `${at}.secondary is not a list of 1 to ${ROW_TABLE_SECONDARY_MAX_PARTS} parts: { path, label?, format? }.`,
+    };
+  }
+  const parts: RowTableSecondaryPart[] = [];
+  for (const [index, part] of authored.entries()) {
+    const where = `${at}.secondary[${index}]`;
+    if (!isRecord(part)) return { ok: false, message: `${where} is not a part: { path, label?, format? }.` };
+    const unknown = Object.keys(part).find((key) => !(ROW_TABLE_SECONDARY_KEYS as readonly string[]).includes(key));
+    if (unknown !== undefined) {
+      return {
+        ok: false,
+        message: `${where}.${unknown} is not a key a second-line part reads: ${ROW_TABLE_SECONDARY_KEYS.join(', ')}.`,
+      };
+    }
+    if (typeof part.path !== 'string' || !ROW_TABLE_PATH_RE.test(part.path)) {
+      return { ok: false, message: `${where}.path is not a dotted path into the row.` };
+    }
+    if (
+      part.label !== undefined
+      && !((typeof part.label === 'string' && part.label.trim() !== '') || isRecord(part.label))
+    ) {
+      return { ok: false, message: `${where}.label is not a string or a translation map.` };
+    }
+    const format = part.format ?? 'text';
+    if (format !== 'text' && format !== 'datetime') {
+      return { ok: false, message: `${where}.format "${String(format)}" is not one of text, datetime.` };
+    }
+    parts.push({ path: part.path, ...(part.label !== undefined ? { label: part.label } : {}), format });
+  }
+  return { ok: true, parts };
 }
 
 /**
@@ -571,16 +661,39 @@ export function readRowTable(
     }
     const format = column.format ?? 'text';
     if (typeof format !== 'string' || !ROW_TABLE_FORMATS.has(format)) {
-      return { ok: false, message: `${at}.format "${String(format)}" is not one of text, datetime, enum.` };
+      return { ok: false, message: `${at}.format "${String(format)}" is not one of text, datetime, enum, badge.` };
     }
     if (format === 'enum' && !isRecord(column.enum)) {
       return { ok: false, message: `${at} has format enum and no enum label map.` };
+    }
+    let tones: Record<string, StatusTone> | undefined;
+    if (format === 'badge' && column.tones !== undefined) {
+      if (!isRecord(column.tones)) {
+        return { ok: false, message: `${at}.tones is not a map of value to tone.` };
+      }
+      for (const [value, tone] of Object.entries(column.tones)) {
+        if (!(STATUS_TONES as readonly unknown[]).includes(tone)) {
+          return {
+            ok: false,
+            message: `${at}.tones["${value}"] "${String(tone)}" is not one of ${STATUS_TONES.join(', ')}.`,
+          };
+        }
+      }
+      tones = column.tones as Record<string, StatusTone>;
+    }
+    let secondary: RowTableSecondaryPart[] | undefined;
+    if (column.secondary !== undefined) {
+      const read = readRowTableSecondary(column.secondary, at);
+      if (!read.ok) return read;
+      secondary = read.parts;
     }
     columns.push({
       path: column.path,
       label: column.label,
       format: format as RowTableColumn['format'],
       enum: isRecord(column.enum) ? column.enum : undefined,
+      tones,
+      ...(secondary ? { secondary } : {}),
     });
   }
   const actions = readRowTableActions(props);
@@ -603,7 +716,7 @@ function rowTableCell(
       ? formatDateTime(value, { locale, style: 'compact' })
       : '—';
   }
-  if (column.format === 'enum' && (typeof value === 'string' || typeof value === 'number')) {
+  if ((column.format === 'enum' || column.format === 'badge') && (typeof value === 'string' || typeof value === 'number')) {
     const key = String(value);
     if (column.enum && Object.prototype.hasOwnProperty.call(column.enum, key)) {
       const label = pickLocalized(column.enum[key], language);
@@ -612,6 +725,92 @@ function rowTableCell(
     return key;
   }
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+/**
+ * A column's second line for one row: each part that has a value, its word
+ * first, joined by " · "; `''` when no part has one, so the line is not drawn.
+ */
+export function rowTableSecondaryText(
+  row: unknown,
+  parts: readonly { path: string; label?: unknown; format?: 'text' | 'datetime' }[],
+  language: string,
+  locale: string | undefined,
+): string {
+  const texts: string[] = [];
+  for (const part of parts) {
+    const selected = selectElementApiPath(row, part.path);
+    const value = selected.found ? selected.value : undefined;
+    if (value === undefined || value === null || value === '') continue;
+    let text: string;
+    if (part.format === 'datetime') {
+      if (typeof value !== 'string' && typeof value !== 'number') continue;
+      text = formatDateTime(value, { locale, style: 'compact' });
+    } else {
+      text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+    }
+    const word = part.label === undefined ? '' : pickLocalized(part.label, language);
+    texts.push(word ? `${word} ${text}` : text);
+  }
+  return texts.join(' · ');
+}
+
+/**
+ * One cell's content, the table's and the phone card's alike: the value (a
+ * chip for a `badge` column) and, under it, the column's muted second line
+ * when the row has one.
+ */
+function RowTableCellContent({
+  row,
+  column,
+  language,
+  locale,
+  testId,
+}: {
+  row: unknown;
+  column: RowTableColumn;
+  language: string;
+  locale: string | undefined;
+  testId: string;
+}) {
+  const text = rowTableCell(row, column, language, locale);
+  const value = column.format === 'badge' ? <RowTableBadgeCell row={row} column={column} text={text} /> : text;
+  const secondary = column.secondary ? rowTableSecondaryText(row, column.secondary, language, locale) : '';
+  if (!secondary) return <>{value}</>;
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-0.5">
+      <span>{value}</span>
+      <span
+        className="text-xs text-muted-foreground [overflow-wrap:anywhere] whitespace-normal"
+        data-testid={testId}
+      >
+        {secondary}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A `badge` cell's tone: the column's `tones` entry for the value, `neutral`
+ * when the map does not name it (or the cell has no value to name).
+ */
+function rowTableTone(row: unknown, column: RowTableColumn): StatusTone {
+  const selected = selectElementApiPath(row, column.path);
+  const value = selected.found ? selected.value : undefined;
+  if (typeof value !== 'string' && typeof value !== 'number') return 'neutral';
+  const key = String(value);
+  return column.tones && Object.prototype.hasOwnProperty.call(column.tones, key) ? column.tones[key] : 'neutral';
+}
+
+/** A `badge` cell: the value's label in a chip of its tone; "—" for no value, never an empty chip. */
+function RowTableBadgeCell({ row, column, text }: { row: unknown; column: RowTableColumn; text: string }) {
+  if (text === '—') return <>{text}</>;
+  const tone = rowTableTone(row, column);
+  return (
+    <Badge tone={tone} data-tone={tone}>
+      {text}
+    </Badge>
+  );
 }
 
 export function RowTableBlock({ schema, className }: BlockRendererProps) {
@@ -633,18 +832,36 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
       </p>
     );
   }
+  const [lead, ...rest] = columns;
+  // Two faces of the same rows, the console's pattern for a table a phone
+  // cannot hold (the approvals inbox, objectstack#35449): the table from `md`
+  // up, one stacked card per row below it (objectstack#41731). At phone width
+  // the table kept its columns in a sideways scroller, so the first screen
+  // showed the first column or two, and a row's status and its "⋮" menu were
+  // out of reach. The card leads with the first column and keeps the menu
+  // beside it, then lists every other column as a label and its value.
+  // Viewport breakpoints, not a JS hook, so a phone never paints the table
+  // first.
+  //
+  // The grid's compact row (`@object-ui/plugin-grid/core`): a row-table drawn
+  // beside an object list has the list's 36px rows, header included.
   return (
     <div className={cn('w-full', className)} data-testid="row-table-block">
+      <div className="hidden md:block" data-testid="row-table-table-face">
       <Table>
         <TableHeader>
           <TableRow>
             {columns.map((column, index) => (
-              <TableHead key={`${column.path}-${index}`} data-testid={`row-table-head-${index}`}>
+              <TableHead
+                key={`${column.path}-${index}`}
+                className={OBJECT_GRID_COMPACT_HEAD_CLASS}
+                data-testid={`row-table-head-${index}`}
+              >
                 {pickLocalized(column.label, language)}
               </TableHead>
             ))}
             {actions && (
-              <TableHead className="w-px" data-testid="row-table-head-actions">
+              <TableHead className={cn(OBJECT_GRID_COMPACT_HEAD_CLASS, 'w-px')} data-testid="row-table-head-actions">
                 <span className="sr-only">{t('table.rowActions', { defaultValue: 'Row actions' })}</span>
               </TableHead>
             )}
@@ -656,13 +873,22 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
               {columns.map((column, index) => (
                 <TableCell
                   key={`${column.path}-${index}`}
-                  className={cn(column.format === 'datetime' && 'tabular-nums whitespace-nowrap')}
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, column.format === 'datetime' && 'tabular-nums whitespace-nowrap')}
                 >
-                  {rowTableCell(row, column, language, locale)}
+                  <RowTableCellContent
+                    row={row}
+                    column={column}
+                    language={language}
+                    locale={locale}
+                    testId={`row-table-secondary-${rowIndex}-${index}`}
+                  />
                 </TableCell>
               ))}
               {actions && (
-                <TableCell className="w-px text-right" data-testid={`row-table-actions-${rowIndex}`}>
+                <TableCell
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, 'w-px text-right')}
+                  data-testid={`row-table-actions-${rowIndex}`}
+                >
                   <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} />
                 </TableCell>
               )}
@@ -670,6 +896,53 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
           ))}
         </TableBody>
       </Table>
+      </div>
+      <ul className="md:hidden space-y-2" data-testid="row-table-cards">
+        {rows.map((row, rowIndex) => (
+          <li key={rowIndex} className="rounded-md border p-3 space-y-2" data-testid={`row-table-card-${rowIndex}`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]" data-testid={`row-table-card-lead-${rowIndex}`}>
+                <RowTableCellContent
+                  row={row}
+                  column={lead}
+                  language={language}
+                  locale={locale}
+                  testId={`row-table-card-secondary-${rowIndex}-0`}
+                />
+              </div>
+              {actions && (
+                <div className="-my-2 -mr-2 shrink-0" data-testid={`row-table-card-actions-${rowIndex}`}>
+                  <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} face="card" part="menu" />
+                </div>
+              )}
+            </div>
+            {actions && fallback !== undefined && (
+              <RowTableActionsCell row={row} rowIndex={rowIndex} actions={actions} fallback={fallback} face="card" part="fallback" />
+            )}
+            {rest.length > 0 && (
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                {rest.map((column, index) => (
+                  <React.Fragment key={`${column.path}-${index + 1}`}>
+                    <dt className="text-muted-foreground">{pickLocalized(column.label, language)}</dt>
+                    <dd
+                      className={cn('min-w-0 [overflow-wrap:anywhere]', column.format === 'datetime' && 'tabular-nums')}
+                      data-testid={`row-table-card-value-${rowIndex}-${index + 1}`}
+                    >
+                      <RowTableCellContent
+                        row={row}
+                        column={column}
+                        language={language}
+                        locale={locale}
+                        testId={`row-table-card-secondary-${rowIndex}-${index + 1}`}
+                      />
+                    </dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -789,6 +1062,8 @@ ComponentRegistry.register('stat', StatBlock, {
   namespace: 'app-shell',
   label: 'Stat',
   category: 'content',
+  // A quiet binding's dash stands in for the value alone (objectstack#41762).
+  drawsQuietFace: true,
   inputs: [
     { name: 'label', type: ['string', 'object'], required: true, description: 'What the figure counts: a string or an inline translation map.' },
     { name: 'value', type: ['number', 'string'], required: true, description: 'The figure. A number is formatted in the viewer\'s locale; text is drawn as written; a hole that resolves to nothing draws "—".' },
@@ -841,10 +1116,10 @@ ComponentRegistry.register('row-table', RowTableBlock, {
   category: 'content',
   inputs: [
     { name: 'rows', type: ['array', 'string'], of: 'object', required: true, description: 'The rows, or a ${…} hole naming a list of them in the bound data. Every row is drawn, in order. A hole that resolves to anything but a list draws an error panel, never the empty state.' },
-    { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), datetime (an instant in the viewer\'s display locale and time zone) or enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written). A field the row lacks, null or empty draws "—".' },
+    { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum?, tones?, secondary? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), datetime (an instant in the viewer\'s display locale and time zone), enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written) or badge (the value in a status chip: its label from the optional enum map as for enum, its colour from tones: { value: tone }, a tone being neutral, info, success, warning or danger; a value tones does not name is neutral). A field the row lacks, null or empty draws "—". secondary is a muted second line under the value: a list of 1 to 4 parts { path, label?, format? } joined by " · ", each a row value led by its optional word (a string or an inline translation map) and drawn as text or, with format datetime, as an instant; a part whose value is missing is left out, and the line is drawn only when one part has a value. Below md (phone width) each row is a stacked card: the first column and the row\'s menu on top, then every other column as its label and value.' },
     { name: 'emptyLabel', type: ['string', 'object'], description: 'What the table says when there are no rows; "No rows to display" when omitted.' },
-    { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, confirmText? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target) or api (send a request to target, POST, through the page\'s action runner). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. confirmText asks before running. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. A key the block does not read is refused with an error panel naming it.' },
-    { name: 'rowActionsFallback', type: ['string', 'object'], description: 'Drawn in the actions cell of a row that offers no action, in place of the menu; nothing when omitted. Read only beside rowActions.' },
+    { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, confirmText?, variant?, params? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target) or api (send a request to target, POST, through the page\'s action runner). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. confirmText asks before running. variant: danger (the object action\'s destructive mark, its one value taken here) draws the menu entry in the destructive colour and asks confirmText with a destructive confirm button. params (api only) are inputs the person fills in first, in one dialog headed by confirmText: { name, label, type, required?, placeholder?, helpText?, defaultFrom? }, type text (one line), textarea (several lines) or tags (a list of strings); name is the request key, sent beside values and never one of them; label, placeholder and helpText are strings or inline translation maps; defaultFrom is a dotted row path the input starts from. An empty required input holds the dialog open with a sentence naming it. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. A key the block does not read is refused with an error panel naming it.' },
+    { name: 'rowActionsFallback', type: ['string', 'object'], description: 'Drawn in the actions cell of a row that offers no action, in place of the menu (on a phone card, on its own line under the title); nothing when omitted. Read only beside rowActions.' },
     API_BINDING_INPUT,
   ],
 });

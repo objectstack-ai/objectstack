@@ -213,7 +213,7 @@ export class TestRunner {
 
     const stepResults: StepResult[] = [];
     let scenarioPassed = true;
-    let scenarioError: unknown = undefined;
+    let scenarioError: string | undefined = undefined;
 
     // Main Steps
     for (const step of scenario.steps) {
@@ -228,11 +228,14 @@ export class TestRunner {
         });
       } catch (e) {
         scenarioPassed = false;
-        scenarioError = e;
+        // A plain message, like setup/teardown: the Error object would print
+        // as "Error: msg" (doubled prefix) with its stack under console.error.
+        const message = e instanceof Error ? e.message : String(e);
+        scenarioError = message;
         stepResults.push({
           stepName: step.name,
           passed: false,
-          error: e,
+          error: message,
           duration: Date.now() - stepStartTime
         });
         break; // Stop on first failure

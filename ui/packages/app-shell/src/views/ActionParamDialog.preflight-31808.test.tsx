@@ -117,17 +117,19 @@ async function openDialog(
   render(<Host />);
   runner.setParamCollectionHandler((params, dispatched, _interpolate, _run, interpolateRead) =>
     new Promise((resolve) => {
-      act(() => {
-        setState({
-          open: true,
-          params,
-          title: 'Install',
-          resolve,
-          companion: resolveParamDialogCompanion(undefined, dispatched?.name, undefined, {
-            preflight: dispatched?.preflight,
+      void resolveParamDialogCompanion(undefined, dispatched?.name, undefined, {
+        preflight: dispatched?.preflight,
+        params,
+        interpolateRead: fill ?? interpolateRead,
+      }).then((companion) => {
+        act(() => {
+          setState({
+            open: true,
             params,
-            interpolateRead: fill ?? interpolateRead,
-          }),
+            title: 'Install',
+            resolve,
+            companion,
+          });
         });
       });
     }));

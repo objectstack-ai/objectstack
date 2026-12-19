@@ -6,6 +6,7 @@ import {
   INVITATION_ROLE_OPTIONS, MEMBERSHIP_ROLE_ADMIN, MEMBERSHIP_ROLE_OWNER, mapMembershipRole,
 } from '@objectstack/spec/identity';
 import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES, INVITE_OUTCOME_SEVERITY } from './invite-outcome-messages.js';
+import { BAN_USER_OUTCOME_MESSAGES, BAN_USER_OUTCOME_SEVERITY } from './ban-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 
@@ -89,6 +90,14 @@ const MANAGED_REMOVE_PENDING_PERSON_VISIBLE =
  * organization, so the managed deactivate / reactivate pair below, which
  * speak of that organization, is not offered on it; the plain Ban / Unban
  * pair stays offered there.
+ *
+ * ADR-0151: surfaces that mean people, not principals, filter by
+ * `principal_kind`. So the person-only admin actions are not offered on this
+ * row either: Set Password (the account holds no password and acts only
+ * through its API keys), Set Manager (its accountable owner is
+ * `accountable_user_id`, set at registration, never a reporting line) and
+ * Impersonate User (an account never holds a session, impersonation
+ * included).
  */
 const AGENT_ROW = `has(record.principal_kind) && record.principal_kind == "agent"`;
 
@@ -319,6 +328,10 @@ export const SysUser = ObjectSchema.create({
       visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned != true && ${PLAIN_BAN_PAIR_ROW}`,
       recordIdParam: 'userId',
       successMessage: 'User banned',
+      // [#41342] A host that takes the deactivation but delivers it later
+      // answers `outcome: 'host_deferred'`: the administrator is told so.
+      outcomeMessages: { ...BAN_USER_OUTCOME_MESSAGES },
+      outcomeSeverity: { ...BAN_USER_OUTCOME_SEVERITY },
       refreshAfter: true,
       // The confirm question rides `description`, not `confirmText`: this action
       // collects params, and the console action runner chains confirmation THEN
@@ -390,6 +403,9 @@ export const SysUser = ObjectSchema.create({
       visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned != true && ${MANAGED_PERSON_ROW}`,
       recordIdParam: 'userId',
       successMessage: 'User deactivated',
+      // [#41342] The same door as Ban User, and the same deferred outcome.
+      outcomeMessages: { ...BAN_USER_OUTCOME_MESSAGES },
+      outcomeSeverity: { ...BAN_USER_OUTCOME_SEVERITY },
       refreshAfter: true,
       // The confirm question rides `description`, as on Ban User: this action
       // collects params (ruling on #7278).
@@ -794,8 +810,9 @@ export const SysUser = ObjectSchema.create({
       // Platform-admin standing (ADR-0068 D4) — see the block header above —
       // and hidden while cloud-managed (`features.cloudManaged`, hide-when-on):
       // the door refuses every target there (plugin-auth `cloud-managed.ts`);
-      // and not on a row SSO-only mode refuses (`SSO_ONLY_REFUSED_ROW`, #34225).
-      visible: `current_user.isPlatformAdmin == true && features.cloudManaged != true && !(${SSO_ONLY_REFUSED_ROW})`,
+      // and not on a row SSO-only mode refuses (`SSO_ONLY_REFUSED_ROW`, #34225);
+      // and not on an AI service account's row (`AGENT_ROW`, ADR-0151).
+      visible: `current_user.isPlatformAdmin == true && features.cloudManaged != true && !(${SSO_ONLY_REFUSED_ROW}) && !(${AGENT_ROW})`,
       recordIdParam: 'userId',
       successMessage: 'Password updated',
       refreshAfter: false,
@@ -888,7 +905,7 @@ export const SysUser = ObjectSchema.create({
       recordIdParam: 'userId',
       successMessage: 'Manager updated',
       refreshAfter: true,
-      // Offered on every row, `idp_provisioned` ones included, and the
+      // Offered on every person's row, `idp_provisioned` ones included, and the
       // endpoint refuses the one case it must. Its refusal 5 answers 403 /
       // `idp_provisioned` only for an identity a SCIM directory HOLDS (a
       // `sys_scim_subject` row, maintainer ruling record 6895645364, option
@@ -903,7 +920,12 @@ export const SysUser = ObjectSchema.create({
       // admin block header above): without it the button was offered to every
       // caller who could open a user row, and the door refused each one 403
       // `PERMISSION_DENIED`.
-      visible: 'current_user.isPlatformAdmin == true',
+      //
+      // The one row term is the row's KIND, not a copy of a server refusal:
+      // an AI service account reports to no manager (ADR-0151; its owner is
+      // `accountable_user_id`), so the person-only action is not offered on
+      // its row (`AGENT_ROW`). `has()` keeps the sparse face offered.
+      visible: `current_user.isPlatformAdmin == true && !(${AGENT_ROW})`,
       // The action collects a param, so its explanatory line rides
       // `description` and ⛔ never `confirmText` — pairing the two shows two
       // dialogs for one decision (#7278/#7309).
@@ -964,8 +986,11 @@ export const SysUser = ObjectSchema.create({
       target: '/api/v1/auth/admin/impersonate-user',
       // The door's platform-admin gate, declared where both action doors read it (#30771).
       requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
-      // Platform-admin standing (ADR-0068 D4) — see the block header above.
-      visible: 'current_user.isPlatformAdmin == true',
+      // Platform-admin standing (ADR-0068 D4) — see the block header above —
+      // and not on an AI service account's row (`AGENT_ROW`): it never holds
+      // a session, and `session.create.before` refuses the impersonation one
+      // too (plugin-auth `service-account-identity.ts`, ADR-0151 D2).
+      visible: `current_user.isPlatformAdmin == true && !(${AGENT_ROW})`,
       requiresFeature: 'admin',
       recordIdParam: 'userId',
       successMessage: 'Now impersonating user',
@@ -1371,7 +1396,11 @@ export const SysUser = ObjectSchema.create({
       // ObjectStack never writes it, and with the admin plugin on it reads
       // `user` for every user, a platform admin included. Platform-admin
       // standing is ADR-0068 D2's (owner e-mail or `admin_full_access`).
-      columns: ['name', 'email', 'phone_number', 'email_verified', 'banned', 'source', 'created_at'],
+      // `principal_kind` (Person / AI Service Account, ADR-0151 D1) is how the
+      // list tells an AI service account from a person: its `source` stays
+      // `env_native` ("Local Account"), and its email cell draws empty, as
+      // every placeholder address does.
+      columns: ['name', 'email', 'phone_number', 'email_verified', 'banned', 'source', 'principal_kind', 'created_at'],
       sort: [{ field: 'name', order: 'asc' }],
       pagination: { pageSize: 50 },
     },

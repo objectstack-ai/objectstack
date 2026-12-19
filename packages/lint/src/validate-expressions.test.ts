@@ -4378,8 +4378,9 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   {
     receiver: 'hook',
     // [#33246] `events` picks whether the null-guard gate may leave out an
-    // ordering over a platform-stamped timestamp (never on `beforeInsert`).
-    expected: ['condition', 'events', 'name', 'object'],
+    // ordering over a platform-stamped timestamp, and [#34194] `priority`
+    // whether a `beforeInsert` hook runs before the stamp (below 10).
+    expected: ['condition', 'events', 'name', 'object', 'priority'],
     declaredBy: 'ObjectStackSchema.hooks[]',
     keys: () => shapeKeysOf(ObjectStackSchema.shape.hooks),
   },
@@ -4668,11 +4669,12 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // the pre-stamp index, and the join's own Maps and Sets. Their keys are
       // Map / Set methods, never metadata keys; the injected columns are read
       // off the spec's `injectedSystemColumnDefs` over the tabled `obj`.
-      'flowHookNullableIndex', 'preStampIndex', 'carriedFieldNames', 'joinedNullable', 'joinedFields',
-      // [#34196] The column-name set the validation-rule and `requiredWhen`
-      // sites leave out of that index (the unmeasured `_sync_` columns). Its
-      // keys are Set methods, never metadata keys.
-      'leftOut',
+      'flowHookNullableIndex', 'preStampIndex', 'preStampProvisionedIndex', 'carriedFieldNames', 'joinedNullable', 'joinedFields',
+      // [#34195] The injected reference columns an object as read does not
+      // carry (a Set: its keys are Set methods), and each traversal conflict
+      // the shared analysis reports on one of them (`message`, never a
+      // metadata key).
+      'injectedReferences', 'conflict',
       // [#29926] The fault-outcome ledger's own site descriptor (`kind`,
       // `severity`, `triggerKind`, `sweepsTypedObject`), built at each call site from the
       // tabled receivers (`rule.severity`) — never read off metadata itself.
@@ -6648,8 +6650,9 @@ describe('field-level predicates refuse a read THROUGH a reference (#20078)', ()
     });
 
     it('the SAME traversal inside a `validations[]` `script` rule passes — that seam hydrates one hop', () => {
+      // `account` required: an optional one is refused for the hop itself (#41833).
       expect(errorsOf(order(
-        { po_number: { type: 'text', label: 'PO' } },
+        { po_number: { type: 'text', label: 'PO' }, account: { type: 'lookup', label: 'Account', reference: 'trav_account', required: true } },
         {
           validations: [{
             name: 'enterprise_needs_po',

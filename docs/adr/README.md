@@ -13,12 +13,12 @@
 
 ## Summary
 
-168 records under `docs/adr/` (163 numbers), 11 under `ui/docs/adr/` (listed separately below).
+169 records under `docs/adr/` (164 numbers), 11 under `ui/docs/adr/` (listed separately below).
 
 | Status | Records |
 |---|---|
 | Accepted | 140 |
-| Proposed | 14 |
+| Proposed | 15 |
 | Superseded | 4 |
 | Draft | 3 |
 | Deferred | 2 |
@@ -26,7 +26,7 @@
 | Amended | 1 |
 | Partially implemented | 1 |
 | Revised | 1 |
-| **Total** | **168** |
+| **Total** | **169** |
 
 ## Shared numbers
 
@@ -163,7 +163,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0091](./0091-grant-lifecycle-and-recertification.md) | Grant lifecycle — effective-dated assignments, delegation, break-glass, recertification substrate | Accepted | 2026-07-09 | — | — |
 | [ADR-0092](./0092-sys-user-profile-field-delegation.md) | Identity-table write guard — engine-enforced `managedBy: 'better-auth'`, with sysuser profile fields as the f… | Accepted | 2026-07-10 | — | — |
 | [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) | Tenancy mode as a first-class capability, and a single owner for the user→membership lifecycle | Accepted — 2026-07-13 — implemented: `tenancy` kernel service (`plugin-aut… | 2026-07-13 | — | — |
-| [ADR-0094](./0094-sys-permission-set-pure-projection.md) | Permission-Set Definitions Have One Authoritative Store — `syspermissionset` Becomes a Pure Projection | Accepted — 2026-07-14; D5 retired 2026-08-09 (see D5-R) · Amended (2026-10… | 2026-07-14 | — | — |
+| [ADR-0094](./0094-sys-permission-set-pure-projection.md) | Permission-Set Definitions Have One Authoritative Store — `syspermissionset` Becomes a Pure Projection | Accepted — 2026-07-14; D5 retired 2026-08-09 (see D5-R) · Amended (2026-10… | 2026-07-14 | — | ADR-0168 |
 | [ADR-0095](./0095-authz-kernel-tenant-layer-and-posture-ladder.md) | Authorization Kernel Chain — Tenant Isolation as Layer 0, a Monotonic Posture Ladder, Capability-Derived Post… | Accepted — 2026-07-14 — implemented: D1 tenant Layer 0 (`plugin-security/s… | 2026-07-14 | — | — |
 | [ADR-0096](./0096-execution-surface-identity-admission.md) | Execution-Surface Identity Admission — no data-engine call without an explicit principal or an explicit, audi… | Accepted — 2026-10-28 (ruled on objectstack#26553, ADR batch 4; proposed 2… | 2026-10-28 | — | — |
 | [ADR-0097](./0097-declarative-connector-instances.md) | Declarative Connector Instances — Provider-Bound `connectors:` Entries Materialized by Generic Executors | Accepted — 2026-07-15 — implemented in framework#2977 | 2026-07-15 | — | — |
@@ -235,6 +235,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md) | An agent's record trigger — what fires it, what the dispatch promises, a background run as its AI service acc… | Proposed — 2026-12-11 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-11 | — | — |
 | [ADR-0166](./0166-identity-link-and-runtime-provider-fields.md) | Identity-based explicit linking and runtime sign-in provider fields — a signed-in person may bind an external… | Proposed — 2026-12-14 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-14 | — | — |
 | [ADR-0167](./0167-page-frame-posture-content-column-title-tabs-tone.md) | The page frame — posture from the page type, one centred content column, one `h1`, `?tab=` on app pages, one… | Proposed — 2026-12-15 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-15 | — | — |
+| [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) | A customer has full control over the access an installed app ships — the customer's value wins cell by cell,… | Proposed — 2026-12-17 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-17 | *the epic's rulings of 2026-12-14 "posit…* | — |
 
 ## ObjectUI registry — `ui/docs/adr/` (`ui-` prefix)
 

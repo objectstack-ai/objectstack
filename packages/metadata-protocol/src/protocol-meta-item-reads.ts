@@ -44,6 +44,7 @@ import {
     viewLintObjectLookup,
     withViewLintWarnings,
 } from './metadata-diagnostics.js';
+import { withServedItemReadAdvisories } from './metadata-read-advisor.js';
 import { noPendingDraftError } from './protocol-authoring-refusals.js';
 import type { RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import {
@@ -680,19 +681,26 @@ export async function getMetaItem(host: Pick<ProtocolHost, 'engine' | 'getServic
     // the list resolves it: the item the list serves at the address. It is
     // never cached (`META_COMPILE_CACHE_TYPES` holds no `form`): its answer
     // moves with the stored `view` rows too.
-    if (canonical.type === 'form' && canonical.state !== 'draft' && canonical.previewDrafts !== true) {
-        return readEffectiveFormItem(host, canonical);
-    }
     // [#34206, ADR-0156] Through the compiled-answer cache, which answers
     // only a read naming a bundle member type and a name, and only while
     // every source it reads counts its own changes; otherwise, and at
     // `OS_METADATA_COMPILE_CACHE_TTL_MS=0`, this is the uncached read.
-    return readThroughMetaCompileCache({
-        get engine() { return host.engine; },
-        getServicesRegistry: () => host.getServicesRegistry?.(),
-        liveTrailers: (type, name, item) => liveItemTrailers(host, type, name, item),
-        liveTrailerKeys: LIVE_ITEM_TRAILER_KEYS,
-    }, canonical, () => host.readMetaItemFace(canonical, 'served'));
+    const served = canonical.type === 'form' && canonical.state !== 'draft' && canonical.previewDrafts !== true
+        ? await readEffectiveFormItem(host, canonical)
+        : await readThroughMetaCompileCache({
+            get engine() { return host.engine; },
+            getServicesRegistry: () => host.getServicesRegistry?.(),
+            liveTrailers: (type, name, item) => liveItemTrailers(host, type, name, item),
+            liveTrailerKeys: LIVE_ITEM_TRAILER_KEYS,
+        }, canonical, () => host.readMetaItemFace(canonical, 'served'));
+    // A host's read advisor ({@link withServedItemReadAdvisories}), asked per
+    // call and outside the compiled-answer cache, for the served face only:
+    // its advisories ride `item._diagnostics.warnings`, the draft read's
+    // included. Every caller of this face asks it, the in-process ones (a
+    // seed publish's object lookups, the build probes, MCP) as much as REST;
+    // none of their verdicts reads it. The execution face
+    // ({@link getMetaItemForExecution}) never reaches here.
+    return withServedItemReadAdvisories(host.getServicesRegistry?.(), canonical, served);
 }
 
 /**
@@ -1205,6 +1213,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // [#21899] Whether a stored row was found — the fact the origin-gated
     // repair's `deletable` reads ({@link servedLockState}).
     let storedRowServed = false;
+    // [#41347] The stored row found, served or declined: the row a delete at
+    // this read's address removes, when it stands there ({@link servedLockState}).
+    let storedRow: { package_id?: unknown; metadata?: unknown } | undefined;
     // [#24395] The served draft row's per-key provenance — read off the
     // row this read serves, so it can never describe another body.
     let draftChanges: ReturnType<typeof storedDraftChanges>;
@@ -1251,6 +1262,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             }))?.row;
         }
         storedRowServed = record !== undefined && record !== null;
+        storedRow = storedRowServed ? record : undefined;
         // [#20946, #21922] The stored-row half — see `storedRowDeclined` above.
         // [#28412, ADR-0146 D9 item 1] Judged again on the row itself when
         // the name declines: a shipped flow name's declared override, the
@@ -1730,7 +1742,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     const artifactBacked = host.isArtifactBacked(request.type, request.name);
     // [#34402] …at the address this read names ({@link servedLockState}).
     const lockState = host.servedLockState(
-        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed, request.packageId,
+        request.type, request.name, decorated, artifactBacked, itemLock, storedRowServed, request.packageId, storedRow,
     );
     // [#23316] Beside `lock`, never inside `item`: the automation engine's
     // verdict on this flow ({@link resolveFlowRegistrationReader}), for an

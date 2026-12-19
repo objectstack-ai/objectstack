@@ -189,11 +189,27 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   vi.spyOn(window.location, 'assign').mockImplementation(() => undefined);
+  // objectstack#41265 — with sign-up off the login page asks whether anyone
+  // has an account yet; this deployment has one, so the card welcomes back.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/bootstrap-status')) {
+        return new Response(JSON.stringify({ hasOwner: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`signOutListState test: no double for ${url}`);
+    }),
+  );
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('signing out leaves the list state behind (objectstack#29174)', () => {

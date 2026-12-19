@@ -104,6 +104,8 @@ export type { DisabledReason } from './renderers/action/disabled-reason';
 // card shows the span the page renderer draws, from this one table, not a copy.
 export { pageBlockSpan, isPageRailRegion, PAGE_BLOCK_SPANS } from './renderers/layout/page-block-span';
 export type { PageBlockSpan } from './renderers/layout/page-block-span';
+// The `alert` severity -> status pair map (ADR-0167 D5), one source for the alert block and the record page banner.
+export { SEVERITY_CLASSES as ALERT_SEVERITY_CLASSES } from './renderers/data-display/alert';
 // The content column a page is drawn in (ADR-0167 D2, objectstack#41435): 720px,
 // or 960px when the page holds a block of `PAGE_TABLE_BLOCK_TYPES`. Exported so
 // the Studio page designer draws the width the page renderer draws.
@@ -167,6 +169,11 @@ export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/se
 // package (which depends on this one, so the import would close a cycle).
 export { setFieldReadFaceResolver, resolveFieldReadFace } from './lib/field-face';
 export type { FieldReadFace, FieldReadFaceProps, FieldReadFaceResolver } from './lib/field-face';
+
+// Placeholder emails are never shown (ruling 7828495574): the one test every
+// face reads, fields' email faces included, since fields cannot be imported
+// from here.
+export { isPlaceholderEmail, PLACEHOLDER_EMAIL_DOMAIN } from './lib/placeholder-email';
 
 // THE icon-name seam (objectui#5935) — `name -> LucideIcon | null`, one
 // tokeniser and one rename map for the whole repo.

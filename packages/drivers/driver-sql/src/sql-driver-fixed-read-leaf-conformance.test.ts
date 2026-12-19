@@ -143,6 +143,19 @@ function declareFixedReadLeafSweep(cell: DialectCell): void {
         );
         expect(Number((out[0] as any).n)).toBe(3);
       });
+
+      it('nested under a composed scope whose parent is in the legacy namespace__name form: the CONTROL\'s rows', async () => {
+        // `srid__srid_doc` is stored in `srid_doc` (`StorageNameMapping.resolveTableName`). The
+        // subquery and, on PostgreSQL, the key-type prime both address that table, so the
+        // prime the compile reads is the one the read recorded.
+        const nested = (parent: string) => seamed({
+          record_id: { $in: ReadableIds.compose(ReadableIds.of(parent), { $or: [{ owner: 'u1' }, { id: { $in: SharedRecordIds.read(DOC, 'u1') } }] }) },
+        });
+        const control = sortedIds(await driver.find('srid_note', { where: nested(DOC) }));
+        expect(control).toEqual(['n1', 'n2', 'n5']);
+        expect(sortedIds(await driver.find('srid_note', { where: nested(`srid__${DOC}`) }))).toEqual(control);
+        expect(await driver.count('srid_note', { where: nested(`srid__${DOC}`) })).toBe(control.length);
+      });
     });
 
     describe('the predicate update\'s two statements (③ ruled A)', () => {

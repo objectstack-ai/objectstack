@@ -700,6 +700,88 @@ the subscribe call a no-op-equivalent local fan-out on a single node.
 - Never `import Redis from 'ioredis'` directly — go through
   `cluster.{pubsub, lock, kv, counter}`.
 
+### 7.5 "I need a limit that holds across replicas"
+
+A bound kept in process memory ("2 at a time", "1 per agent", "100 an hour")
+is one bound per process: under three replicas it is three bounds. Hold it on
+the cluster lock instead, with `holdLease` from `@objectstack/service-cluster`.
+A lease is one slot of a key; `slots: N` admits N holders at once. It is
+renewed every `ttlMs / 3` while held, so work longer than the TTL keeps its
+slot, and a holder that dies stops renewing, so its slot frees itself `ttlMs`
+after the last renewal. No sweep is needed for a dead holder. The lease keeps
+its own deadline, the send time of the last acquire or renewal the store
+confirmed plus `ttlMs`: when it passes with no renewal confirmed (the store
+does not answer, or the renewal hangs), the lease is lost at once, because by
+then the store may have given the slot to another holder.
+
+```ts
+import { holdLease } from '@objectstack/service-cluster'
+import type { IClusterService } from '@objectstack/spec/contracts'
+
+const cluster = ctx.getService<IClusterService>('cluster')
+
+const lease = await holdLease(cluster.lock, `ai-run:${env}:env`, {
+  slots: 2,
+  ttlMs: 30_000,
+  onLost: () => logger.warn('run slot lost; another replica may start a run'),
+})
+if (!lease) return // every slot is busy: keep the work queued and ask again
+try {
+  await run({ stillHeld: () => lease.isHeld() })
+} finally {
+  await lease.release()
+}
+```
+
+Which lease bounds what:
+
+| Bound | Key (one per scope) | Slots | Held from … until … |
+|-------|---------------------|-------|---------------------|
+| N at a time per environment | `…:<env>:env` | N | the work starts … it ends |
+| 1 at a time per agent, user, record … | `…:<env>:<name>:agent` | 1 | the work starts … it ends |
+| One pending item per record | `…:<env>:<record>:pending` | 1 | it is queued … it starts |
+| A count over a window ("100 an hour") | `…:<env>:<name>:count` | 1 | before the count is read … after the row that counts is written |
+
+The last row is how a rolling count stays a bound: the count is read from the
+rows and the new row written while the lease is held, so no other replica
+reads between the two. Take it with a short `waitMs` (the critical section is
+two queries), and keep the rows as the count, so a restart loses nothing.
+
+Rules:
+
+- Put every scope the bound has into the key (environment, organization,
+  object, record): one Redis serves every kernel of the deployment under one
+  key prefix.
+- Every holder of a key asks with the same `slots`.
+- Read `lease.isHeld()` before each step the bound protects; `onLost` is the
+  prompt notice that the lease ended. A rejected `holdLease` (the store is
+  unreachable) proves nothing: do not start the work. A lost lease may already
+  be another holder's slot: stop before the next protected step.
+- Work under several bounds takes several leases (an environment slot, then
+  the agent's). When a later one is refused, release the ones already held
+  before the work waits, or the held slots idle while it waits.
+- A key may not end in `#` and digits: that is how slot keys are spelled, so
+  `holdLease` refuses it. So never end a key in a raw data value (a record id
+  such as `INV#42` ends that way): end it in a fixed segment, as the table
+  does.
+- On the Redis driver every distinct lock key also leaves a fencing-token
+  counter (`…fence:<key>`) that does not expire. Prefer a bounded set of keys
+  (per environment, per agent) where the bound allows; a key per record, as
+  the pending row above needs, leaves one counter per record that ever held a
+  lease.
+- The memory driver keeps its locks in the kernel's own instance. On it a
+  lease bounds one kernel, which is the whole deployment only while one
+  process runs one kernel.
+- A lease does not replace a write precondition: a write that must not
+  overwrite a newer edit still needs the store to judge it.
+
+A driver certifies the lease with `runLeaseContract` from
+`@objectstack/service-cluster/testing`, which drives two lock instances over
+one store as two replicas: one holder per slot, N slots admitting N, renewal
+past the TTL, a dead holder's slot freed on the TTL, a holder whose renewals
+stop reaching the store losing its lease by its deadline, and `waitMs`. It
+does not drive a store that refuses every call.
+
 ## 8. Configuration surface
 
 Cluster behaviour is configured once, at the runtime level. The shape is

@@ -19,12 +19,12 @@
  * node, driver-sql on better-sqlite3 `:memory:`.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { AutomationServicePlugin, MAX_PERSISTED_HISTORY_STEPS, type AutomationEngine } from '@objectstack/service-automation';
+import { AutomationServicePlugin, MAX_PERSISTED_HISTORY_STEPS, ObjectStoreSuspendedRunStore, type AutomationEngine } from '@objectstack/service-automation';
 import { ApprovalService, HISTORY_STEPS_KEPT, MAX_RUNS_READ_PER_APPROVAL, RECONCILER_AGE_BOUND_MS } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -1522,7 +1522,49 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           expect(notified('approval.flow_not_continued')).toEqual([['org_admin']]);
         });
 
+        /**
+         * [#41669] The terminal history writes of the runs a case started, held
+         * until they have landed. The engine writes a finished run's history row
+         * without awaiting it (`ObjectStoreSuspendedRunStore.recordTerminal`: its
+         * one caller, the terminal arm of `recordLog`, does not await it), so
+         * the rows of 201 item runs, and the per-flow prune each one runs, were
+         * still landing when the case below returned: 1178 ms of them, idle,
+         * after its last line. They landed in the next case's `beforeEach`,
+         * which vitest clocks at 10 s: on Test Core that hook timed out once the
+         * case before it had taken 37 s. A case pays for the work it starts, in
+         * its own clock. The store is the engine's own; the hold only counts
+         * the writes it is asked for and returns each one unchanged.
+         *
+         * Measured on 4 vCPU under twenty-four CPU-bound busy loops, the full
+         * file: before, this case 35.2 s and the two cases after it 4.5 s and
+         * 4.3 s (1.1-1.9 s for the rest); with the hold, this case 46.1 s and
+         * 46.0 s, the two after it 1.5 s. Most of the held work is the prune:
+         * 202 terminal writes ran 6888 deletes of history rows, of which 103
+         * removed a row and 6785 answered RECORD_NOT_FOUND (sibling prunes
+         * over one overflow read). That cost is the store's, not this file's.
+         */
+        const holdTerminalWrites = () => {
+          const proto = ObjectStoreSuspendedRunStore.prototype;
+          const recordTerminal = proto.recordTerminal;
+          const pending = new Set<Promise<void>>();
+          let asked = 0;
+          proto.recordTerminal = function (this: ObjectStoreSuspendedRunStore, record: Parameters<typeof recordTerminal>[0]) {
+            const write = recordTerminal.call(this, record);
+            asked++;
+            pending.add(write);
+            void write.then(() => pending.delete(write), () => pending.delete(write));
+            return write;
+          };
+          onTestFinished(() => { proto.recordTerminal = recordTerminal; });
+          return {
+            /** Every write asked for so far has landed (or failed); a write one of them leads to is waited on too. */
+            landed: async () => { while (pending.size > 0) await Promise.allSettled([...pending]); },
+            asked: () => asked,
+          };
+        };
+
         it('[M5, N21, N22] on the real engine, a map of 201 items: its step names as many item runs as one judgement reads and is marked, so the approval is held and then placed', async () => {
+          const writes = holdTerminalWrites();
           await start('only_then_fan', 'crm_invoice', 'i_m5_real');
           await decide('i_m5_real', 'approve', 'approver');
           const [only] = await requestsOn('i_m5_real');
@@ -1547,8 +1589,12 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
           expect(await field('crm_invoice', 'i_m5_real'), 'the last step: its decision stands').toBe('approved');
           expect(await marks('i_m5_real')).toEqual([false]);
           expect(notified('approval.flow_not_continued'), 'placed by the step last decided, with its notice').toEqual([['org_admin']]);
+          // [#41669] The history of the 201 item runs lands here, not in the next case's hook.
+          expect(writes.asked(), 'the item runs wrote their history through the store the hold counts').toBeGreaterThanOrEqual(201);
+          await writes.landed();
           // 201 runs of the child flow through the real engine and its store:
-          // well over the default timeout on a loaded runner (12 s measured in CI).
+          // well over the default timeout on a loaded runner (12 s measured in CI,
+          // 37 s on PR #41631's shard before the hold above).
         }, 60_000);
 
         // Every case below drives the real engine and store (CPU, no real wait): 7.9 s and 14.2 s measured on a loaded CI shard vs the 5 s default (#41505).

@@ -5,6 +5,7 @@ import { BaseResponseSchema } from './contract.zod';
 import { ValidateDataIssueSchema } from './protocol.zod';
 import { DroppedFieldsEventSchema } from '../data/data-engine.zod';
 import { ColumnApplyOnSchema } from '../data/column-apply-on.zod';
+import { MatchFieldsSchema } from './batch.zod';
 
 /**
  * Data Export & Import Protocol
@@ -292,10 +293,7 @@ export const ImportRequestSchema = lazySchema(() => z.object({
     ),
   writeMode: ImportWriteMode.default('insert')
     .describe('insert / update / upsert semantics'),
-  matchFields: z.union([
-    z.array(z.string()),
-    z.array(z.array(z.string()).min(1)).min(1),
-  ]).optional()
+  matchFields: MatchFieldsSchema.optional()
     .describe(
       'Fields that identify an existing record (required for update/upsert). Either one key set ' +
       '(`[\'email\']`), or an ordered list of key sets (`[[\'credit_code\'], [\'country\', ' +
@@ -307,7 +305,9 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       'import that carry the same key (the key set each row is matched by, with its cell values ' +
       'as coerced, so an option label and its value are one key) all fail with ' +
       '`DUPLICATE_MATCH_KEY`, naming every row that carries it, and none of them is written, on a ' +
-      'dry run as on the import: keep one row per key. In `update` / `upsert`, a key (this field, or the ' +
+      'dry run as on the import: keep one row per key. A row whose value for a key field is an object ' +
+      'or an array (a JSON row can carry one) fails with `NON_SCALAR_MATCH_KEY`: it is never matched and ' +
+      'never created, on a dry run as on the import. In `update` / `upsert`, a key (this field, or the ' +
       'named mapping\'s `upsertKey` it falls back to) naming a field that holds a list or a structured ' +
       'value — a `multiple: true` select, radio, lookup, user, file or image field, a `multiselect`, ' +
       '`checkboxes` or `tags` field, or a `json`, `composite`, `repeater`, `record`, `location`, ' +

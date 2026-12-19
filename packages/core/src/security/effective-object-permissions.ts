@@ -54,7 +54,7 @@ import {
   type ApiOperation,
   type EnableLike,
 } from '@objectstack/spec/data';
-import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
+import { FieldPermissionSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
 
 /**
@@ -980,17 +980,42 @@ export type FieldConditionVerdict = 'matched' | 'unmatched' | 'unjudged';
  * The read bit is row-blind by contract — the spec refuses `readable: false`
  * beside a `when` — so it is taken as declared under every verdict; only the
  * edit bit is withheld when the row is `unmatched` (absent) or `unjudged`
- * (locked). Each bit is read as the merges always read it (`=== true`: a
- * parsed entry carries the schema defaults, an unparsed one votes only what
- * it spells), so an entry without a `when` votes byte-identically to before.
+ * (locked).
+ *
+ * Each bit is read as `FieldPermissionSchema` parses it ({@link fieldRowBits}):
+ * on an entry the schema accepts, a key it omits votes the schema's default
+ * (`readable: true`, `editable: false`). A parsed entry already carries the
+ * defaults; a stored permission set reaches the merges as its author saved it
+ * (the metadata door stores the body verbatim, and the registry hydration and
+ * the metadata service serve it unparsed), so `{ editable: false }` must read
+ * as the read grant it parses to. An entry the schema refuses — a key it does
+ * not declare, a value that is not a boolean, a row that is not an object —
+ * votes only what it spells, each bit only when it is `true`.
  */
 export function fieldPermissionVote(
   entry: FieldPermissionEntryLike,
   verdict: FieldConditionVerdict,
 ): { readable: boolean; editable: boolean } | null {
-  if (entry.when === undefined) return { readable: entry.readable === true, editable: entry.editable === true };
+  const bits = fieldRowBits(entry);
+  if (entry.when === undefined) return bits;
   if (verdict === 'unmatched') return null;
-  return { readable: entry.readable === true, editable: verdict === 'matched' && entry.editable === true };
+  return { readable: bits.readable, editable: verdict === 'matched' && bits.editable };
+}
+
+/**
+ * The two bits of a field-permission entry. When it omits one, the entry is
+ * parsed with `FieldPermissionSchema` itself (the defaults are the schema's,
+ * never restated here) and, if the schema accepts it, the parsed bits vote.
+ * Otherwise — the entry spells both bits, or the schema refuses it — each bit
+ * votes only when it is spelled `true`, so a refused row never gains a default
+ * grant it did not spell.
+ */
+function fieldRowBits(entry: FieldPermissionEntryLike): { readable: boolean; editable: boolean } {
+  if (entry.readable === undefined || entry.editable === undefined) {
+    const parsed = FieldPermissionSchema.safeParse(entry);
+    if (parsed.success) return { readable: parsed.data.readable === true, editable: parsed.data.editable === true };
+  }
+  return { readable: entry.readable === true, editable: entry.editable === true };
 }
 
 /**
@@ -1041,11 +1066,13 @@ export function holdsSuperuserBypass(
  * `viewAllRecords` and `modifyAllRecords` cast NO field vote. They widen which
  * records the caller reaches ({@link holdsSuperuserBypass}) and nothing else,
  * so one set's View All or Modify All no longer re-opens a field another set
- * hides. Until protocol 19 they voted on every field of the object (ruling of
- * record 6573563853, the ADR-0066 D2 ⑧ notes of 2026-11-02 and 2026-11-15);
- * the ADR-0087 conversion `permission-view-all-fields-beside-record-bypass`
- * writes `viewAllFields: true` beside them in a source that predates the
- * switch, which keeps every read that vote cast.
+ * hides. From 18.3.0 until protocol 19 they voted on every field of the
+ * object (ruling of record 6573563853, the ADR-0066 D2 ⑧ notes of 2026-11-02
+ * and 2026-11-15); the ADR-0087 conversion
+ * `permission-view-all-fields-beside-record-bypass` writes `viewAllFields:
+ * true` beside them in a source that predates the switch, which keeps the
+ * reads that vote cast except a field the set's own `readable: false` row
+ * hides beside its Modify All: that row now binds.
  *
  * Both merges apply it per field after their declared-entry votes —
  * `PermissionEvaluator.getFieldPermissions` per object and

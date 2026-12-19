@@ -93,6 +93,7 @@ import {
   parseCelToAst,
   SCOPE_ROOTS,
   analyzeRelationshipTraversals,
+  findTraversalConflicts,
   buildScope,
   declaresOptionsOnceServed,
   findHopListEquality,
@@ -121,6 +122,8 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
 import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage, readEventRecordSchema } from './validate-hook-read-event-reads.js';
+import { buildHookConditionReferenceIndex, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
+import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -153,7 +156,6 @@ import {
   referenceCarrierOf,
   referenceTargetOf,
   REFERENCE_VALUE_TYPES,
-  SYNC_PROVENANCE_COLUMNS,
 } from '@objectstack/spec/data';
 import {
   isStoredMetadataBodyObject,
@@ -177,6 +179,8 @@ import {
 import type { FlowCelEntrance } from './flow-cel-root-scope.js';
 import { injectedColumnDefsFor, injectedColumnsFor, unprovisionedInjectedColumnsFor } from './system-fields.js';
 import { findUnguardedNullableOperands, nullGuardMessage, provenNonNullKeys } from './validate-null-guards.js';
+import { enclosingGuardKeys, findUnguardedNullableHops, nullableHopMessage, nullableReferenceReader } from './validate-null-guards.js';
+import type { EnclosingWhen } from './validate-null-guards.js';
 import type { NullGuardFinding, NullGuardOptions, NullGuardOutcome } from './validate-null-guards.js';
 import { stripInjectedSystemColumns } from '@objectstack/metadata-core';
 import { objectExtensionsByTarget, objectsAsServed, objectsWithoutTiedFields, recordsOf } from './object-graph.js';
@@ -666,19 +670,6 @@ interface FlowBareNames {
 const PLATFORM_STAMPED_COLUMNS: ReadonlySet<string> = new Set(['created_at', 'updated_at']);
 
 /**
- * [#34196] The injected columns the validation-rule and `requiredWhen` sites
- * leave out of {@link buildInjectedNullableIndex}: the five `_sync_`
- * provenance columns of a `managedBy: 'synced'` object (ADR-0153 D4). The
- * measurement behind those two sites covered `organization_id`, `owner_id`
- * and `created_by`, never these, and the code argues against judging three of
- * them unmeasured: the pull stamps `_sync_source`, `_sync_external_id` and
- * `_sync_pulled_at` on every row before the import runner writes it, and no
- * member write reaches the bucket, so a rule over one of them may never read
- * `null`. Left out until measured; the flow and hook sites keep judging them.
- */
-const RULE_SITE_UNMEASURED_COLUMNS: ReadonlySet<string> = new Set(SYNC_PROVENANCE_COLUMNS);
-
-/**
  * [#33246] Is this served field a platform-stamped column that is never `null`
  * on a stored row? Only the platform's own definition counts
  * (`isInjectedColumnDefinition` against the object's injection plan): a
@@ -742,18 +733,19 @@ function isStampedComparisonFinding(stamped: ReadonlySet<string> | undefined, fi
  * [#33246] The hook events on which a hook condition reads a STORED row the
  * platform has already stamped: `record` is the stored row (overlaid with the
  * write's payload) after the stamp on an `afterInsert`, and the prior row on
- * an update or a delete. Not here: `beforeInsert`, which a hook can run on
- * ahead of `sys_stamp_audit_insert` (priority 10) and read both columns as
- * `null`, at any priority; `beforeFind` / `afterFind`, which carry no record
- * at all. A hook keeps every stamped-column verdict unless each of its events
- * is listed.
+ * an update or a delete. Not here: `beforeInsert`, judged by the hook's
+ * priority ({@link hookRunsBeforeStamp}); `beforeFind` / `afterFind`, which
+ * carry no record at all. A hook keeps every stamped-column verdict unless
+ * each of its events reads a stamped row.
  */
 const STAMPED_ROW_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'afterInsert', 'beforeUpdate', 'afterUpdate', 'beforeDelete', 'afterDelete',
 ]);
-function hookReadsStampedRow(hookEvents: unknown): boolean {
+function hookReadsStampedRow(hookEvents: unknown, hookPriority: unknown): boolean {
+  const afterStamp = !hookRunsBeforeStamp(['beforeInsert'], hookPriority);
   return Array.isArray(hookEvents) && hookEvents.length > 0
-    && hookEvents.every((e) => typeof e === 'string' && STAMPED_ROW_HOOK_EVENTS.has(e));
+    && hookEvents.every((e) => typeof e === 'string'
+      && (STAMPED_ROW_HOOK_EVENTS.has(e) || (e === 'beforeInsert' && afterStamp)));
 }
 
 /**
@@ -765,9 +757,9 @@ function hookReadsStampedRow(hookEvents: unknown): boolean {
  * flow and hook condition sites add the injected columns the objects as read
  * do not carry ({@link buildInjectedNullableIndex}, {@link buildPreStampIndex}),
  * so the build gives the door's verdict there; [#34196] the validation-rule
- * and `requiredWhen` sites add them too, bar the `_sync_` columns
- * ({@link RULE_SITE_UNMEASURED_COLUMNS}). Every null-guard site passes its
- * joined index; none judges this one alone.
+ * and `requiredWhen` sites add them too, [#41005] the `_sync_` columns
+ * included. Every null-guard site passes its joined index; none judges this
+ * one alone.
  */
 function buildNullableFieldIndex(objects: AnyRec[]): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
@@ -815,20 +807,29 @@ function injectedColumnsNotCarried(obj: AnyRec): string[] {
  * `null` on a system write (an `isSystem` data-API write, a flow running as
  * system), on create and on the update of such a row. `created_at` /
  * `updated_at` are stamped before the rules run on every path, so they stay
- * out, as {@link PLATFORM_STAMPED_COLUMNS} says. Those two sites pass
- * {@link RULE_SITE_UNMEASURED_COLUMNS} as `leftOut`: the `_sync_` columns were
- * not measured there.
+ * out, as {@link PLATFORM_STAMPED_COLUMNS} says.
+ *
+ * [#41005] The five `_sync_` provenance columns of a `managedBy: 'synced'`
+ * object (ADR-0153 D4) are judged at every site, measured on the engine's
+ * write path for a hook `condition` on each event and for a validation rule:
+ * the pull stamps `_sync_source`, `_sync_external_id` and `_sync_pulled_at`
+ * on every row it writes, but a system-context write is not the pull and may
+ * create or update a synced row (the bucket's write guard refuses only a
+ * member's write; a declared action's body and a flow running as system pass
+ * it), and the engine refuses a `_sync_` key in any write but the pull's, so
+ * such a row holds `null` in all five, read so by a `beforeInsert` /
+ * `afterInsert` hook, by the update hooks of that row, and by a validation
+ * rule, which then refused the write. `_sync_run_id` is `null` on a pull no
+ * ledger keeps the run of, and `_sync_deleted_at` on every row a delete has
+ * not marked. None of the five is non-null where a condition reads it.
  */
-function buildInjectedNullableIndex(
-  objects: AnyRec[],
-  leftOut: ReadonlySet<string> = new Set(),
-): Map<string, Set<string>> {
+function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
     if (!name) continue;
     const nullable = injectedColumnsNotCarried(obj)
-      .filter((fname) => !PLATFORM_STAMPED_COLUMNS.has(fname) && !leftOut.has(fname));
+      .filter((fname) => !PLATFORM_STAMPED_COLUMNS.has(fname));
     if (nullable.length > 0) idx.set(name, new Set(nullable));
   }
   return idx;
@@ -837,15 +838,29 @@ function buildInjectedNullableIndex(
 /**
  * [#33435] object name → the platform-stamped columns
  * ({@link PLATFORM_STAMPED_COLUMNS}) the object as read does not carry. Read
- * only for a hook that can run before the stamp ({@link hookRunsBeforeStamp}):
- * there `created_at` / `updated_at` are `null`, and the door judges them so
- * over the served objects.
+ * first for a hook whose events include `beforeInsert`
+ * ({@link hookListsBeforeInsert}): one that runs before the stamp
+ * ({@link hookRunsBeforeStamp}) reads `created_at` / `updated_at` as `null`,
+ * and the door judges them so over the served objects.
+ *
+ * [#34194] One that runs after it is judged as the door judges a stamped row:
+ * the columns stay in its index and only an ordering over the current row's
+ * column is left out ({@link isStampedComparisonFinding}), over the objects
+ * the platform provisions storage for (`provisionedOnly`), as
+ * {@link buildPlatformStampedIndex} reads them at the door. So arithmetic on
+ * either column and a `previous.` read keep the door's verdict at the build.
+ *
+ * [#41856] Read at every flow and hook condition site, whatever the hook's
+ * events: the door judges both columns at all of them over the served objects
+ * (an after-stamp hook and a record-triggered flow too), so without this index
+ * `os build` accepted arithmetic on either column and a `previous.` read there
+ * while the publish gate refused them.
  */
-function buildPreStampIndex(objects: AnyRec[]): Map<string, Set<string>> {
+function buildPreStampIndex(objects: AnyRec[], provisionedOnly = false): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
-    if (!name) continue;
+    if (!name || (provisionedOnly && !platformProvisionsStorage(obj))) continue;
     const stamped = injectedColumnsNotCarried(obj).filter((fname) => PLATFORM_STAMPED_COLUMNS.has(fname));
     if (stamped.length > 0) idx.set(name, new Set(stamped));
   }
@@ -853,11 +868,35 @@ function buildPreStampIndex(objects: AnyRec[]): Map<string, Set<string>> {
 }
 
 /**
- * [#33435] Can this hook run before `sys_stamp_audit_insert` writes
- * `created_at` / `updated_at`? A `beforeInsert` hook can, at any priority
- * below the stamp's, and its condition then reads both as `null`.
+ * [#34194] The priority `sys_stamp_audit_insert` (`@objectstack/objectql`)
+ * runs at, and the one the hook binder gives a hook that declares none
+ * (`HookSchema.priority`'s default). This package may not import a runtime,
+ * so both are spelled here.
  */
-function hookRunsBeforeStamp(hookEvents: unknown): boolean {
+const AUDIT_STAMP_HOOK_PRIORITY = 10;
+const DEFAULT_HOOK_PRIORITY = 100;
+
+/**
+ * [#33435] Does this hook run before `sys_stamp_audit_insert` writes
+ * `created_at` / `updated_at`? A `beforeInsert` hook does when its priority is
+ * below the stamp's, and its condition then reads both as `null`.
+ *
+ * [#34194] Judged by the priority, as the binder reads it (a number, else
+ * {@link DEFAULT_HOOK_PRIORITY}). Measured on the engine's insert path through
+ * the real `ObjectQLPlugin` and the hook binder, for a member, a system and a
+ * context-less write alike: a `beforeInsert` hook condition at priority 1, 5
+ * or 9 read both columns `null`, and at 10, 11, 50, 100 or none read the
+ * stamped values. At 10 the tie keeps registration order (the engine's sort
+ * is stable), and `ObjectQLPlugin.start` registers the stamp before any
+ * package's hooks are bound, so a hook at 10 runs after it.
+ */
+function hookRunsBeforeStamp(hookEvents: unknown, hookPriority: unknown): boolean {
+  const priority = typeof hookPriority === 'number' ? hookPriority : DEFAULT_HOOK_PRIORITY;
+  return hookListsBeforeInsert(hookEvents) && priority < AUDIT_STAMP_HOOK_PRIORITY;
+}
+
+/** [#34194] Does this hook fire on `beforeInsert`, at any priority? */
+function hookListsBeforeInsert(hookEvents: unknown): boolean {
   return Array.isArray(hookEvents) && hookEvents.includes('beforeInsert');
 }
 
@@ -952,6 +991,8 @@ interface RulePredicate {
    * `then.condition`, `otherwise.then.when`), for a finding's `path`.
    */
   key: string;
+  /** [#41833] The enclosing `conditional`s' `when` sources, outermost first, and the branch taken under each. */
+  enclosing: EnclosingWhen[];
 }
 
 /**
@@ -959,7 +1000,9 @@ interface RulePredicate {
  * `conditional` rule's `then` / `otherwise` — the trap hides there just as
  * happily as at the top level.
  */
-function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): RulePredicate[] {
+function rulePredicates(
+  rule: AnyRec, path: string, depth = 0, keyPrefix = '', enclosing: RulePredicate['enclosing'] = [],
+): RulePredicate[] {
   const out: RulePredicate[] = [];
   const name = typeof rule.name === 'string' ? rule.name : '?';
   const here = path ? `${path} → '${name}'` : `'${name}'`;
@@ -973,17 +1016,18 @@ function rulePredicates(rule: AnyRec, path: string, depth = 0, keyPrefix = ''): 
   // predicate short-circuited away and the alias validated instead (#5017).
   const main = rule.condition;
   if (main != null) {
-    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition` });
+    out.push({ label: `validation rule ${here}`, raw: main, depth, slot: 'condition', ruleName: name, key: `${keyPrefix}condition`, enclosing });
   }
   if (rule.when != null) {
     out.push({
-      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`,
+      label: `validation rule ${here} when-predicate`, raw: rule.when, depth, slot: 'when', ruleName: name, key: `${keyPrefix}when`, enclosing,
     });
   }
   for (const branch of ['then', 'otherwise'] as const) {
     const nested = rule[branch];
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`));
+      const guard = { whenSource: celSourceOf(rule.when), branch };
+      out.push(...rulePredicates(nested as AnyRec, `${here} ${branch}`, depth + 1, `${keyPrefix}${branch}.`, [...enclosing, guard]));
     }
   }
   return out;
@@ -2753,18 +2797,22 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // two packages tie on is carried, so it gets no verdict, as above.
   const flowHookNullableIndex = joinNullableIndexes(nullableIndex, buildInjectedNullableIndex(servedObjects));
   // [#34196] The validation-rule and `requiredWhen` sites judge the same
-  // columns bar the `_sync_` ones, which were not measured there
-  // ({@link RULE_SITE_UNMEASURED_COLUMNS}).
-  const ruleSiteNullableIndex = joinNullableIndexes(
-    nullableIndex,
-    buildInjectedNullableIndex(servedObjects, RULE_SITE_UNMEASURED_COLUMNS),
-  );
+  // columns, [#41005] the `_sync_` ones included since they were measured
+  // `null` there too ({@link buildInjectedNullableIndex}).
+  const ruleSiteNullableIndex = flowHookNullableIndex;
   const preStampIndex = buildPreStampIndex(servedObjects);
+  // [#41833] object name → its single-valued references a rule-site write can
+  // hold empty, each mapped to whether the platform injects it.
+  const nullableReferencesFor = nullableReferenceReader(typedObjects, fieldEntries, ruleSiteNullableIndex, multiValueFieldIndex);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
   const platformStampedIndex = options.runtimeWriteType !== undefined
     ? buildPlatformStampedIndex(typedObjects)
     : new Map<string, Set<string>>();
+  // [#34194] The same columns where a stamp writes them, for a `beforeInsert`
+  // hook that runs after it ({@link buildPreStampIndex}); [#41856] and for
+  // every other flow and hook site that reads a stamped row.
+  const preStampProvisionedIndex = buildPreStampIndex(servedObjects, true);
   // [#24316] object name → its references into a stored-metadata-body table,
   // read the first time a site of that object serves a hop, or (#24677) when
   // the walk reaches the object's fields, whichever comes first — never before
@@ -2866,7 +2914,45 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     if (!traversals || traversals.size === 0) return;
     for (const obj of typedObjects) {
       if (obj.name !== objectName) continue;
-      for (const [field, def] of fieldEntries(obj)) {
+      // [#34195] And the references the registry injects that the object as
+      // read does not carry (`owner_id`, `created_by` and `updated_by` are
+      // `lookup`s to `sys_user`, `organization_id` to `sys_organization`):
+      // the engine plans the hop over the served schema, so it serves one
+      // through them as through a declared lookup. Measured on the engine: a
+      // validation rule reading `record.owner_id.nmae` refused every write
+      // ("'sys_user' declares no 'nmae'"), whatever `owner_id` held, and a
+      // formula reading it read null on every row, while both doors accepted
+      // both. Judged where the target is in the stack or the door's snapshot,
+      // as a declared lookup's leaf is; a column the object declares keeps
+      // the author's definition.
+      const injectedDefs = injectedSystemColumnDefs(obj);
+      const injectedReferences = new Set(
+        injectedColumnsNotCarried(obj).filter((fname) => referenceTargetOf(injectedDefs[fname] as AnyRec) !== undefined),
+      );
+      // [#34195] The shared validator's traversal conflicts (a reference read
+      // both through the relationship and as a plain value, or more than one
+      // hop deep) know the object's declared reference fields only, so an
+      // injected one is judged here, by the same analysis and in the same
+      // words. Measured on the engine: `record.owner_id != null &&
+      // record.owner_id.name == 'Ann'` refused every write ("reads a reference
+      // field both through the relationship and as a value"), with `owner_id`
+      // set or empty, while both doors accepted it. Judged whatever the
+      // target: the engine refuses the conflict before it reads the hop.
+      if (analysis && injectedReferences.size > 0) {
+        for (const conflict of findTraversalConflicts(
+          analysis,
+          (field) => injectedReferences.has(field),
+          'record',
+          site === 'formula' ? 'formula' : 'predicate',
+        )) {
+          issues.push({ where, message: conflict.message, source, severity: 'error' });
+        }
+      }
+      const hopFields: Array<[string, AnyRec]> = [
+        ...fieldEntries(obj),
+        ...[...injectedReferences].map((fname): [string, AnyRec] => [fname, injectedDefs[fname] as AnyRec]),
+      ];
+      for (const [field, def] of hopFields) {
         // [#24468] A reference read more than one hop deep is refused whole by
         // the traversal checks; its first column is not judged a second time.
         const columns = analysis?.multiHopFields.has(field) ? undefined : traversals.get(field);
@@ -3014,24 +3100,33 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // whose predicate can run before the stamp passes `false`.
     // [#33435] `nullable`: the index the site judges against; a flow or hook
     // condition passes `flowHookNullableIndex`, [#34196] a validation rule or
-    // `requiredWhen` passes `ruleSiteNullableIndex`. `beforeStamp`: a hook that can
-    // run before the stamp also judges the stamped columns the objects as read
-    // do not carry ({@link buildPreStampIndex}).
+    // `requiredWhen` passes `ruleSiteNullableIndex`. `stampedColumns`: the site
+    // also judges the stamped columns the objects as read do not carry
+    // ({@link buildPreStampIndex}), as the door judges them over the served
+    // objects; first a hook whose events include `beforeInsert`, [#41856] now
+    // every flow and hook site. [#34194] Where the row is stamped
+    // (`stampedComparisons`), an ordering over them is left out as the door
+    // leaves it out.
     {
       stampedComparisons = true,
       nullable = nullableIndex,
-      beforeStamp = false,
-    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; beforeStamp?: boolean } = {},
+      stampedColumns = false,
+    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean } = {},
   ): void => {
     if (!objectName) return;
     const nullableFields = new Set([
       ...(nullable.get(objectName) ?? []),
-      ...(beforeStamp ? preStampIndex.get(objectName) ?? [] : []),
+      ...(stampedColumns ? preStampIndex.get(objectName) ?? [] : []),
     ]);
     if (nullableFields.size === 0) return;
     const source = celSourceOf(raw);
     if (!source) return;
-    const stamped = stampedComparisons ? platformStampedIndex.get(objectName) : undefined;
+    const stamped = stampedComparisons
+      ? new Set([
+        ...(platformStampedIndex.get(objectName) ?? []),
+        ...(stampedColumns ? preStampProvisionedIndex.get(objectName) ?? [] : []),
+      ])
+      : undefined;
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
       if (isStampedComparisonFinding(stamped, finding)) continue;
       issues.push({
@@ -3591,10 +3686,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       : new Set<string>();
     const checkFlowNullGuards = (where: string, raw: unknown, afterStart: boolean): void => {
       if (!nullGuardObject) return;
+      // [#41856] The two stamped columns too: the door judges them at every
+      // flow site over the served object, leaving out only an ordering over
+      // the current row's column. A bare spelling is not added to
+      // `nullGuardBare`: the door's per-write snapshot judges no bare name.
       checkNullGuards(where, where, raw, nullGuardObject, flowFaultOutcome, {
         bareFields: nullGuardBare,
         ...(afterStart ? { presumed: nullGuardPresumed } : {}),
-      }, { nullable: flowHookNullableIndex });
+      }, { nullable: flowHookNullableIndex, stampedColumns: true });
     };
 
     /**
@@ -4227,10 +4326,27 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // injected columns a write can hold `null` in too
     // ({@link buildInjectedNullableIndex}): the rule runs before the driver
     // fills `organization_id` on every create, and a system write carries no
-    // `owner_id` / `created_by`. The `_sync_` columns are left out, unmeasured.
+    // `owner_id` / `created_by` and, [#41005] on a synced object, no `_sync_`
+    // column.
     for (const p of predicates) {
       first = issues.length;
       checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
+      atSlot(p.key, first);
+    }
+    // [#41833] A hop through a nullable reference, unless an enclosing
+    // `conditional`'s `when` proves it set on this branch: the engine refuses
+    // the write with the reference empty before the predicate is evaluated.
+    // Located where `check()` above located the same predicate.
+    const hopRefs = objectName !== undefined ? nullableReferencesFor(objectName) : undefined;
+    for (const p of hopRefs ? predicates : []) {
+      const source = celSourceOf(p.raw);
+      if (!source) continue;
+      const at = p.depth > 0 ? `${locus} · ${p.label}` : p.slot === 'when' ? `${where} when` : where;
+      first = issues.length;
+      for (const hop of findUnguardedNullableHops(source, { nullableReferences: hopRefs!, presumed: enclosingGuardKeys(p.enclosing) })) {
+        const message = nullableHopMessage(p.label, objectName, hop, ruleOutcome === 'fail-open' ? 'fail-open' : 'fail-closed');
+        issues.push({ where: at, message, source, severity: 'error' });
+      }
       atSlot(p.key, first);
     }
     // [#37909, ruling P3] The rule's `message` — and each nested branch's —
@@ -4252,6 +4368,320 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   };
 
   // ── Object validation-rule + formula predicates ────────────────────
+  /**
+   * [#41004] One field's field-rule verdicts — the `requiredWhen` /
+   * `readonlyWhen` / `visibleWhen` / `settledWhen` / `uiReadonlyWhen` slots'
+   * `check` and root verdict, the cell formatting rules, each option's
+   * `visibleWhen`, the `parent` gate, the `requiredWhen` null guard, the
+   * traversal refusal and the `required` + `visibleWhen` warnings: the pass
+   * the object walk runs over each field it declares and the object save door
+   * runs with it.
+   *
+   * Hoisted out of the object walk, as {@link judgeValidationRule} was
+   * (#33154), so the extension walk judges a field an `objectExtensions` entry
+   * adds by this same body: the registry folds such a field into its target's
+   * field map, and the write path evaluates its `requiredWhen` and
+   * `readonlyWhen` exactly as a declared field's. Measured on the engine: an
+   * extension's field `requiredWhen: 'record.amount > 1000'` refused the
+   * create with `amount` empty (`VALIDATION_FAILED`, "could not be evaluated
+   * … dyn<null> > int"), as the declared field did, while `os validate` and
+   * the `object_extension` publish door returned no finding for it; a
+   * `record.parent_acct.name` read refused every write. The site names where
+   * the field is judged: `objectName` the object it is served on (an
+   * extension's target), `locus` the human locator every finding opens with
+   * (`object 'T'`, or `object 'T' · objectExtensions[i]` for an extension's
+   * field), `masters` the target's `master_detail` count for the `parent` gate
+   * (`undefined` when the target is not in the stack, so the gate cannot be
+   * decided and is skipped), the traversal holders built over the target, and
+   * `fieldDefs` the target's fields as served.
+   */
+  const judgeFieldRules = (
+    fname: string,
+    f: AnyRec,
+    site: {
+      objectName: string | undefined;
+      locus: string;
+      masters: number | undefined;
+      optionHolders: FieldTraversalHolder[];
+      fieldRuleHolders: FieldTraversalHolder[];
+      fieldDefs: Map<string, AnyRec>;
+    },
+  ): void => {
+    const { objectName, locus, masters, optionHolders, fieldRuleHolders, fieldDefs } = site;
+    // [#22032, pass 2] NOT fenced on an object write: the field-rule slots
+    // below — the four slots' root verdict, the `parent` gate, the
+    // `requiredWhen` null guard and the traversal refusal — are the pass the
+    // object save door runs, at the build's own position in this walk, so
+    // the door's findings and their order are the build's. The per-option
+    // `visibleWhen` loop between them joined the door in pass 3; no slot of
+    // this walk is fenced any more.
+    //
+    // Field-level conditional rules are server-enforced (rule-validator) and
+    // record-scoped — a bare ref silently fails the rule (required/readonly
+    // not enforced = data-integrity hole). #1928 class, same as actions.
+    //
+    // [#22227] `settledWhen` — a `date` / `datetime` deadline's settle
+    // predicate (objectui#11815 ruling D) — is the fifth slot, judged exactly
+    // as `visibleWhen` is: the `record`-scoped `check` (it parses, it reads
+    // `record.<field>` and never a bare field, the field exists) and the
+    // root verdict over FIELD_RULE_BOUND_ROOTS. Like `visibleWhen` it is
+    // display only, so the server-side gates further down (the `parent`
+    // gate, the null guard, the traversal refusal) do not apply to it.
+    //
+    // [#36806] `uiReadonlyWhen` — the console hand lock (ruling 7180466652,
+    // the two-tier field-lock model) — is the sixth slot, judged as
+    // `readonlyWhen` is at this site: the `record`-scoped `check` and the
+    // root verdict over FIELD_RULE_BOUND_ROOTS (the spec gives it the same
+    // scope). No server ever evaluates it, so a fault has no judge but this
+    // pass (ADR-0137 D2): the console locks the field and the edit dialog
+    // refuses to submit. Display only as far as the write path goes, so it
+    // carries no write gate and the server-side gates further down (the
+    // `parent` gate, the null guard, the traversal refusal) do not apply.
+    for (const key of ['requiredWhen', 'readonlyWhen', 'visibleWhen', 'settledWhen', 'uiReadonlyWhen'] as const) {
+      const where = `${locus} · field '${fname}' ${key}`;
+      const raw = (f as AnyRec)[key];
+      // [#13935] Verdict FIRST, emitted second. `check` needs to know which
+      // root this rule has claimed so the two partitions stay disjoint; the
+      // push order below is the pre-#13935 one.
+      const verdict = fieldRuleRootVerdict(key, raw);
+      // [#29904] Only the two slots the server judges a write by fail closed
+      // (ADR-0137 D2); `visibleWhen` / `settledWhen` are display only.
+      const writeGate = key === 'requiredWhen' || key === 'readonlyWhen' ? faultOutcomeOf({ kind: 'field write rule' }) : undefined;
+      check(where, raw, objectName, 'record', verdict !== null, undefined, undefined, undefined, writeGate);
+      if (verdict) {
+        issues.push({ where, message: verdict.message, source: verdict.source, severity: 'error' });
+      }
+    }
+    // [#22228] The field's cell formatting rules — `conditionalFormatting`,
+    // each `{ condition, style }` (the list view's own rule element). Each
+    // condition is judged by the `record`-scoped `check` with `value` named
+    // as a root this surface binds (it parses, it reads `record.<field>`
+    // and never a bare field, the field exists), plus this surface's own
+    // root verdict: `value` and `record` only. Display only, like
+    // `visibleWhen`, so none of the write-path gates below (the `parent`
+    // gate, the null guard, the traversal refusal) applies. Not fenced on an
+    // object write: the object save door runs this pass too, at this
+    // position.
+    //
+    // `f.conditionalFormatting` is read LITERALLY so #5017's source scan
+    // checks it against `FieldSchema`, and so is each rule's `condition`.
+    // The index is the rule's position as authored — the location names it.
+    const cellRules: readonly unknown[] = Array.isArray(f.conditionalFormatting) ? f.conditionalFormatting : [];
+    for (const [ri, entry] of [...cellRules].entries()) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const cellRule = entry as AnyRec;
+      const location = `conditionalFormatting[${ri}].condition`;
+      const where = `${locus} · field '${fname}' ${location}`;
+      const raw: unknown = cellRule.condition;
+      const ruleSource = celSourceOf(raw);
+      const verdict = ruleSource ? fieldFormattingRootIssue(location, ruleSource) : null;
+      check(where, raw, objectName, 'record', verdict !== null, undefined, undefined, FIELD_FORMATTING_SURFACE_ROOTS);
+      if (verdict) {
+        issues.push({ where, message: verdict.message, source: ruleSource!, severity: 'error' });
+      }
+    }
+    // [commit e9b526597] Per-OPTION `visibleWhen` — a `select`/`multiselect`/`radio`
+    // option's own predicate (`SelectOptionSchema.visibleWhen`,
+    // `field.zod.ts:143`). It had no traversal here at all, so the whole
+    // option surface reached compile, validate and run time unvalidated:
+    // a bare field ref (`country == 'cn'`) or a reference to a field that
+    // does not exist produced no build error, and the option then simply
+    // never offered itself.
+    //
+    // Deliberately checked on the SAME `record` scope as the field-level
+    // slots, and that is the whole of the difference between the two faces
+    // after commit e9b526597: `current_user` is a declared root platform-wide (ADR-0068
+    // D1), so it passes here — options resolve through
+    // `resolveCascadingOptions` against the host's predicate scope, which
+    // binds it (ADR-0068 / objectui#2284), and the showcase's
+    // `'org_admin' in current_user.positions` is the pinned legal usage — while
+    // `checkFieldRuleRoot` above rejects it one level up, where nothing
+    // binds it. Same helper, two verdicts, because the two surfaces have two
+    // evaluators; neither verdict is a side effect of a shared root list.
+    //
+    // [#22157] …and the option has a root verdict of its own, over the roots
+    // the SERVER's option check binds (`optionVisibleWhenRootIssue`). The
+    // shared root list (`SCOPE_ROOTS`) let every platform-wide root through
+    // here, `parent` among them, though `evaluateOptionVisibility` binds only
+    // `record`, `previous` and the acting user: such a predicate faulted on
+    // every write that picked the option and was admitted unchecked. So the
+    // two surfaces now differ by exactly what their evaluators bind: this
+    // one accepts the acting user and refuses `parent`, the field-rule slots
+    // the other way round. [#22274] The same verdict judges the members of
+    // `ctx` and `os`, which the option check fills with `user` only, and
+    // [#22394] the acting user's own members under all four of its spellings,
+    // held to what `EvalUserSchema` declares AND the option check binds.
+    //
+    // [#22032, pass 3] NOT fenced on an object write: the option's `check`,
+    // its root verdict (#22157) and its traversal refusal are the pass the
+    // object save door runs, at the build's own position in this walk, so the
+    // door's findings and their order are the build's — the `current_user`
+    // acceptance above included. See
+    // {@link StackExpressionOptions.runtimeWriteType}.
+    for (const [oi, opt] of recordsOf(f.options).entries()) {
+      const label = typeof opt.value === 'string' ? `'${opt.value}'` : `#${oi}`;
+      const optionWhere = `${locus} · field '${fname}' option ${label} visibleWhen`;
+      // [#29904] Fail-closed on the write path (ADR-0137 D2, #22402): a fault
+      // refuses every write that picks this option.
+      check(optionWhere, opt.visibleWhen, objectName, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'option visibleWhen' }));
+      // [#22157] After `check`, before the traversal refusal: every root this
+      // verdict judges is declared in the strict env, so `check` never
+      // reports a bare reference to it and the two stay disjoint.
+      const optionSource = celSourceOf(opt.visibleWhen);
+      const verdict = optionSource ? optionVisibleWhenRootIssue(objectName, fname, label, optionSource) : null;
+      if (verdict) {
+        issues.push({ where: optionWhere, message: verdict.message, source: optionSource!, severity: 'error' });
+      }
+      // [#20078] An option's predicate is evaluated against the record as
+      // stored — a read through a reference faults, and the server refuses
+      // the write (ADR-0137 D2). `current_user` (and `current_user.can(…)`) is NOT a
+      // record traversal and is not judged here.
+      refuseFieldTraversal(optionWhere, 'option visibleWhen', opt.visibleWhen, optionHolders);
+    }
+    // [#4889] A `parent`-scoped `readonlyWhen` is a SERVER-enforced lock:
+    // the write path resolves the object's master-detail header and binds it
+    // as `parent`. That binding exists only when the object declares exactly
+    // ONE `master_detail` relationship. With none — or with two, where the
+    // metadata does not say which one "the parent" is — the predicate can
+    // never evaluate, and the runtime then holds the field LOCKED forever (it
+    // will not wave a declared lock through just because it could not be
+    // checked). The metadata already contains everything needed to see that
+    // at build time, so it is decided here rather than discovered as an
+    // unwritable field in production — PD #12, declared rather than guessed.
+    //
+    // [#4977] Extended to `requiredWhen`, which the server enforces from the
+    // same declaration site through the same evaluator and which gained its
+    // own `parent` binding in the same issue. The two slots ask ONE question —
+    // "is `parent` a fact this object's metadata states?" — so they share one
+    // gate rather than growing a second copy of `masterDetailCount` +
+    // `readsParentRoot`.
+    //
+    // What they do NOT share is the CONSEQUENCE, and the message has to name
+    // the right one or it prescribes the wrong fix (the same reason #4811's
+    // null-guard gate passes its outcome in explicitly instead of inferring
+    // it). The two runtimes answer an unbindable `parent` differently:
+    // `readonlyWhen` fails CLOSED (#4889 — an unbound scope root resolves to
+    // LOCKED, so the field becomes unwritable forever), while `requiredWhen`
+    // REFUSES the write (ADR-0137 D2 — it was fail-OPEN until then, #4977)
+    // wherever the predicate reads `parent`. Either way the declaration is
+    // unusable, and this gate is where the author meets it instead of the
+    // first write in production.
+    //
+    // `visibleWhen` (no server-enforced `parent` binding of its own) keeps
+    // its verdict untouched.
+    // Destructured in the loop head on purpose: both predicate slots stay
+    // LITERAL member reads (`f.readonlyWhen` / `f.requiredWhen`) rather than a
+    // computed `f[key]`, so the #5017 meta-test's source scan still sees every
+    // key this rule reads and can still check it against `FieldSchema`. An
+    // indexed read here would have disarmed that scan silently.
+    for (const [slot, raw, consequence] of [
+      ['readonlyWhen', f.readonlyWhen, `the field would be locked on every write`],
+      ['requiredWhen', f.requiredWhen, `writes would be refused — the predicate faults wherever it reads \`parent\`, and the server refuses a write whose requirement it cannot evaluate`],
+    ] as const) {
+      const source = celSourceOf(raw);
+      if (masters === undefined || masters === 1 || !source || !readsParentRoot(source)) continue;
+      issues.push({
+        where: `${locus} · field '${fname}' ${slot}`,
+        message:
+          `\`${slot}\` reads \`parent\`, but object '${objectName}' declares ` +
+          `${masters === 0 ? 'no' : `${masters}`} \`master_detail\` relationship${masters === 1 ? '' : 's'} — ` +
+          `so the server has no header record to bind as \`parent\` and ${consequence}. ` +
+          (masters === 0
+            ? `Declare the owning relationship as \`Field.masterDetail('<master>')\`, or rewrite the predicate against \`record\`.`
+            : `\`parent\` needs exactly one master; name the header explicitly through \`record.<fk>\` state instead, or model the extra relationship as a \`lookup\`.`),
+        source,
+        severity: 'error',
+      });
+    }
+    // #4811 — `requiredWhen` is the one field-level slot that meets the
+    // null-guard gate's totality criterion: `evaluateValidationRules`
+    // evaluates it against the SAME `materializeDeclaredFields`-merged
+    // record the object's validation rules see. It is also the surface
+    // where an unguarded predicate used to hurt most quietly — a faulting
+    // `requiredWhen` was fail-OPEN, so the field was simply never required
+    // and the write sailed through. Since ADR-0137 D2 it refuses the write
+    // (`rule-validator.ts`: "failed to evaluate … — write rejected"), the
+    // same outcome as a validation rule's since #4761, so it takes the
+    // `'fail-closed'` clause below.
+    //
+    // `readonlyWhen` is still NOT included even though it sits on the same
+    // field — but no longer because its binding is sparse. Since #6454
+    // `readonlyWhenBindings` runs both roots through
+    // `materializeDeclaredFields`, so `!= null` IS the right prescription
+    // there now; what holds the wiring back is clause 3 of the #4953 ruling
+    // (both server-side seams first — the flow trigger-record half is
+    // outstanding). When it is wired it needs `'fail-closed'`, like
+    // `requiredWhen` above: a faulting `readonlyWhen` refuses the write since
+    // ADR-0137 D2 too. `visibleWhen` has no record-scoped total binding of
+    // its own. See the surface ledger in
+    // `validate-null-guards.ts`.
+    //
+    // [#34196] `requiredWhen` is evaluated inside the validation-rule pass,
+    // so it judges the same injected columns a validation rule does
+    // (`ruleSiteNullableIndex`, [#41005] the `_sync_` columns included).
+    checkNullGuards(
+      `${locus} · field '${fname}' requiredWhen`,
+      `field '${fname}' requiredWhen`,
+      f.requiredWhen,
+      objectName,
+      'fail-closed',
+      {},
+      { nullable: ruleSiteNullableIndex },
+    );
+    // [#20078] The two field-rule slots the server evaluates on a write are
+    // never hydrated, so a read THROUGH a reference field faults there on
+    // every row and, since ADR-0137 D2, refuses the write. Refused here, with
+    // the seam that does read one hop (a `validations[]` rule) as the repair.
+    // Literal member reads, like the `parent` gate above, for the #5017 scan.
+    for (const [slot, raw] of [
+      ['requiredWhen', f.requiredWhen],
+      ['readonlyWhen', f.readonlyWhen],
+    ] as const) {
+      refuseFieldTraversal(`${locus} · field '${fname}' ${slot}`, slot, raw, fieldRuleHolders);
+    }
+    // [ADR-0113 D1, as amended] A `required` field's own `visibleWhen` is a
+    // server concept now: the write path judges the requirement by it
+    // (`rule-validator.ts`, `evaluateRequiredWhenShown`) with the field-rule
+    // slots' binding, and a fault there counts as SHOWN. Two shapes the author
+    // can see at build time keep the field required where the form hides it,
+    // so both are WARNINGS, never refusals — the field keeps the requirement
+    // it had before the amendment, nothing gets worse:
+    //
+    //  - a read THROUGH a reference field: never hydrated at the field level,
+    //    so it faults on every row (the roots the server cannot bind —
+    //    `features`, `app`, `page`, the acting user — are already refused for
+    //    every field `visibleWhen` above, `FIELD_RULE_BOUND_ROOTS`);
+    //  - `storage.notNull`: the column refuses the null the waiver admits, so
+    //    a record outside the condition still cannot be created. A parse
+    //    refusal like the `requiredWhen` rider's would break every pre-17
+    //    source the `field-required-notnull-explicit` conversion stamped.
+    // Literal member reads, like the gates above, for the #5017 scan.
+    if (f.required === true && f.visibleWhen != null) {
+      const visibleWhere = `${locus} · field '${fname}' visibleWhen`;
+      refuseFieldTraversal(visibleWhere, 'visibleWhen', f.visibleWhen, fieldRuleHolders, 'warning');
+      if ((f.storage as AnyRec | undefined)?.notNull === true) {
+        issues.push({
+          where: visibleWhere,
+          message:
+            `Field '${fname}' is \`required\` with a \`visibleWhen\`, so a write the predicate hides it on ` +
+            `does not need it (ADR-0113 D1) — but it also declares \`storage.notNull: true\`, and the column ` +
+            `refuses that null: a record outside the condition still cannot be created. Drop ` +
+            `\`storage.notNull\` (the write contract alone keeps shown rows filled), or drop \`visibleWhen\` ` +
+            `if the field applies to every record.`,
+          source: celSourceOf(f.visibleWhen) ?? '',
+          severity: 'warning',
+        });
+      }
+      // A `formula` the predicate reads that the form cannot compute: the
+      // form shows the field and keeps it required, and the server either
+      // cannot compute it either (required on every write) or computes it
+      // and can waive the field (`required-visible-when-formula-issue.ts`).
+      // A formula the form computes draws nothing: both sides agree.
+      const formulaRead = objectName ? requiredVisibleWhenFormulaIssue(objectName, fname, f, fieldDefs) : undefined;
+      if (formulaRead) issues.push(formulaRead);
+    }
+  };
+
   // [#32529] The object's position in `objects`, which is its position in
   // `typedObjects` too (the served body the stored-expression member reads).
   let objectPosition = -1;
@@ -4410,278 +4840,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       }
     }
     for (const [fname, f] of fieldList) {
-      // [#22032, pass 2] NOT fenced on an object write: the field-rule slots
-      // below — the four slots' root verdict, the `parent` gate, the
-      // `requiredWhen` null guard and the traversal refusal — are the pass the
-      // object save door runs, at the build's own position in this walk, so
-      // the door's findings and their order are the build's. The per-option
-      // `visibleWhen` loop between them joined the door in pass 3; no slot of
-      // this walk is fenced any more.
-      //
-      // Field-level conditional rules are server-enforced (rule-validator) and
-      // record-scoped — a bare ref silently fails the rule (required/readonly
-      // not enforced = data-integrity hole). #1928 class, same as actions.
-      //
-      // [#22227] `settledWhen` — a `date` / `datetime` deadline's settle
-      // predicate (objectui#11815 ruling D) — is the fifth slot, judged exactly
-      // as `visibleWhen` is: the `record`-scoped `check` (it parses, it reads
-      // `record.<field>` and never a bare field, the field exists) and the
-      // root verdict over FIELD_RULE_BOUND_ROOTS. Like `visibleWhen` it is
-      // display only, so the server-side gates further down (the `parent`
-      // gate, the null guard, the traversal refusal) do not apply to it.
-      //
-      // [#36806] `uiReadonlyWhen` — the console hand lock (ruling 7180466652,
-      // the two-tier field-lock model) — is the sixth slot, judged as
-      // `readonlyWhen` is at this site: the `record`-scoped `check` and the
-      // root verdict over FIELD_RULE_BOUND_ROOTS (the spec gives it the same
-      // scope). No server ever evaluates it, so a fault has no judge but this
-      // pass (ADR-0137 D2): the console locks the field and the edit dialog
-      // refuses to submit. Display only as far as the write path goes, so it
-      // carries no write gate and the server-side gates further down (the
-      // `parent` gate, the null guard, the traversal refusal) do not apply.
-      for (const key of ['requiredWhen', 'readonlyWhen', 'visibleWhen', 'settledWhen', 'uiReadonlyWhen'] as const) {
-        const where = `object '${objectName}' · field '${fname}' ${key}`;
-        const raw = (f as AnyRec)[key];
-        // [#13935] Verdict FIRST, emitted second. `check` needs to know which
-        // root this rule has claimed so the two partitions stay disjoint; the
-        // push order below is the pre-#13935 one.
-        const verdict = fieldRuleRootVerdict(key, raw);
-        // [#29904] Only the two slots the server judges a write by fail closed
-        // (ADR-0137 D2); `visibleWhen` / `settledWhen` are display only.
-        const writeGate = key === 'requiredWhen' || key === 'readonlyWhen' ? faultOutcomeOf({ kind: 'field write rule' }) : undefined;
-        check(where, raw, objectName, 'record', verdict !== null, undefined, undefined, undefined, writeGate);
-        if (verdict) {
-          issues.push({ where, message: verdict.message, source: verdict.source, severity: 'error' });
-        }
-      }
-      // [#22228] The field's cell formatting rules — `conditionalFormatting`,
-      // each `{ condition, style }` (the list view's own rule element). Each
-      // condition is judged by the `record`-scoped `check` with `value` named
-      // as a root this surface binds (it parses, it reads `record.<field>`
-      // and never a bare field, the field exists), plus this surface's own
-      // root verdict: `value` and `record` only. Display only, like
-      // `visibleWhen`, so none of the write-path gates below (the `parent`
-      // gate, the null guard, the traversal refusal) applies. Not fenced on an
-      // object write: the object save door runs this pass too, at this
-      // position.
-      //
-      // `f.conditionalFormatting` is read LITERALLY so #5017's source scan
-      // checks it against `FieldSchema`, and so is each rule's `condition`.
-      // The index is the rule's position as authored — the location names it.
-      const cellRules: readonly unknown[] = Array.isArray(f.conditionalFormatting) ? f.conditionalFormatting : [];
-      for (const [ri, entry] of [...cellRules].entries()) {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-        const cellRule = entry as AnyRec;
-        const location = `conditionalFormatting[${ri}].condition`;
-        const where = `object '${objectName}' · field '${fname}' ${location}`;
-        const raw: unknown = cellRule.condition;
-        const ruleSource = celSourceOf(raw);
-        const verdict = ruleSource ? fieldFormattingRootIssue(location, ruleSource) : null;
-        check(where, raw, objectName, 'record', verdict !== null, undefined, undefined, FIELD_FORMATTING_SURFACE_ROOTS);
-        if (verdict) {
-          issues.push({ where, message: verdict.message, source: ruleSource!, severity: 'error' });
-        }
-      }
-      // [commit e9b526597] Per-OPTION `visibleWhen` — a `select`/`multiselect`/`radio`
-      // option's own predicate (`SelectOptionSchema.visibleWhen`,
-      // `field.zod.ts:143`). It had no traversal here at all, so the whole
-      // option surface reached compile, validate and run time unvalidated:
-      // a bare field ref (`country == 'cn'`) or a reference to a field that
-      // does not exist produced no build error, and the option then simply
-      // never offered itself.
-      //
-      // Deliberately checked on the SAME `record` scope as the field-level
-      // slots, and that is the whole of the difference between the two faces
-      // after commit e9b526597: `current_user` is a declared root platform-wide (ADR-0068
-      // D1), so it passes here — options resolve through
-      // `resolveCascadingOptions` against the host's predicate scope, which
-      // binds it (ADR-0068 / objectui#2284), and the showcase's
-      // `'org_admin' in current_user.positions` is the pinned legal usage — while
-      // `checkFieldRuleRoot` above rejects it one level up, where nothing
-      // binds it. Same helper, two verdicts, because the two surfaces have two
-      // evaluators; neither verdict is a side effect of a shared root list.
-      //
-      // [#22157] …and the option has a root verdict of its own, over the roots
-      // the SERVER's option check binds (`optionVisibleWhenRootIssue`). The
-      // shared root list (`SCOPE_ROOTS`) let every platform-wide root through
-      // here, `parent` among them, though `evaluateOptionVisibility` binds only
-      // `record`, `previous` and the acting user: such a predicate faulted on
-      // every write that picked the option and was admitted unchecked. So the
-      // two surfaces now differ by exactly what their evaluators bind: this
-      // one accepts the acting user and refuses `parent`, the field-rule slots
-      // the other way round. [#22274] The same verdict judges the members of
-      // `ctx` and `os`, which the option check fills with `user` only, and
-      // [#22394] the acting user's own members under all four of its spellings,
-      // held to what `EvalUserSchema` declares AND the option check binds.
-      //
-      // [#22032, pass 3] NOT fenced on an object write: the option's `check`,
-      // its root verdict (#22157) and its traversal refusal are the pass the
-      // object save door runs, at the build's own position in this walk, so the
-      // door's findings and their order are the build's — the `current_user`
-      // acceptance above included. See
-      // {@link StackExpressionOptions.runtimeWriteType}.
-      for (const [oi, opt] of recordsOf(f.options).entries()) {
-        const label = typeof opt.value === 'string' ? `'${opt.value}'` : `#${oi}`;
-        const optionWhere = `object '${objectName}' · field '${fname}' option ${label} visibleWhen`;
-        // [#29904] Fail-closed on the write path (ADR-0137 D2, #22402): a fault
-        // refuses every write that picks this option.
-        check(optionWhere, opt.visibleWhen, objectName, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'option visibleWhen' }));
-        // [#22157] After `check`, before the traversal refusal: every root this
-        // verdict judges is declared in the strict env, so `check` never
-        // reports a bare reference to it and the two stay disjoint.
-        const optionSource = celSourceOf(opt.visibleWhen);
-        const verdict = optionSource ? optionVisibleWhenRootIssue(objectName, fname, label, optionSource) : null;
-        if (verdict) {
-          issues.push({ where: optionWhere, message: verdict.message, source: optionSource!, severity: 'error' });
-        }
-        // [#20078] An option's predicate is evaluated against the record as
-        // stored — a read through a reference faults, and the server refuses
-        // the write (ADR-0137 D2). `current_user` (and `current_user.can(…)`) is NOT a
-        // record traversal and is not judged here.
-        refuseFieldTraversal(optionWhere, 'option visibleWhen', opt.visibleWhen, optionHolders);
-      }
-      // [#4889] A `parent`-scoped `readonlyWhen` is a SERVER-enforced lock:
-      // the write path resolves the object's master-detail header and binds it
-      // as `parent`. That binding exists only when the object declares exactly
-      // ONE `master_detail` relationship. With none — or with two, where the
-      // metadata does not say which one "the parent" is — the predicate can
-      // never evaluate, and the runtime then holds the field LOCKED forever (it
-      // will not wave a declared lock through just because it could not be
-      // checked). The metadata already contains everything needed to see that
-      // at build time, so it is decided here rather than discovered as an
-      // unwritable field in production — PD #12, declared rather than guessed.
-      //
-      // [#4977] Extended to `requiredWhen`, which the server enforces from the
-      // same declaration site through the same evaluator and which gained its
-      // own `parent` binding in the same issue. The two slots ask ONE question —
-      // "is `parent` a fact this object's metadata states?" — so they share one
-      // gate rather than growing a second copy of `masterDetailCount` +
-      // `readsParentRoot`.
-      //
-      // What they do NOT share is the CONSEQUENCE, and the message has to name
-      // the right one or it prescribes the wrong fix (the same reason #4811's
-      // null-guard gate passes its outcome in explicitly instead of inferring
-      // it). The two runtimes answer an unbindable `parent` differently:
-      // `readonlyWhen` fails CLOSED (#4889 — an unbound scope root resolves to
-      // LOCKED, so the field becomes unwritable forever), while `requiredWhen`
-      // REFUSES the write (ADR-0137 D2 — it was fail-OPEN until then, #4977)
-      // wherever the predicate reads `parent`. Either way the declaration is
-      // unusable, and this gate is where the author meets it instead of the
-      // first write in production.
-      //
-      // `visibleWhen` (no server-enforced `parent` binding of its own) keeps
-      // its verdict untouched.
-      // Destructured in the loop head on purpose: both predicate slots stay
-      // LITERAL member reads (`f.readonlyWhen` / `f.requiredWhen`) rather than a
-      // computed `f[key]`, so the #5017 meta-test's source scan still sees every
-      // key this rule reads and can still check it against `FieldSchema`. An
-      // indexed read here would have disarmed that scan silently.
-      for (const [slot, raw, consequence] of [
-        ['readonlyWhen', f.readonlyWhen, `the field would be locked on every write`],
-        ['requiredWhen', f.requiredWhen, `writes would be refused — the predicate faults wherever it reads \`parent\`, and the server refuses a write whose requirement it cannot evaluate`],
-      ] as const) {
-        const source = celSourceOf(raw);
-        if (masters === 1 || !source || !readsParentRoot(source)) continue;
-        issues.push({
-          where: `object '${objectName}' · field '${fname}' ${slot}`,
-          message:
-            `\`${slot}\` reads \`parent\`, but object '${objectName}' declares ` +
-            `${masters === 0 ? 'no' : `${masters}`} \`master_detail\` relationship${masters === 1 ? '' : 's'} — ` +
-            `so the server has no header record to bind as \`parent\` and ${consequence}. ` +
-            (masters === 0
-              ? `Declare the owning relationship as \`Field.masterDetail('<master>')\`, or rewrite the predicate against \`record\`.`
-              : `\`parent\` needs exactly one master; name the header explicitly through \`record.<fk>\` state instead, or model the extra relationship as a \`lookup\`.`),
-          source,
-          severity: 'error',
-        });
-      }
-      // #4811 — `requiredWhen` is the one field-level slot that meets the
-      // null-guard gate's totality criterion: `evaluateValidationRules`
-      // evaluates it against the SAME `materializeDeclaredFields`-merged
-      // record the object's validation rules see. It is also the surface
-      // where an unguarded predicate used to hurt most quietly — a faulting
-      // `requiredWhen` was fail-OPEN, so the field was simply never required
-      // and the write sailed through. Since ADR-0137 D2 it refuses the write
-      // (`rule-validator.ts`: "failed to evaluate … — write rejected"), the
-      // same outcome as a validation rule's since #4761, so it takes the
-      // `'fail-closed'` clause below.
-      //
-      // `readonlyWhen` is still NOT included even though it sits on the same
-      // field — but no longer because its binding is sparse. Since #6454
-      // `readonlyWhenBindings` runs both roots through
-      // `materializeDeclaredFields`, so `!= null` IS the right prescription
-      // there now; what holds the wiring back is clause 3 of the #4953 ruling
-      // (both server-side seams first — the flow trigger-record half is
-      // outstanding). When it is wired it needs `'fail-closed'`, like
-      // `requiredWhen` above: a faulting `readonlyWhen` refuses the write since
-      // ADR-0137 D2 too. `visibleWhen` has no record-scoped total binding of
-      // its own. See the surface ledger in
-      // `validate-null-guards.ts`.
-      //
-      // [#34196] `requiredWhen` is evaluated inside the validation-rule pass,
-      // so it judges the same injected columns a validation rule does
-      // (`ruleSiteNullableIndex`, the `_sync_` columns left out).
-      checkNullGuards(
-        `object '${objectName}' · field '${fname}' requiredWhen`,
-        `field '${fname}' requiredWhen`,
-        f.requiredWhen,
+      judgeFieldRules(fname, f, {
         objectName,
-        'fail-closed',
-        {},
-        { nullable: ruleSiteNullableIndex },
-      );
-      // [#20078] The two field-rule slots the server evaluates on a write are
-      // never hydrated, so a read THROUGH a reference field faults there on
-      // every row and, since ADR-0137 D2, refuses the write. Refused here, with
-      // the seam that does read one hop (a `validations[]` rule) as the repair.
-      // Literal member reads, like the `parent` gate above, for the #5017 scan.
-      for (const [slot, raw] of [
-        ['requiredWhen', f.requiredWhen],
-        ['readonlyWhen', f.readonlyWhen],
-      ] as const) {
-        refuseFieldTraversal(`object '${objectName}' · field '${fname}' ${slot}`, slot, raw, fieldRuleHolders);
-      }
-      // [ADR-0113 D1, as amended] A `required` field's own `visibleWhen` is a
-      // server concept now: the write path judges the requirement by it
-      // (`rule-validator.ts`, `evaluateRequiredWhenShown`) with the field-rule
-      // slots' binding, and a fault there counts as SHOWN. Two shapes the author
-      // can see at build time keep the field required where the form hides it,
-      // so both are WARNINGS, never refusals — the field keeps the requirement
-      // it had before the amendment, nothing gets worse:
-      //
-      //  - a read THROUGH a reference field: never hydrated at the field level,
-      //    so it faults on every row (the roots the server cannot bind —
-      //    `features`, `app`, `page`, the acting user — are already refused for
-      //    every field `visibleWhen` above, `FIELD_RULE_BOUND_ROOTS`);
-      //  - `storage.notNull`: the column refuses the null the waiver admits, so
-      //    a record outside the condition still cannot be created. A parse
-      //    refusal like the `requiredWhen` rider's would break every pre-17
-      //    source the `field-required-notnull-explicit` conversion stamped.
-      // Literal member reads, like the gates above, for the #5017 scan.
-      if (f.required === true && f.visibleWhen != null) {
-        const visibleWhere = `object '${objectName}' · field '${fname}' visibleWhen`;
-        refuseFieldTraversal(visibleWhere, 'visibleWhen', f.visibleWhen, fieldRuleHolders, 'warning');
-        if ((f.storage as AnyRec | undefined)?.notNull === true) {
-          issues.push({
-            where: visibleWhere,
-            message:
-              `Field '${fname}' is \`required\` with a \`visibleWhen\`, so a write the predicate hides it on ` +
-              `does not need it (ADR-0113 D1) — but it also declares \`storage.notNull: true\`, and the column ` +
-              `refuses that null: a record outside the condition still cannot be created. Drop ` +
-              `\`storage.notNull\` (the write contract alone keeps shown rows filled), or drop \`visibleWhen\` ` +
-              `if the field applies to every record.`,
-            source: celSourceOf(f.visibleWhen) ?? '',
-            severity: 'warning',
-          });
-        }
-        // A `formula` the predicate reads that the form cannot compute: the
-        // form shows the field and keeps it required, and the server either
-        // cannot compute it either (required on every write) or computes it
-        // and can waive the field (`required-visible-when-formula-issue.ts`).
-        // A formula the form computes draws nothing: both sides agree.
-        const formulaRead = objectName ? requiredVisibleWhenFormulaIssue(objectName, fname, f, fieldDefs) : undefined;
-        if (formulaRead) issues.push(formulaRead);
-      }
+        locus: `object '${objectName}'`,
+        masters,
+        optionHolders,
+        fieldRuleHolders,
+        fieldDefs,
+      });
       judgeFieldFormula(fname, f, { objectName, optionFields: optionFieldNames, fieldDefs });
     }
     // [#33100] A formula that reads its own value, itself or through the
@@ -4787,12 +4953,42 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const extensionOptionFields = [...fieldDefs]
       .filter(([, def]) => declaresOptionsOnceServed(def))
       .map(([n]) => n);
+    // [#41004] What the field-rule pass ({@link judgeFieldRules}) reads off
+    // the target, built as the object walk builds it, over the target AS
+    // SERVED (a `master_detail` or a reference an extension adds is the
+    // registry's too). A target the stack does not declare has no body here:
+    // its `master_detail` count is unknown, so the `parent` gate is skipped,
+    // and it has no field types, so no traversal is judged through it.
+    const extensionMasters = servedTarget ? masterDetailCount(servedTarget) : undefined;
+    const extensionTypes = fieldTypeIndex.get(target);
+    const extensionMaster = servedTarget && extensionMasters === 1 ? singleMasterOf(servedTarget) : undefined;
+    const extensionMasterTypes = extensionMaster ? fieldTypeIndex.get(extensionMaster) : undefined;
+    const extensionOptionHolders: FieldTraversalHolder[] = extensionTypes
+      ? [
+          { root: 'record', types: extensionTypes, owner: target },
+          { root: 'previous', types: extensionTypes, owner: target },
+        ]
+      : [];
+    const extensionFieldRuleHolders: FieldTraversalHolder[] = extensionMaster && extensionMasterTypes
+      ? [...extensionOptionHolders, { root: 'parent', types: extensionMasterTypes, owner: extensionMaster }]
+      : extensionOptionHolders;
     for (const { path: entryPath, fields: added, validations: rules, stored } of entries) {
       // [#33494] A stored entry is another package's, already published: folded
       // in above, judged on its own write, never located here.
       if (stored) continue;
       for (const f of added) {
         const fname = typeof f.name === 'string' ? f.name : '?';
+        // [#41004] The field-rule pass first, then the field-formula pass, the
+        // order the object walk runs them in, located at the entry
+        // (`object 'T' · objectExtensions[0] · field 'F' requiredWhen`).
+        judgeFieldRules(fname, f, {
+          objectName: target,
+          locus: `object '${target}' · ${entryPath}`,
+          masters: extensionMasters,
+          optionHolders: extensionOptionHolders,
+          fieldRuleHolders: extensionFieldRuleHolders,
+          fieldDefs,
+        });
         judgeFieldFormula(fname, f, {
           objectName: target,
           optionFields: extensionOptionFields,
@@ -4989,19 +5185,24 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // A lifecycle hook's `condition` skips the handler when false; it is
   // evaluated against the record, so a bare ref silently makes the hook
   // run on every record (or never) instead of the intended subset.
+  // A read THROUGH a reference field faults on every write that sets it
+  // ({@link hookConditionTraversalIssues}).
+  const hookReferences = buildHookConditionReferenceIndex(servedObjects, fieldTypeIndex);
   for (const hook of objectWrite ? [] : recordsOf(stack.hooks)) {
     const hookName = (hook.name as string) ?? '?';
     // [#33246] Only a hook whose every event reads a stamped stored row may
     // leave out an ordering over `created_at` / `updated_at`
-    // ({@link hookReadsStampedRow}): not on `beforeInsert`, `beforeFind` or
-    // `afterFind`.
-    const stampedComparisons = hookReadsStampedRow(hook.events);
+    // ({@link hookReadsStampedRow}): not on `beforeFind`, `afterFind` or,
+    // [#34194], a `beforeInsert` below the stamp's priority.
+    const stampedComparisons = hookReadsStampedRow(hook.events, hook.priority);
     // [#33435] …and every hook judges the injected columns a stored row can
-    // hold `null` in, and a `beforeInsert` one the stamped timestamps too.
+    // hold `null` in, and, [#41856] on every event, the stamped timestamps
+    // too, as the door does: arithmetic and a `previous.` read on an
+    // after-stamp hook were accepted at the build and refused at the door.
     const hookNullGuards = {
       stampedComparisons,
       nullable: flowHookNullableIndex,
-      beforeStamp: hookRunsBeforeStamp(hook.events),
+      stampedColumns: true,
     };
     // [#33529] On a read event the bare-reference finding is worded for it,
     // and on read events alone the read-event pass refuses every record read,
@@ -5010,6 +5211,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const guardNulls = !hookRunsOnReadEventsOnly(hook.events);
     if (typeof hook.object === 'string') {
       check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${hook.object}) condition`, celSourceOf(hook.condition), hook.object, hookReferences));
       // #4763 — the third instance the issue found lived on exactly this path.
       if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
@@ -5046,6 +5248,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const target of targets) {
       const mark = issues.length;
       check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (guardNulls) issues.push(...hookConditionTraversalIssues(`hook '${hookName}' (${target}) condition`, celSourceOf(hook.condition), target, hookReferences));
       if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${target}) condition`,
         `hook '${hookName}' condition`,
@@ -5080,6 +5283,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` reads a record field it does not carry, off an object write,
   // like the hook `condition` walk above.
   if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
+  if (!objectWrite) issues.push(...hookConditionScopeIssues(stack));
 
   // [#24798] The bulk `confirmText` template slots: an object's own
   // `listViews` on every run (an object write included — they are the

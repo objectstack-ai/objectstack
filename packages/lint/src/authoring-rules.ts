@@ -164,6 +164,7 @@ import { validateRuleCompilability } from './validate-rule-compilability.js';
 import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
+import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
 import { validateRuleSchemaFormats } from './validate-rule-schema-formats.js';
 import { validateValidationRuleOptionLabels } from './validate-validation-rule-option-labels.js';
@@ -2368,6 +2369,25 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['seed'],
     run: (stack, ctx) => validateSeedRecordKeys(stack, objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects),
   },
+  // [#41938] A seed record of an `upsert` or `update` dataset that repeats the
+  // key of an earlier record (`seed-record-key-repeated`). The load read the
+  // object's rows once, before the dataset, so `upsert` inserted both records
+  // as two rows for one key with a success receipt, and every replay wrote
+  // both over the one row the key finds. The load now keeps the first and
+  // refuses the rest; this rule refuses the dataset when it is published.
+  // `ignore` (the default) never writes a matched row and is not judged. GATING on all three commands and
+  // on the runtime `seed` door. Reads the dataset's own records alone, so it
+  // judges a `seed` write at the door exactly as on the CLI.
+  {
+    name: 'validateSeedRepeatedKeys',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-seed-repeated-keys.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['seed'],
+    run: (stack) => validateSeedRepeatedKeys(stack),
+  },
   // An active state machine with no (or an empty) `initialStates`: a record
   // can be born in any state, and a `''` target can never land (the engine
   // refuses emptying a set state without an entry contract). Gating: the
@@ -3187,7 +3207,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_ONLY,
     surfaceReason: RUNTIME_OBJECT_ADVISORY_VOLUME,
     run: (stack) =>
-      lintInlineEditBulk(Array.isArray(stack.objects) ? (stack.objects as unknown[]) : []).map((f) => ({
+      lintInlineEditBulk(Array.isArray(stack.objects) ? (stack.objects as unknown[]) : [], { stack }).map((f) => ({
         severity: f.severity === 'suggestion' ? ('info' as const) : f.severity,
         rule: f.rule,
         where: f.where,

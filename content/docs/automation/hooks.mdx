@@ -145,6 +145,17 @@ Because `record` now means the record's *state*, `record.done == true` alone is 
 on **every** update of an already-done row. If you wrote a condition under the old
 payload semantics expecting "the write that changed it", add the `previous` half.
 
+**Only `record` and `previous` are bound.** The acting user is not in scope under any
+spelling (`current_user`, `user`, `ctx.user`), nor is any other root, so `os build` and the
+publish gate refuse a condition that reads one. Read the user in the hook body (`ctx.user`,
+`undefined` on a system write), or gate on a column the record carries (`record.owner_id`).
+On `beforeInsert` / `afterInsert` `previous` is `null`, and `os build` and the publish gate
+refuse a hook listing either whose condition reads `previous.<field>` outside a guard
+(`previous != null && …`, `previous == null || …`, `has(previous.<field>)`; never
+`previous.<field> != null`). An optional read with a default is accepted too:
+`previous.?<field>.orValue(<default>)`. Keep the `.orValue(…)`: without it the read is an
+optional, not a value to compare.
+
 **A field that can be `null` needs a `!= null` guard before `<`, `>`, `+` and the
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
 the write fails. `os build` and the publish gate refuse the unguarded form. That
@@ -153,9 +164,12 @@ holds for the columns the platform adds as well: `owner_id`, `created_by`,
 a row a system write, a seed or a guest left them empty in, and a `synced` object's
 `_sync_` columns can be `null` too (`_sync_deleted_at` always is, for now), so write
 `record.owner_id != null && record.owner_id > 'a'`. `created_at` and `updated_at`
-are stamped on every stored row and need no guard, except in a `beforeInsert` hook:
-one with a `priority` below 10 runs before the stamp and reads them as `null`, so
-`os build` and the publish gate ask for the guard at every `beforeInsert` hook.
+are stamped on every stored row, so comparing them with `<`, `>` and the rest needs no
+guard, except in a `beforeInsert` hook with a `priority` below 10 (the default is
+100): it runs before the stamp and reads them as `null`, so `os build` and the publish
+gate ask for the guard there. Arithmetic on either column, and any `previous.` read
+(`previous` is `null` on an insert), still need the guard, at `os build` and the publish
+gate alike.
 
 **On `beforeFind` / `afterFind` the condition reads the request, not a record.** A
 read event carries no row: `record` is the read's request, of which `record.ast` (the

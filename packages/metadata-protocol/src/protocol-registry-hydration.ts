@@ -35,7 +35,7 @@ import { installedManifestsOf, isPairOf, isTenantAuthored, itemDiscriminator } f
 import type { InstalledPackageSource } from '@objectstack/metadata-core';
 import { isPackageScopedType } from '@objectstack/core';
 import { PACKAGE_SLOTTED_STORE_TYPES } from '@objectstack/metadata';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { bindStoredRow } from './stored-row-binding.js';
 import { incomingTakesStoredFlowSlot } from './stored-flow-slot.js';
@@ -43,6 +43,7 @@ import { shippingPackageIds } from './protocol-environment-rows.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE, registerStoredPicklistExtension, resyncStoredPicklistExtensions } from './protocol-picklist-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
+import { POSITION_EXTENSION_TYPE, registerStoredPositionExtension, resyncStoredPositionExtensions, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import {
@@ -519,22 +520,6 @@ function declinedStrangerRow(
     return host.declinesStoredRow(type, name, { type, package_id: bound, metadata: data } as never);
 }
 
-/**
- * [#34402 R2, seat L2 7701777582 S3] Retire every copy of an own item's row
- * that an earlier state registered (by name, or in its package's overlay
- * slot), for a type whose own item is not registered: the registry then holds
- * what a restart holds. Answers `true`, the hydrator's "handled" for a row it
- * does not register.
- */
-function retireOwnItemCopies(registry: any, type: string, canonicalType: string, name: string, ownPackage: string, member: string | undefined): true {
-    const stale = registry.getItem?.(type, name, undefined, member);
-    if (isTenantAuthored(stale) && (stale as { _packageId?: unknown })._packageId === ownPackage) {
-        registry.removeOverlayEntry?.(type, name, member);
-    }
-    registry.removePackageOverlaySlots?.(canonicalType, name, member, (id: string) => id === ownPackage);
-    return true;
-}
-
 export class ProtocolRegistryHydrationFacet {
     /**
      * Mirror an object-type overlay write into the in-memory engine
@@ -950,6 +935,15 @@ export class ProtocolRegistryHydrationFacet {
                 (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry, data, options.packageId,
             );
         }
+        // [ADR-0168 D3.2] A `position_extension` row registers as an item of
+        // its type under the position it adjusts (its body carries `extend`,
+        // not `name`), stamped with its pair — an unreadable body included,
+        // which the security catalog reads as such (D4.7).
+        if (canonicalType === POSITION_EXTENSION_TYPE) {
+            return registerStoredPositionExtension(
+                (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry, data, options.packageId,
+            );
+        }
         if (!data || typeof data !== 'object' || !('name' in data)) return false;
         const registry: any = (host.engine as any)?.registry;
         if (!registry || typeof registry.registerItem !== 'function') return false;
@@ -1132,16 +1126,6 @@ export class ProtocolRegistryHydrationFacet {
         // it would wear that other package's envelope. Its reads answer it from
         // its row. ⛔ Those three types, and [#29613] page, app, dataset, doc, book and [#30062] mapping.
         if (declinesBorrowedEnvelope(canonicalType, options.packageId, artifact)) return true;
-        // [#34402 R2, seat L2 7701777582 S3] …and an own item of those types
-        // is not registered either, as on `main`, where it met the shipper's
-        // envelope above. Its reads answer it from its row (R1). Registered,
-        // it stood in the overlay tier the legacy `getItem` reads before the
-        // caller's composite (#41194), so a lookup naming the shipper answered
-        // the own item's body. A copy of it registered before a package
-        // shipped the name (the write-through of its save: by name, or in its
-        // package's slot for a slotted type) is retired, so the registry holds
-        // what a restart holds.
-        if (ownItem && BORROWED_ENVELOPE_DECLINED_TYPES.has(canonicalType)) return retireOwnItemCopies(registry, type, canonicalType, rowName, boundPackageOf(options.packageId)!, bundleMemberOf(type, data));
         // [#32692, ADR-0150 D4] …and for the types {@link judgesRowHolder}
         // names, a row naming a package that holds no item of the name, while
         // two or more other packages hold it, wears no holder's envelope
@@ -1362,7 +1346,7 @@ export class ProtocolRegistryHydrationFacet {
                  */
                 tenantAuthored?: boolean;
             },): Record<string, unknown>[] {
-        if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'view') return [];
+        if (pluralToSingular(type) !== 'view') return [];
         if (!isAggregatedViewContainer(data)) return [];
         const container = data as Record<string, any>;
         const viewObject = host.runtimeViewContainerObject(container);
@@ -1816,9 +1800,16 @@ export class ProtocolRegistryHydrationFacet {
         // like every branch here: the row is already persisted.
         // [#39536] …and its twin, a `picklist_extension` row: its package's
         // contribution to an env-wide list, served on every field bound to it.
-        if (request.type === OBJECT_EXTENSION_TYPE || request.type === PICKLIST_EXTENSION_TYPE) {
+        // [ADR-0168 D3.2] …and `position_extension`: an env-wide adjustment of
+        // an app's position, read by every authorization resolution.
+        if (request.type === OBJECT_EXTENSION_TYPE || request.type === PICKLIST_EXTENSION_TYPE || request.type === POSITION_EXTENSION_TYPE) {
             try {
-                if (request.type === PICKLIST_EXTENSION_TYPE) {
+                if (request.type === POSITION_EXTENSION_TYPE) {
+                    registerStoredPositionExtension(
+                        (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
+                        request.item, request.packageId, request.name,
+                    );
+                } else if (request.type === PICKLIST_EXTENSION_TYPE) {
                     registerStoredPicklistExtension(
                         (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
                         request.item, request.packageId,
@@ -2094,14 +2085,14 @@ export class ProtocolRegistryHydrationFacet {
         // [#28574] An `object_extension` has no shadow, baseline or overlay
         // entry to heal: its rows are `'extend'` contributors. The stored rows
         // that remain say which stay. See {@link resyncStoredObjectExtensions}.
-        if ((PLURAL_TO_SINGULAR[type] ?? type) === OBJECT_EXTENSION_TYPE) {
+        if (pluralToSingular(type) === OBJECT_EXTENSION_TYPE) {
             await host.resyncStoredObjectExtensions(name);
             return;
         }
         // [#39536] Nor has its twin: a `picklist_extension` row is its
         // package's contribution to the list, and the rows that remain say
         // which stay.
-        if ((PLURAL_TO_SINGULAR[type] ?? type) === PICKLIST_EXTENSION_TYPE) {
+        if (pluralToSingular(type) === PICKLIST_EXTENSION_TYPE) {
             try {
                 await resyncStoredPicklistExtensions(
                     (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry, name, {
@@ -2117,9 +2108,27 @@ export class ProtocolRegistryHydrationFacet {
             }
             return;
         }
+        // [ADR-0168 D3.2] Nor has `position_extension`: its rows are items of
+        // their writing packages, and the rows that remain say which stay.
+        if (pluralToSingular(type) === POSITION_EXTENSION_TYPE) {
+            try {
+                await resyncStoredPositionExtensions(
+                    (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry, name, {
+                        activeRows: () => host.findEnvironmentRows('sys_metadata', {
+                            where: { type: POSITION_EXTENSION_TYPE, name, state: 'active' },
+                            context: { isSystem: true },
+                        }),
+                        bodyOf: (row) => host.convertStoredItem(POSITION_EXTENSION_TYPE, storedRowDocument(row)),
+                    },
+                );
+            } catch (error) {
+                host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+            }
+            return;
+        }
         try {
             const registry: any = host.engine.registry;
-            const singular = PLURAL_TO_SINGULAR[type] ?? type;
+            const singular = pluralToSingular(type);
             // The member's discriminator value (the canonical one when none was
             // named), or `undefined` for a type with no members — whose registry
             // calls below are then exactly the calls they always were.

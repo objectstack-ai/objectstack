@@ -282,6 +282,7 @@ export {
     FORWARD_CREDENTIAL_TTL_MS,
     withForwardCredential,
     redeemForwardCredential,
+    forwardCredentialInFlight,
     presentedForwardCredential,
 } from './forward-credential.js';
 export type { ForwardAgentProvenance, ForwardCredentialBinding } from './forward-credential.js';

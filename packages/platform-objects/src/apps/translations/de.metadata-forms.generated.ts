@@ -1487,6 +1487,18 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "columns.prefix": {
         label: "Präfix"
       },
+      "columns.prefix.field": {
+        label: "Feld",
+        helpText: "Das Feld, dessen Wert vor dem Zellenwert angezeigt wird."
+      },
+      "columns.prefix.type": {
+        label: "Darstellung",
+        helpText: "Zeigt den Wert als Abzeichen oder als einfachen Text an.",
+        options: {
+          badge: "Abzeichen",
+          text: "Einfacher Text"
+        }
+      },
       "columns.link": {
         label: "Primärer Link"
       },
@@ -2166,6 +2178,160 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Navigation",
         helpText: "Navigationsbaum – rekursive Struktur"
       },
+      "navigation.type": {
+        label: "Typ",
+        helpText: "Welche Art Menüeintrag dies ist. Sie bestimmt, welche weiteren Einstellungen der Eintrag bietet.",
+        options: {
+          object: "Objekt",
+          dashboard: "Dashboard-Ansicht",
+          page: "Seite",
+          report: "Bericht",
+          url: "Verknüpfung",
+          doc: "Dokument",
+          component: "Komponente",
+          action: "Aktion",
+          group: "Gruppe",
+          separator: "Trennlinie"
+        }
+      },
+      "navigation.id": {
+        label: "Eintrags-ID",
+        helpText: "Innerhalb der App eindeutig, in Kleinbuchstaben als snake_case."
+      },
+      "navigation.label": {
+        label: "Bezeichnung",
+        helpText: "Der angezeigte Text. Leer lassen, um den Namen dessen anzuzeigen, was der Eintrag öffnet."
+      },
+      "navigation.icon": {
+        label: "Symbol",
+        helpText: "Name des Lucide-Symbols (z. B. „users“, „briefcase“)"
+      },
+      "navigation.objectName": {
+        label: "Objekt",
+        helpText: "Das Objekt, dessen Datensätze dieser Eintrag öffnet."
+      },
+      "navigation.viewName": {
+        label: "Ansicht",
+        helpText: "Die Listenansicht, die geöffnet wird. Leer lassen, um die Standardansicht des Objekts zu öffnen."
+      },
+      "navigation.recordId": {
+        label: "Datensatz-ID",
+        helpText: "Öffnet diesen einen Datensatz statt einer Liste."
+      },
+      "navigation.recordMode": {
+        label: "Datensatzmodus",
+        helpText: "Öffnet den Datensatz zum Ansehen oder zum Bearbeiten. Nur zusammen mit einer Datensatz-ID wirksam.",
+        options: {
+          view: "Ansehen",
+          edit: "Bearbeiten"
+        }
+      },
+      "navigation.filters": {
+        label: "Filter",
+        helpText: "Feldwerte, die die geöffnete Liste filtern, anstelle einer gespeicherten Ansicht. Nicht mit einer Ansicht oder Datensatz-ID kombinierbar."
+      },
+      "navigation.runAction": {
+        label: "Aktion beim Öffnen",
+        helpText: "Eine Aktion, deren Dialog sich beim Öffnen der Objektliste öffnet."
+      },
+      "navigation.dashboardName": {
+        label: "Dashboard-Ansicht",
+        helpText: "Die Dashboard-Ansicht, die dieser Eintrag öffnet."
+      },
+      "navigation.pageName": {
+        label: "Seite",
+        helpText: "Die Seite, die dieser Eintrag öffnet."
+      },
+      "navigation.reportName": {
+        label: "Bericht",
+        helpText: "Der Bericht, den dieser Eintrag öffnet. Leer lassen, um die Berichtsliste der App zu öffnen."
+      },
+      "navigation.url": {
+        label: "Adresse (URL)",
+        helpText: "Eine Webadresse (http oder https), eine mailto:-Adresse oder ein App-interner Pfad, der mit / beginnt."
+      },
+      "navigation.target": {
+        label: "Öffnen in",
+        helpText: "Öffnet den Link im selben oder in einem neuen Tab."
+      },
+      "navigation.book": {
+        label: "Buch",
+        helpText: "Das Buch, das geöffnet wird. Ein Buch, ein Dokument oder beides angeben."
+      },
+      "navigation.doc": {
+        label: "Dokument",
+        helpText: "Das Dokument, das geöffnet wird, nach seinem Namen. Mit einem Buch öffnet es sich in diesem Buch."
+      },
+      "navigation.componentRef": {
+        label: "Komponente",
+        helpText: "Die registrierte Komponente, die dieser Eintrag anzeigt (z. B. „metadata:directory“)."
+      },
+      "navigation.actionDef": {
+        label: "Aktion",
+        helpText: "Die Aktion, die beim Klick auf den Eintrag ausgeführt wird, und die Werte, die sie erhält."
+      },
+      "navigation.actionDef.actionName": {
+        label: "Aktionsname",
+        helpText: "Die auszuführende Aktion, über ihren Namen (z. B. \"convert_lead\")."
+      },
+      "navigation.actionDef.params": {
+        label: "Parameter",
+        helpText: "Werte, die die Aktion beim Ausführen erhält. Welche sie liest, entscheidet die Aktion."
+      },
+      "navigation.params": {
+        label: "Parameter",
+        helpText: "Werte, die an die Seite oder Komponente übergeben werden, die dieser Eintrag öffnet."
+      },
+      "navigation.expanded": {
+        label: "Aufgeklappt",
+        helpText: "Ob die Gruppe in der Seitenleiste anfangs geöffnet ist."
+      },
+      "navigation.children": {
+        label: "Untereinträge",
+        helpText: "Die Menüeinträge, die unter diesem verschachtelt sind."
+      },
+      "navigation.renamedFrom": {
+        label: "Frühere IDs",
+        helpText: "Frühere IDs dieser Gruppe. Menüeinträge, die andere Pakete unter einer alten ID hinzufügen, landen weiterhin hier."
+      },
+      "navigation.order": {
+        label: "Reihenfolge",
+        helpText: "Position unter den Einträgen derselben Ebene. Kleinere Zahlen stehen weiter vorn."
+      },
+      "navigation.badge": {
+        label: "Abzeichen",
+        helpText: "Ein kurzer Text oder eine Zahl auf dem Eintrag, etwa „Neu“ oder „3“."
+      },
+      "navigation.badgeVariant": {
+        label: "Abzeichenstil",
+        helpText: "Der Stil des Abzeichens.",
+        options: {
+          default: "Standard",
+          secondary: "Sekundär",
+          destructive: "Warnung",
+          outline: "Umriss"
+        }
+      },
+      "navigation.keywords": {
+        label: "Suchbegriffe",
+        helpText: "Weitere Wörter, mit denen man diesen Eintrag finden kann, etwa sein früherer Name. Nur für die Suche."
+      },
+      "navigation.visible": {
+        label: "Sichtbarkeitsbedingung",
+        helpText: "Zeigt den Eintrag nur, wenn diese Bedingung (CEL) wahr ist."
+      },
+      "navigation.requiredPermissions": {
+        label: "Erforderliche Berechtigungen",
+        helpText: "Die Berechtigungen, die man braucht, um diesen Eintrag zu sehen."
+      },
+      "navigation.requiresObject": {
+        label: "Benötigtes Objekt",
+        helpText: "Blendet den Eintrag aus, solange dieses Objekt nicht installiert ist."
+      },
+      "navigation.requiresService": {
+        label: "Benötigter Dienst",
+        helpText: "Blendet den Eintrag aus, solange dieser Dienst nicht installiert ist."
+      },
       areas: {
         label: "Bereiche",
         helpText: "Einträge in einklappbare Bereiche gruppieren"
@@ -2184,6 +2350,160 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "areas.navigation": {
         label: "Bereichsnavigation"
+      },
+      "areas.navigation.type": {
+        label: "Typ",
+        helpText: "Welche Art Menüeintrag dies ist. Sie bestimmt, welche weiteren Einstellungen der Eintrag bietet.",
+        options: {
+          object: "Objekt",
+          dashboard: "Dashboard-Ansicht",
+          page: "Seite",
+          report: "Bericht",
+          url: "Verknüpfung",
+          doc: "Dokument",
+          component: "Komponente",
+          action: "Aktion",
+          group: "Gruppe",
+          separator: "Trennlinie"
+        }
+      },
+      "areas.navigation.id": {
+        label: "Eintrags-ID",
+        helpText: "Innerhalb der App eindeutig, in Kleinbuchstaben als snake_case."
+      },
+      "areas.navigation.label": {
+        label: "Bezeichnung",
+        helpText: "Der angezeigte Text. Leer lassen, um den Namen dessen anzuzeigen, was der Eintrag öffnet."
+      },
+      "areas.navigation.icon": {
+        label: "Symbol",
+        helpText: "Name des Lucide-Symbols (z. B. „users“, „briefcase“)"
+      },
+      "areas.navigation.objectName": {
+        label: "Objekt",
+        helpText: "Das Objekt, dessen Datensätze dieser Eintrag öffnet."
+      },
+      "areas.navigation.viewName": {
+        label: "Ansicht",
+        helpText: "Die Listenansicht, die geöffnet wird. Leer lassen, um die Standardansicht des Objekts zu öffnen."
+      },
+      "areas.navigation.recordId": {
+        label: "Datensatz-ID",
+        helpText: "Öffnet diesen einen Datensatz statt einer Liste."
+      },
+      "areas.navigation.recordMode": {
+        label: "Datensatzmodus",
+        helpText: "Öffnet den Datensatz zum Ansehen oder zum Bearbeiten. Nur zusammen mit einer Datensatz-ID wirksam.",
+        options: {
+          view: "Ansehen",
+          edit: "Bearbeiten"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "Filter",
+        helpText: "Feldwerte, die die geöffnete Liste filtern, anstelle einer gespeicherten Ansicht. Nicht mit einer Ansicht oder Datensatz-ID kombinierbar."
+      },
+      "areas.navigation.runAction": {
+        label: "Aktion beim Öffnen",
+        helpText: "Eine Aktion, deren Dialog sich beim Öffnen der Objektliste öffnet."
+      },
+      "areas.navigation.dashboardName": {
+        label: "Dashboard-Ansicht",
+        helpText: "Die Dashboard-Ansicht, die dieser Eintrag öffnet."
+      },
+      "areas.navigation.pageName": {
+        label: "Seite",
+        helpText: "Die Seite, die dieser Eintrag öffnet."
+      },
+      "areas.navigation.reportName": {
+        label: "Bericht",
+        helpText: "Der Bericht, den dieser Eintrag öffnet. Leer lassen, um die Berichtsliste der App zu öffnen."
+      },
+      "areas.navigation.url": {
+        label: "Adresse (URL)",
+        helpText: "Eine Webadresse (http oder https), eine mailto:-Adresse oder ein App-interner Pfad, der mit / beginnt."
+      },
+      "areas.navigation.target": {
+        label: "Öffnen in",
+        helpText: "Öffnet den Link im selben oder in einem neuen Tab."
+      },
+      "areas.navigation.book": {
+        label: "Buch",
+        helpText: "Das Buch, das geöffnet wird. Ein Buch, ein Dokument oder beides angeben."
+      },
+      "areas.navigation.doc": {
+        label: "Dokument",
+        helpText: "Das Dokument, das geöffnet wird, nach seinem Namen. Mit einem Buch öffnet es sich in diesem Buch."
+      },
+      "areas.navigation.componentRef": {
+        label: "Komponente",
+        helpText: "Die registrierte Komponente, die dieser Eintrag anzeigt (z. B. „metadata:directory“)."
+      },
+      "areas.navigation.actionDef": {
+        label: "Aktion",
+        helpText: "Die Aktion, die beim Klick auf den Eintrag ausgeführt wird, und die Werte, die sie erhält."
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "Aktionsname",
+        helpText: "Die auszuführende Aktion, über ihren Namen (z. B. \"convert_lead\")."
+      },
+      "areas.navigation.actionDef.params": {
+        label: "Parameter",
+        helpText: "Werte, die die Aktion beim Ausführen erhält. Welche sie liest, entscheidet die Aktion."
+      },
+      "areas.navigation.params": {
+        label: "Parameter",
+        helpText: "Werte, die an die Seite oder Komponente übergeben werden, die dieser Eintrag öffnet."
+      },
+      "areas.navigation.expanded": {
+        label: "Aufgeklappt",
+        helpText: "Ob die Gruppe in der Seitenleiste anfangs geöffnet ist."
+      },
+      "areas.navigation.children": {
+        label: "Untereinträge",
+        helpText: "Die Menüeinträge, die unter diesem verschachtelt sind."
+      },
+      "areas.navigation.renamedFrom": {
+        label: "Frühere IDs",
+        helpText: "Frühere IDs dieser Gruppe. Menüeinträge, die andere Pakete unter einer alten ID hinzufügen, landen weiterhin hier."
+      },
+      "areas.navigation.order": {
+        label: "Reihenfolge",
+        helpText: "Position unter den Einträgen derselben Ebene. Kleinere Zahlen stehen weiter vorn."
+      },
+      "areas.navigation.badge": {
+        label: "Abzeichen",
+        helpText: "Ein kurzer Text oder eine Zahl auf dem Eintrag, etwa „Neu“ oder „3“."
+      },
+      "areas.navigation.badgeVariant": {
+        label: "Abzeichenstil",
+        helpText: "Der Stil des Abzeichens.",
+        options: {
+          default: "Standard",
+          secondary: "Sekundär",
+          destructive: "Warnung",
+          outline: "Umriss"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "Suchbegriffe",
+        helpText: "Weitere Wörter, mit denen man diesen Eintrag finden kann, etwa sein früherer Name. Nur für die Suche."
+      },
+      "areas.navigation.visible": {
+        label: "Sichtbarkeitsbedingung",
+        helpText: "Zeigt den Eintrag nur, wenn diese Bedingung (CEL) wahr ist."
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "Erforderliche Berechtigungen",
+        helpText: "Die Berechtigungen, die man braucht, um diesen Eintrag zu sehen."
+      },
+      "areas.navigation.requiresObject": {
+        label: "Benötigtes Objekt",
+        helpText: "Blendet den Eintrag aus, solange dieses Objekt nicht installiert ist."
+      },
+      "areas.navigation.requiresService": {
+        label: "Benötigter Dienst",
+        helpText: "Blendet den Eintrag aus, solange dieser Dienst nicht installiert ist."
       },
       defaultAgent: {
         label: "Standard-Agent",
@@ -3228,6 +3548,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  position_extension: {
+    label: "Positionserweiterung",
+    description: "Berechtigungssätze, die ein Kunde der Position einer installierten App hinzufügt oder daraus entfernt"
+  },
   capability: {
     label: "Systemberechtigung",
     description: "Eine Berechtigung, die ein Paket definiert; Sie gewähren sie über Berechtigungssätze"
@@ -3350,7 +3674,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       instructions: {
         label: "Anweisungen",
-        helpText: "System-Prompt – sagen Sie dem Agenten, wie er sich verhalten soll und was er tun kann"
+        helpText: "System-Prompt – sagen Sie dem Agenten, wie er sich verhalten soll und was er tun kann",
+        placeholder: "Zum Beispiel: Sie sortieren neue Support-Tickets. Lesen Sie jedes Ticket, legen Sie die Priorität fest und schreiben Sie eine kurze Zusammenfassung für die Person, die es übernimmt."
       },
       model: {
         label: "Modell",
@@ -3371,6 +3696,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       skills: {
         label: "Fähigkeiten",
         helpText: "Namen der Fähigkeiten (Architektur Agent→Fähigkeit→Werkzeug)"
+      },
+      webSearch: {
+        label: "Web Search",
+        helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search."
       },
       writeBack: {
         label: "Write Back",

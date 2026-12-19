@@ -5,7 +5,8 @@
  *
  * The spec's create-seed module says each seed carries placeholder identity
  * (`name` / `label` / object binding) and that "a create flow overrides those
- * from user input". For EVERY entry `listMetadataCreateSeedTypes()` lists, this
+ * from user input"; a type may declare more seed keys as stand-in text
+ * (`createSeedPlaceholders`, objectstack#41697), judged the same way. For EVERY entry `listMetadataCreateSeedTypes()` lists, this
  * file asserts that each placeholder identity the seed carries is either
  * overridden from user input by `buildCreateModeBody` (the author's value, or
  * none — never the seed's) or refused at save (`unsetSeedPlaceholders`, for a
@@ -52,7 +53,8 @@ import '@object-ui/plugin-detail';
  */
 const PLACEHOLDERS: Record<string, Record<string, 'refused' | 'name' | 'omitted' | 'built'>> = {
   action: { name: 'name', label: 'refused' },
-  agent: { name: 'name', label: 'refused' },
+  // `instructions` is the type's declared stand-in text (`createSeedPlaceholders`, objectstack#41697).
+  agent: { name: 'name', label: 'refused', instructions: 'refused' },
   dashboard: { name: 'name', label: 'refused' },
   dataset: { name: 'name', label: 'refused', object: 'refused' },
   email_template: { name: 'name', label: 'refused' },
@@ -108,7 +110,12 @@ describe('every spec create seed: placeholder identity is overridden or refused 
     expect(specSeedPlaceholderObjects().size).toBe(1);
     const types = listMetadataCreateSeedTypes();
     expect(types.length).toBeGreaterThan(0);
-    const listed = Object.fromEntries(types.map((type) => [type, seedPlaceholderKeys(seedOf(type)).sort()]));
+    const listed = Object.fromEntries(
+      types.map((type) => [
+        type,
+        seedPlaceholderKeys(seedOf(type), resolveResourceConfig(type).createSeedPlaceholders).sort(),
+      ]),
+    );
     const expected = Object.fromEntries(
       Object.entries(PLACEHOLDERS).map(([type, keys]) => [type, Object.keys(keys).sort()]),
     );
@@ -119,7 +126,7 @@ describe('every spec create seed: placeholder identity is overridden or refused 
     for (const type of listMetadataCreateSeedTypes()) {
       const seed = seedOf(type);
       const config = resolveResourceConfig(type);
-      const topLevel = new Set(seedPlaceholderKeys(seed));
+      const topLevel = new Set(seedPlaceholderKeys(seed, config.createSeedPlaceholders));
       for (const path of placeholderObjectPaths(seed)) {
         const handled = !!config.createBuildBody || topLevel.has(path);
         expect({ type, path, handled }).toEqual({ type, path, handled: true });

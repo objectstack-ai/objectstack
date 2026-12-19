@@ -627,6 +627,10 @@ export interface AuditPerformerMetadata {
  * `on_behalf_of` is the account, `agent_run_id` is the run. No key names the
  * account as a performer (ADR-0151 D5's refusal stands).
  *
+ * The record-write mirror copies the same keys into its `sys_activity` row's
+ * `metadata`, so the timeline names the agent and the run with the ledger's
+ * vocabulary and never a second one.
+ *
  * `onBehalfOf` is the row's own `user_id` value, so the two sides of rule 4
  * come from one source and never disagree. Answers `undefined` when no
  * performer is named: the principal acted for itself and the row carries none
@@ -663,9 +667,10 @@ export function auditPerformerMetadata(
  * Action name produced from a HookContext.event string.
  *
  * [#21155] Typed by the ledger's record-write vocabulary: these are the rows
- * whose snapshots are a parent record's field map, and the read side
- * (`audit-log-field-redaction.ts`) narrows exactly those. A new record-write
- * action does not compile until that list names it.
+ * whose snapshots are a parent record's field map. The read side
+ * (`audit-log-field-redaction.ts`) narrows them, and every other row naming
+ * a parent object that it does not list as served as written. A new
+ * record-write action does not compile until that list names it.
  */
 function actionFor(event: string): LedgerRecordWriteAction | null {
   if (event === 'afterInsert') return 'create';
@@ -2872,6 +2877,15 @@ export function installAuditWriters(
     const activityMetadata = {
       old: activityOld,
       new: activityNew,
+      // The performer the ledger row records, in the ledger's own keys and by
+      // the same rule (`auditPerformerMetadata`, computed once above): when an
+      // agent wrote for the person in `actor_id` — a test-panel run as the
+      // signed-in person, or a background run as an AI service account
+      // (ADR-0164 D6, ADR-0165 D5) — the timeline row names the agent in
+      // `performed_by` and the run in `agent_run_id`, so the feed can say which
+      // agent and which run instead of crediting the write to the person alone.
+      // A write with no performer carries none of these keys.
+      ...(performer ?? {}),
       ...(impersonatedBy
         ? {
             [IMPERSONATED_BY_KEY]: impersonatedBy,

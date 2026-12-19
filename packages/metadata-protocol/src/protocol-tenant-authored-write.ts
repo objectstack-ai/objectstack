@@ -24,14 +24,14 @@ import {
     // body that CLAIMS to be code-shipped from one that does not.
     isCodeArtifactBody,
 } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ProtocolHost } from './protocol-host.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 
 /** The body of `ObjectStackProtocolImplementation#tenantAuthoredWriteRefusal`; the method's docblock there is its contract. */
 export async function tenantAuthoredWriteRefusal(host: Pick<ProtocolHost, 'overrideWriteVerdict' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'storedFlowBindingAgrees' | 'uninstalledNamedBaseRefusal'>, request: { type: string; name: string; item: unknown; packageId?: string | null }): Promise<Error | null> {
     const folded = canonicalizeMetaRequestType(request);
-    const singular = PLURAL_TO_SINGULAR[folded.type] ?? folded.type;
+    const singular = pluralToSingular(folded.type);
     if (singular !== 'flow') return null;
     const shipped = host.packagedArtifactOwner(folded) !== undefined;
     // [#28412, ADR-0146 D2 / D9] Rule 1's lock does not apply to the

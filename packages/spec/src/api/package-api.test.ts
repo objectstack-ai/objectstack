@@ -624,10 +624,10 @@ describe('package-rollback-response retirement (ruled: it described the wrong op
  * Everything else is held equal on purpose: what separates them has to be the
  * stage, so a failure below can only be about the stage.
  */
-// `source` is the record's origin (every row carries one, #23972); `writable`
-// and `disableable` are the served row's verdicts, which the record schemas do
-// not declare and strip, so one fixture serves both.
-const LIFECYCLE = { source: 'code', status: 'installed', enabled: true, writable: false, disableable: false } as const;
+// `source` is the record's origin (every row carries one, #23972); `writable`,
+// `disableable` and `uninstallable` are the served row's verdicts, which the
+// record schemas do not declare and strip, so one fixture serves both.
+const LIFECYCLE = { source: 'code', status: 'installed', enabled: true, writable: false, disableable: false, uninstallable: false } as const;
 const MANIFEST_BASE = {
   id: 'com.acme.stage', namespace: 'stage', version: '1.0.0', type: 'app', scope: 'project',
   name: 'Stage Fixture',
@@ -729,6 +729,52 @@ describe('the served installed-package row declares `disableable`', () => {
   it('is not part of the registry RECORD: the record schemas strip it', () => {
     expect(InstalledPackageSchema.parse(GLOB_ROW)).not.toHaveProperty('disableable');
     expect(AssembledInstalledPackageSchema.parse(ASSEMBLED_ROW)).not.toHaveProperty('disableable');
+  });
+});
+
+// [#40333] The uninstall door's verdict, served beside the other two and declared
+// the same way. Independent of `writable`: the organization customization
+// package (ADR-0146 D3) is `writable: true` and `uninstallable: false`.
+describe('the served installed-package row declares `uninstallable`', () => {
+  it('requires a boolean `uninstallable` on either stage', () => {
+    for (const row of [GLOB_ROW, ASSEMBLED_ROW]) {
+      expect(InstalledPackageAtEitherStageSchema.safeParse(row).success).toBe(true);
+      const { uninstallable: _omitted, ...bare } = row;
+      expect(InstalledPackageAtEitherStageSchema.safeParse(bare).success).toBe(false);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, uninstallable: 'yes' }).success).toBe(false);
+    }
+  });
+
+  it('declares it on BOTH stage branches, beside `writable` and `disableable`', () => {
+    for (const branch of InstalledPackageAtEitherStageSchema.options) {
+      expect(Object.keys(branch.shape)).toEqual(expect.arrayContaining(['writable', 'disableable', 'uninstallable']));
+    }
+  });
+
+  it('keeps `uninstallable: false` beside `writable: true` — never derived from `writable`', () => {
+    const parsed = InstalledPackageAtEitherStageSchema.parse({ ...GLOB_ROW, writable: true, disableable: false, uninstallable: false });
+    expect(parsed).toMatchObject({ writable: true, disableable: false, uninstallable: false });
+  });
+
+  it('is not part of the registry RECORD: the record schemas strip it', () => {
+    expect(InstalledPackageSchema.parse(GLOB_ROW)).not.toHaveProperty('uninstallable');
+    expect(AssembledInstalledPackageSchema.parse(ASSEMBLED_ROW)).not.toHaveProperty('uninstallable');
+  });
+});
+
+// [#40333, ADR-0146 D3 merge question 18] The types a package takes, served
+// only on a package that restricts them (the organization customization package).
+describe('the served installed-package row may declare `admittedTypes`', () => {
+  it('is optional on either stage, and an array of type names when present', () => {
+    for (const row of [GLOB_ROW, ASSEMBLED_ROW]) {
+      expect(InstalledPackageAtEitherStageSchema.safeParse(row).success).toBe(true);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['position', 'permission'] }).success).toBe(true);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: 'position' }).success).toBe(false);
+    }
+  });
+
+  it('is not part of the registry RECORD', () => {
+    expect(InstalledPackageSchema.parse({ ...GLOB_ROW, admittedTypes: ['position'] })).not.toHaveProperty('admittedTypes');
   });
 });
 

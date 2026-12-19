@@ -34,7 +34,7 @@
  * not move.
  */
 
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 /**
@@ -56,7 +56,7 @@ export function isDeclaredCodeDatasource(
     type: string,
     name: string,
 ): boolean {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'datasource') return false;
+    if (pluralToSingular(type) !== 'datasource') return false;
     if (this.isHostCodeDatasource(type, name)) return true;
     const registry = (this.engine as any)?.registry;
     if (typeof registry?.getAllPackages !== 'function') return false;
@@ -76,7 +76,7 @@ export function isHostCodeDatasource(
     type: string,
     name: string,
 ): boolean {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'datasource') return false;
+    if (pluralToSingular(type) !== 'datasource') return false;
     const hostCode = this.getServicesRegistry?.().get('code-datasource-names') as { has?: unknown } | undefined;
     return typeof hostCode?.has === 'function' && (hostCode as { has(n: string): boolean }).has(name);
 }

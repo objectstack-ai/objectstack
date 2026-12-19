@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Input, EmptyValue, cn } from '@object-ui/components';
 import { LocateFixed } from 'lucide-react';
-import { LocationValueSchema } from '@objectstack/spec/data';
 import type { LocationValue } from '@objectstack/spec/data';
 import { FieldWidgetComponentProps } from './types.js';
+import { loadSpecDataValueSchemas, loadedSpecDataValueSchemas, type SpecDataValueSchemas } from '../loadSpecDataValueSchemas.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 // The package's declared shape for a `t` forwarded out of a component into a
@@ -104,8 +104,8 @@ function isFiniteNumber(n: unknown): n is number {
  * value whose SHAPE this widget cannot read; this shape is readable, it is just
  * not writable. This card is the producer direction only.
  */
-function isSpecAcceptedLocation(candidate: LocationValue): boolean {
-  return LocationValueSchema.safeParse(candidate).success;
+function isSpecAcceptedLocation(schemas: SpecDataValueSchemas, candidate: LocationValue): boolean {
+  return schemas.LocationValueSchema.safeParse(candidate).success;
 }
 
 /**
@@ -299,8 +299,8 @@ function refusedFormatMessage(t: TranslateFn): string {
  * text, so translating it belongs to whoever owns those messages, not to a
  * widget that must not restate them.
  */
-function refusedRangeMessage(t: TranslateFn, candidate: LocationValue): string {
-  const parsed = LocationValueSchema.safeParse(candidate);
+function refusedRangeMessage(schemas: SpecDataValueSchemas, t: TranslateFn, candidate: LocationValue): string {
+  const parsed = schemas.LocationValueSchema.safeParse(candidate);
   if (parsed.success) return '';
   const detail = parsed.error.issues
     .map(issue => `${issue.path.join('.') || 'value'}: ${issue.message}`)
@@ -488,6 +488,10 @@ export function LocationField({
    * this card did not give it one.
    */
   const [refusalError, setRefusalError] = useState<string | null>(null);
+  // A typed pair waiting on the schema load to be judged (#40029). Reported to
+  // the host as invalid input until it is judged, so no submit can pass the
+  // previous value while the box shows a pair nobody has checked yet.
+  const [pendingCheck, setPendingCheck] = useState(false);
   // objectui#6755 — the two keyed arms below read their sentences from the
   // package's locale channel. Called with the other hooks, ABOVE the readonly
   // early return, so hook order is the same on both branches.
@@ -515,6 +519,14 @@ export function LocationField({
    *  - the draft already DENOTES the new value ⇒ leave the user's own spelling
    *    alone (see {@link draftDenotes}).
    */
+  // The spec's location schema loads on first need (#40029): start it as the
+  // box mounts, so it has landed before the first pair is typed.
+  useEffect(() => {
+    loadSpecDataValueSchemas().catch(() => undefined);
+  }, []);
+  // The latest edit's number; a range verdict that lands for an older one is dropped.
+  const judged = useRef(0);
+
   const lastSeenValue = useRef(value);
   useEffect(() => {
     if (Object.is(lastSeenValue.current, value)) return;
@@ -537,7 +549,12 @@ export function LocationField({
    * when the field turns readonly, and on unmount — the date picker's pattern
    * for the same channel.
    */
-  const invalidMessage = readonly ? null : refusalError;
+  const invalidMessage = readonly
+    ? null
+    : refusalError
+      ?? (pendingCheck
+        ? t('fields.location.refusedRange', { detail: 'the location rules are still loading' })
+        : null);
   const reportInvalid = useRef(onInvalidInputChange);
   useEffect(() => {
     reportInvalid.current = onInvalidInputChange;
@@ -570,6 +587,9 @@ export function LocationField({
   const ownNotice = refusalError && !(onInvalidInputChange && error === refusalError) ? refusalError : null;
 
   const applyDraft = (text: string) => {
+    // Every edit supersedes a range verdict still waiting on the schema load.
+    const edit = ++judged.current;
+    setPendingCheck(false);
     // The box keeps what was typed — including text about to be refused, which
     // is the only thing the diagnostic below can point at (objectui#6716).
     setDraft(text);
@@ -607,14 +627,36 @@ export function LocationField({
     // submit hands `{ lat: 999, lng: 999 }` straight to `dataSource.create`,
     // with no error raised anywhere — so refusing HERE is the only thing
     // standing between a typo and storage.
-    if (isSpecAcceptedLocation(emitted)) {
-      setRefusalError(null);
-      onChange(emitted);
+    // The spec's schema module loads on first need (#40029; the mount effect
+    // above starts it). Loaded, the pair is judged now, exactly as before; not
+    // yet, it is judged when the load lands, unless a later edit has been
+    // judged since (`judged`), so a stale verdict never overwrites a newer one.
+    const settle = (schemas: SpecDataValueSchemas) => {
+      if (judged.current !== edit) return;
+      setPendingCheck(false);
+      if (isSpecAcceptedLocation(schemas, emitted)) {
+        setRefusalError(null);
+        onChange(emitted);
+        return;
+      }
+      // objectui#6716: the refusal STANDS — this card does not reverse #6714. It
+      // only stops the refusal from being silent.
+      setRefusalError(refusedRangeMessage(schemas, t as TranslateFn, emitted));
+    };
+    const loaded = loadedSpecDataValueSchemas();
+    if (loaded) {
+      settle(loaded);
       return;
     }
-    // objectui#6716: the refusal STANDS — this card does not reverse #6714. It
-    // only stops the refusal from being silent.
-    setRefusalError(refusedRangeMessage(t as TranslateFn, emitted));
+    setPendingCheck(true);
+    loadSpecDataValueSchemas().then(settle, () => {
+      // The pair cannot be judged, so it is not emitted: refused, and said.
+      if (judged.current !== edit) return;
+      setPendingCheck(false);
+      setRefusalError(
+        t('fields.location.refusedRange', { detail: 'the location rules could not be loaded; edit the value to try again' }),
+      );
+    });
   };
 
   const [latText, lngText] = draftHalves(draft);

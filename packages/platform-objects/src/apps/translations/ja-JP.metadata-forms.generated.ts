@@ -1487,6 +1487,18 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "columns.prefix": {
         label: "プレフィックス"
       },
+      "columns.prefix.field": {
+        label: "フィールド",
+        helpText: "セルの値の前に値を表示するフィールドです。"
+      },
+      "columns.prefix.type": {
+        label: "表示形式",
+        helpText: "値をバッジまたはプレーンテキストとして表示します。",
+        options: {
+          badge: "バッジ",
+          text: "テキスト"
+        }
+      },
       "columns.link": {
         label: "主リンク"
       },
@@ -2166,6 +2178,160 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ナビゲーション",
         helpText: "ナビツリー — 再帰構造"
       },
+      "navigation.type": {
+        label: "種類",
+        helpText: "このメニュー項目の種類です。種類によって、ほかに設定できる項目が決まります。",
+        options: {
+          object: "オブジェクト",
+          dashboard: "ダッシュボード",
+          page: "ページ",
+          report: "レポート",
+          url: "リンク",
+          doc: "ドキュメント",
+          component: "コンポーネント",
+          action: "アクション",
+          group: "グループ",
+          separator: "区切り線"
+        }
+      },
+      "navigation.id": {
+        label: "メニュー項目 ID",
+        helpText: "アプリ内で一意の値。小文字の snake_case で入力します。"
+      },
+      "navigation.label": {
+        label: "表示名",
+        helpText: "ユーザーに表示される文字です。空のままにすると、開く先の名前が表示されます。"
+      },
+      "navigation.icon": {
+        label: "アイコン",
+        helpText: "Lucide アイコン名（例: \"users\", \"briefcase\"）"
+      },
+      "navigation.objectName": {
+        label: "オブジェクト",
+        helpText: "この項目で開くレコードのオブジェクトです。"
+      },
+      "navigation.viewName": {
+        label: "ビュー",
+        helpText: "開くリストビューです。空のままにすると、オブジェクトの既定のビューが開きます。"
+      },
+      "navigation.recordId": {
+        label: "レコード ID",
+        helpText: "リストではなく、この 1 件のレコードを開きます。"
+      },
+      "navigation.recordMode": {
+        label: "レコードの開き方",
+        helpText: "レコードを閲覧用か編集用で開きます。レコード ID を指定したときだけ使われます。",
+        options: {
+          view: "閲覧",
+          edit: "編集"
+        }
+      },
+      "navigation.filters": {
+        label: "フィルター",
+        helpText: "保存済みビューの代わりに、開くリストを項目の値で絞り込みます。ビューやレコード ID とは併用できません。"
+      },
+      "navigation.runAction": {
+        label: "開いたときのアクション",
+        helpText: "オブジェクトのリストを開いたときに、このアクションのダイアログが開きます。"
+      },
+      "navigation.dashboardName": {
+        label: "ダッシュボード",
+        helpText: "この項目で開くダッシュボードです。"
+      },
+      "navigation.pageName": {
+        label: "ページ",
+        helpText: "この項目で開くページです。"
+      },
+      "navigation.reportName": {
+        label: "レポート",
+        helpText: "この項目で開くレポートです。空のままにすると、アプリのレポート一覧が開きます。"
+      },
+      "navigation.url": {
+        label: "リンク先 URL",
+        helpText: "Web アドレス（http または https）、mailto: アドレス、または / で始まるアプリ内のパスです。"
+      },
+      "navigation.target": {
+        label: "開き方",
+        helpText: "リンクを同じタブで開くか、新しいタブで開くかを選びます。"
+      },
+      "navigation.book": {
+        label: "ブック",
+        helpText: "開くブックです。ブックとドキュメントの少なくとも一方を指定します（両方でも可）。"
+      },
+      "navigation.doc": {
+        label: "ドキュメント",
+        helpText: "開くドキュメントを名前で指定します。ブックも指定すると、そのブックの中で開きます。"
+      },
+      "navigation.componentRef": {
+        label: "コンポーネント",
+        helpText: "この項目で表示する登録済みコンポーネントです（例: \"metadata:directory\"）。"
+      },
+      "navigation.actionDef": {
+        label: "アクション",
+        helpText: "この項目をクリックしたときに実行するアクションと、それに渡す値です。"
+      },
+      "navigation.actionDef.actionName": {
+        label: "アクション名",
+        helpText: "実行するアクションの名前です（例: \"convert_lead\"）。"
+      },
+      "navigation.actionDef.params": {
+        label: "パラメーター",
+        helpText: "アクションの実行時に渡す値です。どの値を読むかはアクションが決めます。"
+      },
+      "navigation.params": {
+        label: "パラメーター",
+        helpText: "この項目で開くページやコンポーネントに渡す値です。"
+      },
+      "navigation.expanded": {
+        label: "初期状態で展開",
+        helpText: "グループをサイドバーで最初から開いておくかどうかです。"
+      },
+      "navigation.children": {
+        label: "子項目",
+        helpText: "この項目の下に入れ子になるメニュー項目です。"
+      },
+      "navigation.renamedFrom": {
+        label: "旧 ID",
+        helpText: "このグループの以前の ID です。ほかのパッケージが旧 ID の下に追加したメニュー項目も、ここに入ります。"
+      },
+      "navigation.order": {
+        label: "並び順",
+        helpText: "同じ階層での位置です。小さい数字ほど前に並びます。"
+      },
+      "navigation.badge": {
+        label: "バッジ",
+        helpText: "項目に表示する短い文字や数字です（例:「新着」「3」）。"
+      },
+      "navigation.badgeVariant": {
+        label: "バッジのスタイル",
+        helpText: "バッジの見た目です。",
+        options: {
+          default: "標準",
+          secondary: "セカンダリ",
+          destructive: "警告",
+          outline: "アウトライン"
+        }
+      },
+      "navigation.keywords": {
+        label: "検索キーワード",
+        helpText: "この項目を見つけるために検索できる別の言葉です（以前の名前など）。検索にだけ使われます。"
+      },
+      "navigation.visible": {
+        label: "表示条件",
+        helpText: "この条件（CEL）が真のときだけ項目を表示します。"
+      },
+      "navigation.requiredPermissions": {
+        label: "必要な権限",
+        helpText: "この項目を見るために必要な権限です。"
+      },
+      "navigation.requiresObject": {
+        label: "必要なオブジェクト",
+        helpText: "このオブジェクトがインストールされていない場合は項目を隠します。"
+      },
+      "navigation.requiresService": {
+        label: "必要なサービス",
+        helpText: "このサービスがインストールされていない場合は項目を隠します。"
+      },
       areas: {
         label: "領域",
         helpText: "項目を折りたたみ可能なエリアにグループ化"
@@ -2184,6 +2350,160 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "areas.navigation": {
         label: "ナビゲーション"
+      },
+      "areas.navigation.type": {
+        label: "種類",
+        helpText: "このメニュー項目の種類です。種類によって、ほかに設定できる項目が決まります。",
+        options: {
+          object: "オブジェクト",
+          dashboard: "ダッシュボード",
+          page: "ページ",
+          report: "レポート",
+          url: "リンク",
+          doc: "ドキュメント",
+          component: "コンポーネント",
+          action: "アクション",
+          group: "グループ",
+          separator: "区切り線"
+        }
+      },
+      "areas.navigation.id": {
+        label: "メニュー項目 ID",
+        helpText: "アプリ内で一意の値。小文字の snake_case で入力します。"
+      },
+      "areas.navigation.label": {
+        label: "表示名",
+        helpText: "ユーザーに表示される文字です。空のままにすると、開く先の名前が表示されます。"
+      },
+      "areas.navigation.icon": {
+        label: "アイコン",
+        helpText: "Lucide アイコン名（例: \"users\", \"briefcase\"）"
+      },
+      "areas.navigation.objectName": {
+        label: "オブジェクト",
+        helpText: "この項目で開くレコードのオブジェクトです。"
+      },
+      "areas.navigation.viewName": {
+        label: "ビュー",
+        helpText: "開くリストビューです。空のままにすると、オブジェクトの既定のビューが開きます。"
+      },
+      "areas.navigation.recordId": {
+        label: "レコード ID",
+        helpText: "リストではなく、この 1 件のレコードを開きます。"
+      },
+      "areas.navigation.recordMode": {
+        label: "レコードの開き方",
+        helpText: "レコードを閲覧用か編集用で開きます。レコード ID を指定したときだけ使われます。",
+        options: {
+          view: "閲覧",
+          edit: "編集"
+        }
+      },
+      "areas.navigation.filters": {
+        label: "フィルター",
+        helpText: "保存済みビューの代わりに、開くリストを項目の値で絞り込みます。ビューやレコード ID とは併用できません。"
+      },
+      "areas.navigation.runAction": {
+        label: "開いたときのアクション",
+        helpText: "オブジェクトのリストを開いたときに、このアクションのダイアログが開きます。"
+      },
+      "areas.navigation.dashboardName": {
+        label: "ダッシュボード",
+        helpText: "この項目で開くダッシュボードです。"
+      },
+      "areas.navigation.pageName": {
+        label: "ページ",
+        helpText: "この項目で開くページです。"
+      },
+      "areas.navigation.reportName": {
+        label: "レポート",
+        helpText: "この項目で開くレポートです。空のままにすると、アプリのレポート一覧が開きます。"
+      },
+      "areas.navigation.url": {
+        label: "リンク先 URL",
+        helpText: "Web アドレス（http または https）、mailto: アドレス、または / で始まるアプリ内のパスです。"
+      },
+      "areas.navigation.target": {
+        label: "開き方",
+        helpText: "リンクを同じタブで開くか、新しいタブで開くかを選びます。"
+      },
+      "areas.navigation.book": {
+        label: "ブック",
+        helpText: "開くブックです。ブックとドキュメントの少なくとも一方を指定します（両方でも可）。"
+      },
+      "areas.navigation.doc": {
+        label: "ドキュメント",
+        helpText: "開くドキュメントを名前で指定します。ブックも指定すると、そのブックの中で開きます。"
+      },
+      "areas.navigation.componentRef": {
+        label: "コンポーネント",
+        helpText: "この項目で表示する登録済みコンポーネントです（例: \"metadata:directory\"）。"
+      },
+      "areas.navigation.actionDef": {
+        label: "アクション",
+        helpText: "この項目をクリックしたときに実行するアクションと、それに渡す値です。"
+      },
+      "areas.navigation.actionDef.actionName": {
+        label: "アクション名",
+        helpText: "実行するアクションの名前です（例: \"convert_lead\"）。"
+      },
+      "areas.navigation.actionDef.params": {
+        label: "パラメーター",
+        helpText: "アクションの実行時に渡す値です。どの値を読むかはアクションが決めます。"
+      },
+      "areas.navigation.params": {
+        label: "パラメーター",
+        helpText: "この項目で開くページやコンポーネントに渡す値です。"
+      },
+      "areas.navigation.expanded": {
+        label: "初期状態で展開",
+        helpText: "グループをサイドバーで最初から開いておくかどうかです。"
+      },
+      "areas.navigation.children": {
+        label: "子項目",
+        helpText: "この項目の下に入れ子になるメニュー項目です。"
+      },
+      "areas.navigation.renamedFrom": {
+        label: "旧 ID",
+        helpText: "このグループの以前の ID です。ほかのパッケージが旧 ID の下に追加したメニュー項目も、ここに入ります。"
+      },
+      "areas.navigation.order": {
+        label: "並び順",
+        helpText: "同じ階層での位置です。小さい数字ほど前に並びます。"
+      },
+      "areas.navigation.badge": {
+        label: "バッジ",
+        helpText: "項目に表示する短い文字や数字です（例:「新着」「3」）。"
+      },
+      "areas.navigation.badgeVariant": {
+        label: "バッジのスタイル",
+        helpText: "バッジの見た目です。",
+        options: {
+          default: "標準",
+          secondary: "セカンダリ",
+          destructive: "警告",
+          outline: "アウトライン"
+        }
+      },
+      "areas.navigation.keywords": {
+        label: "検索キーワード",
+        helpText: "この項目を見つけるために検索できる別の言葉です（以前の名前など）。検索にだけ使われます。"
+      },
+      "areas.navigation.visible": {
+        label: "表示条件",
+        helpText: "この条件（CEL）が真のときだけ項目を表示します。"
+      },
+      "areas.navigation.requiredPermissions": {
+        label: "必要な権限",
+        helpText: "この項目を見るために必要な権限です。"
+      },
+      "areas.navigation.requiresObject": {
+        label: "必要なオブジェクト",
+        helpText: "このオブジェクトがインストールされていない場合は項目を隠します。"
+      },
+      "areas.navigation.requiresService": {
+        label: "必要なサービス",
+        helpText: "このサービスがインストールされていない場合は項目を隠します。"
       },
       defaultAgent: {
         label: "既定エージェント",
@@ -3228,6 +3548,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "ポジション拡張",
+    description: "顧客がインストール済みアプリのポジションに追加または削除する権限セット"
+  },
   capability: {
     label: "ケイパビリティ",
     description: "パッケージが定義する権限。権限セットを通じて付与します"
@@ -3350,7 +3674,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       instructions: {
         label: "指示",
-        helpText: "システムプロンプト — エージェントの振る舞いと可能な操作を指定"
+        helpText: "システムプロンプト — エージェントの振る舞いと可能な操作を指定",
+        placeholder: "例：あなたは新しいサポートチケットを振り分けます。各チケットを読み、優先度を設定し、対応する担当者向けに短い要約を書いてください。"
       },
       model: {
         label: "モデル",
@@ -3370,7 +3695,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "スキル",
-        helpText: "スキル名（Agent→Skill→Tool アーキテクチャ）"
+        helpText: "この AI エージェントが使うスキル。所属アプリで使えるスキルだけが表示されます。理由が示されたスキルは実行時に失敗します。"
+      },
+      webSearch: {
+        label: "Web 検索",
+        helpText: "実行時に、モデルプロバイダー自身の検索ツールで Web を検索できるようにします。既定ではオフです。検索クエリは実行が読み取った内容（レコードと、スキルが読み取ったもの）からモデルが作成し、プロバイダーが Web 検索として実行するため、その文字列はモデル呼び出しの外に出ます。検索結果は公開 Web 上の文字列で、実行に取り込まれ、回答を変えることがあります。まだ有効ではありません：この設定を読み取るホスト型ランタイムが提供されるまで、実行は検索も拒否もされません。提供後は、この環境の AI 設定またはモデルのプロバイダーが Web 検索に対応していない場合、実行は拒否されます。"
       },
       writeBack: {
         label: "書き戻し先",

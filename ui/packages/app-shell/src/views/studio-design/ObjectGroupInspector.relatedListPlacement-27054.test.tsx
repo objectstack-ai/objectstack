@@ -14,6 +14,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The form designer reaches `import('@objectstack/spec/kernel')`: pay its first
+// load at collection, not inside a test's clock.
+import '@objectstack/spec/kernel';
 import React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, within, cleanup } from '@testing-library/react';
@@ -27,11 +30,12 @@ afterEach(cleanup);
 type Row = Record<string, unknown>;
 
 const quote: Row = { name: 'quote', label: 'Quote', fields: { name: { type: 'text', label: 'Name' } } };
-// Body tables (objectstack#27478): an inline-edited master_detail child, and a
-// lookup marked relatedList: 'primary'. The plain lookup `task` is a side card.
+// Placeable lists (objectstack#41413): an inline-edited master_detail child and
+// a plain lookup. `task`'s FK hides its list (relatedList: false), so a group
+// cannot place it.
 const lineItem: Row = { name: 'quote_line', label: 'Quote Line', fields: { quote: { type: 'master_detail', reference: 'quote', label: 'Quote', inlineEdit: 'grid' } } };
-const schedule: Row = { name: 'schedule', label: 'Schedule', fields: { quote_id: { type: 'lookup', reference: 'quote', label: 'Quote', relatedList: 'primary' } } };
-const task: Row = { name: 'task', label: 'Task', fields: { quote_id: { type: 'lookup', reference: 'quote', label: 'Quote' } } };
+const schedule: Row = { name: 'schedule', label: 'Schedule', fields: { quote_id: { type: 'lookup', reference: 'quote', label: 'Quote' } } };
+const task: Row = { name: 'task', label: 'Task', fields: { quote_id: { type: 'lookup', reference: 'quote', label: 'Quote', relatedList: false } } };
 
 const STORE: MetadataContextValue = {
   apps: [],
@@ -67,8 +71,7 @@ describe('ObjectGroupInspector — a group places a related table', () => {
     const onPatch = renderInspector(draft, 'lines');
     fireEvent.keyDown(placementPicker(), { key: 'ArrowDown' });
     const options = within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
-    // objectstack#27478: the side card `task` is not offered — a group only
-    // positions a body table.
+    // objectstack#41413: the hidden list `task` is not offered.
     expect(options).toEqual([
       t('engine.studio.designer.group.relatedListNone', 'en-US'),
       'Quote Line (quote_line)',
@@ -93,7 +96,7 @@ describe('ObjectGroupInspector — a group places a related table', () => {
     expect(options).toContain('Schedule (schedule)');
   });
 
-  it('shows a stored side-card value with a line saying why it draws nothing (objectstack#27478)', () => {
+  it('shows a stored hidden-list value with a line saying why it draws nothing (objectstack#41413)', () => {
     const draft = { ...quote, fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task' }] };
     renderInspector(draft, 'lines');
     expect(screen.getByTestId('group-related-table-not-body')).toHaveTextContent('“task” is not a body table');

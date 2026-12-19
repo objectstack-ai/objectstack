@@ -33,36 +33,27 @@ type AnyRec = Record<string, unknown>;
  * `inlineEdit` only picks the form factor. The inline-grid fixtures below were
  * written as "a relationship that sets `inlineEdit`", so this spells that the
  * new way: every relationship whose `inlineEdit` is set (not `false`) gets a
- * parent field group naming `child.field`, and a `lookup` one also declares
- * `relatedList: 'primary'` (a group may place a lookup list only then). The
- * fixtures that set no `inlineEdit` (or `false`) are the no-group controls.
+ * parent field group naming `child.field` (#41413: a group places a lookup
+ * list as it places a master_detail one). The fixtures that set no
+ * `inlineEdit` (or `false`) are the no-group controls.
  */
 function placeInlineEdited(stack: AnyRec): AnyRec {
   const objects = Array.isArray(stack.objects) ? (stack.objects as AnyRec[]) : [];
   const groups = new Map<string, AnyRec[]>();
-  const next = objects.map((obj) => {
+  for (const obj of objects) {
     const fields = (obj.fields ?? {}) as Record<string, AnyRec>;
-    let changed = false;
-    const out: Record<string, AnyRec> = {};
     for (const [name, def] of Object.entries(fields)) {
       const relationship = def && (def.type === 'lookup' || def.type === 'master_detail') && typeof def.reference === 'string';
       if (relationship && def.inlineEdit !== undefined && def.inlineEdit !== false) {
         const list = groups.get(def.reference as string) ?? [];
         list.push({ key: `lines_${String(obj.name)}_${name}`, relatedList: `${String(obj.name)}.${name}` });
         groups.set(def.reference as string, list);
-        if (def.type === 'lookup' && def.relatedList === undefined) {
-          out[name] = { ...def, relatedList: 'primary' };
-          changed = true;
-          continue;
-        }
       }
-      out[name] = def;
     }
-    return changed ? { ...obj, fields: out } : obj;
-  });
+  }
   return {
     ...stack,
-    objects: next.map((obj) => {
+    objects: objects.map((obj) => {
       const placed = groups.get(String(obj.name));
       return placed ? { ...obj, fieldGroups: [...((obj.fieldGroups as AnyRec[]) ?? []), ...placed] } : obj;
     }),
@@ -1393,7 +1384,7 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
     });
 
     it('with no `inlineEdit` at all, placed by the parent\'s group: the `grid` default, credited the same way', () => {
-      const s = stack({ ...LOOKUP, relatedList: 'primary', inlineColumns: [{ name: 'qty' }] });
+      const s = stack({ ...LOOKUP, inlineColumns: [{ name: 'qty' }] });
       const [ord, itm] = s.objects as AnyRec[];
       s.objects = [{ ...ord, fieldGroups: [{ key: 'lines', relatedList: 'itm.ord' }] }, itm];
       expect(verdicts(s)).toEqual(ALL_DRAWN);
@@ -2191,5 +2182,41 @@ describe('[ADR-0159] validateFieldConsumers — a `forms:` item draws the fields
       'inquiry.message',
       'inquiry.notes',
     ]);
+  });
+});
+
+// [#41714] The grid exists where a field group the parent is SERVED with places the child
+// (`servedFieldGroupsByObject`): its own, an extension's `place` group, or a `.custom` arrangement.
+describe('[#41714] validateFieldConsumers — a grid placed by a served field group credits its columns', () => {
+  const data = { provider: 'object', object: 'inv' };
+  const PLACING_GROUP = { key: 'lines', label: 'Lines', relatedList: 'line' };
+  const base = (invGroups: AnyRec[] | undefined, extra: AnyRec = {}): AnyRec => ({
+    objects: [
+      { name: 'inv', fields: { name: { type: 'text' }, qty: { type: 'number' } }, ...(invGroups ? { fieldGroups: invGroups } : {}) },
+      {
+        name: 'line',
+        fields: {
+          name: { type: 'text' },
+          invoice: { type: 'master_detail', reference: 'inv', inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] },
+          qty: { type: 'number' },
+        },
+      },
+    ],
+    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] } }],
+    ...extra,
+  });
+  const lineQty = (s: AnyRec) => validateFieldConsumers(s).find((f) => f.object === 'line' && f.field === 'qty')?.verdict;
+
+  it('⭐ an extension\'s `place` group on the parent draws the grid: the column is no carrier', () => {
+    const objectExtensions = [{ extend: 'inv', place: [{ group: PLACING_GROUP }] }];
+    expect(lineQty(base([{ key: 'main', label: 'Main' }], { objectExtensions }))).toBeUndefined();
+    // Control: without the extension the column draws nothing.
+    expect(lineQty(base([{ key: 'main', label: 'Main' }]))).toBe('carrier-only');
+  });
+
+  it('⭐ a `.custom` arrangement that leaves the placing group out takes the grid away', () => {
+    const objectExtensions = [{ extend: 'inv', fieldGroups: [{ key: 'main', label: 'Main' }] }];
+    expect(lineQty(base([PLACING_GROUP], { objectExtensions }))).toBe('carrier-only');
+    expect(lineQty(base([PLACING_GROUP]))).toBeUndefined();
   });
 });

@@ -13,7 +13,7 @@
  * Each menu item triggers the corresponding action via ActionRunner.
  */
 
-import React, { forwardRef, useCallback, useMemo, useState } from 'react';
+import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
@@ -265,6 +265,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
 
     const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
+    const inFlight = useRef(false);
     const moreActionsLabel = useMoreActionsLabel();
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
@@ -284,6 +285,17 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     // `fromAddress`: the auto-trigger's open-only mode — see action-button.tsx.
     const handleExecute = useCallback(
       async (action: UIActionSchema, fromAddress = false) => {
+        // The ref, not the trigger's `disabled`, guards a second PRESS: the face
+        // ends when the request answers, while the run lasts until its result
+        // dialog is acknowledged and its chain has run (see action-button.tsx).
+        // Presses only: the auto-trigger path neither reads nor sets it, its
+        // guard is per action (`useAutoTriggerOnce`), so a menu with two
+        // flagged actions still runs each of them once.
+        const guarded = !fromAddress;
+        if (guarded) {
+          if (inFlight.current) return;
+          inFlight.current = true;
+        }
         setLoading(true);
         try {
           // UI-local escape hatch: direct callback, bypass ActionEngine
@@ -310,8 +322,14 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           // An address opens a dialog or a confirmation, never runs an action
           // directly: `addressOpens` judges the exact object the runner receives
           // (`runnerExecute`), the payload literal below.
-          const execute = (def: ActionDef) =>
-            fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
+          // The trigger's face is drawn only while the request is out — see
+          // action-button.tsx.
+          const execute = async (def: ActionDef) => {
+            if (fromAddress && !addressOpens(def, runner)) return;
+            const releaseAnswer = runner.onResultDialogOpen(def, () => setLoading(false));
+            const releaseParams = runner.onParamDialog(def, (open) => setLoading(!open));
+            try { await runnerExecute(def); } finally { releaseAnswer(); releaseParams(); }
+          };
           await execute({
             type: action.type,
             name: action.name,
@@ -385,6 +403,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             objectName: (action as any).objectName,
           });
         } finally {
+          if (guarded) inFlight.current = false;
           setLoading(false);
         }
       },

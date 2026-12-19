@@ -37,6 +37,18 @@ export type {
 // PageComponentSchema.dataSource as the spec's API binding — the read behind
 // the `data` root `SchemaRenderer` binds for it (objectui#12197).
 export * from './element-data-source/useElementApiDataSource.js';
+// The prop a `drawsQuietFace` block is handed while its quiet binding is
+// pending (objectstack#41762).
+export type { ElementApiPending } from './element-data-source/ElementApiDataSourcePanel.js';
+// The `@objectstack/spec/ui` schemas a first render parses with, loaded on
+// demand and read through a suspending hook (#40029, ruling 7768968688).
+export {
+  loadSpecUiRenderSchemas,
+  loadedSpecUiRenderSchemas,
+  useSpecUiRenderSchemas,
+  useSpecUiRenderSchemasWhen,
+} from './useSpecUiRenderSchemas.js';
+export type { SpecUiRenderSchemas } from './useSpecUiRenderSchemas.js';
 
 // i18n utilities
 export { resolveKeyedI18nLabel } from './utils/i18n.js';

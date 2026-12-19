@@ -1,0 +1,39 @@
+{
+  "kind": "knowledge-retrieval-bench",
+  "recordVersion": 1,
+  "at": "2026-12-18T00:00:00.000Z",
+  "corpus": { "id": "mini", "version": 1, "hash": "FILLED-BY-TEST", "articles": 6, "questions": 6 },
+  "hitAt": 3,
+  "status": "measured",
+  "embedder": { "provider": "openai", "model": "recorded-fixture", "dimensions": 8 },
+  "store": "knowledge-turso",
+  "segmenter": "dictionary:jieba",
+  "durationMs": 1,
+  "scores": [],
+  "hits": {
+    "vector": {
+      "q1": ["a1", "a2", "a3"],
+      "q2": ["a3", "a2"],
+      "q3": ["a3"],
+      "q4": ["a1", "a3", "a2"],
+      "q5": ["b1", "b2"],
+      "q6": ["b2", "b1"]
+    },
+    "keyword": {
+      "q1": ["a1"],
+      "q2": [],
+      "q3": ["a1", "a2", "a4", "a3"],
+      "q4": ["a4"],
+      "q5": ["b1"],
+      "q6": ["b1"]
+    },
+    "hybrid": {
+      "q1": ["a1", "a1", "a2"],
+      "q2": ["a1", "a1", "a3", "a4", "a2"],
+      "q3": ["a3", "a1"],
+      "q4": ["a4", "a1"],
+      "q5": ["b1", "b2"],
+      "q6": ["b2"]
+    }
+  }
+}

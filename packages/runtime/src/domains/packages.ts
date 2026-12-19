@@ -37,7 +37,7 @@ import { OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES, isCodeArtifactBody } from 
 // sources, each read from its owner: the pair's id and a pair's base
 // (`@objectstack/spec/kernel`, the one spelling of the suffix), and the
 // activation ledger's one reader (`@objectstack/core`).
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
 // [#36626, ADR-0146 D10] The arrangement keys an extension writes, read through
 // the spec's one reading of the frozen list (`CUSTOM_ARRANGEMENT_KEYS`), the one
 // the registry fold and the doors' judge read.
@@ -207,6 +207,17 @@ import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import { referenceTargetOf } from '@objectstack/spec/data';
 import { catalogNotImplemented } from './own-door-bridge.js';
+// [#40333, ADR-0146 D3] The organization customization package at these doors:
+// which row is it (id AND namespace), the `409` of each act it refuses, and its
+// ensure door's body refusal.
+import {
+    ENSURE_ORGANIZATION_CUSTOMIZATION_SEGMENT,
+    ensureOrganizationCustomizationBodyRefusal,
+    isOrganizationCustomizationPackageIn,
+    organizationCustomizationActRefusal,
+    refuseOrganizationCustomizationAct,
+} from './package-organization-customization.js';
+import { isOrganizationCustomizationManifest, organizationCustomizationManifestRefusal } from '@objectstack/metadata-core';
 
 /**
  * [#13598] The `protocol` service slot **as this domain reaches it** — one
@@ -279,6 +290,20 @@ export type PackagesDomainProtocol =
          * are the published `EnsureCustomizationPackage*Schema` pair.
          */
         ensureCustomizationPackage?: ObjectStackProtocolImplementation['ensureCustomizationPackage'];
+        /**
+         * [#40333, ADR-0146 D3] The ensure door of the organization
+         * customization package, typed from the producer's method signature —
+         * its request and answer are the published
+         * `EnsureOrganizationCustomizationPackage*Schema` pair.
+         */
+        ensureOrganizationCustomizationPackage?: ObjectStackProtocolImplementation['ensureOrganizationCustomizationPackage'];
+        /**
+         * [#40333] The install primitive with its door-only member
+         * (`admitOrganizationCustomization`), typed from the producer's own
+         * signature: the install door admits the organization customization
+         * package, and the wire's `InstallPackageRequest` never carries it.
+         */
+        installPackage?: ObjectStackProtocolImplementation['installPackage'];
         /**
          * [#28409] The per-package layer the export reads, typed from the
          * producer's own signature as above.
@@ -1284,7 +1309,24 @@ async function announcePackageReload(
  * not package facts: the door still asks them, and the verdict does not.
  */
 function isDisableablePackage(engine: unknown, id: string | undefined): boolean {
+    // [#40333, ADR-0146 D3 merge question 21] The organization customization
+    // package is writable and never disabled: the door refuses it `409`, and
+    // the row says so.
+    if (isOrganizationCustomizationPackageIn(engine, id)) return false;
     return (id !== undefined && isDisableableAppModule(engine, id)) || isWritablePackage(engine, id);
+}
+
+/**
+ * [#40333, ADR-0146 D3 merge question 21] The uninstall door's verdict on
+ * `id`: `DELETE /packages/:id` accepts the package (as far as the PACKAGE
+ * goes) exactly when this answers `true` — a writable base
+ * ({@link isWritablePackage}) other than the organization customization
+ * package, which is writable and never uninstalled. Served as the row's
+ * `uninstallable`, so a client offers Delete from it and never from
+ * `writable`. ⛔ Never re-spell the rule at either site.
+ */
+function isUninstallablePackage(engine: unknown, id: string | undefined): boolean {
+    return isWritablePackage(engine, id) && !isOrganizationCustomizationPackageIn(engine, id);
 }
 
 /**
@@ -2094,6 +2136,39 @@ function withDisableableVerdict<T extends { manifest?: { id?: unknown }; id?: un
 }
 
 /**
+ * [#40333] Decorate one registry row with the uninstall door's verdict,
+ * `uninstallable` ({@link isUninstallablePackage}). A separate key, never
+ * folded into `writable`: the organization customization package is writable
+ * and not uninstallable. Same shape as {@link withWritableVerdict}.
+ */
+function withUninstallableVerdict<T extends { manifest?: { id?: unknown }; id?: unknown }>(
+    engine: unknown,
+    row: T,
+): T & { uninstallable: boolean } {
+    const manifestId = row?.manifest?.id;
+    const id = typeof manifestId === 'string' ? manifestId : (typeof row?.id === 'string' ? row.id : undefined);
+    return { ...row, uninstallable: isUninstallablePackage(engine, id) };
+}
+
+/**
+ * Every verdict a read door stamps on a projected row, in one place
+ * (`writable`, `disableable`, `uninstallable`), and [#40333, ADR-0146 D3 merge
+ * question 18] `admittedTypes` on the organization customization package
+ * alone — the types its type gate admits, absent on every other row.
+ */
+function withServedVerdicts<T extends { manifest?: { id?: unknown }; id?: unknown }>(
+    engine: unknown,
+    row: T,
+): T & { writable: boolean; disableable: boolean; uninstallable: boolean; admittedTypes?: string[] } {
+    const stamped = withUninstallableVerdict(engine, withDisableableVerdict(engine, withWritableVerdict(engine, row)));
+    const manifestId = row?.manifest?.id;
+    const id = typeof manifestId === 'string' ? manifestId : (typeof row?.id === 'string' ? row.id : undefined);
+    return isOrganizationCustomizationPackageIn(engine, id)
+        ? { ...stamped, admittedTypes: [...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES] }
+        : stamped;
+}
+
+/**
  * What `?version=` on `GET /packages/:id` asked for (#17416).
  *
  * ## The defect this exists to close
@@ -2577,9 +2652,10 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // running second. Pinned in `packages-serializable-response.test.ts`
             // so a future reorder is a red test rather than a missing field.
             // [#28318] `disableable` (see `withDisableableVerdict`) is stamped
-            // the same way, after the projection, for the same reason.
+            // the same way, after the projection, for the same reason, and
+            // [#40333] `uninstallable` likewise (`withServedVerdicts`).
             const rows = packages.map(
-                (p: any) => withDisableableVerdict(qlService, withWritableVerdict(qlService, toPackageResponse(p) as any)),
+                (p: any) => withServedVerdicts(qlService, toPackageResponse(p) as any),
             );
             // [#16781] `hasMore` is REQUIRED by
             // `ListInstalledPackagesResponseSchema` and this door did not send
@@ -2873,12 +2949,36 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // the body contract.) Asked after the read-only gate, so an
             // overwrite of an installed platform package keeps its `422` and
             // the pair-route remedy.
-            const reservedRefusal = platformReservedMarkerRefusal(manifest, { packageId: pkgId, installed: (id) => registry.getPackage(id) });
+            // [#40333] This door admits the organization customization
+            // package (ADR-0146 D3): its id under the prefix passes when the
+            // manifest declares the package's namespace, so an export of it
+            // installs here as the writable, authored package it was.
+            const reservedRefusal = platformReservedMarkerRefusal(manifest, {
+                packageId: pkgId,
+                installed: (id) => registry.getPackage(id),
+                admitOrganizationCustomization: true,
+            });
             if (reservedRefusal !== undefined) {
                 return {
                     handled: true,
                     response: deps.error(reservedRefusal.message, 400, { code: 'INVALID_REQUEST', ...reservedRefusal.details }),
                 };
+            }
+            // [#40333, ADR-0146 D3 merge question 21] …only as its ensure door
+            // writes it: the manifest is the platform's, so an install over an
+            // installed package under the id (`overwrite: true`) would be the
+            // edit `PATCH /:id` refuses, or would adopt a package the ensure
+            // door refuses to adopt — refused `409` as a manifest edit; and a
+            // fresh install carrying any other name, version, type,
+            // dependency or key is refused `400`. Never installed disabled
+            // either. All before either limb writes.
+            if (isOrganizationCustomizationManifest(manifest)) {
+                if (registry.getPackage(pkgId)) return organizationCustomizationActRefusal(deps, 'edit-manifest');
+                const manifestRefused = organizationCustomizationManifestRefusal(manifest);
+                if (manifestRefused !== undefined) {
+                    return { handled: true, response: deps.error(manifestRefused, 400, { code: 'INVALID_REQUEST' }) };
+                }
+                if (request?.enableOnInstall === false) return organizationCustomizationActRefusal(deps, 'install-disabled');
             }
             // ⚠️ The MANIFEST handed on is the one the caller sent, ⛔ not the
             // parsed copy. `ManifestSchema` applies defaults at parse time
@@ -2902,7 +3002,15 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             const protocolSvc = await resolveProtocol(deps, _context).catch(() => null);
             try {
                 if (protocolSvc && typeof protocolSvc.installPackage === 'function') {
-                    const out = await protocolSvc.installPackage({ manifest, settings });
+                    // [#40333] This door admits the organization customization
+                    // package (the gate above), and says so to the primitive —
+                    // only for that manifest, so every other install's call is
+                    // what it always was.
+                    const out = await protocolSvc.installPackage({
+                        manifest,
+                        settings,
+                        ...(isOrganizationCustomizationManifest(manifest) ? { admitOrganizationCustomization: true } : {}),
+                    });
                     pkg = out?.package ?? out;
                 } else {
                     // [#21727] The no-protocol fallback runs the SAME ADR-0087
@@ -3233,6 +3341,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // read-only for authoring. [#28318] Asked through
             // `isDisableablePackage`, the predicate the read doors serve as
             // `disableable`, so the row's verdict and this door cannot differ.
+            // [#40333, ADR-0146 D3 merge question 21] The organization
+            // customization package is writable and never disabled: refused
+            // `409` here, ahead of the read-only test, which would admit it.
+            const orgRefused = refuseOrganizationCustomizationAct(deps, qlService, id, 'disable');
+            if (orgRefused) return orgRefused;
             const readOnly = isDisableablePackage(qlService, id)
                 ? null
                 : requireWritablePackage(deps, qlService, id, 'disable');
@@ -4252,6 +4365,10 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#14451] Refuse BEFORE the protocol call: `duplicatePackage` mints
             // the target package record (`installPackage`) ahead of its copy
             // loop, so a refusal any later still leaves the empty shell behind.
+            // [#40333, ADR-0146 D3 merge question 21] One per deployment: the
+            // organization customization package is never a duplicate's source.
+            const orgRefused = refuseOrganizationCustomizationAct(deps, qlService, id, 'duplicate');
+            if (orgRefused) return orgRefused;
             const notABase = requireDuplicableSource(deps, qlService, id); if (notABase) return notABase;
             // [ADR-0161 K4, guard two] Each knowledge source the copy would
             // hold is admitted for this caller, before the copy's package
@@ -4340,6 +4457,44 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             }
         }
 
+        // [#40333] POST /packages/ensure-organization-customization → ensure
+        // the deployment's one organization customization package (ADR-0146 D3
+        // as amended 2026-12-09): answer it, creating it when absent — `201`
+        // when this call created it, `200` when it was already there. A
+        // dot-less literal at the `:id` position, which no package id can be
+        // (an id is reverse-domain), so it shadows no package. The body is the
+        // protocol's (`ensureOrganizationCustomizationPackage`,
+        // `@objectstack/metadata-protocol`); this door judges the caller
+        // exactly as the pair's ensure door does — `manage_metadata` under
+        // `single`, the platform operator alone under a wall (one package per
+        // deployment, never per organization: merge question 23) — and the
+        // request shape, all before the protocol runs.
+        if (parts.length === 1 && parts[0] === ENSURE_ORGANIZATION_CUSTOMIZATION_SEGMENT && m === 'POST') {
+            const denied = requireManageMetadata(deps, _context); if (denied) return denied;
+            const action = 'Ensuring the organization customization package';
+            const walled = await refuseWalledCatalogPackageWrite(deps, _context, action);
+            if (walled) return walled;
+            // [cloud#3814 D1] Declared replicas on the Redis driver: this change
+            // would reach the serving replica only. Refused before anything is written.
+            const oneReplica = await refuseMultiReplicaPackageChange(deps, _context, action);
+            if (oneReplica) return oneReplica;
+            // AGENTS.md route rule 5: the measured closed query set is EMPTY.
+            const queryRefused = refusePackageWriteDoorQuery(deps, query, PACKAGE_WRITE_NO_QUERY_PARAMS); if (queryRefused) return queryRefused;
+            const bodyRefused = ensureOrganizationCustomizationBodyRefusal(deps, body); if (bodyRefused) return bodyRefused;
+            const protocol = await resolveProtocol(deps, _context);
+            if (!protocol || typeof protocol.ensureOrganizationCustomizationPackage !== 'function') {
+                return catalogNotImplemented(deps, _context, 'packages_customization_ensure_unsupported');
+            }
+            try {
+                const result = await protocol.ensureOrganizationCustomizationPackage({});
+                const res = deps.success(result);
+                if (result.created) res.status = 201;
+                return { handled: true, response: res };
+            } catch (err) {
+                return { handled: true, response: deps.errorFromThrown(err, 500) };
+            }
+        }
+
         // GET /packages/:id[?version=] → get package, scoped to a version when
         // one is asked for (#17416 — see `readRequestedVersion`).
         if (parts.length === 1 && m === 'GET') {
@@ -4381,7 +4536,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#28318] `disableable` likewise, beside `writable`.
             return {
                 handled: true,
-                response: deps.success(withDisableableVerdict(qlService, withWritableVerdict(qlService, toPackageResponse(pkg) as any))),
+                response: deps.success(withServedVerdicts(qlService, toPackageResponse(pkg) as any)),
             };
         }
 
@@ -4417,6 +4572,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // installed is writable by the predicate's own rule, so it still
             // reaches the 404 below.
             const readOnly = requireWritablePackage(deps, qlService, id, 'edit'); if (readOnly) return readOnly;
+            // [#40333, ADR-0146 D3 merge question 21] The organization
+            // customization package's manifest is the platform's: refused `409`
+            // before the body is read, whatever keys it carries.
+            const orgRefused = refuseOrganizationCustomizationAct(deps, qlService, id, 'edit-manifest');
+            if (orgRefused) return orgRefused;
             // [#39576] A key the door does not read is refused, never dropped.
             const unreadKeys = packagePatchBodyKeyRefusal(body); if (unreadKeys) return { handled: true, response: deps.error(unreadKeys, 400, { code: 'VALIDATION_ERROR' }) };
             // [#39700] A read key whose value is not a string is refused, never dropped.
@@ -4532,6 +4692,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // listing (and with it every object the package registers) until
             // the next restart.
             const readOnly = requireWritablePackage(deps, qlService, id, 'delete'); if (readOnly) return readOnly;
+            // [#40333, ADR-0146 D3 merge question 21] Never uninstalled: refused
+            // `409` here, before anything is read or deleted. The protocol's
+            // uninstall verb refuses it too (`runUninstallGuards`), for the
+            // doors that reach it without this one.
+            const orgRefused = refuseOrganizationCustomizationAct(deps, qlService, id, 'uninstall');
+            if (orgRefused) return orgRefused;
             // [#30999, ADR-0141 Open items 4] The uninstall withdraws the
             // package's `objectExtensions` fields from the served objects just
             // as a disable withholds them, so it asks the disable door's

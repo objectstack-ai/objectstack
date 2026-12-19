@@ -261,11 +261,20 @@ export const SysInvitation = ObjectSchema.create({
       visible: "features.cloudManaged != true && has(record.status) && record.status == 'pending' && has(record.expires_at) && record.expires_at != null && datetime(record.expires_at) > now()",
       requiresFeature: 'organization',
       requiresMembershipReach: 'invite_member',
+      // The description also names the way in on a deployment that sends no
+      // mail: the link admits the sign-up only (no mailbox proof rides it,
+      // ADR-0138's 2026-11-16 amendment), so the invitee cannot verify the
+      // address and cannot accept, and `admit_invitation` below is what lets
+      // them in. A result dialog takes no condition, so the sentence says
+      // when it applies; the invitee's no-mail page says the same thing.
       resultDialog: {
         title: 'Invite link',
         description:
-          'Anyone who opens this link can accept the invitation, so share it only with the person you invited. '
-          + 'It stops working once the invitation is accepted, declined, canceled or expires.',
+          'Anyone who opens this link can use the invitation, so share it only with the person you invited. '
+          + 'It stops working once the invitation is accepted, declined, canceled or expires. '
+          + 'If this server sends no mail, they cannot verify their address after signing up: '
+          + 'a platform administrator then opens this invitation and chooses Add to Organization Directly, '
+          + 'and they sign in again.',
         format: 'text',
         fields: [{ path: 'acceptUrl', label: 'Invite link' }],
         acknowledge: 'Done',

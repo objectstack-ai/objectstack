@@ -25,5 +25,8 @@ export const entry: SemanticMigration = {
     'AppSchema refuses a navigation item with keywords: [] and TranslationDataSchema refuses '
     + 'apps.APP.navigation.ID with keywords: [], each with a message that says to leave the key out; the same '
     + 'documents without the key, or with one keyword, parse.',
-  relevantWhen: { kind: 'stack-declares', keys: ['apps', 'translations'] },
+  // No `relevantWhen`: a navigation item can sit in a package's
+  // `manifest.navigationContributions[].items`, a carrier the `stack-declares`
+  // vocabulary cannot name, so naming `apps` and `translations` alone would
+  // prove a contributing stack absent. The entry stays listed for every stack.
 };

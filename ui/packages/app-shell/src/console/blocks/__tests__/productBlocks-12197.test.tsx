@@ -142,6 +142,100 @@ describe('stat', () => {
   });
 });
 
+describe('stat with a quiet binding keeps its label and hint (objectstack#41762)', () => {
+  // Each case reads its own URL: a read that never answers stays in the
+  // binding's in-flight table, and a shared URL would hand it to the next case.
+  const quiet = (url: string) => ({ provider: 'api', read: { url }, path: 'data', face: 'quiet' }) as const;
+  const pending = () => new Promise<Response>(() => {});
+
+  it('draws its label and hint while the read is in flight, and only its value as the dash', () => {
+    renderBlock(
+      { type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-loading'), properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
+      vi.fn(pending),
+    );
+    expect(screen.getByTestId('stat-block')).toBeInTheDocument();
+    expect(screen.getByText('Seats')).toBeInTheDocument();
+    expect(screen.getByText('this month')).toBeInTheDocument();
+    const value = screen.getByTestId('stat-value');
+    const face = within(value).getByTestId('stat-datasource-quiet');
+    expect(face).toHaveAttribute('data-state', 'loading');
+    expect(face.querySelector('[aria-hidden="true"]')?.textContent).toBe('\u2014');
+    expect(value.textContent).not.toContain('${');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps its label and hint on a failed read; the failure is the dash\'s title and screen-reader text', async () => {
+    renderBlock(
+      { type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-503'), properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
+      vi.fn(async () => new Response('{}', { status: 503 })),
+    );
+    const face = await screen.findByTestId('stat-datasource-quiet');
+    await waitFor(() => expect(face).toHaveAttribute('data-state', 'error'));
+    expect(screen.getByText('Seats')).toBeInTheDocument();
+    expect(screen.getByText('this month')).toBeInTheDocument();
+    expect(screen.getByTestId('stat-value')).toContainElement(face);
+    expect(face.getAttribute('title')).toContain('503');
+    expect(face.querySelector('.sr-only')?.textContent).toContain('503');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('titles the failure in the page\'s language', async () => {
+    render(
+      <I18nProvider persistLanguage={false} config={{ defaultLanguage: 'zh-CN', detectBrowserLanguage: false }}>
+        <MemoryRouter>
+          <SchemaRendererContext.Provider
+            value={{ dataSource: null, apiFetch: vi.fn(async () => new Response('{}', { status: 503 })) }}
+          >
+            <SchemaRenderer
+              schema={{ type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-zh-503'), properties: { label: { en: 'Seats', 'zh-CN': '席位' }, value: '${data.members.count}' } }}
+            />
+          </SchemaRendererContext.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    const face = await screen.findByTestId('stat-datasource-quiet');
+    await waitFor(() => expect(face).toHaveAttribute('data-state', 'error'));
+    expect(screen.getByText('席位')).toBeInTheDocument();
+    expect(face.getAttribute('title')).toMatch(/^无法读取此组件的 API 数据源/);
+    expect(face.querySelector('.sr-only')?.textContent).toMatch(/^无法读取此组件的 API 数据源/);
+  });
+
+  it('draws no hint that reads the binding before the binding answers', () => {
+    renderBlock(
+      { type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-hint'), properties: { label: 'Seats', value: '${data.members.count}', hint: 'of ${data.storage.limitMb}' } },
+      vi.fn(pending),
+    );
+    expect(screen.getByText('Seats')).toBeInTheDocument();
+    expect(screen.getByTestId('stat-block').textContent).not.toContain('${');
+  });
+
+  it('draws its bound value once the read answers', async () => {
+    renderBlock({ type: 'stat', dataSource: quiet('/api/v1/cloud/stat-quiet-ready'), properties: { label: 'Members', value: '${data.members.count}', hint: 'active' } });
+    await waitFor(() => expect(screen.getByTestId('stat-value')).toHaveTextContent('3'));
+    expect(screen.queryByTestId('stat-datasource-quiet')).toBeNull();
+    expect(screen.getByText('active')).toBeInTheDocument();
+  });
+
+  it('CONTROL: the default panel face still draws the loading block in the stat\'s place', () => {
+    renderBlock(
+      { type: 'stat', dataSource: { provider: 'api', read: { url: '/api/v1/cloud/stat-panel-loading' }, path: 'data' }, properties: { label: 'Seats', value: '${data.members.count}', hint: 'this month' } },
+      vi.fn(pending),
+    );
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.queryByTestId('stat-block')).toBeNull();
+    expect(screen.queryByText('Seats')).toBeNull();
+  });
+
+  it('CONTROL: a block that does not declare it still gets the whole-block dash', () => {
+    renderBlock(
+      { type: 'usage-bar', dataSource: quiet('/api/v1/cloud/usage-bar-quiet-loading'), properties: { label: 'Storage', used: '${data.storage.usedMb}' } },
+      vi.fn(pending),
+    );
+    expect(screen.getByTestId('usage-bar-datasource-quiet')).toBeInTheDocument();
+    expect(screen.queryByText('Storage')).toBeNull();
+  });
+});
+
 describe('usage-bar', () => {
   it('computes the bar from used / limit', () => {
     renderBlock({ type: 'usage-bar', properties: { label: 'Storage', used: 256, limit: 1024, unit: 'MB' } });

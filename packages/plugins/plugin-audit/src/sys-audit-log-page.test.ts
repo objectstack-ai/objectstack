@@ -16,8 +16,9 @@
  *   4. its label is translated in every shipped locale, `en` byte-equal to
  *      the page literal;
  *   5. a record-write row served with neither snapshot column (the values
- *      withheld for an object not available here) draws one info banner
- *      saying so, and no other row does.
+ *      withheld: an object no longer registered, or a field answer that
+ *      failed) draws one info banner saying so, naming no cause, and no
+ *      other row does.
  *
  * What the list SELECTS on a real engine and driver, the mirror's rows about
  * a settings write included, is `sys-audit-log-same-record.integration.test.ts`.
@@ -221,5 +222,11 @@ describe('sys_audit_log record page — the banner over a row whose values are n
       expect(text, locale).not.toMatch(/\{|\$/);
       if (locale !== 'en') expect(text, locale).not.toBe(body.en);
     }
+  });
+
+  it('names no cause: the row cannot tell a removed object from a failed field answer', () => {
+    const body = alert.properties.body as Record<string, string>;
+    expect(body.en).toBe('The values recorded on this row are not shown for now. They remain stored in the audit log.');
+    expect(body.en).not.toMatch(/object|environment|available/i);
   });
 });

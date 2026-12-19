@@ -55,6 +55,8 @@ import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAu
 // "nothing reported" is a reading, not a leftover from an earlier arm.
 import { __resetVisibilityPredicateWarnings } from '../../../../react/src/utils/visibilityDiagnostic';
 import { ExpressionProvider } from '../ExpressionProvider';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { buildExpressionUser } from '../expressionUser';
 
 const h = React.createElement;
@@ -126,14 +128,17 @@ afterEach(() => {
 describe('a page node gated on current_user.hasCapability (objectui#13006)', () => {
   for (const [name, { user, caps }] of Object.entries(PRINCIPALS)) {
     const shown = name === 'owner';
-    it(`${name}: ${shown ? 'shown' : 'hidden'}, with nothing reported`, () => {
+    it(`${name}: ${shown ? 'shown' : 'hidden'}, with nothing reported`, async () => {
       const id = `gated-${name}`;
       render(
         <MePermissionsProvider initialPermissions={payload(user.id, [...caps])}>
           {page(user, [gatedNode(id), COMPANION])}
         </MePermissionsProvider>,
       );
-      expect(screen.getByTestId('companion')).toBeInTheDocument();
+      // The first case renders before the permissions adapter has landed
+      // (objectstack#40029): the page is held, never drawn from an unbound
+      // scope, so it is awaited.
+      expect(await screen.findByTestId('companion')).toBeInTheDocument();
       if (shown) expect(screen.getByTestId(id)).toBeInTheDocument();
       else expect(screen.queryByTestId(id)).toBeNull();
       expect(warnings.filter((w) => w.includes('hasCapability'))).toEqual([]);

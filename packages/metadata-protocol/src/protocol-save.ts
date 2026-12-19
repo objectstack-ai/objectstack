@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
@@ -31,7 +32,8 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { ConflictError, itemDiscriminator, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
 import { authoringClientOf } from './draft-changes.js';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import {
     TRANSLATED_ECHO_NOTICE_ID,
@@ -95,6 +97,7 @@ import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
@@ -219,7 +222,7 @@ export class ProtocolSaveFacet {
             item: unknown,
             saveName: string,
             packageId: string | null | undefined,): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
-        if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'view') return undefined;
+        if (pluralToSingular(type) !== 'view') return undefined;
         if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
         const body = item as Record<string, unknown>;
         const stamped = body.name ? body : { ...body, name: saveName };
@@ -580,6 +583,12 @@ export class ProtocolSaveFacet {
             // ask answers the same. See {@link uninstalledNamedBaseRefusal}.
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
+            // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
+            // organization customization package takes positions and
+            // permission sets only. Registry reads only, before any store
+            // read. See {@link organizationCustomizationTypeRefusal}.
+            const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
+            if (wrongType) throw wrongType;
         }
         request.item = stripDerivedProvenance(request.item);
         // [#6562] …and OUR OWN injected system columns, for the same reason and
@@ -834,7 +843,7 @@ export class ProtocolSaveFacet {
             && request.source === undefined
             && request.writeFace !== 'package-duplicate'
         ) {
-            const writeType = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+            const writeType = pluralToSingular(request.type);
             const address = await host.packagelessAddress(
                 writeType, request.name, itemDiscriminator(writeType, request.item),
             );
@@ -915,7 +924,7 @@ export class ProtocolSaveFacet {
             }
         }
 
-        const singularType = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+        const singularType = pluralToSingular(request.type);
 
         // [#23712] The draft a draft save naming no package writes
         // ({@link packagelessDraftAddress}): the repository resolves its
@@ -1042,6 +1051,13 @@ export class ProtocolSaveFacet {
                 { inherited: true },
             );
             if (unboundInherited) throw unboundInherited;
+            // [#40333] …and the type gate on the inherited binding, so a save
+            // naming no package cannot extend another type in the
+            // organization customization package either.
+            const wrongTypeInherited = organizationCustomizationTypeRefusal(
+                host.engine, { type: singularType, name: request.name, packageId: inherited }, 'save',
+            );
+            if (wrongTypeInherited) throw wrongTypeInherited;
         }
 
         // [ADR-0029 D9.9 / #6995] The refusal that is about REPRESENTABILITY
@@ -1509,6 +1525,22 @@ export class ProtocolSaveFacet {
                 });
                 if (picklistRefusal) throw picklistRefusal;
             }
+            // [ADR-0168 D3.2] …and a `position_extension` body against its
+            // address and the app's position: the pair writes it, its row name
+            // is the position, the position is an app's (no built-in or
+            // platform position), every added set resolves to exactly one set
+            // the app does not declare, every removed set is one it declares,
+            // and an empty body is a delete. Draft and publish alike. See
+            // {@link positionExtensionItemRefusal}.
+            if (singularType === POSITION_EXTENSION_TYPE) {
+                const positionRefusal = positionExtensionItemRefusal(singularType, {
+                    item: request.item,
+                    name: request.name,
+                    binding: await host.saveWriteBinding(singularType, request, mode),
+                    registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
+                });
+                if (positionRefusal) throw positionRefusal;
+            }
             // [harden] …and a permission set whose NAME another owner already
             // holds, with `NAMESPACE_CONFLICT` / 422: a set's name is its
             // identity across the deployment, and a grant resolves it by that
@@ -1599,9 +1631,9 @@ export class ProtocolSaveFacet {
                 if (clash) throw clash;
             }
             let baseline: unknown;
-            if ((PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'view'
+            if (pluralToSingular(request.type) === 'view'
                 && typeof host.engine.registry?.getItem === 'function') {
-                const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+                const alt = otherCollectionSpelling(request.type);
                 baseline = host.engine.registry.getItem(request.type, request.name)
                     ?? (alt ? host.engine.registry.getItem(alt, request.name) : undefined);
             }
@@ -2179,7 +2211,7 @@ export class ProtocolSaveFacet {
             }
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
-        const singularTypeForRepo = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+        const singularTypeForRepo = pluralToSingular(request.type);
         const artifactBacked = host.isArtifactBacked(singularTypeForRepo, request.name) && !isOwnPackageItem(host.engine, singularTypeForRepo, request.name, request.packageId);
         // [ADR-0146 D2] An admitted declared override writes the pair's own
         // row; it edits no managed item, so the store judges a runtime write.
@@ -3695,7 +3727,7 @@ export async function packagelessRowHeldBaseAddress(
     name: string,
     member: string | undefined,
 ): Promise<string | undefined> {
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     const registry = host.engine?.registry as { readsByPackage?: (type: string) => boolean } | undefined;
     // The judgment's own first two exclusions, asked before any row is read.
     if (typeof registry?.readsByPackage !== 'function' || registry.readsByPackage(singular) !== true) return undefined;

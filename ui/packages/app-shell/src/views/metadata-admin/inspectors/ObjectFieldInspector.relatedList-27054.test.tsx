@@ -2,15 +2,16 @@
 
 /**
  * The field inspector authors how a relationship's child records appear on the
- * PARENT's record page: the three-state `relatedList` control and the
+ * PARENT's record page: the two-state `relatedList` control and the
  * `relatedListFilter` builder, on `lookup` / `master_detail` fields.
  *
- *  - 「主要」 on the task → lead FK writes `relatedList: 'primary'`, and the
- *    lead page the platform synthesizes from that draft (the real
- *    `deriveRelatedLists` → `buildDefaultPageSchema` chain) draws the tasks
- *    before every other related list.
- *  - 「不显示」 writes `false`; 「显示」 leaves the key ABSENT (the spec's own
- *    "true/absent = shown"), and a stored `true` reads as shown.
+ *  - Where a shown list sits is the PARENT's field groups' to say
+ *    (objectstack#41413), so the control offers no 「主要」 state: shown and
+ *    hidden only, checked against the lead page the platform synthesizes
+ *    from the draft (the real `deriveRelatedLists` → `buildDefaultPageSchema`
+ *    chain).
+ *  - 「不显示」 writes `false`; 「显示」 leaves the key ABSENT, and a stored
+ *    retired `true` / `'primary'` reads as shown and is cleared by 「显示」.
  *  - Every draft the control writes is one the spec's `ObjectSchema` accepts.
  *  - The filter is the shared `FilterConditionField` (the dataset designer's
  *    builder over the list toolbar's `FilterBuilder`), reading a stored
@@ -65,15 +66,13 @@ const taskWith = (leadFk: Row): Row => ({
 });
 
 /**
- * An owned child of the lead, served before the task: without `primary`, its
- * list comes first, in discovery order (objectstack#41409). It declares
- * `relatedList: true` to stay a side card (objectstack#35597: a
- * `master_detail` with no `relatedList` is a body table).
+ * An owned child of the lead, served before the task: its list comes first,
+ * in discovery order (objectstack#41409). No group places it, so it is a tab.
  */
 const NOTE = {
   name: 'note',
   label: 'Note',
-  fields: { body: { type: 'text' }, lead: { type: 'master_detail', reference: 'lead', label: 'Lead', relatedList: true } },
+  fields: { body: { type: 'text' }, lead: { type: 'master_detail', reference: 'lead', label: 'Lead' } },
 };
 
 function Designer({ initial, drafts }: { initial: Row; drafts: Row[] }) {
@@ -100,7 +99,7 @@ function Designer({ initial, drafts }: { initial: Row; drafts: Row[] }) {
 }
 
 const leadFkOf = (draft: Row) => (draft.fields as Record<string, Row>).lead;
-const radio = (mode: 'shown' | 'hidden' | 'primary') => screen.getByTestId(`field-related-list-${mode}`);
+const radio = (mode: 'shown' | 'hidden') => screen.getByTestId(`field-related-list-${mode}`);
 
 /** The child object of every related list the synthesized lead page draws, in tab order. */
 function relatedOrderOnLeadPage(task: Row): string[] {
@@ -129,27 +128,18 @@ function relatedOrderOnLeadPage(task: Row): string[] {
 }
 
 describe('ObjectFieldInspector — the related list on the parent (relatedList / relatedListFilter)', () => {
-  it('「主要」 on the task → lead FK writes `primary`, and the synthesized lead page puts tasks first', () => {
+  it('offers shown and hidden only: no state places the list in the body (objectstack#41413)', () => {
     const initial = taskWith({ type: 'lookup', label: 'Lead', reference: 'lead' });
-    // Control: without the flag the notes, served first, come first.
     expect(relatedOrderOnLeadPage(initial)).toEqual(['note', 'task']);
-
-    const drafts: Row[] = [];
-    render(<Designer initial={initial} drafts={drafts} />);
+    render(<Designer initial={initial} drafts={[]} />);
     expect(radio('shown').getAttribute('aria-checked')).toBe('true');
-    expect(radio('primary').textContent).toBe(t('designer.field.relatedList.primary', 'en-US'));
-    fireEvent.click(radio('primary'));
-
-    const last = drafts.at(-1)!;
-    expect(leadFkOf(last).relatedList).toBe('primary');
-    expect(radio('primary').getAttribute('aria-checked')).toBe('true');
-    expect(relatedOrderOnLeadPage(last)).toEqual(['task', 'note']);
-    expect(ObjectSchema.safeParse(last).success).toBe(true);
+    expect(screen.queryByTestId('field-related-list-primary')).toBeNull();
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
   });
 
   it('「不显示」 writes false and drops the list; 「显示」 leaves the key absent on a lookup', () => {
     const drafts: Row[] = [];
-    render(<Designer initial={taskWith({ type: 'lookup', label: 'Lead', reference: 'lead', relatedList: 'primary' })} drafts={drafts} />);
+    render(<Designer initial={taskWith({ type: 'lookup', label: 'Lead', reference: 'lead' })} drafts={drafts} />);
     fireEvent.click(radio('hidden'));
     expect(leadFkOf(drafts.at(-1)!).relatedList).toBe(false);
     expect(relatedOrderOnLeadPage(drafts.at(-1)!)).toEqual(['note']);
@@ -164,33 +154,36 @@ describe('ObjectFieldInspector — the related list on the parent (relatedList /
   it.each([
     ['a plain master_detail', {}],
     ['an inline-edited master_detail', { inlineEdit: 'grid' }],
-  ])('%s with no relatedList reads as shown, and 「主要」 writes primary, 「显示」 clears it (objectstack#35889)', (_name, keys) => {
-    // The record page's default since objectstack#35889: a `master_detail` FK
-    // that declares no `relatedList` is a tab, `inlineEdit` or not; only a
-    // field group of the parent (or `'primary'`) makes it a body table.
+  ])('%s with no relatedList reads as shown; 「不显示」 writes false, 「显示」 clears it (objectstack#35889, #41413)', (_name, keys) => {
+    // A `master_detail` FK that declares no `relatedList` is a tab,
+    // `inlineEdit` or not; only a field group of the parent makes it a body
+    // table.
     const drafts: Row[] = [];
     render(<Designer initial={taskWith({ type: 'master_detail', label: 'Lead', reference: 'lead', ...keys })} drafts={drafts} />);
     expect(radio('shown').getAttribute('aria-checked')).toBe('true');
     expect(deriveRelatedLists(LEAD as any, [taskWith({ type: 'master_detail', label: 'Lead', reference: 'lead', ...keys }) as any])[0].isPrimary).toBe(false);
 
-    fireEvent.click(radio('primary'));
-    expect(leadFkOf(drafts.at(-1)!).relatedList).toBe('primary');
-    expect(deriveRelatedLists(LEAD as any, [drafts.at(-1)! as any])[0].isPrimary).toBe(true);
+    fireEvent.click(radio('hidden'));
+    expect(leadFkOf(drafts.at(-1)!).relatedList).toBe(false);
     expect(ObjectSchema.safeParse(drafts.at(-1)!).success).toBe(true);
 
-    // Picking the default again clears the key rather than writing `true`, so
-    // a parent field group can still place the list.
+    // Picking the default again clears the key, so a parent field group can
+    // place the list.
     fireEvent.click(radio('shown'));
     expect('relatedList' in leadFkOf(drafts.at(-1)!)).toBe(false);
     expect(deriveRelatedLists(LEAD as any, [drafts.at(-1)! as any])[0].isPlaceable).toBe(true);
   });
 
-  it('reads a stored `true` as shown, and re-picking the current state writes nothing', () => {
+  it.each([true, 'primary'])('reads a stored retired `%s` as shown, and 「显示」 clears it; re-picking an absent key writes nothing', (stored) => {
     const drafts: Row[] = [];
-    render(<Designer initial={taskWith({ type: 'lookup', label: 'Lead', reference: 'lead', relatedList: true })} drafts={drafts} />);
+    render(<Designer initial={taskWith({ type: 'lookup', label: 'Lead', reference: 'lead', relatedList: stored })} drafts={drafts} />);
     expect(radio('shown').getAttribute('aria-checked')).toBe('true');
     fireEvent.click(radio('shown'));
-    expect(drafts).toHaveLength(0);
+    expect('relatedList' in leadFkOf(drafts.at(-1)!)).toBe(false);
+    expect(ObjectSchema.safeParse(drafts.at(-1)!).success).toBe(true);
+    const settled = drafts.length;
+    fireEvent.click(radio('shown'));
+    expect(drafts).toHaveLength(settled);
   });
 
   it('edits relatedListFilter with the shared FilterCondition builder, offered while the list is shown', () => {

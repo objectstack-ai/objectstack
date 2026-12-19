@@ -100,10 +100,11 @@ import type { ExpressionEvaluator } from '@object-ui/core';
 import {
   SchemaRendererContext,
   isElementApiDataSourceShape,
-  judgeElementApiDataSource,
+  judgeElementApiDataSourceWith,
   readElementApi,
   selectElementApiPath,
   useElementApiOpen,
+  useSpecUiRenderSchemasWhen,
   type ApiFetch,
 } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -201,7 +202,10 @@ type SettledRead = { ok: true; data: unknown } | { ok: false };
  * entry's binding stands. Each binding is read once per change of the set,
  * through `readElementApi` with the host's `apiFetch` (the page element's
  * reader), and its `path` selected with `selectElementApiPath`; a binding the
- * spec refuses is judged by `judgeElementApiDataSource` and never read.
+ * spec refuses is judged by `judgeElementApiDataSourceWith` and never read.
+ * The schema is loaded on demand (#40029): navigation that declares an API
+ * binding suspends until it has loaded, and navigation without one never
+ * waits for it.
  *
  * Each read is asked in the open the shell is in (objectui#13323), so the page
  * that open shows reuses it. A new open does not re-read the navigation's
@@ -216,16 +220,17 @@ function useNavEntryData(app: unknown): (entry: NavigationItem) => NavEntryDataR
   // Keyed on the bindings' CONTENT, never on the identity of the tree that
   // holds them (AGENTS.md #10).
   const signature = navBindingKeys(app).join('\n');
+  const schemas = useSpecUiRenderSchemasWhen(signature !== '');
   const [answers, setAnswers] = useState<Record<string, SettledRead>>({});
 
   useEffect(() => {
-    if (!signature) return;
+    if (!signature || !schemas) return;
     let cancelled = false;
     const settle = (key: string, read: SettledRead) => {
       if (!cancelled) setAnswers((prev) => ({ ...prev, [key]: read }));
     };
     for (const key of signature.split('\n')) {
-      const judged = judgeElementApiDataSource(JSON.parse(key));
+      const judged = judgeElementApiDataSourceWith(schemas, JSON.parse(key));
       if (judged.status !== 'parsed') continue;
       const { read, path } = judged.config;
       readElementApi(read.url, doFetch, reads && open !== undefined ? { open, reads } : null).then(
@@ -241,18 +246,22 @@ function useNavEntryData(app: unknown): (entry: NavigationItem) => NavEntryDataR
     };
     // `open` is left out on purpose: a new open does not re-read the set.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, doFetch, reads]);
+  }, [signature, schemas, doFetch, reads]);
 
   return useCallback(
     (entry: NavigationItem): NavEntryDataRead => {
       const dataSource = entry.dataSource;
       if (!isElementApiDataSourceShape(dataSource)) return { status: 'absent' };
-      if (judgeElementApiDataSource(dataSource).status !== 'parsed') return { status: 'failed' };
+      // `schemas` is loaded whenever the navigation declares a binding: the
+      // hook suspended above until it was. An entry from elsewhere is not
+      // judged yet.
+      if (!schemas) return { status: 'pending' };
+      if (judgeElementApiDataSourceWith(schemas, dataSource).status !== 'parsed') return { status: 'failed' };
       const answer = answers[bindingKey(dataSource)];
       if (!answer) return { status: 'pending' };
       return answer.ok ? { status: 'ready', data: answer.data } : { status: 'failed' };
     },
-    [answers],
+    [answers, schemas],
   );
 }
 
@@ -493,20 +502,23 @@ export function useNavMemberGates(forApp?: Record<string, unknown>): NavMemberGa
   // presence read the route asks them in (`readObjectPresence`, the same
   // names, so one request): the gate hides an entry that read left out, and the
   // route asks by name only the ones it answered served.
+  //
+  // objectstack#41809 — in a packaged app the gate reads no package list: the
+  // app's required names, those the entered app's bundle holds answered from
+  // it, are all asked in that presence read, which no longer waits for a
+  // 314 KB list (HotCRM) before it leaves.
   const metadata = useMetadata();
   const packageId = typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
   const readObjectScope = metadata.getTypeStatus?.('object') === 'idle' ? metadata.readObjectScope : undefined;
   const unionNames = readObjectScope && !packageId ? requiredObjectUnion(metadata.apps, app) : NO_MISSING;
   const scope: { objects: readonly unknown[]; missing: readonly string[] } | null = !readObjectScope
     ? null
-    : packageId
-      ? (readObjectScope as ReadNamesWithoutViews)({ packageId, views: false })
-      : unionNames.length === 0
-        ? NO_REQUIRED_OBJECTS
-        : (readObjectScope as ReadNamesInOneRequest)({ names: unionNames, views: false, batch: true });
+    : packageId || unionNames.length === 0
+      ? NO_REQUIRED_OBJECTS
+      : (readObjectScope as ReadNamesInOneRequest)({ names: unionNames, views: false, batch: true });
   const presence =
     readObjectScope && packageId
-      ? readObjectPresence(readObjectScope, packageId, appRequiredObjectNames(app)).presence
+      ? readObjectPresence(readObjectScope, undefined, appRequiredObjectNames(app)).presence
       : NO_REQUIRED_OBJECTS;
   const metadataObjects = scope ? scope.objects : metadata.objects;
   const missingObjects = scope ? scope.missing : NO_MISSING;

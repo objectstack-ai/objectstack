@@ -12,7 +12,6 @@
  * Some entries are intentionally contributed by the capability plugin that
  * owns the underlying objects rather than living here (ADR-0029 K2), e.g.
  * `@objectstack/plugin-webhooks`, `@objectstack/plugin-approvals`,
- * `@objectstack/plugin-security` (position members, permission set grants)
  * and `@objectstack/plugin-sharing` (sharing rules, sharing details, work
  * queues). As each remaining domain moves to its capability plugin, its
  * entries move out of this file into that plugin the same way.
@@ -28,8 +27,8 @@
  *   group_users_org          100: Company Information first (ruling D3), then
  *                                 Users, Invitations, Teams, Business Units,
  *                                 Organizations
- *   group_access_sharing     100: Positions and Permissions; the plugins'
- *                                 entries follow
+ *   group_access_sharing     100: Access Overview, Positions, Permission
+ *                                 Sets; plugin-sharing's entries follow
  *   group_apps_ai            100: Installed Apps; 101–299 the marketplace and
  *                                 AI entries of other packages; 300: AI Model
  *                                 Service; Connect an AI Assistant after it
@@ -118,19 +117,32 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
     // [ADR-0084, amended 2026-11-26, question 5] The environment directory —
     // positions, capabilities, permission sets and sharing rules across every
     // package — left Studio's menu for this group: Setup holds what is global.
-    // Priority 100 keeps it first, where plugin-security's catalog entries were.
-    // Gate: `studio.access`, the Studio entry that admitted a principal to the
-    // directory before it moved, so moving it widens nobody's view; the Setup
-    // app's `setup.access` applies on top. Its items still open in Studio
-    // (ADR-0146 D1). The console binds the ref to its page (app-shell
-    // `builtinComponents`).
+    // Priority 100 keeps these entries first, where plugin-security's catalog
+    // entries were. Gate: `studio.access`, the Studio entry that admitted a
+    // principal to the directory before it moved, so moving it widens nobody's
+    // view; the Setup app's `setup.access` applies on top. The console binds
+    // the directory's ref to its page (app-shell `builtinComponents`).
     priority: BASE_PRIORITY,
     items: [
       // [objectstack#41282] The access overview: per object, who can use it and
       // who sees its records by default. First in the group, as the approved
       // mockup draws it; gated like the directory, whose catalog it reads.
       { id: 'nav_access_overview', type: 'component', label: 'Access Overview', componentRef: 'security:access-overview', icon: 'scan-eye', requiredPermissions: ['studio.access'] },
-      { id: 'nav_access_directory', type: 'component', label: 'Positions and Permissions', componentRef: 'security:access-directory', icon: 'key-round', requiredPermissions: ['studio.access'] },
+      // [objectstack#41584] Positions and Permission Sets open their own lists
+      // directly, as the mockup draws the group: no four-tile directory hub in
+      // between. Both lists live below the directory's page
+      // (`security:access-directory`), so they are addressed by path, already
+      // in the environment scope the page would otherwise add with a redirect.
+      // The hub's own address still opens: it lands on the positions list.
+      // Capabilities are not listed in Setup (ruled: they stay in Studio, and
+      // on a permission set's system-functions tab). Who holds a position and
+      // who carries a set are the position's Members tab and the set's Usage
+      // tab; plugin-security contributes no separate entry for either. Each
+      // keeps the name of the retired entry it took over as a search alias
+      // (Position Members, Permission Set Grants), so an administrator who
+      // searches the old name lands on the page that now does that job.
+      { id: 'nav_access_positions', type: 'url', label: 'Positions', url: '/apps/setup/component/security/access-directory/position?scope=environment', icon: 'user-check', requiredPermissions: ['studio.access'], keywords: ['Position Members'] },
+      { id: 'nav_access_permission_sets', type: 'url', label: 'Permission Sets', url: '/apps/setup/component/security/access-directory/permission?scope=environment', icon: 'key-round', requiredPermissions: ['studio.access'], keywords: ['Permission Set Grants'] },
     ],
   },
   {
@@ -151,8 +163,9 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // and each package card's Manage, unchanged.
       //
       // It replaces the marketplace-filtered "Installed Apps" entry
-      // (`nav_marketplace_installed`, retired from
-      // `@objectstack/cloud-connection`'s `MARKETPLACE_INSTALLED_UI_BUNDLE`):
+      // (`nav_marketplace_installed`, which `@objectstack/cloud-connection`'s
+      // install-local plugin contributed; that plugin no longer ships a Setup
+      // UI bundle):
       // marketplace installs are this list under Source = marketplace, and an
       // old `?source=marketplace` link still opens that face filtered. The
       // entry took that name over when Setup was regrouped (epic #39050).

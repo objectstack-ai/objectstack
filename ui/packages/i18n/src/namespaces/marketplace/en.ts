@@ -330,6 +330,9 @@ const en = {
         reopen: 'Reconsider',
         reopening: 'Reopening…',
         reopenedToast: 'Suggestion for "{{set}}" reopened: nothing is granted until it is accepted.',
+        grantConfirmTitle: 'Grant "{{set}}" to all signed-in users (the Everyone position)?',
+        grantConfirmBody: 'Every signed-in user in this environment gets the "{{set}}" permission set from {{package}}, starting now. You can revoke it here afterwards.',
+        grantConfirmAction: 'Grant to everyone',
       },
       uninstall: {
         successInDetail: 'Removed {{manifestId}} and its cached manifest: the app has left the running kernel, with its permission sets and their grants. Records stored in its objects stay in the database.',

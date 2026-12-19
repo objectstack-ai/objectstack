@@ -75,7 +75,7 @@
  */
 
 import { pairsOf } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { storedRowDocument } from './item-lock.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
@@ -147,7 +147,7 @@ export async function listServedOverrides(
     const items = new Map<string, { type: string; name: string; member: string | undefined; rows: any[] }>();
     for (const row of rows ?? []) {
         if (typeof row?.name !== 'string' || row.name === '') continue;
-        const type = PLURAL_TO_SINGULAR[row.type] ?? row.type;
+        const type = pluralToSingular(row.type);
         if (typeof type !== 'string' || type === '') continue;
         const member = typeof row.bundle_member === 'string' && row.bundle_member !== '' ? row.bundle_member : undefined;
         const key = `${type}\u0000${row.name}\u0000${member ?? ''}`;

@@ -131,8 +131,22 @@ export const FORCED_RESET_REVOKE_REASON = 'admin_password_reset';
  */
 export const DEV_SEED_RETIRED_REVOKE_REASON = 'dev_seed_retired';
 
+/**
+ * The reason a deleted SSO provider's suspension records
+ * (`sso-provider-lifecycle.ts`, "Deleting a provider"), on the same two
+ * columns: the provider was the user's only way to sign in, so the delete
+ * ended every session of the user and suspended its keys. The session side is
+ * the word the delete already writes on the sessions signed in through the
+ * provider. A key carrying it is restored by its owner, once signed in again,
+ * or by a platform administrator (`api-key-restore-guard.ts`).
+ */
+export const SSO_PROVIDER_DELETED_REVOKE_REASON = 'sso_provider_deleted';
+
 /** The reasons this module's revocation can record. */
-export type ForcedRevocationReason = typeof FORCED_RESET_REVOKE_REASON | typeof DEV_SEED_RETIRED_REVOKE_REASON;
+export type ForcedRevocationReason =
+  | typeof FORCED_RESET_REVOKE_REASON
+  | typeof DEV_SEED_RETIRED_REVOKE_REASON
+  | typeof SSO_PROVIDER_DELETED_REVOKE_REASON;
 
 /** How many rows of one kind one read of this revocation asks for; every row is read, a page at a time. */
 const DEFAULT_PAGE_SIZE = 500;
@@ -544,9 +558,9 @@ interface EndedByKind {
 }
 
 /**
- * One pass over every way back in: the API keys, the linked sign-in accounts,
- * then the authorized apps and device sign-ins. Counts what it ended into
- * `outcome`; never throws.
+ * One pass over every way back in: the API keys, the linked sign-in accounts
+ * (unless `keepSignInAccounts`), then the authorized apps and device sign-ins.
+ * Counts what it ended into `outcome`; never throws.
  */
 async function endWaysIn(
   outcome: ForcedResetRevocationOutcome,
@@ -556,10 +570,13 @@ async function endWaysIn(
   pageSize: number,
   reason: ForcedRevocationReason,
   ended: EndedByKind,
+  keepSignInAccounts: boolean,
 ): Promise<ArmPass> {
   const keys = await revokeApiKeys(engine, userId, pageSize, reason, ended.keys);
   outcome.apiKeys += keys.ended;
-  const links = await unlinkSignInAccounts(engine, userId, pageSize, ended.links);
+  const links: ArmPass = keepSignInAccounts
+    ? { ended: 0, failed: 0, read: true }
+    : await unlinkSignInAccounts(engine, userId, pageSize, ended.links);
   outcome.signInAccounts += links.ended;
   const apps = await endAuthorizedApps(outcome, grants, userId);
   return {
@@ -599,9 +616,19 @@ export async function revokeSessionsAndApiKeys(
      * The reason each ended session (`revoke_reason`) and each revoked key
      * (`revoked_reason`) records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON},
      * an administrator's forced reset; the development-seed retirement passes
-     * {@link DEV_SEED_RETIRED_REVOKE_REASON}.
+     * {@link DEV_SEED_RETIRED_REVOKE_REASON}, a deleted SSO provider's
+     * suspension {@link SSO_PROVIDER_DELETED_REVOKE_REASON}.
      */
     reason?: ForcedRevocationReason;
+    /**
+     * Leave the user's linked sign-in accounts, the OAuth applications it
+     * registered and the SCIM credentials it minted as they are, and end only
+     * its sessions, API keys and OAuth grants: a deleted SSO provider's
+     * suspension of a user it left with no sign-in method
+     * (`sso-provider-lifecycle.ts`), which suspends that user's access
+     * without touching what it set up for others.
+     */
+    accessOnly?: boolean;
   } = {},
 ): Promise<ForcedResetRevocationOutcome> {
   const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
@@ -644,7 +671,7 @@ export async function revokeSessionsAndApiKeys(
   let waysIn: ArmPass | undefined;
   let sessions: EndedSessions | undefined;
   for (let round = 0; round < MAX_REVOCATION_ROUNDS; round += 1) {
-    waysIn = await endWaysIn(outcome, reading, grants, userId, pageSize, reason, ended);
+    waysIn = await endWaysIn(outcome, reading, grants, userId, pageSize, reason, ended, opts.accessOnly === true);
     if (sessions && waysIn.ended === 0) {
       settled = true;
       break;
@@ -658,7 +685,7 @@ export async function revokeSessionsAndApiKeys(
   if (!settled) incomplete = true;
 
   // ── Registered OAuth applications and minted SCIM credentials ──────────
-  await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);
+  if (!opts.accessOnly) await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);
 
   outcome.complete = !incomplete && outcome.failed === 0;
   if (!outcome.complete) {

@@ -51,6 +51,25 @@
       "status": "live",
       "evidence": "packages/objectql/src/engine.ts"
     },
+    "suggestFrom": {
+      "status": "planned",
+      "verifiedAt": "2026-12-18",
+      "evidenceScope": "in-repo",
+      "evidence": "packages/spec/src/data/field-suggest-from.ts#SuggestFromSchema (the closed shape: a snake_case source `field` and a `transform` from the closed enum, `slugify` only); packages/spec/src/data/field-suggest-from.ts#refuseSuggestFromOnUnwritableField (the parse-time door, field half, called from the FieldSchema superRefine: refuses the key on a `readonly` or `uiReadonly` field, on a computed one, `formula`, `summary`, `autonumber` or a field with an `expression`, and on any type but `text`); packages/spec/src/data/field-suggest-from.ts#refuseDishonestSuggestFrom (the parse-time door, sibling half, called from the ObjectSchema superRefine: refuses a source that is the field itself or no declared field of the same object); packages/spec/src/data/field-suggest-from.test.ts (the accept and refuse pins)",
+      "note": "PLANNED — declared ahead of its carriers by the ruling's own sequencing (ruling A on #39156, record 7382065140, 「A 加通用声明,自动生成」; this key is its spec half, and the spec lands before the console half). CARRIER: #39156, which holds both the CONSUMER, the record create form that suggests the target's value from the source until the person edits it, and the PRODUCERS, `sys_queue`, `sys_assignment_rule`, `sys_sharing_rule` and `sys_webhook`, each declaring `suggestFrom: { field: 'label', transform: 'slugify' }` on its `name`. Measured in this repo at 1f703caf: no author of the key and no reader outside packages/spec (it is new). No `authorWarn`, on the `referenceDeletedWhen` precedent: a create-form suggestion whose authoring half (shape, field half and sibling half) is already enforced; an author who sets it today loses nothing and re-authors nothing when the form lands. Flip to `live` when #39156's create form lands, citing the form's reader, with one adopter's declaration as `producer`.",
+      "children": {
+        "field": {
+          "status": "planned",
+          "verifiedAt": "2026-12-18",
+          "note": "The source field the suggestion is computed from. Judged at parse by the container's evidence (snake_case; a declared field of the same object, never the declaring field itself); read by nothing until #39156's create form lands. Shares the container's verdict and its flip."
+        },
+        "transform": {
+          "status": "planned",
+          "verifiedAt": "2026-12-18",
+          "note": "How the source value becomes the suggestion; the closed enum opens with `slugify` only, the Studio create form's own derive word. Judged at parse (an unknown transform is refused); applied by nothing until #39156's create form lands. Shares the container's verdict and its flip."
+        }
+      }
+    },
     "min": {
       "status": "live",
       "evidence": "packages/objectql/src/validation/record-validator.ts"
@@ -585,10 +604,10 @@
     },
     "relatedList": {
       "status": "live",
-      "verifiedAt": "2026-10-29",
+      "verifiedAt": "2026-12-16",
       "evidenceScope": "in-repo",
-      "evidence": "ui/packages/app-shell/src/utils/deriveRelatedLists.ts:367 skips the FK entirely when relatedList is false; ui/packages/app-shell/src/utils/deriveRelatedLists.ts#deriveRelatedLists marks the derived list isPrimary (a body table) by packages/spec/src/data/related-list-body-table.ts#isBodyTableRelationship: when it is 'primary', or when it is absent on a master_detail FK that a parent field group places; ui/packages/app-shell/src/views/RecordDetailView.tsx:1959 calls deriveRelatedLists and renders what it returns, consuming the derived structure rather than the key",
-      "note": "RE-CITED 2026-08-10 (#7133/#7142): the old split citation's RecordDetailView half went to prose — every `relatedList` occurrence in that file is now a comment (:1013, :1847, :1857, :1864). The working half is deriveRelatedLists, which is what branches on the value. RecordDetailView is kept, explicitly labelled as the consumer of the DERIVED list, so the next re-audit does not read its zero key-hits as rot a second time. Verdict unchanged: LIVE. 2026-10-28 (#27069): 'primary' re-read as PLACEMENT (the record's main content: a body table, its own tab on the tabbed page) rather than order — the parent object's `relatedLists` orders the lists now — and an absent relatedList on an inline-edited master_detail FK is 'primary' by default (`isMainContentList`). Re-cited to the moved lines; verdict unchanged: LIVE. 2026-10-29 (#27478): the body-table rule moved into the spec as `isBodyTableRelationship`, the one predicate the record page (deriveRelatedLists isPrimary, RecordDetailView isBody), Studio and the refusal of a field group naming a side card read; RecordDetailView's own copy, which drew an inline-edited master_detail declaring relatedList: true as a body table, is gone. Verdict unchanged: LIVE."
+      "evidence": "ui/packages/app-shell/src/utils/deriveRelatedLists.ts#deriveRelatedLists skips the FK (hidden = fieldDef.relatedList === false) and, through packages/spec/src/data/related-list-body-table.ts#isGroupPlaceableRelationship, refuses a parent field group placing it (packages/lint/src/validate-related-list-refs.ts, defineStack); ui/packages/app-shell/src/views/RecordDetailView.tsx calls deriveRelatedLists and renders what it returns, consuming the derived structure rather than the key",
+      "note": "RE-CITED 2026-08-10 (#7133/#7142): the old split citation's RecordDetailView half went to prose — every `relatedList` occurrence in that file is now a comment (:1013, :1847, :1857, :1864). The working half is deriveRelatedLists, which is what branches on the value. RecordDetailView is kept, explicitly labelled as the consumer of the DERIVED list, so the next re-audit does not read its zero key-hits as rot a second time. Verdict unchanged: LIVE. 2026-10-28 (#27069): 'primary' re-read as PLACEMENT (the record's main content: a body table, its own tab on the tabbed page) rather than order — the parent object's `relatedLists` orders the lists now — and an absent relatedList on an inline-edited master_detail FK is 'primary' by default (`isMainContentList`). Re-cited to the moved lines; verdict unchanged: LIVE. 2026-10-29 (#27478): the body-table rule moved into the spec as `isBodyTableRelationship`, the one predicate the record page (deriveRelatedLists isPrimary, RecordDetailView isBody), Studio and the refusal of a field group naming a side card read; RecordDetailView's own copy, which drew an inline-edited master_detail declaring relatedList: true as a body table, is gone. Verdict unchanged: LIVE. NARROWED 2026-12-16 (#41413, layout ruling of #41407): where a child's table sits is the parent's declaration, so the layout arms leave — 'primary' (a body table with no group) and true (a tab no group could place) are refused at parse with the prescription and stripped (or turned into a parent field group) by the protocol-19 conversion field-related-list-placement-removed. Every lookup / master_detail list a parent field group names is a body table. Verdict for the surviving value false (this relationship derives no related list): LIVE."
     },
     "relatedListTitle": {
       "status": "live",

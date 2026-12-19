@@ -58,6 +58,7 @@ import * as React from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowUp, Paperclip, Sparkles } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
+import { useSpecUiRenderSchemasWhen } from '@object-ui/react';
 import { Badge, Button, Empty, EmptyDescription, EmptyTitle } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveNavItemLabel } from '@object-ui/layout';
@@ -82,6 +83,7 @@ import {
   askPageConversationScope,
   askPageCreateMetadata,
   conversationBelongsToAskPage,
+  aiChatEntryDeclaresCopy,
   findAiChatNavEntry,
   readAiChatPageCopy,
   recentAskPageConversations,
@@ -131,7 +133,10 @@ export function AppAskPage() {
   );
   const packageId = typeof app?._packageId === 'string' ? app._packageId : undefined;
   const entry = React.useMemo(() => findAiChatNavEntry(app), [app]);
-  const copy = React.useMemo(() => readAiChatPageCopy(entry), [entry]);
+  // The schema the entry's copy is judged by, loaded on demand (#40029):
+  // suspends only when the entry declares copy.
+  const copySchemas = useSpecUiRenderSchemasWhen(aiChatEntryDeclaresCopy(entry));
+  const copy = React.useMemo(() => readAiChatPageCopy(entry, copySchemas), [entry, copySchemas]);
   const pageLabel = entry ? resolveNavItemLabel(entry as unknown as NavigationItem, t, undefined, language) : '';
   // The page header's name when the entry has no label: the declared title,
   // else the neutral one. The home state's heading greets instead (below).

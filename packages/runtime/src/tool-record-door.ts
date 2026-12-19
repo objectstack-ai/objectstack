@@ -117,6 +117,7 @@ import {
     reservedToolRecordNameReason,
     toolRecordBindingOf,
     toolRecordPolicyOf,
+    type ToolBindingInputValue,
     type ToolRecordBinding,
     type ToolRecordPolicy,
 } from './tool-record-binding.js';
@@ -139,6 +140,17 @@ export interface ToolRecordCallRequest extends AIActionConfirmation {
     arguments?: Record<string, unknown>;
     /** The caller's own credential headers, forwarded as `dispatchAction` forwards them. */
     credentialHeaders?: Record<string, string>;
+    /**
+     * The binding the caller expects the record to carry: the one it read and
+     * showed the person who approved the call, in the record's own shape
+     * (`{ type, objectName?, name, input }`). Given, the door compares it with
+     * the binding it reads off the record ({@link sameToolRecordBinding}) and,
+     * when they differ, refuses `409` with `details.reason: 'binding_changed'`
+     * and runs nothing, so a record rebound after the caller's read is never
+     * run on an approval of its old binding. Omitted, the door runs the
+     * binding it reads, as before.
+     */
+    expectedBinding?: ToolRecordBinding;
 }
 
 /** The answer's shape is the action door's REST envelope (`dispatchAction`'s). */
@@ -156,6 +168,34 @@ function invalidRequest(deps: DomainHandlerDeps, field: string, message: string)
         VALIDATION_FAILED_STATUS,
         validationFailureDetails(validationFailure(message, [{ field, code: 'invalid_value', message }])),
     ) as ActionDispatchAnswer;
+}
+
+/**
+ * Whether two bindings are the same target with the same inputs: what the
+ * door's `expectedBinding` check asks. Each side is read by the record's own
+ * reader first ({@link toolRecordBindingOf}), so the comparison is of two
+ * bindings as the door runs them:
+ *
+ *  - `type` and `name` are equal strings;
+ *  - `objectName` is absent on both, or the same string on both;
+ *  - `input` is structurally equal: the same keys, in any order, and under
+ *    each key the same value, a scalar constant by `===` or the same
+ *    `{ param }` / `{ context }` source. An absent `input` and an empty one
+ *    are the same, as the reader reads them.
+ */
+export function sameToolRecordBinding(a: ToolRecordBinding, b: ToolRecordBinding): boolean {
+    if (a.type !== b.type || a.name !== b.name) return false;
+    const objectOf = (binding: ToolRecordBinding): string | undefined => (binding.type === 'action' ? binding.objectName : undefined);
+    if (objectOf(a) !== objectOf(b)) return false;
+    const keys = Object.keys(a.input);
+    if (keys.length !== Object.keys(b.input).length) return false;
+    return keys.every((key) => Object.prototype.hasOwnProperty.call(b.input, key) && sameInputValue(a.input[key], b.input[key]));
+}
+
+function sameInputValue(a: ToolBindingInputValue, b: ToolBindingInputValue): boolean {
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+    if ('param' in a) return 'param' in b && a.param === b.param;
+    return 'context' in b && a.context === b.context;
 }
 
 /** The record opens nothing: one status and code for every reason, each named. */
@@ -213,6 +253,17 @@ export async function dispatchToolRecordRequest(
     const argumentsFailure = objectValueFailure('arguments', request.arguments ?? {});
     if (argumentsFailure) return invalidRequest(deps, 'arguments', `\`arguments\` ${argumentsFailure.message}`);
     const supplied = (request.arguments ?? {}) as Record<string, unknown>;
+    // The expected binding, read by the record's own reader so the two sides
+    // compare as the door runs them; one it cannot read is the caller's fault.
+    let expectedBinding: ToolRecordBinding | undefined;
+    if (request.expectedBinding !== undefined) {
+        const expected = toolRecordBindingOf({ binding: request.expectedBinding });
+        if ('reason' in expected) {
+            return invalidRequest(deps, 'expectedBinding',
+                `\`expectedBinding\` is not a binding in the record's own shape ({ type, objectName?, name, input }): read as a record's binding, ${expected.reason}`);
+        }
+        expectedBinding = expected;
+    }
 
     // Placement: the code that places a REST request, never a copy of it.
     const headers: Record<string, string> = {};
@@ -282,6 +333,14 @@ export async function dispatchToolRecordRequest(
     }
     const binding = toolRecordBindingOf(record);
     if ('reason' in binding) return opensNothing(deps, toolName, binding.reason);
+    // The caller's approval is of the binding it read: a record rebound since
+    // runs nothing on it, before any other judgement of the new target.
+    if (expectedBinding !== undefined && !sameToolRecordBinding(expectedBinding, binding)) {
+        return refusal(deps,
+            `Tool record '${toolName}' is no longer bound as the caller expected: it was rebound after the caller read it. `
+            + 'Nothing was run. Read the record again and ask for approval of its current binding.',
+            409, { reason: 'binding_changed' });
+    }
     if (platformOrUnknown(installed, recordPackageId)) {
         return opensNothing(deps, toolName, `its package '${recordPackageId}' is the platform's, or not one this deployment can read, and no platform record opens anything`);
     }
@@ -395,12 +454,22 @@ async function forwardAction(
     } catch (err) {
         return deps.errorFromThrown(err, 404) as ActionDispatchAnswer;
     }
+    // [ADR-0150 D4] Whose handler runs. A package coordinate tells two
+    // holders of the key apart, so the dispatch names the target's package
+    // only when another holder declares the same name on the same key; there
+    // it reaches the target's own handler, an environment-authored package's
+    // body included (the resync binds it at its package's coordinate). The
+    // key's sole declaration is handed as the action door hands it
+    // (`resolveRouteActionDeclaration` carries no package for it), so the
+    // action door's own attribution names the handler and the two doors run
+    // one dispatch.
+    const packageId = named.length > 1 ? target.packageId : undefined;
     const answer = await runResolvedActionAsRest(deps, context, {
         posture: 'ai',
         door: 'host',
         objectName: target.objectName,
         actionName: binding.name,
-        declaration: { action: target.action, obj: target.obj, packageId: target.packageId, ownerKey: target.objectName },
+        declaration: { action: target.action, obj: target.obj, ownerKey: target.objectName, ...(packageId !== undefined ? { packageId } : {}) },
         // [point 17] `recordId` is the action door's record key, beside the params.
         body: { ...(recordId !== undefined ? { recordId } : {}), params },
         confirmation: { ...(request.confirm !== undefined ? { confirm: request.confirm } : {}) },

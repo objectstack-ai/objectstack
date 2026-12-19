@@ -178,6 +178,160 @@
         "The import harness twin was retired on #25921: the harness its config named never existed in this tree, so it could only self-skip. The console spec is the item's only automation",
         "The spec counts rows with an unfiltered, page-bounded GET /api/v1/data/crm_lead and reads records.length (the item's automated.ref). On an accumulated DB whose leads overflow that page the count stops moving and the spec fails without a defect, so run it on a --fresh boot"
       ]
+    },
+    "qa-perf-100k": {
+      "title": "One object of 100,000 rows (qp_order) and a member who reads half of it through private sharing",
+      "why": "Stock seeds hold tens of rows per object, so nothing on a stock boot can time a list, an aggregate or a 问数 tool call at a customer's data size (seed-data-thin). records-forms.time-budgets-100k-rows needs one table of 100,000 rows whose every count is known in advance, read by the admin and by a member through the private-OWD owner predicate; without this recipe its clauses are blocked(fixture)",
+      "provenance": "#41854 (row 5 of #41775), proven on a fresh showcase dev boot at ce0c0e20 on 2026-12-18: seed 100,000 rows in 329 s, measure 10 probes all within budget (the item's history row 1)",
+      "app": "showcase",
+      "command": "node scripts/qa/perf-100k.mjs seed --base-url URL --member-email EMAIL --member-password PASSWORD, then node scripts/qa/perf-100k.mjs measure with the same flags (--help prints the usage; --self-test checks the generator, the expected counts and the budget judge offline)",
+      "requires": [
+        "a boot of the showcase from the tree under test on a database of the run's own: `pnpm -C examples/app-showcase exec objectstack dev --fresh --no-watch --seed-admin -p PORT` (add `--no-compile` on a shared checkout, RUNNER.md), or `objectstack start` for a production reading; record the boot's `Driver:` line",
+        "the seeded dev admin (admin@objectos.ai / admin123, or --admin-email / --admin-password)",
+        "the MCP door served at /api/v1/mcp (on by default; OS_MCP_SERVER_ENABLED=false turns it off and blocks the 问数 half)"
+      ],
+      "sequence": [
+        {
+          "step": 1,
+          "call": "node scripts/qa/qa-fixture.mjs contributor-member --base-url URL",
+          "expect": "exit 0 and one JSON object whose persona carries email and password: an organization member with no grant on qp_order yet. The seed step binds it",
+          "source": "scripts/qa/qa-fixture.mjs (the contributor-member fixture, area recipe search:qa-contributor-bound-member)"
+        },
+        {
+          "step": 2,
+          "call": "POST /api/v1/packages",
+          "body": {
+            "manifest": {
+              "id": "org.qa.perf100k",
+              "name": "QA perf 100k fixture",
+              "version": "1.0.0",
+              "type": "app",
+              "namespace": "qp"
+            },
+            "enableOnInstall": true
+          },
+          "expect": "201; 409 on a DB an earlier run seeded. An id under com.objectstack. is refused 400 (reserved for the platform's own packages)",
+          "source": "scripts/qa/perf-100k.mjs#seed"
+        },
+        {
+          "step": 3,
+          "call": "PUT /api/v1/meta/object/qp_order?package=org.qa.perf100k",
+          "body": {
+            "name": "qp_order",
+            "label": "QA Perf Order",
+            "sharingModel": "private",
+            "fields": {
+              "name": {
+                "type": "text",
+                "label": "Name",
+                "required": true
+              },
+              "status": {
+                "type": "select",
+                "label": "Status",
+                "options": [
+                  {
+                    "value": "open",
+                    "label": "open"
+                  },
+                  {
+                    "value": "won",
+                    "label": "won"
+                  },
+                  {
+                    "value": "lost",
+                    "label": "lost"
+                  },
+                  {
+                    "value": "hold",
+                    "label": "hold"
+                  }
+                ]
+              },
+              "region": {
+                "type": "select",
+                "label": "Region",
+                "options": [
+                  {
+                    "value": "north",
+                    "label": "north"
+                  },
+                  {
+                    "value": "south",
+                    "label": "south"
+                  },
+                  {
+                    "value": "east",
+                    "label": "east"
+                  },
+                  {
+                    "value": "west",
+                    "label": "west"
+                  },
+                  {
+                    "value": "central",
+                    "label": "central"
+                  },
+                  {
+                    "value": "apac",
+                    "label": "apac"
+                  },
+                  {
+                    "value": "emea",
+                    "label": "emea"
+                  },
+                  {
+                    "value": "latam",
+                    "label": "latam"
+                  }
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "label": "Amount",
+                "scale": 2
+              },
+              "close_date": {
+                "type": "date",
+                "label": "Close date"
+              }
+            }
+          },
+          "expect": "200, state active. sharingModel is declared because an object without one is refused 422 security-owd-unset; private is what makes the member's reading go through the owner predicate.",
+          "source": "scripts/qa/perf-100k.mjs#seed"
+        },
+        {
+          "step": 4,
+          "call": "PUT /api/v1/meta/permission/qp_order_reader?package=org.qa.perf100k, then POST /api/v1/data/sys_user_permission_set {user_id, permission_set: 'qp_order_reader', organization_id} for the member (skipped when the binding exists)",
+          "body": {
+            "name": "qp_order_reader",
+            "label": "QA perf reader",
+            "objects": {
+              "qp_order": {
+                "allowRead": true
+              }
+            }
+          },
+          "expect": "200 with the advisory security-private-no-readscope (deliberate: no read scope, so the member reads only the rows it owns), then 201",
+          "source": "scripts/qa/perf-100k.mjs#seed"
+        },
+        {
+          "step": 5,
+          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (the stock maxBatchSize), four in flight",
+          "expect": "201 each; afterwards GET /api/v1/data/qp_order?top=1&count=true answers total 100000. Row i is rowAt(i); the member owns every other block of 32 rows (owner_id set on create), 49,984 rows. A re-run on a seeded DB writes nothing; any other count is refused",
+          "source": "scripts/qa/perf-100k.mjs#rowAt, scripts/qa/perf-100k.mjs#memberOwns, packages/rest/src/batch-routes.ts#registerBatchEndpoints"
+        },
+        {
+          "step": 6,
+          "call": "node scripts/qa/perf-100k.mjs measure --base-url URL --member-email EMAIL --member-password PASSWORD",
+          "expect": "one JSON object on stdout: per probe the 5 timings, their median, the budget and whether the answer was whole; exit 0 when every probe passes, 1 when any fails",
+          "source": "scripts/qa/perf-100k.mjs#measure"
+        }
+      ],
+      "teardown": "discard the run's own DB: a --fresh boot's home is a temp directory, so stopping the server ends it",
+      "knownGaps": [
+        "seeding goes through the public createMany door and takes about 5.5 minutes on a 4-core container (329 s measured): it is the honest write path, not the fastest one"
+      ]
     }
   },
   "items": [
@@ -1741,7 +1895,7 @@
         "app": "showcase",
         "requires": [
           "Northwind account with 26 seeded contacts (2 named + 24 'Prospect NN' rows authored precisely so the related list exceeds a page — examples/app-showcase/src/data/seed/index.ts, objectui#2711)",
-          "showcase_invoice.account declares relatedList: 'primary' with relatedListTitle 'Invoices' and relatedListColumns [name, status, total, issued_on] (examples/app-showcase/src/data/objects/invoice.object.ts)",
+          "showcase_account's field group 'invoices' names showcase_invoice.account (fieldGroups[].relatedList, examples/app-showcase/src/data/objects/account.object.ts), and that lookup declares relatedListTitle 'Invoices' and relatedListColumns [name, status, total, issued_on] (examples/app-showcase/src/data/objects/invoice.object.ts; the FK's relatedList: 'primary' was retired by #41413)",
           "the permission-zoo sets examples/app-showcase/src/security/permission-sets.ts: showcase_manager grants showcase_contact read (line 124), showcase_contributor omits it (lines 36-45) — the both-sides read-gate probe binds a user to each"
         ],
         "knownGaps": [
@@ -1751,11 +1905,11 @@
       },
       "steps": [
         "open the Northwind account's full record page: from /_console/apps/com.example.showcase/showcase_account, clicking Northwind opens a ~460 px record DRAWER (the console's default record-open mode, ui/packages/app-shell/src/views/ObjectView.tsx), not the full page steps[1] reads — open it full page with the drawer's 'Open as full page' (↗), or load /_console/apps/com.example.showcase/showcase_account/record/ID directly",
-        "screenshot at 1440×900; enumerate the related lists. The page draws the record's tab row — Details (详情), one tab per related list in its order (an empty one muted, with no number), Attachments, Approvals (while a request exists), then Activity (动态) last with its count, the tabs that do not fit folded into its 'More N' (更多 N) dropdown (ui/packages/plugin-detail/src/RecordPageColumns.tsx, the tab row; ui/packages/plugin-detail/src/RecordTabRow.tsx; #35595), so a role=tab strip is expected: enumerate the lists from it (QA run #33861 read the earlier records-first row). The primary lists (relatedList: 'primary' — Invoices on showcase_invoice.account, Projects on showcase_project.account) are body tables among the 详情 tab's details and take no tab, and every non-primary child — Contacts among them — is a tab of its own whose face is the whole list with its pager (packages/spec/src/data/field.zod.ts relatedList: 'true = an auxiliary panel on the record page; absent = an auxiliary panel, except that a master_detail field becomes a body table when a field group of the parent names it (fieldGroups[].relatedList)', and for 'primary': 'a body table: part of the record's main content'). With those tables among its details the account's full page never pins the details in a left column (ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails, #35890): the same tab row at every width, and no right rail (retired, #35890)",
+        "screenshot at 1440×900; enumerate the related lists. The page draws the record's tab row — Details (详情), one tab per related list in its order (an empty one muted, with no number), Attachments, Approvals (while a request exists), then Activity (动态) last with its count, the tabs that do not fit folded into its 'More N' (更多 N) dropdown (ui/packages/plugin-detail/src/RecordPageColumns.tsx, the tab row; ui/packages/plugin-detail/src/RecordTabRow.tsx; #35595), so a role=tab strip is expected: enumerate the lists from it (QA run #33861 read the earlier records-first row). The group-placed lists (showcase_account's field groups 'invoices' and 'projects' name showcase_invoice.account and showcase_project.account, #41413) are body tables among the 详情 tab's details and keep their tabs as well, and every other child — Contacts among them — is a tab of its own whose face is the whole list with its pager (packages/spec/src/data/object.zod.ts fieldGroups[].relatedList; packages/spec/src/data/related-list-body-table.ts#isBodyTableRelationship: a lookup or master_detail list a parent field group names is a body table). With those tables among its details the account's full page never pins the details in a left column (ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails, #35890): the same tab row at every width, and no right rail (retired, #35890)",
         "open Contacts' whole list: its tab opens it in place (?related=showcase_contact.account); capture the page-1 data request. An enlarged list whose block names no limit pages 25 rows (ui/packages/plugin-detail/src/RecordPageColumns.tsx, ENLARGED_PAGE_SIZE), so the pager reads 'Page 1 of 2' for Northwind's 26 contacts (QA run #27438)",
         "click next-page; capture the page-2 request; note the pager text ('Page 2 of 2', one row)",
         "diff page-1 and page-2 row ids for overlap",
-        "read the Invoices body table among the 详情 tab's details; verify its title and columns match the declaration on the lookup field (name, status, total, issued_on)",
+        "read the Invoices body table among the 详情 tab's details; verify its title and columns match the declaration on the lookup field (name, status, total, issued_on), placed by the account's 'invoices' field group",
         "capture every data request issued by the detail page and check each child query for a `top` bound (the console spells its list params without a `$` — top, skip, filter, sort — objectui data-objectstack's adapter; the server's own spelling $top is the same bound)",
         "read-gate both-sides: sign in as showcase_contributor (reads showcase_account, NOT showcase_contact); open the Northwind account detail; screenshot and confirm the Contacts tab is ABSENT from the tab row and its 'More N' dropdown; then forge GET /api/v1/data/showcase_contact?$filter=[[\"account\",\"=\",\"<northwind id>\"]] as that persona and capture the 403",
         "repeat as showcase_manager (has showcase_contact read): confirm the Contacts section renders AND the same child query answers 200 with rows"
@@ -1813,7 +1967,7 @@
       "source": [
         "#3358 §4 (evidence run captured exactly this trace)",
         "examples/app-showcase/src/data/seed/index.ts#Northwind (the 26-contact Northwind fixture, authored for objectui#2711)",
-        "examples/app-showcase/src/data/objects/invoice.object.ts#relatedList (relatedList declaration)",
+        "examples/app-showcase/src/data/objects/account.object.ts#fieldGroups (the 'invoices' group placing showcase_invoice.account, #41413)",
         "objectui: packages/app-shell/src/views/RecordDetailView.tsx (deriveRelatedLists canRead filter — object-level READ gate, objectui#2359)",
         "examples/app-showcase/src/security/permission-sets.ts#showcase_manager (showcase_manager child read vs showcase_contributor's omission); PENDING-GAPS §E3 / objectui#2565"
       ],
@@ -7959,6 +8113,96 @@
           "date": "2026-12-10",
           "change": "re-pointed to the close button #36603 moved on purpose (commit 1948c5f73e): ✕ is the first control of the navigation row, at its left, on the page and in the drawer, and the drawer's frame holds only 「整页打开」. The title, acceptance[2] (the frame holds one button, ✕ in [data-record-top-bar-close]) and acceptance[3] (✕ starts within 12 px of the row's left edge) say so, and both live specs assert it (record-open-path-35854: the drawer's frame and close; record-topbar-35853: the page's close and the drawer's frame and close). Read from ui/packages/components/src/custom/record-top-bar.tsx and its unit pin record-top-bar-two-rows-35853.test.tsx. The phone's one-row bar, which keeps ✕ last, is unchanged",
           "ref": "#39741"
+        }
+      ]
+    },
+    {
+      "id": "records-forms.time-budgets-100k-rows",
+      "title": "List, aggregate and 问数 answer within their time budgets at 100,000 rows: on one object holding 100,000 rows, the median of 5 warm requests is at most 500 ms for a list page with its total, 1,000 ms for a grouped aggregate and 2,000 ms for each 问数 tool call, for the admin and for a member who reads half the rows through private sharing, and every answer is the whole answer",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "the seeded dev admin (reads all 100,000 rows)",
+        "a member minted by `qa-fixture.mjs contributor-member` and bound to qp_order_reader by the recipe (reads its own 49,984 rows through the private OWD)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "the area recipe qa-perf-100k, seeded on a database of the run's own",
+          "the boot's `Driver:` line, the framework sha, the host (cores, container or not) and the node version recorded beside the reading"
+        ],
+        "knownGaps": [
+          "the time is the client's wall clock for one request on the same host as the server: the network leg is not in it, and a 问数 probe times the tool call an AI client sends, not the model's own thinking",
+          "a container reading measures the container's CPU. The run records which kind of host it took the reading on"
+        ],
+        "provisioning": {
+          "use": "qa-perf-100k",
+          "why": "every clause: without 100,000 rows of known shape nothing times a list, an aggregate or a 问数 call at a customer's data size, and no count can be checked whole"
+        }
+      },
+      "steps": [
+        "boot the showcase on a database of the run's own and wait for the server's ready line before the first probe (trap first-boot-cold-start); record the `Driver:` line",
+        "mint the member: `node scripts/qa/qa-fixture.mjs contributor-member --base-url URL`, and keep the persona's email and password",
+        "seed: `node scripts/qa/perf-100k.mjs seed --base-url URL --member-email EMAIL --member-password PASSWORD` (recipe qa-perf-100k steps 2–5)",
+        "measure: `node scripts/qa/perf-100k.mjs measure` with the same flags. Per persona it sends five probes, each once to warm it and then 5 times: the first list page (GET /api/v1/data/qp_order?top=50&count=true&sort=-amount); a filtered page (the same with filter {status: open, region: apac}, sort=-close_date); an aggregate (POST /api/v1/analytics/query, cube qp_order, count and amount_sum by region); and two 问数 tool calls over POST /api/v1/mcp (aggregate_records: count and sum of amount by region where status is won; query_records: the 10 won rows with the largest amount)",
+        "keep the JSON it prints; read each probe's medianMs against its budget and its wholeAnswer"
+      ],
+      "acceptance": [
+        {
+          "clause": "the table holds 100,000 rows and the member reads exactly the 49,984 it owns",
+          "oracle": "api",
+          "verify": "the seed answer reads rows 100000; in the measure answer list.first-page.admin reads total 100000 and list.first-page.member total 49984 (counts derived from rowAt and memberOwns, not stored)",
+          "evidence": "the seed answer and the two totals"
+        },
+        {
+          "clause": "a list page answers within 500 ms with the whole answer, for both personas",
+          "oracle": "api",
+          "verify": "list.first-page and list.filtered, for admin and member: medianMs is at most 500; wholeAnswer.ok is true (the total equals the expected count, a full page of 50 rows, the sort holds, every filtered row matches the filter)",
+          "evidence": "the four probes' timingsMs, medianMs and wholeAnswer"
+        },
+        {
+          "clause": "a grouped aggregate answers within 1,000 ms, computed in the database over every row the persona reads",
+          "oracle": "api",
+          "verify": "aggregate.by-region, for admin and member: medianMs is at most 1000; 8 groups whose counts add to 100000 (admin) and 49984 (member), each group's count and amount_sum equal to the generator's (sums to the cent); wholeAnswer.inDatabase is true (the answer carries the SQL it ran), and an answer without it fails",
+          "evidence": "the two probes' timingsMs, medianMs and wholeAnswer"
+        },
+        {
+          "clause": "each 问数 tool call answers within 2,000 ms with the whole answer, for both personas",
+          "oracle": "api",
+          "verify": "ask.aggregate_records and ask.query_records, for admin and member: medianMs is at most 2000; the aggregate's 8 groups add to 25000 won rows (admin) and 12496 (member), each group's count and sum equal to the generator's; the query returns the 10 largest won amounts the persona reads, in order; no tool error",
+          "evidence": "the four probes' timingsMs, medianMs and wholeAnswer"
+        }
+      ],
+      "negative": [
+        "a median above a probe's budget is a FAIL for that clause. One run above the budget is not a FAIL when the median of the 5 is at or under it",
+        "a fast answer that is not whole (a total short of the expected count, a missing group, a broken sort, rows outside the filter) is a FAIL however fast: a truncated answer is the slowdown hidden, not avoided",
+        "the warm-up request is never scored, and neither is a reading taken before the server's ready line",
+        "a reading on a table of any other size, or on a database other runs share, is not this item's reading: it neither passes nor fails a clause",
+        "the member reading 100,000 rows instead of 49,984 is a FAIL of the first clause: private sharing did not apply"
+      ],
+      "traps": [
+        "seed-data-thin",
+        "wrong-persona",
+        "first-boot-cold-start",
+        "cache-staleness"
+      ],
+      "source": [
+        "docs/NORTH-STAR.md, Product areas, area:data core feature 3: queries, aggregates, reports and dashboards add up; a query runs in the database and is not truncated when the data is large (query performance is in the area's scope)",
+        "#41775 row 5 and #41854: one checklist item with time budgets for list, aggregate and 问数 at 100k rows, with a runnable fixture",
+        "scripts/qa/perf-100k.mjs#BUDGETS (the three budgets) and scripts/qa/perf-100k.mjs#measure (the probes)",
+        "packages/rest/src/crud-routes.ts#registerCrudEndpoints (GET /data/:object, the list door)",
+        "packages/runtime/src/domains/analytics.ts (POST /analytics/query, the aggregate door)",
+        "packages/mcp/src/mcp-http-tools.ts#registerObjectTools (query_records and aggregate_records, the 问数 tools)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-18",
+          "change": "initial, with the fixture scripts/qa/perf-100k.mjs. Budgets: list 500 ms, aggregate 1,000 ms, 问数 tool call 2,000 ms, on the median of 5 warm requests. Baseline reading at ce0c0e20: a fresh showcase dev boot, SqlDriver(better-sqlite3) on a file DB, node v22 in a 4-core container, client on the same host. Seed 100,000 rows in 329 s. Medians in ms, admin / member: list first page 38 / 41, list filtered 53 / 50, aggregate by region 60 / 42, aggregate_records 106 / 92, query_records 135 / 132. Every answer whole (totals 100000 / 49984, filtered 3125 / 1562, won 25000 / 12496)",
+          "ref": "#41854"
         }
       ]
     }

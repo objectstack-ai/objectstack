@@ -61,6 +61,12 @@ export interface HistoryEntry {
   summary?: string | null;
   /** Optional pre-computed field-level diff. */
   changes?: HistoryChange[];
+  /**
+   * The entry's recorded details were not served (`auditRowDetailsWithheld` /
+   * `activityRowDetailsWithheld`, `@object-ui/core`): it reads
+   * "Details not shown for now" in place of its summary and changes.
+   */
+  detailsWithheld?: boolean;
   [extra: string]: unknown;
 }
 
@@ -200,6 +206,7 @@ export function HistoryTimeline({
   const resolvedLocale = locale ?? displayLocale;
   const tt = useSafeTranslate();
   const systemActorText = tt('detail.systemActor', 'System');
+  const detailsNotShownText = tt('common.detailsNotShown', 'Details not shown for now');
   const { fieldOptionLabel } = useSafeFieldLabel();
   if (loading) {
     return (
@@ -295,6 +302,11 @@ export function HistoryTimeline({
                 </div>
                 {entry.summary && (
                   <p className="mt-1 text-sm text-muted-foreground">{entry.summary}</p>
+                )}
+                {entry.detailsWithheld && !entry.summary && !(entry.changes && entry.changes.length > 0) && (
+                  <p className="mt-1 text-sm text-muted-foreground" data-testid="history-details-not-shown">
+                    {detailsNotShownText}
+                  </p>
                 )}
                 {entry.changes && entry.changes.length > 0 && (
                   action === 'create' ? (

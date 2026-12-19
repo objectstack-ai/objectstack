@@ -64,16 +64,22 @@ import {
   APPROVAL_BRANCH_LABELS,
   APPROVAL_NODE_TYPE,
   APPROVER_VALUE_BINDINGS,
+  TimeRelativeTriggerSchema,
   canonicalApproverType,
+  flowStartConfigRefusals,
   resolveFlowTriggerKind,
 } from '@objectstack/spec/automation';
 import {
   SINGLE_OPTION_TYPES,
+  canServeApiOperation,
   controlledByParentMasterOf,
   fieldGroupsPlaceRelationship,
   injectedSystemColumnDefs,
   isGroupPlaceableRelationship,
+  isRelatedListsRemainder,
   referenceTargetOf,
+  relatedListEntryName,
+  relatedListNameCovers,
   summaryFunctionReadsField,
 } from '@objectstack/spec/data';
 import { objectPermissionGrants, type ObjectPermissionVerbTarget } from '@objectstack/spec/security';
@@ -470,6 +476,103 @@ function rowSecurityGap(f: ArtifactFacts, ctx: TagCheckContext, persona: string,
   return undefined;
 }
 
+/** The start node's `config` of a flow, `{}` when it declares none. */
+function flowStartConfig(flow: Bag): Bag {
+  const start = flowNodes(flow).find((n) => n.type === 'start');
+  return start && isBag(start.config) ? start.config : {};
+}
+
+/** The record nodes of a flow (`FlowNodeAction`'s CRUD four), each a data operation of the run. */
+const RECORD_NODES: ReadonlySet<string> = new Set(['create_record', 'update_record', 'delete_record', 'get_record']);
+const RECORD_WRITE_NODES: ReadonlySet<string> = new Set(['create_record', 'update_record', 'delete_record']);
+
+/** The objects a flow writes: each create / update / delete record node's `objectName`. */
+const flowWrites = (flow: Bag): string[] =>
+  flowNodes(flow).flatMap((n) =>
+    RECORD_WRITE_NODES.has(String(n.type)) && isBag(n.config) && typeof n.config.objectName === 'string' ? [n.config.objectName] : [],
+  );
+
+/**
+ * Why a time-triggered flow (a `schedule` or a `time_relative` one) cannot do
+ * what it is written to, or `undefined`. Its start node's `config` must be one
+ * the trigger readers can use (the spec's `flowStartConfigRefusals`: a
+ * `config.schedule` they read nothing from leaves a schedule flow unbound, a
+ * `filter` beside `timeRelative` filters nothing), and a run with no trigger
+ * user has its data operations refused under the default `runAs: 'user'`
+ * (`FlowSchema.runAs`), so a flow with a record node runs as `system`.
+ */
+function timeTriggeredFlowGap(flow: Bag): string | undefined {
+  const refusal = flowStartConfigRefusals(flow)[0];
+  if (refusal) return refusal.message;
+  if (flow.runAs !== 'system' && flowNodes(flow).some((n) => RECORD_NODES.has(String(n.type)))) {
+    return "it runs as `user` (the default), and a run with no trigger user has its data operations refused: declare `runAs: 'system'`";
+  }
+  return undefined;
+}
+
+/**
+ * Why a time-relative sweep sweeps nothing of the build, or `undefined`: its
+ * descriptor parses, and names an object of the build and a date field of it,
+ * declared or a column the platform injects (`created_at`, `updated_at`), as
+ * the platform lint reads one (`validate-flow-trigger-readiness.ts`).
+ */
+function sweepGap(f: ArtifactFacts, flow: Bag): string | undefined {
+  const parsed = TimeRelativeTriggerSchema.safeParse(flowStartConfig(flow).timeRelative);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return `its \`timeRelative\` descriptor does not parse${issue && issue.path.length > 0 ? ` at \`${issue.path.join('.')}\`` : ''}: ${issue?.message ?? 'refused'}`;
+  }
+  const { object, dateField } = parsed.data;
+  const def = rawObject(f, object);
+  if (!def) return `the build has no object ${object}`;
+  const declared = isBag(def.fields) && isBag(def.fields[dateField]) ? def.fields[dateField] : undefined;
+  const type = (declared ?? injectedSystemColumnDefs(def)[dateField])?.type;
+  return type === 'date' || type === 'datetime' ? undefined : `${object}.${dateField} is not a date or datetime field`;
+}
+
+/**
+ * Why a detail the card names does not save with its master in one batch, or
+ * `undefined`: its field is a `master_detail` to the master, a field group of
+ * the master places it, and both objects serve the batch's `bulk` create and
+ * update.
+ */
+function atomicSaveGap(f: ArtifactFacts, object: string, field: string, to: string): string | undefined {
+  const detail = rawObject(f, object);
+  const master = rawObject(f, to);
+  if (!detail) return `the build has no object ${object}`;
+  const fd = isBag(detail.fields) && isBag(detail.fields[field]) ? detail.fields[field] : undefined;
+  if (fd?.type !== 'master_detail' || norm(referenceTargetOf(fd) ?? '') !== norm(to)) return `${object}.${field} is not a master_detail to ${to}`;
+  if (!master) return `the build has no object ${to}`;
+  if (!isGroupPlaceableRelationship(fd) || !fieldGroupsPlaceRelationship(master.fieldGroups, String(detail.name), field)) {
+    return `no field group of ${to} places ${object}, so its form enters no line and nothing saves with the master`;
+  }
+  const refused = [[to, master], [object, detail]].flatMap(([name, def]) =>
+    (['create', 'update'] as const)
+      .filter((op) => !canServeApiOperation((def as Bag).enable as Parameters<typeof canServeApiOperation>[0], 'bulk', { bulkChild: op }))
+      .map((op) => `${String(name)} serves no bulk ${op}`),
+  );
+  return refused.length > 0 ? `${refused.join(', ')}, so the batch is refused` : undefined;
+}
+
+/**
+ * Whether the record page of `parent` lists the rows of `child` that its
+ * `field` relates (`relatedLists`, as its description reads): the FK does not
+ * set `relatedList: false`, and a field group of the parent places it, or the
+ * parent declares no (or an empty) `relatedLists`, where every list shows, or
+ * one entry covers it (the child, `child.field`, or the remainder `'*'`).
+ */
+function recordPageLists(parent: Bag, child: string, field: string, fk: Bag | undefined): boolean {
+  if (fk?.relatedList === false) return false;
+  if (fieldGroupsPlaceRelationship(parent.fieldGroups, child, field)) return true;
+  const entries = Array.isArray(parent.relatedLists) ? parent.relatedLists : [];
+  if (entries.length === 0) return true;
+  return entries.some((e) => {
+    if (isRelatedListsRemainder(e)) return true;
+    const name = relatedListEntryName(e);
+    return name !== undefined && relatedListNameCovers(norm(name), `${norm(child)}.${norm(field)}`);
+  });
+}
+
 /**
  * The closed table. Keys are full tags; the area half of each is pinned by the
  * test to be a checklist area (`docs/qa/platform-checklist/areas/*.json`), the
@@ -514,6 +617,63 @@ export const CAPABILITY_TAG_CHECKS: Readonly<Record<string, TagCheck>> = Object.
             check(`master_detail:${object}.${field.name}->resolves`, resolvesInBuild(f.graph, field.reference!), field.reference),
           ),
           check('master-detail-inline-edit', inline.length > 0, `${inline.length} edited inline`),
+        ],
+      };
+    },
+  },
+
+  'records-forms.master-detail-atomic-save': {
+    asserts:
+      "every master-detail the card names (`expect.lookups[].masterDetail`) saves with its master in one atomic batch: the detail's field is a `master_detail` to that master, a field group of the master places it (so the master's form enters its rows), and neither object's `enable` withholds the batch's `bulk` create and update",
+    run(f, card) {
+      // The form that enters a placed child's rows saves parent and lines in
+      // ONE `/api/v1/batch` transaction (objectstack-data, Inline Editing),
+      // and the batch route gates every op as `bulk ∧ child`
+      // (`apiAccessDenialFromEnable`, rest `batch-routes.ts`), asked here
+      // through the spec's own `canServeApiOperation`.
+      const rows = (card.expect.lookups ?? []).filter((l) => l.masterDetail === true);
+      if (rows.length === 0) return { unscored: 'the card names no master-detail relationship (`expect.lookups[].masterDetail`), so no master and detail save together' };
+      return {
+        checks: rows.map(({ object, field, to }) => {
+          const gap = atomicSaveGap(f, object, field, to);
+          return check(`atomic-save:${object}.${field}->${to}`, gap === undefined, gap);
+        }),
+      };
+    },
+  },
+
+  'records-forms.activity-timeline': {
+    asserts:
+      "an object the card names keeps another's follow-ups as records of their own: it references that object (an `expect.lookups` row), dates each record (a date or datetime field), and that object's record page lists them, with its activity stream on (`enable.activities` not false)",
+    run(f, card) {
+      // The platform's activity stream (`sys_activity`) records a record's own
+      // changes; a follow-up the card keeps as its own record reaches its
+      // parent's page as a related list, which is what this reads. It cannot
+      // tell a follow-up from any other dated child the card names, so a
+      // build passes on any of them; it fails one that keeps the follow-ups
+      // on the parent itself, or hides every such list.
+      const rows = (card.expect.lookups ?? []).filter((l) => norm(l.object) !== norm(l.to));
+      const listed: string[] = [];
+      const gaps: string[] = [];
+      for (const { object, field, to } of rows) {
+        const child = rawObject(f, object);
+        const parent = rawObject(f, to);
+        const fields = child && isBag(child.fields) ? child.fields : {};
+        const fd = isBag(fields[field]) ? fields[field] : undefined;
+        if (!child || !parent || norm(referenceTargetOf(fd) ?? '') !== norm(to)) continue;
+        if (!Object.values(fields).some((d) => isBag(d) && (d.type === 'date' || d.type === 'datetime'))) continue;
+        const at = `${object}.${field} on ${to}`;
+        if (isBag(parent.enable) && parent.enable.activities === false) gaps.push(`${at}: ${to} turns its activity stream off`);
+        else if (!recordPageLists(parent, String(child.name), field, fd)) gaps.push(`${at}: ${to}'s record page does not list it`);
+        else listed.push(at);
+      }
+      return {
+        checks: [
+          check(
+            'activity-timeline-on-expected-object',
+            listed.length > 0,
+            listed.length > 0 ? `${listed.length} listed, ${listed.slice(0, 3).join('; ')}${listed.length > 3 ? '; …' : ''}` : gaps.length > 0 ? gaps.join('; ') : 'no dated record of an object the card names references another it names',
+          ),
         ],
       };
     },
@@ -809,6 +969,62 @@ export const CAPABILITY_TAG_CHECKS: Readonly<Record<string, TagCheck>> = Object.
     },
   },
 
+  'automation.scheduled-flow': {
+    asserts:
+      "the build carries a scheduled flow (a `schedule` trigger, not a time-relative sweep), every one declares a cadence the schedule trigger arms (`config.schedule` on its start node) and runs as `system` where it reads or writes records, and one writes an object the card names",
+    run(f, card) {
+      const expected = new Set(card.expect.objects.map(norm));
+      const scheduled = f.flows.filter((flow) => resolveFlowTriggerKind(flow) === 'schedule');
+      return {
+        checks: [
+          ...scheduled.map((flow) => {
+            // A `type: 'schedule'` flow with no `config.schedule` resolves to
+            // the trigger and is left unbound by it (`normalizeSchedule`
+            // reads nothing), one warn in the server log.
+            const gap = flowStartConfig(flow).schedule == null
+              ? 'its start node declares no `config.schedule`, so the schedule trigger leaves it unbound'
+              : timeTriggeredFlowGap(flow);
+            return check(`scheduled-flow:${flowName(flow)}->runs`, gap === undefined, gap);
+          }),
+          check(
+            'scheduled-flow-writes-expected-object',
+            scheduled.some((flow) => flowWrites(flow).some((o) => expected.has(norm(o)) && !!findObject(f.graph, o))),
+            `${scheduled.length} scheduled flow(s)`,
+          ),
+        ],
+      };
+    },
+  },
+
+  'automation.time-relative-trigger': {
+    asserts:
+      "the build carries a time-relative sweep (a start node's `timeRelative` descriptor), every one parses, sweeps a date or datetime field of an object the build carries, keeps a cadence the trigger can read and its filter inside the descriptor, and runs as `system` where it reads or writes records; and one sweeps an object the card names",
+    run(f, card) {
+      const expected = new Set(card.expect.objects.map(norm));
+      const sweeps = f.flows.filter((flow) => resolveFlowTriggerKind(flow) === 'time_relative');
+      const swept = (flow: Bag): string | undefined => {
+        const tr = flowStartConfig(flow).timeRelative;
+        return isBag(tr) && typeof tr.object === 'string' ? tr.object : undefined;
+      };
+      return {
+        checks: [
+          ...sweeps.map((flow) => {
+            const gap = sweepGap(f, flow) ?? timeTriggeredFlowGap(flow);
+            return check(`time-relative:${flowName(flow)}->sweeps`, gap === undefined, gap ?? swept(flow));
+          }),
+          check(
+            'time-relative-sweeps-expected-object',
+            sweeps.some((flow) => {
+              const object = swept(flow);
+              return object !== undefined && expected.has(norm(object)) && sweepGap(f, flow) === undefined;
+            }),
+            `${sweeps.length} time-relative sweep(s)`,
+          ),
+        ],
+      };
+    },
+  },
+
   'dashboards.widget-measures': {
     asserts: 'the build carries a dashboard widget with a measure, and every widget measure resolves on the dataset it binds',
     run(f) {
@@ -841,6 +1057,16 @@ export const CAPABILITY_TAG_CHECKS: Readonly<Record<string, TagCheck>> = Object.
           check('report-binds-expected-object', onExpected.length > 0, `${f.reports.length} report(s)`),
         ],
       };
+    },
+  },
+
+  'ai.ask-data': {
+    asserts:
+      "nothing of the artifact: an answer is the run's to grade (its Run half puts `run.questions` to the running app), and what the build owes a question is already judged elsewhere (the objects by `expect`, each asking persona's read by the persona grants, the datasets by the dataset checks)",
+    run() {
+      // A row so that the reason says where the tag IS judged, not that no
+      // one wrote a check for it; it never passes and is counted nowhere.
+      return { unscored: "an ask-data answer is graded by the Run half, which puts the card's questions to the running app; the artifact holds no answer" };
     },
   },
 

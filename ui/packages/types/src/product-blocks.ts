@@ -183,16 +183,57 @@ export interface TileGridBlockSchema extends BaseSchema {
 
 /**
  * One `row-table` column — `resultDialog.fields`' `path` / `label` / `format`
- * vocabulary, with `datetime` and `enum` this block's own formats.
+ * vocabulary, with `datetime`, `enum` and `badge` this block's own formats.
  */
 export interface RowTableColumn {
   /** Dotted path into one row, e.g. `owner.name`. */
   path: string;
   label: I18nLabel;
-  /** `text` as written (the default), `datetime` as an instant, `enum` through `enum`. */
-  format?: 'text' | 'datetime' | 'enum';
-  /** For `format: 'enum'`: the label drawn for each value. */
+  /**
+   * `text` as written (the default), `datetime` as an instant, `enum` through
+   * `enum`, `badge` as a status chip coloured by `tones`.
+   */
+  format?: 'text' | 'datetime' | 'enum' | 'badge';
+  /** For `format: 'enum'` (required) or `'badge'` (optional): the label drawn for each value. */
   enum?: Record<string, I18nLabel>;
+  /**
+   * For `format: 'badge'`: each value's tone (ADR-0167 D5). A value the map
+   * does not name is drawn `neutral`.
+   */
+  tones?: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'danger'>;
+  /**
+   * A muted second line under the value (objectstack#41731): 1 to 4 parts
+   * joined by " · ", drawn only when one part has a value.
+   */
+  secondary?: RowTableSecondaryPart[];
+}
+
+/** One part of a `row-table` column's second line: a row value, led by an optional word. */
+export interface RowTableSecondaryPart {
+  /** Dotted path into one row, e.g. `disabled.byName`. */
+  path: string;
+  /** The word drawn before the value (`Turned off by`). */
+  label?: I18nLabel;
+  /** `text` as written (the default), or `datetime` as an instant. */
+  format?: 'text' | 'datetime';
+}
+
+/**
+ * One input a `row-table` row action collects before it runs
+ * (objectstack#41731), drawn in the action's dialog under its question.
+ */
+export interface RowTableRowActionParam {
+  /** The request body key it fills; never a `values` key. */
+  name: string;
+  label: I18nLabel;
+  /** `text` one line, `textarea` several lines, `tags` a list of strings. */
+  type: 'text' | 'textarea' | 'tags';
+  /** An empty required input holds the dialog open. */
+  required?: boolean;
+  placeholder?: I18nLabel;
+  helpText?: I18nLabel;
+  /** A dotted path into the row whose value the input starts with (`tags`: a list of strings). */
+  defaultFrom?: string;
 }
 
 /**
@@ -212,8 +253,15 @@ export interface RowTableRowAction {
   target: string;
   /** For `type: 'api'`: the request body, `{ key: dotted row path }`. */
   values?: Record<string, string>;
-  /** Asked before the action runs. */
+  /** Asked before the action runs; with `params`, the question heading the input dialog. */
   confirmText?: I18nLabel;
+  /**
+   * `danger`: the menu entry is drawn destructive and the confirmation asks with a destructive confirm
+   * button (objectstack#41480). The object action's `variant` key, its one value a menu entry draws.
+   */
+  variant?: 'danger';
+  /** For `type: 'api'`: inputs the person fills in first, sent beside `values`. */
+  params?: RowTableRowActionParam[];
 }
 
 /** `row-table`'s props bag. */

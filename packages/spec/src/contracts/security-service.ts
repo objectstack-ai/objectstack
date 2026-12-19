@@ -152,6 +152,34 @@ export interface PositionGrantSummary {
    * Empty for a position the activation ledger switched off.
    */
   permissionSets: Array<{ name: string; via: PositionGrantVia }>;
+  /**
+   * [ADR-0168 D3.2] The customer's difference on the position, beside the
+   * app's own list. Absent when the service does not describe it (a service
+   * that predates it); `status: 'none'` when the position carries none.
+   */
+  adjustment?: PositionAdjustmentSummary;
+}
+
+/**
+ * [ADR-0168 D3.2] A position's `position_extension`, as the position list
+ * shows it: whether the position is adjusted, the sets the customer added,
+ * the app's sets the customer removed, and the app's own list.
+ */
+export interface PositionAdjustmentSummary {
+  /**
+   * `none` — the app's declaration as it stands; `adjusted` — the customer's
+   * difference applies; `unreadable` — the pair's row cannot be read, and the
+   * position distributes no set until it is repaired or deleted (ADR-0168 D4.7).
+   */
+  status: 'none' | 'adjusted' | 'unreadable';
+  /** `true` for `adjusted` and `unreadable`: the position is not the app's declaration. */
+  adjusted: boolean;
+  /** The sets the customer added, each with the package written on it. */
+  addedSets: Array<{ name: string; package?: string }>;
+  /** The app's sets the customer removed that the app still declares. */
+  removedSets: string[];
+  /** The app's own list, as the position's definition declares it. */
+  appPermissionSets: string[];
 }
 
 /** One permission set, as {@link ISecurityService.describePermissionSetUsage} describes it. */
@@ -230,6 +258,57 @@ export interface PositionObjectAccessEntry {
    * verdict — the attribution `explain` reports — in that list's order.
    */
   grantedBy: string[];
+  /**
+   * [#41447] The object's fields a holder of these sets is not simply served
+   * by the object grant, sorted by field name. Each field's read state is the
+   * one `explain`'s field layer reports for a principal holding exactly these
+   * sets, read from the same compositions:
+   *
+   *  - the binary mask: the permission evaluator's field merge
+   *    (`getFieldPermissions`, row-blind, so a row-conditioned entry reads as
+   *    its lock) with the object's per-field capability requirements folded in;
+   *  - the masking rules the read path serves: a field with a `maskingRule`
+   *    whose unmask gate (`requiredPermissions`) the sets do not satisfy, or
+   *    that has no gate, is served masked — unless a set explicitly denies
+   *    reading it, which keeps it hidden;
+   *  - computed fields that read a hidden or masked field ON THE SAME RECORD,
+   *    which are withheld (hidden).
+   *
+   * Not reported: a computed field withheld only for what it reads through a
+   * reference. That depends on the reader's grants on the other object, which
+   * a position alone does not fix; `explain` reports it for a named user.
+   *
+   * A field none of these names is absent: it follows the object grant.
+   */
+  fields: PositionObjectAccessField[];
+}
+
+/** One field in {@link PositionObjectAccessEntry.fields}. */
+export interface PositionObjectAccessField {
+  /** The field's machine name, as the sets and the object name it. */
+  field: string;
+  /**
+   * What a holder reads: `readable` (the value), `masked` (the key with its
+   * value replaced by the field's masking rule) or `hidden` (no key).
+   */
+  read: 'readable' | 'masked' | 'hidden';
+  /**
+   * Whether a holder may write the field, as the field gate judges a write: the
+   * mask's `editable`, and not a computed field the holder is not served whole.
+   * A write also needs the object's create or edit verb: this never grants one.
+   */
+  editable: boolean;
+}
+
+/** One capability in {@link PositionObjectAccess.capabilities}. */
+export interface PositionCapabilityAccess {
+  /** The capability's name (`systemPermissions`). */
+  name: string;
+  /**
+   * The sets in {@link PositionObjectAccess.permissionSets} that carry it, in
+   * that list's order.
+   */
+  grantedBy: string[];
 }
 
 /** Return shape of {@link ISecurityService.describePositionObjectAccess}. */
@@ -254,6 +333,13 @@ export interface PositionObjectAccess {
    * is not listed.
    */
   objects: PositionObjectAccessEntry[];
+  /**
+   * [#41447] The capabilities the sets grant together: the union of their
+   * `systemPermissions` the permission evaluator reads for a caller holding
+   * them (`getSystemPermissions`), each once, in the order the sets first
+   * name them.
+   */
+  capabilities: PositionCapabilityAccess[];
 }
 
 /** One position in {@link AccessOverview.positions}. */
@@ -312,6 +398,105 @@ export interface AccessOverview {
    * or an exception names, registered or not; by name.
    */
   objects: AccessOverviewObject[];
+}
+
+/**
+ * What one grant source (a permission set alone, or a position alone) allows
+ * on the object {@link ISecurityService.describeObjectAccess} describes: each
+ * verb as the effective object-permission map answers it, and the record depth
+ * the grant DECLARES — the readings of {@link PositionObjectAccessEntry}, for
+ * one object.
+ */
+export interface ObjectAccessVerbs {
+  allowRead: boolean;
+  allowCreate: boolean;
+  allowEdit: boolean;
+  allowDelete: boolean;
+  allowExport: boolean;
+  allowTransfer: boolean;
+  /** As {@link PositionObjectAccessEntry.readScope}: `null` reads "the object's default record visibility decides". */
+  readScope: ObjectAccessScope | null;
+  /** As {@link PositionObjectAccessEntry.writeScope}. */
+  writeScope: ObjectAccessScope | null;
+}
+
+/** One permission set in {@link ObjectAccess.permissionSets}. */
+export interface ObjectAccessPermissionSet extends ObjectAccessVerbs {
+  /** The permission set's machine name. */
+  permissionSet: string;
+  /** The package that holds this definition of the set; `null` for the environment's own. */
+  packageId: string | null;
+  /**
+   * Whether the set is held as a baseline, beside any position or grant:
+   * `'member'` for a set of the human member baseline (the security plugin's
+   * `baselinePermissionSets`), held by every member who is not external;
+   * `'external'` for the external members' baseline (`external_default`),
+   * which every external member holds INSTEAD of the member baseline; `null`
+   * otherwise. The baseline is applied when a person's sets are resolved, not
+   * by a position's definition or a grant row, so `positions` and the counts
+   * below do NOT include it: a baseline set can read `positions: []` and
+   * `holderCount: 0` while every member who is not external (or, for
+   * `'external'`, every external member) holds it. The `everyone` position
+   * row carries the member baseline.
+   */
+  baseline: 'member' | 'external' | null;
+  /**
+   * The positions whose definition grants the set IN FORCE, in catalog order,
+   * as {@link PermissionSetUsageSummary.positions} lists them. Empty for a set
+   * that reaches people only through a direct grant or the baseline
+   * ({@link baseline}), or nobody.
+   */
+  positions: string[];
+  /**
+   * As {@link PermissionSetUsageSummary.holderCount}: `null` when no count is a
+   * fact here. Reach is keyed by the set's name, so two rows of one name (two
+   * packages' definitions, ADR-0150 D4) carry the same `positions` and counts:
+   * they are one reach, not two to add up.
+   */
+  holderCount: number | null;
+  /** As {@link PermissionSetUsageSummary.directHolderCount}; keyed by name as `holderCount` is. */
+  directHolderCount: number | null;
+}
+
+/** One position in {@link ObjectAccess.positions}. */
+export interface ObjectAccessPosition extends ObjectAccessVerbs {
+  /** The position's machine name. */
+  position: string;
+  /** As {@link AccessOverviewPosition.holderCount}: `null` when no count is a fact here. */
+  holderCount: number | null;
+  /**
+   * The position's own sets that, each on its own, grant at least one verb on
+   * the object — {@link PositionObjectAccessEntry.grantedBy} for this object.
+   */
+  grantedBy: string[];
+}
+
+/** Return shape of {@link ISecurityService.describeObjectAccess}. */
+export interface ObjectAccess {
+  /** The object described, as asked. */
+  object: string;
+  /**
+   * Whether the object is registered in this environment with its package
+   * enabled. A name no object carries is still described (a set may name it),
+   * and says `false` here.
+   */
+  registered: boolean;
+  /** The organization the counts are taken in: the caller's active one, `null` with none. */
+  organizationId: string | null;
+  /**
+   * Every permission set in force in the catalog that, ON ITS OWN, grants at
+   * least one verb on the object, in catalog order: one row per holder of a
+   * name (ADR-0150 D4). A switched-off set grants nothing and is not listed.
+   */
+  permissionSets: ObjectAccessPermissionSet[];
+  /**
+   * Every position whose holders get at least one verb on the object through
+   * that position alone — the sets {@link describePositionObjectAccess} reads
+   * without `includeEveryone`, so `everyone` carries the member baseline — by
+   * name. `guest` and `platform_admin` are not listed, as the access overview
+   * lists neither (`platform_admin` may always access everything).
+   */
+  positions: ObjectAccessPosition[];
 }
 
 /**
@@ -1198,8 +1383,9 @@ export interface ISecurityService {
    * through the ONE effective object-permission merge
    * ({@link getEffectiveObjectPermissions}' map, same schema source), and the
    * record depth and the per-set attribution are the permission evaluator's
-   * own readings. Nothing here is a second copy of a rule, and nothing reads
-   * or counts a holder.
+   * own readings, as are each object's field read states and the capabilities
+   * the sets grant (#41447). Nothing here is a second copy of a rule, and nothing
+   * reads or counts a holder.
    *
    * Admits only a holder of `studio.access` — the capability the Setup
    * access pages ask — or a system caller, and refuses anyone else before
@@ -1268,6 +1454,35 @@ export interface ISecurityService {
    * and serves no overview at all, ⛔ never an empty one.
    */
   describeAccessOverview?(context?: SecurityContext): Promise<AccessOverview>;
+
+  /**
+   * Who may do what on ONE object: per permission set and per position, each
+   * verb (read, create, edit, delete, export, transfer) and the declared
+   * record depth — the question "which sets / which positions may delete
+   * accounts" answered in one read, for an access administrator or an AI
+   * assistant acting as one.
+   *
+   * Each row is {@link describePositionObjectAccess}'s computation for that
+   * object, run over one set alone (a set row) or over the position's own sets
+   * (a position row), so a row here, a chip on the overview and the position
+   * page cannot disagree. The positions a set is granted by and the people it
+   * reaches are {@link describePermissionSetUsage}'s readings, which do not
+   * count the member baseline (a set row says `baseline` instead); a
+   * position's holders are counted as {@link describeAccessOverview} counts
+   * them.
+   *
+   * Admits exactly the callers {@link describeAccessOverview} admits — a holder
+   * of `studio.access` or a system caller — and refuses anyone else before
+   * reading anything (`PermissionDeniedError`). Counts are told only to a
+   * caller who may read the rows they count; anyone else is told `null`.
+   *
+   * **THROWS on a read failure** — a set or a position that could not be read
+   * is never reported as granting nothing.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * and says the read is not served, ⛔ never an empty answer.
+   */
+  describeObjectAccess?(object: string, context?: SecurityContext): Promise<ObjectAccess>;
 
   /**
    * [#3544] Whether `context` may EXPORT `object` — the user-level export axis

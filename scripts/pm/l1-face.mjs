@@ -40,7 +40,8 @@
  * name. Added names are net of removed ones, so a reworded value or a moved line is none. A file with no `patch`
  * (too large for the API) leaves it `not measured`; a widening the patch cannot show is in `UNREAD_ITEMS`.
  *
- * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs`, the dogfood markers by
+ * The `Clause-②:` and `Metadata-protocol:` lines are read by `clause2-line.mjs` (every `Clause-②:` line, one at a time,
+ * taken at the strictest — #42042), the dogfood markers by
  * `label-write.mjs`' `landDogfoodMarkers`, and the lane's check run and the lane's workflow in the file list by
  * `land-dogfood-lane.mjs`' two verdicts — the readers the gates use. A marked PR is JUDGED on what the landing door
  * will read: the opt-in lane's `success` on this head (reading 1's check-runs) and a file list that leaves the lane
@@ -78,7 +79,7 @@ import { entriesIn } from '../check-changeset-no-major.mjs';
 import { REQUIRED_CONTEXTS } from '../check-required-contexts.mjs';
 import { closingKeywordTargets, DECISION_INBOX_LABEL, DEFAULT_SWEEP_REPO, h7PartOfWithClosingKeyword, partOfDeclarationTargets, partOfTargets, refsTargets, SEAT_SIGNATURE_LINE, stripMarkdownCode } from './check-half-states.mjs';
 import { readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
-import { addedExports, addedPackKeys, dirsUp, entrySourceMatchers, publishedWidenings, widenSentence } from './l1-face-widening.mjs';
+import { addedExports, addedPackKeys, dirsUp, entrySourceMatchers, I18N_LOCALE_FILE, publishedWidenings, widenSentence } from './l1-face-widening.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 import { landDogfoodMarkers } from './label-write.mjs';
 import { DOGFOOD_LANE_CHECK, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict } from './land-dogfood-lane.mjs';
@@ -306,9 +307,19 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   }
 
   // -- declarations ----------------------------------------------------------------------------------------------------
-  const c2 = readClause2Line(body);
+  // #42042: EVERY `Clause-②:` line, each read alone by the one reader — a body folding two cards carries one line per
+  // card. Taken at the strictest: a malformed line anywhere reads malformed; else `yes` if any line says `yes`, the
+  // `narrowing` arm if any line names it (else `widening` if any does). One line or none reads as the whole body did.
+  const c2Lines = body.split(/\r?\n/).map((line) => readClause2Line(line)).filter((r) => r?.kind === 'declared' || r?.kind === 'malformed');
+  const c2Declared = c2Lines.filter((r) => r.kind === 'declared');
+  const c2 = c2Lines.length < 2 ? readClause2Line(body) : c2Declared.length < c2Lines.length ? c2Lines.find((r) => r.kind === 'malformed') : {
+    kind: 'declared',
+    value: c2Declared.some((r) => r.value === 'yes') ? 'yes' : 'no',
+    arm: c2Declared.some((r) => r.arm === 'narrowing') ? 'narrowing' : c2Declared.some((r) => r.arm === 'widening') ? 'widening' : null,
+    lines: c2Declared.map((r) => r.line),
+  };
   const mp = readMetadataProtocolLine(body);
-  const say = (key, r) => (r === null ? `no \`${key}:\` line` : r.kind === 'declared' ? `\`${key}: ${r.value}${r.arm ? ` (${r.arm})` : ''}\`` : `\`${key}:\` ${r.kind}${r.reason ? ` (${r.reason})` : ''}: ${r.line}`);
+  const say = (key, r) => (r === null ? `no \`${key}:\` line` : r.kind === 'declared' ? `\`${key}: ${r.value}${r.arm ? ` (${r.arm})` : ''}\`${r.lines ? ` (${r.lines.length} lines read together: ${r.lines.join(' · ')})` : ''}` : `\`${key}:\` ${r.kind}${r.reason ? ` (${r.reason})` : ''}: ${r.line}`);
   const bothRead = c2?.kind === 'declared' && mp?.kind === 'declared';
   {
     // The line against the diff: under `Clause-②: no`, a new key in a published `@object-ui/i18n` pack or a new name a
@@ -658,7 +669,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'PR shape and the card relation: the first line, the shared parser, other open cards': 12,
   'scope and changeset: the release path, published packages, empty changesets': 12,
   // Raised 6 → 17 with the diff comparison: a pack key or a published entry export under `Clause-②: no` flags.
-  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 17,
+  // Raised 17 → 20 with the namespace catalogues (#41716): a namespace key flags, a reworded one and a helper module do not.
+  // Raised 20 → 21 with the `locales/` non-catalogue modules (`index.ts`, `registry.ts`, `rtl.ts`): no pack key there.
+  // 21 → 25 (#42042): every `Clause-②:` line read — a mixed body in both orders, a bare `no` first, the one-line control.
+  'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 25,
   // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
   'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 14,
   '+0/-0: the blob decides': 5,
@@ -797,13 +811,30 @@ export function selfTest() {
     const hunk = (...lines) => `@@ -1,3 +1,4 @@\n${lines.join('\n')}`;
     const KEY_PATCH = hunk('   group: {', "     old: 'Old',", "+    logoUpload: 'Upload image',", "+    'logo-hint': 'PNG: up to 1 MB',", '   },');
     const LOCALES = 'ui/packages/i18n/src/locales';
-    const UI = { 'package.json': JSON.stringify({ name: 'root', private: true }), 'ui/packages/i18n/package.json': JSON.stringify({ name: '@object-ui/i18n', exports: { '.': { import: './dist/index.js' }, './locales/*': { types: './dist/locales/*.d.ts', import: './dist/locales/*.js' } } }), 'ui/packages/app-shell/package.json': JSON.stringify({ name: '@object-ui/app-shell', private: true, exports: { '.': { import: './dist/index.js' } } }), 'packages/apps/workbench/package.json': JSON.stringify({ name: '@objectstack/workbench', exports: { '.': { import: { types: './dist/index.d.mts', default: './dist/index.mjs' } } } }) };
+    const UI = { 'package.json': JSON.stringify({ name: 'root', private: true }), 'ui/packages/i18n/package.json': JSON.stringify({ name: '@object-ui/i18n', exports: { '.': { import: './dist/index.js' }, './locales/*': { types: './dist/locales/*.d.ts', import: './dist/locales/*.js' }, './namespaces/marketplace': { types: './dist/namespaces/marketplace/index.d.ts', import: './dist/namespaces/marketplace/index.js' } } }), 'ui/packages/app-shell/package.json': JSON.stringify({ name: '@object-ui/app-shell', private: true, exports: { '.': { import: './dist/index.js' } } }), 'packages/apps/workbench/package.json': JSON.stringify({ name: '@objectstack/workbench', exports: { '.': { import: { types: './dist/index.d.mts', default: './dist/index.mjs' } } } }) };
     const widen = (c2, files) => read(fixture({ row: { body: bodyOf('Part of #500', c2, 'Metadata-protocol: none'), changed_files: files.length }, files: { 7: files }, contents: UI }));
     const packNo = widen('Clause-②: no', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH }), file(`${LOCALES}/de.ts`, { patch: KEY_PATCH })]);
     t('⭐ a new `@object-ui/i18n` pack key under `Clause-②: no` flags, naming the first added key and counting the rest', [v(packNo, 'declarations'), at(packNo, 'declarations').evidence.includes('new pack key `logoUpload` in @object-ui/i18n (ui/packages/i18n/src/locales/en.ts; 3 more in 2 file(s))'), at(packNo, 'declarations').evidence.includes('`Clause-②: yes (widening)`')], [FLAG, true, true]);
     t('⭐ the same pack key under `Clause-②: yes (widening)` is ok, and the diff is not compared', [v(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('not compared')], [OK, true]);
     t('`no (narrowing)` is not compared: its arm owes more than a widening, and `yes (widening)` would drop it', [v(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: no (narrowing)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.includes('`(narrowing)` arm already owes more')], [OK, true]);
+    // #42042: a body folding two cards carries one `Clause-②:` line per card, and every line is read, at the strictest.
+    const MIXED = 'Clause-②: no (narrowing) — card A\nClause-②: yes (widening) — card B';
+    const mixed = widen(MIXED, [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]);
+    t('⭐ #42042: `no (narrowing)` first and `yes (widening)` second read together as `yes (narrowing)`, both lines named, and the Skills-docs line is owed', [v(mixed, 'declarations'), at(mixed, 'declarations').evidence.includes('`Clause-②: yes (narrowing)` (2 lines read together'), v(mixed, 'skills-docs')], [OK, true, FLAG]);
+    const bareFirst = widen('Clause-②: no — card A\nClause-②: yes (widening) — card B', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]);
+    t('⭐ #42042: a bare `no` FIRST no longer hides the `yes (widening)` below it — no false published-widening flag, the diff not compared', [v(bareFirst, 'declarations'), at(bareFirst, 'declarations').evidence.includes('not compared')], [OK, true]);
+    t('#42042, reverse order: a `(narrowing)` arm on the SECOND line still owes the Skills-docs line under `none`', v(read(fixture({ row: { body: bodyOf('Part of #500', 'Clause-②: yes (widening) — card B', 'Clause-②: no (narrowing) — card A', 'Metadata-protocol: none') } })), 'skills-docs'), FLAG);
+    t('⛔ CONTROL (#42042): ONE declaring line reads as the first-line reading did — no lines-read-together note', [v(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations'), at(widen('Clause-②: yes (widening)', [file(`${LOCALES}/en.ts`, { patch: KEY_PATCH })]), 'declarations').evidence.startsWith('`Clause-②: yes (widening)` · `Metadata-protocol: none`')], [OK, true]);
     t('a reworded pack value and a moved key are no new key: ok under `no`', [addedPackKeys(hunk("-    title: 'A',", "+    title: 'B',", "+    // comment: x", "+      'continued: text',")), v(widen('Clause-②: no', [file(`${LOCALES}/fr.ts`, { patch: hunk("-    title: 'A',", "+    title: 'B',") })]), 'declarations')], [[], OK]);
+    // PR #41707 at ad59ad31: three keys added to each of the 11 `marketplace` namespace catalogues, read clean before #41716.
+    const NS = 'ui/packages/i18n/src/namespaces';
+    const NS_PATCH = hunk("         reopenedToast: 'Reopened.',", "+        grantConfirmTitle: 'Grant \"{{set}}\" to everyone?',", "+        grantConfirmBody: 'Every signed-in user gets it.',", "+        grantConfirmAction: 'Grant to everyone',", '       },');
+    const nsNo = widen('Clause-②: no', ['ar', 'de', 'en', 'es', 'fr', 'ja', 'ko', 'pt-BR', 'ru', 'zh-Hans', 'zh-Hant'].map((tag) => file(`${NS}/marketplace/${tag}.ts`, { patch: NS_PATCH })));
+    t('⭐ a new key in an `@object-ui/i18n` namespace catalogue (`src/namespaces/<ns>/<tag>.ts`) under `Clause-②: no` flags, in the pack-key shape', [v(nsNo, 'declarations'), at(nsNo, 'declarations').evidence.includes('new pack key `grantConfirmTitle` in @object-ui/i18n (ui/packages/i18n/src/namespaces/marketplace/ar.ts; 32 more in 11 file(s))')], [FLAG, true]);
+    t('a reworded value and a moved key in a namespace catalogue are no new key: ok under `no`', v(widen('Clause-②: no', [file(`${NS}/marketplace/en.ts`, { patch: hunk("-        title: 'A',", "+        title: 'B',") }), file(`${NS}/developer/de.ts`, { patch: hunk("-    keep: 'K',", '   group: {', "+    keep: 'K',") })]), 'declarations'), OK);
+    t('⭐ a key-shaped line in a non-catalogue namespace module (the `packNamespace.ts` runtime, a namespace `index.ts`) is no pack key: ok under `no`', [v(widen('Clause-②: no', [file(`${NS}/packNamespace.ts`, { patch: hunk('+  ready: false,') }), file(`${NS}/marketplace/index.ts`, { patch: hunk("+  en: () => import('./en.js'),") })]), 'declarations'), I18N_LOCALE_FILE.test(`${NS}/packNamespace.ts`), I18N_LOCALE_FILE.test(`${NS}/marketplace/index.ts`), I18N_LOCALE_FILE.test(`${NS}/timesheet/pt-BR.ts`)], [OK, false, false, true]);
+    // Sweep row 7793055661 (PR #41722 L1 N1): the `locales/` arm read its non-catalogue modules as packs too.
+    t('⭐ a key-shaped line in a non-catalogue `locales/` module (`registry.ts` loaders, the `index.ts` door, `rtl.ts`) is no pack key: ok under `no`', [v(widen('Clause-②: no', [file(`${LOCALES}/registry.ts`, { patch: hunk("+  'zh-Hans': () => import('./zh-Hans.js'),", "+  es: () => import('./es.js'),") }), file(`${LOCALES}/index.ts`, { patch: hunk('+  he: heLocale,') })]), 'declarations'), ['index', 'registry', 'rtl'].map((m) => I18N_LOCALE_FILE.test(`${LOCALES}/${m}.ts`)), ['en', 'pt-BR', 'zh-Hans'].map((tag) => I18N_LOCALE_FILE.test(`${LOCALES}/${tag}.ts`))], [OK, [false, false, false], [true, true, true]]);
     const WB = hunk(' export const A = 1;', '-export { WORKBENCH_APP };', '+export { WORKBENCH_APP, WorkbenchHomePage };', '+import { x } from "y";');
     const wbNo = widen('Clause-②: no', [file('packages/apps/workbench/src/index.ts', { patch: WB })]);
     t('⭐ a new name a published entry exports (`dist/index.mjs` read as `src/index.ts`) flags under `no`, naming it', [v(wbNo, 'declarations'), at(wbNo, 'declarations').evidence.includes('new export `WorkbenchHomePage` in @objectstack/workbench (packages/apps/workbench/src/index.ts)')], [FLAG, true]);
@@ -838,7 +869,7 @@ export function selfTest() {
     t('⭐ a marked PR whose head carries the lane\'s success reads ok — beside two `skipped` runs of the same name: any success on the head, never the newest', [v(proven, 'dogfood'), at(proven, 'dogfood').evidence.includes(`\`${DOGFOOD_LANE_CHECK}\` concluded success at`)], [OK, true], at(proven, 'dogfood').evidence);
     t('⭐ only `skipped` runs, or a failure, flag — with their tally', [v(marked([LANE('skipped'), LANE('skipped')]), 'dogfood'), at(marked([LANE('skipped'), LANE('skipped')]), 'dogfood').evidence.includes('(skipped ×2)'), v(marked([LANE('failure')]), 'dogfood')], [FLAG, true, FLAG]);
     t('a lane run still in progress is not measured, never ok and never a flag', v(marked([LANE(null, 'in_progress')]), 'dogfood'), NOT_MEASURED);
-    t('⛔ a success under a SHARD\'s name is not the lane\'s aggregate: flags', v(marked([run('Dogfood battery shard (1/3, opt-in)')]), 'dogfood'), FLAG);
+    t('⛔ a success under a SHARD\'s name is not the lane\'s aggregate: flags', v(marked([run('Dogfood battery shard (1/4, opt-in)')]), 'dogfood'), FLAG);
     const selfCert = marked([LANE()], { files: { 7: [file(DOGFOOD_LANE_WORKFLOW), file('.claude/skills/a.md')] } });
     t('⭐ a marked PR whose file list changes the lane\'s workflow flags EVEN WITH a success on its head: it may not certify itself', [v(selfCert, 'dogfood'), at(selfCert, 'dogfood').evidence.includes('the lane change lands on its own')], [FLAG, true], at(selfCert, 'dogfood').evidence);
     t('…and an UNMARKED PR is not owed, whatever it edits and with no lane run', [v(read(fixture()), 'dogfood'), v(read(fixture({ files: { 7: [file(DOGFOOD_LANE_WORKFLOW), file('.claude/skills/a.md')] } })), 'dogfood')], [OK, OK]);

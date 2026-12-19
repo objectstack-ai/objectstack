@@ -40,6 +40,9 @@
  *    way, `packages/runtime/src/domains/packages.ts`);
  *  - `picklistExtensions`, each one a `picklist_extension` item named by the
  *    list it extends (#39536, the same pairing);
+ *  - `positionExtensions`, each one a `position_extension` item named by the
+ *    position it adjusts (#41796, ADR-0168 D3.2) — `PLURAL_TO_SINGULAR`
+ *    carries this pair, so only its name (`extend`) is stated here;
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`
@@ -58,7 +61,7 @@ import {
     UNMANAGED_INSTALL_KEY_DISPOSITIONS,
     unmanagedInstallValueCarries,
 } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { ITEM_KEY_DISCRIMINATORS, itemDiscriminator } from '@objectstack/metadata-core';
 import { ASSEMBLED_VIEW_ITEMS_KEY, deriveViewContainerObject, isAggregatedViewContainer } from '@objectstack/spec/ui';
 
@@ -79,6 +82,12 @@ export const PAIR_OBJECT_EXTENSION_TYPE = 'object_extension';
  */
 export const PAIR_PICKLIST_EXTENSIONS_KEY = 'picklistExtensions';
 export const PAIR_PICKLIST_EXTENSION_TYPE = 'picklist_extension';
+
+/**
+ * [#41796] …and a pair's `position_extension` items, one per adjusted
+ * position, named by the position they adjust (`extend`).
+ */
+export const PAIR_POSITION_EXTENSION_TYPE = 'position_extension';
 
 /** One item a pair install writes, in write order. */
 export interface PairInstallItem {
@@ -118,7 +127,8 @@ function loadOrderOf(type: string): number {
 
 /** The name an item of `type` is saved under, or `undefined` when it carries none. */
 function itemNameOf(type: string, item: Record<string, unknown>): string | undefined {
-    if (type === PAIR_OBJECT_EXTENSION_TYPE || type === PAIR_PICKLIST_EXTENSION_TYPE) {
+    if (type === PAIR_OBJECT_EXTENSION_TYPE || type === PAIR_PICKLIST_EXTENSION_TYPE
+        || type === PAIR_POSITION_EXTENSION_TYPE) {
         return typeof item.extend === 'string' && item.extend !== '' ? item.extend : undefined;
     }
     if (type === 'view' && (isAggregatedViewContainer(item) || item.name === undefined)) {
@@ -129,11 +139,29 @@ function itemNameOf(type: string, item: Record<string, unknown>): string | undef
 }
 
 /**
+ * What the planner's sentences name the package being installed as: a body
+ * written item by item into a writable package that already exists — a
+ * paired customization package (the default) or, [#40333] the organization
+ * customization package, whose local install writes its items the same way.
+ */
+export interface PairInstallSubject {
+    /** The package, after "is not part of". */
+    readonly noun: string;
+    /** The package the items are written into, after "stored items of". */
+    readonly holder: string;
+}
+
+const PAIR_SUBJECT: PairInstallSubject = { noun: 'a paired customization package', holder: 'the pair' };
+
+/**
  * The items one flat pair body carries, in write order (the registry's
  * `loadOrder`, so an object and its extensions are written before a view that
  * names their fields), or every problem the body alone shows. Pure.
  */
-export function planCustomizationPairInstall(body: Record<string, unknown>): PairInstallPlan {
+export function planCustomizationPairInstall(
+    body: Record<string, unknown>,
+    subject: PairInstallSubject = PAIR_SUBJECT,
+): PairInstallPlan {
     const problems: string[] = [];
     const ranked: Array<PairInstallItem & { rank: readonly [number, number, number] }> = [];
     let carriesSeedData = false;
@@ -144,7 +172,7 @@ export function planCustomizationPairInstall(body: Record<string, unknown>): Pai
                 ? PAIR_OBJECT_EXTENSION_TYPE
                 : key === PAIR_PICKLIST_EXTENSIONS_KEY
                     ? PAIR_PICKLIST_EXTENSION_TYPE
-                    : (Object.prototype.hasOwnProperty.call(PLURAL_TO_SINGULAR, key) ? PLURAL_TO_SINGULAR[key] : undefined);
+                    : (pluralToSingular(key) !== key ? pluralToSingular(key) : undefined);
         if (type === undefined) {
             if (!unmanagedInstallValueCarries(value)) return;
             const disposition = Object.prototype.hasOwnProperty.call(UNMANAGED_INSTALL_KEY_DISPOSITIONS, key)
@@ -152,8 +180,8 @@ export function planCustomizationPairInstall(body: Record<string, unknown>): Pai
                 : undefined;
             if (key === 'data' && disposition === 'door') carriesSeedData = true;
             if (disposition === undefined || REFUSED_DISPOSITIONS.has(disposition)) {
-                problems.push(`\`${key}\` is not part of a paired customization package: its items are written as `
-                    + 'stored items of the pair, and this key has no item form');
+                problems.push(`\`${key}\` is not part of ${subject.noun}: its items are written as `
+                    + `stored items of ${subject.holder}, and this key has no item form`);
             }
             return;
         }

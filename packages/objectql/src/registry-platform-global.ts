@@ -47,7 +47,7 @@ import { TENANT_SCOPE_FIELD_DEF, isCodeArtifactBody } from '@objectstack/metadat
 import { DEFAULT_EXTENDER_PRIORITY, applyFieldPatches, ownFieldNamesOf, packagedAddedFields, stableStringify, withoutField } from './registry-top-level.js';
 import type { ObjectContributor, ObjectExtensionBody, ObjectExtensionFoldOptions } from './registry-top-level.js';
 import { TENANT_SCOPE_INDEX, extendContributionRefusal, provisionTenantScopeIndex } from './registry.js';
-import { applyExtensionPlacements, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
+import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementContributorsOf } from './registry-extension-placement.js';
 import type { SchemaRegistry } from './registry.js';
 
 /**
@@ -548,6 +548,13 @@ export class PlatformGlobalFacet {
         if (childOwner === undefined) return undefined;
         return childOwner.packageId ?? null;
       },
+      // [#41412] Who adds a child's lookup: a list placement's `child.field` is that package's.
+      // [#41664] …read off the child's contributors with the same filter: a disabled package's adds nothing served.
+      (child, field, parent) => {
+        const childKey = this.resolveObjectKey(child);
+        return fieldAdderOf(childKey === undefined ? undefined : this.objectContributors.get(childKey), field, parent,
+          (c) => this.isPackageDisabled(c.packageId));
+      },
     );
     if (!extended && addedFields === undefined && placedLists === undefined) return owner.definition;
     return {
@@ -831,6 +838,7 @@ function packagedPlacedRelatedLists(
   owner: ServiceObject,
   extenders: readonly ObjectContributor[],
   childPackageOf: (child: string) => string | null | undefined,
+  lookupPackageOf: (child: string, field: string, parent: string) => string | null | undefined,
 ): unknown[] | undefined {
   const placing = placementContributorsOf(extenders, ownFieldNamesOf(owner));
   if (placing.length === 0) return undefined;
@@ -838,6 +846,7 @@ function packagedPlacedRelatedLists(
     objectName: String(owner.name ?? ''),
     ownerGroupKeys: fieldGroupKeysOf(owner),
     childPackageOf,
+    lookupPackageOf,
   });
   const before = (owner as { relatedLists?: unknown }).relatedLists;
   const after = (placed.object as { relatedLists?: unknown }).relatedLists;

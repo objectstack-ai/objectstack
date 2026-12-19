@@ -260,20 +260,6 @@ async function readsOf(protocol: Protocol, type: string) {
   };
 }
 
-/**
- * [#34402 R2, seat L2 7701777582 S3] The types an own item does not register
- * as, as on `main` (`BORROWED_ENVELOPE_DECLINED_TYPES`): their reads answer
- * hr's row from the store (R1), and the registry keeps crm's item alone.
- */
-const UNREGISTERED_OWN_ITEM = new Set(['mapping', 'app', 'page', 'dataset', 'book']);
-/**
- * The legacy lookup naming crm, `getItem(type, X, crm)`, answers what it
- * answered on `main` d312da972 (measured, every type): crm's item where hr's
- * row is not registered; hr's body otherwise, because that lookup reads the
- * overlay tier before the caller's composite (#41194, not this change).
- */
-const LEGACY_AT_CRM = (type: string) => (UNREGISTERED_OWN_ITEM.has(type) ? 'CRM-SHIPPED' : 'HR-OWN');
-
 type Scenario = 'crm first, row after' | 'hr first, row after' | 'row saved first, crm installed after';
 const SCENARIOS: readonly Scenario[] = ['crm first, row after', 'hr first, row after', 'row saved first, crm installed after'];
 
@@ -328,17 +314,17 @@ describe("a package's own item of a name an unrelated package ships is read at i
           expect(got.atCrm, `${when}: ?package=crm`).toBe('CRM-SHIPPED');
           expect(got.list, `${when}: the list naming no package`).toBe(`CRM-SHIPPED@${CRM} HR-OWN@${HR}`);
           expect(got.slotAtCrm, `${when}: registry slot at crm`).toBe('CRM-SHIPPED');
-          if (UNREGISTERED_OWN_ITEM.has(type)) {
-            // As on `main`: hr's row is not registered, so the registry holds crm's item alone.
-            expect(got.slotAtHr, `${when}: registry slot at hr`).toBe('null');
-            expect(got.holders, `${when}: registry holders`).toBe(CRM);
-          } else {
-            expect(got.slotAtHr, `${when}: registry slot at hr`).toBe('HR-OWN');
-            expect(got.holders, `${when}: registry holders`).toBe([CRM, HR].sort().join(','));
-            // The slot's copy keeps the row's tenant provenance, under hr, never a package's envelope.
-            expect(got.slotEnvelope, `${when}: registry slot envelope at hr`).toBe(`org@${HR}`);
-          }
-          expect(got.legacyAtCrm, `${when}: the legacy lookup naming crm`).toBe(LEGACY_AT_CRM(type));
+          // [#41194] FROM: mapping, app, page, dataset and book registered no own item (hr's row
+          // stood in the tier the legacy lookup read before crm's composite). TO: every type's
+          // own item registers in hr's slot.
+          expect(got.slotAtHr, `${when}: registry slot at hr`).toBe('HR-OWN');
+          expect(got.holders, `${when}: registry holders`).toBe([CRM, HR].sort().join(','));
+          // The slot's copy keeps the row's tenant provenance, under hr, never a package's envelope.
+          expect(got.slotEnvelope, `${when}: registry slot envelope at hr`).toBe(`org@${HR}`);
+          // [#41194] FROM: hr's body for every type whose own item registers, because the
+          // legacy lookup read the stored-row tier before the caller's composite. TO: crm's
+          // own item, for every type: another package's row never answers before it.
+          expect(got.legacyAtCrm, `${when}: the legacy lookup naming crm`).toBe('CRM-SHIPPED');
         }
         // [#34402 R2, seat L2 7701777582 S4] The live registry keeps as many entries of X as a restart's.
         expect(entries[0], 'registry entries of X, live vs after a reboot').toBe(entries[1]);

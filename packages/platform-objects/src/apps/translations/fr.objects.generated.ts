@@ -192,6 +192,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Bannir l’utilisateur",
         description: "Bannir cet utilisateur ? Il sera déconnecté, ne pourra plus se connecter et ses clés API seront refusées jusqu’à la levée du bannissement, tout comme ses jetons d’accès OAuth et leurs renouvellements. Les clés fonctionnent de nouveau après la levée du bannissement. Le bannissement suspend aussi les comptes de service IA dont il est responsable, désactive les applications OAuth qu'il a enregistrées et révoque les identifiants SCIM qu'il a émis ; la levée du bannissement ne rétablit rien de tout cela.",
         successMessage: "Utilisateur banni",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motif du bannissement"
@@ -206,6 +209,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Désactiver l’utilisateur",
         description: "Désactiver cet utilisateur ? Il est déconnecté et retiré de l’organisation d’hébergement, ce qui libère sa place ; le réactiver envoie une nouvelle invitation. Ses comptes de service IA, applications OAuth et identifiants SCIM sont aussi désactivés et ne sont pas restaurés.",
         successMessage: "Utilisateur désactivé",
+        outcomeMessages: {
+          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+        },
         params: {
           banReason: {
             label: "Motif"
@@ -1130,7 +1136,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Copier le lien d’invitation",
         resultDialog: {
           title: "Lien d’invitation",
-          description: "Toute personne qui ouvre ce lien peut accepter l’invitation : ne le partagez donc qu’avec la personne invitée. Il cesse de fonctionner dès que l’invitation est acceptée, refusée, annulée ou qu’elle expire.",
+          description: "Toute personne qui ouvre ce lien peut utiliser l’invitation : ne le partagez qu’avec la personne invitée. Il cesse de fonctionner dès que l’invitation est acceptée, refusée, annulée ou expirée. Si ce serveur n’envoie pas d’e-mails, la personne ne peut pas vérifier son adresse après l’inscription : un administrateur de la plateforme ouvre alors cette invitation et choisit « Ajouter directement à l’organisation », puis la personne se reconnecte.",
           acknowledge: "Terminé",
           fields: {
             acceptUrl: "Lien d’invitation"
@@ -1418,13 +1424,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motif de la révocation",
-        help: "Motif de la révocation de la clé, lorsqu'il détermine qui peut la restaurer. Réinitialisation du mot de passe par un administrateur : seul un administrateur de la plateforme peut restaurer la clé. Seed de développement retiré : un serveur hors du mode développement a retiré la clé, car son propriétaire avait encore le mot de passe du seed de développement, et seul un administrateur de la plateforme peut la restaurer. Fin de l'appartenance à l'organisation : le propriétaire a quitté l'organisation et personne ne peut restaurer la clé ; un membre en crée une nouvelle. Suspendue par un administrateur : un administrateur de la plateforme a révoqué une clé qui ne lui appartient pas, et seul un administrateur de la plateforme peut la restaurer. Désactivée par l'annuaire : l'annuaire de l'organisation (SCIM) a désactivé ou supprimé le propriétaire, et personne ne peut restaurer la clé, même après la réactivation du propriétaire ; le propriétaire en crée une nouvelle. Effacé lorsque la clé est restaurée. Vide pour une clé que son propriétaire a révoquée depuis la liste Clés API.",
+        help: "Motif de la révocation de la clé, lorsqu'il détermine qui peut la restaurer. Réinitialisation du mot de passe par un administrateur : seul un administrateur de la plateforme peut restaurer la clé. Seed de développement retiré : un serveur hors du mode développement a retiré la clé, car son propriétaire avait encore le mot de passe du seed de développement, et seul un administrateur de la plateforme peut la restaurer. Fin de l'appartenance à l'organisation : le propriétaire a quitté l'organisation et personne ne peut restaurer la clé ; un membre en crée une nouvelle. Suspendue par un administrateur : un administrateur de la plateforme a révoqué une clé qui ne lui appartient pas, et seul un administrateur de la plateforme peut la restaurer. Désactivée par l'annuaire : l'annuaire de l'organisation (SCIM) a désactivé ou supprimé le propriétaire, et personne ne peut restaurer la clé, même après la réactivation du propriétaire ; le propriétaire en crée une nouvelle. Fournisseur SSO supprimé : la suppression du fournisseur SSO par lequel le propriétaire se connectait l'a laissé sans autre méthode de connexion ; le propriétaire peut restaurer la clé après s'être reconnecté, ou un administrateur de la plateforme peut le faire. Effacé lorsque la clé est restaurée. Vide pour une clé que son propriétaire a révoquée depuis la liste Clés API.",
         options: {
           admin_password_reset: "Réinitialisation du mot de passe par un administrateur",
           dev_seed_retired: "Seed de développement retiré",
           organization_membership_ended: "Fin de l'appartenance à l'organisation",
           administrator_suspended: "Suspendue par un administrateur",
-          scim_deactivated: "Désactivée par l'annuaire"
+          scim_deactivated: "Désactivée par l'annuaire",
+          sso_provider_deleted: "Fournisseur SSO supprimé"
         }
       },
       key: {
@@ -1648,6 +1655,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       scope: {
         label: "Portée",
         help: "Portées OAuth demandées par l’appareil, séparées par des espaces"
+      },
+      sso_provider_id: {
+        label: "Fournisseur SSO",
+        help: "Le fournisseur SSO par lequel la session qui a approuvé le code s'est connectée, le cas échéant. Géré par le système ; jamais exposé."
+      },
+      sso_provider_recorded: {
+        label: "Connexion enregistrée",
+        help: "Indique si la session qui a approuvé le code a enregistré son mode de connexion. Géré par le système ; jamais exposé."
       }
     }
   },
@@ -2502,7 +2517,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Supprimer le fournisseur SSO",
-        description: "Supprimer ce fournisseur SSO ? Chaque utilisateur qui y est lié est dissocié, y compris les utilisateurs sans autre méthode de connexion liée (ni mot de passe, ni autre fournisseur). Ses mappages de groupes IdP et les ensembles d’autorisations qu’ils ont accordés sont supprimés avec lui. Cette action est irréversible.",
+        description: "Supprimer ce fournisseur SSO ? Chaque utilisateur qui y est lié est dissocié, y compris les utilisateurs sans autre méthode de connexion liée (ni mot de passe, ni autre fournisseur). Chaque session ouverte par son intermédiaire prend fin, y compris la vôtre si vous vous êtes connecté par lui. Les utilisateurs qui n'ont plus d'autre méthode de connexion sont déconnectés partout, leurs clés d'API sont suspendues (le propriétaire les restaure après s'être reconnecté, ou un administrateur de la plateforme le fait) et les applications qu'ils ont autorisées perdent leur accès ; leurs identifiants SCIM et les applications OAuth qu'ils ont enregistrées sont conservés. Ses mappages de groupes IdP et les ensembles d’autorisations qu’ils ont accordés sont supprimés avec lui. Cette action est irréversible.",
         resultDialog: {
           title: "Fournisseur SSO supprimé",
           acknowledge: "Terminé",
@@ -2514,7 +2529,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             summary: "Ce que cette suppression retire",
             linkedUsers: "Utilisateurs dissociés",
-            usersWithoutOtherSignIn: "Utilisateurs sans autre méthode de connexion liée"
+            usersWithoutOtherSignIn: "Utilisateurs sans autre méthode de connexion liée",
+            apiKeysSuspended: "Clés d'API suspendues",
+            authorizedAppsSuspended: "Applications autorisées dont l'accès prend fin"
           }
         }
       },
