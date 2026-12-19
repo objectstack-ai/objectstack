@@ -6,7 +6,8 @@
  *
  * The publish door and the hosted run judge an agent's `skills[]` by one rule,
  * `resolveAgentSkillName` in `@objectstack/metadata-core` (ADR-0150 D3 over
- * the agent's package; an own skill switched off still holds its name). The
+ * the agent's package; an own skill switched off still holds its name, and
+ * for an agent bound to no package so does the environment's). The
  * picker asks the SAME function, over the skill list `GET /meta/skill` serves
  * (each row's `_packageId` / `_provenance: 'platform'`) and the package list
  * `GET /packages` serves. ⛔ The rule is not restated here: a disagreement

@@ -146,8 +146,12 @@ const OVERLAY_PROVENANCE_SENTINEL = 'sys_metadata';
 
 /**
  * A package id, or `undefined` for none: absent, empty, the overlay sentinel,
- * or the runtime compatibility id, which `resolvePackageScopedHolders` also
- * reads as no package, so every step reads one caller the same way.
+ * or the runtime compatibility id. It reads both a caller and a holder.
+ * `resolvePackageScopedHolders` reads the two "no package" spellings on the
+ * caller side only; on the holder side this reading matches `packHolderOf`
+ * (`@objectstack/mcp`) and `packageIdOfItem` (`@objectstack/service-knowledge`):
+ * a row stamped with the runtime compatibility id holds its name as the
+ * environment's, bound to no package.
  */
 export function agentSkillPackageOf(id: unknown): string | undefined {
   return typeof id === 'string' && id !== '' && id.toLowerCase() !== OVERLAY_PROVENANCE_SENTINEL && id !== RUNTIME_COMPATIBILITY_PACKAGE_ID
