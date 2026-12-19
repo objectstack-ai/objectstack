@@ -297,10 +297,12 @@ describe('[#40333, ADR-0146 D3 merge question 18] a refused create names the org
             .rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, writablePackages: [PKG] });
     });
 
-    it('a position create names it beside the other writable packages', async () => {
-        const { protocol } = await boot();
+    it('a position create names it first, before the other writable packages', async () => {
+        const { engine, protocol } = await boot();
+        // A writable package whose id sorts before the organization customization package's.
+        engine.registry.installPackage({ id: 'com.acme.crm', name: 'com.acme.crm', version: '1.0.0', dependencies: { [BASE_PKG]: '*' } } as any, 'authored');
         await protocol.ensureOrganizationCustomizationPackage({});
         await expect(protocol.saveMetaItem({ type: 'position', name: 'probe_clerk', item: { name: 'probe_clerk', label: 'Probe clerk' } }))
-            .rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, writablePackages: [PKG, ORG].sort() });
+            .rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, writablePackages: [ORG, 'com.acme.crm', PKG] });
     });
 });

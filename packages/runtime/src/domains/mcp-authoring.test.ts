@@ -956,7 +956,7 @@ describe('save_metadata_draft saves a draft and answers with its publish verdict
 
     const position = await call(authoring, 'save_metadata_draft', { type: 'position', name: 'probe_clerk', item: { name: 'probe_clerk', label: 'Probe clerk' } });
     expect(position.body.error).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
-    expect(position.body.error.message).toContain(ORG);
+    expect(position.body.error.message).toContain(`Writable packages here: ${ORG}, com.acme.crm.`);
   });
 
   it('under a walled tenancy posture the save is refused 403 before anything is written', async () => {

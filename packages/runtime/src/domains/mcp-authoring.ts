@@ -1881,7 +1881,8 @@ const NAMED_PACKAGES_CAP = 20;
  * packages it may name: the protocol's own writability verdict on each
  * installed package (`getMetaItems({ type: 'package' })`'s `writable`), less
  * [#40333, ADR-0146 D3 merge question 18] the organization customization
- * package for a type it does not take.
+ * package for a type it does not take. Where it takes the type, it is named
+ * first.
  */
 async function packageRequiredMessage(protocol: OpenAuthoringProtocol, type: string): Promise<string> {
     const admitsType = organizationCustomizationTypeRefusalMessage(type, '_', 'save') === undefined;
@@ -1890,9 +1891,14 @@ async function packageRequiredMessage(protocol: OpenAuthoringProtocol, type: str
     try {
         const listed = typeof protocol.getMetaItems === 'function' ? await protocol.getMetaItems({ type: 'package' }) : undefined;
         if (listed && Array.isArray(listed.items)) {
-            writable = listed.items
+            const offered = listed.items
                 .filter((p: any) => p?.writable === true)
-                .filter((p: any) => admitsType || !isOrganizationCustomizationManifest(p?.manifest))
+                .filter((p: any) => admitsType || !isOrganizationCustomizationManifest(p?.manifest));
+            // Where it is offered, the organization customization package is named first.
+            writable = [
+                ...offered.filter((p: any) => isOrganizationCustomizationManifest(p?.manifest)),
+                ...offered.filter((p: any) => !isOrganizationCustomizationManifest(p?.manifest)),
+            ]
                 .map((p: any) => p?.manifest?.id ?? p?.id)
                 .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
         }
