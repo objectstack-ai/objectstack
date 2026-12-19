@@ -9,6 +9,8 @@ fix(spec)!: an approved AI pending action whose execution fails answers the exec
 Clause-②: no (narrowing)
 Metadata-protocol: none
 
+<!-- adr-0087: registered ai-pending-action-approve-failure-answers-http -->
+
 **BREAKING** narrowing of the `POST /api/v1/ai/pending-actions/:id/approve` answer and of the `IActionConfirmationService.approve` outcome. No metadata an author writes changes.
 
 Failures speak HTTP. An approved call whose execution fails used to answer `200` with `{ status: 'failed', error }`, so a caller that checked `res.ok` (the console's generic `api` action among them) reported the failed write as a success. It now answers the execution's own status and ADR-0112 error envelope, the same code and message the action door gives the same call: a refused write `4xx`, a crash `5xx`. `error.details` carries the execution's own details plus `pendingAction` (`{ id, status: 'failed', decided_by, decided_at }`, `ApproveAiPendingActionFailureDetailsSchema`): the approval is spent, the item is `failed`, and approving it again does not run it again. A refusal that decides nothing (another person, an API key, a lapsed item) carries no `pendingAction`. A 2xx answers `executed` or `held` only.
