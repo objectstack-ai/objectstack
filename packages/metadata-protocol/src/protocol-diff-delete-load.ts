@@ -926,8 +926,11 @@ export class ProtocolDiffDeleteLoadFacet {
                 // [ADR-0168 D3.3] Removing the published row of a permission
                 // extension removes the adjustment of an app's permission set:
                 // only the Setup door does that. Discarding a draft is not judged.
+                // A row over an item a package ships is not an adjustment the
+                // Setup door wrote: the repository's own refusal answers it
+                // (`NOT_OVERRIDABLE`, #7426), as before.
                 if (targetState === 'active' && current && singularTypeForRepo === 'permission_extension' && !adjustmentPass
-                    && permissionSetAdjustmentChanges(undefined, current.body)) {
+                    && !artifactBacked && permissionSetAdjustmentChanges(undefined, current.body)) {
                     throw (adjustmentRefusal = permissionSetAdjustmentDoorRefusalError('delete', request.name, packageId ?? ''));
                 }
                 // [#21899] An origin-gated code-defined item with NO stored row:
