@@ -220,6 +220,7 @@ function PageDouble({ children }: { children: React.ReactNode }): React.ReactEle
         error: null,
         positions: [
           { name: 'everyone', label: 'Everyone' },
+          { name: 'platform_admin', label: 'Platform administrator', _holderCount: null },
           { name: 'sales_mgr', label: 'Sales manager', _holderCount: count },
           { name: 'sales_rep', label: 'Sales rep' },
           { name: 'sales_vp', label: 'Sales VP' },
@@ -766,7 +767,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
     const option = (position: string) =>
       screen.getAllByTestId('position-members-move-option').find((o) => o.getAttribute('data-position') === position)!;
 
-    it('offers every other position but the audience anchors, and moves the person in one batch', async () => {
+    it('offers every other position but the audience anchors and the platform administrator, and moves the person in one batch', async () => {
       await mount();
       await openMove('u_1');
       expect(screen.getAllByTestId('position-members-move-option').map((o) => o.getAttribute('data-position'))).toEqual([

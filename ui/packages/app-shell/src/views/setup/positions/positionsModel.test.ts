@@ -45,6 +45,7 @@ import {
   everyoneSuggestions,
   generatedPositionName,
   holderCountOf,
+  isAssignedPosition,
   isEditableSource,
   isValidPositionName,
   NEW_POSITION_SEGMENT,
@@ -411,5 +412,12 @@ describe('why a position has no people count, by its kind (peopleCountReasonOf)'
     for (const name of ['everyone', 'org_admin', 'sales_rep', 'platform_admin_x']) {
       expect(peopleCountReasonOf(name), name).toBe('unknown');
     }
+  });
+});
+
+describe('which positions the organization assigns (isAssignedPosition)', () => {
+  it('neither audience anchor nor the platform administrator; every other position', () => {
+    for (const name of ['everyone', 'guest', 'platform_admin']) expect(isAssignedPosition(name), name).toBe(false);
+    for (const name of ['org_admin', 'sales_rep', 'region_mgr', 'platform_admin_x']) expect(isAssignedPosition(name), name).toBe(true);
   });
 });

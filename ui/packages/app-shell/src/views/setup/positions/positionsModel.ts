@@ -94,6 +94,17 @@ export function isPlatformAdmin(name: string): boolean {
 }
 
 /**
+ * Whether the organization assigns its members to the position: every position
+ * but the two audience anchors (every signed-in member holds one, visitors who
+ * are not signed in the other) and the platform administrator (held through
+ * derived standing). Only these have a Members tab, and only these are offered
+ * when a member is moved to another position.
+ */
+export function isAssignedPosition(name: string): boolean {
+  return !isAudienceAnchor(name) && !isPlatformAdmin(name);
+}
+
+/**
  * Why a position served with no people count has none (`PositionGrantSummary.holderCount`
  * of `@objectstack/spec/contracts` is `null` for each):
  *  - `guest`: the anonymous principal holds it, so nobody holds it by name;

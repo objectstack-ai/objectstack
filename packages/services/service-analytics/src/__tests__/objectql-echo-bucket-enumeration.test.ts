@@ -336,8 +336,15 @@ const refusalOf = (p: Promise<unknown>) =>
     (e) => e as Error & { code?: string; status?: number; refusal?: unknown },
   );
 
-/** The bucket expression an echo selects for `dim`: everything between `SELECT ` and ` AS "<dim>"`. */
-const selectedBucket = (sql: string, dim: string) => sql.slice('SELECT '.length, sql.indexOf(` AS "${dim}"`));
+/**
+ * The bucket expression an echo selects for `dim`: everything between `SELECT ` and
+ * ` AS <quoted dim>`, the alias in the dialect's identifier quote (`"` by default; MySQL's
+ * echo quotes in backticks, #42034).
+ */
+const selectedBucket = (sql: string, dim: string, quote = '"') =>
+  sql.slice('SELECT '.length, sql.indexOf(` AS ${quote}${dim}${quote}`));
+/** The identifier quote the echo prints on `dialect`. */
+const identifierQuote = (dialect: string) => (dialect === 'mysql' ? '`' : '"');
 
 const bucketed = (granularity: string, timezone: string | undefined) => ({
   cube: CUBE,
@@ -489,7 +496,7 @@ describe('[#21647] the echo of a date bucket: driver x timezone class x granular
 
               if (printed) {
                 expect(dryRun.refusal).toBeUndefined();
-                expect(selectedBucket(dryRun.sql!, 'closed_at')).toBe(expression);
+                expect(selectedBucket(dryRun.sql!, 'closed_at', identifierQuote(driverId))).toBe(expression);
                 expect(dryRun.sql).toContain(`GROUP BY ${expression}`);
                 expect(querySql).toBe(dryRun.sql);
 
