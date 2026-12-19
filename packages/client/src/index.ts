@@ -7528,8 +7528,9 @@ export class ObjectStackClient {
      * names why an entry cannot come back (`RESTORE_UNIQUE_VALUE_TAKEN`,
      * `RESTORE_PARENT_PURGED`, `RESTORE_PARENT_IN_RECYCLE_BIN`,
      * `RESTORE_PACKAGE_UNINSTALLED`, or `RESTORE_APPROVAL_CANCELLED` when the
-     * row was deleted mid-approval and the delete cancelled that approval:
-     * create the record again and submit it for approval).
+     * row was deleted mid-approval and the delete ended that approval, by
+     * cancelling its pending request or, between two of its steps, marking it
+     * abandoned: create the record again and submit it for approval).
      */
     restore: async (object: string, entryId: string): Promise<RecycleBinRestoreReport> => {
         const route = this.getRoute('data');

@@ -1277,11 +1277,12 @@ export const ERROR_CODE_LEDGER = {
     // is the record of another bin entry: restoring that entry first clears it.
     'RESTORE_PARENT_IN_RECYCLE_BIN',
     // [ADR-0148 D2 risk list, rulings 7837998442 Q1 = A and Q2 = A] A row was
-    // deleted while its approval was pending, that delete cancelled the
-    // approval (`record_deleted`), and the row would come back reading the
-    // pending status with no request left to decide it. Permanent for the
-    // entry. The approvals plugin supplies the judgement through an internal
-    // engine slot; the engine stamps the code.
+    // deleted while its approval was in progress, that delete ended the
+    // approval (a pending request cancelled `record_deleted`, or an approval
+    // between two of its steps marked abandoned), and the row would come back
+    // reading the pending status with no request left to decide it.
+    // Permanent for the entry. The approvals plugin supplies the judgement
+    // through an internal engine slot; the engine stamps the code.
     'RESTORE_APPROVAL_CANCELLED',
   ],
   '@objectstack/core': [

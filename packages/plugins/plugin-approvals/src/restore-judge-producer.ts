@@ -51,11 +51,16 @@
  *  - the snapshot row still reads `pending`, the value the approval's opening
  *    mirrors (`ApprovalService.openNodeRequest`) and a held-back decision
  *    keeps, in that request's `approvalStatusField`. A row the app wrote back
- *    to another value before the delete restores. An approval whose node
- *    names no `approvalStatusField` is not judged (ruling 7853980586): the
- *    status it lives by is one the app writes and only the app can read, so
- *    the app leaves the record true before the delete, in its own
- *    `beforeDelete`, and its row restores as that left it.
+ *    to another value before the delete started restores. An approval whose
+ *    node names no `approvalStatusField` is not judged (ruling 7853980586):
+ *    the status it lives by is one the app writes and only the app can read,
+ *    so the app leaves the record true before the delete starts, in the
+ *    `beforeDelete` of the record the delete names, and its row restores as
+ *    that left it. For a record the delete names, that is its own
+ *    `beforeDelete`, which runs before the capture opens; for a record that
+ *    leaves through its master's cascade it is the master's, because the
+ *    capture snapshots every member when the walk is collected, before that
+ *    member's own `beforeDelete` runs, and never reads it again.
  *
  * Every row of the entry is judged: a detail row can carry its own approval.
  *

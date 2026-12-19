@@ -252,17 +252,20 @@ export type RecycleBinEntry = z.input<typeof RecycleBinEntrySchema>;
  *   (`parentEntryId`, beside `parentObject` and `parentId`), and restoring it
  *   first lets this one through.
  * - `RESTORE_APPROVAL_CANCELLED`: a row was deleted while its approval was
- *   pending, the delete ended that approval, and the row would come back
+ *   in progress, the delete ended that approval, and the row would come back
  *   still reading `pending` in the status field the approval's node names
  *   (`approvalStatusField`, the refusal's `field`), with no request left to
  *   decide it (ADR-0148's "approvals pending on the record"). Only that
  *   platform-written status is judged: an approval whose node names no
  *   `approvalStatusField` is not judged, and its row restores as the delete
  *   left it. An app that keeps the approval's status in a field it writes
- *   itself leaves the record true before the delete: its own `beforeDelete`
- *   writes the record back to a value that holds without the approval (a
- *   Draft, say). The approvals plugin supplies the judgement; a composition
- *   without it never answers this code.
+ *   itself leaves the record true before the delete starts, writing it back
+ *   to a value that holds without the approval (a Draft, say) in the
+ *   `beforeDelete` of the record the delete names: the record's own when it
+ *   is deleted itself, its master's when it leaves through its master's
+ *   cascade, because the bin snapshots a cascade member before that member's
+ *   own `beforeDelete` runs. The approvals plugin supplies the judgement; a
+ *   composition without it never answers this code.
  *
  * Every one answers HTTP 409: the entry is intact, and the live state
  * conflicts with writing it back.

@@ -831,14 +831,18 @@ A restore that cannot write the entry back answers `409` with the reason and wri
 nothing: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
 `RESTORE_PACKAGE_UNINSTALLED`, `RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
 the parent's entry (`parentEntryId`) so it can be restored first, or
-`RESTORE_APPROVAL_CANCELLED`, when the row was deleted mid-approval and the delete cancelled
-that approval, so it would come back pending with nothing left to decide it: create the
-record again and submit it for approval. Only the status the platform writes is judged: the
-field the approval's node names as its `approvalStatusField`, still reading `pending`. An
-approval whose node names no `approvalStatusField` is not judged, and its record restores as
-the delete left it. An app that keeps the approval's status in a field it writes itself leaves
-the record true before the delete: its own `beforeDelete` writes the record back to a value
-that holds without the approval, such as Draft.
+`RESTORE_APPROVAL_CANCELLED`, when the row was deleted mid-approval and the delete ended that
+approval (it cancelled the pending request, or, when the delete landed between two steps of an
+approval whose decision is held back, it marked the approval abandoned), so it would come back
+pending with nothing left to decide it: create the record again and submit it for approval.
+Only the status the platform writes is judged: the field the approval's node names as its
+`approvalStatusField`, still reading `pending`. An approval whose node names no
+`approvalStatusField` is not judged, and its record restores as the delete left it. An app that
+keeps the approval's status in a field it writes itself leaves the record true before the
+delete starts, writing it back to a value that holds without the approval, such as Draft, in
+the `beforeDelete` of the record the delete names: the record's own when it is deleted itself,
+its master's when it leaves through its master's cascade, because the recycle bin snapshots a
+cascade member before that member's own `beforeDelete` runs.
 
 **Constraint Violations:**
 Database constraint failures are surfaced as structured errors. For example, a
