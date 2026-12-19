@@ -17,6 +17,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
+import { PermissionSetAdjustmentAnswerSchema } from '@objectstack/spec/security';
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, SHOWCASE, SHOWCASE_PAIR, ADMIN, DELEGATE, ORG,
@@ -71,6 +72,8 @@ describe('[ADR-0168 D3.3] the adjustment door: callers, holders and platform obj
             package: SHOWCASE, customizationPackage: SHOWCASE_PAIR, outcome: 'saved',
             holders: { externalMembers: { held: true, positions: [{ position: 'showcase_client_portal_user', people: 1 }] } },
         });
+        const parsed = PermissionSetAdjustmentAnswerSchema.safeParse(saved.response?.body?.data);
+        expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
         expect((await rig.rows())[0]!.body.objects).toEqual({ showcase_project: { allowRead: true } });
         expect((await rig.served(PORTAL))?.objects.showcase_project).toMatchObject({ allowRead: true });
     }, 60_000);

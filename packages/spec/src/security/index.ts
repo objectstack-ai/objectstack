@@ -19,7 +19,7 @@ export * from './permission-set-owner-binding';
 // [ADR-0168 D3.3] The customer's difference on an app's permission set (`permission_extension`).
 export * from './permission-extension.zod';
 // [ADR-0168 D3.3] The adjustment door's contract: the edited set in, the composed set and its holders out.
-export * from './permission-set-adjustment-door.zod';
+export * from './set-adjustment-door.zod';
 export * from './permission.metadata-form';
 export * from './capabilities';
 export * from './high-privilege';

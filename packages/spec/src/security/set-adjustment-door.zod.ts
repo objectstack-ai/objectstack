@@ -85,7 +85,7 @@ export const PermissionSetAdjustmentCellSchema = lazySchema(() => z.object({
   ),
   value: z.unknown().describe('The value in force; for a feature permission, whether the set holds it'),
   appValue: z.unknown().optional().describe('The app\'s value, for an `adjusted` cell'),
-}).describe('One cell of a composed permission set and its source'));
+}).strict().describe('One cell of a composed permission set and its source'));
 
 export type PermissionSetAdjustmentCell = z.input<typeof PermissionSetAdjustmentCellSchema>;
 /** Post-parse shape of {@link PermissionSetAdjustmentCell} (ADR-0122). */
@@ -98,7 +98,7 @@ export const PermissionSetAdjustmentChangeSchema = lazySchema(() => z.object({
   cell: z.string().optional(),
   from: z.unknown().describe('The value in force before the change (absent: no such cell)'),
   to: z.unknown().describe('The value after it (absent: no such cell)'),
-}).describe('A cell a request changes, from the value in force to the requested value'));
+}).strict().describe('A cell a request changes, from the value in force to the requested value'));
 
 export type PermissionSetAdjustmentChange = z.input<typeof PermissionSetAdjustmentChangeSchema>;
 /** Post-parse shape of {@link PermissionSetAdjustmentChange} (ADR-0122). */
@@ -118,16 +118,16 @@ export const PermissionSetAdjustmentHoldersSchema = lazySchema(() => z.object({
     positions: z.array(z.object({
       position: z.string(),
       people: z.number().int().nonnegative().describe('How many external members hold the position'),
-    })).describe('The positions they hold it through'),
-  }).nullable().describe('Null when no count is a fact: no active organization, or a read cut short'),
+    }).strict()).describe('The positions they hold it through'),
+  }).strict().nullable().describe('Null when no count is a fact: no active organization, or a read cut short'),
   delegatedAdmins: z.object({
     assignable: z.boolean().describe('A delegated administrator\'s scope allows handing the set out'),
     scopes: z.array(z.object({
       permissionSet: z.string().describe('The set carrying the delegated-administration scope'),
       package: z.string().nullable(),
-    })),
-  }),
-}).describe('Who holds a permission set, for the notes a confirmation shows'));
+    }).strict()),
+  }).strict(),
+}).strict().describe('Who holds a permission set, for the notes a confirmation shows'));
 
 export type PermissionSetAdjustmentHolders = z.input<typeof PermissionSetAdjustmentHoldersSchema>;
 /** Post-parse shape of {@link PermissionSetAdjustmentHolders} (ADR-0122). */
@@ -151,12 +151,12 @@ export const PermissionSetAdjustmentAnswerSchema = lazySchema(() => z.object({
     fields: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     systemPermissions: z.array(z.string()).optional(),
     tabPermissions: z.record(z.string(), z.string()).optional(),
-  }).describe('The granting part of the set in force after the request'),
+  }).strict().describe('The granting part of the set in force after the request'),
   cells: z.array(PermissionSetAdjustmentCellSchema).describe('Every cell of the composed set with its source'),
   widened: z.array(PermissionSetAdjustmentChangeSchema).describe('The cells that give the holders more than they have now'),
   confirmationRequired: z.boolean().describe('A widening is in the request and it does not confirm it'),
   holders: PermissionSetAdjustmentHoldersSchema,
-}).describe('What the permission-set adjustment door answers for a save or a dry run'));
+}).strict().describe('What the permission-set adjustment door answers for a save or a dry run'));
 
 export type PermissionSetAdjustmentAnswer = z.input<typeof PermissionSetAdjustmentAnswerSchema>;
 /** Post-parse shape of {@link PermissionSetAdjustmentAnswer} (ADR-0122). */

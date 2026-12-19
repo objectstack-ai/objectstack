@@ -17,6 +17,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
+import { PermissionSetAdjustmentAnswerSchema } from '@objectstack/spec/security';
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, CRM, CRM_PAIR, ADMIN,
@@ -47,6 +48,9 @@ describe('[ADR-0168 D3.3] the adjustment door stores the cells that differ from 
         expect(data.extension).toEqual({ extend: SALES_USER, package: CRM, basedOn: '4.0.0', objects: { crm_account: { allowExport: false } } });
         expect(data.cells).toContainEqual({ kind: 'object', target: 'crm_account', cell: 'allowExport', value: false, source: 'adjusted', appValue: true });
         expect(data.cells).toContainEqual({ kind: 'object', target: 'crm_lead', cell: 'allowExport', value: true, source: 'app' });
+        // Declared = returned: the answer is the spec's wire shape, nothing more.
+        const parsed = PermissionSetAdjustmentAnswerSchema.safeParse(data);
+        expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
 
         const stored = await rig.rows();
         expect(stored).toHaveLength(1);
