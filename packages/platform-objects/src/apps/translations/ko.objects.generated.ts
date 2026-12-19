@@ -432,6 +432,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "AI 서비스 계정 재개",
+        confirmText: "이 AI 서비스 계정을 재개할까요? API 키가 즉시 다시 작동하며 계정 자체의 권한으로 동작합니다. 책임자는 여전히 소속 조직의 활성 구성원이어야 합니다.",
+        successMessage: "AI 서비스 계정이 재개되었습니다"
+      },
       update_my_profile: {
         label: "프로필 업데이트",
         successMessage: "프로필 업데이트됨"

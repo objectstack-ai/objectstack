@@ -432,6 +432,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "استئناف حساب خدمة للذكاء الاصطناعي",
+        confirmText: "هل تريد استئناف حساب خدمة الذكاء الاصطناعي هذا؟ تعود مفاتيح API الخاصة به للعمل فورًا، بصلاحيات الحساب نفسه. يجب أن يظل المسؤول عن الحساب عضوًا نشطًا في مؤسسته.",
+        successMessage: "تم استئناف حساب خدمة الذكاء الاصطناعي"
+      },
       update_my_profile: {
         label: "تحديث الملف الشخصي",
         successMessage: "تم تحديث الملف الشخصي"

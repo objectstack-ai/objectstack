@@ -432,6 +432,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "AI サービスアカウントを再開",
+        confirmText: "この AI サービスアカウントを再開しますか？API キーはすぐに再び使えるようになり、アカウント自身の権限で動作します。責任者は引き続き所属組織の有効なメンバーである必要があります。",
+        successMessage: "AI サービスアカウントを再開しました"
+      },
       update_my_profile: {
         label: "プロフィール更新",
         successMessage: "プロフィールを更新しました"
