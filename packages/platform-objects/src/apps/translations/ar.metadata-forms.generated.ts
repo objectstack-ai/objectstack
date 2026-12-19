@@ -1461,7 +1461,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "العرض (بكسل)"
       },
       "columns.align": {
-        label: "المحاذاة"
+        label: "المحاذاة",
+        options: {
+          left: "يسار",
+          center: "وسط",
+          right: "يمين"
+        }
       },
       "columns.hidden": {
         label: "مخفي"
@@ -1479,10 +1484,29 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "نوع العارض"
       },
       "columns.pinned": {
-        label: "مثبَّت"
+        label: "مثبَّت",
+        options: {
+          left: "يسار",
+          right: "يمين"
+        }
       },
       "columns.summary": {
-        label: "الملخّص"
+        label: "الملخّص",
+        options: {
+          none: "لا شيء",
+          count: "العدد",
+          count_empty: "عدد الفارغة",
+          count_filled: "عدد الممتلئة",
+          count_unique: "عدد القيم الفريدة",
+          percent_empty: "نسبة الفارغ",
+          percent_filled: "نسبة المعبأ",
+          count_true: "عدد «نعم»",
+          count_false: "عدد «لا»",
+          sum: "المجموع",
+          avg: "المتوسط",
+          min: "الأدنى",
+          max: "الأعلى"
+        }
       },
       "columns.prefix": {
         label: "البادئة"

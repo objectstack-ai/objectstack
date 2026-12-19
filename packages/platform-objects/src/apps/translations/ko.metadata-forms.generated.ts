@@ -1461,7 +1461,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "너비(px)"
       },
       "columns.align": {
-        label: "맞춤"
+        label: "맞춤",
+        options: {
+          left: "왼쪽 정렬",
+          center: "가운데 정렬",
+          right: "오른쪽 정렬"
+        }
       },
       "columns.hidden": {
         label: "숨김"
@@ -1479,10 +1484,29 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "렌더러 유형"
       },
       "columns.pinned": {
-        label: "고정됨"
+        label: "고정됨",
+        options: {
+          left: "왼쪽",
+          right: "오른쪽"
+        }
       },
       "columns.summary": {
-        label: "요약"
+        label: "요약",
+        options: {
+          none: "없음",
+          count: "개수",
+          count_empty: "빈 값 개수",
+          count_filled: "채워진 값 개수",
+          count_unique: "고유 값 개수",
+          percent_empty: "빈 값 비율",
+          percent_filled: "입력된 값 비율",
+          count_true: "\"예\" 개수",
+          count_false: "\"아니오\" 개수",
+          sum: "합계",
+          avg: "평균",
+          min: "최소",
+          max: "최대"
+        }
       },
       "columns.prefix": {
         label: "접두사"

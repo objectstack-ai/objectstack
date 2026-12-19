@@ -1461,7 +1461,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "宽度（像素）"
       },
       "columns.align": {
-        label: "对齐方式"
+        label: "对齐方式",
+        options: {
+          left: "左对齐",
+          center: "居中",
+          right: "右对齐"
+        }
       },
       "columns.hidden": {
         label: "隐藏"
@@ -1479,10 +1484,29 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "渲染器类型"
       },
       "columns.pinned": {
-        label: "固定"
+        label: "固定",
+        options: {
+          left: "左侧",
+          right: "右侧"
+        }
       },
       "columns.summary": {
-        label: "汇总"
+        label: "汇总",
+        options: {
+          none: "无",
+          count: "计数",
+          count_empty: "空值数",
+          count_filled: "非空数",
+          count_unique: "去重计数",
+          percent_empty: "空值占比",
+          percent_filled: "非空占比",
+          count_true: "「是」的条数",
+          count_false: "「否」的条数",
+          sum: "合计",
+          avg: "平均值",
+          min: "最小值",
+          max: "最大值"
+        }
       },
       "columns.prefix": {
         label: "前缀"

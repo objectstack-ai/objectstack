@@ -1461,7 +1461,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "幅（ピクセル）"
       },
       "columns.align": {
-        label: "配置"
+        label: "配置",
+        options: {
+          left: "左揃え",
+          center: "中央揃え",
+          right: "右揃え"
+        }
       },
       "columns.hidden": {
         label: "非表示"
@@ -1479,10 +1484,29 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "レンダラータイプ"
       },
       "columns.pinned": {
-        label: "固定"
+        label: "固定",
+        options: {
+          left: "左",
+          right: "右"
+        }
       },
       "columns.summary": {
-        label: "集計"
+        label: "集計",
+        options: {
+          none: "なし",
+          count: "件数",
+          count_empty: "空欄の件数",
+          count_filled: "入力済みの件数",
+          count_unique: "一意の件数",
+          percent_empty: "空の割合",
+          percent_filled: "入力済みの割合",
+          count_true: "「はい」の件数",
+          count_false: "「いいえ」の件数",
+          sum: "合計",
+          avg: "平均",
+          min: "最小",
+          max: "最大"
+        }
       },
       "columns.prefix": {
         label: "プレフィックス"
