@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 119 |
-| Object name statically decidable | 67 |
+| Write call sites | 120 |
+| Object name statically decidable | 68 |
 | Object name chosen at run time | 52 |
-| Object name spelled inline | 48 |
+| Object name spelled inline | 49 |
 | Object name spelled through a `const` | 19 |
 | Object name is an `object: string` parameter | 4 |
 | Object name is some other run-time expression | 48 |
-| Against a tenancy-enabled object | 65 |
+| Against a tenancy-enabled object | 66 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 73 |
+| Threading a tenant context | 74 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
-| Threading a decidably elevated (`isSystem`) context | 50 |
+| Threading a decidably elevated (`isSystem`) context | 51 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 52 |
-| Receiver carried a readable engine type | 87 |
+| Receiver carried a readable engine type | 88 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -52,7 +52,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/admin-import-users.ts` | `insert` | `sys_user_position` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/admin-set-user-manager.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `insert` | `sys_audit_log` | enabled | elevated | 1 |
-| `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `update` | `sys_user` | enabled | elevated | 1 |
+| `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `update` | `sys_user` | enabled | elevated | 2 |
 | `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `insert` | `sys_user_permission_set` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `insert` | `sys_user_position` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/adopt-membership.ts` | `update` | `SystemObjectName.MEMBER` | undecidable | PROVABLY NONE | 1 |
