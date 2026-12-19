@@ -92,7 +92,7 @@ import { launchConsoleFlow, withAnnouncedUpdateDroppedFields } from '../utils/fl
 import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
-import { findDeclaredApiAction, isSameOriginApiTarget, readApiActionDoorSuccess, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
+import { findDeclaredApiAction, isAttachmentAnswer, isSameOriginApiTarget, readApiActionDoorSuccess, saveAttachmentAnswer, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
 import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/NavigationContext.js';
 // Audit provenance renders as the one-line <RecordMetaFooter>; the other
 // framework-injected bookkeeping columns are hidden from the body outright.
@@ -1869,6 +1869,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           let errBody: any = null;
           try { errBody = await res.json(); } catch { /* response body not JSON */ }
           return refused(res, errBody);
+        }
+        // A file (a print PDF, an export) is saved as a download, never read
+        // as an empty JSON success (objectstack#39179 item 8): the same guard
+        // the shared runtime's direct fetch runs.
+        if (isAttachmentAnswer(res)) {
+          await saveAttachmentAnswer(res);
+          if (action.refreshAfter === true) notifyViewChanged();
+          return { success: true, reload: action.refreshAfter === true };
         }
         const data = await res.json().catch(() => ({}));
         if (action.refreshAfter === true) notifyViewChanged();
@@ -3658,7 +3666,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         sections?: Array<Record<string, any>>;
         highlightFields?: string[];
         headerActions?: ActionDef[];
-        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
+        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; tableColumns?: string[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
         approvals?: { count?: number; node?: Record<string, any> };
       };
     }
@@ -3757,7 +3765,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       ...childRelations.filter((relation) => relation.isPrimary),
       ...childRelations.filter((relation) => !relation.isPrimary),
     ];
-    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
+    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, tableColumns, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
       // objectstack#27055, Target 8 — the record's own BODY: a `lookup` or
       // `master_detail` list (its FK not declaring `relatedList: false`) that
@@ -3785,6 +3793,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(Array.isArray(columnsOverride) && columnsOverride.length > 0
           ? { columns: columnsOverride }
           : {}),
+        // objectstack#41414 — the placing group's `tableColumns`: the body
+        // table draws them, its tab keeps `columns`.
+        ...(tableColumns ? { tableColumns } : {}),
         // Row order inherited from the child object's default list view
         // (objectui#5795, ruled direction 1 on objectstack#11345). Already
         // normalized to the array arm by `deriveRelatedLists` — the ListView

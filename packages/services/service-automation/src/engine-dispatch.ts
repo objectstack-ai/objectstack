@@ -320,6 +320,15 @@ export function slotKeyedRunStore(store: SuspendedRunStore, flowSlots: () => Flo
             if (!flowPackage) return flowSlots().isShared(flowName) ? unfiledFlowKey(flowName) : flowName;
             const key = flowSlots().keyOf(flowName, flowPackage);
             if (key !== undefined) return key;
+            // A row the boot backfill bound to the name's one durable holder
+            // while the engine arms that holder's stored row in the name's
+            // package-less slot (a package's own new item, armed as the
+            // environment's overlay): the slot IS that package's item, so the
+            // row reads as it. Asked of the registry, never picked.
+            const packageless = flowSlots().keyOf(flowName, null);
+            if (packageless !== undefined && flowSlots().keysOf(flowName).length === 1 && flowSlots().isHeldBy(flowName, flowPackage)) {
+                return packageless;
+            }
             // The package holds no flow of the name now: a key no slot
             // files, so the run reads as its flow's absence — never as
             // another package's flow of that name.

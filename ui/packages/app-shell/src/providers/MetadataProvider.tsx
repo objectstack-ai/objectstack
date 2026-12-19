@@ -716,20 +716,35 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
 }
 
 /**
- * objectstack#41374 — `initialRows` of the first of a parent's field groups
- * that places the related list `child.field`, by the rule
- * `fieldGroupsPlaceRelationship` applies (a bare child name names every FK of
- * that child, `object.field` one). `undefined` when that group declares none.
+ * The first of a parent's field groups that places the related list
+ * `child.field`, by the rule `fieldGroupsPlaceRelationship` applies (a bare
+ * child name names every FK of that child, `object.field` one), or
+ * `undefined`. Its table keys are form layout the placement owns:
+ * `initialRows` (objectstack#41374), and `formColumns`, `inlineEdit` and
+ * `amountField` (objectstack#41414, ruling 7732150933 Q4/Q5).
  */
-function placingGroupInitialRows(fieldGroups: unknown, child: string, field: string): number | undefined {
+function placingGroupOf(fieldGroups: unknown, child: string, field: string): Record<string, unknown> | undefined {
   if (!Array.isArray(fieldGroups)) return undefined;
   for (const group of fieldGroups) {
     if (!fieldGroupsPlaceRelationship([group], child, field)) continue;
-    const count = (group as { initialRows?: unknown }).initialRows;
-    return typeof count === 'number' ? count : undefined;
+    return group as Record<string, unknown>;
   }
   return undefined;
 }
+
+/**
+ * objectstack#41374 — the placing group's `initialRows`, the starting line
+ * count handed to the form (read on create only); `undefined` when the group
+ * declares none.
+ */
+function placingGroupInitialRows(group: Record<string, unknown> | undefined): number | undefined {
+  const count = group?.initialRows;
+  return typeof count === 'number' ? count : undefined;
+}
+
+/** A declared `'grid'` / `'form'`, else `undefined`. */
+const declaredInlineMode = (value: unknown): 'grid' | 'form' | undefined =>
+  value === 'grid' || value === 'form' ? value : undefined;
 
 /**
  * Relationship-driven master-detail: a parent object's field group can name a
@@ -767,6 +782,12 @@ function placingGroupInitialRows(fieldGroups: unknown, child: string, field: str
  * the row form when any of the child's row-form fields is missing from the
  * grid's columns, compared by field name. A declared `'form'` gets no `formFields`, so
  * its row editor stays the child's full ObjectForm.
+ *
+ * objectstack#41414 (ruling 7732150933 Q4/Q5) — the grid's layout is the
+ * placement's: the placing group's `formColumns`, `inlineEdit` and
+ * `amountField` win over the FK's `inlineColumns`, `inlineEdit` and
+ * `inlineAmountField`, each key on its own; a key the group leaves out falls
+ * back to the FK's, as before.
  */
 export function attachInlineSubforms(objects: any[]): any[] {
   if (!objects?.length) return objects;
@@ -797,34 +818,50 @@ export function attachInlineSubforms(objects: any[]): any[] {
       const placedByGroup = isGroupPlaceableRelationship(d)
         && fieldGroupsPlaceRelationship(groupsByParent.get(parent), child.name, fname);
       if (!placedByGroup) continue;
+      const group = placingGroupOf(groupsByParent.get(parent), child.name, fname);
       // objectstack#41374 — the placing group's starting line count, handed to
       // the form as the collection's `initialRows` (read on create only).
-      const initialRows = placingGroupInitialRows(groupsByParent.get(parent), child.name, fname);
+      const initialRows = placingGroupInitialRows(group);
       // Resolve the inline-edit form factor (grid vs per-row form) from the
-      // declared value; absent = 'grid' (ruling Q2 of 7732150933 on
+      // declared value: the placing group's `inlineEdit`, else the FK's
+      // (objectstack#41414); absent = 'grid' (ruling Q2 of 7732150933 on
       // objectstack#41407). It is never inferred from the child's shape.
-      const inlineMode = resolveInlineMode(child, d.inlineEdit === 'grid' || d.inlineEdit === 'form' ? d.inlineEdit : undefined, { relationshipField: fname });
+      const inlineMode = resolveInlineMode(
+        child,
+        declaredInlineMode(group?.inlineEdit) ?? declaredInlineMode(d.inlineEdit),
+        { relationshipField: fname },
+      );
+      // objectstack#41414 — the entry columns and the totals column: the
+      // placing group's `formColumns` / `amountField` win over the FK's
+      // `inlineColumns` / `inlineAmountField`.
+      const columns = Array.isArray(group?.formColumns) && group.formColumns.length > 0
+        ? group.formColumns
+        : Array.isArray(d.inlineColumns) ? d.inlineColumns : undefined;
+      const amountField = typeof group?.amountField === 'string' && group.amountField
+        ? group.amountField
+        : typeof d.inlineAmountField === 'string' ? d.inlineAmountField : undefined;
       (inlineByParent[parent] ||= []).push({
         childObject: child.name,
         relationshipField: fname,
         inlineMode,
         ...(d.inlineTitle ? { title: d.inlineTitle } : {}),
-        // objectstack#41561 — authored columns stay exactly as authored. In
+        // objectstack#41561 — authored columns (the group's `formColumns`, else
+        // the FK's `inlineColumns`) stay exactly as authored. In
         // 'grid' mode the entry also carries the child's row-form fields,
         // which the renderer derives for no authored entry, so the row form
         // is offered when any row-form field is missing from the grid's
         // columns (`isInlineRowFormOffered` compares them by field name). A
         // declared 'form' gets none: its row editor stays the child's full
         // ObjectForm, as before.
-        ...(Array.isArray(d.inlineColumns)
+        ...(columns
           ? {
-              columns: d.inlineColumns,
+              columns,
               ...(inlineMode === 'grid'
                 ? { formFields: deriveInlineRowFormFields({ fields: fieldMap }, { relationshipField: fname }) }
                 : {}),
             }
           : {}),
-        ...(typeof d.inlineAmountField === 'string' ? { amountField: d.inlineAmountField } : {}),
+        ...(amountField !== undefined ? { amountField } : {}),
         ...(initialRows !== undefined ? { initialRows } : {}),
       });
     }
