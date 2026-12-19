@@ -159,7 +159,7 @@ export function ChangedFieldsCard({ model, request, className }: {
         className="hidden gap-x-4 px-4 pb-1 pt-2 text-xs text-muted-foreground @md:grid @md:grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)_1rem_minmax(0,3fr)]"
         aria-hidden
       >
-        <span>{tr('changedFieldsField', 'Field')}</span>
+        <span />
         <span className="text-right">{tr('changedFieldsBefore', 'Before')}</span>
         <span />
         <span>{tr('changedFieldsRequested', 'Requested')}</span>
@@ -188,12 +188,6 @@ export function ChangedFieldsCard({ model, request, className }: {
           </div>
         ))}
       </dl>
-      <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-        {tr(
-          'changedFieldsNote',
-          'Before is what the field held before the save that started this approval; Requested is its value in this request.',
-        )}
-      </p>
     </section>
   );
 }
@@ -244,10 +238,12 @@ export function ChangedFieldLine({ request, className }: {
     >
       <span className="text-muted-foreground">{label}</span>
       <span className="min-w-0 truncate text-muted-foreground" data-changed-before>
+        <span className="sr-only">{String(t('approvalsInbox.changedFieldsBefore', { defaultValue: 'Before' }))}: </span>
         <ChangedValue objectName={objectName} fields={inline} fieldKey={first.key} value={first.prior} record={before} />
       </span>
-      <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-label={String(t('approvalsInbox.changedFieldsTo', { defaultValue: 'to' }))} />
+      <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 truncate font-medium text-foreground" data-changed-requested>
+        <span className="sr-only">{String(t('approvalsInbox.changedFieldsRequested', { defaultValue: 'Requested' }))}: </span>
         <ChangedValue objectName={objectName} fields={inline} fieldKey={first.key} value={first.requested} record={requested} />
       </span>
       {more > 0 && (

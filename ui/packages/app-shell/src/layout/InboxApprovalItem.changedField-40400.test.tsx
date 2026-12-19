@@ -78,7 +78,7 @@ describe('an inbox row names the first changed field (objectstack#40400)', () =>
     mount({ ...ROW, prior_values: { terms: 'net30' } }, null);
     const line = await screen.findByTestId('inbox-changed-field');
     expect(line.textContent).toContain('Payment Terms');
-    expect(line.querySelector('[data-changed-before]')?.textContent).toBe('net30');
+    expect(line.querySelector('[data-changed-before]')?.textContent).toMatch(/: net30$/);
     expect(screen.queryByTestId('inbox-changed-field-more')).toBeNull();
   });
 
