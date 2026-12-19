@@ -284,7 +284,6 @@ export class SuspensionModule {
         private readonly releaseSuspension: ExtensionsModule['releaseSuspension'],
         private readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'],
         private readonly executeNode: ExtensionsModule['executeNode'],
-        private readonly durableFlowHolder: FlowSlotsModule['durableFlowHolder'],
     ) {
         this.store = store && this.slotKeyedRunStore(store);
     }
@@ -939,7 +938,7 @@ export class SuspensionModule {
      * package)` in the store — see ./flow-slot-run-store.ts.
      */
     private slotKeyedRunStore(store: SuspendedRunStore): SuspendedRunStore {
-        return slotKeyedRunStore(store, () => this.flowSlots, (name) => this.durableFlowHolder(name));
+        return slotKeyedRunStore(store, () => this.flowSlots);
     }
 
     /**

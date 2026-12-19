@@ -443,7 +443,6 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.extensions.releaseSuspension(...a),
             (...a) => this.extensions.settleUnresumableSuspension(...a),
             (...a) => this.extensions.executeNode(...a),
-            (...a) => this.slots.durableFlowHolder(...a),
         );
         this.run = new RunModule(
             options,

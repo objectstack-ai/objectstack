@@ -26,7 +26,6 @@
 
 import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
 import type { FlowParsed } from '@objectstack/spec/automation';
-import type { PackageScopedResolution } from '@objectstack/objectql';
 import { resolveScheduledWorkPolicy, type ScheduledWorkPolicy } from '@objectstack/types';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { qualifiedFlowKey, unfiledFlowKey, type FlowSlotTable } from './flow-slots.js';
@@ -302,11 +301,7 @@ export class DispatchModule {
  * package)` in the store — see ./flow-slot-run-store.ts. `flowSlots` is the
  * engine's slot table, read each time a record is mapped.
  */
-export function slotKeyedRunStore(
-    store: SuspendedRunStore,
-    flowSlots: () => FlowSlotTable,
-    durableFlowHolder?: (name: string) => PackageScopedResolution | undefined,
-): SuspendedRunStore {
+export function slotKeyedRunStore(store: SuspendedRunStore, flowSlots: () => FlowSlotTable): SuspendedRunStore {
     return flowSlotRunStore(store, {
         // The flow's own name and package, never a key. The run's own
         // package (stamped at start) comes first, so a run whose key moved
@@ -331,11 +326,8 @@ export function slotKeyedRunStore(
             // environment's overlay): the slot IS that package's item, so the
             // row reads as it. Asked of the registry, never picked.
             const packageless = flowSlots().keyOf(flowName, null);
-            if (packageless !== undefined && flowSlots().keysOf(flowName).length === 1) {
-                const held = durableFlowHolder?.(flowName);
-                if (held?.status === 'resolved' && held.holder.kind === 'package' && held.holder.packageId === flowPackage) {
-                    return packageless;
-                }
+            if (packageless !== undefined && flowSlots().keysOf(flowName).length === 1 && flowSlots().isHeldBy(flowName, flowPackage)) {
+                return packageless;
             }
             // The package holds no flow of the name now: a key no slot
             // files, so the run reads as its flow's absence — never as
