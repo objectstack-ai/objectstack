@@ -28,6 +28,20 @@ describe('validateExpressionClient (ADR-0032 author-time)', () => {
     expect(validateExpressionClient('predicate', '(record.a > 1')!.message).toMatch(/parenthes/i);
   });
 
+  it('flags a predicate that is not CEL: a dangling operator, in the words the publish refusal uses', () => {
+    for (const source of ['record.name ==', "record.status == 'open' &&"]) {
+      const issue = validateExpressionClient('predicate', source);
+      expect(issue, source).not.toBeNull();
+      expect(issue!.message).toMatch(/^invalid CEL predicate: /);
+    }
+    expect(validateExpressionClient('predicate', { dialect: 'cel', source: 'record.name ==' })).not.toBeNull();
+    expect(validateExpressionClient('predicate', "record.status == 'open'")).toBeNull();
+  });
+
+  it('the value role keeps the shape checks only', () => {
+    expect(validateExpressionClient('value', 'record.name ==')).toBeNull();
+  });
+
   it('templates: flags single-brace and suggests {{ }}', () => {
     const issue = validateExpressionClient('template', 'Hi {record.name}');
     expect(issue).not.toBeNull();

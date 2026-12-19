@@ -590,6 +590,10 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // resolution read one: what {@link declinesStoredRow} judges a shipped
     // flow name's declared override on.
     let overlayRow: ServedOverrideRow | undefined;
+    // [#41347] …and kept when the exact-address step below stops serving it:
+    // the row a delete at this read's address removes, when it stands there
+    // ({@link servedLockState}).
+    let storedRow: ServedOverrideRow | undefined;
     // [#32407] The package the served-row resolution read `overlay` as: the
     // declared override's base, else the row's own column.
     let overlayBinding: unknown;
@@ -643,6 +647,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         if (served && servedItem !== undefined) {
             const rec = served.row;
             overlayRow = rec as ServedOverrideRow;
+            storedRow = overlayRow;
             overlayBinding = served.overrideOf ?? (rec as { package_id?: unknown }).package_id;
             overlay = servedItem;
             overlayScope = 'env';
@@ -1003,7 +1008,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // [#34402] …at the address this read names ({@link servedLockState}).
     const lockState = host.servedLockState(
         request.type, request.name, code ?? overlay ?? {}, artifactBacked, itemLock,
-        overlay !== null && overlay !== undefined && !orphaned, request.packageId,
+        overlay !== null && overlay !== undefined && !orphaned, request.packageId, storedRow,
     );
 
     // [#8154] The per-type credential redaction, on the ONE read exit
