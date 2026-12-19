@@ -101,7 +101,6 @@
     "@sentry/react": "^10.70.0",
     "jsonc-parser": "^3.3.1",
     "lucide-react": "^1.43.0",
-    "pinyin-pro": "^3.29.4",
     "qrcode": "^1.5.4",
     "sonner": "^2.0.8",
     "zod": "^4.6.5"
@@ -141,6 +140,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "pinyin-pro": "^3.29.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-router-dom": "^7.18.4",

@@ -158,3 +158,16 @@ export {
 export { NON_GRID_ROW_CEILING, applyNonGridRowCeiling } from '@object-ui/core';
 export type { NonGridCeilingResult } from '@object-ui/core';
 export { NonGridRowCeilingNote } from './utils/nonGridRowCeiling.js';
+
+// The display-name → machine-name step every create door shares: `slugify`
+// and the lazily loaded Han romaniser (ruling Q1 = A on objectstack#39156).
+// Studio's metadata create doors (app-shell) and the record create forms'
+// `suggestFrom` (plugin-form) both read it from here; ⛔ no second copy.
+export {
+  slugify,
+  romanizeHan,
+  romanizerPending,
+  loadHanRomanizer,
+  useHanRomanizer,
+  useWhenRomanizerLands,
+} from './slugHan.js';
