@@ -32,7 +32,8 @@
  *    registry (the publish gate), one the run would not resolve by ADR-0150
  *    D3 — held only outside the package's declared dependencies, by two
  *    holders in reach, beside a platform skill of the name, or switched off in
- *    the agent's own package — judged by the one rule the run resolves with
+ *    the agent's own package (for an agent bound to no package, switched off
+ *    in the environment, its home) — judged by the one rule the run resolves with
  *    (`resolveAgentSkillNames`, `@objectstack/metadata-core`), so an agent this
  *    door admits never fails a run on a skill name;
  *  - a `trigger` on an agent with no `writeBack` (ADR-0165 D1): the trigger
@@ -186,7 +187,9 @@ export interface AgentSkillCatalog {
    * the rule the run resolves it with (`resolveAgentSkillNames`,
    * `@objectstack/metadata-core`): the agent's own skill, its customization
    * pair's, the one holder in its declared dependency closure, or the
-   * platform's; a switched-off own skill still holds the name. Each row's
+   * platform's; a switched-off own skill still holds the name, and for an
+   * agent bound to no package so does the environment's own skill switched
+   * off (`inactive` either way). Each row's
    * holder is read off it (`_packageId`, `_provenance: 'platform'`). Without
    * it, only a name no skill carries is refused (an install door that states
    * no registry).
