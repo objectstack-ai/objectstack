@@ -207,6 +207,62 @@ export interface PermissionSetUsageSummary {
    * never here. `null` exactly when `holderCount` is.
    */
   directHolderCount: number | null;
+  /**
+   * [ADR-0168 D3.3] The customer's difference on the set: the composed set
+   * and, per cell, where its value comes from. Absent when the service does
+   * not describe it (a service that predates it) or when the name has no one
+   * holder to describe; `status: 'none'` when the set carries no difference.
+   */
+  adjustment?: PermissionSetAdjustmentSummary;
+}
+
+/**
+ * [ADR-0168 D3.3] A permission set's `permission_extension`, as Setup's
+ * permission-set list shows it. The list item itself stays the app's
+ * original (the app's set is read-only); this is the set authorization
+ * enforces, cell by cell.
+ */
+export interface PermissionSetAdjustmentSummary {
+  /**
+   * `none` — the app's set as it stands; `adjusted` — the customer's
+   * difference applies; `unreadable` — the pair's row cannot be read, and the
+   * set grants nothing until it is repaired or deleted (ADR-0168 D4.7).
+   */
+  status: 'none' | 'adjusted' | 'unreadable';
+  /** `true` for `adjusted` and `unreadable`: the set in force is not the app's. */
+  adjusted: boolean;
+  /** The paired `.custom` package whose row was read. Absent for `none`. */
+  packageId?: string;
+  /** For `unreadable`: what failed, `PATH: MESSAGE`. */
+  reason?: string;
+  /**
+   * The granting part of the set in force: the composed cells for `adjusted`,
+   * nothing for `unreadable` (an empty `objects`). Absent for `none`.
+   */
+  composed?: {
+    objects: Record<string, Record<string, unknown>>;
+    fields?: Record<string, Record<string, unknown>>;
+    systemPermissions?: string[];
+    tabPermissions?: Record<string, string>;
+  };
+  /** Every cell of the set in force with its source; empty for `none` and `unreadable`. */
+  cells: PermissionSetCellSummary[];
+}
+
+/** [ADR-0168 D3.3] One cell of an adjusted permission set and where its value comes from. */
+export interface PermissionSetCellSummary {
+  /** `object` / `field` — a key of an `objects` / `fields` entry; `systemPermission` — one name; `tab` — one tab. */
+  kind: 'object' | 'field' | 'systemPermission' | 'tab';
+  /** The object name, the `object.field` key, the system permission or the tab. */
+  target: string;
+  /** The entry key for `object` and `field` (`allowExport`, `readable`, …). Absent for the other kinds. */
+  cell?: string;
+  /** `app` — the app's value; `adjusted` — the customer changed the app's value; `added` — the app has no such cell. */
+  source: 'app' | 'adjusted' | 'added';
+  /** The value in force. For `systemPermission`: whether the set carries it. */
+  value: unknown;
+  /** The app's value, for `adjusted`. */
+  appValue?: unknown;
 }
 
 /**

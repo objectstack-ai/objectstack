@@ -113,6 +113,7 @@ import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectst
 import { SCHEMALESS_NODE_CONFIG_SCHEMAS } from '@objectstack/spec/automation';
 import { ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
 import { PositionExtensionSchema } from '@objectstack/spec/identity';
+import { PermissionExtensionSchema } from '@objectstack/spec/security';
 
 /**
  * One derived fact: an item of `fromType` may name a `target` item through a
@@ -298,11 +299,13 @@ function nameVocabularyRejectsKey(type: DeclaredMetadataType, separator: string)
  */
 function declaredTypeSchema(type: string): z.ZodType | undefined {
     // [#39536] …and its twin `picklist_extension`, judged by `PicklistExtensionSchema`;
-    // [#41796] …and `position_extension`, by `PositionExtensionSchema`.
+    // [#41796] …and `position_extension`, by `PositionExtensionSchema`;
+    // [#41797] …and `permission_extension`, by `PermissionExtensionSchema`.
     return getMetadataTypeSchema(type)
         ?? (type === 'object_extension' ? ObjectExtensionSchema
             : type === 'picklist_extension' ? PicklistExtensionSchema
-                : type === 'position_extension' ? PositionExtensionSchema : undefined);
+                : type === 'position_extension' ? PositionExtensionSchema
+                    : type === 'permission_extension' ? PermissionExtensionSchema : undefined);
 }
 
 /** A declared type's JSON Schema, or `undefined` when it resolves no schema or cannot be converted. */

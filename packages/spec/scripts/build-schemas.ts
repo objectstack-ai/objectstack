@@ -81,6 +81,8 @@ import {
   SCHEMA_MANIFEST_DIR_NAME,
   aggregateCategoryShards,
   authorableSurfaceShardTexts,
+  describeGitFailure,
+  ensureCommitPresent,
   readShardedKeysAtRev,
   schemaManifestShardTexts,
   serializeShard,
@@ -2047,36 +2049,19 @@ function readCommittedSurfaceBase(): { raw: string; doc: AuthorableSurfaceBase }
  * (`resolveSurfaceBase()` used to hold a private copy of it; the anchor's
  * monotonicity guard needs the same one, at a different point in the script).
  */
-const gitInPackage: GitRun = (...args: string[]) =>
+const GIT_IN_PACKAGE_TIMEOUT_MS = 60_000;
+const gitInPackage: GitRun = (...args: string[]) => ({
   // A network-less environment that BLACKHOLES rather than refuses (proxied
   // air gaps do) would otherwise hang the whole build in the self-heal fetch.
-  spawnSync('git', args, {
+  ...spawnSync('git', args, {
     cwd: PKG_DIR,
     encoding: 'utf-8' as const,
-    timeout: 60_000,
-  });
-
-/**
- * Make one commit READABLE in this checkout, fetching it when the tree does not
- * hold it yet (#5235, factored out for #6452's second caller).
- *
- * `--depth=1` is the whole point rather than a compromise: the commit is wanted
- * for its TREE — the shards under it — never for a walk, and every consumer here
- * already treats a truncated walk as "no answer" rather than as a verdict. A
- * deeper fetch would be a bounded workaround for the truncation instead of a read
- * of the one commit the gate names, which #6452 rejected in as many words ("把
- * 「永远走不通」换成「偶尔走不通」,更难诊断").
- *
- * False means neither the checkout nor the remote can produce it: an offline
- * container, or a rev nothing upstream advertises. Callers decide what that
- * costs them; none of them may treat it as a pass.
- */
-function ensureCommitPresent(git: GitRun, rev: string): boolean {
-  if (git('cat-file', '-e', `${rev}^{commit}`).status === 0) return true;
-  // Shallow checkout (CI's typecheck job): ask the remote for that one commit.
-  git('fetch', '--quiet', '--depth=1', 'origin', rev);
-  return git('cat-file', '-e', `${rev}^{commit}`).status === 0;
-}
+    timeout: GIT_IN_PACKAGE_TIMEOUT_MS,
+  }),
+  // Carried on the result so a killed call's message can name the limit
+  // (`describeGitFailure`): spawnSync reports the timeout, not its length.
+  timeoutMs: GIT_IN_PACKAGE_TIMEOUT_MS,
+});
 
 /**
  * The in-tree anchor must be an authentic copy of an UPSTREAM commit's baseline,
@@ -2135,10 +2120,12 @@ function verifyCommittedSurfaceBase(
     return;
   }
 
-  if (!ensureCommitPresent(git, rev)) {
+  const presence = ensureCommitPresent(git, rev);
+  if (!presence.present) {
     console.log(
       `ℹ️  ${SURFACE_BASE_FILE_NAME}: commit ${short} is not in this checkout and could not be\n` +
-        `   fetched, so its authenticity is unverifiable here. This run anchored on the merge base\n` +
+        `   fetched (${presence.why.split('\n')[0]}),\n` +
+        `   so its authenticity is unverifiable here. This run anchored on the merge base\n` +
         `   regardless (#5235).`,
     );
     return;
@@ -2262,7 +2249,7 @@ function probeAncestry(git: GitRun, ancestor: string, descendant: string): Ances
       answer: 'unknown',
       reason: 'git-declined',
       status: probe.status,
-      stderr: (probe.stderr || '').trim().split('\n')[0] || '(no output)',
+      stderr: describeGitFailure(probe).split('\n')[0],
     };
   }
   // A negative, on the other hand, is only meaningful where history is WALKABLE —
@@ -2453,13 +2440,14 @@ function resolveBaselineWithoutMergeBase(
     };
   }
   const own = committed.baseRev;
-  if (!ensureCommitPresent(git, own)) {
+  const presence = ensureCommitPresent(git, own);
+  if (!presence.present) {
     return {
       refusal:
         `\n❌ The deletion checks' anchor ${own.slice(0, 12)} — the commit this tree's\n` +
-        `   ${SURFACE_BASE_FILE_NAME} records — is not in this checkout, and the remote did not\n` +
-        `   serve it:\n\n` +
+        `   ${SURFACE_BASE_FILE_NAME} records — is not in this checkout, and fetching it failed:\n\n` +
         `     git fetch --depth=1 origin ${own}\n\n` +
+        `   Why: ${presence.why.replace(/\n/g, '\n        ')}\n\n` +
         `   With truncated history there is no merge base to use either, and origin/main's tip is no\n` +
         `   baseline for this tree: it may hold schemas and keys published after this tree was\n` +
         `   written. So this run refuses, rather than judge the tree against main or skip the checks.\n\n` +

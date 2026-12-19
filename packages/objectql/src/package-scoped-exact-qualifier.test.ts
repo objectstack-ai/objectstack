@@ -879,7 +879,8 @@ describe('[#34040] the exact read never serves the service\'s copy of another pa
     expect([...OUTSIDE].sort()).toEqual(
       // [ADR-0150 addendum 2026-11-25] `ai_context` left this list: the registry reads it by `(package, name)`.
       // [#41796] `position_extension` joins with ADR-0168 D3.2.
-      ['capability', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'object', 'object_extension', 'picklist_extension', 'position', 'position_extension', 'seed', 'translation', 'view'],
+      // [#41797] `permission_extension` joins with ADR-0168 D3.3.
+      ['capability', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'object', 'object_extension', 'permission_extension', 'picklist_extension', 'position', 'position_extension', 'seed', 'translation', 'view'],
     );
   });
 
@@ -971,7 +972,7 @@ describe('[#34247] the exact read of a name the package holds no item of is refu
     (await served.getMetaItem({ type, name: 'shared', packageId }))?.item as { label?: string } | undefined;
 
   it('the family: the types the #34040 pin fixes (`form` joins with ADR-0159, `picklist_extension` with #39536) (`ai_context` is read by package since ADR-0150\'s 2026-11-25 addendum)', () => {
-    expect([...OUTSIDE_PINNED].sort()).toEqual(['datasource', 'doc', 'external_catalog', 'field', 'form', 'object_extension', 'picklist_extension', 'position_extension', 'seed', 'translation', 'view']);
+    expect([...OUTSIDE_PINNED].sort()).toEqual(['datasource', 'doc', 'external_catalog', 'field', 'form', 'object_extension', 'permission_extension', 'picklist_extension', 'position_extension', 'seed', 'translation', 'view']);
   });
 
   it.each(OUTSIDE_PINNED.flatMap((type) => [[type, [A, B]], [type, [B, A]]] as const))(
@@ -1109,7 +1110,8 @@ describe('[#34041] the read naming no package serves the one enabled holder besi
       // [ADR-0150 addendum 2026-11-25] `ai_context` left this list: the registry reads it by `(package, name)`.
       // [ADR-0150 D5] `hook` left it too: its by-name read resolves by package.
       // [#41796] `position_extension` joins with ADR-0168 D3.2.
-      ['assignment_rule', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'job', 'object_extension', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule', 'translation', 'view'],
+      // [#41797] `permission_extension` joins with ADR-0168 D3.3.
+      ['assignment_rule', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'job', 'object_extension', 'permission_extension', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule', 'translation', 'view'],
     );
   });
 

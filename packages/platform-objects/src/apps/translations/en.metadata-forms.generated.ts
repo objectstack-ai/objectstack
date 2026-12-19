@@ -1461,7 +1461,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Width (px)"
       },
       "columns.align": {
-        label: "Alignment"
+        label: "Alignment",
+        options: {
+          left: "Left",
+          center: "Center",
+          right: "Right"
+        }
       },
       "columns.hidden": {
         label: "Hidden"
@@ -1479,10 +1484,29 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Renderer Type"
       },
       "columns.pinned": {
-        label: "Pinned"
+        label: "Pinned",
+        options: {
+          left: "Left",
+          right: "Right"
+        }
       },
       "columns.summary": {
-        label: "Summary"
+        label: "Summary",
+        options: {
+          none: "None",
+          count: "Count",
+          count_empty: "Count empty",
+          count_filled: "Count filled",
+          count_unique: "Count unique",
+          percent_empty: "Percent empty",
+          percent_filled: "Percent filled",
+          count_true: "Count of Yes",
+          count_false: "Count of No",
+          sum: "Sum",
+          avg: "Average",
+          min: "Min",
+          max: "Max"
+        }
       },
       "columns.prefix": {
         label: "Prefix"
@@ -3551,6 +3575,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   position_extension: {
     label: "Position Extension",
     description: "Permission sets a customer adds to or removes from an installed app's position"
+  },
+  permission_extension: {
+    label: "Permission Set Extension",
+    description: "The cells a customer changed on an installed app's permission set"
   },
   capability: {
     label: "Capability",

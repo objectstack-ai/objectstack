@@ -44,6 +44,7 @@ import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_TYPE, registerStoredPicklistExtension, resyncStoredPicklistExtensions } from './protocol-picklist-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_TYPE, registerStoredPositionExtension, resyncStoredPositionExtensions, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { PERMISSION_EXTENSION_TYPE, registerStoredPermissionExtension, resyncStoredPermissionExtensions, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import {
@@ -944,6 +945,13 @@ export class ProtocolRegistryHydrationFacet {
                 (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry, data, options.packageId,
             );
         }
+        // [ADR-0168 D3.3] …and a `permission_extension` row, under the set it
+        // adjusts — an unreadable body included, which closes the set (D4.7).
+        if (canonicalType === PERMISSION_EXTENSION_TYPE) {
+            return registerStoredPermissionExtension(
+                (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry, data, options.packageId,
+            );
+        }
         if (!data || typeof data !== 'object' || !('name' in data)) return false;
         const registry: any = (host.engine as any)?.registry;
         if (!registry || typeof registry.registerItem !== 'function') return false;
@@ -1802,9 +1810,17 @@ export class ProtocolRegistryHydrationFacet {
         // contribution to an env-wide list, served on every field bound to it.
         // [ADR-0168 D3.2] …and `position_extension`: an env-wide adjustment of
         // an app's position, read by every authorization resolution.
-        if (request.type === OBJECT_EXTENSION_TYPE || request.type === PICKLIST_EXTENSION_TYPE || request.type === POSITION_EXTENSION_TYPE) {
+        // [ADR-0168 D3.3] …and `permission_extension`: an env-wide adjustment
+        // of an app's permission set, composed at every catalog read.
+        if (request.type === OBJECT_EXTENSION_TYPE || request.type === PICKLIST_EXTENSION_TYPE || request.type === POSITION_EXTENSION_TYPE
+            || request.type === PERMISSION_EXTENSION_TYPE) {
             try {
-                if (request.type === POSITION_EXTENSION_TYPE) {
+                if (request.type === PERMISSION_EXTENSION_TYPE) {
+                    registerStoredPermissionExtension(
+                        (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
+                        request.item, request.packageId, request.name,
+                    );
+                } else if (request.type === POSITION_EXTENSION_TYPE) {
                     registerStoredPositionExtension(
                         (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
                         request.item, request.packageId, request.name,
@@ -2119,6 +2135,23 @@ export class ProtocolRegistryHydrationFacet {
                             context: { isSystem: true },
                         }),
                         bodyOf: (row) => host.convertStoredItem(POSITION_EXTENSION_TYPE, storedRowDocument(row)),
+                    },
+                );
+            } catch (error) {
+                host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+            }
+            return;
+        }
+        // [ADR-0168 D3.3] Nor has `permission_extension`, for the same reason.
+        if (pluralToSingular(type) === PERMISSION_EXTENSION_TYPE) {
+            try {
+                await resyncStoredPermissionExtensions(
+                    (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry, name, {
+                        activeRows: () => host.findEnvironmentRows('sys_metadata', {
+                            where: { type: PERMISSION_EXTENSION_TYPE, name, state: 'active' },
+                            context: { isSystem: true },
+                        }),
+                        bodyOf: (row) => host.convertStoredItem(PERMISSION_EXTENSION_TYPE, storedRowDocument(row)),
                     },
                 );
             } catch (error) {

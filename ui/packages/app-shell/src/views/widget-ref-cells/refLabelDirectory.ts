@@ -37,6 +37,12 @@
  *     queue past it is `unresolved` and draws its stored name;
  *   - the `field` kind → the shared object's schema through
  *     `deriveUserFields`, the picker's own column derivation.
+ *   - `setting-ref` (a setting's key, named with the row's `namespace`,
+ *     objectstack#41947) → the settings manifest list, `GET /api/settings`,
+ *     read once: the manifests the reader may read, which are exactly the
+ *     namespaces whose rows the data API serves them. The key's label is the
+ *     manifest's literal, translated at render by the settings pages' own
+ *     convention (`resolveSettingsText`), so it follows the reader's language;
  *   - `sharing-rule-ref` (a sharing grant's `source_id`, objectstack#39706) →
  *     the metadata store's `ensureType('sharing_rule')` by NAME (a declared
  *     rule, which has no row), and otherwise `sys_sharing_rule` by exact row
@@ -84,6 +90,9 @@ import React from 'react';
 import { MetadataCtx, SchemaRendererContext } from '@object-ui/react';
 import { extractRecords, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
+import { createAuthenticatedFetch } from '@object-ui/auth';
+import { useObjectTranslation } from '@object-ui/i18n';
+import { resolveSettingsText } from '../../utils/settingsText.js';
 import type { DataSource } from '@object-ui/types';
 import {
   FIELD_RECIPIENT_TYPE,
@@ -174,12 +183,12 @@ class LabelBook {
    * any cell asks it. The answer is published from a promise callback, so a
    * subscriber registering right now always hears it.
    */
-  ask(catalogId: string, name: string, key: string, load: CatalogLoad): void {
+  ask(catalogId: string, name: string, key: string, load: CatalogLoad, onFail: RefLabel = UNRESOLVED): void {
     if (this.entries.has(key)) return;
     this.entries.set(key, PENDING);
     void this.catalog(catalogId, load).then((map) => {
       const item = map?.get(name);
-      this.entries.set(key, item ? Object.freeze({ state: 'resolved', ...item }) : UNRESOLVED);
+      this.entries.set(key, item ? Object.freeze({ state: 'resolved', ...item }) : map ? UNRESOLVED : onFail);
       this.publish();
     });
   }
@@ -484,4 +493,73 @@ export function useSharingRuleLabel(
   // removed, as a recipient row's label is.
   const shown = withoutDeniedFields(entry.row, perms, SHARING_RULE_RECORD.object, [SHARING_RULE_RECORD.storeField]);
   return { state: 'resolved', label: sharingRuleLabel(shown) || id };
+}
+
+
+/** The settings manifest list the `setting-ref` face names keys from. */
+const SETTINGS_CATALOG = 'settings';
+const settingsListUrl = (): string =>
+  `${String((import.meta as { env?: { VITE_SERVER_URL?: string } }).env?.VITE_SERVER_URL || '').replace(/\/$/, '')}/api/settings`;
+
+/** A specifier's authored label: a string, or an i18n label's default text. */
+function specifierLabel(label: unknown): string {
+  if (typeof label === 'string') return label;
+  const text = (label as { defaultValue?: unknown } | null)?.defaultValue;
+  return typeof text === 'string' ? text : '';
+}
+
+/**
+ * Every key of every manifest the reader may read, by `namespace` and `key`,
+ * with its authored label. Throws on a refusal or a body that is not the
+ * declared envelope, so the face draws the stored key rather than calling a
+ * live key unknown.
+ */
+async function loadSettingsCatalog(): Promise<ReadonlyMap<string, CatalogItem>> {
+  const res = await createAuthenticatedFetch()(settingsListUrl(), {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`GET /api/settings answered ${res.status}`);
+  const body = (await res.json()) as { success?: unknown; data?: { manifests?: unknown } } | null;
+  const manifests = body?.success === true ? body.data?.manifests : undefined;
+  if (!Array.isArray(manifests)) throw new Error('GET /api/settings answered no manifest list');
+  const map = new Map<string, CatalogItem>();
+  for (const manifest of manifests as Array<{ namespace?: unknown; specifiers?: unknown }>) {
+    if (typeof manifest?.namespace !== 'string' || !Array.isArray(manifest.specifiers)) continue;
+    for (const spec of manifest.specifiers as Array<{ key?: unknown; label?: unknown }>) {
+      if (typeof spec?.key !== 'string' || !spec.key) continue;
+      map.set(JSON.stringify([manifest.namespace, spec.key]), { label: specifierLabel(spec.label) });
+    }
+  }
+  return map;
+}
+
+/**
+ * The setting a stored `setting-ref` value names (objectstack#41947): the key,
+ * within the namespace the row's `namespace` sibling names, labelled as its
+ * settings page labels it, in the reader's language.
+ *
+ *   - `resolved` — the manifest declares the key: its translated label;
+ *   - `unresolved` — the list was read and holds no such key (a namespace no
+ *     manifest registers, or one the deployment does not offer here);
+ *   - `unasked` — no namespace on the row, no data source, or the list could
+ *     not be read: the face draws the stored key as the text cell does.
+ */
+export function useSettingRefLabel(
+  value: unknown,
+  dependentValues: Readonly<Record<string, unknown>> | undefined,
+): RefLabel {
+  const dataSource = React.useContext(SchemaRendererContext)?.dataSource ?? null;
+  const { t, i18n } = useObjectTranslation();
+  const namespace = typeof dependentValues?.namespace === 'string' ? dependentValues.namespace : '';
+  const settingKey = typeof value === 'string' ? value : '';
+  const name = namespace && settingKey ? JSON.stringify([namespace, settingKey]) : '';
+  const key = name ? JSON.stringify(['setting', namespace, settingKey]) : '';
+  const entry = useBookEntry(dataSource, key, (book) =>
+    book.ask(SETTINGS_CATALOG, name, key, loadSettingsCatalog, UNASKED),
+  ) as RefLabel;
+  if (entry.state !== 'resolved') return entry;
+  // Translated at render, so a language switch relabels the cell.
+  const label = resolveSettingsText(i18n, t, namespace, `keys.${settingKey}.label`, entry.label || settingKey);
+  return { state: 'resolved', label: label || settingKey };
 }

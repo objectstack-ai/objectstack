@@ -581,8 +581,155 @@ export function readApiSurfaceFrom(target: string): Record<string, string[]> {
 
 // ─── Reading a baseline out of git ────────────────────────────────────
 
-/** The git runner shape the deletion gates already share (`spawnSync` result). */
-export type GitRun = (...args: string[]) => { status: number | null; stdout: string; stderr: string };
+/**
+ * One git call's outcome: the `spawnSync` result the deletion gates already
+ * share. `signal` and `error` are spawnSync's own fields, and `timeoutMs` is the
+ * limit the runner set, so a call the runner killed can be told apart from a
+ * call git answered (see `describeGitFailure`).
+ */
+export type GitRunResult = {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  signal?: NodeJS.Signals | null;
+  error?: Error;
+  timeoutMs?: number;
+};
+
+/** The git runner shape the deletion gates already share. */
+export type GitRun = (...args: string[]) => GitRunResult;
+
+/** True when the runner's time limit killed git: spawnSync reports `ETIMEDOUT`. */
+export function gitTimedOut(run: GitRunResult): boolean {
+  return (run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
+}
+
+/**
+ * Why a git call gave no answer, in words a CI log reader can act on.
+ *
+ * git's own stderr comes first when it wrote any. A call the runner killed
+ * writes none: spawnSync returns a null status and an empty stderr, and the
+ * gates used to print `cannot read <file> at <rev>:` with nothing after the
+ * colon. A timeout is named as one, with the limit, because in a partial clone
+ * it is the network fetch of a missing blob that ran out of time, not the read.
+ */
+export function describeGitFailure(run: GitRunResult): string {
+  const stderr = (run.stderr ?? '').trim();
+  if (gitTimedOut(run)) {
+    const limit = run.timeoutMs === undefined ? '' : ` after ${run.timeoutMs / 1000} s`;
+    return (
+      `git timed out${limit} and was killed (${run.signal ?? 'SIGTERM'}) before it answered` +
+      (stderr ? `: ${stderr}` : '')
+    );
+  }
+  if (stderr) return stderr;
+  if (run.status === null) {
+    return run.signal
+      ? `git was killed by ${run.signal} and wrote nothing`
+      : `git did not run${run.error ? `: ${run.error.message}` : ''}`;
+  }
+  return `git exited ${run.status} and wrote nothing`;
+}
+
+/** How many times the batched blob fetch below is tried when it times out. */
+export const BLOB_PREFETCH_ATTEMPTS = 3;
+
+/**
+ * Fetch, in ONE request, every blob under `<rev>:./<dirName>` that this checkout
+ * does not hold yet.
+ *
+ * CI unshallows with `--filter=blob:none` (`scripts/ci/fetch-history.sh`), so an
+ * older revision's trees are local but its blobs are not, and each
+ * `git show <rev>:<file>` below would fetch its own blob from the remote: one
+ * request per shard. A request that stalls is killed at the runner's time limit,
+ * and any one stall among them reds the build with no change to blame. One
+ * batched request, retried when it times out, is the same remedy
+ * `fetch-history.sh` applies to the history fetch: bound each attempt, then
+ * try again.
+ *
+ * `rev-list --missing=print` lists what is absent without fetching it. Nothing
+ * absent (a full clone, a dev checkout, a blob already fetched) costs one local
+ * call and no request. The fetch is spelled the way git's own lazy fetch is.
+ *
+ * Returns null when the reads below may go ahead: nothing was missing, the
+ * fetch landed, or it failed with an answer, in which case each read fetches its
+ * own blob and reports git's own error text. Returns the reason only when every
+ * attempt timed out, because the reads would then wait on the same remote.
+ */
+function prefetchMissingBlobs(git: GitRun, rev: string, dirName: string): string | null {
+  const listed = git('rev-list', '--objects', '--missing=print', `${rev}:./${dirName}`);
+  if (listed.status !== 0) return null;
+  const missing = listed.stdout
+    .split('\n')
+    .filter((line) => line.startsWith('?'))
+    .map((line) => line.slice(1).trim());
+  if (missing.length === 0) return null;
+  let last: GitRunResult | undefined;
+  for (let attempt = 1; attempt <= BLOB_PREFETCH_ATTEMPTS; attempt++) {
+    last = git(
+      '-c', 'fetch.negotiationAlgorithm=noop',
+      'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no',
+      '--filter=blob:none', 'origin', ...missing,
+    );
+    if (!gitTimedOut(last)) return null;
+  }
+  return (
+    `${missing.length} blob(s) under ${dirName}/ are not in this partial clone, and fetching them ` +
+    `from origin timed out on all ${BLOB_PREFETCH_ATTEMPTS} attempts: ${describeGitFailure(last!)}`
+  );
+}
+
+/** Whether a commit is readable here, and when it is not, why the fetch did not make it so. */
+export type CommitPresence = { present: true } | { present: false; why: string };
+
+/**
+ * Make one commit READABLE in this checkout, fetching it when the tree does not
+ * hold it yet (#5235, factored out for #6452's second caller; it lives here,
+ * beside the blob prefetch, so its retry can be tested without spawning the
+ * generator).
+ *
+ * `--depth=1` is the whole point rather than a compromise: the commit is wanted
+ * for its TREE — the shards under it — never for a walk, and every consumer
+ * already treats a truncated walk as "no answer" rather than as a verdict. A
+ * deeper fetch would be a bounded workaround for the truncation instead of a read
+ * of the one commit the gate names, which #6452 rejected in as many words ("把
+ * 「永远走不通」换成「偶尔走不通」,更难诊断").
+ *
+ * A fetch the runner killed at its time limit is tried again, up to
+ * `BLOB_PREFETCH_ATTEMPTS` times: the remedy `prefetchMissingBlobs` above and
+ * `fetch-history.sh` apply, for the same stall (a shallow merge-queue shard ran
+ * into the limit once, untried a second time, while its three siblings fetched
+ * the same commit in seconds). A fetch git ANSWERED — the remote refused, or no
+ * remote — is not retried: asking again gets the same answer.
+ *
+ * Not present means neither the checkout nor the remote produced it: an offline
+ * container, a rev nothing upstream advertises, or a remote that stalled on every
+ * attempt. `why` says which, in `describeGitFailure`'s words, so the caller's
+ * message can name a timeout as one. Callers decide what absence costs them;
+ * none of them may treat it as a pass.
+ */
+export function ensureCommitPresent(git: GitRun, rev: string): CommitPresence {
+  const readable = (): boolean => git('cat-file', '-e', `${rev}^{commit}`).status === 0;
+  if (readable()) return { present: true };
+  // Shallow checkout (CI's typecheck and dogfood jobs): ask the remote for that one commit.
+  let fetch: GitRunResult | undefined;
+  for (let attempt = 1; attempt <= BLOB_PREFETCH_ATTEMPTS; attempt++) {
+    fetch = git('fetch', '--quiet', '--depth=1', 'origin', rev);
+    if (!gitTimedOut(fetch)) break;
+  }
+  if (readable()) return { present: true };
+  const last = fetch!;
+  if (gitTimedOut(last)) {
+    return {
+      present: false,
+      why: `the fetch timed out on all ${BLOB_PREFETCH_ATTEMPTS} attempts: ${describeGitFailure(last)}`,
+    };
+  }
+  if (last.status === 0) {
+    return { present: false, why: 'the fetch exited 0, yet the commit is still not readable here' };
+  }
+  return { present: false, why: describeGitFailure(last) };
+}
 
 /** Which layout a historical revision turned out to carry. */
 export type BaselineLayout = 'sharded' | 'legacy';
@@ -616,10 +763,14 @@ export function readShardedKeysAtRev(
     ? listed.stdout.split('\n').map((l) => l.trim()).filter((l) => l.endsWith('.json'))
     : [];
   if (files.length > 0) {
+    const unfetched = prefetchMissingBlobs(git, rev, dirName);
+    if (unfetched !== null) return { error: `cannot read ${dirName}/ at ${rev.slice(0, 12)}: ${unfetched}` };
     const entries: string[] = [];
     for (const file of files.sort()) {
       const show = git('show', `${rev}:./${file}`);
-      if (show.status !== 0) return { error: `cannot read ${file} at ${rev.slice(0, 12)}: ${show.stderr}` };
+      if (show.status !== 0) {
+        return { error: `cannot read ${file} at ${rev.slice(0, 12)}: ${describeGitFailure(show)}` };
+      }
       let doc: Record<string, unknown>;
       try {
         doc = JSON.parse(show.stdout) as Record<string, unknown>;
@@ -651,7 +802,7 @@ export function readShardedKeysAtRev(
   const show = git('show', `${rev}:./${legacyName}`);
   if (show.status !== 0) {
     if (/does not exist in|exists on disk, but not in/.test(show.stderr)) return null;
-    return { error: `cannot read ${legacyName} at ${rev.slice(0, 12)}: ${show.stderr}` };
+    return { error: `cannot read ${legacyName} at ${rev.slice(0, 12)}: ${describeGitFailure(show)}` };
   }
   let doc: Record<string, unknown>;
   try {

@@ -44,6 +44,7 @@ import type { ConversionTodoNotice } from '@objectstack/spec';
 import type { ConversionNotice } from '@objectstack/spec';
 import type { AutomationContext, FlowDryRunOptions, FlowDryRunResult, Logger } from '@objectstack/spec/contracts';
 import type { FlowRegistration, FlowRegistrationRefusal } from '@objectstack/spec/api';
+import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { flowContentChecksum } from './flow-identity.js';
 import {
     registrationChecks,
@@ -202,6 +203,8 @@ export class FlowCatalogModule {
         private readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'],
         private readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'],
         private readonly describeUnboundReason: EnablementModule['describeUnboundReason'],
+        /** [#41942] The slot module, read by {@link flowSlotPlacementRefusal}. */
+        private readonly readSlots: () => FlowSlotsModule,
     ) {}
 
     // The fields the bodies read that this module does not own, each read
@@ -355,8 +358,16 @@ export class FlowCatalogModule {
         return dryRunBody.call(host, definition, options ?? ({} as FlowDryRunOptions));
     }
 
-    /** The body of `AutomationEngine#registerFlow`; the method's docblock there is its contract. */
-    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options: FlowRegistrationOptions = {}): FlowParsed {
+    /**
+     * The arm and the parse posture {@link registerFlow} reads `definition`
+     * under — one reading, shared with {@link judgeFlowWrite}, so the judge
+     * and the registration cannot disagree about either.
+     */
+    private registrationReading(
+        definition: unknown,
+        armedFrom: FlowContender | undefined,
+        options: FlowRegistrationOptions,
+    ): { arm: FlowContender; posture: ParsePosture } {
         const arm: FlowContender = armedFrom
             ?? (definition !== null && typeof definition === 'object' ? this.flowArms.get(definition) : undefined)
             ?? { source: 'runtime' };
@@ -365,9 +376,61 @@ export class FlowCatalogModule {
         // back the definition it held, as the arm above is kept): that body is
         // put back as it was armed, never refused for what it was armed past.
         const heldAtRest = definition !== null && typeof definition === 'object' && this.flowAtRestFindings.has(definition);
-        const { parsed, findings } = this.judgeFlowRegistration(
-            name, definition, options.posture ?? (heldAtRest ? 'at-rest' : 'strict'),
-        );
+        return { arm, posture: options.posture ?? (heldAtRest ? 'at-rest' : 'strict') };
+    }
+
+    /**
+     * [#41942] The body of `AutomationEngine#judgeFlowWrite`, and its contract:
+     * judge a write door's `definition` under `name` exactly as {@link registerFlow}
+     * would — same arm, same parse posture, every registration check, then the
+     * slot refusal — and REGISTER NOTHING: no version history row, no held body,
+     * no trigger armed or re-armed, no subflow caller re-judged, no
+     * unknown-node-type WARN. Returns the parsed flow; throws the first refusal
+     * `registerFlow` would throw for it.
+     *
+     * For a door that must hear the engine's verdict before a save it cannot
+     * undo, and hand the definition over only once that save succeeded: the
+     * `/automation` update and clone doors judge, save, then register (ruling
+     * 7853930438), so a definition the metadata store's publish gate refuses
+     * was never live. Engine-local, not on the service contract — a door asks
+     * for it as it asks for `getHeldFlow`.
+     */
+    judgeFlowWrite(name: string, definition: unknown): FlowParsed {
+        const { arm, posture } = this.registrationReading(definition, undefined, {});
+        // The two refusals {@link registerFlow} raises before it changes
+        // anything, in its order: the definition's own, then the slot's.
+        const { parsed } = this.judgeFlowRegistration(name, definition, posture);
+        const slotRefusal = this.flowSlotPlacementRefusal(name, arm);
+        if (slotRefusal) throw slotRefusal;
+        return parsed;
+    }
+
+    /**
+     * [#41942] What `FlowSlotsModule.placeFlowSlot` throws for `(name, arm)`,
+     * read without placing anything — the mirror of that method's refusal
+     * half, so {@link judgeFlowWrite} refuses every body `registerFlow` would
+     * refuse at placement: E1, a name the resolver refuses for a caller with
+     * no package (when the arm names no slot); and a body no package holds
+     * over a name two slots hold (`PackageScopedNameRefusedError`, 409). The
+     * placement's other steps refuse nothing. ⛔ Change the two together:
+     * `engine-judge-flow-write.test.ts` pins their parity.
+     */
+    private flowSlotPlacementRefusal(name: string, arm: FlowContender): Error | undefined {
+        const slots = this.readSlots();
+        if (arm.holder === undefined) {
+            const refusal = slots.flowNameRefusal(name, null);
+            if (refusal) return new Error(refusal.message);
+        }
+        if (slots.flowArmHolder(name, arm) === undefined && slots.readFlowSlots().keysOf(name).length > 1) {
+            return new PackageScopedNameRefusedError(slots.sharedFlowNameRefusal(name, null));
+        }
+        return undefined;
+    }
+
+    /** The body of `AutomationEngine#registerFlow`; the method's docblock there is its contract. */
+    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options: FlowRegistrationOptions = {}): FlowParsed {
+        const { arm, posture } = this.registrationReading(definition, armedFrom, options);
+        const { parsed, findings } = this.judgeFlowRegistration(name, definition, posture);
 
         // ADR-0018 §M1 — node types are validated against the live action
         // registry, but NOT here: the check moved to the moment the vocabulary

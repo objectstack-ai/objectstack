@@ -32,6 +32,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/platform-objects/metadata';
+import { SysMetadataCommitObject } from '@objectstack/metadata-core';
 import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { HttpDispatcher, type HttpProtocolContext } from '../http-dispatcher.js';
 import { servedSharingModelOf } from './object-default-visibility.js';
@@ -117,6 +118,7 @@ async function boot(options: { pair?: boolean; tenancyPosture?: 'single' | 'isol
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
+    engine.registry.registerObject(SysMetadataCommitObject as any, TEST_PACKAGE_ID);
     (engine.registry as unknown as { logLevel: string }).logLevel = 'silent';
     engine.registerApp(baseManifest());
     await engine.syncSchemas();
@@ -144,7 +146,7 @@ async function boot(options: { pair?: boolean; tenancyPosture?: 'single' | 'isol
             body: typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata,
         }));
     const served = (name: string) => servedSharingModelOf(engine.registry.getObject(name));
-    return { engine, protocol: p, call, rows, served, reconciled };
+    return { engine, protocol: p, dispatcher, call, rows, served, reconciled };
 }
 
 describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visibility', () => {
@@ -345,6 +347,206 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(query.response?.body?.error?.code).toBe('VALIDATION_ERROR');
         expect(query.response?.body?.error?.message).toContain('expand');
         expect(await rig.rows()).toEqual([]);
+        expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
+    }, 60_000);
+});
+
+/**
+ * [ADR-0168 D3.1, D5] Only the Setup door moves the value: the generic doors
+ * (save, draft promotion, restore, delete, and the revert of the package
+ * commit that created the row) refuse an `object_extension` body
+ * whose `sharingModel` differs from the published row's, by omission too,
+ * with the sentence naming Setup → Access overview, and write nothing. A body
+ * carrying the key unchanged (Studio's round trip) passes. The judge is
+ * `protocol-object-default-visibility-judge.ts` (`@objectstack/metadata-protocol`).
+ */
+describe('[ADR-0168 D3.1] the generic doors do not move an object\'s default visibility', () => {
+    const FIELD = { region__c: { type: 'text', label: 'Region' } };
+
+    /** The refusal every generic door answers: envelope, the key located, the sentence's two instructions. */
+    async function expectRefused(write: () => Promise<unknown>, act: string) {
+        let caught: any;
+        try { await write(); } catch (e) { caught = e; }
+        expect({ code: caught?.code, status: caught?.status }, String(caught?.message ?? caught)).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+        expect(caught.issues?.[0]?.path).toBe('sharingModel');
+        expect(caught.message).toContain(act);
+        expect(caught.message).toContain('Setup → Access overview');
+        return caught as Error;
+    }
+
+    /** Setup sets the Opportunity to `private` over the app's `public_read_write`. */
+    async function adjusted() {
+        const rig = await boot();
+        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        return rig;
+    }
+
+    const active = async (rig: Awaited<ReturnType<typeof boot>>) => (await rig.rows()).find((r) => r.state === 'active')?.body;
+    const draft = async (rig: Awaited<ReturnType<typeof boot>>) => (await rig.rows()).find((r) => r.state === 'draft')?.body;
+
+    it('save (publish): a body that leaves the key out, or changes it, is refused; nothing is written', async () => {
+        const rig = await adjusted();
+        const omitted = await expectRefused(() => rig.protocol.saveMetaItem({
+            type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'publish', item: { extend: OPPORTUNITY, fields: FIELD },
+        }), 'this save');
+        expect(omitted.message).toContain("from 'private' to the app's default");
+        expect(omitted.message).toContain('reload');
+        await expectRefused(() => rig.protocol.saveMetaItem({
+            type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'publish', item: { extend: OPPORTUNITY, sharingModel: 'public_read_write' },
+        }), 'this save');
+        // A tighter value is refused too: only the Setup door reconciles the sharing rules.
+        const tighter = await boot();
+        await tighter.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'public_read' });
+        await expectRefused(() => tighter.protocol.saveMetaItem({
+            type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'publish', item: { extend: OPPORTUNITY, sharingModel: 'private' },
+        }), 'this save');
+        expect(await active(rig)).toEqual(expect.objectContaining({ sharingModel: 'private' }));
+        expect((await active(rig))?.fields).toBeUndefined();
+        expect(rig.served(OPPORTUNITY)).toBe('private');
+    }, 60_000);
+
+    it('save through the HTTP metadata door: the same refusal reaches the caller as 400 VALIDATION_ERROR', async () => {
+        const rig = await adjusted();
+        const res: any = await rig.dispatcher.handleMetadata(`/${TYPE}/${OPPORTUNITY}`, ADMIN(), 'PUT',
+            { extend: OPPORTUNITY, sharingModel: 'public_read_write' }, { package: PAIR });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(400);
+        expect(res.response?.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(res.response?.body?.error?.message).toContain('Setup → Access overview');
+        expect(rig.served(OPPORTUNITY)).toBe('private');
+    }, 60_000);
+
+    it('save (draft): a draft is compared with the published row, so a stale buffer is refused at once; no draft is stored', async () => {
+        const rig = await adjusted();
+        await expectRefused(() => rig.protocol.saveMetaItem({
+            type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'draft', item: { extend: OPPORTUNITY, fields: FIELD },
+        }), 'this draft, once published,');
+        expect(await draft(rig)).toBeUndefined();
+    }, 60_000);
+
+    it('Studio round trip: the row as read, with a field added and the key unchanged, saves as a draft and publishes', async () => {
+        const rig = await adjusted();
+        const read = await rig.protocol.getMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR });
+        const asRead = Object.fromEntries(Object.entries(read.item as Record<string, unknown>).filter(([k]) => !k.startsWith('_')));
+        expect(asRead.sharingModel).toBe('private');
+        const studio = { ...asRead, fields: FIELD };
+        await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'draft', item: studio });
+        expect(await draft(rig)).toEqual(expect.objectContaining({ sharingModel: 'private', fields: FIELD }));
+        await rig.protocol.publishMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'publish', item: studio });
+        expect(await active(rig)).toEqual(expect.objectContaining({ sharingModel: 'private', fields: FIELD }));
+        expect(rig.served(OPPORTUNITY)).toBe('private');
+    }, 60_000);
+
+    it('draft promotion: a pending draft whose value differs from the published row\'s is not published', async () => {
+        const rig = await boot();
+        await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'draft', item: { extend: OPPORTUNITY, fields: FIELD } });
+        // The Setup door writes the pending draft first; its published write fails here, so the draft alone holds the value.
+        const save = rig.protocol.saveMetaItem.bind(rig.protocol);
+        const spy = vi.spyOn(rig.protocol, 'saveMetaItem').mockImplementation(async (request: any) => {
+            if (request.mode === 'publish') throw Object.assign(new Error('store unavailable'), { status: 503, code: 'SERVICE_UNAVAILABLE' });
+            return save(request);
+        });
+        const failed = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        spy.mockRestore();
+        expect(failed.response?.status).toBe(503);
+        expect(await draft(rig)).toEqual(expect.objectContaining({ sharingModel: 'private', fields: FIELD }));
+        expect(await active(rig)).toBeUndefined();
+
+        await expectRefused(() => rig.protocol.publishMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR }), 'publishing this draft');
+        expect(await active(rig)).toBeUndefined();
+        expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
+    }, 60_000);
+
+    it('restore: rolling back to a version written before Setup changed the value is refused', async () => {
+        const rig = await boot();
+        await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'publish', item: { extend: OPPORTUNITY, fields: FIELD } });
+        const before = (await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events as Array<{ version?: number }>;
+        const studioVersion = Math.max(...before.map((e) => e.version ?? 0));
+        expect(studioVersion).toBeGreaterThan(0);
+        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        await expectRefused(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: OPPORTUNITY, toVersion: studioVersion }), 'restoring this version');
+        expect(await active(rig)).toEqual(expect.objectContaining({ sharingModel: 'private', fields: FIELD }));
+        expect(rig.served(OPPORTUNITY)).toBe('private');
+    }, 60_000);
+
+    it('delete: removing the published row that holds the value is refused; discarding a draft is not', async () => {
+        const rig = await adjusted();
+        await expectRefused(() => rig.protocol.deleteMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, state: 'active' }), 'deleting this row');
+        expect(await active(rig)).toEqual(expect.objectContaining({ sharingModel: 'private' }));
+        expect(rig.served(OPPORTUNITY)).toBe('private');
+        // A draft carrying the value unchanged is discarded freely: the published value does not move.
+        await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'draft', item: { extend: OPPORTUNITY, sharingModel: 'private', fields: FIELD } });
+        await rig.protocol.deleteMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, state: 'draft' });
+        expect(await draft(rig)).toBeUndefined();
+    }, 60_000);
+
+    /** The pair's drafts published as one package commit; its id. */
+    async function committed(rig: Awaited<ReturnType<typeof boot>>, object: string): Promise<string> {
+        await rig.protocol.saveMetaItem({ type: TYPE, name: object, packageId: PAIR, mode: 'draft', item: { extend: object, fields: FIELD } });
+        const published = await rig.protocol.publishPackageDrafts({ packageId: PAIR });
+        expect(published.success, JSON.stringify(published)).toBe(true);
+        expect(published.commitId).toEqual(expect.any(String));
+        return published.commitId as string;
+    }
+
+    it('revert: undoing the commit that created the row, after Setup changed the value, is refused into failed[]; the value stays', async () => {
+        const rig = await boot();
+        const commitId = await committed(rig, OPPORTUNITY);
+        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+
+        const revert = await rig.protocol.revertCommit({ commitId, packageId: PAIR });
+
+        expect(revert.success).toBe(false);
+        expect(revert.reverted).toEqual([]);
+        expect(revert.failed).toEqual([expect.objectContaining({ name: OPPORTUNITY, code: 'VALIDATION_ERROR' })]);
+        expect(revert.failed[0].error).toContain('reverting this commit');
+        expect(revert.failed[0].error).toContain("from 'private' to the app's default");
+        expect(revert.failed[0].error).toContain('Setup → Access overview');
+        expect(await active(rig)).toEqual(expect.objectContaining({ sharingModel: 'private', fields: FIELD }));
+        expect(rig.served(OPPORTUNITY)).toBe('private');
+    }, 60_000);
+
+    it('rollback to an earlier package commit reaches the same limb: the newer commit is not undone; the value stays', async () => {
+        const rig = await boot();
+        const earlier = await committed(rig, 'crm_case');
+        await committed(rig, OPPORTUNITY);
+        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+
+        const rollback = await rig.protocol.rollbackToPackageCommit({ commitId: earlier, packageId: PAIR });
+
+        expect(rollback.success).toBe(false);
+        expect(rollback.failed).toHaveLength(1);
+        expect(rollback.failed[0].error).toContain('Setup → Access overview');
+        expect((await rig.rows()).find((r) => r.name === OPPORTUNITY && r.state === 'active')?.body)
+            .toEqual(expect.objectContaining({ sharingModel: 'private', fields: FIELD }));
+        expect(rig.served(OPPORTUNITY)).toBe('private');
+    }, 60_000);
+
+    it('CONTROL: undoing the commit that created a row carrying no value removes it, as before', async () => {
+        const rig = await boot();
+        const commitId = await committed(rig, OPPORTUNITY);
+        const revert = await rig.protocol.revertCommit({ commitId, packageId: PAIR });
+        expect(revert.failed, JSON.stringify(revert.failed)).toEqual([]);
+        expect(revert.success).toBe(true);
+        expect(revert.reverted).toEqual([expect.objectContaining({ name: OPPORTUNITY, action: 'removed' })]);
+        expect(await active(rig)).toBeUndefined();
+        expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
+    }, 60_000);
+
+    it('CONTROL: the Setup door moves the value through the same doors — set, change, and back to the app\'s (row deleted)', async () => {
+        const rig = await adjusted();
+        await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'draft', item: { extend: OPPORTUNITY, sharingModel: 'private', fields: FIELD } });
+        const wider = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'public_read' });
+        expect(wider.response?.status, JSON.stringify(wider.response?.body)).toBe(200);
+        expect(await draft(rig)).toEqual(expect.objectContaining({ sharingModel: 'public_read', fields: FIELD }));
+        expect(rig.served(OPPORTUNITY)).toBe('public_read');
+        const back = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: null });
+        expect(back.response?.status, JSON.stringify(back.response?.body)).toBe(200);
+        expect(await active(rig)).toBeUndefined();
         expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
     }, 60_000);
 });

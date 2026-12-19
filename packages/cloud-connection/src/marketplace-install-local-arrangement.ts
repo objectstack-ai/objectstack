@@ -23,6 +23,19 @@
  *    installed one — so a per-package pair an earlier version created,
  *    delivered by this very act, counts as installed and still installs.
  *
+ * [ADR-0168 D3.1] The same step pre-judges the default visibility each
+ * object extension of an object's pair carries (`sharingModel`), before any
+ * write: it moves only through the Setup door, and the pair install writes
+ * each item through the save door, which replaces the row whole and refuses
+ * a changed value item by item. So an entry whose value differs from the
+ * value the target environment's pair holds for the object (the pair's
+ * extension as the registry serves it; a missing key is the app's default,
+ * either side) refuses the whole install, naming every such object and
+ * Setup → Access overview, where the value is set before installing again.
+ * An object the pair holds that the body does not carry is left as it is by
+ * the install and is not compared. Confirming the change at the install
+ * itself is not offered here.
+ *
  * Pure: it reads what it is handed and writes nothing.
  */
 
@@ -43,6 +56,8 @@ export interface DeliveredPackageBody {
 export interface ArrangementInstallRegistry {
     getObjectOwner?(fqn: string): { packageId?: string } | undefined;
     getPackage?(id: string): { readonly manifest?: unknown } | undefined;
+    /** [ADR-0168 D3.1] Each package's contribution to an object; the pair's `extend` one holds its stored `sharingModel`. */
+    getObjectContributors?(fqn: string): Array<{ packageId: string; ownership: string; definition?: unknown }>;
 }
 
 const isPlainObject = (value: unknown): value is Record<string, any> =>
@@ -83,9 +98,61 @@ export function installArrangementRefusals(
         const installed = registry?.getObjectOwner?.(object);
         return installed ? pairsOf(installed.packageId, manifestOf) : undefined;
     };
-    return bodies.flatMap(({ id, body }) => judgeExtensionArrangement({
+    const byRole = bodies.flatMap(({ id, body }) => judgeExtensionArrangement({
         packageId: typeof id === 'string' ? id : undefined,
         objectExtensions: body.objectExtensions,
         pairsOf: pairsOfObject,
+    }));
+    return [...byRole, ...defaultVisibilityChanges(bodies, registry, pairsOfObject)];
+}
+
+/** A body's `sharingModel`, `undefined` when it carries none (a `null` is none). */
+const sharingModelOf = (body: unknown): unknown => {
+    const value = isPlainObject(body) ? body.sharingModel : undefined;
+    return value === null ? undefined : value;
+};
+
+/** A value as the sentence names it. */
+const visibilityWords = (value: unknown): string =>
+    value === undefined ? "the app's default (no value)" : typeof value === 'string' ? `'${value}'` : JSON.stringify(value);
+
+/**
+ * [ADR-0168 D3.1] One refusal per extension of an object's pair whose
+ * `sharingModel` differs from the value the installed pair holds for the
+ * object, each naming every such object. The generic doors' equality question
+ * (`objectDefaultVisibilityChange`, `@objectstack/metadata-protocol`), asked
+ * of the whole install before its first write. A registry that cannot list an
+ * object's contributors is not asked; the save door still refuses each item.
+ */
+function defaultVisibilityChanges(
+    bodies: readonly DeliveredPackageBody[],
+    registry: ArrangementInstallRegistry | undefined,
+    pairsOfObject: (object: string) => readonly string[] | undefined,
+): ExtensionArrangementRefusal[] {
+    if (typeof registry?.getObjectContributors !== 'function') return [];
+    const changed: Array<{ path: string; object: string; packageId: string; from: unknown; to: unknown }> = [];
+    for (const { id, body } of bodies) {
+        if (typeof id !== 'string' || id === '' || !Array.isArray(body.objectExtensions)) continue;
+        body.objectExtensions.forEach((ext: unknown, i: number) => {
+            if (!isPlainObject(ext) || typeof ext.extend !== 'string' || ext.extend === '') return;
+            const object = ext.extend;
+            if (!pairsOfObject(object)?.includes(id)) return;
+            const stored = registry.getObjectContributors!(object)
+                .find((c) => c.packageId === id && c.ownership === 'extend')?.definition;
+            const from = sharingModelOf(stored);
+            const to = sharingModelOf(ext);
+            if (from === to || (typeof from === 'object' && JSON.stringify(from) === JSON.stringify(to))) return;
+            changed.push({ path: `objectExtensions[${i}].sharingModel`, object, packageId: id, from, to });
+        });
+    }
+    const named = changed.map((c) => `'${c.object}'`).join(', ');
+    return changed.map(({ path, object, packageId, from, to }) => ({
+        path, object, packageId, key: 'sharingModel' as const,
+        message: `the extension of object '${object}' in package '${packageId}' would change the object's default `
+            + `visibility (\`sharingModel\`) here from ${visibilityWords(from)} to ${visibilityWords(to)}`
+            + (changed.length > 1 ? ` (objects whose default visibility would change: ${named})` : '')
+            + '. An installed app object\'s default visibility changes only in Setup → Access overview, which confirms '
+            + 'a wider value, records the change and reconciles the sharing rules: set each object there to the value '
+            + 'this package carries, then install it again.',
     }));
 }

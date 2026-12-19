@@ -4,6 +4,7 @@
     "explain",
     "misc",
     "permission",
+    "permission-extension",
     "queue",
     "rls",
     "sharing"

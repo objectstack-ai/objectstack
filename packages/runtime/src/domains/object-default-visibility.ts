@@ -21,9 +21,12 @@
  *
  * The customer's difference is the `sharingModel` of the object extension
  * row of the app's paired `.custom` package, the row Studio's added fields and
- * arrangement live in. The door writes that ONE key, through the metadata
- * protocol's own save, so every gate a save asks (the item gate's role judge
- * included) judges it, and the write-through serves it at once:
+ * arrangement live in. The door writes that ONE key through the metadata
+ * protocol's `writeObjectDefaultVisibility`, its one write, which saves and
+ * deletes through the protocol's own doors, so every gate a save asks (the
+ * item gate's role judge included) judges it, the history and audit rows are
+ * written, and the write-through serves it at once. The generic doors (save,
+ * draft promotion, restore, delete) refuse any other change of the key:
  *
  *  - the published row, as stored, with the key set (or taken off); a row
  *    left with nothing but its target is deleted;
@@ -217,58 +220,11 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
 
 /** The protocol members the write uses. */
 interface VisibilityProtocol {
-    saveMetaItem(request: AnyRecord): Promise<unknown>;
-    deleteMetaItem(request: AnyRecord): Promise<unknown>;
-    getMetaItem(request: AnyRecord): Promise<{ item?: unknown; version?: string | null } | undefined>;
+    /** The one write of the key (`@objectstack/metadata-protocol`, `protocol-object-default-visibility-write.ts`). */
+    writeObjectDefaultVisibility?(request: {
+        object: string; packageId: string; sharingModel: CustomSharingModel | null; actor?: string;
+    }): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
-}
-
-/** The stored row of a lifecycle: its body as stored and its version token. */
-interface StoredRow {
-    readonly body: AnyRecord;
-    readonly version: string | undefined;
-}
-
-/** The engine member the door reads raw rows with. */
-interface VisibilityEngine {
-    find(object: string, query: AnyRecord): Promise<AnyRecord[] | null | undefined>;
-}
-
-/** Each lifecycle's row of the pair's extension of `object`, as stored. */
-async function storedRows(
-    ql: VisibilityEngine,
-    protocol: VisibilityProtocol,
-    object: string,
-    pair: string,
-): Promise<{ active?: StoredRow; draft?: StoredRow }> {
-    const rows = (await ql.find('sys_metadata', {
-        where: { type: OBJECT_EXTENSION_TYPE, name: object, package_id: pair },
-        context: { isSystem: true },
-    })) ?? [];
-    const out: { active?: StoredRow; draft?: StoredRow } = {};
-    for (const state of ['active', 'draft'] as const) {
-        const row = rows.find((r) => r.state === state);
-        if (!row) continue;
-        const raw = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-        if (!isRecord(raw)) continue;
-        // The version the save pins, as the item read serves it for this lifecycle.
-        const read = await protocol.getMetaItem({
-            type: OBJECT_EXTENSION_TYPE, name: object, packageId: pair, ...(state === 'draft' ? { state: 'draft' } : {}),
-        }).catch(() => undefined);
-        out[state] = { body: raw, version: typeof read?.version === 'string' ? read.version : undefined };
-    }
-    return out;
-}
-
-/** `body` with `sharingModel` set to `value`, or taken off for `null`; every other key as stored. */
-function withSharingModel(body: AnyRecord, value: CustomSharingModel | null): AnyRecord {
-    const { sharingModel: _previous, ...rest } = body;
-    return value === null ? rest : { ...rest, sharingModel: value };
-}
-
-/** Whether a published body says nothing but its target (its default `priority` aside). */
-function isEmptyExtension(body: AnyRecord): boolean {
-    return Object.keys(body).every((key) => key === 'extend' || key === 'priority' || key.startsWith('_'));
 }
 
 /** `GET` / `PUT /security/object-default-visibility[/:object]`. */
@@ -372,7 +328,7 @@ export async function handleObjectDefaultVisibilityRequest(
         }
 
         const protocol: VisibilityProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
-        if (typeof protocol?.saveMetaItem !== 'function' || typeof protocol.deleteMetaItem !== 'function') {
+        if (typeof protocol?.writeObjectDefaultVisibility !== 'function') {
             return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
         }
         const owner = registry.getObjectOwner!(object)!;
@@ -388,34 +344,12 @@ export async function handleObjectDefaultVisibilityRequest(
             pair = (await protocol.ensureCustomizationPackage({ basePackageId: owner.packageId! })).packageId;
         }
 
-        const actor = typeof ec?.userId === 'string' ? ec.userId : undefined;
-        const rows = await storedRows(ql, protocol, object, pair);
-        // The pending draft first: if the published write is refused after it,
-        // publishing the draft applies the administrator's value, never the
-        // old one. Its other keys are written back as stored.
-        if (rows.draft && (rows.draft.body.sharingModel ?? null) !== value) {
-            await protocol.saveMetaItem({
-                type: OBJECT_EXTENSION_TYPE, name: object, packageId: pair, mode: 'draft', actor,
-                item: withSharingModel(rows.draft.body, value),
-                ...(rows.draft.version !== undefined ? { parentVersion: rows.draft.version } : {}),
-            });
-        }
-        if (rows.active) {
-            const next = withSharingModel(rows.active.body, value);
-            if (isEmptyExtension(next)) {
-                await protocol.deleteMetaItem({ type: OBJECT_EXTENSION_TYPE, name: object, packageId: pair, state: 'active', actor });
-            } else if ((rows.active.body.sharingModel ?? null) !== value) {
-                await protocol.saveMetaItem({
-                    type: OBJECT_EXTENSION_TYPE, name: object, packageId: pair, mode: 'publish', actor, item: next,
-                    ...(rows.active.version !== undefined ? { parentVersion: rows.active.version } : {}),
-                });
-            }
-        } else if (value !== null) {
-            await protocol.saveMetaItem({
-                type: OBJECT_EXTENSION_TYPE, name: object, packageId: pair, mode: 'publish', actor,
-                item: { extend: object, sharingModel: value }, parentVersion: null,
-            });
-        }
+        // The key alone, in the pair's pending draft and published row: the
+        // protocol's one write of it, which the generic doors refuse.
+        await protocol.writeObjectDefaultVisibility({
+            object, packageId: pair, sharingModel: value,
+            ...(typeof ec?.userId === 'string' ? { actor: ec.userId } : {}),
+        });
 
         // ── after the write: the object's sharing rules (ADR-0168 M1) ──────
         const rules = await deps.resolveService(context, 'sharingRules', context.environmentId);

@@ -88,6 +88,8 @@ interface ServedViewer {
   can_override: boolean;
   /** `can_override` minus an approval of the viewer's own request — Approve's override arm. */
   can_override_approve: boolean;
+  /** The one user the reassign door refuses this viewer (#41377): here the submitter, since the reassign is override-only. */
+  reassign_refused_user_id: string | null;
 }
 
 interface ServedAction {
@@ -150,7 +152,11 @@ describe('approval override composite (#16679)', () => {
         //    true with it ───────────────────────────────────────────────────
         const expectedViewer: ServedViewer = {
           can_act: false, is_submitter: false, can_override: true, can_override_approve: true,
+          // An override-only reassign never hands the slot to the submitter
+          // (#41377): the served row names them so the picker leaves them out.
+          reassign_refused_user_id: String(listRow.submitter_id),
         };
+        expect(String(listRow.submitter_id)).not.toBe('');
         expect(listRow.viewer).toEqual(expectedViewer);
         expect(getRow.viewer).toEqual(expectedViewer);
 
@@ -319,6 +325,7 @@ describe('the override never approves its actor\'s own request, through the appr
     expect(read.status).toBe(200);
     expect(read.body.viewer).toEqual({
       can_act: false, is_submitter: true, can_override: true, can_override_approve: false,
+      reassign_refused_user_id: adminId,
     });
     const meta = await call(adminToken, 'GET', '/meta/object/sys_approval_request');
     const actions = ((meta.body.item as { actions?: ServedAction[] } | undefined)?.actions ?? []);

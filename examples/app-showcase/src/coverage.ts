@@ -183,6 +183,13 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
       'Only an app\'s paired `.custom` package writes one (ADR-0168 D3): the showcase is an app, not a pair, so declaring `positionExtensions` here would be refused at `os validate` and at install. An item of this kind is STORED by the customer through `/api/v1/meta/position_extension/<position>?package=<app id>.custom`, adding or removing permission sets on the app\'s position.',
     issue: 'https://github.com/objectstack-ai/objectstack/issues/41796',
   },
+  // [#41797, ADR-0168 D3.3] A customer's adjustment of an installed app's permission set.
+  permission_extension: {
+    status: 'waived',
+    reason:
+      'Only an app\'s paired `.custom` package writes one (ADR-0168 D3): the showcase is an app, not a pair, so declaring `permissionExtensions` here would be refused at `os validate` and at install. An item of this kind is STORED by the customer through `/api/v1/meta/permission_extension/<set>?package=<app id>.custom`, changing cells of the app\'s permission set.',
+    issue: 'https://github.com/objectstack-ai/objectstack/issues/41797',
+  },
   // [#5961] `capability` graduated into the registry (schema + entry, code-only:
   // allowRuntimeCreate/allowEnvironmentOverlay both false — ADR-0066 D1). The showcase
   // has declared capabilities since ADR-0066 landed; the registry entry only

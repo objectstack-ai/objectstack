@@ -16,6 +16,8 @@
 
 export * from './permission.zod';
 export * from './permission-set-owner-binding';
+// [ADR-0168 D3.3] The customer's difference on an app's permission set (`permission_extension`).
+export * from './permission-extension.zod';
 export * from './permission.metadata-form';
 export * from './capabilities';
 export * from './high-privilege';

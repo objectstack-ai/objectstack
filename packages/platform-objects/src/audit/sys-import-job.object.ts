@@ -41,6 +41,10 @@ export const SysImportJob = ObjectSchema.create({
       searchable: true,
       description: 'API name of the object being imported into',
       group: 'Identity',
+      // Drawn as the object's label, not its api name (#41947): this field
+      // titles the job, so the audit log's Record column and the job's own
+      // page read "Task" where the stored value is `showcase_task`.
+      widget: 'object-ref',
     }),
 
     status: Field.select(

@@ -38,6 +38,7 @@ import {
 } from './protocol-object-extension-item.js';
 import { PICKLIST_EXTENSION_ITEM_SCHEMA, PICKLIST_EXTENSION_TYPE } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_ITEM_SCHEMA, POSITION_EXTENSION_TYPE } from './protocol-position-extension-item.js';
+import { PERMISSION_EXTENSION_ITEM_SCHEMA, PERMISSION_EXTENSION_TYPE } from './protocol-permission-extension-item.js';
 
 /**
  * Canonical Zod schema per metadata type lives in
@@ -575,6 +576,8 @@ function resolveOverlaySchema(type: string, _item: unknown): z.ZodTypeAny | null
     if (singular === PICKLIST_EXTENSION_TYPE) return PICKLIST_EXTENSION_ITEM_SCHEMA as unknown as z.ZodTypeAny;
     // [ADR-0168 D3.2] And `position_extension`: `PositionExtensionSchema` over the body without its envelope.
     if (singular === POSITION_EXTENSION_TYPE) return POSITION_EXTENSION_ITEM_SCHEMA as unknown as z.ZodTypeAny;
+    // [ADR-0168 D3.3] And `permission_extension`: `PermissionExtensionSchema` over the body without its envelope.
+    if (singular === PERMISSION_EXTENSION_TYPE) return PERMISSION_EXTENSION_ITEM_SCHEMA as unknown as z.ZodTypeAny;
     return getMetadataTypeSchema(singular) ?? null;
 }
 
