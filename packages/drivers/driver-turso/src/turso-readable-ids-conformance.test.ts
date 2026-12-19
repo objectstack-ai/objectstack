@@ -161,3 +161,76 @@ function declareFace(face: Face): void {
 
 declareFace('local');
 declareFace('remote');
+
+/**
+ * A parent in the legacy `namespace__name` form is stored in the table its
+ * namespace is dropped from (`StorageNameMapping.resolveTableName`): the name
+ * the engine hands this driver for every other read and write of the object
+ * (`ObjectQL#resolveObjectName`). The leaf carries the object's NAME; its
+ * semi-join addresses that table and walls it with the outer read's tenant, as
+ * a CONTROL parent whose name is its table does. The local face inherits
+ * `SqlDriver`'s compile; the remote face resolves the leaf itself
+ * (`TursoDriver.toRemoteWhere`), and before it named the object as the table,
+ * so the statement failed (`no such table`).
+ */
+function declareLegacyParent(face: Face): void {
+  describe(`[ADR-0139 D3] TursoDriver — a ReadableIds parent in the legacy namespace__name form (${face} face)`, () => {
+    const LEGACY_TABLE = 'rid_legacy_parent';
+    const LEGACY_OBJECT = `rid_ns__${LEGACY_TABLE}`;
+    const PLAIN = 'rid_plain_parent';
+    const CHILD_TABLE = 'rid_legacy_child';
+    const scoped = (parent: string) => seamed({ record_id: { $in: ReadableIds.compose(ReadableIds.of(parent), { owner: 'reader' }) } });
+    let driver: TursoDriver;
+    let stub: LibsqlSqliteStub | undefined;
+
+    beforeAll(async () => {
+      if (face === 'remote') {
+        stub = makeLibsqlSqliteStub();
+        driver = new TursoDriver({ url: 'libsql://readable-ids-legacy.turso.io', client: stub as never });
+        await driver.connect();
+        expect(driver.transportMode).toBe('remote');
+      } else {
+        driver = new TursoDriver({ url: ':memory:' });
+        await driver.connect();
+        expect(driver.transportMode).toBe('local');
+      }
+      // The tables as the engine syncs them: `syncSchema(tableName, obj)`, the
+      // storage name beside the object as authored.
+      await driver.syncSchema(LEGACY_TABLE, { ...PARENT, name: LEGACY_OBJECT });
+      await driver.syncSchema(PLAIN, { ...PARENT, name: PLAIN });
+      await driver.syncSchema(CHILD_TABLE, { ...CHILD, name: CHILD_TABLE });
+      const opts = { bypassTenantAudit: true } as const;
+      for (const parent of [LEGACY_TABLE, PLAIN]) {
+        await driver.create(parent, { id: 'lp1', owner: 'reader', organization_id: 'org_a' }, opts);
+        await driver.create(parent, { id: 'lp2', owner: 'someone_else', organization_id: 'org_a' }, opts);
+        await driver.create(parent, { id: 'lp3', owner: 'reader', organization_id: 'org_b' }, opts);
+      }
+      for (const [i, p] of ['lp1', 'lp2', 'lp3'].entries()) {
+        await driver.create(CHILD_TABLE, { id: `lc${i + 1}`, object_name: 'x', record_id: p, label: 'x', organization_id: 'org_a' }, opts);
+      }
+    });
+
+    afterAll(async () => {
+      await driver?.disconnect();
+      stub?.close();
+    });
+
+    it('find, count and aggregate answer the rows the CONTROL answers', async () => {
+      const control = sortedIds(await driver.find(CHILD_TABLE, { where: scoped(PLAIN) }));
+      expect(control).toEqual(['lc1', 'lc3']);
+      expect(sortedIds(await driver.find(CHILD_TABLE, { where: scoped(LEGACY_OBJECT) }))).toEqual(control);
+      expect(await driver.count(CHILD_TABLE, { where: scoped(LEGACY_OBJECT) })).toBe(control.length);
+      const out = await driver.aggregate(CHILD_TABLE, { where: scoped(LEGACY_OBJECT), aggregations: [{ function: 'count', alias: 'n' }] });
+      expect(Number((out[0] as any).n)).toBe(control.length);
+    });
+
+    it('the semi-join is walled with the outer read\'s tenant on the parent\'s table', async () => {
+      const wall = { tenantId: 'org_a' };
+      expect(sortedIds(await driver.find(CHILD_TABLE, { where: scoped(PLAIN) }, wall))).toEqual(['lc1']);
+      expect(sortedIds(await driver.find(CHILD_TABLE, { where: scoped(LEGACY_OBJECT) }, wall))).toEqual(['lc1']);
+    });
+  });
+}
+
+declareLegacyParent('local');
+declareLegacyParent('remote');
