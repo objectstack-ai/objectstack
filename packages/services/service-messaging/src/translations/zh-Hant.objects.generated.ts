@@ -349,6 +349,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "參照 ID",
         help: "來源內的分割／排序錨點（webhook ID、flow ID 等）"
       },
+      webhook_id: {
+        label: "Webhook",
+        help: "傳送這次投遞的 Webhook。流程發出的呼叫和在程式碼中宣告的 Webhook(沒有自己的記錄)此處為空。",
+        relatedListTitle: "最近投遞"
+      },
       dedup_key: {
         label: "去重鍵",
         help: "UNIQUE(source, dedup_key)，確保至多入佇列一次"

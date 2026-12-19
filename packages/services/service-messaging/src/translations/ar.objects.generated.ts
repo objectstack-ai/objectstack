@@ -349,6 +349,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "معرّف المرجع",
         help: "مرساة التقسيم/الترتيب داخل المصدر (معرّف webhook، معرّف flow، …)"
       },
+      webhook_id: {
+        label: "خطاف الويب",
+        help: "خطاف الويب الذي أرسل هذا التسليم. فارغ لاستدعاء من تدفق ولخطاف ويب مُعرَّف في الشيفرة، إذ لا سجل خاص به.",
+        relatedListTitle: "عمليات التسليم الأخيرة"
+      },
       dedup_key: {
         label: "مفتاح إزالة التكرار",
         help: "UNIQUE(source, dedup_key) لضمان الإدراج في قائمة الانتظار مرة واحدة على الأكثر"
