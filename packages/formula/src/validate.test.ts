@@ -1525,3 +1525,47 @@ describe('a flow condition that orders a date against a number in one spelling a
       .toEqual(['date-text-arithmetic-run-fails']);
   });
 });
+
+describe('a timestamp() call ordered against a number field answers the ordering as the field read does (#40820)', () => {
+  const fieldTypes = { picked_up_at: 'datetime', due_date: 'date', amount: 'number', title: 'text' };
+  const fields = Object.keys(fieldTypes);
+  const FORMULA: ExprSchemaHint = { scope: 'record', fields, fieldTypes };
+  const FLOW: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes };
+  const UNPROVEN: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes, faultOutcome: 'run-fails', bareNamesUnproven: true };
+  const codes = (source: string, hint: ExprSchemaHint) => {
+    const r = validateExpression('predicate', source, hint);
+    return { errors: r.errors.map((e) => e.code), warnings: r.warnings.map((w) => w.code) };
+  };
+  const ROW = { picked_up_at: '2026-11-30T00:00:00Z', due_date: '2026-11-30', amount: 5, title: 'x' };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+
+  it('behind a text field ordered against a number, the call\'s ordering is the error, as the field read\'s is', () => {
+    const source = 'record.title > 5 && timestamp(record.picked_up_at) > record.amount';
+    expect(codes(source, FORMULA)).toEqual(codes('record.title > 5 && record.due_date > record.amount', FORMULA));
+    expect(codes(source, FORMULA)).toEqual({ errors: ['date-number-ordering'], warnings: [] });
+    expect(codes(source, FLOW)).toEqual({ errors: ['date-number-ordering-run-may-fail'], warnings: [] });
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('read through record roots only, the call takes the run-fails outcome where bare names are unproven, as the field read does', () => {
+    const source = 'timestamp(record.picked_up_at) > record.amount';
+    expect(codes(source, UNPROVEN).errors).toEqual(['date-number-ordering-run-fails']);
+    expect(codes(source, UNPROVEN)).toEqual(codes('record.picked_up_at > record.amount', UNPROVEN));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('CONTROL: a bare number name keeps run-may-fail where bare names are unproven (a variable there may hold a date)', () => {
+    for (const source of ['timestamp(picked_up_at) > amount', 'timestamp(record.picked_up_at) > amount']) {
+      expect(codes(source, UNPROVEN).errors, source).toEqual(['date-number-ordering-run-may-fail']);
+    }
+  });
+
+  it('a bare name inside the call takes run-fails beside a record-root number: whatever it holds, the call faults or answers a timestamp', () => {
+    expect(codes('timestamp(picked_up_at) > record.amount', UNPROVEN).errors).toEqual(['date-number-ordering-run-fails']);
+  });
+
+  it('CONTROL: a text field ordered against a number beside a sound timestamp ordering keeps its warning', () => {
+    expect(codes('record.title > 5 && timestamp(record.picked_up_at) > now()', FORMULA))
+      .toEqual({ errors: [], warnings: ['type-mismatch'] });
+  });
+});
