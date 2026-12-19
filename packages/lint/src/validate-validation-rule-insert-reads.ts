@@ -57,13 +57,13 @@ export function validationRuleInsertPreviousMessage(
   subject: string,
   source: string,
   enclosing: readonly EnclosingWhen[],
-  nullGuardReported: ReadonlySet<string>,
+  nullGuardReported: readonly string[],
   advisory: boolean,
 ): string | null {
   const events = ruleEvents(rule);
   if (!events.includes('insert')) return null;
   const presumedRow = enclosing.some((e) => previousProvenRowOn(e.whenSource, e.branch));
-  const reads = insertFaultingPreviousReads(source, { nullGuardReported, presumedRow });
+  const reads = insertFaultingPreviousReads(source, { nullGuardReported: new Set(nullGuardReported), presumedRow });
   if (reads.length === 0) return null;
   const first = reads[0]!;
   const outcome = advisory

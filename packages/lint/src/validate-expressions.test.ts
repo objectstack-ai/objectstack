@@ -4711,6 +4711,10 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // `Set.prototype.has`), never metadata keys; the condition is read off
       // the tabled `cfg` receiver.
       'dateVerdicts',
+      // [#41996] The operands the null guard reported on one predicate (an
+      // Array) and on each hook's condition by position (a Map of Sets).
+      // Their keys are Array / Map methods, never metadata keys.
+      'reported', 'hookNullGuarded',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });

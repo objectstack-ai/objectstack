@@ -124,7 +124,7 @@ import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './valida
 import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage, readEventRecordSchema } from './validate-hook-read-event-reads.js';
 import { buildHookConditionReferenceIndex, HOOK_WILDCARD_TARGET, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
 import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
-import { validationRuleInsertPreviousMessage } from './validate-validation-rule-insert-previous.js';
+import { validationRuleInsertPreviousMessage } from './validate-validation-rule-insert-reads.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -4342,7 +4342,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // reported stays its alone.
       const source = celSourceOf(p.raw);
       const insertPrevious = source
-        ? validationRuleInsertPreviousMessage(rule, p.label, source, p.enclosing, new Set(nullGuarded), ruleOutcome === 'fail-open')
+        ? validationRuleInsertPreviousMessage(rule, p.label, source, p.enclosing, nullGuarded, ruleOutcome === 'fail-open')
         : null;
       if (insertPrevious) issues.push({ where: `${locus} · ${p.label}`, message: insertPrevious, source: source!, severity: 'error' });
       atSlot(p.key, first);
