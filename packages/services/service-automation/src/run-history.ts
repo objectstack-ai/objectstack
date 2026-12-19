@@ -361,7 +361,10 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  * A run another process is advancing answers `running` after this process's
  * terminal ring entry and before the stored rows, unless a stored terminal row
  * stands (#40798; only when the marks are shared through the cluster KV).
- * A terminal entry in this process's ring answers alone, with no store read.
+ * A terminal entry in this process's ring answers alone, with no store read,
+ * unless it is `failed`: another process may have put such a run back since,
+ * so a live pause, a later stored end or another process's mark outranks it
+ * ({@link failedEntryUnlessPutBack}, #39122).
  * A NON-terminal one (`paused`) is this process's own last sight of the run,
  * and another process may have finished it since: a replica resumed it, or
  * something wrote its terminal row straight to the store. So the store's
@@ -395,8 +398,12 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
         if (this.executionLogs[i].id === runId) { inMem = this.executionLogs[i]; break; }
     }
     // A terminal ring entry is this process's own record of how the run ended:
-    // nothing is later evidence, so the store is not asked.
-    if (inMem && isTerminalRunStatus(inMem.status)) return inMem;
+    // nothing is later evidence, so the store is not asked, except for a
+    // `failed` one, which another process may have put back since (#39122,
+    // {@link failedEntryUnlessPutBack}).
+    if (inMem && isTerminalRunStatus(inMem.status)) {
+        return inMem.status === 'failed' && this.store ? failedEntryUnlessPutBack.call(this, runId, inMem, options) : inMem;
+    }
     // [#40798] A run ANOTHER process is advancing, read off the entry it keeps
     // in the cluster KV while it resumes the run (./advancing-run-registry.ts;
     // only when the marks are shared). Here the stored rows hold no pause and
@@ -569,6 +576,55 @@ async function terminalRowUnlessParked(
         return inMem;
     }
     return parked ? inMem : this.runRecordToLogEntry(terminal);
+}
+
+/**
+ * [#39122] {@link getRun}'s answer where this process's ring ends the run
+ * `failed`. A failed run is the one status an operator can put back
+ * (`restoreConsumedSuspension`), and the restore re-parks it in the store and
+ * logs `paused` in the ring of the process that took it, not here. On every
+ * other replica this entry stayed the last word, so a run parked again read as
+ * ended, with whatever steps a late fan-out branch logged here after its end.
+ * So the store is asked, in this order: a live pause answers (the run was put
+ * back after it ended here); then a stored terminal row that ended later than
+ * this entry (another process restored and finished it); then the mark of a
+ * process advancing it (only when the marks are shared); else this entry
+ * answers, steps after its end included, which is what the approval step's
+ * ended-run reading needs on the replica that ran the late branch.
+ *
+ * A failed store read answers this entry on the default read, logged at
+ * `warn` (functional: nothing persisted is lost, the read degrades to what
+ * this process last saw), and is thrown on a strict read.
+ */
+async function failedEntryUnlessPutBack(
+    this: Pick<RunHistoryHost, 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry' | 'advancingRuns'>,
+    runId: string,
+    inMem: ExecutionLogEntry,
+    options?: { strict?: boolean },
+): Promise<ExecutionLogEntry> {
+    const store = this.store!;
+    try {
+        const parked = await store.load(runId);
+        if (parked) return this.suspendedRunToLogEntry(parked);
+        const row = store.loadTerminal ? await store.loadTerminal(runId) : null;
+        const later = row ? this.runRecordToLogEntry(row) : null;
+        if (later && Date.parse(String(later.completedAt)) > Date.parse(String(inMem.completedAt))) return later;
+    } catch (err) {
+        this.logger.warn(
+            options?.strict
+                ? `[Automation] durable run lookup failed for '${runId}' — this strict read throws the failure to its ` +
+                    `caller rather than answer this process's own 'failed' entry, which another process may have put ` +
+                    `back since. Fix the store failure in this record's meta.`
+                : `[Automation] durable run lookup failed for '${runId}' — this read DEGRADES to this process's own ` +
+                    `'failed' entry, so a run another process put back or finished still reads as failed here. The ` +
+                    `stored rows are untouched. Fix the store failure in this record's meta.`,
+            describeThrownForLog(err),
+        );
+        if (options?.strict) throw err;
+        return inMem;
+    }
+    const shared = await this.advancingRuns.readShared(runId, options?.strict);
+    return shared ? sharedAdvancingRunToLogEntry(runId, shared) : inMem;
 }
 
 /** The body of {@link AutomationEngine.listSuspendedRuns}, moved unedited; that method's docblock is its contract. */
