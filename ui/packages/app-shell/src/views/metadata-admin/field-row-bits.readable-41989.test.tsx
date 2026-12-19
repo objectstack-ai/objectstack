@@ -24,6 +24,13 @@ import { readFieldRow } from './field-row-bits';
 import { fieldRuleCell, fieldRuleSeed, type FieldPerm } from './permission-slice';
 import { fieldRowsOf, restrictedFieldCount, type SetDefinition } from '../setup/permission-sets/permissionSetsModel';
 import { PermissionPreview } from './previews/PermissionPreview';
+// The matrix reaches these through dynamic imports (`customizeOverride.ts`,
+// `celAuthoring.ts`): their first load is paid at collection, never inside a
+// clocked case (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 
 type FakeClient = Record<string, (...args: never[]) => unknown>;
 
