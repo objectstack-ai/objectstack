@@ -221,6 +221,7 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
     isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
     readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
+    readEventRecordSchema: { kind: 'plumbing', why: "the field list handed to the shared validator on a read-event hook's condition" },
     refuseStoredMetadataBodyHop: { kind: 'pass', fixture: BODY_HOP },
     refuseUndeclaredHopField: { kind: 'pass', fixture: HOP_FIELD },
     refuseHopListEquality: { kind: 'pass', fixture: HOP_LIST },
@@ -550,6 +551,7 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
   withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
   isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
   readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
+  readEventRecordSchema: { kind: 'plumbing', why: "the field list handed to the shared validator on a read-event hook's condition" },
   // [#35356] ADR-0157 D4: a working-day call where no calendar is loaded.
   refuseWorkingDayElsewhere: {
     kind: 'pass',
