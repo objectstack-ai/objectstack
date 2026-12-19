@@ -13,8 +13,10 @@ import {
   AUTHZ_STORE_UNAVAILABLE_CODE,
   AUTHZ_STORE_UNAVAILABLE_MESSAGE,
   AUTHZ_STORE_UNAVAILABLE_STATUS,
+  publicOriginService,
   type RequestAuthService,
 } from '@objectstack/core';
+import { registerAuthBaseUrl } from './auth-public-origin.js';
 import type { BetterAuthOptions } from 'better-auth';
 import {
   AuthConfig,
@@ -1071,6 +1073,12 @@ export class AuthPlugin implements Plugin {
 
     // Register auth service
     ctx.registerService('auth', this.authManager);
+    // [#40836] A configured `baseUrl` registers the deployment's public origin,
+    // and the manager builds its links under the resolver's answer. After the
+    // `auth` registration, which stays this plugin's first.
+    const publicOrigin = publicOriginService(ctx);
+    registerAuthBaseUrl(publicOrigin, authConfig.baseUrl, this.options.baseUrlDefaulted);
+    this.authManager.setPublicOrigin(publicOrigin);
 
     // ADR-0093 D4 / ADR-0105 D1 — register the `tenancy` service (single source
     // of truth for the tenancy POSTURE). Registered AFTER `auth` so `auth` stays

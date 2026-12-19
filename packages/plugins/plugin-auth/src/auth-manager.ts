@@ -29,7 +29,7 @@ import {
 } from './implicit-account-linking.js';
 import { providerDisplayName, SOCIAL_PROVIDER_NAMES } from './provider-display-name.js';
 import { IdpLocaleSync, type IdpLocaleClaim } from './idp-locale-claim.js';
-import type { IDataEngine } from '@objectstack/core';
+import type { IDataEngine, PublicOriginService } from '@objectstack/core';
 import {
   API_KEY_DEFAULT_EXPIRY_DAYS,
   API_KEY_INACTIVITY_DAYS,
@@ -341,6 +341,7 @@ import {
 import { buildPluginList, type PluginListHost } from './auth-manager-plugin-list.js';
 import { resolveTurnstileKeys } from './turnstile-sign-up.js';
 import { publicBaseUrlOf } from './public-base-url.js';
+import { authCanonicalOrigin } from './auth-public-origin.js';
 import { publicPasswordLength } from './public-password-length.js';
 import { assertTrustedAppSchemes, registeredAppSchemesOf } from './one-time-token-handoff.js';
 import { assertOidcProviderEntries, type OidcProviderEntry } from './oidc-provider-entries.js';
@@ -861,6 +862,15 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
    * Required for database operations using ObjectQL instead of third-party ORMs
    */
   dataEngine?: IDataEngine;
+
+  /**
+   * The kernel's public-origin resolver (`publicOriginService`,
+   * `@objectstack/core`), which `AuthPlugin` hands over (`setPublicOrigin`). When it answers an
+   * origin, every Console page link and better-auth's `baseURL` are built
+   * under it; absent (a manager built outside a kernel), the `baseUrl` option
+   * alone, as before. See `auth-public-origin.ts`.
+   */
+  publicOrigin?: PublicOriginService;
 
   /**
    * Optional callback invoked AFTER an organization is created via better-auth's
@@ -2500,6 +2510,17 @@ export class AuthManager {
       return;
     }
     this.config = { ...this.config, baseUrl: url };
+  }
+
+  /**
+   * [#40836] Hand the manager the kernel's public-origin resolver: from now on
+   * every Console page link and better-auth's `baseURL` are built under its
+   * answer, the `baseUrl` option serving only when it answers none
+   * (`auth-public-origin.ts`). `AuthPlugin` calls it in `init()`, before any
+   * request builds the better-auth instance.
+   */
+  setPublicOrigin(origins: PublicOriginService): void {
+    this.config = { ...this.config, publicOrigin: origins };
   }
 
   /**
@@ -5564,14 +5585,15 @@ export class AuthManager {
    */
   private unknownKeyReread?: { readonly startedAtMs: number; pending?: Promise<JSONWebKeySet | undefined> };
 
-  /** Canonical origin of this deployment (config `baseUrl`, auto-detected in dev). */
+  /**
+   * Canonical origin of this deployment: the kernel's public origin when the
+   * resolver answers one, else the config `baseUrl` (auto-detected in dev),
+   * with a bare host (`cloud.objectos.ai`) given `https://` so invitation and
+   * OAuth URLs open from a mail client. Read at every call, never held: the
+   * rule and the fallback live in `auth-public-origin.ts`.
+   */
   private getCanonicalOrigin(): string {
-    const raw = (this.config.baseUrl || 'http://localhost:3000').trim().replace(/\/$/, '');
-    // Guarantee an absolute origin with a scheme. A bare host (e.g. baseUrl
-    // configured as `cloud.objectos.ai`) yields relative-looking links that
-    // email clients won't linkify and that break when clicked — prepend
-    // https:// so invitation / OAuth URLs open correctly.
-    return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    return authCanonicalOrigin(this.config.publicOrigin, this.config.baseUrl);
   }
 
   /**

@@ -9,8 +9,9 @@
  *    order `os serve` reads it, else none — never a guessed localhost;
  *  - every answer is normalised once, so two readers hand out the same bytes;
  *  - one deployment, one origin: a second registration naming another address
- *    is refused, and so is one that arrives after an answer was handed out and
- *    would change it;
+ *    is refused, and so is one that disagrees with the address a set, usable
+ *    variable names (#40836, ruling B), or that arrives after an answer was
+ *    handed out and would change it;
  *  - the kernel keeps one instance on the `public-origin` slot, whoever asks
  *    first.
  */
@@ -97,10 +98,41 @@ describe('resolveEnvPublicOrigin', () => {
 });
 
 describe('the public-origin service', () => {
-  it('answers the registered origin over every variable, and says who registered it', () => {
-    const origins = createPublicOriginService({ env: () => ({ OS_AUTH_URL: 'https://auth.example.test', OS_BASE_URL: 'https://base.example.test' }) });
+  it('answers the registered origin, and says who registered it', () => {
+    const origins = createPublicOriginService({ env: () => ({}) });
     origins.register('a host option', 'https://Opt.Example.test:443/');
     expect(origins.resolve()).toEqual({ origin: 'https://opt.example.test', source: 'registered', registrant: 'a host option' });
+  });
+
+  it('accepts a registration that names the variables\' own address, in any spelling', () => {
+    const origins = createPublicOriginService({ env: () => ({ OS_AUTH_URL: 'https://auth.example.test/', OS_BASE_URL: 'https://base.example.test' }) });
+    expect(refusalOf(() => origins.register('a host option', 'https://AUTH.example.test:443'))).toBeUndefined();
+    expect(origins.resolve()).toEqual({ origin: 'https://auth.example.test', source: 'registered', registrant: 'a host option' });
+  });
+
+  it('[#40836 F1] refuses a registration that disagrees with a set, usable variable, naming both settings and both addresses', () => {
+    const origins = createPublicOriginService({ env: () => ({ OS_AUTH_URL: 'https://auth.example.test', OS_BASE_URL: 'https://p.example.test' }) });
+    const refusal = refusalOf(() => origins.register('@objectstack/plugin-approvals publicBaseUrl option', 'https://p.example.test/'));
+    expect(refusal).toMatchObject({
+      reason: 'environment',
+      registrant: '@objectstack/plugin-approvals publicBaseUrl option',
+      origin: 'https://p.example.test',
+      standing: { origin: 'https://auth.example.test', source: 'OS_AUTH_URL' },
+    });
+    // The variable that wins the chain is the one named, not a later one that happens to agree.
+    expect(refusal?.message).toContain('OS_AUTH_URL');
+    expect(refusal?.message).toContain('https://auth.example.test');
+    expect(refusal?.message).toContain('https://p.example.test');
+    // Nothing was registered: the environment's address stands.
+    expect(origins.resolve()).toEqual({ origin: 'https://auth.example.test', source: 'OS_AUTH_URL' });
+  });
+
+  it('a variable that names no usable address has nothing to disagree with: unset, empty or not absolute', () => {
+    for (const env of [{}, { OS_AUTH_URL: '' }, { OS_AUTH_URL: 'auth.example.test' }]) {
+      const origins = createPublicOriginService({ env: () => env });
+      expect(refusalOf(() => origins.register('a host option', 'https://opt.example.test'))).toBeUndefined();
+      expect(origins.resolve()).toMatchObject({ origin: 'https://opt.example.test', source: 'registered' });
+    }
   });
 
   it('with nothing registered, answers the environment, read at the moment it is asked', () => {
@@ -142,12 +174,12 @@ describe('the public-origin service', () => {
   });
 
   it('refuses a registration that arrives after an answer was handed out and would change it', () => {
+    // An answer read from a variable is guarded by the variable itself: the
+    // disagreement is reported as the setting to fix, `environment`.
     const fromEnv = createPublicOriginService({ env: () => ({ OS_BASE_URL: 'https://base.example.test' }) });
     expect(fromEnv.resolve().origin).toBe('https://base.example.test');
     expect(refusalOf(() => fromEnv.register('a late plugin', 'https://other.example.test'))).toMatchObject({
-      reason: 'late',
-      registrant: 'a late plugin',
-      origin: 'https://other.example.test',
+      reason: 'environment',
       standing: { origin: 'https://base.example.test', source: 'OS_BASE_URL' },
     });
     // The answer already handed out stands.

@@ -13,7 +13,8 @@
  *
  *  1. a **registered** origin — a host or plugin that is configured with the
  *     deployment's address says so ({@link PublicOriginService.register});
- *     `@objectstack/plugin-approvals`' `publicBaseUrl` option is one registrant;
+ *     `@objectstack/plugin-approvals`' `publicBaseUrl` option and
+ *     `@objectstack/plugin-auth`'s configured `baseUrl` are registrants;
  *  2. else the deployment's configured address, in the order `os serve` reads
  *     it ({@link PUBLIC_ORIGIN_ENV_NAMES}), with `??`: a variable set to the
  *     empty string is a value, and an unusable one;
@@ -46,8 +47,11 @@
  * service holds that order rather than trusting it: a registration that
  * disagrees with an earlier one, or that arrives after an answer was handed
  * out and would change it, is refused with a
- * {@link PublicOriginRegistrationError}. One deployment, one origin — a second
- * address is a configuration fault to fix, never something to pick between.
+ * {@link PublicOriginRegistrationError}. So is a registration that disagrees
+ * with the address the environment names (#40836, ruling B): a registered
+ * origin outranks the variables only when they are unset, unusable, or name
+ * the same origin. One deployment, one origin — a second address is a
+ * configuration fault to fix, never something to pick between.
  */
 
 /** The kernel service slot {@link publicOriginService} keeps the resolver on. */
@@ -96,8 +100,9 @@ export interface PublicOriginService {
    *
    * @throws PublicOriginRegistrationError `invalid` when `origin` is not an
    *   absolute `http(s)` URL; `conflict` when another origin is already
-   *   registered; `late` when an answer was already handed out and this
-   *   registration would change it.
+   *   registered; `environment` when one of {@link PUBLIC_ORIGIN_ENV_NAMES}
+   *   is set to a usable address that is another origin; `late` when an
+   *   answer was already handed out and this registration would change it.
    */
   register(registrant: string, origin: string): void;
   /**
@@ -161,15 +166,17 @@ export function resolveEnvPublicOrigin(env: PublicOriginEnv = process.env): Publ
 export class PublicOriginRegistrationError extends Error {
   /**
    * `invalid`: the value is not an absolute `http(s)` URL. `conflict`:
-   * another origin is already registered. `late`: an answer was already
-   * handed out, and this registration would change it.
+   * another origin is already registered. `environment`: the variable that
+   * names the deployment's address is set to another origin ({@link standing}
+   * names it). `late`: an answer was already handed out, and this
+   * registration would change it.
    */
-  readonly reason: 'invalid' | 'conflict' | 'late';
+  readonly reason: 'invalid' | 'conflict' | 'environment' | 'late';
   /** Who tried to register. */
   readonly registrant: string;
   /** The origin it tried to register, normalised; `undefined` when `invalid`. */
   readonly origin: string | undefined;
-  /** What it disagrees with: the standing registration, or the answer already handed out. */
+  /** What it disagrees with: the standing registration, the environment's address, or the answer already handed out. */
   readonly standing: PublicOriginResolution | undefined;
 
   constructor(
@@ -199,6 +206,14 @@ function describeRefusal(
   if (reason === 'conflict') {
     return `Public origin: '${registrant}' registers ${origin}, but '${standing?.registrant}' already registered ${standing?.origin}. `
       + 'A deployment has one public origin, and every link that leaves the Console is built under it: make the two settings agree, or remove one.';
+  }
+  if (reason === 'environment') {
+    // The variable's value is repeated here, unlike in `resolveEnvPublicOrigin`'s
+    // `problem`: it is a usable address, already normalised, and the operator
+    // cannot make the two settings agree without seeing both.
+    return `Public origin: '${registrant}' registers ${origin}, but ${standing?.source} names ${standing?.origin}. `
+      + 'A deployment has one public origin, and every link that leaves the Console (sign-in, invitation and approval e-mails, the Slack DM) is built under it: '
+      + `set ${standing?.source} and '${registrant}' to the same address, or remove one.`;
   }
   const answered = standing?.origin
     ? `${standing.origin} (from ${standing.source})`
@@ -235,6 +250,14 @@ export function createPublicOriginService(options: PublicOriginServiceOptions = 
           source: 'registered',
           registrant: registered.registrant,
         });
+      }
+      // [#40836, ruling B] A set, usable variable is the deployment's address
+      // as much as a registration is: a registration naming another origin is
+      // refused rather than allowed to outrank it silently. An unset or
+      // unusable variable names no address, so it has nothing to disagree with.
+      const fromEnv = resolveEnvPublicOrigin(readEnv());
+      if (fromEnv.origin !== undefined && fromEnv.origin !== normalised) {
+        throw new PublicOriginRegistrationError('environment', registrant, normalised, fromEnv);
       }
       if (answered && answered.origin !== normalised) {
         throw new PublicOriginRegistrationError('late', registrant, normalised, answered);

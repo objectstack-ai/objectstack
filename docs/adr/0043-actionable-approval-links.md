@@ -75,7 +75,12 @@ GET-executes design gets requests approved by robots.
   different origins are an error that fails the boot and names both
   settings, and so is a registration that arrives after the origin was
   read and would change it, which is what lets the plugin's one reading
-  in `start()` stand. A notification's own `actionUrl` stays relative:
+  in `start()` stand. Amended 2026-12-19 (#40836, ruling record
+  7867387324): a registration naming another origin than a set, usable
+  `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL` fails the boot the
+  same way, naming both settings and both addresses, so plugin-auth's
+  configured `baseUrl` (a registrant) and the e-mail template's
+  `{{baseUrl}}` (a reader) name the same origin as these links. A notification's own `actionUrl` stays relative:
   a channel outside the Console makes it absolute under this origin and
   the Console's mount.)
 
