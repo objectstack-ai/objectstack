@@ -42,7 +42,16 @@
  *     same reads keeps the typo sentence;
  *   - REFUSING CONTROL: with P off, a misspelt field keeps the typo sentence
  *     and names no package, for an admitted caller too;
- *   - CONTROL: with P on, every one of those queries is served.
+ *   - CONTROL: with P on, every one of those queries is served;
+ *   - THE DURATION PINS: a duration measure's `duration.from` and
+ *     `duration.to` are judged at the query door as a measure's `field` is,
+ *     on an inline dataset and on a registered (stored) one, through the
+ *     query, dataset and SQL echo doors: with P off a column P adds is
+ *     refused `INVALID_FIELD` / 400 with the measure envelope and no rows,
+ *     the package sentence for an admitted caller and the typo sentence for
+ *     every other; a misspelt column is refused `INVALID_FIELD` / 400 with
+ *     the typo sentence, with P off and on; with P on, and with P off for a
+ *     duration over the object's own fields, nothing changes.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -106,6 +115,34 @@ const FIRST_TRIPS = DatasetSchema.parse({
   measures: [{ name: 'row_count', label: 'Rows', aggregate: 'count' }],
 });
 
+/** Duration measures over the columns P adds (`crm_started`, `crm_ended`) and over the object's own (`opened_at`, `closed_at`). */
+const durationsBody = (name: string) => ({
+  name,
+  label: 'Expense durations',
+  object: EXPENSE,
+  dimensions: [{ name: 'expense', label: 'Expense', field: 'name', type: 'string' }],
+  measures: [
+    { name: 'active_hours', label: 'Active', aggregate: 'avg', duration: { from: 'crm_started', to: 'crm_ended', unit: 'hours' } },
+    { name: 'until_end_hours', label: 'Until end', aggregate: 'avg', duration: { from: 'opened_at', to: 'crm_ended', unit: 'hours' } },
+    { name: 'lifetime_hours', label: 'Lifetime', aggregate: 'avg', duration: { from: 'opened_at', to: 'closed_at', unit: 'hours' } },
+  ],
+});
+/** Duration measures whose `from` or `to` no contributor declares. */
+const durationTyposBody = (name: string) => ({
+  name,
+  label: 'Expense duration typos',
+  object: EXPENSE,
+  dimensions: [{ name: 'expense', label: 'Expense', field: 'name', type: 'string' }],
+  measures: [
+    { name: 'typo_from_hours', label: 'Typo from', aggregate: 'avg', duration: { from: 'crm_strated', to: 'closed_at', unit: 'hours' } },
+    { name: 'typo_to_hours', label: 'Typo to', aggregate: 'avg', duration: { from: 'opened_at', to: 'crm_endde', unit: 'hours' } },
+  ],
+});
+const INLINE_DURATIONS = DatasetSchema.parse(durationsBody('crm_expense_durations'));
+const STORED_DURATIONS = DatasetSchema.parse(durationsBody('crm_expense_durations_stored'));
+const INLINE_DURATION_TYPOS = DatasetSchema.parse(durationTyposBody('crm_expense_duration_typos'));
+const STORED_DURATION_TYPOS = DatasetSchema.parse(durationTyposBody('crm_expense_duration_typos_stored'));
+
 interface Refusal extends Error { code?: string; status?: number; field?: string; object?: string; param?: string }
 
 /** One query's answer: its rows, or its refusal's envelope. */
@@ -138,7 +175,15 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     engine.registerApp({
       id: Q, name: 'expenses', version: '1.0.0', namespace: 'crm', type: 'app',
       objects: [
-        { name: EXPENSE, label: 'Expense', fields: { name: { name: 'name', label: 'Name', type: 'text' }, amount: { name: 'amount', label: 'Amount', type: 'number' } } },
+        {
+          name: EXPENSE, label: 'Expense',
+          fields: {
+            name: { name: 'name', label: 'Name', type: 'text' },
+            amount: { name: 'amount', label: 'Amount', type: 'number' },
+            opened_at: { name: 'opened_at', label: 'Opened', type: 'datetime' },
+            closed_at: { name: 'closed_at', label: 'Closed', type: 'datetime' },
+          },
+        },
         { name: TRIP, label: 'Trip', fields: { title: { name: 'title', label: 'Title', type: 'text' }, expense: { name: 'expense', label: 'Expense', type: 'lookup', reference: EXPENSE } } },
       ],
     } as any);
@@ -150,13 +195,19 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
           crm_project: { name: 'crm_project', label: 'Project', type: 'text' },
           crm_hours: { name: 'crm_hours', label: 'Hours', type: 'number' },
           crm_first_trip: { name: 'crm_first_trip', label: 'First trip', type: 'lookup', reference: TRIP },
+          crm_started: { name: 'crm_started', label: 'Started', type: 'datetime' },
+          crm_ended: { name: 'crm_ended', label: 'Ended', type: 'datetime' },
         },
       }],
     } as any);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
     await engine.insert(TRIP, { id: 't0', title: 't0' } as any);
-    await engine.insert(EXPENSE, { id: 'e1', name: 'e1', amount: 10, crm_project: 'apollo', crm_hours: 3, crm_first_trip: 't0' } as any);
+    await engine.insert(EXPENSE, {
+      id: 'e1', name: 'e1', amount: 10, crm_project: 'apollo', crm_hours: 3, crm_first_trip: 't0',
+      opened_at: '2026-03-01T08:00:00.000Z', closed_at: '2026-03-01T12:00:00.000Z',
+      crm_started: '2026-03-01T09:00:00.000Z', crm_ended: '2026-03-01T11:00:00.000Z',
+    } as any);
     await engine.insert(TRIP, { id: 't1', title: 't1', expense: 'e1' } as any);
 
     // Every caller may read every served field: the refusal below is the
@@ -196,6 +247,9 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
       logger: quiet,
     } as never);
     service = registered.analytics as AnalyticsService;
+    // The stored datasets, registered while P is on, as a dataset saved then is.
+    service.registerDataset(STORED_DURATIONS);
+    service.registerDataset(STORED_DURATION_TYPOS);
   });
 
   afterAll(async () => {
@@ -359,5 +413,130 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     }
     const grouped = await outcome(() => service.queryDataset(EXPENSES, { measures: ['row_count', 'hours'], dimensions: ['project'] }, CONTEXT));
     expect(grouped.rows).toEqual([{ project: 'apollo', row_count: 1, hours: 3 }]);
+  });
+  type DurationRead = [read: string, call: (context: ExecutionContext) => Promise<unknown>, field: string];
+
+  /** Each read of a duration measure whose `from` or `to` names a column P adds, on every door, inline and stored. */
+  const durationReads: DurationRead[] = [
+    ['inline dataset, duration.from', (c) => service.queryDataset(INLINE_DURATIONS, { measures: ['active_hours'], dimensions: ['expense'] }, c), 'crm_started'],
+    ['inline dataset, duration.to', (c) => service.queryDataset(INLINE_DURATIONS, { measures: ['until_end_hours'] }, c), 'crm_ended'],
+    ['stored dataset, duration.from', (c) => service.queryDataset(STORED_DURATIONS, { measures: ['active_hours'] }, c), 'crm_started'],
+    ['stored dataset, query door, duration.from', (c) => service.query({ cube: STORED_DURATIONS.name, measures: ['active_hours'], dimensions: ['expense'] }, c), 'crm_started'],
+    ['stored dataset, query door, duration.to', (c) => service.query({ cube: STORED_DURATIONS.name, measures: ['until_end_hours'] }, c), 'crm_ended'],
+    ['stored dataset, SQL echo, duration.from', (c) => service.generateSql({ cube: STORED_DURATIONS.name, measures: ['active_hours'] }, c), 'crm_started'],
+    ['stored dataset, SQL echo, duration.to', (c) => service.generateSql({ cube: STORED_DURATIONS.name, measures: ['until_end_hours'] }, c), 'crm_ended'],
+  ];
+
+  /** Each read of a duration measure whose `from` or `to` no contributor declares. */
+  const durationTypoReads: DurationRead[] = [
+    ['inline dataset, misspelt duration.from', (c) => service.queryDataset(INLINE_DURATION_TYPOS, { measures: ['typo_from_hours'] }, c), 'crm_strated'],
+    ['inline dataset, misspelt duration.to', (c) => service.queryDataset(INLINE_DURATION_TYPOS, { measures: ['typo_to_hours'] }, c), 'crm_endde'],
+    ['stored dataset, query door, misspelt duration.from', (c) => service.query({ cube: STORED_DURATION_TYPOS.name, measures: ['typo_from_hours'] }, c), 'crm_strated'],
+    ['stored dataset, query door, misspelt duration.to', (c) => service.query({ cube: STORED_DURATION_TYPOS.name, measures: ['typo_to_hours'] }, c), 'crm_endde'],
+    ['stored dataset, SQL echo, misspelt duration.from', (c) => service.generateSql({ cube: STORED_DURATION_TYPOS.name, measures: ['typo_from_hours'] }, c), 'crm_strated'],
+  ];
+
+  /** Each duration read's answer with P off for a caller answered `as`, asked as `context`. */
+  async function durationAnswersWithPOff(reads: DurationRead[], as: WithheldAdmission, context: ExecutionContext): Promise<Record<string, any>> {
+    admission = as;
+    disable();
+    try {
+      const answers: Record<string, any> = {};
+      for (const [read, call] of reads) answers[read] = await outcome(() => call(context));
+      return answers;
+    } finally {
+      enable();
+      admission = 'admit';
+    }
+  }
+
+  /** The measure envelope a duration column's refusal keeps, with no rows and no statement served. */
+  const expectDurationRefusal = (answer: any, read: string, field: string) => {
+    expect({ read, code: answer.code, status: answer.status, field: answer.field, object: answer.object, param: answer.param })
+      .toEqual({ read, code: 'INVALID_FIELD', status: 400, field, object: EXPENSE, param: 'measures' });
+    expect(answer.rows, read).toBeUndefined();
+    expect(answer.sql, read).toBeUndefined();
+  };
+
+  it('THE DURATION PIN: with P off, a duration measure over a column P adds is refused with the measure envelope and no rows, and an admitted caller is told the package', async () => {
+    const answers = await durationAnswersWithPOff(durationReads, 'admit', CONTEXT);
+    for (const [read, , field] of durationReads) {
+      expectDurationRefusal(answers[read], read, field);
+      expectPackageSentence(answers[read].message, read);
+    }
+  });
+
+  it.each(['refuse', 'undefined', 'throw', 'absent'] as const)(
+    'THE DURATION REFUSED PIN: with P off, a caller the security service does not admit (%s) gets the measure envelope, no rows and the typo sentence',
+    async (as) => {
+      const answers = await durationAnswersWithPOff(durationReads, as, CONTEXT);
+      for (const [read, , field] of durationReads) {
+        expectDurationRefusal(answers[read], read, field);
+        expectTypoSentence(answers[read].message, read);
+      }
+    },
+  );
+
+  it('THE DURATION REFUSED PIN: with P off, another caller, and a caller admitted to the field but not the object, get the measure envelope, no rows and the typo sentence', async () => {
+    const other = await durationAnswersWithPOff(durationReads, 'admit', OTHER);
+    objectRefused = [EXPENSE];
+    let objectOnly: Record<string, any>;
+    try {
+      objectOnly = await durationAnswersWithPOff(durationReads, 'admit', CONTEXT);
+    } finally {
+      objectRefused = [];
+    }
+    for (const [read, , field] of durationReads) {
+      expectDurationRefusal(other[read], `${read} (another caller)`, field);
+      expectTypoSentence(other[read].message, `${read} (another caller)`);
+      expectDurationRefusal(objectOnly[read], `${read} (object refused)`, field);
+      expectTypoSentence(objectOnly[read].message, `${read} (object refused)`);
+    }
+  });
+
+  it('THE DURATION TYPO PIN: a misspelt duration.from or duration.to is refused 400 INVALID_FIELD with the typo sentence, never a database error, with P off and on', async () => {
+    const off = await durationAnswersWithPOff(durationTypoReads, 'admit', CONTEXT);
+    enable();
+    for (const [read, call, field] of durationTypoReads) {
+      const on = await outcome(() => call(CONTEXT));
+      for (const [label, answer] of [[`${read} (P off)`, off[read]], [`${read} (P on)`, on]] as const) {
+        expectDurationRefusal(answer, label, field);
+        expect(answer.message, label).toContain(`which object '${EXPENSE}' does not have`);
+        expectTypoSentence(answer.message, label);
+      }
+    }
+  });
+
+  it('THE DURATION CONTROL: with P on the duration reads answer as before, and with P off a duration over the object\'s own fields still answers', async () => {
+    enable();
+    const native = capabilities === undefined;
+    for (const [read, call] of durationReads) {
+      const answer = await outcome(() => call(CONTEXT));
+      if (native) {
+        expect(answer.code, `${read}: ${JSON.stringify(answer)}`).toBeUndefined();
+        expect(answer.rows ?? answer.sql, read).toBeDefined();
+      } else {
+        // The ObjectQL strategy computes no duration: its own refusal, naming no field, as without this gate.
+        expect({ read, code: answer.code, status: answer.status, field: answer.field }).toEqual({ read, code: 'INVALID_FIELD', status: 400, field: undefined });
+        expect(answer.message, read).toContain('is a duration');
+      }
+    }
+    if (native) {
+      const served = await outcome(() => service.queryDataset(INLINE_DURATIONS, { measures: ['active_hours', 'until_end_hours'], dimensions: ['expense'] }, CONTEXT));
+      expect(served.rows).toEqual([{ expense: 'e1', active_hours: 2, until_end_hours: 3 }]);
+    }
+    disable();
+    try {
+      for (const call of [
+        (c: ExecutionContext) => service.queryDataset(INLINE_DURATIONS, { measures: ['lifetime_hours'], dimensions: ['expense'] }, c),
+        (c: ExecutionContext) => service.query({ cube: STORED_DURATIONS.name, measures: ['lifetime_hours'] }, c),
+      ]) {
+        const answer = await outcome(() => call(CONTEXT));
+        if (native) expect(answer.rows, JSON.stringify(answer)).toEqual([expect.objectContaining({ lifetime_hours: 4 })]);
+        else expect({ code: answer.code, field: answer.field, duration: /is a duration/.test(answer.message) }).toEqual({ code: 'INVALID_FIELD', field: undefined, duration: true });
+      }
+    } finally {
+      enable();
+    }
   });
 });

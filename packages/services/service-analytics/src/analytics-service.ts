@@ -3573,7 +3573,7 @@ export class AnalyticsService implements IAnalyticsService {
             // [ADR-0021] An undeclared selection dimension no longer reaches
             // this branch (`assertSelectionMembersDeclared` refuses it first);
             // these gates now meet only a declared member over a stale field.
-            this.assertMeasureFields(q, cube, Object.keys(compiled.cube.measures), true);
+            this.assertMeasureFields(q, cube, Object.keys(compiled.cube.measures), true, compiled.durations);
             this.assertDimensionFields(q, cube, Object.keys(compiled.cube.dimensions), true);
             // [#28257] …and the structured-JSON dimension door (#20807): a
             // grouped dimension over a `json` column is refused there, where
@@ -4615,7 +4615,7 @@ export class AnalyticsService implements IAnalyticsService {
       // vocabulary. Snapshot the declared list BEFORE registering the augmented
       // cube so the rejection can suggest what the caller could have meant —
       // and so a rejected query leaves the registry as it found it.
-      this.assertMeasureFields(query, augmented, Object.keys(cube.measures), datasetDoor);
+      this.assertMeasureFields(query, augmented, Object.keys(cube.measures), datasetDoor, scope.getCompiledDataset(name)?.durations);
       // [#5520] Dimensions are never augmented (nothing infers one), so the
       // authored/compiled list IS the vocabulary a caller may name — and the one
       // the rejection suggests.
@@ -4637,8 +4637,9 @@ export class AnalyticsService implements IAnalyticsService {
       );
     } else {
       // No inference happened — every measure is declared. Still validate: an
-      // authored cube can declare a measure over a field the object dropped.
-      this.assertMeasureFields(query, cube, Object.keys(cube.measures), datasetDoor);
+      // authored cube can declare a measure over a field the object dropped,
+      // and a dataset a duration over a column it dropped.
+      this.assertMeasureFields(query, cube, Object.keys(cube.measures), datasetDoor, scope.getCompiledDataset(name)?.durations);
       this.assertDimensionFields(query, cube, Object.keys(cube.dimensions), datasetDoor);
       this.assertDimensionsGroupScalarColumns(query, cube);
       this.assertMeasureFieldTypes(query, cube);
@@ -4849,8 +4850,21 @@ export class AnalyticsService implements IAnalyticsService {
    * undeclared one is refused first, as undeclared): the hint about
    * suffix-inferred measures is true of the cube door alone, so on the dataset
    * door the refusal points at the measure's declared field instead.
+   *
+   * A dataset duration measure (`duration: { from, to }`, #25778) is judged
+   * the same way, on each of its two columns: it is declared beside the cube
+   * (`durations`, the compiled dataset's), not in it, so it is resolved
+   * through {@link durationMeasureIn} FIRST, as every other reader of it
+   * resolves it. A column the object does not have is refused with the same
+   * envelope as a measure's `field`, naming the column and the slot.
    */
-  private assertMeasureFields(query: AnalyticsQuery, cube: Cube, declaredMeasures: string[], datasetDoor = false): void {
+  private assertMeasureFields(
+    query: AnalyticsQuery,
+    cube: Cube,
+    declaredMeasures: string[],
+    datasetDoor = false,
+    durations?: Readonly<Record<string, DurationMeasureSpec>>,
+  ): void {
     const probe = this.getObjectFieldNames;
     if (!probe) return;
     const measures = query.measures ?? [];
@@ -4874,6 +4888,22 @@ export class AnalyticsService implements IAnalyticsService {
       return source;
     };
 
+    /**
+     * Every source field a measure reads, each with the duration slot that
+     * names it (none for a cube metric's one column). A duration measure is
+     * resolved first and reads its two columns.
+     */
+    const sourcesOf = (measure: string): Array<{ source: string; slot?: 'from' | 'to' }> => {
+      const duration = durationMeasureIn(durations, measure, cube.name);
+      if (duration) {
+        return (['from', 'to'] as const)
+          .filter((slot) => typeof duration[slot] === 'string' && BARE_IDENTIFIER.test(duration[slot]))
+          .map((slot) => ({ source: duration[slot], slot }));
+      }
+      const source = sourceFieldOf(measure);
+      return source ? [{ source }] : [];
+    };
+
     // Two passes so the rejection can suggest the measures that WOULD have
     // worked. On the auto-inference path `cube.measures` already carries the
     // caller's own bogus spelling (it was inferred from the query moments ago),
@@ -4881,21 +4911,25 @@ export class AnalyticsService implements IAnalyticsService {
     // a valid alternative — the one suggestion guaranteed to be wrong.
     const invalid = new Set<string>();
     for (const measure of measures) {
-      const source = sourceFieldOf(measure);
-      if (source && !known.has(source)) invalid.add(stripPrefix(measure));
+      if (sourcesOf(measure).some(({ source }) => !known.has(source))) invalid.add(stripPrefix(measure));
     }
     if (invalid.size === 0) return;
     const usable = declaredMeasures.filter((m) => !invalid.has(m));
 
     for (const measure of measures) {
-      const source = sourceFieldOf(measure);
-      if (!source || known.has(source)) continue;
+      const unknown = sourcesOf(measure).find(({ source }) => !known.has(source));
+      if (!unknown) continue;
+      const { source, slot } = unknown;
 
+      const reads = slot ? `reads \`duration.${slot}\` field '${source}'` : `aggregates field '${source}'`;
       const err = new Error(
-        `Measure '${measure}' on cube '${cube.name}' aggregates field '${source}', which object ` +
+        `Measure '${measure}' on cube '${cube.name}' ${reads}, which object ` +
           `'${object}' does not have. ` +
           `Valid measures: ${usable.join(', ') || '(none)'}. ` +
-          (datasetDoor
+          (slot
+            ? `The dataset declares this duration over '${source}': point its \`duration.${slot}\` at one of the ` +
+              `object's datetime fields, or remove the measure`
+            : datasetDoor
             ? `The dataset declares this measure over '${source}': point its \`field\` at one of the ` +
               `object's fields, or remove the measure`
             : `Other measures are inferred from the object's OWN fields as ` +
@@ -4910,7 +4944,10 @@ export class AnalyticsService implements IAnalyticsService {
       err.param = 'measures';
       err.measure = measure;
       // A real field a disabled package withholds is no typo: the door may say which package.
-      throw carryWithheldDisclosure(err, withheldFieldDisclosure(this.getWithheldExtensionFields, `Measure '${measure}' on cube '${cube.name}' aggregates`, source, object));
+      const subject = slot
+        ? `Measure '${measure}' on cube '${cube.name}' reads, as its \`duration.${slot}\`,`
+        : `Measure '${measure}' on cube '${cube.name}' aggregates`;
+      throw carryWithheldDisclosure(err, withheldFieldDisclosure(this.getWithheldExtensionFields, subject, source, object));
     }
   }
 
