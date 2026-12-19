@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,13 +26,22 @@ import {
  * this clone?` about a base that was in the clone.
  *
  * The remote here is a bare repo beside the fixture, reached over `file://`, so
- * every case stays local. `protocol.file.allow` is opened in the clone because
- * git's own lazy fetch runs as a non-user transport, which the `file` protocol
- * refuses by default; the CI remote is https and needs no such switch.
+ * every case stays local. `protocol.file.allow` is opened for every git this
+ * file starts, children included, because git's own lazy fetch runs as a
+ * non-user transport, which the `file` protocol refuses by default; the CI
+ * remote is https and needs no such switch. It goes through
+ * `GIT_CONFIG_PARAMETERS` (what `git -c` hands its children) rather than the
+ * clone's config: measured with git 2.43, a lazy fetch still refused `file`
+ * with the switch set only in the clone's `.git/config`, so the "one pack per
+ * file" counterfactual below would have failed for a different reason.
  */
 
 const tempRoots: string[] = [];
+beforeAll(() => {
+  vi.stubEnv('GIT_CONFIG_PARAMETERS', "'protocol.file.allow'='always'");
+});
 afterAll(() => {
+  vi.unstubAllEnvs();
   for (const root of tempRoots) fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -83,7 +92,6 @@ function fixture({ blobless }: { blobless: boolean }): { root: string; base: str
     ...(blobless ? ['--filter=blob:none'] : []),
     pathToFileURL(origin).href, root,
   );
-  gitIn(root)('config', 'protocol.file.allow', 'always');
   return { root, base, origin };
 }
 
