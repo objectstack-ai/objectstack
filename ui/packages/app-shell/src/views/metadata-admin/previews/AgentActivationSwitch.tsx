@@ -17,7 +17,7 @@
  *
  * ⛔ So the state shown is the LEDGER's, never the definition's own `active`
  * key: an agent can read `active: true` in its definition and still be
- * switched off here. The page reads the ledger once ({@link useAgentActivation})
+ * switched off here. The page reads the ledger once (`useAgentActivation`)
  * and the persona pill above the switch shows the same state, so the page
  * never says "Active" for an agent switched off here.
  *
@@ -52,7 +52,7 @@ import {
   buttonVariants,
 } from '@object-ui/components';
 import { t as tr, tFormat } from '../i18n.js';
-import { readAgentActivation, writeAgentActivation } from '../catalog-activation.js';
+import type { AgentActivation } from './useAgentActivation.js';
 
 /**
  * The state chip's colours, two of the five status tones (`content/docs/ui/ui-spec.mdx`):
@@ -64,70 +64,13 @@ const STATE_TONE = {
   off: 'border-warning/40 bg-warning-subtle text-warning-subtle-foreground',
 } as const;
 
-export type LedgerState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; on: boolean };
-
-/** The ledger's state for one agent and its write: one read, shared by the switch and the persona pill. */
-export interface AgentActivation {
-  state: LedgerState;
-  busy: boolean;
-  switchError: string | null;
-  write: (enabled: boolean) => Promise<void>;
-}
-
-/**
- * Reads the agent's ledger row once per name and holds the state the door last
- * reported. The page calls it once and hands it to the switch, so the switch
- * and the persona pill above it read one state and can never disagree.
- * `enabled: false` (no switch on this page) reads nothing.
- */
-export function useAgentActivation(agentName: string, enabled: boolean): AgentActivation {
-  const [state, setState] = React.useState<LedgerState>({ status: 'loading' });
-  const [busy, setBusy] = React.useState(false);
-  const [switchError, setSwitchError] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!enabled) return;
-    // One read per agent name: a new name starts over from "reading".
-    setState({ status: 'loading' });
-    setSwitchError(null);
-    const controller = new AbortController();
-    readAgentActivation(agentName, controller.signal)
-      .then((on) => {
-        if (!controller.signal.aborted) setState({ status: 'ready', on });
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setState({ status: 'error', message: err instanceof Error ? err.message : String(err) });
-      });
-    return () => controller.abort();
-  }, [agentName, enabled]);
-
-  const write = React.useCallback(
-    async (next: boolean) => {
-      setBusy(true);
-      setSwitchError(null);
-      try {
-        const now = await writeAgentActivation(agentName, next);
-        setState({ status: 'ready', on: now });
-      } catch (err: unknown) {
-        setSwitchError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [agentName],
-  );
-
-  return { state, busy, switchError, write };
-}
-
 export function AgentActivationSwitch({
   activation,
   agentName,
   label,
   locale,
 }: {
-  /** The page's {@link useAgentActivation} for this agent: the one ledger state. */
+  /** The page's `useAgentActivation` for this agent: the one ledger state. */
   activation: AgentActivation;
   /** The saved agent's name: the ledger row's and the door's address. */
   agentName: string;

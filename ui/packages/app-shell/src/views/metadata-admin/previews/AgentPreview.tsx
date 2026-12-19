@@ -91,7 +91,8 @@ import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
-import { AgentActivationSwitch, useAgentActivation } from './AgentActivationSwitch.js';
+import { AgentActivationSwitch } from './AgentActivationSwitch.js';
+import { useAgentActivation } from './useAgentActivation.js';
 import { AgentBackgroundPanel, readAgentTrigger } from './AgentBackgroundPanel.js';
 import {
   isBackgroundIdle,
