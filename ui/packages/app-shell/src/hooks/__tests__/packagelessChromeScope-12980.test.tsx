@@ -15,14 +15,18 @@
  * whole registry on a page route — the one route where such an app reads the
  * names-only scope (`readPageObjectScope`).
  *
- * CONTROL: inside a package app both read the package scope exactly as
- * objectui#12811 left them; outside an app (no app name) both read the whole
- * registry; and once anything has loaded the whole registry, both read it.
+ * Inside a package app both read the same names-only scope, never the package
+ * list (objectstack#41809). CONTROL: outside an app (no app name) both read
+ * the whole registry; and once anything has loaded the whole registry, both
+ * read it.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { ExpressionProvider } from '../../providers/ExpressionProvider';
 import { useServedViewItems, isServedView } from '../useServedViewItems';
 import { useObjectPresence } from '../useObjectPresence';
@@ -137,14 +141,18 @@ describe('package-less app: the chrome readers read the names-only scope (object
     expect(objectCalls(calls)).toEqual([]);
   });
 
-  it('CONTROL: inside a package app, both read the package scope, as objectui#12811 left them', async () => {
+  // objectstack#41809 — a package app reads the same names-only scope: its
+  // package list (the package's every object) is not read.
+  it('inside a package app, both read the names-only scope too, never the package list', async () => {
     const calls: string[] = [];
     const read = mount({ name: 'crm', _packageId: CRM, navigation: NOTES_APP.navigation }, calls);
     await waitFor(() => expect(read().presence.settled).toBe(true));
-    await waitFor(() => expect(isServedView(read().served, 'crm_account', 'crm_account.mine')).toBe(true));
+    await waitFor(() => expect(isServedView(read().served, 'note', 'note.recent')).toBe(true));
 
     expect(read().presence.presence).toBe('present');
-    expect([...objectCalls(calls)].sort()).toEqual([`object?package=${CRM}`, 'object/sys_activity'].sort());
+    expect(isServedView(read().served, 'crm_account', 'crm_account.mine')).toBe(false);
+    expect(objectCalls(calls)).not.toContain(`object?package=${CRM}`);
+    expect([...objectCalls(calls)].sort()).toEqual(['object/sys_activity', 'object?names=note'].sort());
   });
 
   it('CONTROL: outside an app (no app name), both read the whole registry, as before', async () => {

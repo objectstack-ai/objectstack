@@ -110,3 +110,7 @@ export * from './cloud-binding-service.js';
 // `agent-run-dispatcher` by the host that runs agents and read by
 // `@objectstack/trigger-record-change`'s agent record trigger.
 export * from './agent-run-dispatcher.js';
+// A host's advisories on a served metadata read, registered as
+// `metadata-read-advisor` and folded into `_diagnostics.warnings` by
+// `@objectstack/metadata-protocol`'s by-name, draft and layered reads.
+export * from './metadata-read-advisor.js';

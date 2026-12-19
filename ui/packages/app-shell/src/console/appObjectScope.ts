@@ -13,6 +13,16 @@
  * {@link readObjectPresence}), and the navigation's objects while the command
  * palette is open.
  *
+ * objectstack#41809 — an object's list, forms and data list, its record route
+ * and the app's root read none of that package list: whatever the app's
+ * package, they read their names through the names-only scope, as an app
+ * with no package does (below). A name the entered app's bundle holds is
+ * answered from it; the rest (lookup targets, stream objects, `requiresObject`
+ * names) are asked in the one presence read the chrome asks in. The package
+ * list stays with the page and dashboard routes, which read it beside their
+ * page's or widgets' names. The paragraphs below that name the package list
+ * describe those two arms.
+ *
  * A page (`page/:pageName`, objectui#12980) reads only the objects its page
  * definition binds ({@link pageObjectNames}), by name, beside the app's
  * package list when the app names a package and as the names-only scope when
@@ -157,16 +167,6 @@ function refusalOf(scope: AppObjectScope, name: string | undefined): AppObjectSc
  */
 function routeReadDone(scope: AppObjectScope): boolean {
   return scope.settled || failedNamesOf(scope).length > 0;
-}
-
-/**
- * objectstack#39929 — every name this read asked is in hand while the app's
- * package list is still on the wire: the provider answered them from the app
- * bundle (`MetadataProvider`'s `readObjectScope`, a package-local hand-off
- * beside `settled`). A provider that does not carry it reads as not.
- */
-function answeredBeforeList(scope: AppObjectScope): boolean {
-  return (scope as AppObjectScope & { answeredBeforeList?: boolean }).answeredBeforeList === true;
 }
 
 /**
@@ -365,8 +365,10 @@ export function readPageObjectScope(
   app: Record<string, any> | undefined,
   page: unknown,
   extraNames: readonly string[] = [],
+  /** objectstack#41809 — a record route's declared page: its names by name, never beside the package list. */
+  namesOnly = false,
 ): { scope: AppObjectScope; ready: boolean; failedNames: readonly string[]; failedAnswer: AnsweredLoadFailure | null } {
-  const packageId = typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
+  const packageId = !namesOnly && typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
   const read = (names: readonly string[]): AppObjectScope =>
     packageId ? readObjectScope({ packageId, names }) : names.length > 0 ? readObjectScope({ names }) : NO_OBJECT_SCOPE;
   const bound = pageObjectNames(page);
@@ -576,8 +578,12 @@ const NO_PRESENCE = Object.freeze({ objects: Object.freeze([]) as readonly unkno
  * `sys_approval_request`), and a by-name read answers such a name 404 on every
  * open of the route.
  *
- * In an app whose served item names its package, the names the package list
- * holds are registered and asked nothing more; the others wait for that list.
+ * With a `packageId` (a page or dashboard route, which reads that package's
+ * list anyway), the names the package list holds are registered and asked
+ * nothing more; the others wait for that list. objectstack#41809 — every other
+ * reader passes none: the chrome and the object, form and record routes never
+ * wait for a package list, and a name the entered app's bundle holds is
+ * answered from it.
  * The rest are asked in ONE `GET /meta/object?names=` read, which leaves an
  * absent name out ({@link readDashboardWidgetObjects}'s read,
  * objectstack#29444). One rule for both arms: every reader that asks these
@@ -628,14 +634,15 @@ function servedByName(
  * The objects an app's entries require ({@link appRequiredObjectNames}) that
  * its route asks by name: only those this runtime registers
  * ({@link readObjectPresence}). An entry whose object is absent is hidden by
- * the sidebar's gate, which reads the same presence answer.
+ * the sidebar's gate, which reads the same presence answer. objectstack#41809
+ * — asked of the presence read alone, in a packaged app too, as the gate asks
+ * them: no package list is waited for.
  */
 export function servedRequiredObjectNames(
   readObjectScope: ReadObjectScope,
   app: Record<string, unknown> | undefined,
 ): string[] {
-  const packageId = typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
-  return servedByName(readObjectScope, packageId, [], appRequiredObjectNames(app));
+  return servedByName(readObjectScope, undefined, [], appRequiredObjectNames(app));
 }
 
 /** The names a navigation tree carries under `key` on its entries, at every group depth. */
@@ -765,19 +772,19 @@ export function readAppObjectScope(
     if (!app) return { candidate, scope: null, ready: false, ...NOT_READ };
     const pagesRead = readPages?.();
     if (!pagesRead?.settled) {
-      // objectstack#35455 — in an app that names a package, the package list
-      // starts beside the page list instead of one round trip after it: both
-      // arms that read it (a declared page's objects, and a synthesized page
-      // the bundle can say the related objects of) ask it first, so it is the
-      // same request, earlier. Only the whole-registry arm reads no package
-      // list, and that arm is taken exactly when the bundle answers no
-      // related objects (`readObjectsReferencing` a miss: no bundle, a draft
-      // preview, an object outside the app's navigation). A bundle that is
-      // already a miss starts nothing here. One still on the wire does: should
-      // it then answer a miss with no declared page either, that package list
-      // is one read the registry arm does not use.
-      if (packageId && readObjectsReferencing && readObjectsReferencing(route.objectName).state !== 'miss') {
-        readObjectScope({ packageId });
+      // objectstack#35455 — the route's object starts beside the page list
+      // instead of one round trip after it: both arms that read it (a declared
+      // page, and a synthesized page the bundle can say the related objects
+      // of) ask it first, so it is the same read, earlier. The whole-registry
+      // arm, taken exactly when the bundle answers no related objects, starts
+      // nothing here. objectstack#41809 — by name, never the package list;
+      // and once its definition is in hand (the bundle answers it in this
+      // read), the names its page asks beside it (lookup targets, stream
+      // objects) are asked in the presence read now, with the chrome's names,
+      // rather than in a request of their own once the page list lands.
+      if (readObjectsReferencing && readObjectsReferencing(route.objectName).state !== 'miss') {
+        const def = readObjectScope({ names: [route.objectName] }).objects.find((o: any) => o?.name === route.objectName);
+        if (def) readObjectPresence(readObjectScope, undefined, [...lookupTargetNames(def), ...recordStreamObjectNames(def), RECORD_REACTION_OBJECT]);
       }
       return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ };
     }
@@ -787,24 +794,21 @@ export function readAppObjectScope(
       // derived from every object that points at the record's object, which
       // the app bundle holds for an object the app's navigation reaches. Those
       // are read by name with the route's own names (a bundled object is
-      // answered from the bundle, asked of no route). objectstack#29681 — a
-      // packaged app reads them through its package scope: the package list,
-      // then by name each one it does not hold (an object of another package
-      // that points at the record's). A bundle that cannot say reads the
-      // registry.
+      // answered from the bundle, asked of no route), in a packaged app too
+      // (objectstack#41809). A bundle that cannot say reads the registry.
       const referencing = readObjectsReferencing?.(route.objectName);
       if (referencing?.state === 'pending') return { candidate, scope: PENDING_OBJECT_SCOPE, ready: false, ...NOT_READ };
       if (referencing?.state !== 'hit') return { candidate, scope: null, ready: false, ...NOT_READ };
       return {
         candidate,
-        ...readObjectRouteNames(readObjectScope, app, route.objectName, search, packageId, referencing.value, true),
+        ...readObjectRouteNames(readObjectScope, app, route.objectName, search, referencing.value, true),
       };
     }
     const extra = [route.objectName, ...servedRequiredObjectNames(readObjectScope, app)];
     if (new URLSearchParams(search).has(COMMAND_PALETTE_PARAM)) {
       extra.push(...paletteObjectNames(readObjectScope, app));
     }
-    return { candidate, ...readPageObjectScope(readObjectScope, app, page, extra), routeObjectRefusal: null };
+    return { candidate, ...readPageObjectScope(readObjectScope, app, page, extra, true), routeObjectRefusal: null };
   }
   if (candidate && readObjectScope && route && route.pageName !== undefined) {
     // objectui#12980 — a page route: the app list first (it names the
@@ -824,42 +828,22 @@ export function readAppObjectScope(
     return { candidate, ...readPageObjectScope(readObjectScope, app, pageRead.page, extra), routeObjectRefusal: null };
   }
   if (!candidate || !readObjectScope || !route) return { candidate, scope: null, ready: false, ...NOT_READ };
-  if (!packageId) {
-    // objectstack#29416 — an app with no package: an object's route reads its
-    // names by name through the names-only scope (the route's object, its
-    // lookup targets and the app's `requiresObject` entries), as an app whose
-    // package holds no objects does below. objectstack#29552 — so does the
-    // app's root, with no route object: measured on a production Console, a
-    // console-created app's root read the whole object registry (553 KB on
-    // app-crm) before it landed on its first entry. Until the app list names
-    // the app, nothing is read.
-    if (!app) return { candidate, scope: null, ready: false, ...NOT_READ };
-    return { candidate, ...readObjectRouteNames(readObjectScope, app, route.objectName, search, undefined) };
-  }
-  // The package list first: no name is asked until it has answered.
-  const own = readObjectScope({ packageId });
-  if (!own.settled) {
-    // objectstack#39929 — an object's list reads its object bundle-first, as a
-    // page and a dashboard route read theirs: when the entered app's bundle
-    // holds the route's object, the route draws it without waiting for the
-    // package list, and its first data page leaves one read sooner. The list
-    // still loads beside it, and joins the scope keeping that definition.
-    if (route.objectName && answeredBeforeList(readObjectScope({ packageId, names: [route.objectName] }))) {
-      return { candidate, ...readObjectRouteNames(readObjectScope, app, route.objectName, search, packageId, [], false, true) };
-    }
-    return { candidate, scope: own, ready: false, ...NOT_READ };
-  }
-  // objectui#13046 — a package that holds no objects of its own: an object's
-  // route reads its names by name all the same, below, and so does the app's
-  // root (objectstack#34211): the objects its entries require, never the whole
-  // registry.
-  return { candidate, ...readObjectRouteNames(readObjectScope, app, route.objectName, search, packageId) };
+  // objectstack#29416 — an object's route reads its names by name through the
+  // names-only scope (the route's object, its lookup targets and the app's
+  // `requiresObject` entries). objectstack#29552 — so does the app's root,
+  // with no route object: measured on a production Console, a console-created
+  // app's root read the whole object registry (553 KB on app-crm) before it
+  // landed on its first entry. objectstack#41809 — in an app that names a
+  // package as well: its package list (314 KB on HotCRM) held the objects the
+  // bundle already holds, and held the lookup targets' presence read back a
+  // round trip. Until the app list names the app, nothing is read.
+  if (!app) return { candidate, scope: null, ready: false, ...NOT_READ };
+  return { candidate, ...readObjectRouteNames(readObjectScope, app, route.objectName, search) };
 }
 
 /**
- * An app route's object names, read through the app's package scope
- * (`packageId`) or, in an app with no package, the names-only scope
- * (objectstack#29416): the route's object (`objectName`, none on the app's
+ * An app route's object names, read through the names-only scope
+ * (objectstack#29416; in a packaged app too since objectstack#41809): the route's object (`objectName`, none on the app's
  * root), the objects the app's own navigation and area entries require (the
  * sidebar's capability gate answers from this scope), the navigation's objects
  * while the command palette is open, and the route object's lookup targets.
@@ -876,19 +860,16 @@ function readObjectRouteNames(
   app: Record<string, any> | undefined,
   objectName: string | undefined,
   search: string,
-  packageId: string | undefined,
   relatedNames: readonly string[] = [],
   synthesizedRecordPage = false,
-  /** objectstack#39929 — the package list is still on the wire and the route's object came from the bundle. */
-  bundleFirst = false,
 ): Omit<AppObjectScopeRead, 'candidate'> {
-  // With no package and no name, nothing: the provider reads an empty
-  // names-only ask as the whole registry (objectstack#29552, an app's root).
+  // With no name, nothing: the provider reads an empty names-only ask as the
+  // whole registry (objectstack#29552, an app's root).
   const read = (names: readonly string[]): AppObjectScope =>
-    packageId ? readObjectScope({ packageId, names }) : names.length > 0 ? readObjectScope({ names }) : NO_OBJECT_SCOPE;
+    names.length > 0 ? readObjectScope({ names }) : NO_OBJECT_SCOPE;
   const routeRead = read(objectName ? [objectName] : []);
   const ready =
-    (routeReadDone(routeRead) || (bundleFirst && answeredBeforeList(routeRead))) &&
+    routeReadDone(routeRead) &&
     (relatedNames.length === 0 || routeReadDone(read([...(objectName ? [objectName] : []), ...relatedNames])));
   const routeOutcome = {
     failedNames: failedNamesOf(routeRead),
@@ -913,10 +894,9 @@ function readObjectRouteNames(
   const lookupCandidates = routeDef ? lookupTargetNames(routeDef) : [];
   const streamCandidates = synthesizedRecordPage && routeDef ? recordStreamObjectNames(routeDef) : [];
   const beside = synthesizedRecordPage && routeDef ? [RECORD_REACTION_OBJECT] : [];
-  const served = routeDef ? servedByName(readObjectScope, packageId, names, [...lookupCandidates, ...streamCandidates, ...beside]) : [];
+  const served = routeDef ? servedByName(readObjectScope, undefined, names, [...lookupCandidates, ...streamCandidates, ...beside]) : [];
   const lookups = served.filter((name) => lookupCandidates.includes(name));
   const streamNames = served.filter((name) => streamCandidates.includes(name));
-  if (lookups.length === 0 && streamCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
   // The lookup targets are asked without views, through the same scope as the
   // route's names: a lookup cell links and names its target and reads none of
   // its views, and a target outside the app bundle (`sys_user`) composed with
@@ -926,10 +906,21 @@ function readObjectRouteNames(
   // that read carried, and costs no request of its own (objectstack#35306,
   // `readObjectScope`).
   const readWithoutViews = readObjectScope as ReadNamesWithoutViews;
-  const readNames = (names: readonly string[]) =>
-    packageId ? readWithoutViews({ packageId, names, views: false }) : readWithoutViews({ names, views: false });
+  const readNames = (names: readonly string[]) => readWithoutViews({ names, views: false });
+  // objectstack#41809 — the children the route object's field groups place
+  // (`fieldGroups[].relatedList`): its create and edit forms draw them as
+  // line grids, derived from each child's definition beside the parent's
+  // (`attachInlineSubforms`). Asked the same way, and waited for, so a form
+  // is never drawn without its grid. A failed or absent child settles the wait.
+  const children = routeDef ? groupPlacedChildNames(routeDef).filter((name) => !names.includes(name)) : [];
+  const childRead = children.length > 0 ? readNames(children) : null;
+  const childrenDone =
+    !childRead ||
+    failedNamesOf(childRead).length > 0 ||
+    (childRead.settled && children.every((name) => childRead.missing.includes(name) || first.objects.some((o: any) => o?.name === name)));
+  if (lookups.length === 0 && streamCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
   if (lookups.length > 0) readNames(lookups);
-  if (streamCandidates.length === 0) return { scope: first, ready, ...routeOutcome };
+  if (streamCandidates.length === 0) return { scope: first, ready: ready && childrenDone, ...routeOutcome };
   // objectstack#29878 — the stream objects are asked the same way, once the
   // route's object says it needs them, and the route waits for them: the
   // record view reads them on its first render, where the page payload's ask
@@ -939,14 +930,25 @@ function readObjectRouteNames(
   // object only). objectstack#41809 — the wait is for the presence read's
   // answer, then for the served names it answered (no request of their own)
   // to be in the scope this route hands the view.
-  const { presence, held } = readObjectPresence(readObjectScope, packageId, streamCandidates.filter((name) => !names.includes(name)));
+  const { presence, held } = readObjectPresence(readObjectScope, undefined, streamCandidates.filter((name) => !names.includes(name)));
   const decided = held !== null && routeReadDone(presence as unknown as AppObjectScope);
   const streamRead = streamNames.length > 0 ? readNames(streamNames) : null;
   const streamDone =
     !streamRead ||
     failedNamesOf(streamRead).length > 0 ||
     (streamRead.settled && streamNames.every((name) => first.objects.some((o: any) => o?.name === name)));
-  return { scope: first, ready: ready && decided && streamDone, ...routeOutcome };
+  return { scope: first, ready: ready && childrenDone && decided && streamDone, ...routeOutcome };
+}
+
+/** The child objects `def`'s field groups place (`fieldGroups[].relatedList`: a child name, or `object.field`). */
+function groupPlacedChildNames(def: { fieldGroups?: unknown }): string[] {
+  const groups = Array.isArray(def.fieldGroups) ? def.fieldGroups : [];
+  const out = new Set<string>();
+  for (const group of groups) {
+    const entry = (group as { relatedList?: unknown } | null)?.relatedList;
+    if (typeof entry === 'string' && entry) out.add(entry.split('.')[0]);
+  }
+  return [...out];
 }
 
 /**

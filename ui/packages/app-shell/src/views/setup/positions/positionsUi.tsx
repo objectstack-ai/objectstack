@@ -7,19 +7,39 @@
  */
 
 import * as React from 'react';
-import { Badge, cn } from '@object-ui/components';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  cn,
+} from '@object-ui/components';
+import { Check, Minus } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
 import {
+  adjustmentOf,
+  appDefaultDifferences,
+  isAdjustableSource,
   objectGrantGroups,
   sourceOf,
   systemPermissionCount,
+  type PositionAdjustment,
   type PositionSource,
   type ServedPermissionSet,
   type ServedPosition,
   type SummaryOp,
 } from './positionsModel.js';
 import type { SetupPositionsData } from './useSetupPositions.js';
+import type { AdjustIo } from './positionWrites.js';
+import {
+  ensureCustomizationPackage,
+  fetchListedPackageManifests,
+  listedPackageVersion,
+} from '../../studio-design/packages-io.js';
 
 export interface PositionsContextValue {
   data: SetupPositionsData;
@@ -184,4 +204,130 @@ export function setLabelOf(setsByName: ReadonlyMap<string, ServedPermissionSet>,
 /** A position's display label: its served label, else its name. */
 export function positionLabelOf(position: ServedPosition): string {
   return typeof position.label === 'string' && position.label ? position.label : position.name;
+}
+
+// ─── Phase 2: an app's position adjusted in place (objectstack#41800) ───────
+
+/** What the page knows of a position's adjustment, and whether it offers to adjust it. */
+export interface PositionAdjustState {
+  /** The served adjustment; `null` when the server serves none, or for a position that is not an app's. */
+  adjustment: PositionAdjustment | null;
+  /** The page offers add / remove / restore on the position (an app's, a caller who may author, an adjustment served). */
+  adjustable: boolean;
+  /** The app package that declares the position. */
+  appPackageId: string | null;
+  /** The app's name, as the source badge shows it. */
+  app: string;
+}
+
+export function usePositionAdjust(position: ServedPosition, source: PositionSource): PositionAdjustState {
+  const { canWrite } = usePositionsContext();
+  return positionAdjustState(position, source, canWrite);
+}
+
+/** {@link usePositionAdjust} for a caller that already read the page's write capability. */
+export function positionAdjustState(position: ServedPosition, source: PositionSource, canWrite: boolean): PositionAdjustState {
+  const appPackageId = typeof position._packageId === 'string' && position._packageId ? position._packageId : null;
+  const adjustment = source.kind === 'app' ? adjustmentOf(position) : null;
+  return {
+    adjustment,
+    adjustable: isAdjustableSource(source, canWrite) && adjustment !== null && appPackageId !== null,
+    appPackageId,
+    app: source.kind === 'app' ? source.app : '',
+  };
+}
+
+/**
+ * The extension writes' package reads: the pair is the ensure door's answer,
+ * the app's version the package list's `manifest.version`.
+ */
+export const ADJUST_IO: AdjustIo = {
+  ensurePair: (appPackageId) => ensureCustomizationPackage(appPackageId),
+  appVersion: async (appPackageId) => listedPackageVersion(await fetchListedPackageManifests(), appPackageId),
+};
+
+/** The 「已调整」 mark of the list row and the page header. */
+export function AdjustedBadge({ className, testId = 'position-adjusted' }: { className?: string; testId?: string }): React.ReactElement {
+  const { c } = usePositionsCopy();
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        'whitespace-nowrap border-transparent bg-violet-50 text-2xs font-normal text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+        className,
+      )}
+      data-testid={testId}
+    >
+      {c('adjust.badge')}
+    </Badge>
+  );
+}
+
+/** 「对照应用默认」: two columns, now and the app's default, only the sets that differ. Read-only. */
+export function CompareWithAppDefaultDialog({
+  positionLabel,
+  app,
+  adjustment,
+  onClose,
+}: {
+  positionLabel: string;
+  app: string;
+  adjustment: PositionAdjustment;
+  onClose: () => void;
+}): React.ReactElement {
+  const { c } = usePositionsCopy();
+  const { data } = usePositionsContext();
+  const rows = appDefaultDifferences(adjustment);
+  const mark = (on: boolean) =>
+    on ? <Check className="mx-auto h-4 w-4 text-success" aria-label="✓" /> : <Minus className="mx-auto h-3.5 w-3.5 text-muted-foreground" aria-label="—" />;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg" data-testid="position-compare-dialog">
+        <DialogHeader>
+          <DialogTitle>{c('compare.title', { position: positionLabel })}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">{c('compare.intro', { app })}</p>
+        {rows.length === 0 ? (
+          <p className="text-sm" data-testid="position-compare-none">
+            {c('compare.none')}
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm" data-testid="position-compare-table">
+              <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">{c('compare.colSet')}</th>
+                  <th className="px-3 py-2 text-center font-medium">{c('compare.colNow')}</th>
+                  <th className="px-3 py-2 text-center font-medium">{c('compare.colDefault')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.name} className="border-t" data-testid="position-compare-row" data-set={row.name}>
+                    <td className="px-3 py-2">
+                      <div className="font-medium">{setLabelOf(data.setsByName, row.name)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {row.now ? c('sets.state.added') : c('compare.removedByOrg')}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2" data-testid="position-compare-now" data-on={row.now ? 'yes' : 'no'}>
+                      {mark(row.now)}
+                    </td>
+                    <td className="bg-violet-50/60 px-3 py-2 dark:bg-violet-950/30" data-testid="position-compare-default" data-on={row.appDefault ? 'yes' : 'no'}>
+                      {mark(row.appDefault)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} data-testid="position-compare-close">
+            {c('compare.close')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }

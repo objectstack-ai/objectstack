@@ -237,8 +237,6 @@ export {
 
 // ─── Core Automation Engine ─────────────────────────────────────────
 
-
-
 export class AutomationEngine implements IAutomationService {
     /**
      * ADR-0044: maximum times a single node may be (re-)entered at the top
@@ -396,6 +394,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.refuseUnderReachingCallers(...a),
             (...a) => this.enablement.rejudgeSubflowCallers(...a),
             (...a) => this.enablement.describeUnboundReason(...a),
+            () => this.slots,
         );
         this.enablement = new EnablementModule(
             this.collaborators,
@@ -1244,20 +1243,21 @@ export class AutomationEngine implements IAutomationService {
      *   comes from: the automation plugin's arming steps hand the precedence
      *   winner's classification (`resolveFlowPrecedence`) — `package` for the
      *   loader's own body, `override` for the shipping package's declared
-     *   `.custom` override, `runtime` for an environment-authored row. Absent,
-     *   the body is the caller's own — a write door's request body — and arms
-     *   as `runtime`, unless it IS the parsed body this engine armed (a door
-     *   putting back the definition it held), which keeps the arm it had.
-     *   {@link armedFlowPackage} reads it.
-     * @param options [#39282] `posture`, `strict` when omitted: the definition
-     *   is refused for every rule, as at a write door. The automation plugin's
-     *   arming steps pass `at-rest` for a body already published or stored, which
-     *   arms past the rules of `AT_REST_TOLERATED_RULES` with findings, warned
-     *   once and served on {@link getFlowRegistration}.
+     *   `.custom` override, `runtime` for an environment-authored row. Absent, the body is the
+     *   caller's own — a write door's request body — and arms as `runtime`, unless it IS the parsed
+     *   body this engine armed (a door putting back the definition it held), which keeps the arm it
+     *   had. {@link armedFlowPackage} reads it.
+     * @param options [#39282] `posture`, `strict` when omitted: the definition is refused for every rule,
+     *   as at a write door. The automation plugin's arming steps pass `at-rest` for a body already
+     *   published or stored, which arms past the rules of `AT_REST_TOLERATED_RULES` with findings,
+     *   warned once and served on {@link getFlowRegistration}.
      */
     registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
         return this.catalog.registerFlow(name, definition, armedFrom, options);
     }
+
+    /** [#41942] {@link registerFlow}'s verdict on a write door's body, registering nothing; contract: `FlowCatalogModule.judgeFlowWrite`. */
+    judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }
 
     /**
      * Unregister a flow — the `IAutomationService` removal door, which the

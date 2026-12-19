@@ -87,6 +87,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
+import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
 
 /** The body of `ObjectStackProtocolImplementation#packagelessLayeredReadRefusal`; the method's docblock there is its contract. */
 export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>, request: {
@@ -590,6 +591,10 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // resolution read one: what {@link declinesStoredRow} judges a shipped
     // flow name's declared override on.
     let overlayRow: ServedOverrideRow | undefined;
+    // [#41347] …and kept when the exact-address step below stops serving it:
+    // the row a delete at this read's address removes, when it stands there
+    // ({@link servedLockState}).
+    let storedRow: ServedOverrideRow | undefined;
     // [#32407] The package the served-row resolution read `overlay` as: the
     // declared override's base, else the row's own column.
     let overlayBinding: unknown;
@@ -643,6 +648,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         if (served && servedItem !== undefined) {
             const rec = served.row;
             overlayRow = rec as ServedOverrideRow;
+            storedRow = overlayRow;
             overlayBinding = served.overrideOf ?? (rec as { package_id?: unknown }).package_id;
             overlay = servedItem;
             overlayScope = 'env';
@@ -1003,7 +1009,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // [#34402] …at the address this read names ({@link servedLockState}).
     const lockState = host.servedLockState(
         request.type, request.name, code ?? overlay ?? {}, artifactBacked, itemLock,
-        overlay !== null && overlay !== undefined && !orphaned, request.packageId,
+        overlay !== null && overlay !== undefined && !orphaned, request.packageId, storedRow,
     );
 
     // [#8154] The per-type credential redaction, on the ONE read exit
@@ -1038,6 +1044,16 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // [#29814] …and the draft layer, by the same reasoning: redaction
     // subtracts a credential and nothing else.
     const servedDraft = draft === undefined ? undefined : redactMetadataItem(request.type, draft);
+    // A host's read advisor ({@link withLayeredReadAdvisories}), asked per call
+    // on the body served as `effective`, at the package the envelope names:
+    // warnings only, as `getMetaItem` serves them for the same item.
+    const advisedDiagnostics = await withLayeredReadAdvisories(
+        host.getServicesRegistry?.(),
+        request,
+        servedEffective,
+        lockState.packageId ?? request.packageId ?? null,
+        _diagnostics,
+    );
 
     return {
         type: request.type,
@@ -1048,7 +1064,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         overlayScope,
         effective: servedEffective,
         ...(servedDraft !== undefined ? { draft: servedDraft } : {}),
-        ...(_diagnostics ? { _diagnostics } : {}),
+        ...(advisedDiagnostics ? { _diagnostics: advisedDiagnostics } : {}),
         lock: lockState.lock,
         ...(lockState.lockReason !== undefined ? { lockReason: lockState.lockReason } : {}),
         ...(lockState.lockSource !== undefined ? { lockSource: lockState.lockSource } : {}),

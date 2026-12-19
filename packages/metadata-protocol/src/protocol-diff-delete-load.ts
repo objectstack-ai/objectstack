@@ -72,6 +72,7 @@ import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
@@ -853,6 +854,28 @@ export class ProtocolDiffDeleteLoadFacet {
                     if (holderRefusal) {
                         addressRefusal = holderRefusal;
                         throw addressRefusal;
+                    }
+                    // [#41357, #34402 ruling A 7666203447, ADR-0150 D3] …and the
+                    // holders the read naming no package counts beside a
+                    // package's OWN stored item of a name another enabled
+                    // package ships ({@link ownItemHoldersRefusal}, the plain
+                    // read's judgment): two holders, refused naming each, never
+                    // the one row removed. The judgment above asks the registry
+                    // alone, and an environment kernel whose registry does not
+                    // take its stored rows never registers that row, so it
+                    // counted the shipper alone and the delete removed the
+                    // package's own item while the read refused it. Active rows
+                    // only, as the read reads them; a draft discard answers as
+                    // before.
+                    if (targetState === 'active') {
+                        const ownItems = await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
+                        if (ownItems) {
+                            addressRefusal = packagelessAddressAmbiguityRefusal(
+                                'delete', request.type, request.name,
+                                ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
+                            );
+                            throw addressRefusal;
+                        }
                     }
                 }
                 // [#33904, ADR-0150 D4, ruling 6942962369] A delete naming no
