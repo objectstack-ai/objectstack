@@ -26,7 +26,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/platform-objects/metadata';
 import { SysMetadataCommitObject } from '@objectstack/metadata-core';
 import { bindSecurityCatalogReader, createSecurityCatalogReader } from '@objectstack/core';
-import { HttpDispatcher, type HttpProtocolContext } from '../http-dispatcher.js';
+import { HttpDispatcher, type HttpProtocolContext } from '../../http-dispatcher.js';
 
 export const TEST_PACKAGE_ID = 'objectstack-test';
 export const CRM = 'com.example.crm';

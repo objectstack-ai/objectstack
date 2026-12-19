@@ -12,7 +12,7 @@
  * - Rule 3: a `sys_` object row may not be ADDED to an app's set; one the app
  *   set already ships may be adjusted.
  *
- * The rig is `permission-set-adjustment.testkit.ts`.
+ * The rig is `__fixtures__/permission-set-adjustment-rig.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
@@ -21,7 +21,7 @@ import { PermissionSetAdjustmentAnswerSchema } from '@objectstack/spec/security'
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, SHOWCASE, SHOWCASE_PAIR, ADMIN, DELEGATE, ORG,
-} from './permission-set-adjustment.testkit.js';
+} from './__fixtures__/permission-set-adjustment-rig.js';
 
 beforeAll(useRigHome);
 afterAll(dropRigHome);

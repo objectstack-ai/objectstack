@@ -10,7 +10,7 @@
  * The business case (S15): the CRM's sales users may export accounts; the
  * customer's administrator unticks that one box. The row stores that one
  * cell, every sales user is refused account export at once, and the history
- * records who did it and why. The rig is `permission-set-adjustment.testkit.ts`.
+ * records who did it and why. The rig is `__fixtures__/permission-set-adjustment-rig.ts`.
  *
  * Refusals assert the envelope (`code` + `status`) and that no row was left.
  */
@@ -21,7 +21,7 @@ import { PermissionSetAdjustmentAnswerSchema } from '@objectstack/spec/security'
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, CRM, CRM_PAIR, ADMIN,
-} from './permission-set-adjustment.testkit.js';
+} from './__fixtures__/permission-set-adjustment-rig.js';
 
 beforeAll(useRigHome);
 afterAll(dropRigHome);
