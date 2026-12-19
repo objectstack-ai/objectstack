@@ -14,9 +14,10 @@
  * object's fields, or remove the dimension"): advice that, followed, deletes
  * the column re-enabling P is meant to bring back. The sentence naming P
  * tells its caller the field exists, so it is served only to a caller the
- * security service admits to that withheld field
- * (`getMetadataReadableWithheldFields`, the gate the object schema's
- * `_withheldFields` entries pass); every other caller keeps the typo
+ * security service admits both to the object that owns the field
+ * (`canReadObject`) and to that withheld field
+ * (`getMetadataReadableWithheldFields`), the two answers the object schema
+ * keeps a `_withheldFields` entry by; every other caller keeps the typo
  * sentence. Pinned here, on a REAL `ObjectQL` engine over a real `SqlDriver`
  * (SQLite) with a real `SchemaRegistry` package disable, through
  * `AnalyticsServicePlugin`'s own wiring, both strategies:
@@ -32,6 +33,13 @@
  *     not admit (an answer without the field, `undefined`, a throw, a service
  *     without the member) keep the same envelope and the typo sentence, and
  *     name no package;
+ *   - THE OBJECT PIN: a caller admitted to the withheld field but not to the
+ *     object that owns it is told no package either;
+ *   - THE PER-FIELD AND CONTEXT PINS: the security double answers per caller
+ *     and per field, so a caller admitted to one withheld field and not to
+ *     another is told the package for the first alone, every question is
+ *     asked with the context the door was handed, and another caller on the
+ *     same reads keeps the typo sentence;
  *   - REFUSING CONTROL: with P off, a misspelt field keeps the typo sentence
  *     and names no package, for an admitted caller too;
  *   - CONTROL: with P on, every one of those queries is served.
@@ -59,6 +67,8 @@ const STRATEGIES = [
 ] as const;
 
 const CONTEXT = { userId: 'u_member', permissions: ['member_default'] } as ExecutionContext;
+/** A second caller, who may read every object and is told of no withheld field. */
+const OTHER = { userId: 'u_other', permissions: ['member_default'] } as ExecutionContext;
 
 /** How the security double answers `getMetadataReadableWithheldFields`. */
 type WithheldAdmission = 'admit' | 'refuse' | 'undefined' | 'throw' | 'absent';
@@ -113,6 +123,12 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
   let engine: ObjectQL;
   let service: AnalyticsService;
   let admission: WithheldAdmission = 'admit';
+  /** The withheld fields {@link CONTEXT} is told of under `'admit'`: all of them, or these. */
+  let fieldGrant: 'all' | readonly string[] = 'all';
+  /** The objects {@link CONTEXT} may not read. */
+  let objectRefused: readonly string[] = [];
+  /** Every question the security double was asked, with the context it was asked with. */
+  const questions: Array<{ ask: string; object: string; context: unknown }> = [];
 
   beforeAll(async () => {
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any);
@@ -146,13 +162,27 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     // Every caller may read every served field: the refusal below is the
     // package's, not a permission's.
     const fieldsOf = async (object: string) => Object.keys(engine.registry.getObject(object)?.fields ?? {});
-    const base = { canReadObject: async () => true, getReadableFields: fieldsOf, getQueryableFields: fieldsOf, getReadFilter: async () => undefined };
-    // The withheld-field disclosure answer, per `admission`: every withheld
-    // name of the object, none, `undefined`, a throw, or no member at all.
-    const withheldNames = async (object: string) => {
+    const userOf = (context: unknown) => (context as { userId?: unknown } | undefined)?.userId;
+    // The object read admission answers by the context it is handed: a caller
+    // it does not know (no context, another one) reads nothing, and CONTEXT
+    // reads every object but `objectRefused`.
+    const canReadObject = async (object: string, context?: unknown) => {
+      questions.push({ ask: 'canReadObject', object, context });
+      if (userOf(context) === OTHER.userId) return true;
+      return userOf(context) === CONTEXT.userId && !objectRefused.includes(object);
+    };
+    const base = { canReadObject, getReadableFields: fieldsOf, getQueryableFields: fieldsOf, getReadFilter: async () => undefined };
+    // The withheld-field disclosure answer, per `admission` and per field: for
+    // CONTEXT alone, every withheld name of the object (or `fieldGrant`'s),
+    // none, `undefined`, a throw, or no member at all; any other context is
+    // told of none.
+    const withheldNames = async (object: string, context?: unknown) => {
+      questions.push({ ask: 'getMetadataReadableWithheldFields', object, context });
       if (admission === 'throw') throw new Error('security service unavailable');
       if (admission === 'undefined') return undefined;
-      return admission === 'admit' ? Object.keys(engine.registry.getWithheldExtensionFields(object)) : [];
+      if (admission !== 'admit' || userOf(context) !== CONTEXT.userId) return [];
+      const names = Object.keys(engine.registry.getWithheldExtensionFields(object));
+      return fieldGrant === 'all' ? names : names.filter((n) => fieldGrant.includes(n));
     };
     const security = new Proxy(base as Record<string, unknown>, {
       get: (target, key) => (key === 'getMetadataReadableWithheldFields' ? (admission === 'absent' ? undefined : withheldNames) : target[key as string]),
@@ -175,41 +205,55 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
   const disable = () => { engine.registry.disablePackage(P); };
   const enable = () => { engine.registry.enablePackage(P); };
 
+  type Read = [read: string, call: (context: ExecutionContext) => Promise<unknown>, envelope: Record<string, unknown>, withheld: string];
+
   /** Each query over a withheld field, with the field and the request key its refusal names. */
-  const withheldReads: Array<[string, () => Promise<unknown>, { field: string; object: string; param: string }]> = [
-    ['dataset dimension', () => service.queryDataset(EXPENSES, { measures: ['row_count'], dimensions: ['project'] }, CONTEXT), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
-    ['dataset measure', () => service.queryDataset(EXPENSES, { measures: ['hours'] }, CONTEXT), { field: 'crm_hours', object: EXPENSE, param: 'measures' }],
-    ['dataset runtime filter', () => service.queryDataset(EXPENSES, { measures: ['row_count'], runtimeFilter: { crm_project: 'apollo' } } as any, CONTEXT), { field: 'crm_project', object: EXPENSE, param: 'where' }],
-    ['relationship-path dimension', () => service.queryDataset(TRIPS, { measures: ['row_count'], dimensions: ['project'] }, CONTEXT), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
-    ['cube door, inferred dimension', () => service.query({ cube: EXPENSE, measures: [`${EXPENSE}.count`], dimensions: [`${EXPENSE}.crm_project`] }, CONTEXT), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
-    ['cube door, SQL echo', () => service.generateSql({ cube: EXPENSE, measures: [`${EXPENSE}.count`], dimensions: [`${EXPENSE}.crm_project`] }, CONTEXT), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
+  const withheldReads: Array<[string, (context: ExecutionContext) => Promise<unknown>, { field: string; object: string; param: string }]> = [
+    ['dataset dimension', (c) => service.queryDataset(EXPENSES, { measures: ['row_count'], dimensions: ['project'] }, c), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
+    ['dataset measure', (c) => service.queryDataset(EXPENSES, { measures: ['hours'] }, c), { field: 'crm_hours', object: EXPENSE, param: 'measures' }],
+    ['dataset runtime filter', (c) => service.queryDataset(EXPENSES, { measures: ['row_count'], runtimeFilter: { crm_project: 'apollo' } } as any, c), { field: 'crm_project', object: EXPENSE, param: 'where' }],
+    ['relationship-path dimension', (c) => service.queryDataset(TRIPS, { measures: ['row_count'], dimensions: ['project'] }, c), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
+    ['cube door, inferred dimension', (c) => service.query({ cube: EXPENSE, measures: [`${EXPENSE}.count`], dimensions: [`${EXPENSE}.crm_project`] }, c), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
+    ['cube door, SQL echo', (c) => service.generateSql({ cube: EXPENSE, measures: [`${EXPENSE}.count`], dimensions: [`${EXPENSE}.crm_project`] }, c), { field: 'crm_project', object: EXPENSE, param: 'dimensions' }],
   ];
 
   /** The reads through the relationship field P adds, with the envelope each refusal keeps. */
-  const withheldHops: Array<[string, () => Promise<unknown>, Record<string, unknown>]> = [
-    ['dataset include', () => service.queryDataset(FIRST_TRIPS, { measures: ['row_count'], dimensions: ['trip'] }, CONTEXT), { code: 'DATASET_INVALID', status: 400 }],
-    ['cube door, relationship hop', () => service.query({ cube: EXPENSE, measures: [`${EXPENSE}.count`], dimensions: [`${EXPENSE}.crm_first_trip.title`] }, CONTEXT), { code: 'INVALID_FIELD', status: 400, field: 'crm_first_trip', object: EXPENSE, param: 'dimensions' }],
+  const withheldHops: Read[] = [
+    ['dataset include', (c) => service.queryDataset(FIRST_TRIPS, { measures: ['row_count'], dimensions: ['trip'] }, c), { code: 'DATASET_INVALID', status: 400 }, 'crm_first_trip'],
+    ['cube door, relationship hop', (c) => service.query({ cube: EXPENSE, measures: [`${EXPENSE}.count`], dimensions: [`${EXPENSE}.crm_first_trip.title`] }, c), { code: 'INVALID_FIELD', status: 400, field: 'crm_first_trip', object: EXPENSE, param: 'dimensions' }, 'crm_first_trip'],
   ];
 
-  /** Every read the disclosure judges, each with the envelope its refusal keeps whoever asks. */
-  const everyRead = (): Array<[string, () => Promise<unknown>, Record<string, unknown>]> => [
-    ...withheldReads.map(([read, call, envelope]) => [read, call, { code: 'INVALID_FIELD', status: 400, ...envelope }] as [string, () => Promise<unknown>, Record<string, unknown>]),
+  /** Every read the disclosure judges, each with the envelope its refusal keeps whoever asks and the withheld field it is about. */
+  const everyRead = (): Read[] => [
+    ...withheldReads.map(([read, call, envelope]): Read => [read, call, { code: 'INVALID_FIELD', status: 400, ...envelope }, envelope.field]),
     ...withheldHops,
   ];
 
-  /** Each read's refusal with P off for a caller answered `as`. */
-  async function refusalsWithPOff(as: WithheldAdmission): Promise<Record<string, any>> {
+  /** Each read's refusal with P off for a caller answered `as`, asked as `context`. */
+  async function refusalsWithPOff(as: WithheldAdmission, context: ExecutionContext = CONTEXT): Promise<Record<string, any>> {
     admission = as;
     disable();
     try {
       const answers: Record<string, any> = {};
-      for (const [read, call] of everyRead()) answers[read] = await outcome(call);
+      for (const [read, call] of everyRead()) answers[read] = await outcome(() => call(context));
       return answers;
     } finally {
       enable();
       admission = 'admit';
     }
   }
+
+  /** The package sentence, and the typo one beside it. */
+  const expectPackageSentence = (message: string, read: string) => {
+    expect(message, read).toContain(`which package '${P}' adds to object '${EXPENSE}'. That package is disabled`);
+    expect(message, read).toContain(`Re-enabling package '${P}' restores it`);
+    expect(message, read).not.toMatch(/known fields|check the spelling|remove the|does not (have|exist)/i);
+  };
+  const expectTypoSentence = (message: string, read: string) => {
+    expect(message, read).toMatch(/does not (have|exist)/);
+    expect(message, read).not.toContain(P);
+    expect(message, read).not.toMatch(/withheld|disabled|re-enabl/i);
+  };
 
   /** `answer`'s envelope keys, the ones `envelope` names. */
   const envelopeOf = (answer: Record<string, unknown>, envelope: Record<string, unknown>) =>
@@ -220,9 +264,7 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     for (const [read, , envelope] of everyRead()) {
       const answer = answers[read];
       expect({ read, ...envelopeOf(answer, envelope) }).toEqual({ read, ...envelope });
-      expect(answer.message, read).toContain(`which package '${P}' adds to object '${EXPENSE}'. That package is disabled`);
-      expect(answer.message, read).toContain(`Re-enabling package '${P}' restores it`);
-      expect(answer.message, read).not.toMatch(/known fields|check the spelling|remove the|does not (have|exist)/i);
+      expectPackageSentence(answer.message, read);
     }
   });
 
@@ -233,12 +275,68 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
       for (const [read, , envelope] of everyRead()) {
         const answer = answers[read];
         expect({ read, ...envelopeOf(answer, envelope) }).toEqual({ read, ...envelope });
-        expect(answer.message, read).toMatch(/does not (have|exist)/);
-        expect(answer.message, read).not.toContain(P);
-        expect(answer.message, read).not.toMatch(/withheld|disabled|re-enabl/i);
+        expectTypoSentence(answer.message, read);
       }
     },
   );
+
+  /** Where the object's own read admission speaks before any field gate, and answers for itself. */
+  const READ_ADMISSION_FIRST = new Set(['relationship-path dimension', 'cube door, relationship hop']);
+
+  it('THE OBJECT PIN: with P off, a caller admitted to the withheld field but not to the object that owns it is told no package', async () => {
+    objectRefused = [EXPENSE];
+    try {
+      const answers = await refusalsWithPOff('admit');
+      for (const [read, , envelope] of everyRead()) {
+        const answer = answers[read];
+        if (READ_ADMISSION_FIRST.has(read)) {
+          // The door's object read admission refuses ahead of these gates.
+          expect({ read, code: answer.code, status: answer.status, object: answer.object }).toEqual({ read, code: 'PERMISSION_DENIED', status: 403, object: EXPENSE });
+          expect(answer.message, read).not.toContain(P);
+          continue;
+        }
+        expect({ read, ...envelopeOf(answer, envelope) }).toEqual({ read, ...envelope });
+        expectTypoSentence(answer.message, read);
+      }
+    } finally {
+      objectRefused = [];
+    }
+  });
+
+  it('THE PER-FIELD PIN: with P off, a caller admitted to one withheld field and not another is told the package for the first alone', async () => {
+    fieldGrant = ['crm_project'];
+    try {
+      const answers = await refusalsWithPOff('admit');
+      const told = everyRead().filter(([, , , withheld]) => withheld === 'crm_project').map(([read]) => read);
+      const notTold = everyRead().filter(([, , , withheld]) => withheld !== 'crm_project').map(([read]) => read);
+      expect(told.length > 0 && notTold.length > 0).toBe(true);
+      for (const [read, , envelope] of everyRead()) {
+        const answer = answers[read];
+        expect({ read, ...envelopeOf(answer, envelope) }).toEqual({ read, ...envelope });
+        if (told.includes(read)) expectPackageSentence(answer.message, read);
+        else expectTypoSentence(answer.message, read);
+      }
+    } finally {
+      fieldGrant = 'all';
+    }
+  });
+
+  it('THE CONTEXT PIN: with P off, every disclosure question is asked with the context the door was handed, and another caller keeps the typo sentence', async () => {
+    questions.length = 0;
+    await refusalsWithPOff('admit');
+    const asked = questions.filter((q) => q.ask === 'getMetadataReadableWithheldFields');
+    expect(asked.length).toBe(everyRead().length);
+    for (const q of questions) expect(q.context, `${q.ask}(${q.object})`).toBe(CONTEXT);
+
+    questions.length = 0;
+    const answers = await refusalsWithPOff('admit', OTHER);
+    for (const q of questions) expect(q.context, `${q.ask}(${q.object})`).toBe(OTHER);
+    for (const [read, , envelope] of everyRead()) {
+      const answer = answers[read];
+      expect({ read, ...envelopeOf(answer, envelope) }).toEqual({ read, ...envelope });
+      expectTypoSentence(answer.message, read);
+    }
+  });
 
   it('REFUSING CONTROL: with P off, a misspelt field keeps the typo refusal and names no package', async () => {
     disable();
@@ -255,7 +353,7 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
   it('CONTROL: with P on, every one of those reads is served', async () => {
     enable();
     for (const [read, call] of everyRead()) {
-      const answer = await outcome(call);
+      const answer = await outcome(() => call(CONTEXT));
       expect(answer.code, `${read}: ${JSON.stringify(answer)}`).toBeUndefined();
       expect(answer.rows ?? answer.sql, read).toBeDefined();
     }

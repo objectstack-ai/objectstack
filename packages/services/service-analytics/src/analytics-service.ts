@@ -488,10 +488,11 @@ function assertWhereMemberIsFieldName(cube: Cube, member: string): void {
  * The gate throws its own typo refusal with this carried beside it, never in
  * it ({@link carryWithheldDisclosure}), because the gate is synchronous and
  * cannot ask who the caller is. The public door that runs the gates swaps the
- * sentence in only for a caller the security service admits to that withheld
- * field ({@link AnalyticsService.discloseWithheldField}); every other caller
- * keeps the typo sentence, which is the answer a field that does not exist
- * gets, so it is not told the field exists.
+ * sentence in only for a caller admitted both to the object that owns the
+ * field and to that withheld field, the two answers the object schema keeps a
+ * `_withheldFields` entry by ({@link AnalyticsService.discloseWithheldField});
+ * every other caller keeps the typo sentence, which is the answer a field that
+ * does not exist gets, so it is not told the field exists.
  */
 interface WithheldFieldDisclosure {
   readonly object: string;
@@ -1344,9 +1345,10 @@ export interface AnalyticsServiceConfig {
    * the served object lacks, to say WHY: the refusal stays `INVALID_FIELD` /
    * 400 (the data door's answer for the same field; `DATASET_INVALID` / 400
    * for a dataset `include` that walks such a relationship field), and, for a
-   * caller {@link getMetadataReadableWithheldFields} admits to that field, its
-   * sentence names the disabled package and the re-enable that restores the
-   * read instead of calling a real field a typo. Absent, answering no entry
+   * caller admitted to the object ({@link admitObjectRead}) and to that field
+   * ({@link getMetadataReadableWithheldFields}), its sentence names the
+   * disabled package and the re-enable that restores the read instead of
+   * calling a real field a typo. Absent, answering no entry
    * for the field, or throwing, the refusal keeps its typo sentence. The
    * production bridge in `plugin.ts` wires it from the data engine's registry.
    */
@@ -1354,14 +1356,18 @@ export interface AnalyticsServiceConfig {
   /**
    * Which of the fields a disabled package withholds from `objectName` may be
    * DISCLOSED to the caller — the security service's
-   * `getMetadataReadableWithheldFields`, the same answer the object-schema
-   * projection keeps a `_withheldFields` entry by. The refusal sentence that
-   * names the package ({@link getWithheldExtensionFields}) tells its caller
-   * the field exists, so it is served only to a caller this answer names the
-   * field for. Fails CLOSED, as that projection does: absent, `undefined`, an
-   * answer without the field, or a throw, and the caller gets the typo
-   * sentence, the answer a field that does not exist gets. MAY be async. The
-   * production bridge in `plugin.ts` wires it from the `security` service.
+   * `getMetadataReadableWithheldFields`, one of the two answers the
+   * object-schema projection keeps a `_withheldFields` entry by. The other is
+   * the caller's read admission to the object, which the service asks of
+   * {@link admitObjectRead}. The refusal sentence that names the package
+   * ({@link getWithheldExtensionFields}) tells its caller the field exists, so
+   * it is served only to a caller this answer names the field for AND whom
+   * `admitObjectRead` admits to the object that owns it. Fails CLOSED, as that
+   * projection does: either member absent, `undefined`, an answer without the
+   * field, an object admission that is not `true`, or a throw from either, and
+   * the caller gets the typo sentence, the answer a field that does not exist
+   * gets. MAY be async. The production bridge in `plugin.ts` wires both from
+   * the `security` service.
    */
   getMetadataReadableWithheldFields?: (objectName: string, context?: ExecutionContext) => Promise<readonly string[] | undefined> | readonly string[] | undefined;
   /**
@@ -2906,12 +2912,13 @@ export class AnalyticsService implements IAnalyticsService {
   /**
    * Rethrow `error`. When a field gate refused a field a DISABLED package
    * withholds ({@link WithheldFieldDisclosure}), its sentence becomes the one
-   * naming that package, but only for a caller the security service admits to
-   * that withheld field ({@link AnalyticsServiceConfig.getMetadataReadableWithheldFields}),
-   * the gate main's `_withheldFields` projection asks. Every other caller, and
-   * every caller when that answer is absent, `undefined` or throws, keeps the
-   * typo sentence a field that does not exist gets: it is not told the field
-   * exists. The envelope (`code`, `status`, `field`, `object`, `param`, the
+   * naming that package, but only for a caller admitted both to the object
+   * that owns the field ({@link AnalyticsServiceConfig.admitObjectRead}) and
+   * to that withheld field ({@link AnalyticsServiceConfig.getMetadataReadableWithheldFields}),
+   * the two answers main's `_withheldFields` projection keeps an entry by.
+   * Every other caller, and every caller when either answer is absent, is not
+   * an admission or throws, keeps the typo sentence a field that does not
+   * exist gets: it is not told the field exists. The envelope (`code`, `status`, `field`, `object`, `param`, the
    * member key) is the gate's either way. Asked at each public door that runs
    * the gates ({@link query}, {@link queryDataset}, {@link generateSql}), so
    * the gates stay synchronous and the question is asked only on a refusal.
@@ -2921,20 +2928,32 @@ export class AnalyticsService implements IAnalyticsService {
       ? (error as Error & { [WITHHELD_FIELD_DISCLOSURE]?: WithheldFieldDisclosure })[WITHHELD_FIELD_DISCLOSURE]
       : undefined;
     if (disclosure) {
-      // Judged once: a door nested in another (a dataset's sub-query) passes it on unchanged.
+      // Judged once, here: taken off before the question is asked, so a caller
+      // further out that catches this refusal and rethrows it through a door
+      // of its own cannot have it judged again, and the verdict served is the
+      // one reached for this door's caller.
       delete (error as Error & { [WITHHELD_FIELD_DISCLOSURE]?: WithheldFieldDisclosure })[WITHHELD_FIELD_DISCLOSURE];
       if (await this.withheldFieldDisclosable(disclosure, context)) (error as Error).message = disclosure.message;
     }
     throw error;
   }
 
-  /** Whether the security service admits `context` to the withheld field `disclosure` names. Fails closed. */
+  /**
+   * Whether `context` may be told the withheld field `disclosure` names exists:
+   * the two answers `resolveObjectSchemaMaskPosture` (`@objectstack/metadata-core`)
+   * keeps a `_withheldFields` entry by, both asked for the object that owns the
+   * field. The field's withheld readability first, then the object's read
+   * admission, in that order as there. Fails closed on each: a member absent,
+   * an answer that is not an array naming the field or not `true`, a throw.
+   */
   private async withheldFieldDisclosable(disclosure: WithheldFieldDisclosure, context: ExecutionContext | undefined): Promise<boolean> {
-    const ask = this.metadataReadableWithheldFields;
-    if (!ask) return false;
+    const askField = this.metadataReadableWithheldFields;
+    const askObject = this.readAdmissionProvider;
+    if (!askField || !askObject) return false;
     try {
-      const admitted = await ask(disclosure.object, context);
-      return Array.isArray(admitted) && admitted.includes(disclosure.field);
+      const fields = await askField(disclosure.object, context);
+      if (!Array.isArray(fields) || !fields.includes(disclosure.field)) return false;
+      return (await askObject(disclosure.object, context)) === true;
     } catch {
       return false;
     }

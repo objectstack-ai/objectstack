@@ -876,7 +876,8 @@ export async function judgeRuntimeAuthoringRules(
         // refused, and re-enabling the package serves the field again with no
         // write. Judged against the served objects, every save of such a body
         // (a label rename) was refused as a typo for as long as the package
-        // stayed off: `dataset-field-unknown` (a dimension or measure field),
+        // stayed off: `dataset-field-unknown` (a dimension or measure field,
+        // or a duration measure's `from` / `to`),
         // `dataset-filter-field-unknown` (a dataset or measure filter key),
         // `dataset-include-unknown` (an `include` path),
         // `report-filter-field-unknown`, `widget-filter-field-unknown` and
@@ -889,7 +890,9 @@ export async function judgeRuntimeAuthoringRules(
         // with the package on. A name no contributor declares is still
         // unknown, except a leaf past a hop into an object this snapshot does
         // not carry (the disabled package's own object), which the path
-        // resolver leaves unjudged, as it does for any such hop. The fold's own
+        // resolver leaves unjudged, as it does for any such hop. A duration
+        // measure's `from` / `to` has no answer at the query from this
+        // change: no analytics field gate judges those two columns. The fold's own
         // reason for leaving every other type out stands: a flow, a formula or
         // a validation rule written while the package is off would read or
         // write a value the served object does not carry. (The helper's own

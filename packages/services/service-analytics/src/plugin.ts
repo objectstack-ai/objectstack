@@ -1846,13 +1846,16 @@ export class AnalyticsServicePlugin implements Plugin {
           ? (read.call(registry, objectName) as Readonly<Record<string, { packageId: string }>> | undefined)
           : undefined;
       },
-      // …and whether THIS caller may be told such a field exists: the security
-      // service's `getMetadataReadableWithheldFields`, the gate the object
-      // schema's `_withheldFields` entries pass. Resolved per call, as the
-      // other security bridges are. A lookup that throws, a service without
-      // the member, or any answer it does not give is "not admitted": the
-      // query is refused either way, and only the package sentence is kept
-      // back, so nothing here may refuse in its place.
+      // …and whether THIS caller may be told such a field exists. The object
+      // schema keeps a `_withheldFields` entry by two answers of the security
+      // service, and the service asks both, for the object that owns the
+      // field: this one, `getMetadataReadableWithheldFields`, and the object's
+      // read admission, `admitObjectRead` above (its `canReadObject`, or
+      // `explain` where it has none). Resolved per call, as the other security
+      // bridges are. A lookup that throws, a service without the member, or
+      // any answer it does not give is "not admitted": the query is refused
+      // either way, and only the package sentence is kept back, so nothing
+      // here may refuse in its place.
       getMetadataReadableWithheldFields: async (objectName: string, context?: ExecutionContext) => {
         let svc: { getMetadataReadableWithheldFields?(object: string, context?: ExecutionContext): Promise<string[] | undefined> } | undefined;
         try {
