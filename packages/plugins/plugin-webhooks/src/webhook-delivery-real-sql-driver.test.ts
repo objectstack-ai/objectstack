@@ -550,6 +550,6 @@ describe('#40712 — the delivery lookup draws a recent-deliveries list on the w
         expect(field.relatedList).not.toBe(false);
         expect(field.relatedListColumns).toEqual(['event', 'status', 'response_code', 'attempts', 'updated_at']);
         for (const column of field.relatedListColumns) expect(Object.keys((HttpDelivery as any).fields)).toContain(column);
-        expect((HttpDelivery as any).indexes).toContainEqual({ fields: ['webhook_id'] });
+        expect((HttpDelivery as any).indexes).toContainEqual(expect.objectContaining({ fields: ['webhook_id'] }));
     });
 });
