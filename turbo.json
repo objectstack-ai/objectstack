@@ -603,8 +603,7 @@
         "$TURBO_ROOT$/packages/runtime/src/**",
         "$TURBO_ROOT$/packages/metadata-protocol/src/**",
         "$TURBO_ROOT$/packages/objectql/src/**",
-        "$TURBO_ROOT$/packages/plugins/*/src/**",
-        "$TURBO_ROOT$/ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json"
+        "$TURBO_ROOT$/packages/plugins/*/src/**"
       ]
     },
     "@objectstack/vitest-filter-preflight#test": {

@@ -4,9 +4,11 @@
  * [ADR-0168, epic phase 2] Explain's adjustment provenance is read-only
  * output: for the phase-1 seed cases Setup's dialog draws — allowed through a
  * position, allowed through a personal exception, denied — `allowed` is what
- * the dialog's fixture holds
- * (`ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json`),
- * and no adjustment field appears where nothing is adjusted.
+ * the dialog's fixture holds, read here from this package's byte-identical
+ * copy (`explain-readonly-output-fields.seed.json`, the copy of
+ * `ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json`
+ * the two files keep in step), and no adjustment field appears where nothing
+ * is adjusted.
  *
  * What the fields say on an adjusted set is read over HTTP on a real engine
  * (`packages/runtime/src/access-impact-door.http.pin.test.ts`).
@@ -14,7 +16,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator';
@@ -22,10 +24,7 @@ import { explainAccess, type ExplainEngineDeps } from './explain-engine';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = JSON.parse(readFileSync(
-  resolve(HERE, '../../../../ui/packages/app-shell/src/views/setup/accessOverview/explainSeedCases.fixture.json'),
-  'utf8',
-)) as Record<'position' | 'exception' | 'denied', { allowed: boolean; object: string; operation: string }>;
+const FIXTURE = JSON.parse(readFileSync(join(HERE, 'explain-readonly-output-fields.seed.json'), 'utf8')) as Record<'position' | 'exception' | 'denied', { allowed: boolean; object: string; operation: string }>;
 
 const OBJECT = 'deal';
 const SCHEMA = { name: OBJECT, sharingModel: 'private', fields: { owner_id: { type: 'lookup' } } };
