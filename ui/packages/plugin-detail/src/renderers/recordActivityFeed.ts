@@ -1169,8 +1169,17 @@ export const AGENT_RUN_FALLBACK = 'run {{run}}';
  * The label is the agent's name on a row written before the label was
  * snapshotted: the name is the fact the row holds, and it is what the Runs
  * tab lists the agent under.
+ *
+ * Only a row the platform wrote is read this way. App code adds entries
+ * through `ctx.activity.append`, which takes any `metadata` key the
+ * platform's own entries do not reserve — the performer keys included — and
+ * stamps the row's `origin` with the body that wrote it; plugin-audit's
+ * record-write mirror leaves `origin` empty. So a row whose `origin` names a
+ * body is an app's entry, and it keeps its plain actor line: an app cannot
+ * have the feed credit its entry to an AI employee.
  */
 export function activityAgentPerformer(row: SysActivityRow): { label: string; runId?: string } | null {
+  if (typeof row?.origin === 'string' && row.origin.trim()) return null;
   const raw = row?.metadata;
   if (typeof raw !== 'string') return null;
   let parsed: unknown;

@@ -181,6 +181,15 @@ describe('[ADR-0164 D6, ADR-0165 D5] an agent run\'s write-back names the agent 
     }
   });
 
+  it('[#41776] the timeline row carries no origin: the feed credits an AI employee only on a row the platform wrote', async () => {
+    // `ctx.activity.append` stamps `origin` with the app body that wrote the
+    // entry; the record-write mirror never does, and the feed reads a
+    // non-empty `origin` as an app's entry (`activityAgentPerformer`).
+    for (const recordId of [TRY_RUN_RECORD, BACKGROUND_RUN_RECORD]) {
+      expect((await updateRow(ACTIVITY, recordId)).origin ?? '').toBe('');
+    }
+  });
+
   it('CONTROL — the person\'s own update names no performer on its timeline row', async () => {
     const row = await updateRow(ACTIVITY, PERSON_RECORD);
     expect(row.actor_id).toBe(PERSON);

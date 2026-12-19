@@ -159,6 +159,21 @@ describe('activityRowToFeedItem — an AI employee\'s write names the agent and 
     expect(activityRowToFeedItem(agentRow('Dev Admin', {}), '系统', undefined, undefined, ZH)?.actor).toBe('Dev Admin');
   });
 
+  it('an entry app code appended (origin set) carrying the performer keys reads as its plain actor, never as an AI employee', () => {
+    // `ctx.activity.append` takes any metadata key the platform's own entries
+    // do not reserve, so a body can write `performed_by` / `performed_by_name` /
+    // `agent_run_id`; the door stamps the row's `origin` with the body that
+    // wrote it, and the platform's own record-write mirror leaves it empty.
+    const appended = { ...TRY_RUN, origin: 'com.acme.crm/action:send_quote' };
+    expect(activityRowToFeedItem(appended, '系统', undefined, undefined, ZH)?.actor).toBe('Dev Admin');
+    expect(activityRowToFeedItem(appended, 'System')?.actor).toBe('Dev Admin');
+    // CONTROL: the same row with the empty origin the platform writes keeps the agent line.
+    expect(activityRowToFeedItem({ ...TRY_RUN, origin: null }, '系统', undefined, undefined, ZH)?.actor)
+      .toBe('AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7');
+    expect(activityRowToFeedItem({ ...TRY_RUN, origin: '' }, '系统', undefined, undefined, ZH)?.actor)
+      .toBe('AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7');
+  });
+
   it('the record:activity block\'s self-fetch draws both run kinds with the agent and the run', async () => {
     const dataSource = {
       find: vi.fn(async () => ({
