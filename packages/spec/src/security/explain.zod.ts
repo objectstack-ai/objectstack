@@ -224,6 +224,8 @@ export const ExplainAdjustmentSchema = lazySchema(() => z.object({
   appValue: z.unknown().optional().describe('cell_adjusted: the app\'s value of the deciding cell'),
 }).describe('Where an answer comes from this organization\'s adjustment of an installed app\'s access, and the app\'s value'));
 export type ExplainAdjustment = z.input<typeof ExplainAdjustmentSchema>;
+/** Post-parse shape of {@link ExplainAdjustment} (ADR-0122). */
+export type ExplainAdjustmentParsed = z.infer<typeof ExplainAdjustmentSchema>;
 
 /** One evaluation-pipeline layer's contribution to the decision. */
 export const ExplainLayerSchema = lazySchema(() => z.object({

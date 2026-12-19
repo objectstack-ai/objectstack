@@ -142,6 +142,10 @@ export const AccessImpactSourceSchema = lazySchema(() => z.object({
   position: z.string().optional().describe('For `position`: the position'),
 }).strict());
 
+export type AccessImpactSource = z.input<typeof AccessImpactSourceSchema>;
+/** Post-parse shape of {@link AccessImpactSource} (ADR-0122). */
+export type AccessImpactSourceParsed = z.infer<typeof AccessImpactSourceSchema>;
+
 /** One person's answer. */
 export const AccessImpactPersonSchema = lazySchema(() => z.object({
   userId: z.string(),
