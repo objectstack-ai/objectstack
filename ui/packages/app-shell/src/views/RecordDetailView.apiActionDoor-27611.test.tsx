@@ -91,6 +91,8 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT_NAME = 'showcase_task';
 const RECORD_ID = 'task-1';
