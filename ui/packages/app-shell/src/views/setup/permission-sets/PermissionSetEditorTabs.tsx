@@ -33,7 +33,7 @@ import {
   TableRow,
   cn,
 } from '@object-ui/components';
-import { useCapabilityLabel } from '@object-ui/fields';
+import { useCapabilityDescription, useCapabilityLabel } from '@object-ui/fields';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import type { PositionSource } from '../positions/positionsModel.js';
@@ -425,8 +425,9 @@ export function SystemFunctionsTab({
   capabilities,
 }: EditorTabProps & { capabilities: readonly CapabilityRow[] }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
-  // A platform capability is named from the locale pack, any other by its registry label (objectstack#41608).
+  // A platform capability is named and described from the locale pack, any other by its registry entry (objectstack#41608).
   const capabilityLabel = useCapabilityLabel();
+  const capabilityDescription = useCapabilityDescription();
   const granted = systemPermissionsOf(definition);
   const known = new Set(capabilities.map((cap) => cap.name));
   const rows: CapabilityRow[] = [
@@ -434,7 +435,11 @@ export function SystemFunctionsTab({
     ...granted
       .filter((g) => !known.has(g))
       .map((name) => ({ name, label: name, description: c('sys.unknown'), source: { kind: 'platform' } as PositionSource })),
-  ].map((cap) => ({ ...cap, label: capabilityLabel(cap.name, cap.label) }));
+  ].map((cap) => ({
+    ...cap,
+    label: capabilityLabel(cap.name, cap.label),
+    description: capabilityDescription(cap.name, cap.description) ?? '',
+  }));
   return (
     <div className="space-y-2" data-testid="permission-set-system">
       <p className="text-xs text-muted-foreground">{c('sys.hint')}</p>

@@ -23,7 +23,8 @@ import { z } from 'zod';
 import { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS } from './action-locations';
 import { enumWithRetiredValues, retiredKey } from '../shared/retired-key';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
-import { FieldType } from '../data/field.zod';
+import { FieldType, LookupFilterEntrySchema } from '../data/field.zod';
+import { REFERENCE_VALUE_TYPES } from '../data/field-value-types';
 // #6970 — the authoring gate on `defaultValue` runs the SAME value contract the
 // dispatcher runs at submit, through the shared `defaultValue` discriminator
 // module (#7127 — one module, two consumers; the literal-check core lives
@@ -528,6 +529,49 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    */
   reference: SnakeCaseIdentifierSchema.optional().describe('Reference target object for inline lookup/master_detail params; mirrors FieldSchema.reference.').meta({ title: 'Reference Object' }),
   /**
+   * Candidate filters for this param's record picker — the key, the entry
+   * shape and the rules of `FieldSchema.lookupFilters` (the precedent: same
+   * word, same concept, one entry schema, {@link LookupFilterEntrySchema}),
+   * declared on the param so an action can narrow ITS picker without changing
+   * the field it borrows.
+   *
+   * - **Beside the borrowed field's.** On a field-backed param these entries
+   *   are applied in addition to the field's own `lookupFilters`: a param
+   *   narrows the picker it borrows, never widens it.
+   * - **`{ $record }` reads the row the dialog was opened on.** The dialog of
+   *   an action dispatched on one record — a record page's header, a list
+   *   row — replaces a `{ $record: 'path' }` value with that row's value, the
+   *   row as the server SERVED it, so a path may also name `<block>.<leaf>`
+   *   of the object's `attachedOnRead` block (maintainer ruling 7722908200,
+   *   「D 服务端给出「不能转给谁」」: the approval request serves who may not
+   *   take its reassignment, `viewer.reassign_refused_user_id`, and the
+   *   Reassign picker filters `id ne` that value). A dispatch with no single
+   *   record — a bulk action over selected rows, an action with no record —
+   *   leaves every `{ $record }` entry out, and so does an empty value (the
+   *   field's empty-value rule: an empty referenced value leaves the entry
+   *   out), which is what offers everyone when the server refuses no one.
+   *   A true lookup hop (`account.region`) resolves only when the served row
+   *   already holds the related record expanded: unlike the record form, the
+   *   dialog fetches no hop row.
+   * - **The picker narrows the choice only.** The action's own door stays the
+   *   authority over what it accepts; a filter here keeps the person from
+   *   picking what the door would refuse, it does not replace the refusal.
+   *
+   * Only a reference param has a picker: a param whose `type` is set to
+   * anything but `lookup`, `master_detail`, `user` or `tree` is refused with
+   * this key (the `.superRefine()` below).
+   */
+  lookupFilters: z.array(LookupFilterEntrySchema).optional().describe(
+    'Candidate filters for this param\'s record picker: the entry shape of FieldSchema.lookupFilters '
+    + '({ field, operator, value, orEmpty }). On a field-backed param they apply in addition to the field\'s own. '
+    + 'A { $record: "path" } value reads the row the action\'s dialog was opened on (a record header or a list row), '
+    + 'as the server served it, so the path may also name `<block>.<leaf>` of the object\'s attachedOnRead block; '
+    + 'with no single row (a bulk action), or an empty value, the entry is left out. A lookup hop ("account.region") '
+    + 'resolves only when the served row already holds the related record expanded: the dialog fetches no hop row. '
+    + 'No lint checks these paths yet, so a misspelt one leaves the picker unfiltered. Narrows the picker only: the '
+    + 'action\'s door stays the authority. Only on a lookup, master_detail, user or tree param.',
+  ).meta({ title: 'Lookup Filters' }),
+  /**
    * When true, the param's default value is pulled from the current row record
    * (key = the resolved field name) when the action runs from a list row (`record_row` / `record`)
    * context. Useful for edit dialogs that pre-fill from the selected row.
@@ -615,6 +659,19 @@ export const ActionParamSchema = lazySchema(() => strictObject(
       + 'seed it would render an empty locked control and submit nothing. Declare '
       + '`defaultFromRow: true`, or (for a fixed value the user should not see) use the action\'s '
       + '`bodyExtra` instead.',
+  },
+).refine(
+  // A param's `lookupFilters` narrow a record PICKER: a param that draws none
+  // (a stated non-reference `type`, or an inline param with no `type`, which
+  // the dialog draws as text) would carry filters nothing reads.
+  (p) => p.lookupFilters === undefined
+    || (p.type !== undefined ? REFERENCE_VALUE_TYPES.has(p.type) : Boolean(p.field)),
+  {
+    path: ['lookupFilters'],
+    message:
+      'ActionParam "lookupFilters" narrows a record picker, so it applies only to a lookup, master_detail, user or '
+      + 'tree param — a field-backed param on such a field, or an inline one declaring that `type`. This param draws '
+      + 'no picker, so nothing would read the filters. Drop `lookupFilters`, or make the param a reference param.',
   },
 ).superRefine((p, ctx) => {
   // #6970 — an authored `defaultValue` is checked against the param's OWN

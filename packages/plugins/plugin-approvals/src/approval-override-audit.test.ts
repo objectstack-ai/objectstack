@@ -374,17 +374,18 @@ describe('the override never approves its actor\'s own request', () => {
 
   it('serves viewer.can_override_approve false to the submitter-administrator and true to every other override actor', async () => {
     const req = await open(ADMIN);
-    const viewerOf = async (ctx: any) => (await svc.getRequest(req.id, ctx))!.viewer as Record<string, boolean>;
+    const viewerOf = async (ctx: any) => (await svc.getRequest(req.id, ctx))!.viewer as Record<string, unknown>;
+    // Reassigning through the override never reaches the submitter (`root`), so it is served as refused.
     expect(await viewerOf(ADMIN)).toEqual({
-      can_act: false, is_submitter: true, can_override: true, can_override_approve: false,
+      can_act: false, is_submitter: true, can_override: true, can_override_approve: false, reassign_refused_user_id: 'root',
     });
     expect(await viewerOf(OTHER_ADMIN)).toEqual({
-      can_act: false, is_submitter: false, can_override: true, can_override_approve: true,
+      can_act: false, is_submitter: false, can_override: true, can_override_approve: true, reassign_refused_user_id: 'root',
     });
     expect((await viewerOf(SYS)).can_override_approve).toBe(true);
     // The slot holder approves through `can_act`; the override flag is not theirs.
     expect(await viewerOf(DESIGNATED)).toEqual({
-      can_act: true, is_submitter: false, can_override: false, can_override_approve: false,
+      can_act: true, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null,
     });
   });
 });

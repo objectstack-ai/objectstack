@@ -606,3 +606,94 @@ describe('resolveActionParams — the param `widget` reaches the resolved param 
     expect(paramToField(out).type).toBe('permission-ref');
   });
 });
+
+describe('resolveActionParams — a param\'s own `lookupFilters` read the row (ActionParamSchema.lookupFilters)', () => {
+  // The Reassign picker of an approval request and the Set-manager picker of a
+  // user: each borrows a user field and narrows it by a value of the ONE row
+  // the dialog was opened on — a leaf of the served `viewer` block, or the
+  // row's own id.
+  const fieldFilter = { field: 'active', operator: 'eq', value: true };
+  const recordFilter = { field: 'id', operator: 'ne', value: { $record: 'owner_id' } };
+  const pickerCtx = (row?: Record<string, unknown>): ResolveActionParamsContext =>
+    ctx({
+      objectName: 'sys_approval_request',
+      objects: [
+        {
+          name: 'sys_approval_request',
+          fields: {
+            submitter_id: { type: 'user', label: 'Submitter', reference: 'sys_user', lookupFilters: [fieldFilter, recordFilter] },
+            plain_user: { type: 'user', label: 'Plain', reference: 'sys_user', lookupFilters: [fieldFilter] },
+          },
+        },
+      ],
+      row,
+    });
+  const refusedFilter = { field: 'id', operator: 'ne' as const, value: { $record: 'viewer.reassign_refused_user_id' } };
+  const reassign = { name: 'to', field: 'submitter_id', lookupFilters: [refusedFilter] };
+
+  it('resolves the served refused id and adds it after the borrowed field\'s entries', () => {
+    const [out] = resolveActionParams(
+      [reassign],
+      pickerCtx({ id: 'r1', viewer: { reassign_refused_user_id: 'u_sub' } }),
+    );
+    // The field's own `{ $record }` entry names a record being edited, which the
+    // dialog does not hold: it is kept unresolved, for the unstamped picker to leave out.
+    expect(out.lookupFilters).toEqual([
+      fieldFilter,
+      recordFilter,
+      { field: 'id', operator: 'ne', value: 'u_sub' },
+    ]);
+    // ...and the picker receives exactly that list.
+    expect(paramToField(out).lookupFilters).toEqual(out.lookupFilters);
+  });
+
+  it('leaves the entry out when the server refuses no one (submitter listed)', () => {
+    const [out] = resolveActionParams(
+      [reassign],
+      pickerCtx({ id: 'r1', viewer: { reassign_refused_user_id: null } }),
+    );
+    expect(out.lookupFilters).toEqual([fieldFilter, recordFilter]);
+  });
+
+  it('leaves every `{ $record }` entry out with no row (a bulk action), keeping literal ones', () => {
+    const literal = { field: 'status', operator: 'eq' as const, value: 'active' };
+    const [out] = resolveActionParams(
+      [{ ...reassign, lookupFilters: [refusedFilter, literal] }],
+      pickerCtx(),
+    );
+    expect(out.lookupFilters).toEqual([fieldFilter, recordFilter, literal]);
+  });
+
+  it('reads a field of the row itself — the user being edited is not offered as their own manager', () => {
+    const [out] = resolveActionParams(
+      [{ name: 'managerId', field: 'plain_user', lookupFilters: [{ field: 'id', operator: 'ne', value: { $record: 'id' } }] }],
+      pickerCtx({ id: 'u_42', manager_id: null }),
+    );
+    expect(out.lookupFilters).toEqual([fieldFilter, { field: 'id', operator: 'ne', value: 'u_42' }]);
+  });
+
+  it('resolves on an inline reference param too', () => {
+    const [out] = resolveActionParams(
+      [{ name: 'to', type: 'user', reference: 'sys_user', lookupFilters: [refusedFilter] }],
+      pickerCtx({ viewer: { reassign_refused_user_id: 'u_root' } }),
+    );
+    expect(out.lookupFilters).toEqual([{ field: 'id', operator: 'ne', value: 'u_root' }]);
+  });
+
+  it('CONTROL: a param with no entries of its own hands on the field\'s list itself', () => {
+    const ctxWithRow = pickerCtx({ viewer: { reassign_refused_user_id: 'u_sub' } });
+    const [out] = resolveActionParams([{ name: 'to', field: 'plain_user' }], ctxWithRow);
+    const fieldList = ctxWithRow.objects[0].fields!.plain_user.lookupFilters;
+    expect(out.lookupFilters).toBe(fieldList);
+  });
+
+  it('is authorable — no resolved-only dev warning names it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      resolveActionParams([reassign], pickerCtx({ viewer: { reassign_refused_user_id: 'u_sub' } }));
+      expect(warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('`lookupFilters`'))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

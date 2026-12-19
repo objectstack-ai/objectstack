@@ -112,6 +112,8 @@ export function listSlotNameOf(canonicalType: string, item: unknown): unknown {
     // [#41796] …and a `position_extension` body, slotted under the position it
     // adjusts (`POSITION_EXTENSION_TYPE`, spelled here for the same reason).
     if (canonicalType === 'position_extension' && typeof item.extend === 'string') return item.extend;
+    // [#41797] …and a `permission_extension` body, slotted under the set it adjusts.
+    if (canonicalType === 'permission_extension' && typeof item.extend === 'string') return item.extend;
     return undefined;
 }
 

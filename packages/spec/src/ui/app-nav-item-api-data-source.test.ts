@@ -15,8 +15,9 @@
  *    and the object binding at the nav item's own path, with the very issue
  *    the page element's binding raises for the same value;
  * 3. a separator refuses the key with its own prescription;
- * 4. the key is PLANNED: its describe carries the marker and its liveness row
- *    is `planned`, never `live`, until the navigation renderer reads it.
+ * 4. the key is LIVE (#39904): the console's navigation gates read it, so its
+ *    describe carries no planned marker and its liveness row is `live`, cites
+ *    that reader and warns no author.
  *
  * The refusal sentences are the binding's own and are deliberately not pinned
  * as text: each refusal is compared with the page element's answer for the
@@ -140,17 +141,20 @@ describe('a separator refuses `dataSource` with its own prescription', () => {
   });
 });
 
-describe('navigation item `dataSource` is PLANNED — declared, not yet rendered', () => {
-  it('its describe carries the planned marker', () => {
+describe('navigation item `dataSource` is LIVE — the console reads it (#39904)', () => {
+  it('its describe carries no planned marker', () => {
     const shape = (ObjectNavItemSchema as unknown as { shape: Record<string, { description?: string }> }).shape;
-    expect(shape.dataSource.description).toMatch(/^\[PLANNED — not yet rendered\] /);
+    expect(shape.dataSource.description).not.toMatch(/PLANNED|not yet rendered|no console renders/i);
+    expect(shape.visible.description).not.toMatch(/planned|no console renders/i);
   });
 
-  it('its liveness row is `planned` with an author warning, never `live`', () => {
+  it('its liveness row is `live`, cites the console reader, and warns no author', () => {
     const ledger = JSON.parse(fs.readFileSync(new URL('../../liveness/app.json', import.meta.url), 'utf8'));
     const row = ledger.props.navigation.children.dataSource;
     expect(row, 'liveness/app.json navigation.children.dataSource must exist').toBeDefined();
-    expect(row.status).toBe('planned');
-    expect(row.authorWarn).toBe(true);
+    expect(row.status).toBe('live');
+    expect(row.evidence).toContain('ui/packages/app-shell/src/hooks/useNavMemberGates.ts');
+    expect(row.authorWarn).toBeUndefined();
+    expect(row.authorHint).toBeUndefined();
   });
 });

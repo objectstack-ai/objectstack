@@ -801,6 +801,7 @@ column does not move and the `strip` column falls by the count of what left.
 | `rls.zod.ts` | authorable | **`RowLevelSecurityPolicySchema` strict as of #4001 step 2** (a stripped RLS key is a silent policy hole); `RLSUserContextSchema` / `RLSEvaluationResultSchema` are runtime shapes — stay tolerant |
 | `sharing.zod.ts` | authorable | **strict as of #4001 step 2** — rule + recipient shapes; strictness and the error map ride the base into the criteria extension |
 | `queue.zod.ts` | authorable | **strict from birth (#25769, ADR-0142 D1)** — the declared queue and its member are `strictObject` from the first commit, the stack's `queues` being the authoring door. The declared member's `type` is a `'position'` literal whose refusal names where users, teams and business units belong (an organization's `sys_queue_member` rows) |
+| `permission-extension.zod.ts` | authorable | **strict from birth (#41797, ADR-0168 D3.3)** — the customer's difference on an app's permission set: the entry and its object / field / system-permission cells are `strictObject`, the pair's `permissionExtensions` and the `permission_extension` item doors being the authoring doors. An unknown cell is refused at the door and, on a row that reaches the catalog anyway, closes the set (D4.7) |
 
 ### `studio/` — file-level triage
 

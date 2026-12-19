@@ -3552,6 +3552,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     label: "Extension de poste",
     description: "Ensembles d’autorisations qu’un client ajoute au poste d’une application installée ou en retire"
   },
+  permission_extension: {
+    label: "Extension d’ensemble d’autorisations",
+    description: "Les cellules qu’un client a modifiées dans l’ensemble d’autorisations d’une application installée"
+  },
   capability: {
     label: "Capacité",
     description: "Une autorisation définie par un package ; vous l’accordez via des ensembles d’autorisations"

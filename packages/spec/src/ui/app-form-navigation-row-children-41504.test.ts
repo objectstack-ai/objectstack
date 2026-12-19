@@ -110,7 +110,8 @@ for (const [path, row] of ROWS) {
       expect(keyMembers.size).toBeGreaterThan(25);
     });
 
-    // Left undeclared on purpose: no console reads it yet, so the form offers no input for it.
+    // Left undeclared on purpose: the console reads it, but it is a nested binding object, whose form
+    // would draw its inputs under every row (the reconciliation ledger's `omit` row says why).
     const NOT_OFFERED = ['dataSource'];
 
     // An object-valued child is drawn as a nested form under the row. Left to the
@@ -130,10 +131,14 @@ for (const [path, row] of ROWS) {
       expect([...declared].sort()).toEqual([...keyMembers.keys()].filter((k) => !NOT_OFFERED.includes(k)).sort());
     });
 
-    it('dataSource stays unoffered only while its schema still marks it planned', () => {
+    it('dataSource stays unoffered while it is a nested binding object, not a row scalar', () => {
       expect(keyMembers.get('dataSource')?.length ?? 0).toBeGreaterThan(0);
       for (const m of keyMembers.get('dataSource') ?? []) {
-        expect(String(m.properties.dataSource.description)).toContain('[PLANNED — not yet rendered]');
+        const prop = m.properties.dataSource;
+        expect(prop.type).toBe('object');
+        expect(Object.keys(prop.properties ?? {})).toEqual(expect.arrayContaining(['provider', 'read', 'path']));
+        // The planned marker left with the reader (#39904): the reason above is the only one left.
+        expect(String(prop.description)).not.toContain('[PLANNED');
       }
     });
 

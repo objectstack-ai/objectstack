@@ -83,6 +83,10 @@ export function permissionSetHoldersMeet(
  *    arriving at the door (the incoming package's, or the body a save writes).
  *  - `anchor` — the `everyone` or `guest` audience anchor names the set in its
  *    definition.
+ *  - `added-set` — the customer's difference on the app position `position`
+ *    (`position_extension`, ADR-0168 D3.2) adds the set with no package, so
+ *    the set is read as the environment's reference, a caller with no package
+ *    (`positionGrantedSets`, `position-granted-sets.ts`).
  *  - `packageless-grants` — stored grants (`sys_user_permission_set`) name the
  *    set with no package column; `rows` are the ids of a bounded handful of
  *    them, and `more` (present only when above zero) counts the others.
@@ -90,6 +94,7 @@ export function permissionSetHoldersMeet(
 export type CallerlessPermissionSetUse =
   | { readonly kind: 'default-set'; readonly packageId: string | null }
   | { readonly kind: 'anchor'; readonly anchor: string }
+  | { readonly kind: 'added-set'; readonly position: string }
   | { readonly kind: 'packageless-grants'; readonly rows: readonly string[]; readonly more?: number };
 
 /**
@@ -112,6 +117,11 @@ export function describeCallerlessPermissionSetUses(name: string, uses: readonly
   }
   const anchors = [...new Set(uses.filter((u): u is Extract<CallerlessPermissionSetUse, { kind: 'anchor' }> => u.kind === 'anchor').map((u) => u.anchor))];
   if (anchors.length > 0) parts.push(`the ${anchors.map((a) => `\`${a}\``).join(' and ')} anchor${anchors.length === 1 ? '' : 's'} bind${anchors.length === 1 ? 's' : ''} it`);
+  const adjusted = [...new Set(uses.filter((u): u is Extract<CallerlessPermissionSetUse, { kind: 'added-set' }> => u.kind === 'added-set').map((u) => u.position))];
+  if (adjusted.length > 0) {
+    const one = adjusted.length === 1;
+    parts.push(`the adjustment${one ? '' : 's'} of the ${adjusted.map((p) => `\`${p}\``).join(' and ')} position${one ? '' : 's'} add${one ? 's' : ''} it with no package`);
+  }
   const grants = uses.filter((u): u is Extract<CallerlessPermissionSetUse, { kind: 'packageless-grants' }> => u.kind === 'packageless-grants');
   const rows = grants.flatMap((u) => [...u.rows]);
   const count = rows.length + grants.reduce((sum, u) => sum + (u.more ?? 0), 0);

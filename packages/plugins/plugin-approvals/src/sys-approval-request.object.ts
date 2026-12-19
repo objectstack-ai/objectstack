@@ -656,9 +656,15 @@ export const SysApprovalRequest = ObjectSchema.create({
   // `can_override` minus an approval of the viewer's own request, which the
   // override never grants: the Approve action reads it, the other override
   // levers keep reading `can_override`.
+  //
+  // [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」]
+  // `reassign_refused_user_id` is the user id the reassign door refuses as
+  // the viewer's reassign target, or null when it refuses no one by that rule
+  // (`reassignRefusedUserIdOf`): the Reassign action's picker filters on it.
   attachedOnRead: {
     viewer: {
       can_act: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
+      reassign_refused_user_id: 'text',
     },
   },
 
@@ -862,7 +868,25 @@ export const SysApprovalRequest = ObjectSchema.create({
         // dialog renders a real user picker, while `name: 'to'` overrides the
         // request-body key to the `to` the reassign route expects. This is a
         // config-borrow, not a submitter pre-fill (`defaultFromRow` stays off).
-        { field: 'submitter_id', name: 'to', label: 'New approver', required: true, helpText: 'User to hand this step to' },
+        //
+        // [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」] The
+        // picker never offers the person the door refuses: the row serves
+        // that user id as `viewer.reassign_refused_user_id` (the submitter when
+        // the step sets `excludeSubmitter`, or when the viewer may reassign
+        // only through the administrator override; null otherwise), and the
+        // dialog opened on the row puts it in place of the `$record` value. A
+        // null leaves the entry out, so the submitter is offered where the
+        // door accepts them.
+        {
+          field: 'submitter_id',
+          name: 'to',
+          label: 'New approver',
+          required: true,
+          helpText: 'User to hand this step to',
+          lookupFilters: [
+            { field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } },
+          ],
+        },
         { name: 'comment', label: 'Comment', type: 'textarea', required: false },
       ],
       visible:

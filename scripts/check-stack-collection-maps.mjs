@@ -496,12 +496,12 @@ const SITES = [
     waivers: [
       {
         direction: 'missing',
-        keys: ['views', 'objectExtensions', 'picklistExtensions', 'positionExtensions', 'data', 'translations'],
+        keys: ['views', 'objectExtensions', 'picklistExtensions', 'positionExtensions', 'permissionExtensions', 'data', 'translations'],
         reason:
-          'the six SHAPE exclusions, pinned here so the prose is checked: ViewSchema has no `name` (its '
-          + 'identity is the target object), ObjectExtensionSchema, PicklistExtensionSchema and '
-          + 'PositionExtensionSchema key by `extend`, SeedSchema keys by `object`, and TranslationBundleSchema '
-          + 'is itself a record.',
+          'the seven SHAPE exclusions, pinned here so the prose is checked: ViewSchema has no `name` (its '
+          + 'identity is the target object), ObjectExtensionSchema, PicklistExtensionSchema, '
+          + 'PositionExtensionSchema and PermissionExtensionSchema key by `extend`, SeedSchema keys by '
+          + '`object`, and TranslationBundleSchema is itself a record.',
       },
       {
         direction: 'missing',
@@ -570,7 +570,7 @@ const SITES = [
           'datasources', 'datasourceMapping', 'objectExtensions', 'apps', 'jobs', 'emailTemplates',
           'docs', 'books', 'positions', 'capabilities', 'sharingRules', 'webhooks', 'tools', 'skills',
           'aiContexts', 'knowledgeSources', 'hooks', 'mappings', 'analyticsCubes', 'connectors', 'data', 'picklists', 'picklistExtensions',
-          'queues', 'assignmentRules', 'forms', 'positionExtensions',
+          'queues', 'assignmentRules', 'forms', 'positionExtensions', 'permissionExtensions',
         ],
         reason:
           'DRIFT in the opposite direction, under the same acceptance constraint: ADDING a member widens '
@@ -710,6 +710,15 @@ const SITES = [
           + 'app\'s paired `.custom` package carries one; a second registrar into the metadata service would '
           + 'change what an artifact-only boot serves and must be measured on one first.',
       },
+      {
+        direction: 'missing',
+        keys: ['permissionExtensions'],
+        reason:
+          'registered by the ObjectQL registry\'s collection seam (`METADATA_ARRAY_KEYS`, at `registerApp`), '
+          + 'which is where its one reader, the security catalog\'s composition, reads it (#41797, ADR-0168 '
+          + 'D3.3). Only an app\'s paired `.custom` package carries one; a second registrar into the metadata '
+          + 'service would change what an artifact-only boot serves and must be measured on one first.',
+      },
     ],
   },
   {
@@ -734,7 +743,7 @@ const SITES = [
         keys: [
           'objectExtensions', 'datasourceMapping', 'datasources', 'jobs', 'apis', 'webhooks',
           'hooks', 'mappings', 'analyticsCubes', 'connectors', 'capabilities', 'datasets',
-          'picklists', 'picklistExtensions', 'queues', 'assignmentRules', 'positionExtensions',
+          'picklists', 'picklistExtensions', 'queues', 'assignmentRules', 'positionExtensions', 'permissionExtensions',
         ],
         reason:
           'DELIBERATE, and load-bearing. This is a HEURISTIC, not a registration list: it answers "did the '
@@ -773,7 +782,7 @@ const SITES = [
           'views', 'pages', 'dashboards', 'reports', 'datasets', 'actions', 'flows', 'jobs',
           'emailTemplates', 'docs', 'books', 'apis', 'webhooks', 'agents', 'tools', 'skills',
           'aiContexts', 'knowledgeSources', 'hooks', 'mappings', 'analyticsCubes', 'connectors', 'data', 'picklists', 'picklistExtensions',
-          'queues', 'assignmentRules', 'forms', 'positionExtensions',
+          'queues', 'assignmentRules', 'forms', 'positionExtensions', 'permissionExtensions',
         ],
         reason:
           'DELIBERATE — a four-collection SUBSET, not an enumeration of the collection set. This block '
@@ -792,7 +801,8 @@ const SITES = [
           + 'service and the assignment seam read the ObjectQL registry that `METADATA_ARRAY_KEYS` stamps, '
           + 'and the artifact door maps both — so a third registrar would only add a copy. `positionExtensions` '
           + '(#41796, ADR-0168 D3.2) likewise: the security catalog reads a position\'s adjustment off the '
-          + 'ObjectQL registry (`listItems(\'position_extension\')`), which `METADATA_ARRAY_KEYS` fills.',
+          + 'ObjectQL registry (`listItems(\'position_extension\')`), which `METADATA_ARRAY_KEYS` fills; '
+          + '`permissionExtensions` (#41797, ADR-0168 D3.3) the same way (`listItems(\'permission_extension\')`).',
       },
     ],
   },

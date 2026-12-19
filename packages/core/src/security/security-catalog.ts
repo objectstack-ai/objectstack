@@ -174,6 +174,11 @@ import {
   type PackageScopedResolution,
 } from '../package-scoped-resolution.js';
 import { readPositionAdjustment, type PositionAdjustmentRead } from './position-granted-sets.js';
+import {
+  createPermissionSetComposer,
+  type PermissionExtensionFinding,
+  type PermissionSetAdjustment,
+} from './permission-set-adjustment.js';
 
 /** The three catalog types ADR-0131 D3 gives one home. */
 const SECURITY_CATALOG_TYPES = ['position', 'permission', 'capability'] as const;
@@ -283,6 +288,13 @@ export interface SecurityCatalogEntry {
   readonly source: SecurityCatalogSourceName;
   /** The package the definition names as its owner (`_packageId`), when it names one. */
   readonly packageId?: string;
+  /**
+   * [ADR-0168 D3.3] For a permission set its pair adjusts: the adjustment
+   * composed into {@link definition} (`adjusted`), or the unreadable row that
+   * closed it (`unreadable`, D4.7), with the app's own definition. Absent
+   * when the set carries no difference (`permission-set-adjustment.ts`).
+   */
+  readonly adjustment?: PermissionSetAdjustment;
 }
 
 /**
@@ -401,6 +413,13 @@ export interface SecurityCatalogReader {
    * carries it.
    */
   positionAdjustment?(position: SecurityCatalogEntry): PositionAdjustmentRead;
+  /**
+   * [ADR-0168 D3.3, D4.7] Every `permission_extension` row, each with its
+   * verdict (adjusted, unreadable, skipped, orphan) — the readable list the
+   * boot report and the upgrade notices read. Optional for a hand-made
+   * reader; the one {@link createSecurityCatalogReader} builds carries it.
+   */
+  permissionExtensionFindings?(): PermissionExtensionFinding[];
 }
 
 /**
@@ -885,7 +904,7 @@ export function createSecurityCatalogReader(sources: SecurityCatalogSources): Se
     };
   };
 
-  const resolveReference = async (
+  const resolveDeclaredReference = async (
     type: SecurityCatalogType,
     name: string,
     reference?: SecurityCatalogReferenceScope,
@@ -897,6 +916,27 @@ export function createSecurityCatalogReader(sources: SecurityCatalogSources): Se
     if (registered) return { status: 'resolved', entry: entry(type, registered, 'registry') };
     const declared = await fromMetadata(type, name);
     return declared ? { status: 'resolved', entry: entry(type, declared, 'metadata') } : { status: 'not-found' };
+  };
+
+  /**
+   * [ADR-0168 D3.3] THE composition point: a permission entry its pair
+   * adjusts is answered composed — or closed, when the pair's row cannot be
+   * read (D4.7) — by `resolveReference` and `list` alike, so the two never
+   * disagree (`permission-set-adjustment.ts`).
+   */
+  const composer = createPermissionSetComposer(registry);
+  const composedEntry = (answer: SecurityCatalogEntry): SecurityCatalogEntry => {
+    if (answer.type !== 'permission') return answer;
+    const composed = composer.compose(answer.definition, answer.packageId);
+    return composed ? { ...answer, definition: composed.definition, adjustment: composed.adjustment } : answer;
+  };
+  const resolveReference = async (
+    type: SecurityCatalogType,
+    name: string,
+    reference?: SecurityCatalogReferenceScope,
+  ): Promise<SecurityCatalogResolution> => {
+    const answer = await resolveDeclaredReference(type, name, reference);
+    return answer.status === 'resolved' ? { status: 'resolved', entry: composedEntry(answer.entry) } : answer;
   };
 
   /** [ADR-0150 D4] Every holder's entry of a permission-set name, one per `(package, name)`. */
@@ -928,6 +968,18 @@ export function createSecurityCatalogReader(sources: SecurityCatalogSources): Se
 
     // [ADR-0168 D3.2] The difference rides beside the entry (difference D).
     positionAdjustment: (position) => readPositionAdjustment(registry, position),
+
+    // [ADR-0168 D3.3] The app's own set is read where it is shipped: its package's slot.
+    permissionExtensionFindings: () => composer.findings((packageId, name) => {
+      let item: unknown;
+      try {
+        item = scoped ? scoped.getPackageScopedItem('permission', name, packageId) : registry.getItem('permission', name);
+      } catch (error) {
+        throw unreadable('registry', 'permission', error);
+      }
+      const definition = servable(item, name);
+      return definition && (scoped || ownerOf(definition) === packageId) ? definition : undefined;
+    }),
 
     async list(type) {
       assertCatalogType(type);
@@ -998,7 +1050,7 @@ export function createSecurityCatalogReader(sources: SecurityCatalogSources): Se
         const fromMeta = declaredByName.get(name);
         if (fromMeta) out.push(entry(type, fromMeta, 'metadata'));
       }
-      return out;
+      return out.map(composedEntry);
     },
   };
 }
