@@ -76,10 +76,22 @@ export const MARIADB_EXACT_TEXT_COLLATION = 'utf8mb4_nopad_bin';
 /** The oldest MySQL that has {@link MYSQL_EXACT_TEXT_COLLATION}. */
 const MYSQL_EXACT_TEXT_COLLATION_SINCE: readonly [number, number, number] = [8, 0, 17];
 
-/** What a server and database answer to "which collation makes text equality exact here?". */
+/**
+ * What a server and database answer to "which collation makes text equality
+ * exact here?". On `null`, `reason` says why not and `remedy` says what to
+ * change: the database's character set or the server for most reasons, the
+ * connection's own setting when that is what stands in the way.
+ */
 export type ExactTextCollationVerdict =
   | { collation: string }
-  | { collation: null; reason: string };
+  | { collation: null; reason: string; remedy: string };
+
+/** What to change when the database or the server is what keeps the default. */
+const SERVER_REMEDY = 'create the database with CHARACTER SET utf8mb4 on MySQL 8.0.17 or later '
+  + `(${MYSQL_EXACT_TEXT_COLLATION}) or on MariaDB 10.2.2 or later (${MARIADB_EXACT_TEXT_COLLATION})`;
+
+/** What to change when the connection's character set is what keeps the default. */
+const CONNECTION_REMEDY = "set the connection's charset to utf8mb4, or remove it from the connection settings";
 
 /** What {@link exactTextCollationFor} decides from: the server's answers, and the connection's own setting. */
 export interface ExactTextCollationInputs {
@@ -118,12 +130,14 @@ export function exactTextCollationFor(inputs: ExactTextCollationInputs): ExactTe
     return {
       collation: null,
       reason: `the database's character set is ${charset || 'unknown'}, not utf8mb4`,
+      remedy: SERVER_REMEDY,
     };
   }
   if (typeof connectionCharset === 'string' && connectionCharset !== '' && connectionCharset.toLowerCase() !== 'utf8mb4') {
     return {
       collation: null,
       reason: `the connection names character set ${connectionCharset}, which every CREATE TABLE then carries, not utf8mb4`,
+      remedy: CONNECTION_REMEDY,
     };
   }
   if (listed.includes(MARIADB_EXACT_TEXT_COLLATION)) return { collation: MARIADB_EXACT_TEXT_COLLATION };
@@ -133,22 +147,25 @@ export function exactTextCollationFor(inputs: ExactTextCollationInputs): ExactTe
     return {
       collation: null,
       reason: `${server} does not list ${MARIADB_EXACT_TEXT_COLLATION}; MariaDB 10.2.2 or later has it`,
+      remedy: SERVER_REMEDY,
     };
   }
   if (/tidb/i.test(version)) {
-    return { collation: null, reason: `${server} is TiDB, whose collations are not measured` };
+    return { collation: null, reason: `${server} is TiDB, whose collations are not measured`, remedy: SERVER_REMEDY };
   }
   const v = leadingVersion(version);
   if (!v || !atLeast(v, MYSQL_EXACT_TEXT_COLLATION_SINCE)) {
     return {
       collation: null,
       reason: `${server} is not MySQL 8.0.17 or later, which has ${MYSQL_EXACT_TEXT_COLLATION}`,
+      remedy: SERVER_REMEDY,
     };
   }
   if (!listed.includes(MYSQL_EXACT_TEXT_COLLATION)) {
     return {
       collation: null,
       reason: `${server} does not list ${MYSQL_EXACT_TEXT_COLLATION} or ${MARIADB_EXACT_TEXT_COLLATION}`,
+      remedy: SERVER_REMEDY,
     };
   }
   return { collation: MYSQL_EXACT_TEXT_COLLATION };
@@ -215,8 +232,7 @@ export async function resolveExactTextCollation(
     logger.warn(
       `[sql-driver] Tables created on this database keep its default collation, because ${verdict.reason}. `
         + 'Text equality, uniqueness and grouping there follow that collation and may fold case and accents, '
-        + 'unlike SQLite and PostgreSQL. To get exact text comparison, create the database with '
-        + `CHARACTER SET utf8mb4 on MySQL 8.0.17 or later (${MYSQL_EXACT_TEXT_COLLATION}) or on MariaDB 10.2.2 or later (${MARIADB_EXACT_TEXT_COLLATION}).`,
+        + `unlike SQLite and PostgreSQL. To get exact text comparison, ${verdict.remedy}.`,
       { reason: verdict.reason },
     );
   }

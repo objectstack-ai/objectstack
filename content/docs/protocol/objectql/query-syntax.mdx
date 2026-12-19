@@ -337,9 +337,10 @@ before `a`).
   **Where text equality still follows the database's collation.** A MySQL or
   MariaDB table created before this behaviour shipped keeps the collation it was
   created with (the default folds case and accents) until it is converted; a
-  database that is not `utf8mb4`, a MySQL older than 8.0.17 and a server that does
-  not list the collation keep their default, and the driver logs a warning the first
-  time it creates a table there; `sys_packages`, which the package service creates
+  database that is not `utf8mb4`, a connection configured with another character
+  set, a MySQL older than 8.0.17 and a server that does not list the collation keep
+  their default, and the driver logs a warning the first time it creates a table
+  there; `sys_packages`, which the package service creates
   with its own DDL, keeps the database default on its payload columns; an [external
   datasource](/docs/data-modeling/external-datasources) follows the remote
   database's collation. On a database that holds both old and new tables, a

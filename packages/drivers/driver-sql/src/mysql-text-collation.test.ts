@@ -176,6 +176,16 @@ describe('readExactTextCollation and resolveExactTextCollation', () => {
     await resolveExactTextCollation(fakeKnex('8.4.3', 'utf8mb4', []), { warn });
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls[1]![0]).toMatch(/because the server \(8\.4\.3\) does not list utf8mb4_0900_bin/);
+    expect(warn.mock.calls[1]![0]).toMatch(/To get exact text comparison, create the database with CHARACTER SET utf8mb4/);
+    // The connection's own charset is the thing to change there, not the database.
+    await resolveExactTextCollation(fakeKnex('8.0.46', 'utf8mb4', [MY], { charset: 'latin1' }), { warn });
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn.mock.calls[2]![0]).toBe(
+      '[sql-driver] Tables created on this database keep its default collation, because the connection names '
+        + 'character set latin1, which every CREATE TABLE then carries, not utf8mb4. Text equality, uniqueness and '
+        + 'grouping there follow that collation and may fold case and accents, unlike SQLite and PostgreSQL. '
+        + "To get exact text comparison, set the connection's charset to utf8mb4, or remove it from the connection settings.",
+    );
   });
 });
 
