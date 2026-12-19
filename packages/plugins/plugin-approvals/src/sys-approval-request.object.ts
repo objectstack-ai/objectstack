@@ -664,7 +664,7 @@ export const SysApprovalRequest = ObjectSchema.create({
   attachedOnRead: {
     viewer: {
       can_act: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
-      reassign_refused_user_id: 'text',
+      reassign_refused_user_id: 'text', superseded: 'boolean',
     },
   },
 
@@ -1008,9 +1008,15 @@ export const SysApprovalRequest = ObjectSchema.create({
       // expression. Pinned in both directions in
       // `action-predicate-sparse-face.test.ts`, with the flag's own scoping
       // pinned against the real service in `approval-revise.test.ts`.
+      //
+      // [#41042] A returned request is recallable only while no later request
+      // on its run supersedes it (the door's `assertLatestForRun`), so the
+      // submitter arm reads the served `viewer.superseded`. An absent leaf (a
+      // server that predates it) keeps the button; the door still refuses.
       visible:
         'has(record.status) && (record.status == "pending" || record.status == "returned")' +
         ' && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true' +
+        ' && !(record.status == "returned" && has(record.viewer.superseded) && record.viewer.superseded == true)' +
         ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true',
       locations: ['record_section'],
       successMessage: 'Recalled "{{ result.request.record_title }}"',
@@ -1035,7 +1041,11 @@ export const SysApprovalRequest = ObjectSchema.create({
       params: [
         { name: 'comment', label: 'What changed?', type: 'textarea', required: false },
       ],
-      visible: 'has(record.status) && record.status == "returned" && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true',
+      // [#41042] Not on a returned request a later round supersedes: the door
+      // refuses it (`assertLatestForRun`), read through `viewer.superseded`.
+      visible:
+        'has(record.status) && record.status == "returned" && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true' +
+        ' && !(has(record.viewer.superseded) && record.viewer.superseded == true)',
       locations: ['record_section'],
       successMessage: 'Resubmitted "{{ result.request.record_title }}"',
       refreshAfter: true,

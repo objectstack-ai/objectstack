@@ -688,6 +688,12 @@ export interface ApprovalRequestRow {
    *   actor IS the submitter — any position they hold, and none of those is a
    *   person the picker lists. Optional only because a server that predates
    *   it does not send it.
+   * - `superseded` — true on a `returned` request that a later request on its
+   *   flow run supersedes (the next round a resubmit opened, or a later
+   *   step's request). The recall and resubmit doors refuse such a request
+   *   with `INVALID_STATE`, so the Recall and Resubmit actions read it to hide
+   *   themselves. Optional only because a server that predates it does not
+   *   send it.
    *
    * Absent when the row is surfaced outside a service read with a user context
    * (e.g. a raw data-API grid); a `record.viewer.*` predicate then fails closed.
@@ -698,6 +704,7 @@ export interface ApprovalRequestRow {
     can_override: boolean;
     can_override_approve?: boolean;
     reassign_refused_user_id?: string | null;
+    superseded?: boolean;
   };
 }
 

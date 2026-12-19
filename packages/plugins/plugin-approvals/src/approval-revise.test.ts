@@ -20,6 +20,8 @@ import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { bindApprovalLockHook, APPROVALS_HOOK_PACKAGE } from './lifecycle-hooks.js';
+import { celEngine } from '@objectstack/formula';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 
@@ -565,6 +567,38 @@ describe('Send back for revision (ADR-0044)', () => {
     // Round 2 is the live frontier; the round-1 row is history.
     await expect(service.resubmit(req.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/supersedes/);
     await expect(service.recall(req.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/supersedes/);
+  });
+
+  it('the page reads the doors\' rule: a superseded returned request offers neither Recall nor Resubmit (#41042)', async () => {
+    registerReviseFlow();
+    const { req } = await startFlow();
+    await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1'));
+    const visible = (name: string, row: any) => {
+      const action = (SysApprovalRequest.actions ?? []).find((a: any) => a.name === name) as any;
+      const source = typeof action.visible === 'string' ? action.visible : action.visible.source;
+      const r = celEngine.evaluate({ dialect: 'cel', source }, { record: row, user: { id: 'submitter' } });
+      return r.ok ? r.value : `FAULT ${r.error.message}`;
+    };
+    const both = (row: any) => [visible('approval_recall', row), visible('approval_resubmit', row)];
+
+    // Control: the live returned request offers both, and the doors admit them.
+    const live: any = await service.getRequest(req.id, asUser('submitter'));
+    expect(live.viewer.superseded).toBe(false);
+    expect(both(live)).toEqual([true, true]);
+
+    await service.resubmit(req.id, { actorId: 'submitter' }, asUser('submitter'));
+    // Superseded: both doors refuse, and both reads hide both buttons.
+    const one: any = await service.getRequest(req.id, asUser('submitter'));
+    const listed: any = (await service.listRequests({}, asUser('submitter'))).find((r) => r.id === req.id);
+    for (const row of [one, listed]) {
+      expect(row.status).toBe('returned');
+      expect(row.viewer.superseded).toBe(true);
+      expect(both(row)).toEqual([false, false]);
+    }
+    // Round 2 is not superseded, and keeps Recall.
+    const round2: any = await service.getRequest((await pendingReq()).id, asUser('submitter'));
+    expect(round2.viewer.superseded).toBe(false);
+    expect(visible('approval_recall', round2)).toBe(true);
   });
 
   it('enforces the actor matrix: only pending approvers send back, only the submitter resubmits', async () => {
