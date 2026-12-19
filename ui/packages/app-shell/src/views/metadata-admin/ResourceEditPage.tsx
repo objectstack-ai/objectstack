@@ -194,7 +194,7 @@ import { useNavigationWrites } from '../../hooks/useNavigationSync.js';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { authoredBuffer, authoredPublished, editsAuthoredLayers, type AuthoredLayers } from './authoredObjectBuffer.js';
 import { clearPublishChecksShown, markPublishChecksShown } from '../../preview/publishChecksShown.js';
-import { declaredBoundObjectPath, objectNameAt } from './formBoundObject.js';
+import { boundObjectEdited, boundObjectNameOf, clearFieldsMissingFrom, fieldPickerRows } from './boundObjectRebind.js';
 
 /** What an environment section is handed: the item's name and its definition on screen. */
 interface EnvironmentSectionProps {
@@ -557,6 +557,8 @@ export function MetadataResourceEditPage({
 type ObjectCatalog = {
   fields: ObjectFieldOption[];
   actions: ObjectActionOption[];
+  /** The object these catalogs were read for (objectstack#41517): a rebind clears against its own object's catalog only. */
+  object?: string;
 };
 
 /**
@@ -814,10 +816,21 @@ function MetadataResourceEditPageImpl({
   // they type — and the form re-validates on save. We diff at the
   // top-level segment, which matches how Zod's `issue.path[0]`
   // identifies the offending field.
+  // objectstack#41517 — the object an author's edit rebound the form to, held
+  // until that object's field catalog loads and the picked fields it lacks are
+  // cleared (`boundObjectRebind.ts`). Set only here, on the edit channel: a
+  // draft that is loaded is never pruned.
+  const rebindPendingRef = React.useRef<string | null>(null);
+  const boundFormRef = React.useRef<unknown>(entry?.form);
+  React.useEffect(() => {
+    boundFormRef.current = entry?.form;
+  });
   const handleDraftChange = React.useCallback(
     (next: Record<string, unknown> | ((prev: Record<string, unknown>) => Record<string, unknown>)) => {
       setDraft((prev) => {
         const resolved = typeof next === 'function' ? next(prev) : next;
+        const rebound = boundObjectEdited(prev, resolved, boundFormRef.current);
+        if (rebound !== undefined) rebindPendingRef.current = rebound;
         const changed = new Set<string>();
         const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(resolved ?? {})]);
         for (const k of keys) {
@@ -1366,12 +1379,7 @@ function MetadataResourceEditPageImpl({
   // objectstack#37309 — and last, the path the type's form declares on its
   // field-picker rows (`dependsOn`, under the composites they sit in), so a
   // knowledge source's pickers offer the fields of its `source.object`.
-  const sourceObjectName: string | undefined =
-    ((draft as any)?.interfaceConfig?.source as string | undefined) ||
-    ((draft as any)?.data?.object as string | undefined) ||
-    ((draft as any)?.object as string | undefined) ||
-    ((draft as any)?.objectName as string | undefined) ||
-    objectNameAt(draft, declaredBoundObjectPath(entry?.form));
+  const sourceObjectName: string | undefined = boundObjectNameOf(draft, entry?.form);
   // The field catalog and the action catalog come from ONE `client.get('object',
   // …)` call, so they succeed together and fail together — one `LoadState` for
   // the pair, not two that could disagree (objectui#5170).
@@ -1381,12 +1389,32 @@ function MetadataResourceEditPageImpl({
         sourceObjectName
           ? async () => {
               const obj = (await client.get('object', sourceObjectName)) as { fields?: Record<string, any> | Array<any> } | null;
-              return objectCatalogOf(obj);
+              return { ...objectCatalogOf(obj), object: sourceObjectName };
             }
           : null,
       [client, sourceObjectName],
     ),
   );
+  // objectstack#41517 — after the author rebinds the form to another object,
+  // clear the picked fields that object lacks, once ITS catalog has loaded
+  // (the tag keeps a catalog still on screen for the previous object out).
+  React.useEffect(() => {
+    const pending = rebindPendingRef.current;
+    if (!pending) return;
+    // Disarm when the draft no longer binds that object (a cancel or a reset
+    // replaced the buffer) or its catalog could not be read: a later read by
+    // any other path must not prune.
+    if (sourceObjectName !== pending || objectCatalogState.status === 'error') {
+      rebindPendingRef.current = null;
+      return;
+    }
+    if (objectCatalogState.status !== 'loaded' || objectCatalogState.data.object !== pending) return;
+    rebindPendingRef.current = null;
+    const names = new Set(objectCatalogState.data.fields.map((f) => f.name));
+    const rows = fieldPickerRows(entry?.form);
+    if (rows.length === 0) return;
+    handleDraftChange((prev) => clearFieldsMissingFrom(prev, rows, names));
+  }, [objectCatalogState, sourceObjectName, entry?.form, handleDraftChange]);
 
   // View catalog of the source object — fuels the `view-ref` picker for
   // `interfaceConfig.sourceView` so the author chooses an existing view
