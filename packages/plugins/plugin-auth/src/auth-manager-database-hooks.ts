@@ -72,7 +72,7 @@ import { LOCKED_ACCOUNT_ROW_FIELDS, refuseLockedAccountSession } from './auth-ma
 import { refuseDevSeedCredentialSession, stampDevSeedCredential } from './dev-seed-credential.js';
 import { PLATFORM_IDP_PROVIDER_ID } from './implicit-account-linking.js';
 import { PENDING_SSO_SOURCE } from './pending-sso-marker.js';
-import { markSessionSignInRecording, settleSsoSignInProvider } from './sso-session-provider.js';
+import { derivedSessionSignInRecording, markSessionSignInRecording, settleSsoSignInProvider } from './sso-session-provider.js';
 import { endRegistrationsBeforeAccountDelete, RemovedAccountRegistrationsNotEnded } from './removed-account-registrations.js';
 import { resolveAttributedUserId } from './auth-actor-attribution.js';
 import { withheldTokenColumns } from './oidc-provider-entries.js';
@@ -516,12 +516,15 @@ export function composeDatabaseHooks(
   };
   // Every session this version opens records how it was signed in, in the
   // same insert (`sso-session-provider.ts`, "The marker"): stamped on what the
-  // judgement above admitted, after every host hook, so no hook drops it.
+  // judgement above admitted, after every host hook, so no hook drops it. A
+  // session derived from another one (an impersonation, a device's session)
+  // records what its parent records ("Sessions derived from a session").
   const sessionBefore = async (session: any, ctx: any) => {
     const result = await judgeSessionCreate(session, ctx);
     if (result === false) return false;
     const admitted = result && typeof result === 'object' && 'data' in result ? { ...session, ...(result as any).data } : session;
-    return { data: markSessionSignInRecording(admitted, ctx) };
+    const inherited = await derivedSessionSignInRecording(ctx, this.config.dataEngine as never);
+    return { data: markSessionSignInRecording(admitted, ctx, inherited) };
   };
 
   // [#8144] The `login` / `logout` audit writers (#7675 sub-issue A). See

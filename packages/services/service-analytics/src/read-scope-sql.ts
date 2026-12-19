@@ -52,6 +52,8 @@ import type { EngineFilterJudgement, EngineFilterJudgementOptions } from '@objec
 import type { ReadScopeFilterJudge } from './strategies/types.js';
 import { type LikeShape } from './like-pattern.js';
 import { textMatchPredicateSql, normalizeSqlDialect, noJsonFunctionReason } from './text-match-sql.js';
+// [#41875] The scope leaves in the executing dialect's identifier quote.
+import { lowerIdentifierQuotes } from './sql-identifier-quote.js';
 import { containsMembershipSql, isJsonStoredShape } from './contains-membership-sql.js';
 import { emptyOperatorPredicateSql } from './empty-operator-sql.js';
 import { textOperatorPolarity } from './non-text-column.js';
@@ -802,6 +804,11 @@ export interface ReadScopeCompileOptions {
    * which on a read scope is over-reach (#3948), not a loose filter. The
    * per-dialect construct table lives in `text-match-sql.ts`; both of this
    * compiler's consumers fill this in from the driver that owns the object.
+   *
+   * [#41875] It also names the identifier quote the scope is returned in: on
+   * `'mysql'`, whose stock `sql_mode` reads `"name"` as a string literal, every
+   * identifier comes back backtick-quoted (`sql-identifier-quote.ts`); on every
+   * other answer the ANSI `"name"` this compiler always wrote.
    */
   dialect?: string;
   /**
@@ -1178,7 +1185,18 @@ export function compileScopedFilterToSql(
     object: options.object,
   });
   if (unresolvable) throw unresolvable;
-  return { sql, params };
+  // [#41875] Compiled with ANSI `"name"` identifiers ({@link quoteIdent} and
+  // every fragment it feeds), returned in the executing dialect's quote. A
+  // scope that cannot be lowered (an unterminated token, e.g. from a host's
+  // `coerceTemporalFilterColumn`) refuses in THIS module's envelope, like
+  // every other refusal here: `READ_SCOPE_COMPILE_FAILED` / 500.
+  let scopeSql: string;
+  try {
+    scopeSql = lowerIdentifierQuotes(sql, normalizeSqlDialect(options.dialect));
+  } catch (e) {
+    throw readScopeCompileError(`[read-scope-sql] ${(e as Error).message} (fail-closed).`);
+  }
+  return { sql: scopeSql, params };
 }
 
 /**

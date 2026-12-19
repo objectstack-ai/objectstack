@@ -299,8 +299,16 @@ export const SysSsoProvider = ObjectSchema.create({
       // provider), and the group mappings and projected grants removed with it. The door counts again
       // when it runs and names what it removed in its answer, shown by
       // `resultDialog`.
+      //
+      // Users the delete leaves with no other sign-in method are signed out
+      // everywhere, their API keys are suspended (restored by the owner after
+      // signing in again, or by a platform administrator) and the apps they
+      // authorized lose their access; their SCIM credentials and registered
+      // OAuth applications are left (plugin-auth `sso-provider-lifecycle.ts`,
+      // `suspendStrandedUsers`). The sessions signed in through the provider
+      // end, the deleting administrator's own included.
       description:
-        'Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.',
+        'Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Every session signed in through it ends, your own included if you signed in through it. Users left with no other sign-in method are signed out everywhere, their API keys are suspended (the owner restores them after signing in again, or a platform administrator does) and the apps they authorized lose access; their SCIM credentials and registered OAuth applications are left. Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.',
       refreshAfter: true,
       params: [
         { name: 'providerId', field: 'provider_id', defaultFromRow: true, required: true },
@@ -312,6 +320,8 @@ export const SysSsoProvider = ObjectSchema.create({
           { path: 'summary', label: 'What this delete removes', format: 'text' },
           { path: 'linkedUsers', label: 'Users unlinked', format: 'text' },
           { path: 'usersWithoutOtherSignIn', label: 'Users with no other sign-in method linked', format: 'text' },
+          { path: 'apiKeysSuspended', label: 'API keys suspended', format: 'text' },
+          { path: 'authorizedAppsSuspended', label: 'Authorized apps whose access ends', format: 'text' },
         ],
       },
       resultDialog: {
@@ -326,7 +336,7 @@ export const SysSsoProvider = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Delete an SSO provider (the record; param: its providerId). It unlinks every user who signed in through it, including users with no other sign-in method linked (no password, no other provider); its IdP group mappings and the grants they gave are removed. Ask the human to confirm before calling, naming those counts.',
+          'Delete an SSO provider (the record; param: its providerId). It unlinks every user who signed in through it, including users with no other sign-in method linked (no password, no other provider); every session signed in through it ends, the caller\'s own included if signed in through it; users left with no other sign-in method are signed out everywhere, their API keys are suspended (restorable by the owner after signing in again, or a platform administrator) and the apps they authorized lose access, while their SCIM credentials and registered OAuth applications are left; its IdP group mappings and the grants they gave are removed. Ask the human to confirm before calling, naming those counts.',
         requiresConfirmation: true,
       },
     },

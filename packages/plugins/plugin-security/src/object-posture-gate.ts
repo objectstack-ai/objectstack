@@ -125,9 +125,12 @@ export function objectPostureGate(ctx: ObjectPostureGateContext): void {
   if (violations.length > 0) {
     throw postureError(
       'owd_widening_forbidden',
-      `object/${ctx.name}: an environment overlay may only TIGHTEN a packaged object's OWD, never widen it `
-      + `(${violations.join('; ')}). Widen it in the package source and publish through the package pipeline `
-      + `(ADR-0090 D7) instead of an environment overlay (ADR-0086 D1).`,
+      // [ADR-0168 D3.1] The whole-object save keeps refusing; the sentence
+      // sends the administrator to the door that sets this one key.
+      `object/${ctx.name}: a whole-object save may not widen an installed app's object's default visibility `
+      + `(${violations.join('; ')}). Set the object's default visibility in Setup → Access overview instead, `
+      + 'which stores it as an adjustment in the app\'s paired `.custom` package, tighter or wider '
+      + `(PUT /api/v1/security/object-default-visibility/${ctx.name}, ADR-0168 D3.1).`,
     );
   }
 }

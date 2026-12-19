@@ -49,13 +49,18 @@
  * skipped there and named in the boot log; boot never refuses, and nothing
  * here depends on that.
  *
+ * [ADR-0168 D3] The access keys (`CUSTOM_ACCESS_KEYS`: `sharingModel`, the
+ * object's default visibility as the customer sets it) are judged by the same
+ * rule at the same doors: only the object's pair writes them. The fold applies
+ * only the pair's value (`applyCustomSharingModel`, `@objectstack/objectql`).
+ *
  * Pure: no I/O, no throw from {@link judgeExtensionArrangement}. Each door
  * keeps its own envelope; the active doors' is
  * {@link extensionArrangementRefusalError}'s `VALIDATION_ERROR` / 400. No code
  * is minted.
  */
 
-import { extensionArrangementKeys, type CustomArrangementKey } from '@objectstack/spec/data';
+import { extensionAccessKeys, extensionArrangementKeys, type CustomAccessKey, type CustomArrangementKey } from '@objectstack/spec/data';
 import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import type { MetadataIssueEntry } from './protocol.js';
 
@@ -65,8 +70,8 @@ export interface ExtensionArrangementRefusal {
     path: string;
     /** The extension's `extend` target. */
     object: string;
-    /** The key as written. */
-    key: CustomArrangementKey;
+    /** The key as written: an arrangement key, or [ADR-0168 D3] an access key. */
+    key: CustomArrangementKey | CustomAccessKey;
     /** The package the body is written into. */
     packageId: string;
     /** The door's sentence: what is wrong, then the prescription. */
@@ -96,17 +101,36 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
     v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** What the package writes instead, per key: `place` for fields and lists, the action's own placement for actions. */
-const PRESCRIPTION: Readonly<Record<CustomArrangementKey, string>> = Object.freeze({
+const PRESCRIPTION: Readonly<Record<CustomArrangementKey | CustomAccessKey, string>> = Object.freeze({
     fieldGroups: "place what this package brings with `place`, e.g. `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }]`",
     relatedLists: "place what this package brings with `place`, e.g. `place: [{ list: 'contract', after: 'opportunity' }]`",
     actionLayout: "place an action this package brings by the action's own `locations` and `order`, e.g. "
         + "`{ name: 'send_quote', objectName: 'crm_lead', locations: ['record_page'], component: 'action:menu', order: 50 }`",
+    // [ADR-0168 D3] The app's own default visibility is the object's `sharingModel`, in the package that defines it.
+    sharingModel: "leave the object's default visibility to the package that defines the object (its own `sharingModel`) "
+        + 'and to the administrator, who adjusts it in Setup',
+});
+
+/** What the key declares, with the record that rules who writes it. */
+const WHAT: Readonly<Record<CustomArrangementKey | CustomAccessKey, string>> = Object.freeze({
+    fieldGroups: "an object's whole arrangement (ADR-0146 D10)",
+    relatedLists: "an object's whole arrangement (ADR-0146 D10)",
+    actionLayout: "an object's whole arrangement (ADR-0146 D10)",
+    sharingModel: "an installed object's default visibility (ADR-0168 D3)",
+});
+
+/** {@link WHAT} after "only it declares the object's". */
+const WHAT_AFTER_OBJECTS: Readonly<Record<CustomArrangementKey | CustomAccessKey, string>> = Object.freeze({
+    fieldGroups: 'whole arrangement (ADR-0146 D10)',
+    relatedLists: 'whole arrangement (ADR-0146 D10)',
+    actionLayout: 'whole arrangement (ADR-0146 D10)',
+    sharingModel: 'default visibility (ADR-0168 D3)',
 });
 
 /** The sentence. Prescription inside the first 500 characters: a 4xx message crosses the REST boundary capped there. */
-function arrangementOutsidePairMessage(key: CustomArrangementKey, object: string, packageId: string): string {
+function arrangementOutsidePairMessage(key: CustomArrangementKey | CustomAccessKey, object: string, packageId: string): string {
     return `\`${key}\` in the extension of object '${object}' in package '${packageId}': only the object extension of a `
-        + 'base\'s paired `.custom` package declares an object\'s whole arrangement (ADR-0146 D10). Remove the key and '
+        + `base's paired \`.custom\` package declares ${WHAT[key]}. Remove the key and `
         + `${PRESCRIPTION[key]}.`;
 }
 
@@ -115,12 +139,12 @@ function arrangementOutsidePairMessage(key: CustomArrangementKey, object: string
  * named first, then the prescription. Inside the first 500 characters, as
  * above.
  */
-function arrangementNotThePairMessage(key: CustomArrangementKey, object: string, packageId: string, pairs: readonly string[]): string {
+function arrangementNotThePairMessage(key: CustomArrangementKey | CustomAccessKey, object: string, packageId: string, pairs: readonly string[]): string {
     const pair = pairs.length > 0
         ? `the paired \`.custom\` package of object '${object}' is '${pairs[0]}', and only it declares the object's `
         : `object '${object}' has no paired \`.custom\` package, and only a pair declares an object's `;
     return `\`${key}\` in the extension of object '${object}' in package '${packageId}': ${pair}`
-        + `whole arrangement (ADR-0146 D10). Remove the key and ${PRESCRIPTION[key]}.`;
+        + `${WHAT_AFTER_OBJECTS[key]}. Remove the key and ${PRESCRIPTION[key]}.`;
 }
 
 /**
@@ -146,7 +170,7 @@ export function judgeExtensionArrangement(subject: ExtensionArrangementSubject):
             pairs = object === '' ? undefined : subject.pairsOf!(object);
             if (pairs === undefined || pairs.includes(packageId)) return;
         }
-        for (const key of extensionArrangementKeys(ext)) {
+        for (const key of [...extensionArrangementKeys(ext), ...extensionAccessKeys(ext)]) {
             refusals.push({
                 path: `${at}objectExtensions[${i}].${key}`,
                 object, key, packageId,

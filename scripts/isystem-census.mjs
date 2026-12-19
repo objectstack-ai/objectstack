@@ -114,16 +114,16 @@ export const NON_ELEVATION_READS = [
     why: 'object schema under explain(), paired with the `sys_` name-prefix test',
   },
   {
-    file: 'packages/plugins/plugin-sharing/src/sharing-service.ts',
-    receiver: 'schema',
-    field: 'Object.isSystem',
-    why: 'object schema, paired with the `sys_` name-prefix test',
-  },
-  {
     file: 'packages/runtime/src/system-environment-plugin.ts',
     receiver: 'result.project',
     field: 'Environment.isSystem',
     why: 'platform-infrastructure environment marker',
+  },
+  {
+    file: 'packages/spec/src/data/field-customization.ts',
+    receiver: 'schema',
+    field: 'Object.isSystem',
+    why: 'object schema, paired with the `sys_` name-prefix test (`isPlatformObjectSchema`, the one spelling the sharing service and the default-visibility adjustment ask)',
   },
 ];
 

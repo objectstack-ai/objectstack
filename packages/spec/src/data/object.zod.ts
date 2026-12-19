@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { FieldSchema, FieldType, InlineGridColumnSchema, SelectOptionSchema, VALUE_DOMAIN_FIELD_TYPES } from './field.zod';
 import {
   BASE_FIELD_DISPLAY_WHITELIST,
+  CUSTOM_SHARING_MODELS,
   isExtensionFieldName,
+  isPlatformObjectSchema,
   type BaseFieldDisplayProperty,
   type BaseFieldOptionDisplayProperty,
 } from './field-customization';
@@ -32,6 +34,7 @@ import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemain
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
+import { refuseDishonestSuggestFrom } from './field-suggest-from';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -5849,6 +5852,9 @@ const ObjectSchemaBase = strictObject(
   // [#27945] Each `lookupAutofill` target is a writable field of this object,
   // named once — the same door: only the object holds the field map.
   refuseDishonestLookupAutofill(object.name, object.fields, ctx);
+  // [ruling A on #39156] Each `suggestFrom.field` names another declared field
+  // of this object — the same door: only the object holds the field map.
+  refuseDishonestSuggestFrom(object.name, object.fields, ctx);
   // [#23809] Every option of the field `stageField` names declares its
   // lifecycle `kind` — the same door: only the object knows which field is
   // its stage.
@@ -7313,6 +7319,101 @@ function objectExtensionRelatedListsDescription(): string {
 }
 
 /**
+ * [ADR-0168 D5 rows 2–4] Why an object takes no default visibility from an
+ * adjustment, or `undefined` when it takes one. Asked of the object as its
+ * app declares it (the owner's definition, or the object served), by the
+ * judge at save, by the registry fold (which leaves the key unapplied there,
+ * whatever it holds, ADR-0168 D4.7) and by the Setup door:
+ *
+ *  - `platform_object` — a platform object: `isSystem`, or a `sys_` name
+ *    ({@link isPlatformObjectSchema}, the sharing service's own reading);
+ *  - `controlled_by_parent` — the app declares the object a detail, whose
+ *    access follows its master;
+ *  - `no_owner_field` — the object carries no `owner_id` column, declared or
+ *    injected (`ownership: 'org' | 'none'`), so the sharing service's read and
+ *    write filters pass it through and a stored value would change nothing.
+ */
+export type ObjectDefaultVisibilityUnavailability = 'platform_object' | 'controlled_by_parent' | 'no_owner_field';
+
+/** See {@link ObjectDefaultVisibilityUnavailability}. Tolerant of an unparsed definition. */
+export function objectDefaultVisibilityUnavailability(object: unknown): ObjectDefaultVisibilityUnavailability | undefined {
+  if (typeof object !== 'object' || object === null || Array.isArray(object)) return undefined;
+  const def = object as Record<string, unknown>;
+  if (isPlatformObjectSchema(def)) return 'platform_object';
+  if (def.sharingModel === 'controlled_by_parent') return 'controlled_by_parent';
+  const fields = def.fields;
+  // The owner anchor is the injected-column plan's `owner_id`, or one the object declares itself.
+  const declaresOwner = typeof fields === 'object' && fields !== null && Object.prototype.hasOwnProperty.call(fields, 'owner_id');
+  if (!declaresOwner && !resolveInjectedSystemColumns(def).owner) return 'no_owner_field';
+  return undefined;
+}
+
+/**
+ * [ADR-0168 D5 rows 2–4] The sentence for an object that takes no default
+ * visibility from an adjustment: what the object is, why, and what to do. The
+ * ONE sentence: the item save (`objectExtensionItemRefusal`, `@objectstack/metadata-protocol`)
+ * and the Setup door (`@objectstack/runtime`) both answer it. A
+ * `controlled_by_parent` detail's sentence names its master
+ * ({@link detailMasterOf}), with the master object's label where `labelOf`
+ * answers one.
+ */
+export function objectDefaultVisibilityUnavailableMessage(
+  object: string,
+  reason: ObjectDefaultVisibilityUnavailability,
+  definition?: unknown,
+  labelOf?: (object: string) => string | undefined,
+): string {
+  if (reason === 'platform_object') {
+    return `Object '${object}' is a platform object: its default visibility is the platform's and takes no ` +
+      'adjustment (ADR-0168 D5). Grant or restrict access to it with permission sets instead.';
+  }
+  if (reason === 'controlled_by_parent') {
+    const master = detailMasterOf(definition);
+    const label = master === undefined ? undefined : labelOf?.(master);
+    const named = master === undefined
+      ? 'its master record'
+      : `its master '${label ?? master}'${label !== undefined && label !== master ? ` (${master})` : ''}`;
+    return `Object '${object}' follows ${named}: who sees one of its records is decided by who sees that master ` +
+      'record, so it has no default visibility of its own to adjust (ADR-0168 D5). ' +
+      `Adjust ${master === undefined ? 'the master object' : `'${master}'`} instead.`;
+  }
+  return `Object '${object}' has no owner field, so its records have no owner to restrict to and its default ` +
+    'visibility changes nothing (ADR-0168 D5). Restrict access to it with permission sets instead.';
+}
+
+/** The master a `controlled_by_parent` detail names: its first `master_detail` field's `reference`. */
+export function detailMasterOf(definition: unknown): string | undefined {
+  const fields = typeof definition === 'object' && definition !== null && !Array.isArray(definition)
+    ? (definition as { fields?: unknown }).fields
+    : undefined;
+  if (typeof fields !== 'object' || fields === null) return undefined;
+  for (const field of Object.values(fields as Record<string, { type?: unknown; reference?: unknown } | null>)) {
+    if (field !== null && typeof field === 'object' && field.type === 'master_detail' &&
+      typeof field.reference === 'string' && field.reference !== '') {
+      return field.reference;
+    }
+  }
+  return undefined;
+}
+
+/** [ADR-0168 D3.1] The extension's `sharingModel` description. */
+function objectExtensionSharingModelDescription(): string {
+  return (
+    'The default record visibility (OWD) of the extended object for internal members, as the customer sets ' +
+    'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`. ' +
+    'Tighter or wider than the app\'s value alike, it wins and is never compared with the app\'s (ADR-0168 ' +
+    'D2). Written only by the object extension of the paired `.custom` package of the App the object belongs ' +
+    'to, normally through Setup, which writes this key alone and drops a value equal to the app\'s. Any other ' +
+    'package is refused at publish, by `os validate` / `os build` and at install, and what reaches the ' +
+    'registry past those doors is not applied and is named in the boot log. Refused, and never applied, on a ' +
+    'platform object, on an object the app declares `controlled_by_parent`, and on an object with no owner ' +
+    'field. `controlled_by_parent` is not a value of it. A stored value that is not one of the three serves ' +
+    'the object `private` until the row is repaired or deleted (ADR-0168 D4.7). Removing the key, or ' +
+    'disabling the package, serves the app\'s value again.'
+  );
+}
+
+/**
  * Object Extension Entry — used in `objectExtensions` array.
  * Declares fields/config to merge into an existing object owned by another package.
  * 
@@ -7348,7 +7449,8 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
     // The merge in `objectql/src/engine.ts` copies EXACTLY the declared keys
     // (extend / fields / fieldPatches / label / pluralLabel / description /
     // validations / indexes / priority, and the paired `.custom` package's
-    // fieldGroups / relatedLists / actionLayout) onto the extension def.
+    // fieldGroups / relatedLists / actionLayout / [ADR-0168 D3.1] sharingModel)
+    // onto the extension def.
     // Anything else is not "unsupported yet" — there is no slot for it to
     // arrive through.
     actions:
@@ -7535,6 +7637,24 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
    * {@link objectExtensionRelatedListsDescription}.
    */
   relatedLists: z.array(ObjectExtensionRelatedListEntrySchema).optional().describe(objectExtensionRelatedListsDescription()),
+
+  /**
+   * [ADR-0168 D3.1] The extended object's default record visibility as the
+   * customer sets it, written by the object extension of the base's paired
+   * `.custom` package and by no other (`CUSTOM_ACCESS_KEYS`). Applied by role
+   * at the registry fold (`applyCustomSharingModel` in `@objectstack/objectql`),
+   * never as a scalar of the priority merge; refused for any other writer where
+   * `fieldGroups` is. `controlled_by_parent` is not a value of it. See
+   * {@link objectExtensionSharingModelDescription}.
+   */
+  sharingModel: z.enum(CUSTOM_SHARING_MODELS, {
+    error: (issue) => (issue.code === 'invalid_value'
+      ? `An object extension's \`sharingModel\` is one of ${CUSTOM_SHARING_MODELS.map((m) => `'${m}'`).join(', ')}: ` +
+        `${JSON.stringify(issue.input)} is not. \`controlled_by_parent\` is not a default visibility an ` +
+        'adjustment sets: a detail\'s access follows its master, and an object the app declares a detail takes ' +
+        'no adjustment (ADR-0168 D3.1).'
+      : undefined),
+  }).optional().describe(objectExtensionSharingModelDescription()),
 
   /** Merge priority. Higher number applied later (wins on conflict). Default: 200 */
   priority: z.number().int().min(0).max(999).default(200).describe('Merge priority (higher = applied later)'),

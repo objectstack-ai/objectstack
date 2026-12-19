@@ -3584,6 +3584,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  position_extension: {
+    label: "Расширение должности",
+    description: "Наборы разрешений, которые клиент добавляет к должности установленного приложения или удаляет из неё"
+  },
   capability: {
     label: "Возможность",
     description: "Разрешение, которое определяет пакет; вы выдаёте его через наборы разрешений"

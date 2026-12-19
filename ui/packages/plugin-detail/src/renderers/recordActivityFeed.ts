@@ -38,6 +38,7 @@
  */
 
 import { FEED_FILTER_MODES, FEED_ITEM_TYPES, RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '@objectstack/spec/browser-safe';
+import { activityRowDetailsWithheld } from '@object-ui/core';
 import { classifyLoadError } from '@object-ui/react';
 import { recordDisplayValueAt, resolveNameField } from '@object-ui/core';
 import type { FeedItem, FeedItemType, FieldChangeEntry } from '@object-ui/types';
@@ -1259,6 +1260,9 @@ export function activityRowToFeedItem(
     // Which record the summary names, and by what name, as stored
     // (objectstack#29962). See `withReaderRecordName`.
     ...recordFacts,
+    // A record write's row served without its recorded details: the timeline
+    // says "Details not shown for now" (`activityRowDetailsWithheld`).
+    ...(activityRowDetailsWithheld(row) ? { detailsWithheld: true } : {}),
   };
   return item;
 }

@@ -4966,6 +4966,12 @@ function withChangedAtOfListedNames(stored: unknown, visible: unknown): unknown 
  *    with `via: 'definition'` (a set that only shares the position's name is
  *    not granted, so it is not listed).
  *
+ *  - `_adjustment` — [ADR-0168 D3.2] the customer's `position_extension`
+ *    beside the app's own list (`PositionAdjustmentSummary`): `status`
+ *    (`none` / `adjusted` / `unreadable`), `adjusted`, `addedSets`,
+ *    `removedSets` and `appPermissionSets`. Served only when the service
+ *    describes it.
+ *
  * Both are the security service's answer (`describePositionGrants`), which reads
  * them where the resolver enforces them — this step only places them, so the
  * Setup list cannot show a position granting other than what it grants.
@@ -4996,6 +5002,8 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
             ...it,
             _holderCount: typeof summary.holderCount === 'number' ? summary.holderCount : null,
             _grantedPermissionSets: Array.isArray(summary.permissionSets) ? summary.permissionSets : [],
+            // [ADR-0168 D3.2] Only when the service describes it: absent is absent.
+            ...(summary.adjustment && typeof summary.adjustment === 'object' ? { _adjustment: summary.adjustment } : {}),
         };
     });
 }

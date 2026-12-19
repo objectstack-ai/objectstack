@@ -382,6 +382,7 @@ import { refuseUnmintableMetaType } from './protocol-unmintable-meta-type.js';
 // [#25467 cut 33] The deployment's SDUI component manifest, and the load-time page `requires` report against it.
 import { reportPageRequiresAbsentAtLoad, resolveSduiManifest } from './protocol-sdui-manifest.js';
 // [#25467 cut 35] The environment's own `sys_metadata` rows: the family read, the one-row read, the served row and the package-less address.
+import { platformSkillHolderRows } from './protocol-agent-skill-platform-rows.js';
 import { findEnvironmentRow, findEnvironmentRows, findServedOverlayRow, packagelessAddress, packagelessContentPackage } from './protocol-environment-rows.js';
 // [#25467 cut 35] The stored rows of a collection, folded over the registered ones.
 import { foldStoredCollection, type StoredCollectionTargetFold } from './protocol-stored-collection-fold.js';
@@ -1952,6 +1953,7 @@ export class ObjectStackProtocolImplementation implements
             settledNotifyChannelRoster: (...a) => this.settledNotifyChannelRoster(...a),
             tenancyPostureInForce: (...a) => this.tenancyPostureInForce(...a),
             servicesRegistry: () => this.getServicesRegistry,
+            platformSkillRows: () => platformSkillHolderRows(readEngine, (...a) => this.findEnvironmentRows(...a), (...a) => this.convertStoredItem(...a)),
         };
         return host;
     }
@@ -6560,10 +6562,20 @@ export class ObjectStackProtocolImplementation implements
      * packaged item's in-place write on every topology. A caller whose write
      * never reaches the repository has no such second layer, so it is
      * answered here on every topology. The removal side
-     * agrees: the `/meta` door never removes a packaged base on any topology
-     * (on a host-config kernel with no overlay row its delete is a no-op that
-     * leaves the artifact standing, and with one the repository's delete gate
-     * refuses).
+     * is NOT topology-independent, as the step-18 migration entry
+     * `package-less-row-exact-address-by-type-class` declares, and
+     * `refusesPackagelessRemoval` (`./protocol-packageless-removal-verdict.ts`)
+     * is the one copy of that split. On an environment kernel `deleteMetaItem`
+     * asks this verdict for a delete naming no package, so a packaged base's
+     * stored row of every sealed type whose overlay does not merge at read is
+     * refused `403 NOT_OVERRIDABLE` (an origin-gated type's repair excepted).
+     * A host-config kernel (no `environmentId`) skips this door: a removal
+     * that takes the repository path meets the repository's delete gate,
+     * which mirrors the same seal, while a type that allows neither an
+     * overlay nor runtime creation (`job`, `queue`, `sharing_rule`,
+     * `assignment_rule`, `agent`, `api`) takes the legacy raw-engine path,
+     * which removes the stored row. The shipped artifact itself stands on
+     * both topologies.
      *
      * ## What it deliberately does NOT answer
      *
@@ -6656,6 +6668,8 @@ export class ObjectStackProtocolImplementation implements
      * it: `deletable` is true while there is such a row to remove, false once
      * there is none. Every other removal verdict ignores it. The diagnostics
      * tile passes none (it counts `lock !== 'none'`, which both answers are).
+     * [#41347] A second store fact: an `addressRow` at `readPackageId` that is
+     * not its package's own item keeps `deletable` the name's verdict.
      */
     private servedLockState(
         type: string,
@@ -6665,12 +6679,14 @@ export class ObjectStackProtocolImplementation implements
         itemLock: ItemLock,
         storedRowServed = false,
         readPackageId?: string | null,
+        addressRow?: { package_id?: unknown; metadata?: unknown } | null,
     ): ReturnType<typeof resolveLockState> {
         // [#25467 cut 10] The body moved to `protocol-lock-state.ts` (see `LockStateHost`).
         const host: ThisParameterType<typeof servedLockState> = {
+            engine: this.engine,
             packagedBaseRefusal: (...a) => this.packagedBaseRefusal(...a),
         };
-        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed, readPackageId);
+        return servedLockState.call(host, type, name, document, artifactBacked, itemLock, storedRowServed, readPackageId, addressRow);
     }
 
     /**

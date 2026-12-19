@@ -123,6 +123,7 @@ import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
 import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
 import { buildHookConditionReferenceIndex, hookConditionTraversalIssues } from './validate-hook-condition-traversals.js';
+import { hookConditionScopeIssues } from './validate-hook-condition-scope.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -837,7 +838,7 @@ function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>>
 /**
  * [#33435] object name → the platform-stamped columns
  * ({@link PLATFORM_STAMPED_COLUMNS}) the object as read does not carry. Read
- * only for a hook whose events include `beforeInsert`
+ * first for a hook whose events include `beforeInsert`
  * ({@link hookListsBeforeInsert}): one that runs before the stamp
  * ({@link hookRunsBeforeStamp}) reads `created_at` / `updated_at` as `null`,
  * and the door judges them so over the served objects.
@@ -848,6 +849,12 @@ function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>>
  * the platform provisions storage for (`provisionedOnly`), as
  * {@link buildPlatformStampedIndex} reads them at the door. So arithmetic on
  * either column and a `previous.` read keep the door's verdict at the build.
+ *
+ * [#41856] Read at every flow and hook condition site, whatever the hook's
+ * events: the door judges both columns at all of them over the served objects
+ * (an after-stamp hook and a record-triggered flow too), so without this index
+ * `os build` accepted arithmetic on either column and a `previous.` read there
+ * while the publish gate refused them.
  */
 function buildPreStampIndex(objects: AnyRec[], provisionedOnly = false): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
@@ -2803,7 +2810,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     ? buildPlatformStampedIndex(typedObjects)
     : new Map<string, Set<string>>();
   // [#34194] The same columns where a stamp writes them, for a `beforeInsert`
-  // hook that runs after it ({@link buildPreStampIndex}).
+  // hook that runs after it ({@link buildPreStampIndex}); [#41856] and for
+  // every other flow and hook site that reads a stamped row.
   const preStampProvisionedIndex = buildPreStampIndex(servedObjects, true);
   // [#24316] object name → its references into a stored-metadata-body table,
   // read the first time a site of that object serves a hop, or (#24677) when
@@ -3092,21 +3100,23 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // whose predicate can run before the stamp passes `false`.
     // [#33435] `nullable`: the index the site judges against; a flow or hook
     // condition passes `flowHookNullableIndex`, [#34196] a validation rule or
-    // `requiredWhen` passes `ruleSiteNullableIndex`. `insertStamp`: a hook whose
-    // events include `beforeInsert` also judges the stamped columns the objects
-    // as read do not carry ({@link buildPreStampIndex}); [#34194] when it runs
-    // after the stamp (`stampedComparisons`), an ordering over them is left
-    // out as the door leaves it out.
+    // `requiredWhen` passes `ruleSiteNullableIndex`. `stampedColumns`: the site
+    // also judges the stamped columns the objects as read do not carry
+    // ({@link buildPreStampIndex}), as the door judges them over the served
+    // objects; first a hook whose events include `beforeInsert`, [#41856] now
+    // every flow and hook site. [#34194] Where the row is stamped
+    // (`stampedComparisons`), an ordering over them is left out as the door
+    // leaves it out.
     {
       stampedComparisons = true,
       nullable = nullableIndex,
-      insertStamp = false,
-    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; insertStamp?: boolean } = {},
+      stampedColumns = false,
+    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean } = {},
   ): void => {
     if (!objectName) return;
     const nullableFields = new Set([
       ...(nullable.get(objectName) ?? []),
-      ...(insertStamp ? preStampIndex.get(objectName) ?? [] : []),
+      ...(stampedColumns ? preStampIndex.get(objectName) ?? [] : []),
     ]);
     if (nullableFields.size === 0) return;
     const source = celSourceOf(raw);
@@ -3114,7 +3124,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const stamped = stampedComparisons
       ? new Set([
         ...(platformStampedIndex.get(objectName) ?? []),
-        ...(insertStamp ? preStampProvisionedIndex.get(objectName) ?? [] : []),
+        ...(stampedColumns ? preStampProvisionedIndex.get(objectName) ?? [] : []),
       ])
       : undefined;
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
@@ -3672,10 +3682,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       : new Set<string>();
     const checkFlowNullGuards = (where: string, raw: unknown, afterStart: boolean): void => {
       if (!nullGuardObject) return;
+      // [#41856] The two stamped columns too: the door judges them at every
+      // flow site over the served object, leaving out only an ordering over
+      // the current row's column. A bare spelling is not added to
+      // `nullGuardBare`: the door's per-write snapshot judges no bare name.
       checkNullGuards(where, where, raw, nullGuardObject, flowFaultOutcome, {
         bareFields: nullGuardBare,
         ...(afterStart ? { presumed: nullGuardPresumed } : {}),
-      }, { nullable: flowHookNullableIndex });
+      }, { nullable: flowHookNullableIndex, stampedColumns: true });
     };
 
     /**
@@ -5178,11 +5192,13 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // [#34194], a `beforeInsert` below the stamp's priority.
     const stampedComparisons = hookReadsStampedRow(hook.events, hook.priority);
     // [#33435] …and every hook judges the injected columns a stored row can
-    // hold `null` in, and a `beforeInsert` one the stamped timestamps too.
+    // hold `null` in, and, [#41856] on every event, the stamped timestamps
+    // too, as the door does: arithmetic and a `previous.` read on an
+    // after-stamp hook were accepted at the build and refused at the door.
     const hookNullGuards = {
       stampedComparisons,
       nullable: flowHookNullableIndex,
-      insertStamp: hookListsBeforeInsert(hook.events),
+      stampedColumns: true,
     };
     // [#33529] On a read event the bare-reference finding is worded for it,
     // and on read events alone the read-event pass refuses every record read,
@@ -5263,6 +5279,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` reads a record field it does not carry, off an object write,
   // like the hook `condition` walk above.
   if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
+  if (!objectWrite) issues.push(...hookConditionScopeIssues(stack));
 
   // [#24798] The bulk `confirmText` template slots: an object's own
   // `listViews` on every run (an object write included — they are the

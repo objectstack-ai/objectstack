@@ -26,6 +26,13 @@
  *                         bundle, and --skills still sets the competing set; refused beside
  *                         --triggers-only (the keys already say which cases), --regrade or
  *                         --self-test; `round.json` records the keys as `scope.selectedCases`
+ *   --arms SET            the arms behaviour cases run on: `both` (default: the with-skill arm
+ *                         against the no-skill baseline) or `with-skill` (no no-skill turn, for a
+ *                         routine round); trigger cases run on the with-skill arm under either.
+ *                         `round.json` records it as `scope.armSet`, and the summary of a
+ *                         `with-skill` round draws no comparison between the arms; refused beside
+ *                         --triggers-only (trigger cases take one arm already), --regrade (it keeps
+ *                         the recorded set) or --self-test
  *   --trigger-field F     what a trigger turn's project holds beside its bundle: `selection`
  *                         (default: every --skills bundle, or every bundle) or `own` (it alone,
  *                         as rounds recorded before); refused beside --regrade or --self-test
@@ -57,9 +64,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { armArgs, ARMS } from './arms.js';
+import { type ArmSet, ARM_SETS, armArgs, armsIn, ARMS } from './arms.js';
 import { CASE_KEY_SHAPE, loadSkillEvalCatalog, selectBundles, selectCases, type SkillEvalCatalog, type SkillEvalCase } from './cases.js';
-import { executeRound, planRound, preflight, regradeRecords, type RoundStop, runRecordFile, type SkillEvalRunRecord } from './run.js';
+import { executeRound, planRound, preflight, regradeRecords, type RoundExecution, type RoundJob, type RoundStop, runRecordFile, type SkillEvalRunRecord } from './run.js';
 import { runSelfTest, selfTestReached } from './self-test.js';
 import { renderSummaryMarkdown, type RoundSummary, summariseRound } from './summary.js';
 
@@ -86,6 +93,8 @@ export interface SkillEvalArgs {
   cases?: string[];
   /** `--trigger-field`; absent ⇒ `selection`. */
   triggerField?: TriggerField;
+  /** `--arms`; absent ⇒ `both`. */
+  arms?: ArmSet;
   dryRun: boolean;
   selfTest: boolean;
   help: boolean;
@@ -139,6 +148,11 @@ export function parseSkillEvalArgs(argv: readonly string[]): SkillEvalArgs {
       if (!(TRIGGER_FIELDS as readonly string[]).includes(v)) throw new Error(`--trigger-field takes ${TRIGGER_FIELDS.join(' or ')}, not \`${v}\``);
       a.triggerField = v as TriggerField;
     }
+    else if (flag === '--arms') {
+      const v = val();
+      if (!(ARM_SETS as readonly string[]).includes(v)) throw new Error(`--arms takes ${ARM_SETS.join(' or ')}, not \`${v}\``);
+      a.arms = v as ArmSet;
+    }
     else if (flag === '--dry-run') a.dryRun = true;
     else if (flag === '--self-test') a.selfTest = true;
     else if (flag === '--help' || flag === '-h') a.help = true;
@@ -150,6 +164,9 @@ export function parseSkillEvalArgs(argv: readonly string[]): SkillEvalArgs {
   if (a.cases && a.regrade !== undefined) throw new Error('--case cannot narrow --regrade: a regrade re-draws the recorded round at the scope it ran, and a round run with --case keeps its named cases');
   if (a.cases && a.selfTest) throw new Error('--case cannot narrow --self-test: the self-test runs its own fixtures, never a selection of cases');
   if (a.cases && a.triggersOnly) throw new Error('--case cannot be narrowed by --triggers-only: the keys already say which cases run, and a named trigger case runs on the with-skill arm alone');
+  if (a.arms && a.triggersOnly) throw new Error('--arms cannot narrow --triggers-only: a trigger case runs on the with-skill arm alone already');
+  if (a.arms && a.regrade !== undefined) throw new Error('--arms cannot apply to --regrade: a regrade runs no turn, and keeps the arm set its round recorded');
+  if (a.arms && a.selfTest) throw new Error('--arms cannot apply to --self-test: the self-test runs its own fixtures');
   if (a.triggerField && (a.regrade !== undefined || a.selfTest)) throw new Error(`--trigger-field cannot apply to ${a.selfTest ? '--self-test: the self-test runs its own fixtures' : '--regrade: a regrade runs no turn, and keeps the installed set its round recorded'}`);
   return a;
 }
@@ -227,8 +244,10 @@ export interface RoundRecord {
   /**
    * `triggersOnly`: the round ran `--triggers-only` (its trigger cases alone, on the with-skill arm), and `--regrade` keeps that scope.
    * `selectedCases`: the round ran `--case`, and planned these case keys alone (catalog order); `--regrade` keeps them. Absent ⇒ every case of the bundles.
+   * `armSet`: the arms its behaviour cases ran on (`--arms`); `with-skill` ⇒ no no-skill turn, and no comparison between the
+   * arms is drawn. `--regrade` keeps it. Absent on a round recorded before the flag ⇒ `both`.
    */
-  scope: { cases: number; arms: string[]; repeats: number; plannedTurns: number; ranTurns: number; notRunTurns: number; triggersOnly?: true; selectedCases?: string[] };
+  scope: { cases: number; arms: string[]; armSet?: ArmSet; repeats: number; plannedTurns: number; ranTurns: number; notRunTurns: number; triggersOnly?: true; selectedCases?: string[] };
   /** What every trigger turn installed beside its bundle (`--trigger-field`); absent on a round recorded before ⇒ `own`. */
   triggerField?: { mode: TriggerField; bundles?: string[] };
   stopped?: RoundStop;
@@ -258,9 +277,41 @@ export function regradedLines(g: NonNullable<RoundRecord['regraded']>): string[]
   ];
 }
 
-/** `N behaviour case(s) × 2 arms [+ M trigger case(s) × the with-skill arm], × R`; the behaviour part only when there is one, or nothing else. Pure. */
-export const turnsLine = (behaviour: number, trigger: number, repeats: number): string =>
-  `${[behaviour || !trigger ? `${behaviour} behaviour case(s) × ${ARMS.length} arms` : '', trigger ? `${trigger} trigger case(s) × the with-skill arm` : ''].filter(Boolean).join(' + ')}, × ${repeats}`;
+/**
+ * `N behaviour case(s) × 2 arms [+ M trigger case(s) × the with-skill arm], × R`; the behaviour part only when there is one,
+ * or nothing else, and `× the with-skill arm` under `--arms with-skill`. Pure.
+ */
+export const turnsLine = (behaviour: number, trigger: number, repeats: number, set: ArmSet = 'both'): string =>
+  `${[behaviour || !trigger ? `${behaviour} behaviour case(s) × ${set === 'with-skill' ? 'the with-skill arm' : `${armsIn(set).length} arms`}` : '', trigger ? `${trigger} trigger case(s) × the with-skill arm` : ''].filter(Boolean).join(' + ')}, × ${repeats}`;
+
+/** The summary header's account of a `--arms with-skill` round; none for a round on both arms. Pure. */
+export const armSetLines = (set: ArmSet | undefined): string[] =>
+  set === 'with-skill' ? ['arms: behaviour cases on the with-skill arm alone (--arms with-skill): no no-skill turn ran, so no lift is drawn; compare only with-skill rates across rounds'] : [];
+
+/**
+ * A live round's `scope`: what it planned and ran, and the arm set it ran its behaviour cases on, written on every new
+ * round (`armSet`) so the record names it whatever the flags. Pure.
+ */
+export function roundScope(
+  args: Pick<SkillEvalArgs, 'arms' | 'cases' | 'repeats' | 'triggersOnly'>,
+  cases: readonly SkillEvalCase[],
+  jobs: readonly RoundJob[],
+  exec: Pick<RoundExecution, 'records' | 'notRun'>,
+): RoundRecord['scope'] {
+  const armSet: ArmSet = args.arms ?? 'both';
+  return {
+    cases: cases.length,
+    // A `--case` round of trigger cases alone runs the with-skill arm alone, and so does a `--arms with-skill` round.
+    arms: args.triggersOnly ? ['with-skill'] : args.cases ? ARMS.filter((arm) => jobs.some((j) => j.arm === arm)) : [...armsIn(armSet)],
+    armSet,
+    repeats: args.repeats,
+    plannedTurns: jobs.length,
+    ranTurns: exec.records.length,
+    notRunTurns: exec.notRun.length,
+    ...(args.triggersOnly ? { triggersOnly: true as const } : {}),
+    ...(args.cases ? { selectedCases: cases.map((c) => c.key) } : {}),
+  };
+}
 
 /** The summary header's account of what a trigger turn's project held. Pure. */
 export const triggerFieldLine = (f: RoundRecord['triggerField']): string =>
@@ -280,7 +331,8 @@ export function writeRoundOutputs(outDir: string, round: RoundRecord): void {
       `skills: ${round.skills.source}${round.skills.cases ? `; cases: ${round.skills.cases}` : ''}`,
       ...(scope.selectedCases ? [`cases: the ${scope.selectedCases.length} named by --case, alone: ${scope.selectedCases.map((k) => `\`${k}\``).join(', ')}`] : []),
       `driver: ${d.driver} ${d.version}, login \`${d.authMethod}\`, no API key; served ${d.servedModels.join(', ') || 'none'}; effort ${d.requestedEffort ?? 'CLI default'}`,
-      `turns: ${scope.ranTurns} of ${scope.plannedTurns} ran (${turnsLine(round.summary.cases.length, round.summary.triggers?.cases.length ?? 0, scope.repeats)}), ${d.concurrency} at once, --max-turns ${d.maxTurns}`,
+      `turns: ${scope.ranTurns} of ${scope.plannedTurns} ran (${turnsLine(round.summary.cases.length, round.summary.triggers?.cases.length ?? 0, scope.repeats, scope.armSet)}), ${d.concurrency} at once, --max-turns ${d.maxTurns}`,
+      ...armSetLines(scope.armSet),
       `wall time: ${wallMin} min; notional cost the CLI reported: $${round.summary.reportedCostUsd} (subscription login, nothing billed)`,
       ...(round.summary.triggers?.cases.length ? [triggerFieldLine(round.triggerField)] : []),
       ...(round.regraded ? regradedLines(round.regraded) : []),
@@ -343,18 +395,21 @@ export function regradeRound(dir: string, catalog: SkillEvalCatalog, sourceLabel
     if (next) writeFileSync(join(runsDir, f), JSON.stringify(next, null, 2) + '\n');
   }
   const ran = new Set(out.records.filter((r) => byKey.has(r.key)).map((r) => runRecordFile({ case: byKey.get(r.key)!, arm: r.arm, repeat: r.repeat })));
-  const notRun = planRound(out.cases, round.scope.repeats).filter((j) => !ran.has(runRecordFile(j)));
+  // The arm set the round ran: a `--arms with-skill` round's no-skill turns were never planned, so never `not run`.
+  const armSet = round.scope.armSet ?? 'both';
+  const notRun = planRound(out.cases, round.scope.repeats, armSet).filter((j) => !ran.has(runRecordFile(j)));
   // A round recorded before `allBundles` existed: read it off the catalog the regrade loaded.
   const skills = { ...round.skills, allBundles: round.skills.allBundles ?? round.skills.bundles.length === catalog.bundles.length };
   const regradedBy = { at: new Date().toISOString(), sha: runnerSha(repoRoot()), changed: out.changed, unhashed: out.unhashed, setApart: out.setApart, added: out.added };
-  writeRoundOutputs(dir, { ...round, skills, regraded: regradedBy, summary: summariseRound(out.cases, out.records, notRun) });
+  writeRoundOutputs(dir, { ...round, skills, regraded: regradedBy, summary: summariseRound(out.cases, out.records, notRun, armSet) });
   return 0;
 }
 
 const HELP = `skill-evals — run the published skills' eval cases on a with-skill and a no-skill arm
   pnpm --filter @objectstack/scenarios skill-evals [--skills a,b] [--skills-from workspace|VERSION] [--repeats N]
        [--concurrency N] [--max-turns N] [--case-timeout MIN] [--max-utilization F] [--model M] [--effort L]
-       [--bin PATH] [--out DIR] [--triggers-only | --case BUNDLE/FILE_STEM#ID[,…]] [--trigger-field selection|own] [--dry-run]
+       [--bin PATH] [--out DIR] [--triggers-only | --case BUNDLE/FILE_STEM#ID[,…]] [--arms both|with-skill]
+       [--trigger-field selection|own] [--dry-run]
        [--regrade DIR] [--self-test]
 See packages/qa/scenarios/README.md, "Running the published skills' eval cases".`;
 
@@ -392,7 +447,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     const inBundles = selectBundles(catalog, args.skills, args.triggersOnly, triggerField !== undefined);
     // `--case`: the named cases alone, each on the arms its kind takes (`planRound`).
     const cases = args.cases ? selectCases(catalog, inBundles, args.cases, args.skills) : inBundles;
-    const jobs = planRound(cases, args.repeats);
+    const armSet: ArmSet = args.arms ?? 'both';
+    const jobs = planRound(cases, args.repeats, armSet);
     const bundles = [...new Set(cases.map((c) => c.bundle))];
     const turnOpts = { maxTurns: args.maxTurns, ...(args.model ? { model: args.model } : {}), ...(args.effort ? { effort: args.effort } : {}) };
 
@@ -402,11 +458,12 @@ export async function main(argv: readonly string[]): Promise<number> {
       for (const b of bundles) console.log(`  ${b}: ${cases.filter((c) => c.bundle === b).length} case(s)`);
       const triggers = cases.filter((c) => c.shouldTrigger !== undefined);
       for (const b of triggers.length ? (triggerField ?? []).filter((n) => !bundles.includes(n)) : []) console.log(`  ${b}: no case selected; a competitor in every trigger turn`);
-      console.log(`${turnsLine(cases.length - triggers.length, triggers.length, args.repeats)} = ${jobs.length} turn(s), ${args.concurrency} at once`);
+      console.log(`${turnsLine(cases.length - triggers.length, triggers.length, args.repeats, armSet)} = ${jobs.length} turn(s), ${args.concurrency} at once`);
+      if (armSet === 'with-skill') console.log(`--arms with-skill: ${(cases.length - triggers.length) * args.repeats} no-skill turn(s) left out; the summary draws no comparison between the arms`);
       if (args.cases) console.log(`--case: ${cases.length} named case(s) alone, of the ${inBundles.length} ${args.skills?.length ? 'the --skills bundles hold' : 'in the catalog'}: ${cases.map((c) => c.key).join(', ')}`);
       if (args.triggersOnly) console.log(`--triggers-only: ${selectBundles(catalog, args.skills, false, triggerField !== undefined).length - cases.length} behaviour case(s) of these bundles left out`);
       if (triggers.length) console.log(`trigger cases: ${triggers.filter((c) => c.shouldTrigger).length} should load the bundle, ${triggers.filter((c) => !c.shouldTrigger).length} should not`);
-      console.log(`each turn: a fresh directory holding the case's files; with-skill also holds .claude/skills/BUNDLE/ (no evals/)${triggers.length === cases.length ? '' : ', no-skill no skill'}`);
+      console.log(`each turn: a fresh directory holding the case's files; with-skill also holds .claude/skills/BUNDLE/ (no evals/)${triggers.length === cases.length || armSet === 'with-skill' ? '' : ', no-skill no skill'}`);
       if (triggers.length) console.log(triggerField ? `each trigger turn installs ${triggerField.length} bundle(s) (--trigger-field selection): ${triggerField.join(', ')}` : 'each trigger turn installs its own bundle alone (--trigger-field own)');
       console.log(`argv (prompt on stdin): ${args.bin} ${armArgs('TURN_DIR/mcp.json', turnOpts).join(' ')}`);
       console.log('dry run: no login read, no model called, nothing written');
@@ -422,7 +479,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     mkdirSync(outDir, { recursive: true });
     if (existsSync(join(outDir, 'round.json'))) throw new Error(`${outDir} already holds a round.json: pass a fresh --out`);
     const triggerCount = cases.filter((c) => c.shouldTrigger !== undefined).length;
-    console.log(`skill-evals: ${jobs.length} turn(s) (${turnsLine(cases.length - triggerCount, triggerCount, args.repeats)}), ${args.concurrency} at once, ${pf.version}, login ${pf.authMethod}`);
+    console.log(`skill-evals: ${jobs.length} turn(s) (${turnsLine(cases.length - triggerCount, triggerCount, args.repeats, armSet)}), ${args.concurrency} at once, ${pf.version}, login ${pf.authMethod}`);
     console.log(`records: ${outDir}`);
 
     const exec = await executeRound(jobs, {
@@ -462,20 +519,10 @@ export async function main(argv: readonly string[]): Promise<number> {
         concurrency: args.concurrency,
         maxUtilization: args.maxUtilization,
       },
-      scope: {
-        cases: cases.length,
-        // A `--case` round of trigger cases alone runs the with-skill arm alone.
-        arms: args.triggersOnly ? ['with-skill'] : args.cases ? ARMS.filter((arm) => jobs.some((j) => j.arm === arm)) : [...ARMS],
-        repeats: args.repeats,
-        plannedTurns: jobs.length,
-        ranTurns: exec.records.length,
-        notRunTurns: exec.notRun.length,
-        ...(args.triggersOnly ? { triggersOnly: true as const } : {}),
-        ...(args.cases ? { selectedCases: cases.map((c) => c.key) } : {}),
-      },
+      scope: roundScope(args, cases, jobs, exec),
       ...(triggerCount ? { triggerField: triggerField ? { mode: 'selection' as const, bundles: triggerField } : { mode: 'own' as const } } : {}),
       ...(exec.stopped ? { stopped: exec.stopped } : {}),
-      summary: summariseRound(cases, exec.records, exec.notRun),
+      summary: summariseRound(cases, exec.records, exec.notRun, armSet),
     };
     writeRoundOutputs(outDir, round);
     return exec.stopped ? 3 : 0;

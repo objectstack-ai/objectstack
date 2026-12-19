@@ -155,6 +155,35 @@ export const SysDeviceCode = ObjectSchema.create({
       required: false,
       description: 'Space-separated OAuth scopes requested by the device',
     }),
+
+    // ── How the approving session was signed in ─────────────────
+    // Written by plugin-auth once the vendor approved the code, from the
+    // session that approved it, and read when the device's session is minted,
+    // which records the same (`plugin-auth/sso-session-provider.ts`, "Sessions
+    // derived from a session"): deleting that SSO provider then ends the
+    // device's session too. better-auth neither reads nor writes either column.
+    // `internal`: no read path serves them.
+    sso_provider_id: Field.text({
+      label: 'SSO Provider',
+      required: false,
+      maxLength: 255,
+      readonly: true,
+      hidden: true,
+      internal: true,
+      description: 'The SSO provider the approving session was signed in through, if any. System-managed; never served.',
+    }),
+
+    // ⛔ No `defaultValue`, for the reason `sys_session.sso_provider_recorded`
+    // gives: a code approved before this column was written must read as
+    // recording nothing.
+    sso_provider_recorded: Field.boolean({
+      label: 'Sign-in Recorded',
+      required: false,
+      readonly: true,
+      hidden: true,
+      internal: true,
+      description: 'Whether the approving session recorded how it was signed in. System-managed; never served.',
+    }),
   },
 
   indexes: [

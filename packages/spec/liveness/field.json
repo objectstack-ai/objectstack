@@ -51,6 +51,25 @@
       "status": "live",
       "evidence": "packages/objectql/src/engine.ts"
     },
+    "suggestFrom": {
+      "status": "planned",
+      "verifiedAt": "2026-12-18",
+      "evidenceScope": "in-repo",
+      "evidence": "packages/spec/src/data/field-suggest-from.ts#SuggestFromSchema (the closed shape: a snake_case source `field` and a `transform` from the closed enum, `slugify` only); packages/spec/src/data/field-suggest-from.ts#refuseSuggestFromOnUnwritableField (the parse-time door, field half, called from the FieldSchema superRefine: refuses the key on a `readonly` or `uiReadonly` field, on a computed one, `formula`, `summary`, `autonumber` or a field with an `expression`, and on any type but `text`); packages/spec/src/data/field-suggest-from.ts#refuseDishonestSuggestFrom (the parse-time door, sibling half, called from the ObjectSchema superRefine: refuses a source that is the field itself or no declared field of the same object); packages/spec/src/data/field-suggest-from.test.ts (the accept and refuse pins)",
+      "note": "PLANNED — declared ahead of its carriers by the ruling's own sequencing (ruling A on #39156, record 7382065140, 「A 加通用声明,自动生成」; this key is its spec half, and the spec lands before the console half). CARRIER: #39156, which holds both the CONSUMER, the record create form that suggests the target's value from the source until the person edits it, and the PRODUCERS, `sys_queue`, `sys_assignment_rule`, `sys_sharing_rule` and `sys_webhook`, each declaring `suggestFrom: { field: 'label', transform: 'slugify' }` on its `name`. Measured in this repo at 1f703caf: no author of the key and no reader outside packages/spec (it is new). No `authorWarn`, on the `referenceDeletedWhen` precedent: a create-form suggestion whose authoring half (shape, field half and sibling half) is already enforced; an author who sets it today loses nothing and re-authors nothing when the form lands. Flip to `live` when #39156's create form lands, citing the form's reader, with one adopter's declaration as `producer`.",
+      "children": {
+        "field": {
+          "status": "planned",
+          "verifiedAt": "2026-12-18",
+          "note": "The source field the suggestion is computed from. Judged at parse by the container's evidence (snake_case; a declared field of the same object, never the declaring field itself); read by nothing until #39156's create form lands. Shares the container's verdict and its flip."
+        },
+        "transform": {
+          "status": "planned",
+          "verifiedAt": "2026-12-18",
+          "note": "How the source value becomes the suggestion; the closed enum opens with `slugify` only, the Studio create form's own derive word. Judged at parse (an unknown transform is refused); applied by nothing until #39156's create form lands. Shares the container's verdict and its flip."
+        }
+      }
+    },
     "min": {
       "status": "live",
       "evidence": "packages/objectql/src/validation/record-validator.ts"

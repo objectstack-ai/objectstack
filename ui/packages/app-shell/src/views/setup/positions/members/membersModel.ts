@@ -22,6 +22,16 @@
  * search, the end day a bound is shown as, the days left, and which of the
  * caller's picks re-use an ended row.
  *
+ * And the plans of the writes (objectstack#41805, epic phase 2): an edit of a
+ * row is ONE update carrying only the columns that changed, so the row keeps
+ * its id, `granted_by` and `created_at`; a move to another position, and a
+ * re-add of a person whose row has ended, are ONE cross-object batch
+ * (`POST /batch`, always atomic): the old row is removed and the new one
+ * written, or nothing is. The server judges each op of the batch on its own
+ * (the delegated-administration gate, ADR-0090 D12) and a refusal names the
+ * op (`failedOperation.index`), which {@link failedStepOf} turns back into the
+ * step of the plan the admin is told about.
+ *
  * Days are counted on the organization's calendar: the zone the session's
  * localization serves (`useLocalization().timezone`), UTC where none is known,
  * the deployment's own default. An end day the admin picks is inclusive, so it
@@ -46,6 +56,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface MemberRow {
   id: string;
   userId: string;
+  /** The position the row assigns, by machine name. */
+  position: string | null;
   organizationId: string | null;
   businessUnitId: string | null;
   /** Epoch ms; `null` when absent, `NaN` when present and unparseable. */
@@ -97,6 +109,7 @@ export function memberRowsOf(res: unknown): MemberRow[] {
     out.push({
       id,
       userId,
+      position: text(r[MEMBER_POSITION_FIELD]),
       organizationId: text(r.organization_id),
       businessUnitId: text(r.business_unit_id),
       validFrom: epochOf(r.valid_from),
@@ -381,4 +394,168 @@ export function isRowAlreadyGone(err: unknown): boolean {
 export function outsideDelegatedPositionScope(report: DelegableScope | null | undefined, position: string): boolean {
   if (!report || report.isTenantAdmin || report.scopes.length === 0) return false;
   return !report.assignablePositions.includes(position);
+}
+
+// ── Editing, moving and re-adding (objectstack#41805) ────────────────
+
+/** One op of a cross-object batch, as `DataSource.batchTransaction` takes it. */
+export interface MemberBatchOp {
+  object: string;
+  action: 'create' | 'delete';
+  id?: string;
+  data?: Record<string, unknown>;
+}
+
+/**
+ * The part a batch op plays, as a refusal names it: removing the row the
+ * person holds now, removing an ended row the new one takes the place of, or
+ * writing the new row.
+ */
+export type MemberBatchStep = 'removal' | 'endedRemoval' | 'assignment';
+
+/** A batch and the step each of its ops is, index-aligned. */
+export interface MemberBatchPlan {
+  operations: MemberBatchOp[];
+  steps: MemberBatchStep[];
+}
+
+/** The settings an edit, a move or a re-add writes, as the admin chose them. */
+export interface MemberSettingsChoice {
+  /** The inclusive end day (`YYYY-MM-DD`), or `null` for long-term. */
+  endDay: string | null;
+  /** `null` follows the person's own department. */
+  businessUnitId: string | null;
+  reason: string;
+}
+
+/**
+ * The stored `valid_until` a choice writes for `row`: the row's own stored
+ * bound while the chosen end day is the one it is shown as (so a save that
+ * did not touch the date never moves the instant), else the chosen day's
+ * exclusive bound, `null` for long-term.
+ */
+export function validUntilOf(row: Pick<MemberRow, 'validUntil'>, endDay: string | null, zone: string): string | null {
+  if (endDay === null) return null;
+  const stored = row.validUntil;
+  if (stored !== null && !Number.isNaN(stored) && endDayOf(stored, zone) === endDay) return new Date(stored).toISOString();
+  return validUntilForEndDay(endDay, zone);
+}
+
+/**
+ * An edit in place: the columns of `row` the choice changes, or `null` when
+ * it changes none (nothing is written). One update of the row, so its id and
+ * history stay.
+ */
+export function planEdit(row: MemberRow, choice: MemberSettingsChoice, zone: string): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {};
+  const until = validUntilOf(row, choice.endDay, zone);
+  const was = row.validUntil === null || Number.isNaN(row.validUntil) ? null : new Date(row.validUntil).toISOString();
+  if (until !== was) patch.valid_until = until;
+  if ((choice.businessUnitId ?? null) !== row.businessUnitId) patch.business_unit_id = choice.businessUnitId ?? null;
+  const reason = choice.reason.trim();
+  if (reason !== row.reason) patch.reason = reason === '' ? null : reason;
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** The new row a batch writes for `userId` in `position`, with the chosen settings. */
+function assignmentOp(position: string, userId: string, row: Pick<MemberRow, 'validUntil'>, choice: MemberSettingsChoice, zone: string): MemberBatchOp {
+  return {
+    object: MEMBER_OBJECT,
+    action: 'create',
+    data: newRowPayload(position, userId, {
+      validUntil: validUntilOf(row, choice.endDay, zone),
+      businessUnitId: choice.businessUnitId,
+      reason: choice.reason,
+    }),
+  };
+}
+
+const removalOp = (id: string): MemberBatchOp => ({ object: MEMBER_OBJECT, action: 'delete', id });
+
+/**
+ * Re-adding a person whose row of `position` has ended (`replaces`): one
+ * batch that removes the ended row and writes the fresh one, so the unique
+ * `(user_id, position, organization_id)` index never answers a duplicate and
+ * a refusal of either leaves the ended row as it was.
+ */
+export function planReAdd(
+  position: string,
+  userId: string,
+  replaces: string,
+  choice: MemberSettingsChoice,
+  zone: string,
+): MemberBatchPlan {
+  return {
+    operations: [removalOp(replaces), assignmentOp(position, userId, { validUntil: null }, choice, zone)],
+    steps: ['endedRemoval', 'assignment'],
+  };
+}
+
+/** A move that cannot be planned, and why. */
+export type MovePlanRefusal = 'samePosition' | 'alreadyHolds';
+
+/**
+ * Moving the person of `row` to `target`: one batch that removes `row` and
+ * writes the person's row of `target` — after removing the person's ended row
+ * of `target`, if they have one, which the unique index would otherwise
+ * refuse. `targetRows` are the person's rows of `target` the caller reads;
+ * one that still holds (or will hold) the position makes the move nothing to
+ * do, and it is refused here, before any write.
+ */
+export function planMove(
+  row: MemberRow,
+  currentPosition: string,
+  target: string,
+  targetRows: readonly MemberRow[],
+  choice: MemberSettingsChoice,
+  nowMs: number,
+  zone: string,
+): MemberBatchPlan | MovePlanRefusal {
+  if (target === currentPosition) return 'samePosition';
+  const own = targetRows.filter(
+    (r) => r.userId === row.userId && (row.organizationId === null || r.organizationId === row.organizationId),
+  );
+  if (own.some((r) => isHolding(r, nowMs))) return 'alreadyHolds';
+  const ended = own.find((r) => statusOf(r, nowMs) === 'ended');
+  const plan: MemberBatchPlan = { operations: [removalOp(row.id)], steps: ['removal'] };
+  if (ended) {
+    plan.operations.push(removalOp(ended.id));
+    plan.steps.push('endedRemoval');
+  }
+  plan.operations.push(assignmentOp(target, row.userId, row, choice, zone));
+  plan.steps.push('assignment');
+  return plan;
+}
+
+/**
+ * The step of `plan` a refused batch names: the server's `failedOperation`
+ * index (the refusal body, which the client SDK carries on `details`). `null`
+ * when the refusal names no op inside the plan — the request as a whole was
+ * refused.
+ */
+export function failedStepOf(err: unknown, plan: MemberBatchPlan): MemberBatchStep | null {
+  const e = err as {
+    failedOperation?: { index?: unknown };
+    details?: { failedOperation?: { index?: unknown } } | null;
+    body?: { failedOperation?: { index?: unknown } } | null;
+  } | null;
+  const index = e?.details?.failedOperation?.index ?? e?.failedOperation?.index ?? e?.body?.failedOperation?.index;
+  return typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < plan.steps.length
+    ? plan.steps[index]
+    : null;
+}
+
+/**
+ * May the caller edit a row in place, by their delegable-scope report? The
+ * delegated-administration gate admits an update of an assignment row from a
+ * tenant-level administrator and from a delegate whose scope manages
+ * assignments (judged on the row before and after, inside their subtree); an
+ * organization administrator's right is to create and remove rows only, never
+ * to edit one in place (ADR-0090 D12 as amended), so a report naming neither
+ * offers no edit — a move and a re-add, which create and remove, stay. No
+ * report (in flight, not served, or failed): the server decides.
+ */
+export function editsInPlace(report: DelegableScope | null | undefined): boolean {
+  if (!report) return true;
+  return report.isTenantAdmin || report.scopes.some((s) => s.manageAssignments);
 }

@@ -2867,6 +2867,12 @@ jobs:
           # formula, driver-memory and driver-mongodb do not read it. No
           # `OS_EXPECT_LIVE_DIALECT_MATRIX` here: no test in this step reads it.
           OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          # [#41875] The same for the mysql service: `service-analytics` keys its
+          # live-MySQL cells (the identifier quote its statements leave in) on
+          # it. Without this line they were named skips here and every analytics
+          # statement could go back to ANSI `"name"` quotes — a string literal
+          # under MySQL's stock `sql_mode` — with this job green.
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
         run: |
           # The axis is only real if the zone actually took. Without this, a
           # dropped `TZ:` line silently returns the job to UTC coverage and

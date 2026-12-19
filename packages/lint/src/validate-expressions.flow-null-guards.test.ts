@@ -604,6 +604,75 @@ describe('a flow or hook condition over an injected system column is judged by w
     });
   });
 
+  // #41856 — `os build` left `created_at` / `updated_at` out of every flow and
+  // hook site but a `beforeInsert` hook, while the door judges both over the
+  // served object everywhere and leaves out only an ordering over the current
+  // row's column (#33246). So arithmetic on either column and a `previous.`
+  // read were accepted at the build and refused at publish, on an after-stamp
+  // hook and on a record-triggered flow alike.
+  describe('`created_at` / `updated_at` at an after-stamp hook and a record-triggered flow: os build gives the door\'s null-guard verdict (#41856)', () => {
+    const isNullGuard = (f: { message: string }) => f.message.includes('declares as nullable');
+    const ARITHMETIC = "record.updated_at - record.created_at > duration('1h')";
+    const PREVIOUS = "previous.created_at > timestamp('2025-01-01T00:00:00Z')";
+    const AFTER_STAMP_EVENTS = [['afterInsert'], ['afterUpdate'], ['afterDelete'], ['beforeUpdate'], ['beforeDelete'], ['afterInsert', 'afterUpdate']];
+    const hookWrites = (condition: string, events: string[]): Write[] => (['crm_account', ['crm_account']] as const).map((object) => ({
+      type: 'hook', item: { ...hookOn(object as string | string[], condition), events }, collection: 'hooks',
+    }));
+    const flowWrites = (condition: string): Write[] => ['record-after-create', 'record-after-update', 'record-after-delete'].flatMap((triggerType) =>
+      (['start', 'edge', 'branch'] as const).map((slot): Write => ({ type: 'flow', item: flowAt(slot, condition, 'crm_account', triggerType), collection: 'flows' })));
+    /** The same null-guard findings at both doors, and at least one: refused at the build as at the door. */
+    const expectBuildRefusesAsDoor = (write: Write, condition: string, column: string) => {
+      const door = atDoor(write).filter(isNullGuard);
+      expect(door.filter((f) => f.message.includes(`\`${column}\``)).length, label(write, condition)).toBeGreaterThan(0);
+      expect(atBuild(write).filter(isNullGuard), label(write, condition)).toEqual(door);
+    };
+
+    it('⭐ LIT — arithmetic on both columns is refused at the build as at the door, on every after-stamp hook event', () => {
+      for (const events of AFTER_STAMP_EVENTS) {
+        for (const write of hookWrites(ARITHMETIC, events)) expectBuildRefusesAsDoor(write, ARITHMETIC, 'record.created_at');
+      }
+    });
+
+    it('⭐ LIT — a `previous.created_at` ordering is refused at the build as at the door, on every after-stamp hook event', () => {
+      for (const events of AFTER_STAMP_EVENTS) {
+        for (const write of hookWrites(PREVIOUS, events)) expectBuildRefusesAsDoor(write, PREVIOUS, 'previous.created_at');
+      }
+    });
+
+    it('⭐ LIT — the same two conditions are refused at the build as at the door at every slot of a record-triggered flow', () => {
+      for (const write of flowWrites(ARITHMETIC)) expectBuildRefusesAsDoor(write, ARITHMETIC, 'record.created_at');
+      for (const write of flowWrites(PREVIOUS)) expectBuildRefusesAsDoor(write, PREVIOUS, 'previous.created_at');
+    });
+
+    it('⭐ LIT — a hook on a read and a write event keeps the ordering verdict at the build as at the door: not every event reads a stamped row', () => {
+      const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+      for (const write of hookWrites(condition, ['afterFind', 'afterUpdate'])) expectBuildRefusesAsDoor(write, condition, 'record.created_at');
+    });
+
+    it('⭐ CONTROL — an ordering over the current row\'s column stays accepted at both, and so does a guarded `previous.` read', () => {
+      for (const condition of [
+        "record.created_at > timestamp('2025-01-01T00:00:00Z')",
+        'record.updated_at > record.created_at',
+        "previous != null && previous.created_at != null && previous.created_at > timestamp('2025-01-01T00:00:00Z')",
+      ]) {
+        for (const write of [...AFTER_STAMP_EVENTS.flatMap((events) => hookWrites(condition, events)), ...flowWrites(condition)]) {
+          expect(atBuild(write), label(write, condition)).toEqual([]);
+          expect(atDoor(write), label(write, condition)).toEqual([]);
+        }
+      }
+    });
+
+    it('⭐ CONTROL — on an object the platform provisions no storage for, the ordering is refused at the build as at the door', () => {
+      const external = { ...account, external: { datasource: 'remote', remoteName: 'ACCOUNT' } };
+      const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+      for (const write of [...hookWrites(condition, ['afterUpdate']), ...flowWrites(condition)]) {
+        const door = atDoor(write, [applyInjectedSystemColumns(external)]).filter(isNullGuard);
+        expect(door.filter(nullGuardOn('created_at')), label(write, condition)).toHaveLength(1);
+        expect(atBuild(write, [external]).filter(isNullGuard), label(write, condition)).toEqual(door);
+      }
+    });
+  });
+
   it('⭐ CONTROL — the guarded spelling publishes and builds over every injected column', () => {
     for (const column of NULLABLE_INJECTED) {
       const condition = `record.${column} != null && record.${column} > 'a'`;

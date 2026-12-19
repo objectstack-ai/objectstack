@@ -479,8 +479,10 @@ for not guessing a name.
   approver and decision date on the record) and grades approving as a data write models them
   as data: its prose says each decision is a record it updates, asks for no approval process,
   and it carries no `approvals.*` tag, whose checks read the engine's Approval node. The engine
-  keeps its own history, which no seed row can preload. Every open card models approvals as
-  data today.
+  keeps its own history, which no seed row can preload. `capex_approval` is the open card that
+  exercises the engine: its prompt asks for an approval process (the requester's manager, then the
+  finance director above 50,000), it seeds no approval history, and it carries the three `approvals.*`
+  tags; every other open card models approvals as data.
 
 ## Adding a card
 

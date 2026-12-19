@@ -31,6 +31,7 @@ import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 import '@objectstack/objectql/core';
 import '@objectstack/plugin-security';
 import '@objectstack/runtime';
+import '@objectstack/spec/migrations';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const BASE = 'com.acme.crm';
@@ -104,6 +105,9 @@ beforeAll(() => {
   make('vendorTabs', extending('com.acme.partner', 'partner', 'region', { relatedLists: TABS }));
   make('vendorPlace', extending('com.acme.partner', 'partner', 'region', { place: [{ field: 'region', group: 'basic' }] }));
   make('pair', extending(`${BASE}.custom`, 'crm_custom', 'region__c', { fieldGroups: GROUPS('region__c'), relatedLists: TABS }));
+  // [ADR-0168 D3] The access key, judged by the same rule.
+  make('vendorSharing', extending('com.acme.partner', 'partner', 'region', { sharingModel: 'private' }));
+  make('pairSharing', extending(`${BASE}.custom`, 'crm_custom', 'region__c', { sharingModel: 'private' }));
 });
 
 afterAll(() => {
@@ -163,5 +167,29 @@ describe('ADR-0146 D10 — os validate and os build refuse an arrangement outsid
     const artifact = JSON.parse(readFileSync(fixtures.pair.artifact, 'utf8')) as Record<string, any>;
     expect(artifact.objectExtensions[0].fieldGroups.map((g: any) => g.key)).toEqual(['basic']);
     expect(artifact.objectExtensions[0].relatedLists).toEqual(TABS);
+  }, 60_000);
+});
+
+describe('[ADR-0168 D3] os validate and os build refuse `sharingModel` outside the paired `.custom` package', () => {
+  it('acceptance 3: a plain package setting an object\'s default visibility exits 1 with one row at the key; dist/ stays empty', async () => {
+    const validated = await validate('vendorSharing', '--json');
+    expect(validated.code, validated.stdout).toBe(1);
+    const errors = json(validated, 'validate vendorSharing').errors as Array<Record<string, unknown>>;
+    expect(errors.map((e) => [e.path, e.code, e.key, e.packageId])).toEqual([
+      ['objectExtensions[0].sharingModel', 'VALIDATION_ERROR', 'sharingModel', 'com.acme.partner'],
+    ]);
+    expect(String(errors[0]!.message)).toContain('default visibility (ADR-0168 D3)');
+    const built = await build('vendorSharing', '--json');
+    expect(built.code).toBe(1);
+    expect(existsSync(fixtures.vendorSharing.dist)).toBe(false);
+  }, 60_000);
+
+  it('CONTROL: the base\'s paired .custom setting it validates clean, the key in the artifact', async () => {
+    const validated = await validate('pairSharing', '--json');
+    expect(validated.code, validated.stdout).toBe(0);
+    const built = await build('pairSharing', '--json');
+    expect(json(built, 'build pairSharing').success, built.stdout).toBe(true);
+    const artifact = JSON.parse(readFileSync(fixtures.pairSharing.artifact, 'utf8')) as Record<string, any>;
+    expect(artifact.objectExtensions[0].sharingModel).toBe('private');
   }, 60_000);
 });

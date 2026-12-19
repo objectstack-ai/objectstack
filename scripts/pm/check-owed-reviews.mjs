@@ -34,7 +34,7 @@
  *   face       why a review is owed: `schema` / `rules` (the path hits of
  *              `reviewFace`, the one function the queue guard decides the face
  *              with), `narrowing` / `declaration` (the PR body's `Clause-②:`
- *              line, read by `readClause2Line`), `clause2-unreadable` (a line
+ *              lines, each read by `readClause2Line`), `clause2-unreadable` (a line
  *              nobody can grade, listed rather than dropped), `label` (the
  *              `needs:contract-review` waiting label). Drafts are IN: a Tier H
  *              pull request stays draft until its review is on file.
@@ -97,6 +97,14 @@
  *              reader never sees (every other seat able to review the head
  *              barred): it reaches the L2 seat the one way this reader can read,
  *              a hand-off line naming it. ⛔ Never triage.
+ *
+ * ## The release bot's Version Packages PR is skipped, and named (#39863)
+ *
+ * A pull opened by the release bot on a `changeset-release/*` head whose every commit is the bot's owes no review:
+ * its version bump touches published skill files only as release tooling does, and the maintainer releases by hand.
+ * It is dropped from the owed list and named on the report (`release bot Version Packages PR, not owed`); one commit
+ * by anyone else keeps it listed as before, the row saying why. The predicate and its fail-closed reading live in
+ * the sibling `check-owed-reviews.release-bot.mjs`; this file reads the commit list, for those candidates alone.
  *
  * ## `--decisions` — the other review a presenting seat owes: a decision analysis at the tier
  *
@@ -170,6 +178,7 @@ import {
   readDecisionAnalysisTier,
   reviewFace,
 } from './record-recognisers.mjs';
+import { PULL_COMMITS_CAP, RELEASE_BOT_LOGIN, RELEASE_SKIP_NOTE, releaseBotCandidate, releaseBotSkip } from './check-owed-reviews.release-bot.mjs';
 
 export const EXIT_OK = 0;
 export const EXIT_USAGE = 2;
@@ -238,7 +247,7 @@ export function parseArgs(argv) {
  *
  * ⭐ Composed from the fleet's readers, ⛔ never a second classification: the
  * path limbs are `reviewFace`'s `hits` (the queue guard's own reading), the
- * declaration limbs are `readClause2Line` on the PR body, and the face named
+ * declaration limbs are `readClause2Line` on each line of the PR body, and the face named
  * beside them is `reviewFace`'s answer for the same inputs.
  *
  * ⭐ A narrowing is found the way the queue's narrowed leg finds one (`narrowingDeclarationsIn`, imported): a
@@ -257,10 +266,13 @@ export function owedFace(pull, repo = DEFAULT_REPO) {
   const limbs = [];
   if (face.hits.schema.length > 0) limbs.push('schema');
   if (face.hits.rules.length > 0) limbs.push('rules');
-  const declared = readClause2Line(body);
+  // #42042: EVERY declaring line, each read alone by the one reader — a body folding two cards carries one line per
+  // card, and the whole-body reader stops on the first. Taken at the strictest: an unreadable line anywhere, then a
+  // `yes` anywhere; with one line or none this is the first-line reading it replaces.
+  const declared = body.split(/\r?\n/).map((line) => readClause2Line(line));
   if (narrowing) limbs.push('narrowing');
-  else if (declared?.kind === 'declared' && declared.value === 'yes') limbs.push('declaration');
-  else if (declared?.kind === 'malformed') limbs.push('clause2-unreadable');
+  else if (declared.some((r) => r?.kind === 'malformed')) limbs.push('clause2-unreadable');
+  else if (declared.some((r) => r?.kind === 'declared' && r.value === 'yes')) limbs.push('declaration');
   if (labelNames(pull).includes(WAITING_LABEL)) limbs.push('label');
   return { limbs, face: face.face, tierName: face.tierName };
 }
@@ -386,6 +398,9 @@ export function reviewSeatsOf(seats) {
 export function owedReviewRow(pull, { now, seats, repo = DEFAULT_REPO }) {
   const owed = owedFace(pull, repo);
   if (owed.limbs.length === 0) return null;
+  // The release bot's Version Packages PR (#39863): skipped is no row; a candidate kept listed says why.
+  const release = releaseBotSkip(pull);
+  if (release?.skip === true) return null;
   const head = String(pull?.head?.sha ?? '');
   const committed = Date.parse(pull?.headCommittedAt ?? '');
   // The later of the head's commit and the PR's opening: a head cannot have waited longer than its PR has existed.
@@ -442,6 +457,7 @@ export function owedReviewRow(pull, { now, seats, repo = DEFAULT_REPO }) {
     status,
     trigger: status === 'TAKE' || status === 'WAIT' ? (triggers[0] ?? 'none yet') : null,
     taker: takerOf(status, handoff, lane, review, { limbs: owed.limbs, record }),
+    release: release === null ? null : release.reason,
     gaps: Array.isArray(pull.gaps) ? pull.gaps : [],
   };
 }
@@ -481,6 +497,17 @@ export const TIER_DEFAULT_FACE_NOTE = 'TIER_DEFAULT face: the lane\'s own record
 
 const STATUS_ORDER = Object.freeze(['TAKE', 'WAIT', 'HELD', 'DONE']);
 
+/** The pulls whose face owes a review but which are the release bot's Version Packages PR (#39863): `[{ pr, reason }]`, by number. Pure. */
+export function releaseBotSkips(snapshot) {
+  const repo = snapshot?.repo ?? DEFAULT_REPO;
+  return (snapshot?.pulls ?? [])
+    .filter((pull) => owedFace(pull, repo).limbs.length > 0)
+    .map((pull) => ({ pr: pull.number, skip: releaseBotSkip(pull) }))
+    .filter((s) => s.skip?.skip === true)
+    .map((s) => ({ pr: s.pr, reason: s.skip.reason }))
+    .sort((a, b) => a.pr - b.pr);
+}
+
 /** Every owing row, TAKE first, then by PR number. Pure. */
 export function owedReviewRows(snapshot, { now }) {
   const rows = (snapshot?.pulls ?? [])
@@ -516,7 +543,8 @@ export function renderRow(row) {
   const tail = row.trigger === null ? '' : ` → ${row.trigger}${row.taker ? ` · take: ${row.taker}` : ''}`;
   const listed = row.hold.listed ? `  ⏳ HOLD ${holdAge(row.hold)} — list it in the triage round record` : '';
   const gaps = row.gaps.length > 0 ? `  ⚠️ UNREAD: ${row.gaps.join('; ')}` : '';
-  return `${parts.join(' · ')}${tail}${listed}${gaps}`;
+  const release = row.release ? `  ⚠️ ${row.release}` : '';
+  return `${parts.join(' · ')}${tail}${listed}${release}${gaps}`;
 }
 
 /** The hold's age as printed: hours, or that it could not be timed. Pure. */
@@ -543,7 +571,7 @@ function holdText(hold) {
 }
 
 /** The printed report. Pure. */
-export function renderReport(rows, { repo, now, read, gaps }) {
+export function renderReport(rows, { repo, now, read, gaps, skipped = [] }) {
   const count = (s) => rows.filter((r) => r.status === s).length;
   const lines = [
     `check-owed-reviews — ${repo}, ${new Date(now).toISOString().replace(/:\d\d\.\d{3}Z$/, 'Z')}: ${read.pulls} open PR(s) read (${read.drafts} draft); `
@@ -551,6 +579,9 @@ export function renderReport(rows, { repo, now, read, gaps }) {
     '',
     ...rows.map(renderRow),
   ];
+  if (skipped.length > 0) {
+    lines.push('', `Skipped ${skipped.length} — ${RELEASE_SKIP_NOTE}:`, ...skipped.map((s) => `  - #${s.pr}: ${s.reason}`));
+  }
   const listed = rows.filter((r) => r.hold.listed);
   if (listed.length > 0) {
     lines.push(
@@ -741,13 +772,20 @@ export function readSnapshot({ repo, board, get = ghApi }) {
   if (!seatsRead.ok) gaps.push(`the seat posts on ${board} (${seatsRead.error}) — trigger (c) and the L2 seats are not judged`);
   const pulls = [];
   for (const raw of pullsRead.value) {
-    const pull = { ...raw, files: [], comments: [], card: null, cardComments: [], cardLabels: [], cardParent: null, headCommittedAt: null, gaps: [] };
+    const pull = { ...raw, files: [], comments: [], card: null, cardComments: [], cardLabels: [], cardParent: null, headCommittedAt: null, headCommits: null, gaps: [] };
     const files = list(`/repos/${repo}/pulls/${raw.number}/files`);
     if (files.ok) pull.files = files.value.flatMap((f) => [f.filename, f.previous_filename].filter((p) => typeof p === 'string'));
     else pull.gaps.push(`files (${files.error})`);
     pulls.push(pull);
     // Threads, card and commit only where a review is owed: the face is read first, from the paths, body and labels.
     if (files.ok && owedFace(pull, repo).limbs.length === 0) continue;
+    // The release bot's Version Packages PR (#39863): its commit list, read for that candidate alone; skipped, it owes no more reads.
+    if (releaseBotCandidate(raw)) {
+      const commits = list(`/repos/${repo}/pulls/${raw.number}/commits`);
+      if (commits.ok) pull.headCommits = commits.value;
+      else pull.gaps.push(`commits (${commits.error}) — the release-bot skip is not judged, so it stays listed`);
+      if (releaseBotSkip(pull)?.skip === true) continue;
+    }
     const comments = list(`/repos/${repo}/issues/${raw.number}/comments`);
     if (comments.ok) pull.comments = comments.value;
     else {
@@ -834,9 +872,10 @@ export function main(argv, { get = ghApi, log = console.log, error = console.err
   }
   const snapshot = readSnapshot({ repo: opts.repo, board: opts.board, get });
   const rows = owedReviewRows(snapshot, { now });
+  const skipped = releaseBotSkips(snapshot);
   const read = { pulls: snapshot.pulls.length, drafts: snapshot.pulls.filter((p) => p.draft === true).length };
-  if (opts.json) log(JSON.stringify({ repo: opts.repo, now: new Date(now).toISOString(), read, gaps: snapshot.gaps, rows }, null, 2));
-  else for (const line of renderReport(rows, { repo: opts.repo, now, read, gaps: snapshot.gaps })) log(line);
+  if (opts.json) log(JSON.stringify({ repo: opts.repo, now: new Date(now).toISOString(), read, gaps: snapshot.gaps, rows, skipped }, null, 2));
+  else for (const line of renderReport(rows, { repo: opts.repo, now, read, gaps: snapshot.gaps, skipped })) log(line);
   return EXIT_OK;
 }
 
@@ -846,10 +885,13 @@ export function main(argv, { get = ghApi, log = console.log, error = console.err
 
 let selfTestReachedVerdict = false;
 
+const RELEASE_BOT_BATTERY = 'the release bot\'s Version Packages PR: skipped and named when every head commit is the bot\'s, listed as before when one is not';
+
 const SELF_TEST_BATTERIES = Object.freeze({
   'arguments: modes and every refusal': 6,
   // 9 → 11 (N4 of #35610): a narrowing on the `Metadata-protocol:` line alone owes the narrowing face; its control.
-  'the owed face: paths, the Clause-② line, the label — drafts included, nothing else owes': 11,
+  // 11 → 15 (#42042): every declaring line is read — a mixed body in both orders, the one-line control, an unreadable line below a `yes`.
+  'the owed face: paths, the Clause-② line, the label — drafts included, nothing else owes': 15,
   // 8 → 13 (#33705): the queue guard's author binding (an untrusted PASS unread, unable to shadow a trusted FAIL, an
   // approver's read) and its counted verdict reading (two lines `ambiguous`, an inline word alone `unstated`).
   'the record: on this head (by whom, as stated), on an earlier head, none, unjudged': 13,
@@ -868,13 +910,16 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the live instance: two Tier H drafts with a hand-off on the current head list as TAKE under (a)': 4,
   'the live read: every read through one reader; a failed read is INCOMPLETE, never clean': 6,
   'the report: one line per owing PR, TAKE first, exit 0': 5,
+  // New with #39863: the release bot's Version Packages PR, both arms, the fail-closed readings and the live read.
+  [RELEASE_BOT_BATTERY]: 9,
   'the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT': 14,
   // The decision box (`--decisions`): the analysis tier read by the record's own parser, its carrier, its currency.
   // 22 → 31: the `ruled` state — a card still under a ruling owes its exit (H73's reading, one shared reader).
   // 31 → 33: a first-line `Ruling-ref:` citing no comment id (a grade) is no ruling, beside its citing twin.
   'the decision box: each open needs-user-decision card\'s analysis tier on its newest carrier — at tier, below, missing, unjudged — whether it is still current, and what the seat does with it': 33,
 });
-const SELF_TEST_BATTERY_FLOOR = 10;
+// 10 → 12: eleven batteries were declared under a floor of 10; the release-bot battery makes twelve, pinned exact.
+const SELF_TEST_BATTERY_FLOOR = 12;
 const UNATTRIBUTED_BATTERY = '(no battery open)';
 
 export function selfTest() {
@@ -938,6 +983,11 @@ export function selfTest() {
   t('⭐ a narrowing declared on `Metadata-protocol: narrowed` alone, beside a bare `Clause-②: no`, owes the narrowing face — as the queue leg reads it', ((r, q) => r.limbs.join() === 'narrowing' && r.face === q.face && r.tierName === q.tierName && r.face !== null)(owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no\nMetadata-protocol: narrowed' })), owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no (narrowing)\nMetadata-protocol: narrowed' }))));
   t('…the control: the same body with `Metadata-protocol: none` owes nothing, and the unfilled template menu declares nothing', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no\nMetadata-protocol: none' })).limbs.length === 0 && owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no\nMetadata-protocol: added | narrowed | semantic | none' })).limbs.length === 0);
   t('a malformed `Clause-②:` line is listed, never dropped', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: maybe' })).limbs.join() === 'clause2-unreadable');
+  // #42042: a body folding two cards carries one `Clause-②:` line per card, and every line is read.
+  t('⭐ #42042: `no (narrowing)` first and `yes (widening)` second owes at the narrowing face, and a bare `no` first no longer hides the `yes` below it', [owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no (narrowing) — card A\nClause-②: yes (widening) — card B\nMetadata-protocol: narrowed' })).limbs.join(), owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no — card A\nClause-②: yes (widening) — card B\nMetadata-protocol: added' })).limbs.join()].join(' / ') === 'narrowing / declaration');
+  t('#42042, reverse order: `yes (widening)` first and a bare `no` second still owes the declaration face', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: yes (widening) — card B\nClause-②: no — card A\nMetadata-protocol: added' })).limbs.join() === 'declaration');
+  t('⛔ CONTROL (#42042): ONE `Clause-②: yes (widening)` line owes the declaration face exactly as the first-line reading did, and one `no (narrowing)` the narrowing face', [owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: yes (widening)\nMetadata-protocol: added' })).limbs.join(), owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no (narrowing)\nMetadata-protocol: narrowed' })).limbs.join()].join(' / ') === 'declaration / narrowing');
+  t('#42042: an unreadable line BELOW a readable `yes` is listed, never hidden behind it — the stricter reading', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: yes\nClause-②: maybe\nMetadata-protocol: added' })).limbs.join() === 'clause2-unreadable');
   t('⭐ the waiting label alone owes', owedFace(pull({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no', labels: [{ name: WAITING_LABEL }] })).limbs.join() === 'label');
   t('⛔ an ordinary runtime diff declaring `Clause-②: no` owes NOTHING — no row', row({ files: ['packages/runtime/src/x.ts'], body: 'Clause-②: no' }) === null);
   t('test files under the spec are no schema face (the suspect surface excepts them)', owedFace(pull({ files: ['packages/spec/src/data/field.test.ts'], body: '' })).limbs.length === 0);
@@ -1086,6 +1136,39 @@ export function selfTest() {
   t('--json prints the rows as one JSON document, still exit 0', main(['--repo', DEFAULT_REPO, '--json', '--now', '2026-10-28T13:00:00Z'], { get: fake(routes), log: (l) => jsonOut.push(l) }) === EXIT_OK && (() => { const doc = JSON.parse(jsonOut.join('\n')); return doc.rows[0].pr === 27136 && !('notes' in doc) && !('reviewBarred' in doc.rows[0]); })());
   t('a usage error exits 2 and prints the usage', main(['--bogus'], { get: fake({}), log: () => {}, error: () => {} }) === EXIT_USAGE);
 
+  battery(RELEASE_BOT_BATTERY);
+  {
+    // This file's `t` takes a boolean: `te` compares a reading with its expected value and prints the reading on a miss.
+    const te = (name, got, want) => t(name, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+    const BOT = { login: RELEASE_BOT_LOGIN };
+    const botCommit = (sha = HEAD) => ({ sha, author: BOT, committer: BOT, commit: { author: { name: RELEASE_BOT_LOGIN } } });
+    const humanCommit = { sha: HEAD2, author: { login: 'os-tesla' }, committer: { login: 'os-tesla' }, commit: { author: { name: 'os-tesla' } } };
+    // PR #39794's shape (the card's reading): the bot's version bump rewrites published skill files, the rules face.
+    const release = (o = {}) => pull({ number: 39794, draft: false, user: BOT, head: { sha: HEAD, ref: 'changeset-release/main' }, body: 'This PR was opened by the Changesets release GitHub action.', files: ['skills/objectstack-data/SKILL.md', 'packages/spec/package.json', 'packages/spec/CHANGELOG.md'], cardLabels: [], headCommittedAt: '2026-10-28T07:30:00Z', headCommits: [botCommit()], ...o });
+    te('the candidate is the bot\'s pull on a `changeset-release/*` head, nothing else', [releaseBotCandidate(release()), releaseBotCandidate(release({ head: { sha: HEAD, ref: 'claude/issue-1-x' } })), releaseBotCandidate(release({ user: { login: 'os-tesla' } }))], [true, false, false]);
+    te('⭐ a bot-only release PR owing the rules face is skipped — no row — and named with the card\'s words', [owedFace(release()).limbs.includes('rules'), owedReviewRow(release(), { now: NOW, seats: SEATED }), releaseBotSkips({ pulls: [release()] }).map((s) => `${s.pr} ${s.reason.startsWith(RELEASE_SKIP_NOTE)}`)], [true, null, ['39794 true']]);
+    const mixed = owedReviewRow(release({ headCommits: [botCommit(), humanCommit] }), { now: NOW, seats: SEATED });
+    te('⭐ one non-bot commit on the release branch keeps it listed as today, the row saying why', [mixed !== null && mixed.face.includes('rules'), String(mixed?.release).includes('1 of 2 commit(s) not by the release bot'), renderRow(mixed).includes('release-bot head listed'), releaseBotSkips({ pulls: [release({ headCommits: [botCommit(), humanCommit] })] }).length], [true, true, true, 0]);
+    te('⛔ a commit the bot only COMMITTED, authored by someone else, keeps it listed', owedReviewRow(release({ headCommits: [{ ...botCommit(), author: { login: 'os-tesla' } }] }), { now: NOW, seats: SEATED }) !== null, true);
+    te('⛔ fail closed: commits unread, none read, or at the list\'s cap keep it listed', [null, [], Array.from({ length: PULL_COMMITS_CAP }, () => botCommit())].map((headCommits) => owedReviewRow(release({ headCommits }), { now: NOW, seats: SEATED }) !== null), [true, true, true]);
+    te('the face and the record rules do not move for any other pull: a human\'s PR of the same paths is a row with no release note', ((r) => [r !== null, r?.release])(owedReviewRow(release({ user: { login: 'os-tesla' }, head: { sha: HEAD, ref: 'claude/issue-1-x' } }), { now: NOW, seats: SEATED })), [true, null]);
+    // The live read: the commit list read for the candidate alone, a skipped pull's threads never read, the skip printed.
+    const relPaths = [];
+    const relRoutes = {
+      ...routes,
+      '/repos/objectstack-ai/objectstack/pulls?': { ok: true, value: [owing, quiet, { number: 39794, draft: false, user: BOT, body: 'This PR was opened by the Changesets release GitHub action.', head: { sha: HEAD, ref: 'changeset-release/main' }, labels: [] }] },
+      '/repos/objectstack-ai/objectstack/pulls/39794/files': { ok: true, value: [{ filename: 'skills/objectstack-data/SKILL.md' }, { filename: 'packages/spec/package.json' }] },
+      '/repos/objectstack-ai/objectstack/pulls/39794/commits': { ok: true, value: [botCommit()] },
+    };
+    const relGet = (path) => { relPaths.push(path); return fake(relRoutes)(path); };
+    const relOut = [];
+    const relCode = main(['--repo', DEFAULT_REPO, '--now', '2026-10-28T13:00:00Z'], { get: relGet, log: (l) => relOut.push(l), error: (l) => relOut.push(l) });
+    te('⭐ live: the skipped PR is no row, the report names it with the card\'s words, exit 0', [relCode, relOut.some((l) => /^(TAKE|WAIT|HELD|DONE) {2}#39794/.test(l)), relOut.some((l) => l.startsWith(`Skipped 1 — ${RELEASE_SKIP_NOTE}`)), relOut.some((l) => l.startsWith('  - #39794: ') && l.includes('all 1 commit(s) by the release bot'))], [EXIT_OK, false, true, true]);
+    te('live: commits are read for the candidate alone, and a skipped pull\'s threads are never read', [relPaths.some((p) => p.startsWith('/repos/objectstack-ai/objectstack/pulls/39794/commits')), relPaths.some((p) => /pulls\/(27136|27200)\/commits/.test(p)), relPaths.some((p) => p.startsWith('/repos/objectstack-ai/objectstack/issues/39794/comments'))], [true, false, false]);
+    const failed = readSnapshot({ repo: DEFAULT_REPO, board: DEFAULT_REPO, get: fake({ ...relRoutes, '/repos/objectstack-ai/objectstack/pulls/39794/commits': { ok: false, error: 'HTTP 502' } }) });
+    te('⛔ a failed commit read is a GAP and the pull stays listed — the skip is never assumed', [failed.gaps.some((g) => g.startsWith('#39794: commits (HTTP 502)')), owedReviewRows(failed, { now: NOW }).some((r) => r.pr === 39794), releaseBotSkips(failed).length], [true, true, 0]);
+  }
+
   battery('the hold: a live hold on this head holds (b) alone, (a) and (c) still fire; a new head clears it; at 24 hours it is listed, still WAIT');
   // The lane's "not this head yet", posted as the lane posts it: signature, then the one line.
   const LANE_SIG = `domain:ui#1 · os-bill · ${LANE}`;
@@ -1208,7 +1291,7 @@ export function selfTest() {
     `✓ check-owed-reviews self-test: ${cases.length} cases pass in ${declared.length} batteries (the owed face from paths, `
       + 'the Clause-② line and the label, drafts included; the record on this head, an earlier head, none, unjudged, read by the queue guard\'s author binding with its verdict lines counted; '
       + 'the (a) / (b) / (c) triggers and the taker — the seat a hand-off names, an L2 seat on the delta of its own record, else the lane seat, never triage; claims holding and lapsing, the earliest live claim holding; the two live drafts as TAKE; '
-      + 'every read through one reader with failures as gaps; the report, exit 0; a lane\'s live hold holding (b) alone, '
+      + 'every read through one reader with failures as gaps; the report, exit 0; the release bot\'s Version Packages PR skipped and named, listed when one head commit is not the bot\'s; a lane\'s live hold holding (b) alone, '
       + 'cleared by a new head, an unreadable hold line voiding nothing and printed, listed at 24 hours and still WAIT; '
       + 'the decision box — each analysis\'s tier on its newest trusted carrier, at tier, below, missing or unjudged, a newer analysis with no line reading missing, stale after a ruling (a first-line `Ruling-ref:` too) or a body written since, `ruled` while still under a ruling the `Prior rulings on this card:` line does not name — exit owed, never re-run — and present-as-it-stands only at tier and current).',
   );

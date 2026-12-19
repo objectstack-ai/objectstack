@@ -54,6 +54,9 @@ import {
   formatMeasure,
   measureCellCurrency,
   formatDimensionValue,
+  // The face a month bucket key (`2026-11`) shows on the chart axis
+  // (`Nov 2026`); the drill title reads the same face (`handleChartDrill`).
+  formatMonthBucketLabel,
   buildDatasetFieldHelpers,
   buildDatasetDrillFilter,
   datasetDrillHasRelationshipPath,
@@ -2514,9 +2517,19 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // segment the user saw labelled `(None)` — the right records under a title
     // that reads as broken data. `seriesLabel` is absent wherever the renderer
     // knew no label, so every other chart's title is byte-identical.
+    //
+    // The category half reads the face the axis tick shows, too. `ev.category`
+    // is the bucket's KEY, and a month bucket's key (`2026-11`) is drawn on the
+    // axis through `formatMonthBucketLabel` as `Nov 2026`; the title runs it
+    // through the same formatter in the same display locale, so the heading
+    // says what the clicked tick said. Any other category (a status label, a
+    // day, a quarter) is not a month key and keeps the text it arrived with.
     const pivoted = dimensions.length >= 2 && values.length === 1;
     const seriesTitle = ev?.seriesLabel ?? ev?.series;
-    const title = [ev?.category, pivoted ? seriesTitle : undefined].filter(Boolean).map(String).join(' / ');
+    const categoryTitle = ev?.category == null
+      ? undefined
+      : formatMonthBucketLabel(ev.category, displayLocale) ?? ev.category;
+    const title = [categoryTitle, pivoted ? seriesTitle : undefined].filter(Boolean).map(String).join(' / ');
     const measure = chartDrillMeasure(ev?.series);
     if (measure === undefined) return;
     openDrill(idx, title, [measure]);

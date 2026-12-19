@@ -170,6 +170,11 @@ export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/se
 export { setFieldReadFaceResolver, resolveFieldReadFace } from './lib/field-face';
 export type { FieldReadFace, FieldReadFaceProps, FieldReadFaceResolver } from './lib/field-face';
 
+// Placeholder emails are never shown (ruling 7828495574): the one test every
+// face reads, fields' email faces included, since fields cannot be imported
+// from here.
+export { isPlaceholderEmail, PLACEHOLDER_EMAIL_DOMAIN } from './lib/placeholder-email';
+
 // THE icon-name seam (objectui#5935) — `name -> LucideIcon | null`, one
 // tokeniser and one rename map for the whole repo.
 //

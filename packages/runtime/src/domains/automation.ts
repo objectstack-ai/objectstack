@@ -2525,6 +2525,16 @@ async function refuseUnauthoredFlowWrite(
     return { handled: true, response: deps.errorFromThrown(refusal) };
 }
 
+/**
+ * [#41942] The engine-local judge (service-automation's
+ * `AutomationEngine.judgeFlowWrite`): a definition judged as `registerFlow`
+ * judges it, nothing registered. Not on the service contract, so asked for
+ * as {@link HeldFlowSource} is.
+ */
+interface FlowWriteJudge {
+    judgeFlowWrite?(name: string, definition: unknown): unknown;
+}
+
 /** The engine methods {@link registerAndSaveFlow} drives. */
 type FlowRegistrationService =
     Required<Pick<IAutomationService, 'registerFlow'>> & Pick<IAutomationService, 'unregisterFlow' | 'getFlow'>;
@@ -2534,7 +2544,9 @@ type FlowRegistrationService =
  * definition it held re-registered, or — when it held none — the name
  * withdrawn. The one undo every definition door here shares, so a write the
  * store refused leaves no registration of its own behind, and a refused update
- * does not take the flow it was updating down with it.
+ * does not take the flow it was updating down with it. [#41942] Reached only
+ * on an engine with no `judgeFlowWrite` ({@link FlowWriteJudge}): a judged
+ * write registers nothing before its save, so it has nothing to undo.
  */
 function restoreFlowRegistration(automationService: FlowRegistrationService, name: string, held: unknown): void {
     if (held) automationService.registerFlow(name, held);
@@ -2731,8 +2743,9 @@ async function flowWriteRefusal(
 /**
  * [#20862, #20761, ADR-0126 §2, ADR-0131 D6] THE ONE PERSISTENCE PATH for this
  * domain's definition writes — `PUT /:name` and the copy
- * `POST /:name/clone` writes: register the definition in the engine, then save
- * it as a tenant row through the metadata protocol's own `saveMetaItem`.
+ * `POST /:name/clone` writes: judge the definition in the engine, save it as a
+ * tenant row through the metadata protocol's own `saveMetaItem`, then register
+ * it in the engine — judge → save → register (ruling 7853930438 on #41942).
  *
  * Registered in the engine alone, a definition was a process-local fact: the
  * next boot binds flows from the stored metadata, so a flow created here was
@@ -2750,12 +2763,12 @@ async function flowWriteRefusal(
  *  - **A new name is refused** [#38174, ADR-0070 D1]: the kernel refuses a
  *    package-less create, so `PUT /:name` updates flows that exist and a new
  *    name answers `422 WRITABLE_PACKAGE_REQUIRED` with the metadata door's
- *    route ({@link flowWriteRefusal}), the registration undone as below.
+ *    route ({@link flowWriteRefusal}), and nothing is registered (below).
  *  - **No package, because no caller here holds one** [#23292]. The save
  *    resolves the row (ADR-0048): the one package's row when the flow's
  *    active rows are bound to exactly one, else the package-unbound row; a
- *    name two packages hold is refused `409 RESOURCE_CONFLICT`, with the
- *    engine put back as below. The only package-shaped input these doors
+ *    name two packages hold is refused `409 RESOURCE_CONFLICT`, and nothing
+ *    is registered (below). The only package-shaped input these doors
  *    reach is a `_packageId` stamp: the caller's body's, which is the caller's
  *    bytes, or the engine-held definition's, which for a two-package name is
  *    the contender the boot bind armed by arrival order. ⛔ Never pass either
@@ -2771,18 +2784,27 @@ async function flowWriteRefusal(
  *    door's own taken-name refusal, because a name two packages hold is taken
  *    and a clone takes a NEW name (ADR-0126 §7.1) — writing the copy into one
  *    package's row would be the same-name shadow that refusal exists to stop.
- *  - **Engine first, store second.** The engine's registration is the
- *    stricter validation (strict parse, cycles, regions, node config keys,
- *    predicates), so a definition it refuses is never stored; that refusal is
- *    answered as a 400 by {@link flowDefinitionRefusal}. Then the one check
- *    only a save makes: a `notify` node naming a channel no plugin registers
- *    is refused as a 400 ({@link refuseUnknownNotifyChannels}), and the
- *    registration is undone as for a refused save.
- *  - **A save that fails undoes the registration** and relays the store's own
- *    failure, so no answer reports a write that will not survive: a new name
- *    is withdrawn, and a name the engine already held gets that definition
- *    back ({@link restoreFlowRegistration}).
- *  - **The protocol is resolved before anything is registered**, loudly, so a
+ *  - **The engine judges first.** Its judgement is the stricter validation
+ *    (strict parse, cycles, regions, node config keys, predicates, the slot
+ *    the name is filed in), so a definition it refuses is never stored; that
+ *    refusal is answered as a 400 by {@link flowDefinitionRefusal}. Then the
+ *    one check only a save makes: a `notify` node naming a channel no plugin
+ *    registers is refused as a 400 ({@link refuseUnknownNotifyChannels}).
+ *  - **The engine registers last** [#41942, ruling 7853930438].
+ *    The judgement (`judgeFlowWrite`) registers nothing, and the definition
+ *    reaches `registerFlow` only once the save has succeeded. So a write the
+ *    store refuses — the publish gate's `422 INVALID_METADATA` for a node type
+ *    no executor runs among them — leaves the engine as it was: no version
+ *    history row, no trigger re-armed, no subflow caller re-judged, and no
+ *    unknown-node-type WARN for a definition that never went live. The store's
+ *    own failure is relayed, as before, so no answer reports a write that
+ *    will not survive. Codes and the order of refusals are unchanged.
+ *  - **An engine with no judge registers early** and undoes it: a service
+ *    without `judgeFlowWrite` ({@link FlowWriteJudge}) can only judge by
+ *    registering, so it is registered first, and every refusal after that
+ *    puts the engine back ({@link restoreFlowRegistration}): a new name is
+ *    withdrawn, and a name it already held gets that definition back.
+ *  - **The protocol is resolved before anything is judged**, loudly, so a
  *    slot that fails to resolve cannot leave a registered-but-unsaved flow.
  *    A composition with no metadata store to save into keeps the engine-only
  *    registration it always had — there is nothing to persist into.
@@ -2807,7 +2829,7 @@ async function registerAndSaveFlow(
      * Asked AFTER the engine has accepted the definition and before the save:
      * landing may install the source's paired customization package, and a
      * definition the engine refuses must leave nothing installed. A landing
-     * that refuses (or throws) undoes the registration like a refused save.
+     * that refuses (or throws) stores nothing, and registers nothing [#41942].
      */
     land?: () => Promise<CloneLanding>,
 ): Promise<{ registered: unknown; packageId?: string } | { refused: HttpDispatcherResult }> {
@@ -2817,31 +2839,49 @@ async function registerAndSaveFlow(
     // [#34145] What the engine held (`heldFlowReader`): the put-back copy of a
     // name one package holds does not move with that package's enable state;
     // a name two packages hold is its served holder's, as `registerFlow` files it.
+    // [#41942] Read on both paths: only an early registration needs the copy,
+    // but the read's own refusal (a name two served holders hold) answers
+    // ahead of the engine's verdict, as it always has.
     const readHeld = heldFlowReader(automationService);
     const held = readHeld === undefined ? null : await readHeld(name);
-    let registered: unknown;
+    // [#41942, ruling 7853930438] Judge first, register last: an engine that
+    // can judge without registering (`judgeFlowWrite`) is asked for its
+    // verdict here and handed the definition only after the save succeeded,
+    // so a definition any later check refuses — the store's publish gate
+    // above all — was never live. A service without the judge (a host
+    // composing another engine) has only `registerFlow` to judge with, so it
+    // registers here and every refusal below undoes that registration.
+    const judge = (automationService as FlowWriteJudge).judgeFlowWrite;
+    const registersEarly = typeof judge !== 'function';
+    let judged: unknown;
     try {
-        registered = automationService.registerFlow(name, definition);
+        judged = registersEarly
+            ? automationService.registerFlow(name, definition)
+            : judge.call(automationService, name, definition);
     } catch (e) {
         return {
             refused: { handled: true, response: deps.errorFromThrown(flowDefinitionRefusal(e), VALIDATION_FAILED_STATUS) },
         };
     }
+    /** Puts back what the engine held when this request registered early; a judged write registered nothing. */
+    const undo = (): void => {
+        if (registersEarly) restoreFlowRegistration(automationService, name, held);
+    };
     // A `notify` node naming a channel no plugin registers is refused here,
     // after the engine's verdict (so a definition it refuses answers that
-    // first) and on the flow it parsed, and undone like a refused save: the
-    // engine gets back what it held, and nothing is stored. Guarded like
-    // `land()` below: a check that throws undoes the registration first, so
-    // no exit leaves a registered-but-unsaved definition.
+    // first) and on the flow it parsed; nothing is stored, and an early
+    // registration is undone like a refused save. Guarded like `land()`
+    // below: a check that throws undoes it first, so no exit leaves a
+    // registered-but-unsaved definition.
     let unknownChannel: HttpDispatcherResult | undefined;
     try {
-        unknownChannel = await refuseUnknownNotifyChannels(deps, context, name, registered);
+        unknownChannel = await refuseUnknownNotifyChannels(deps, context, name, judged);
     } catch (e) {
-        restoreFlowRegistration(automationService, name, held);
+        undo();
         throw e;
     }
     if (unknownChannel) {
-        restoreFlowRegistration(automationService, name, held);
+        undo();
         return { refused: unknownChannel };
     }
     let packageId: string | undefined;
@@ -2850,11 +2890,11 @@ async function registerAndSaveFlow(
         try {
             landing = await land();
         } catch (e) {
-            restoreFlowRegistration(automationService, name, held);
+            undo();
             throw e;
         }
         if ('refused' in landing) {
-            restoreFlowRegistration(automationService, name, held);
+            undo();
             return landing;
         }
         packageId = landing.packageId;
@@ -2890,12 +2930,18 @@ async function registerAndSaveFlow(
                 ...(actor ? { actor } : {}),
             });
         } catch (e) {
-            restoreFlowRegistration(automationService, name, held);
+            undo();
             return {
                 refused: { handled: true, response: deps.errorFromThrown(await flowWriteRefusal(store, e, name, door)) },
             };
         }
     }
+    // [#41942] Saved: only now does a judged definition reach the engine. It
+    // passed the same judgement a moment ago, so a throw here is no verdict on
+    // the caller's body but an engine whose state moved under this request; it
+    // is thrown on, and the stored row is armed by the metadata mutation sync
+    // like any other save.
+    const registered = registersEarly ? judged : automationService.registerFlow(name, definition);
     return { registered, ...(packageId !== undefined ? { packageId } : {}) };
 }
 
@@ -4742,8 +4788,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // verdicts are answered as a 400 there, not rethrown, which
                 // matters most here: a clone the engine refuses must not read as
                 // a server fault when the source definition is simply one this
-                // deployment can no longer register. The target name is new (the
-                // collision probe above), so a save that fails withdraws it.
+                // deployment can no longer register. [#41942] The copy reaches
+                // the engine only once its save succeeded, so a copy the store
+                // refuses was never registered under the new name.
                 const written = await registerAndSaveFlow(
                     deps, context, automationService as FlowRegistrationService, targetName, clone, 'clone', target.land,
                 );
@@ -5454,8 +5501,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 const toRegister = await keepStoredFlowCredentials(automationService, name, definition);
                 // [#20862] Registered AND saved as a tenant row, so the update
                 // survives a restart instead of losing to the stored
-                // definition; a save that fails puts back the definition the
-                // engine held — see `registerAndSaveFlow`.
+                // definition. [#41942] Judged, saved, then registered: a save
+                // the store refuses leaves the definition the engine held
+                // untouched — see `registerAndSaveFlow`.
                 const written = await registerAndSaveFlow(
                     deps, context, automationService as FlowRegistrationService, name, toRegister, 'definition',
                 );

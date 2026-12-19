@@ -1,0 +1,232 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#33529] A hook `condition` is judged against the names its gate binds:
+ * `record` and `previous`, with `previous` null on an insert event. A root the
+ * gate does not bind (the acting user under any spelling, `vars`, …) and an
+ * unguarded `previous` read on an insert event fault at run time and abort
+ * the operation (#4775), so both are refused at authoring.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { HookEvent } from '@objectstack/spec/data';
+
+import { runAuthoringRules } from './authoring-rules.js';
+import { validateStackExpressions } from './validate-expressions.js';
+import { HOOK_CONDITION_UNBOUND_ROOTS, INSERT_HOOK_EVENTS } from './validate-hook-condition-scope.js';
+
+const task = {
+  name: 'crm_task',
+  label: 'Task',
+  fields: {
+    status: { type: 'text', label: 'Status' },
+    title: { type: 'text', label: 'Title', required: true },
+    amount: { type: 'number', label: 'Amount' },
+    tags: { type: 'multiselect', label: 'Tags', options: [{ label: 'A', value: 'a' }] },
+  },
+};
+const caseObject = { name: 'crm_case', label: 'Case', fields: { status: { type: 'text', label: 'Status' } } };
+
+const hookWith = (events: string[], condition: unknown, object: unknown = 'crm_task') => ({
+  name: 'gate',
+  object,
+  events,
+  condition,
+  body: { language: 'js', source: 'return;' },
+});
+
+const allFindings = (hook: Record<string, unknown>) =>
+  validateStackExpressions({ objects: [task, caseObject], hooks: [hook] });
+const rootFindings = (hook: Record<string, unknown>) =>
+  allFindings(hook).filter((i) => i.message.includes('a hook condition binds only'));
+const insertFindings = (hook: Record<string, unknown>) =>
+  allFindings(hook).filter((i) => i.message.includes('an insert event, where `previous` is null'));
+
+describe('[#33529] the event sets the pass reads', () => {
+  it('INSERT_HOOK_EVENTS is every `HookEvent` that inserts', () => {
+    expect(HookEvent.options.filter((e) => /Insert$/.test(e))).toEqual([...INSERT_HOOK_EVENTS]);
+  });
+
+  it('the unbound roots are the baseline roots minus `record` and `previous`, the acting user\'s spellings among them', () => {
+    expect(HOOK_CONDITION_UNBOUND_ROOTS.has('record')).toBe(false);
+    expect(HOOK_CONDITION_UNBOUND_ROOTS.has('previous')).toBe(false);
+    for (const root of ['current_user', 'user', 'ctx', 'os', 'vars', 'input']) {
+      expect(HOOK_CONDITION_UNBOUND_ROOTS.has(root)).toBe(true);
+    }
+  });
+});
+
+describe('[#33529] a hook condition reading a root its gate does not bind', () => {
+  const refused: Array<[string, string[], unknown, string]> = [
+    ['`current_user` on `beforeInsert`', ['beforeInsert'], "current_user.id == 'u1'", 'current_user'],
+    ['`user` on `beforeUpdate`', ['beforeUpdate'], "user.id == 'u1'", 'user'],
+    ['`ctx.user` on `afterUpdate`', ['afterUpdate'], "ctx.user.id == 'u1'", 'ctx'],
+    ['`os.user` on `beforeDelete`', ['beforeDelete'], "os.user.id == 'u1'", 'os'],
+    ['`vars` on `afterInsert`', ['afterInsert'], 'vars.x == 1', 'vars'],
+    ['`input` on `beforeUpdate`', ['beforeUpdate'], "input.status == 'x'", 'input'],
+    ['the user beside a record read', ['afterUpdate'], 'record.status == \'x\' && current_user.id == \'u1\'', 'current_user'],
+    ['the user on a read event', ['beforeFind'], "current_user.id == 'u1'", 'current_user'],
+    ['the `{ dialect, source }` envelope', ['beforeInsert'], { dialect: 'cel', source: "current_user.id == 'u1'" }, 'current_user'],
+  ];
+  for (const [title, events, condition, root] of refused) {
+    it(`refuses ${title}, naming the hook and the root`, () => {
+      const found = rootFindings(hookWith(events, condition));
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ severity: 'error', where: "hook 'gate' (crm_task) condition", path: 'hooks[0].condition' });
+      expect(found[0].message).toContain(`\`${root}\``);
+      expect(found[0].message).toContain(`Unknown variable: ${root}`);
+    });
+  }
+
+  it('a user root is told to decide on `ctx.user` in the hook body; another root to rewrite over the two bindings', () => {
+    expect(rootFindings(hookWith(['beforeInsert'], "current_user.id == 'u1'"))[0].message).toContain('`ctx.user`');
+    const vars = rootFindings(hookWith(['beforeInsert'], 'vars.x == 1'))[0].message;
+    expect(vars).not.toContain('`ctx.user`');
+    expect(vars).toContain('Rewrite the condition over `record` and `previous`');
+  });
+
+  it('two roots earn one finding naming both', () => {
+    const found = rootFindings(hookWith(['beforeUpdate'], "user.id == 'u1' || vars.x == 1"));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('the condition reads `user`, `vars`, but');
+  });
+
+  for (const [title, object, where] of [
+    ['on several declared objects', ['crm_task', 'crm_case'], "hook 'gate' condition"],
+    ['on every object (`*`)', '*', "hook 'gate' condition"],
+    ['on an object the stack does not declare', 'crm_elsewhere', "hook 'gate' (crm_elsewhere) condition"],
+  ] as const) {
+    it(`is refused once whatever the target gives the walk: ${title}`, () => {
+      const found = rootFindings(hookWith(['beforeUpdate'], "current_user.id == 'u1'", object));
+      expect(found).toHaveLength(1);
+      expect(found[0].where).toBe(where);
+    });
+  }
+
+  it('`os validate` refuses it through the authoring registry, as the publish door does', () => {
+    const stack = { objects: [task], hooks: [hookWith(['beforeInsert'], "current_user.id == 'u1'")] };
+    const found = runAuthoringRules('validate', { normalized: stack }).filter((f) => f.message.includes('a hook condition binds only'));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'error', rule: 'expression-invalid' });
+  });
+
+  const accepted: Array<[string, unknown]> = [
+    ['`record` and `previous` alone', "record.status != previous.status"],
+    ['a name a comprehension binds (`user` as the element)', "record.tags.exists(user, user == 'a')"],
+    ['a name `cel.bind` binds', "cel.bind(vars, record.status, vars == 'x')"],
+    ['a source that does not parse (the syntax check owns it)', 'current_user.id =='],
+  ];
+  for (const [title, condition] of accepted) {
+    it(`CONTROL: ${title} earns no root finding`, () => {
+      expect(rootFindings(hookWith(['beforeUpdate'], condition))).toEqual([]);
+    });
+  }
+
+  it('CONTROL: a bare name outside the baseline is left to the bare-reference check', () => {
+    const found = allFindings(hookWith(['beforeUpdate'], 'foo == 1'));
+    expect(found).toHaveLength(1);
+    expect(found[0].message.startsWith('bare reference `foo`')).toBe(true);
+  });
+});
+
+describe('[#33529] a hook condition reading `previous` unguarded on an insert event', () => {
+  const refused: Array<[string, string[], string, string]> = [
+    ['`==` on `beforeInsert`', ['beforeInsert'], "previous.status == 'x'", '`previous.status`'],
+    ['`!=` on `afterInsert`', ['afterInsert'], "previous.status != 'x'", '`previous.status`'],
+    ['`in` on `beforeInsert`', ['beforeInsert'], "previous.status in ['a', 'b']", '`previous.status`'],
+    ['an index read', ['beforeInsert'], "previous['status'] == 'x'", '`previous.status`'],
+    ['a transition test on insert AND update', ['beforeInsert', 'beforeUpdate'], 'previous.status != record.status', '`previous.status`'],
+    ['a guard that reads through the null itself', ['beforeInsert', 'beforeUpdate'], "previous.status != null && previous.status == 'x'", '`previous.status`'],
+    ['a guard in the other arm of `||`', ['afterInsert', 'afterUpdate'], "previous != null || previous.status == 'x'", '`previous.status`'],
+    ['a read in the wrong branch of `?:`', ['beforeInsert', 'beforeUpdate'], "previous == null ? previous.status == 'x' : true", '`previous.status`'],
+  ];
+  for (const [title, events, condition, read] of refused) {
+    it(`refuses ${title}, naming the hook, the insert event and the read`, () => {
+      const found = insertFindings(hookWith(events, condition));
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ severity: 'error', where: "hook 'gate' (crm_task) condition", path: 'hooks[0].condition' });
+      expect(found[0].message).toContain(read);
+      expect(found[0].message).toContain(`\`${events[0]}\``);
+    });
+  }
+
+  it('on insert AND update the fix is a guard; on insert alone it is to drop the read', () => {
+    const mixed = insertFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.status == 'x'"))[0].message;
+    expect(mixed).toContain('`previous != null && previous.status …`');
+    expect(mixed).toContain('`previous.?status.orValue(<default>)`');
+    const insertOnly = insertFindings(hookWith(['afterInsert'], "previous.status == 'x'"))[0].message;
+    expect(insertOnly).toContain('`previous` is always null');
+    expect(insertOnly).not.toContain('previous != null &&');
+  });
+
+  it('reads of several members earn one finding naming each', () => {
+    const found = insertFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.status == 'x' && previous.title != record.title"));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('the condition reads `previous.status`, `previous.title`, but');
+  });
+
+  it('on `object: \'*\'` it is refused too', () => {
+    expect(insertFindings(hookWith(['beforeInsert'], "previous.status == 'x'", '*'))).toHaveLength(1);
+  });
+
+  it('`os validate` refuses it through the authoring registry, as the publish door does', () => {
+    const stack = { objects: [task], hooks: [hookWith(['beforeInsert', 'beforeUpdate'], "previous.status == 'x'")] };
+    const found = runAuthoringRules('validate', { normalized: stack }).filter((f) => f.message.includes('an insert event'));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'error', rule: 'expression-invalid' });
+  });
+
+  it('a nullable column ordered off `previous` earns the null guard\'s finding alone, which names the insert guard', () => {
+    for (const condition of ['previous.amount > 5', 'previous.amount + 1 > 5', '-previous.amount < 0']) {
+      const found = allFindings(hookWith(['beforeInsert', 'beforeUpdate'], condition));
+      expect(found, condition).toHaveLength(1);
+      expect(found[0].message, condition).toContain('previous != null && previous.amount != null');
+    }
+  });
+
+  it('BOUNDARY: a required column ordered off `previous` on an insert is judged by neither pass', () => {
+    expect(allFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.title > 'x'"))).toEqual([]);
+  });
+
+  it('the ordering is left to the null guard, an equality beside it is still judged here', () => {
+    const found = insertFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.status == 'x' && previous.title > 'a'"));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('the condition reads `previous.status`, but');
+  });
+
+  it('a guard that reads through the null (`previous.amount != null`) is refused here and quiets the null guard', () => {
+    const found = allFindings(hookWith(['beforeInsert', 'beforeUpdate'], 'previous.amount != null && previous.amount > 5'));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('the condition reads `previous.amount`, but the hook runs on `beforeInsert`');
+  });
+
+  const accepted: Array<[string, string[], string]> = [
+    ['`previous == null ||` first', ['beforeInsert', 'beforeUpdate'], "previous == null || previous.status == 'x'"],
+    ['`previous == null` as the second arm of `||`', ['beforeInsert', 'beforeUpdate'], "previous.status == 'x' || previous == null"],
+    ['`previous != null &&` first', ['beforeInsert', 'beforeUpdate'], "previous != null && previous.status == 'x'"],
+    ['`previous != null` as the second operand of `&&`', ['beforeInsert', 'beforeUpdate'], "previous.status == 'x' && previous != null"],
+    ['a guard deeper in the `&&` chain', ['beforeInsert', 'beforeUpdate'], "record.status == 'a' && previous != null && previous.status == 'b'"],
+    ['the guarded branch of `?:`', ['beforeInsert', 'beforeUpdate'], "previous != null ? previous.status == 'x' : true"],
+    ['the false branch under `previous == null ?`', ['beforeInsert', 'beforeUpdate'], "previous == null ? true : previous.status == 'x'"],
+    ['a `has()` test', ['beforeInsert', 'beforeUpdate'], 'has(previous.status)'],
+    ['a `has()` guard', ['beforeInsert', 'beforeUpdate'], "has(previous.status) && previous.status == 'x'"],
+    ['a `!has()` guard', ['beforeInsert', 'beforeUpdate'], "!has(previous.status) || previous.status == 'x'"],
+    ['an optional read', ['beforeInsert'], "previous.?status.orValue('x') == 'x'"],
+    ['an optional index read', ['beforeInsert'], "previous[?'status'].orValue('x') == 'x'"],
+    ['a test of `previous` itself', ['beforeInsert'], 'previous == null'],
+    ['the read on update alone', ['beforeUpdate', 'afterUpdate'], "previous.status == 'x'"],
+    ['the read on delete', ['beforeDelete', 'afterDelete'], "previous.status == 'x'"],
+    ['a comprehension that binds `previous` as its element', ['beforeInsert'], "record.tags.exists(previous, previous.size() > 0)"],
+  ];
+  for (const [title, events, condition] of accepted) {
+    it(`CONTROL: ${title} earns no insert finding`, () => {
+      expect(insertFindings(hookWith(events, condition))).toEqual([]);
+    });
+  }
+
+  it('CONTROL: on an insert AND a read event the read-event finding alone refuses the `previous` read', () => {
+    const found = allFindings(hookWith(['beforeFind', 'beforeInsert'], "previous.status == 'x'"));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('a read event');
+  });
+});

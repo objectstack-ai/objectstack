@@ -20,10 +20,11 @@ import type { ReferenceNameOnlyValue } from '@objectstack/spec/data';
 import { loadSpecDataValueSchemas, loadedSpecDataValueSchemas, type SpecDataValueSchemas } from './loadSpecDataValueSchemas.js';
 import { urlFieldLinkHref, URL_FIELD_CLIENT_PATTERN } from './urlFieldRules.js';
 import { useLocalization, useDisplayLocale, formatDisplayNumber, readHomeAmountSource } from '@object-ui/i18n';
-import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver } from '@object-ui/components';
+import { Avatar, AvatarImage, AvatarFallback, Button, Checkbox, Switch, EmptyValue, ObjectIconTile, cn, setFieldReadFaceResolver, isPlaceholderEmail } from '@object-ui/components';
 import { Check, Copy, Phone as PhoneIcon, MapPin, CircleQuestionMark, Lock, Star } from 'lucide-react';
 import { useObjectTranslation, classifyLoadError } from '@object-ui/react';
 import { SchemaRendererContext as _SchemaRendererContext } from '@object-ui/react';
+import { MetadataStoreCtx, type MetadataStore } from '@object-ui/react';
 import { useRelatedRecordActions } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { withFieldCarrier } from './withFieldCarrier.js';
@@ -87,9 +88,12 @@ export function pickRecordDisplayName(
     .map((p) => (p as string).trim())
     .join(' ');
   if (composite) return composite;
-  // Email is the last-resort identifier (better than the opaque id).
+  // Email is the last-resort identifier (better than the opaque id). A
+  // placeholder address identifies nobody and is never shown
+  // (`placeholder-email.ts` in components), so it is skipped like an absent
+  // one.
   const email = record['email'];
-  if (typeof email === 'string' && email.trim()) return email.trim();
+  if (typeof email === 'string' && email.trim() && !isPlaceholderEmail(email)) return email.trim();
   // Heuristic fallback: pick the first string-valued field whose name looks
   // like a human-facing identifier (legal_name, framework_name, control_number,
   // policy_code, etc.). This covers domain schemas that don't use the
@@ -118,12 +122,21 @@ type RefSchemaCacheEntry =
 const refObjectSchemaCache: Map<string, RefSchemaCacheEntry> = new Map();
 
 /**
- * Fetch (and cache) the referenced object's schema via
- * `dataSource.getObjectSchema`. Resolves to `undefined` when the data source
- * doesn't expose schema metadata or the fetch fails — callers fall back to the
- * key heuristic in that case.
+ * Fetch (and cache) the referenced object's schema. Resolves to `undefined`
+ * when there is no reader or the read fails — callers fall back to the key
+ * heuristic in that case.
+ *
+ * objectstack#41809 — under a metadata store, the store's object read
+ * (`getItem('object', name)`): the full definition the page's metadata reads
+ * already hold (the route's batched `?names=` read of its lookup targets)
+ * answers it, with no request of its own; the store reads by name only a
+ * target nothing holds. The cell and its hover card read the definition's
+ * title ladder, icon, colour and fields, never the by-name envelope's extras
+ * (`sortability`, `cascadeDeleteObjects`), which stay on the data source's own
+ * copy for the grids and dialogs that read them. With no store, the data
+ * source's `getObjectSchema`, as before.
  */
-async function fetchRefObjectSchema(dataSource: any, referenceTo: string): Promise<any> {
+async function fetchRefObjectSchema(dataSource: any, referenceTo: string, store?: MetadataStore | null): Promise<any> {
   const settled = () => {
     const entry = refObjectSchemaCache.get(referenceTo);
     return entry?.state === 'ok' ? entry.schema : undefined;
@@ -135,10 +148,13 @@ async function fetchRefObjectSchema(dataSource: any, referenceTo: string): Promi
   }
   if (existing) return settled();
   const getSchema = dataSource?.getObjectSchema;
-  if (typeof getSchema !== 'function') return undefined;
+  if (!store && typeof getSchema !== 'function') return undefined;
   const promise = Promise.resolve()
-    .then(() => getSchema.call(dataSource, referenceTo))
-    .then((schema: unknown) => { refObjectSchemaCache.set(referenceTo, { state: 'ok', schema }); })
+    .then(() => (store ? store.getValue().getItem('object', referenceTo) : getSchema.call(dataSource, referenceTo)))
+    .then((schema: unknown) => {
+      // The store answers `null` for a definition it could not read.
+      refObjectSchemaCache.set(referenceTo, store && schema == null ? { state: 'err' } : { state: 'ok', schema });
+    })
     .catch(() => { refObjectSchemaCache.set(referenceTo, { state: 'err' }); });
   refObjectSchemaCache.set(referenceTo, { state: 'pending', promise });
   await promise;
@@ -155,20 +171,21 @@ function useRefObjectSchema(referenceTo: string | undefined): any {
   // No cast: the context declares `DataSource | null | undefined` since
   // objectui#7912, and this read has no second channel to merge with.
   const dataSource = ctx?.dataSource;
+  const store = React.useContext(MetadataStoreCtx);
   const [, force] = React.useState(0);
   const canFetch =
-    !!referenceTo && !!dataSource && typeof dataSource.getObjectSchema === 'function';
+    !!referenceTo && (!!store || (!!dataSource && typeof dataSource.getObjectSchema === 'function'));
 
   React.useEffect(() => {
     if (!canFetch) return;
     const entry = refObjectSchemaCache.get(referenceTo!);
     if (entry && entry.state !== 'pending') return; // settled before this render
     let alive = true;
-    fetchRefObjectSchema(dataSource, referenceTo!).then(() => {
+    fetchRefObjectSchema(dataSource, referenceTo!, store).then(() => {
       if (alive) force((n) => n + 1);
     });
     return () => { alive = false; };
-  }, [canFetch, referenceTo, dataSource]);
+  }, [canFetch, referenceTo, dataSource, store]);
 
   if (!canFetch) return undefined;
   const entry = refObjectSchemaCache.get(referenceTo!);
@@ -285,6 +302,7 @@ function useLookupName(
 ): LookupNameAnswer {
   const ctx = React.useContext(_SchemaRendererContext);
   const dataSource = ctx?.dataSource;
+  const store = React.useContext(MetadataStoreCtx);
   const [, force] = React.useState(0);
 
   const isResolvable =
@@ -337,7 +355,7 @@ function useLookupName(
         // Resolve through the referenced object's schema (nameField /
         // titleFormat) so the chip agrees with the picker — the bare key
         // heuristic alone can surface an autonumber over the real name.
-        const schema = await fetchRefObjectSchema(dataSource, referenceTo!);
+        const schema = await fetchRefObjectSchema(dataSource, referenceTo!, store);
         lookupNameCache.set(cacheKey, { state: 'ok', record, schema });
       } catch (err) {
         // A refusal is the reader's settled answer, like a not-found; any
@@ -351,7 +369,7 @@ function useLookupName(
     })();
 
     lookupNameCache.set(cacheKey, { state: 'pending', promise });
-  }, [cacheKey, isResolvable, referenceTo, value, dataSource]);
+  }, [cacheKey, isResolvable, referenceTo, value, dataSource, store]);
 
   if (!isResolvable) return undefined;
   const entry = lookupNameCache.get(cacheKey);
@@ -1782,6 +1800,10 @@ export function EmailCellRenderer({ value }: CellRendererProps): React.ReactElem
   // (objectui#8490). No address, no link.
   if (isBlankCellText(coerced)) return <EmptyValue />;
   const safe = String(coerced);
+  // A placeholder address is no address (`placeholder-email.ts` in
+  // components): the cell draws what it draws for an empty value, with no
+  // link and no copy button.
+  if (isPlaceholderEmail(safe)) return <EmptyValue />;
   // An object is not an address (objectui#8596). `mailto:[Object]` was a live
   // affordance that could not work, and the copy button offered to put
   // `[Object]` on the clipboard. The spec's value class for `email` is a plain

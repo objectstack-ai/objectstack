@@ -151,3 +151,34 @@ describe('HistoryTimeline', () => {
     expect(badge.className).not.toContain('border-transparent');
   });
 });
+
+describe('HistoryTimeline — an entry served without its recorded details', () => {
+  const at = new Date().toISOString();
+
+  it('reads "Details not shown for now" in place of its summary and changes', () => {
+    render(<HistoryTimeline entries={[{ id: 1, action: 'update', user_name: 'Jane Doe', created_at: at, detailsWithheld: true }]} />);
+    expect(screen.getByTestId('history-details-not-shown').textContent).toBe('Details not shown for now');
+  });
+
+  it('reads it in the session locale pack (common.detailsNotShown)', () => {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <HistoryTimeline entries={[{ id: 2, action: 'create', created_at: at, detailsWithheld: true }]} />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('history-details-not-shown').textContent).toBe('暂无法显示详情');
+  });
+
+  it('CONTROL: an entry with its summary or changes, or with no flag, shows no notice', () => {
+    render(
+      <HistoryTimeline
+        entries={[
+          { id: 3, action: 'update', created_at: at, summary: 'Updated the lead' },
+          { id: 4, action: 'update', created_at: at, changes: [{ field: 'name', label: 'Name', from: 'A', to: 'B' }] },
+          { id: 5, action: 'login', created_at: at },
+        ]}
+      />,
+    );
+    expect(screen.queryByTestId('history-details-not-shown')).toBeNull();
+  });
+});

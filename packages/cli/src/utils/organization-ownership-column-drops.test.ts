@@ -20,7 +20,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqlDriver, buildIndexName } from '@objectstack/driver-sql';
-import { dropColumnsThroughDrift, type ColumnDropTarget } from './organization-ownership-column-drops.js';
+import {
+  dropColumnsThroughDrift,
+  generatedColumnsSql,
+  generatedDependentsOf,
+  readsColumn,
+  type ColumnDropTarget,
+} from './organization-ownership-column-drops.js';
 import type { ColumnDrop } from './organization-ownership-apply.js';
 
 const T = 'sys_user_permission_set';
@@ -95,6 +101,7 @@ const target = (driver: SqlDriver, calls: string[][]): ColumnDropTarget => ({
   },
   isDeclared: (table) => table === T,
   indexName: (table, columns, unique) => buildIndexName(table, [...columns], unique),
+  generatedDependents: async () => [],
 });
 
 const indexNames = async (driver: SqlDriver): Promise<string[]> =>
@@ -165,8 +172,114 @@ describe('C7b — the retired grant id column drops after the indexes it keyed',
     };
     const [outcome] = await dropColumnsThroughDrift(refusing, [DROP]);
     expect(outcome).toMatchObject({ table: T, column: 'permission_set_id', outcome: 'failed' });
-    expect(outcome!.detail).toMatch(/could not be dropped first \(refused by the test\)/);
+    expect(outcome!.detail).toMatch(/could not be dropped first \(the schema-drift apply refused it/);
     expect(calls).toEqual([['refused']]);
     expect(await columnNames(driver)).toContain('permission_set_id');
+  });
+});
+
+/**
+ * A 17.x MySQL `sys_metadata`: the STORED hash shadow of the overlay index
+ * hashed `organization_id`, and MySQL refuses to drop a column a generated
+ * column reads. The shadow's index goes first, through the differ's own entry
+ * for it; a column a generated column still reads is never dropped.
+ */
+describe('a generated column that reads the dropped column goes first', () => {
+  const M = 'sys_metadata';
+  const OVERLAY = 'idx_sys_metadata_overlay_active';
+  const SHADOW = `${OVERLAY}__hash`;
+  const entry = (op: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ({ table: M, category: 'destructive', op: { table: M, ...op }, message: 'finding', ...extra }) as any;
+  const DROP_ORG = entry(
+    { type: 'drop_column', column: 'organization_id' },
+    { message: `${M}.organization_id: column exists in the database but not in metadata (orphaned) — "os migrate apply --allow-destructive" to drop it.` },
+  );
+  const REBUILD = entry({ type: 'recreate_index', indexName: OVERLAY, columns: ['type', 'name', 'package_id', 'bundle_member'], unique: true });
+  const UNRELATED = entry({ type: 'drop_index', indexName: 'idx_sys_metadata_unrelated' });
+
+  function fake(opts: { drift: any[]; dependents: () => Array<{ column: string; carriedBy: string[] }>; skip?: (d: any) => any }) {
+    const calls: string[][] = [];
+    const target: ColumnDropTarget = {
+      drift: {
+        detectManagedDrift: async () => opts.drift,
+        applyMigrationEntries: async (entries) => {
+          calls.push(entries.map((d: any) => `${d.op.type}:${d.op.indexName ?? d.op.column}`));
+          const skipped = entries.map((d) => opts.skip?.(d)).filter(Boolean);
+          return { applied: entries.filter((d) => !skipped.some((s: any) => s.op === (d as any).op)), skipped };
+        },
+      },
+      isDeclared: () => true,
+      indexName: (table, columns, unique) => buildIndexName(table, [...columns], unique),
+      generatedDependents: async () => opts.dependents(),
+    };
+    return { target, calls };
+  }
+
+  it('rebuilds the index the shadow carries in an earlier apply, then drops the column; an unrelated index entry is not applied', async () => {
+    let rebuilt = false;
+    const { target, calls } = fake({
+      drift: [DROP_ORG, REBUILD, UNRELATED],
+      dependents: () => (rebuilt ? [] : [{ column: SHADOW, carriedBy: [OVERLAY] }]),
+    });
+    const apply = target.drift.applyMigrationEntries;
+    target.drift.applyMigrationEntries = async (entries, o) => {
+      if (entries.some((d: any) => d.op.type === 'recreate_index')) rebuilt = true;
+      return apply(entries, o);
+    };
+    expect(await dropColumnsThroughDrift(target, [{ table: M, column: 'organization_id' }])).toEqual([
+      { table: M, column: 'organization_id', outcome: 'dropped' },
+    ]);
+    expect(calls).toEqual([[`recreate_index:${OVERLAY}`], ['drop_column:organization_id']]);
+  });
+
+  it('a rebuild the apply refuses keeps the column: failed, naming the index and the declared limit, never --allow-destructive', async () => {
+    const { target, calls } = fake({
+      drift: [DROP_ORG, { ...REBUILD, applyLimit: 'existing rows already violate the unique key: 2 row(s)' }],
+      dependents: () => [{ column: SHADOW, carriedBy: [OVERLAY] }],
+      skip: (d) => (d.op.type === 'recreate_index' ? d : undefined),
+    });
+    const [outcome] = await dropColumnsThroughDrift(target, [{ table: M, column: 'organization_id' }]);
+    expect(outcome).toMatchObject({ table: M, column: 'organization_id', outcome: 'failed' });
+    expect(outcome!.detail).toContain(`the index ${OVERLAY} it keyed could not be rebuilt from the current declaration first`);
+    expect(outcome!.detail).toContain('existing rows already violate the unique key');
+    expect(outcome!.detail).not.toContain('--allow-destructive');
+    expect(calls).toEqual([[`recreate_index:${OVERLAY}`]]);
+  });
+
+  it('a generated column whose index the differ proposes nothing for keeps the column, and nothing is applied', async () => {
+    const { target, calls } = fake({ drift: [DROP_ORG], dependents: () => [{ column: SHADOW, carriedBy: [OVERLAY] }] });
+    const [outcome] = await dropColumnsThroughDrift(target, [{ table: M, column: 'organization_id' }]);
+    expect(outcome).toMatchObject({ outcome: 'failed' });
+    expect(outcome!.detail).toContain(`the generated column ${SHADOW} reads it and carries the index ${OVERLAY}`);
+    expect(calls).toEqual([]);
+  });
+
+  it('a generated column still reading it after the rebuild keeps the column', async () => {
+    const { target, calls } = fake({ drift: [DROP_ORG, REBUILD], dependents: () => [{ column: SHADOW, carriedBy: [OVERLAY] }] });
+    const [outcome] = await dropColumnsThroughDrift(target, [{ table: M, column: 'organization_id' }]);
+    expect(outcome).toMatchObject({ outcome: 'failed' });
+    expect(outcome!.detail).toContain(`the generated column(s) ${SHADOW} still read it`);
+    expect(calls).toEqual([[`recreate_index:${OVERLAY}`]]);
+  });
+
+  it('a column drop the apply skips names the finding without the --allow-destructive remedy', async () => {
+    const { target } = fake({ drift: [DROP_ORG], dependents: () => [], skip: (d) => (d.op.type === 'drop_column' ? d : undefined) });
+    const [outcome] = await dropColumnsThroughDrift(target, [{ table: M, column: 'organization_id' }]);
+    expect(outcome).toMatchObject({ outcome: 'failed' });
+    expect(outcome!.detail).toContain('column exists in the database but not in metadata (orphaned)');
+    expect(outcome!.detail).not.toContain('--allow-destructive');
+  });
+
+  it('reads the dependents from MySQL catalog rows: only expressions that read the column, with the indexes keyed on them', () => {
+    expect(generatedColumnsSql('postgres')).toBeNull();
+    expect(generatedColumnsSql('sqlite')).toBeNull();
+    expect(generatedColumnsSql('mysql')).toContain('GENERATION_EXPRESSION');
+    const rows = [
+      { column_name: SHADOW, expression: 'unhex(sha2(concat(`type`,0x1f,`name`,0x1f,`organization_id`,0x1f,`package_id`),256))', index_name: OVERLAY },
+      { column_name: 'x__hash', expression: 'unhex(sha2(concat(`organization_id_v2`),256))', index_name: 'x' },
+      { column_name: 'y__hash', expression: 'unhex(sha2(`token`,256))', index_name: null },
+    ];
+    expect(generatedDependentsOf(rows, 'organization_id')).toEqual([{ column: SHADOW, carriedBy: [OVERLAY] }]);
+    expect(readsColumn('concat(`organization_id_v2`)', 'organization_id')).toBe(false);
   });
 });

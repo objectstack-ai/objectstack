@@ -173,6 +173,7 @@ import {
   type PackageScopedHolder,
   type PackageScopedResolution,
 } from '../package-scoped-resolution.js';
+import { readPositionAdjustment, type PositionAdjustmentRead } from './position-granted-sets.js';
 
 /** The three catalog types ADR-0131 D3 gives one home. */
 const SECURITY_CATALOG_TYPES = ['position', 'permission', 'capability'] as const;
@@ -320,6 +321,13 @@ export interface SecurityCatalogReferenceScope {
    * ahead of {@link SecurityCatalogReferenceScope.position}.
    */
   readonly callerPackageId?: string | null;
+  /**
+   * [ADR-0168 D3.2] With {@link packageId}: that package's set, or nothing.
+   * The stale-column re-read never runs — a set a position extension adds
+   * with its package names exactly that holder, so an uninstalled package's
+   * set grants nothing and is never read as another holder's of the name.
+   */
+  readonly holderOnly?: true;
 }
 
 /**
@@ -384,6 +392,15 @@ export interface SecurityCatalogReader {
    * `(package, name)` holder plus the environment's own item (ADR-0150 D4).
    */
   list(type: SecurityCatalogType): Promise<SecurityCatalogEntry[]>;
+  /**
+   * [ADR-0168 D3.2] The customer's difference on `position` — its pair's
+   * `position_extension` row, read beside the entry and never folded into its
+   * definition (`position-granted-sets.ts`, which every reader of a
+   * position's sets calls). Optional for a hand-made reader, which then has
+   * no differences; the one {@link createSecurityCatalogReader} builds
+   * carries it.
+   */
+  positionAdjustment?(position: SecurityCatalogEntry): PositionAdjustmentRead;
 }
 
 /**
@@ -756,6 +773,9 @@ export function createSecurityCatalogReader(sources: SecurityCatalogSources): Se
         throw error;
       });
       if (stored && ownerOf(stored) === exact) return { status: 'resolved', entry: entry('permission', stored, 'metadata') };
+      // [ADR-0168 D3.2] A position extension's added set names its holder
+      // exactly: no stale-column re-read, which could serve another holder.
+      if (reference?.holderOnly === true) return { status: 'not-found' };
       // A stale column — the set moved to another package of the column's
       // namespace on an upgrade, or was renamed and its name taken there — is
       // read as an unbound row: the rule below grants the one holder and
@@ -905,6 +925,9 @@ export function createSecurityCatalogReader(sources: SecurityCatalogSources): Se
     },
 
     resolveReference,
+
+    // [ADR-0168 D3.2] The difference rides beside the entry (difference D).
+    positionAdjustment: (position) => readPositionAdjustment(registry, position),
 
     async list(type) {
       assertCatalogType(type);

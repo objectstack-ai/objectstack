@@ -430,7 +430,11 @@ function lifecycleRefusalOf(
       // user-context restore of it; a key revoked because the organization's
       // directory deactivated or deleted its owner through SCIM
       // (`scim_deactivated`, written by plugin-auth's directory deactivation)
-      // by no one either, a re-activation included; any other revoked key by
+      // by no one either, a re-activation included; a key suspended because
+      // the SSO provider its owner signed in through was deleted
+      // (`sso_provider_deleted`, plugin-auth `sso-provider-lifecycle.ts`) by
+      // its owner, once signed in again, or a platform administrator; any
+      // other revoked key by
       // its owner or a platform administrator. The text names exactly those
       // restorers, and says the key cannot come back only where no restorer
       // exists. Rotation stays the other road, for a key that should not come
@@ -456,6 +460,10 @@ function lifecycleRefusalOf(
           ? `${label} was revoked because the organization's directory deactivated its owner, and it cannot be `
             + 'restored, even after the owner is re-activated. Its owner creates a new key (POST /api/v1/keys, or the '
             + 'API Keys page) and replaces this one wherever it is configured.'
+        : row.revoked_reason === 'sso_provider_deleted'
+          ? `${label} was suspended because the SSO provider its owner signed in through was deleted. Its owner can `
+            + 'restore it after signing in again, or a platform administrator can (the Restore API Key action on the '
+            + 'API Keys list).'
           : `${label} was revoked. Its owner or a platform administrator can restore it (the Restore API Key action `
             + 'on the API Keys list); otherwise create a new key (POST /api/v1/keys, or the API Keys page) and replace '
             + 'this one wherever it is configured.',

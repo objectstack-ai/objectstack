@@ -6,9 +6,10 @@
  * `FlowNodeSchema.type` is an open string (ADR-0018: the node vocabulary is
  * plugin-extensible), so the schema refuses only the reserved callout names.
  * A node typed after anything else — most often an AI author's own tool name,
- * `query_records` for a read — parses, publishes, and then fails EVERY run
- * with `NO_EXECUTOR`. The engine notices only in a warning once its
- * vocabulary is sealed, after the flow already shipped.
+ * `query_records` for a read — parses, and would then fail EVERY run with
+ * `NO_EXECUTOR`. This rule is an `error`, so the publish gate refuses such a
+ * flow; its message says so, and the hint names both repairs (change the
+ * type, or register what runs it).
  *
  * ## Judged against the SEALED vocabulary, never a registry still filling
  *
@@ -65,11 +66,12 @@ export function validateFlowNodeExecutors(
         where: `flow '${flowName}' · node '${nodeId}'`,
         path: `${path}.type`,
         message:
-          `Node '${nodeId}' has type '${type}', which no executor in this deployment runs — the flow publishes, ` +
-          'and every run that reaches the node fails with NO_EXECUTOR.',
+          `Publishing this flow is refused: node '${nodeId}' has type '${type}', and no executor in this ` +
+          'deployment runs that type, so every run that reaches the node would fail with NO_EXECUTOR.',
         hint:
-          `Use a node type this deployment runs (${[...vocabulary].sort().join(', ')}), or install the plugin ` +
-          `that contributes '${type}'.`,
+          `Change the node's type to one this deployment runs (${[...vocabulary].sort().join(', ')}), or register ` +
+          `an executor or descriptor for '${type}' by installing or enabling the plugin that contributes it, ` +
+          'then save again.',
       });
     }
   }

@@ -1,6 +1,6 @@
 # REST 通道操作对照表
 
-见 `readings-channels.md`;本表是逐操作的通道归属,动手前查一行:它有没有 REST 对应物。
+见 `readings-channels.md`;本表逐操作列通道归属,动手前查一行:有无 REST 对应物。
 
 ## 通道边界
 
@@ -17,7 +17,7 @@
 - 闭合 op 表住 `fleet-write/ops.mjs`;读侧不走中继;批量恒走逐 op 工具。
 - 直调 `dispatch.mjs` 仅落地,与 PR 正文单笔 `issue_patch`(`seat-post-protocol.md` 正文行)。
 - 正文超 60,000 字节的那一笔 `post-stamped` 写走 `direct` 并印一行,身份是席位自己的用户。
-- run 失败记 5(post-stamped 4,close-cards 有步落地或读不回 4),UNCONFIRMED 6:只读,⛔ 永不重试。
+- run 失败记 5(post-stamped 4,close-cards 有步落地或读不回 4),UNCONFIRMED 6:只读,⛔ 永不重试;同码印 NEVER STARTED ⇒ the write never happened and one resend is safe。
 
 ## 读侧 —— 全部可迁移
 
@@ -27,7 +27,7 @@
 - ⛔ 未核总数的枚举不是读数;成因未知,处方不依赖该头,⛔ 不把已修写成已解释。
 - 关键词阳性对照结构上看不见本类:必中卡落在首页照样绿,只有计数核对逮得住。
 - ⛔ 查重必须含 closed:卡刚关闭时最易被重开,开域查重漏掉刚关闭的同题卡即重复派发。
-- 开域查重是要申报的例外,不是默认;状态与标签列卡仍 `state=open`,那是状态读不是查重。
+- 开域查重是要申报的例外,不是默认;状态与标签列卡仍 `state=open`。
 - ✓ 卡与 PR 元数据 `GET .../issues/{n}` · `GET .../pulls/{n}`,assignees、labels、body 齐全。
 - ✓ 整条评论线 `GET .../issues/{n}/comments?per_page=100`;裸 `#N` 展开见 `readings-write-shapes.md`。
 - ✓ Timeline 事件 `GET .../issues/{n}/timeline`:cross-ref、`added_to_merge_queue`、ready_for_review。
@@ -59,7 +59,7 @@
 - 线程自己建:`POST .../pulls/{n}/comments` 带 `commit_id`·`path`·`line`,回读看 `review_threads`。
 - ✓ `POST .../ccr/comments/{id}/resolve` · `/unresolve`;`{id}` 是评审评论 id,⛔ 只在自己 PR 上探。
 - ✓ F = `[{"op":"pr_ready","pull":N},{"op":"automerge_enable","pull":N}]`;反向 `pr_draft`/`automerge_disable`。
-- ⛔ draft 上挂 auto-merge 零存储(ccr 路实测 422)⇒ `pr_ready` 排前,首败即停;反向实调如下。
+- ⛔ draft 上挂 auto-merge 零存储(ccr 路实测 422)⇒ `pr_ready` 排前,首败即停。
 - ✓ 反向 F = `automerge_disable` 再 `pr_draft`,未入队与已入队 PR 各实调一笔,两 op 皆 200。
 - 行即回读:答 `autoMergeRequest` null、`isDraft` true 即 ✓;答仍挂臂或仍 ready ⇒ 记 5 停。
 - 已入队者回读「in the merge queue」,转 draft 保位照合 ⇒ 反向不踢队;队位只读 timeline。
@@ -77,7 +77,7 @@
 - `merged_by` 是入队者,⛔ 不是绕队证据:队列合并归属给入队的账户,对队列与直合零分辨力。
 - 判据 ①:直接合并 `PUT .../pulls/{n}/merge` 在强制队列 ruleset 下回 405。
 - ②:PR 上的 `added_to_merge_queue` timeline 事件。③:对已入队 PR 发 `pr_update_branch` 回不能更新。
-- ①② 住 `readings-queue.md`,git 零配额四条住 `readings-channels.md`,本条只归拢判据。
+- ①② 住 `readings-queue.md`,git 零配额四条住 `readings-channels.md`。
 - 队列 required 集按 job 与 check-run 名匹配,workflow 名从不作为 check context 出现,搜也搜不到。
 - 改任一 job 名或 test 分片矩阵的形状,必须同一笔更新队列 required 集,否则队列静默挂起。
 - ⛔ required 选择只 gate 等待、不 gate 触发:未列入的检查照跑、算力相同,红了不再挡队列。

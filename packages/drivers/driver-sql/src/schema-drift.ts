@@ -44,6 +44,8 @@ import type { SchemaDiffEntry } from '@objectstack/spec/shared';
 import { SystemFieldName } from '@objectstack/spec/system';
 
 import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
+import { mysqlTextColumnDefault } from './mysql-column-restatement.js';
+import { isPgPreCanonicalNowTextDefault, pgPreCanonicalNowTextDefaultMessage } from './pg-now-text-default.js';
 
 // ───────────────────────────────────────────────────────────────────────
 // Unique-scope vocabulary (ADR-0120)
@@ -875,7 +877,9 @@ export interface FieldDef {
    * when the declared literal differs — so a fresh database and one an earlier
    * release created store the same thing for an insert that omits the field
    * ({@link physicalDefaultLiteral} says which physical DEFAULTs are literals;
-   * an expression such as a `NOW()` default is never touched).
+   * an expression such as a `NOW()` default is never touched — [#41904] save
+   * the platform's own pre-canonical PostgreSQL `NOW()` default on a text
+   * column, `pg-now-text-default.ts`).
    */
   defaultValue?: unknown;
 }
@@ -895,7 +899,9 @@ export interface FieldDef {
  * removed; `none` is no DEFAULT (or an explicit NULL); `expression` is
  * anything else — a function call, a keyword, a cast over something that is
  * not a quoted literal — and is never acted on: this module cannot tell a
- * platform `NOW()` default from a DBA's sequence.
+ * platform `NOW()` default from a DBA's sequence. [#41904] The one exception
+ * is recognised by exact spelling under a `NOW()` declaration, in
+ * `pg-now-text-default.ts`, never through this reader.
  */
 export type PhysicalDefault =
   | { kind: 'none' }
@@ -1534,9 +1540,17 @@ export function diffManagedTable(args: {
     // since #37320 a fresh one carries the EXPRESSION form, read as an
     // expression by `physicalDefaultLiteral`, and one an earlier release
     // created carries no DEFAULT at all).
+    //
+    // [#37333] Except on a MySQL TEXT column, whose only DEFAULT is that
+    // expression form: `mysqlTextColumnDefault` reads `_utf8mb4\'d\'` as the
+    // literal `d` it carries, so a changed or removed declared default is
+    // judged there like any other, and a column with no DEFAULT under a
+    // declared literal is reported too (the arm after the literal one). The
+    // apply arms restate a TEXT column by MODIFY, the one form MySQL takes.
     {
       const dv = field.defaultValue;
-      const physical = physicalDefaultLiteral(col.defaultValue);
+      const mysqlText = dialect === 'mysql' && isTextFamilyColumn(col.type);
+      const physical = (mysqlText ? mysqlTextColumnDefault(col.defaultValue) : undefined) ?? physicalDefaultLiteral(col.defaultValue);
       const multiValue = isMultiValueField({ type: String(field.type ?? ''), multiple: field.multiple === true });
       if (physical.kind === 'literal' && !multiValue) {
         if ((dv === undefined || dv === null) && col.nullable) {
@@ -1614,6 +1628,32 @@ export function diffManagedTable(args: {
           }
         }
       }
+      // [#37333] A MySQL TEXT column with no DEFAULT under a declared
+      // literal: one an earlier release created (before #37320 no DEFAULT
+      // reached a TEXT column). An insert that omits the field stores NULL
+      // there, or is refused under NOT NULL, where a new database stores the
+      // declared value. Restating it rewrites no stored row: `safe`.
+      if (
+        mysqlText && physical.kind === 'none' && !multiValue
+        && (typeof dv === 'string' || typeof dv === 'number' || typeof dv === 'boolean') && !isRuntimeDefaultValue(dv)
+      ) {
+        out.push({
+          kind: 'default_mismatch',
+          remoteName: table,
+          table,
+          column: fieldName,
+          expected: `DEFAULT ${quoteDefaultForMessage(String(dv))}`,
+          actual: '(no column default)',
+          severity: 'warning',
+          category: 'safe',
+          op: { type: 'set_column_default', table, column: fieldName },
+          message:
+            `${table}.${fieldName}: the field declares the default ${quoteDefaultForMessage(String(dv))}, but the TEXT ` +
+            `column carries no DEFAULT — every insert that omits the field stores NULL here (or is refused, on a NOT ` +
+            `NULL column), where a new database stores the declared value. Restating the default is non-destructive ` +
+            `and rewrites no stored row. ${SAFE_COLUMN_REMEDY}`,
+        });
+      }
     }
 
     // ── absent NOW() column DEFAULT on SQLite (#37413) ──────────
@@ -1654,6 +1694,28 @@ export function diffManagedTable(args: {
           `DEFAULT there. On a local SQLite database the table rebuild that restates it rewrites no stored value: ` +
           `publishing the object applies it, or run "os migrate apply" for an object a package provides. A Turso ` +
           `remote database cannot apply it yet — that face does not run the table rebuild it needs.`,
+      });
+    }
+
+    // ── pre-canonical NOW() column DEFAULT on a PostgreSQL text column (#41904) ──
+    // The one expression DEFAULT the differ acts on: the platform's own old
+    // `CURRENT_TIMESTAMP` / `now()` on a character column under a `NOW()`
+    // declaration, which stores server-zone text where a new database stores
+    // the canonical instant. Restated, never the rows (ruling 7837987172, B).
+    // The recognition is exact — `pg-now-text-default.ts` says why.
+    if (isPgPreCanonicalNowTextDefault({ dialect, field, column: col })) {
+      const actual = `DEFAULT ${String(col.defaultValue).trim()}`;
+      out.push({
+        kind: 'default_mismatch',
+        remoteName: table,
+        table,
+        column: fieldName,
+        expected: 'DEFAULT NOW() (the UTC instant as text)',
+        actual,
+        severity: 'warning',
+        category: 'safe',
+        op: { type: 'set_column_default', table, column: fieldName },
+        message: pgPreCanonicalNowTextDefaultMessage(table, fieldName, String(col.defaultValue).trim(), SAFE_COLUMN_REMEDY),
       });
     }
 

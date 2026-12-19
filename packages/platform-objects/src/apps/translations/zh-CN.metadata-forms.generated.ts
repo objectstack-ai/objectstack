@@ -3584,6 +3584,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  position_extension: {
+    label: "岗位扩展",
+    description: "客户对已安装应用的岗位添加或移除的权限集"
+  },
   capability: {
     label: "能力",
     description: "软件包定义的一项权限；通过权限集授予"
@@ -3727,7 +3731,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "技能",
-        helpText: "技能名称（Agent→Skill→Tool 架构）"
+        helpText: "这个 AI 智能体使用的技能。只列出它所在应用能用的技能；标出原因的技能会让它运行失败。"
       },
       webSearch: {
         label: "联网搜索",

@@ -1003,7 +1003,10 @@ export default class OrganizationOwnershipCeremony extends Command {
             const { StorageNameMapping } = await import('@objectstack/spec/system');
             const { rotationBaseOf } = await import('../../utils/unmanaged-tables.js');
             const { buildIndexName } = await import('@objectstack/driver-sql');
-            const { dropColumnsThroughDrift } = await import('../../utils/organization-ownership-column-drops.js');
+            const { dropColumnsThroughDrift, generatedColumnsSql, generatedDependentsOf } = await import(
+              '../../utils/organization-ownership-column-drops.js'
+            );
+            const generatedSql = generatedColumnsSql(executor.dialect);
             const declared = new Set(
               (liveStack.allObjects() as Array<{ name?: unknown } | null>)
                 .map((o) => o?.name)
@@ -1015,6 +1018,8 @@ export default class OrganizationOwnershipCeremony extends Command {
                 drift: liveStack,
                 isDeclared: (table) => declared.has(rotationBaseOf(table) ?? table),
                 indexName: (table, indexColumns, unique) => buildIndexName(table, [...indexColumns], unique),
+                generatedDependents: async (table, column) =>
+                  generatedSql ? generatedDependentsOf(await executor.query(generatedSql, [table]), column) : [],
               },
               columns,
             );

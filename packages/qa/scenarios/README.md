@@ -217,6 +217,12 @@ discrimination test; ⛔ never match by area prefix.
 | `ai.ask-data` | — never: always `unscored`, with the reason that the Run half grades an answer; what a build owes a question is judged by `expect`, the persona grants and the dataset checks |
 | `ai.agent-actions` | carries every action in `run.agentActions` on its object, AI-exposed and confirm-gated where the card says `confirm`, and only there (the agent-action checks) |
 
+The three `approvals.*` rows judge the platform approval engine's Approval node, so only a card that asks for an
+approval process declares them: `capex_approval` (the requester's manager, then the finance director above 50,000).
+The cards that keep approval history as rows carry none (`docs/qa/scenarios/README.md`, Approvals). No row judges
+the amount threshold between the two steps: the multi-step row reads the second step through any node on the
+first one's `approve` branch, the decision included.
+
 ## Running the cards in a Claude Code cloud session
 
 The runner below also runs in a Claude Code cloud session, under these settings:
@@ -1124,6 +1130,7 @@ claude auth status                                              # oauth_token
 pnpm install && pnpm --filter '@objectstack/scenarios^...' build   # the runner reads its dependencies' dist/
 pnpm --filter @objectstack/scenarios skill-evals --dry-run      # the plan and the argv; no login read, no model call
 pnpm --filter @objectstack/scenarios skill-evals                # every case × 2 arms
+pnpm --filter @objectstack/scenarios skill-evals --arms with-skill   # a routine round: every case × the with-skill arm, no no-skill turn
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --repeats 3   # a touched skill
 pnpm --filter @objectstack/scenarios skill-evals --skills-from 18.5.0   # a published @objectstack/skills version's bundles, on this checkout's cases
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --triggers-only   # its trigger cases alone
@@ -1190,6 +1197,15 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   installed as a competitor while another named bundle has one; alone, or under `--trigger-field own`, it is refused.
   The flag is refused beside `--regrade` or `--self-test`.
   `--dry-run` prints the reduced plan, and `--skills-from VERSION` runs it on the published bundles.
+- **`--arms with-skill`**: behaviour cases run on the with-skill arm alone, and no no-skill turn is asked, for a
+  routine round that measures the skills without paying for the baseline. `--arms both` is the default. Trigger cases
+  run on the with-skill arm under either. `round.json` records the set as `scope.armSet` on every round (`both` or
+  `with-skill`; a round recorded before the flag carries none and ran both). A `with-skill` round's summary says no
+  no-skill turn ran and leaves out every column that compares the arms, so it never reads as a lift measured against a
+  baseline: compare its rates only with another round's with-skill rates. `--regrade DIR` keeps the set, and the
+  absent arm is never counted as not run. The flag combines with `--case` and `--skills`, and is refused beside
+  `--triggers-only` (trigger cases take one arm already), `--regrade` and `--self-test`. `--dry-run` prints the
+  reduced plan.
 - **`--case KEY[,KEY]`**: the named cases alone, for an acceptance round on one or two cases. A key is the case's key
   as the summary and each record print it, `BUNDLE/FILE_STEM#ID` (`objectstack-query/filters-pagination-search#3`):
   ids repeat across a bundle's eval files, so a bundle and an id alone would not name one case. The flag repeats, and

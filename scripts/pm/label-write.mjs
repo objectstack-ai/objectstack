@@ -422,9 +422,11 @@
  * assignee cleared) is legal by both halves, and the self-test pins it. A pull request carries no card state, so it
  * is never judged. No flag lets either half through: every legal exit is a state.
  *
- * The one stateless shape the skill writes is the tracking parent (`TRACKING_PARENT_RULE`): a target carrying
- * `tracking` passes the strip half, so a parent's last pm state can come off it — and a write that ADDS
- * `pm:dispatched` to a `tracking` target is refused at the same door, because a parent is never dispatched.
+ * The one stateless shape the skill writes is the parent card (`TRACKING_PARENT_RULE`): a target carrying a parent
+ * label (`PARENT_LABELS` in `card-pick.mjs`: `pm:epic`, `tracking`) passes the strip half, so a parent's last pm state
+ * can come off it — a paused topic epic leaves `pm:on-hold` with no state, the same write adding the label included —
+ * and a write that ADDS `pm:dispatched` to a `tracking` target is refused at the same door, because a parent is never
+ * dispatched. The assignee half judges a parent like any card.
  *
  * ## The kind rule — no pm state on a pull request, no `pm:awaiting-merge` on an issue
  *
@@ -545,6 +547,8 @@ import {
   // …and the ONE bounce reading H48 asks (`bounce-reading.mjs`, wired there): a pull sent back is no hand-off.
   h48BounceReading,
 } from './check-half-states.mjs';
+// The parent labels (`pm:epic`, `tracking`): the strip half of `refuseStatelessWrite` passes a target carrying one.
+import { PARENT_LABELS } from './card-pick.mjs';
 import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, RULED_NARROWING_RULING, sizeLimbFires, slugFromRemote } from './check-governed-merges.mjs';
 // The `--land` dogfood gate's readers (header: `--land` on a breaking or narrowing pull), each CALLED from its owner:
 // the one `Clause-②:` reader, and the lane's conclusion on the head (`land-dogfood-lane.mjs`).
@@ -740,10 +744,11 @@ export const STATELESS_RULE_PATH = '.claude/skills/pm-dispatch/references/state-
 export const STATELESS_RULE = '开着的卡离手恒落一态';
 
 /**
- * The tracking parent — the one OPEN card the skill writes with NO pm state (header: the stateless write).
+ * The parent card — the one OPEN card the skill writes with NO pm state (header: the stateless write).
  * `TRACKING_PARENT_RULE_PATH` says a parent carries `tracking` + `area:*`, no pm state label, and is never
- * dispatched; patrol (`check-half-states.mjs`) and `close-cards.mjs --stateless` already read it that way. So the strip
- * half passes a target carrying `TRACKING_LABEL`, and a write that ADDS `pm:dispatched` to such a target is refused.
+ * dispatched; patrol (`check-half-states.mjs`) and `close-cards.mjs --stateless` already read it that way, and an open
+ * active topic epic (`pm:epic`) carries no state either. So the strip half passes a target carrying any of
+ * `PARENT_LABELS`, and a write that ADDS `pm:dispatched` to a `TRACKING_LABEL` target is refused.
  */
 export const TRACKING_LABEL = 'tracking';
 export const TRACKING_PARENT_RULE_PATH = '.claude/skills/pm-dispatch/references/seat-lifecycle.md';
@@ -764,8 +769,9 @@ const TRACKING_NEVER_DISPATCHED = 'pm:dispatched';
  * The strip half: a `pm:*` state on the card (one of `PM_EXCLUSIVE_STATE_LABELS` other than the inbox label) that the
  * target drops, while the target carries NO state at all. The exits the rule names are all "the target still carries a
  * state": the same write adds another state, or adds `needs-user-decision`; a card that carried two states and loses
- * one (the ONE-OF repair) keeps one and passes too; a target carrying `tracking` is the tracking parent the skill
- * writes stateless and passes as well, while ADDING `pm:dispatched` to one is refused. The assignee half: the target is parked AND keeps an assignee, and
+ * one (the ONE-OF repair) keeps one and passes too; a target carrying a parent label (`PARENT_LABELS`: `pm:epic`,
+ * `tracking`, the same write adding it included) is the parent the skill writes stateless and passes as well, while
+ * ADDING `pm:dispatched` to a `tracking` one is refused. The assignee half: the target is parked AND keeps an assignee, and
  * THIS write moved a state or an assignee — a write that touches neither (a priority, a domain) did not make the pair
  * and is not refused for it. Labels compare case-insensitively (`labelKey`), as GitHub matches them.
  */
@@ -780,6 +786,7 @@ export function refuseStatelessWrite({ state = 'open', closes = false, kind = KI
   const tick = (ls) => ls.map((l) => `\`${l}\``).join(', ');
   const rule = `${STATELESS_RULE_PATH}: 「${STATELESS_RULE}」`;
   const tracking = tgt.has(labelKey(TRACKING_LABEL));
+  const parent = PARENT_LABELS.some((l) => tgt.has(labelKey(l)));
   const dispatchKey = labelKey(TRACKING_NEVER_DISPATCHED);
   if (tracking && tgt.has(dispatchKey) && !cur.has(dispatchKey)) {
     return (
@@ -788,7 +795,7 @@ export function refuseStatelessWrite({ state = 'open', closes = false, kind = KI
       'same write if the card really is the work.'
     );
   }
-  if (stripped.length && kept.length === 0 && !tracking) {
+  if (stripped.length && kept.length === 0 && !parent) {
     return (
       `the write takes ${tick(stripped)} off an OPEN card and leaves it with NO state — ${rule}. A card no state names is ` +
       'in no view: not the queue, not a lane, not the unlock scan, not the decision inbox, so nobody picks it up. Name ' +
@@ -3350,7 +3357,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   [FOLD_BATTERY]: 28,
   [REAL_TRANSPORT_BATTERY]: 5,
   [FIRST_TOUCH_BATTERY]: 38,
-  [STATELESS_BATTERY]: 23,
+  // Raised 23 → 38 with the parent-label exemption (#40896): the floor had lagged at 23 under 32 cases; six added, now exact.
+  [STATELESS_BATTERY]: 38,
   // Re-pinned 70 → 64 by maintainer ruling 7269391948 (letter D): the door reads the opt-in lane's check run on the head
   // and nothing an agent typed, so the report, sibling-pull, tie and commit-walk cases left with the code they drove
   // (each flip is pre-registered in its case's name: "FLIPPED by ruling D (was …)"); the lane's own cases joined.
@@ -3497,6 +3505,14 @@ export async function selfTest() {
     t('CONTROL: adding `pm:dispatched` to a card without `tracking` is not this refusal', sw({ current: ['pm:queue'], target: ['pm:dispatched'] }), null);
     const parentStrip = await driveOffline(['--repo', 'o/r', '--issue', '7', '--remove', 'pm:blocked'], { labels: ['tracking', 'area:fleet', 'pm:blocked'] });
     t('⭐ end to end: a lone --remove pm:blocked on a tracking parent lands and reads back', [parentStrip.exit, parentStrip.fake.board.labels], [EXIT_OK, ['tracking', 'area:fleet']]);
+    // The topic epic (#40896): an open active `pm:epic` carries no state, so a paused one leaves `pm:on-hold` with none.
+    t('the parent labels are IMPORTED from card-pick, both of them', [...PARENT_LABELS].sort(), ['pm:epic', TRACKING_LABEL]);
+    t('⭐ `pm:epic` + `pm:on-hold` → `pm:epic` passes: a paused topic epic restarts with no state', sw({ current: ['pm:epic', 'pm:on-hold', 'area:fleet'], target: ['pm:epic', 'area:fleet'] }), null);
+    t('…and a write ADDING `pm:epic` as it takes the last state off passes the same way', sw({ current: ['pm:on-hold', 'area:fleet'], target: ['pm:epic', 'area:fleet'] }), null);
+    t('CONTROL: a plain card losing its last state (`pm:on-hold`, no parent label) is still REFUSED', typeof sw({ current: ['pm:on-hold', 'area:fleet'], target: ['area:fleet'] }), 'string');
+    t('…and the assignee half still judges a parent: parking an epic while its holder stays assigned is REFUSED', typeof sw({ current: ['pm:epic', 'pm:dispatched'], target: ['pm:epic', 'pm:on-hold'], currentAssignees: ['os-x'], assigneeTarget: ['os-x'] }), 'string');
+    const epicRestart = await driveOffline(['--repo', 'o/r', '--issue', '7', '--add', 'pm:epic', '--remove', 'pm:on-hold'], { labels: ['pm:epic', 'pm:on-hold', 'area:fleet'] });
+    t('⭐ end to end: the measured restart (`--add pm:epic --remove pm:on-hold` on a held epic) lands and reads back', [epicRestart.exit, epicRestart.fake.board.labels], [EXIT_OK, ['pm:epic', 'area:fleet']]);
     const ruleText = readFileSync(new URL(STATELESS_RULE_PATH, REPO_ROOT), 'utf8');
     t('the quoted rules are substrings of the files they name', [ruleText.includes(STATELESS_RULE), readFileSync(new URL(KIND_RULE_PATH, REPO_ROOT), 'utf8').includes(PARKED_RULE), readFileSync(new URL(TRACKING_PARENT_RULE_PATH, REPO_ROOT), 'utf8').includes(TRACKING_PARENT_RULE)], [true, true, true]);
   }

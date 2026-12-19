@@ -589,6 +589,20 @@ describe('[ADR-0106 D1] references to a denied field — inside a READABLE field
         expect(readable.fields.title.referenceDeletedWhen).toEqual({ field: 'id', value: 'secret_score' });
     });
 
+    it('deletes a `suggestFrom` whose source is denied, and keeps one over a readable source', () => {
+        const denied = mask({
+            name: 'thing',
+            fields: fieldsWith({ suggestFrom: { field: 'secret_score', transform: 'slugify' } }),
+        });
+        expect(denied.fields.title).not.toHaveProperty('suggestFrom');
+
+        const readable = mask({
+            name: 'thing',
+            fields: fieldsWith({ suggestFrom: { field: 'id', transform: 'slugify' } }),
+        });
+        expect(readable.fields.title.suggestFrom).toEqual({ field: 'id', transform: 'slugify' });
+    });
+
     it('leaves names of ANOTHER object\'s fields alone — they are that object\'s projection', () => {
         const served = mask({
             name: 'thing',
