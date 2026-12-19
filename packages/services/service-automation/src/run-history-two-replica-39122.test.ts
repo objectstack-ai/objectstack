@@ -171,7 +171,6 @@ describe('[#39122] a failed ring entry and a restore another replica took', () =
         const b = replica(store, state);
         const runId = await strandOnA(a);
         await b.engine.restoreConsumedSuspension(runId);
-        await sleep(5);
         state.throws = false;
         expect((await b.engine.resume(runId)).success).toBe(true);
         await sleep(80);
@@ -193,6 +192,26 @@ describe('[#39122] a failed ring entry and a restore another replica took', () =
         b.onBoom = async () => { inside.push((await both(a.engine, runId)).map((r) => r.status)); };
         expect((await b.engine.resume(runId)).success).toBe(true);
         expect(inside).toEqual([['running', 'running']]);
+    });
+
+    it('reads a cancel another replica took right after the restore, in the same millisecond', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const state = { throws: true };
+        const a = replica(store, state);
+        const b = replica(store, state);
+        const runId = await strandOnA(a);
+        const failedAt = (await a.engine.getRun(runId))!.completedAt;
+        await b.engine.restoreConsumedSuspension(runId);
+        expect(await b.engine.cancelRun(runId, 'withdrawn')).toBe(true);
+        // Pin the clock tie the CI box produced: the cancel's row carries the
+        // failure's own instant.
+        const load = store.loadTerminal.bind(store);
+        store.loadTerminal = async (id: string) => {
+            const row = await load(id);
+            return row ? { ...row, finishedAt: String(failedAt) } : row;
+        };
+        expect((await store.loadTerminal(runId))?.status).toBe('cancelled');
+        expect((await both(a.engine, runId)).map((r) => r.status)).toEqual(['cancelled', 'cancelled']);
     });
 
     it('degrades to the ring entry on a store failure, and throws it on a strict read', async () => {

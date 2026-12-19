@@ -608,7 +608,7 @@ async function failedEntryUnlessPutBack(
         if (parked) return this.suspendedRunToLogEntry(parked);
         const row = store.loadTerminal ? await store.loadTerminal(runId) : null;
         const later = row ? this.runRecordToLogEntry(row) : null;
-        if (later && Date.parse(String(later.completedAt)) > Date.parse(String(inMem.completedAt))) return later;
+        if (later && endedSince(later, inMem)) return later;
     } catch (err) {
         this.logger.warn(
             options?.strict
@@ -625,6 +625,19 @@ async function failedEntryUnlessPutBack(
     }
     const shared = await this.advancingRuns.readShared(runId, options?.strict);
     return shared ? sharedAdvancingRunToLogEntry(runId, shared) : inMem;
+}
+
+/**
+ * Whether `row` records an end other than `entry`'s and not before it. A run's
+ * terminal row is overwritten at each end, so a row that differs from this
+ * process's entry is a later write, unless it is an older end still standing
+ * while this process's own write lands; the clock rules that one out. The
+ * same millisecond counts as since: a cancel taken right after the restore
+ * shares it, and its status tells it apart.
+ */
+function endedSince(row: ExecutionLogEntry, entry: ExecutionLogEntry): boolean {
+    if (row.status === entry.status && row.completedAt === entry.completedAt) return false;
+    return Date.parse(String(row.completedAt)) >= Date.parse(String(entry.completedAt));
 }
 
 /** The body of {@link AutomationEngine.listSuspendedRuns}, moved unedited; that method's docblock is its contract. */
