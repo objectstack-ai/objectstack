@@ -15,6 +15,7 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  * |:--|:--|:--|:--|
  * | POST | `/api/v1/ai/agents/:agentName/run`  | {@link AiAgentRunRequestSchema} | {@link AiAgentRunResponseSchema} |
  * | GET  | `/api/v1/ai/agents/:agentName/runs` | {@link AiAgentRunsQuerySchema} (query) | {@link AiAgentRunsResponseSchema} |
+ * | GET  | `/api/v1/ai/agents/:agentName/web-search` | none | {@link AiAgentWebSearchAvailabilitySchema} |
  *
  * Like the other `/api/v1/ai/**` shapes, these describe the wire and not a
  * protocol this repository serves. The producer is cloud's AI service
@@ -350,6 +351,72 @@ export const AiAgentRunsResponseSchema = lazySchema(() => z.object({
   nextCursor: z.string().optional().describe('Cursor of the next page; absent on the last page'),
 }));
 
+// ── GET /api/v1/ai/agents/:agentName/web-search ───────────────────────────
+
+/**
+ * Why a run of the agent cannot search the web in this environment: the
+ * `cause` of {@link AiAgentWebSearchAvailabilitySchema} when it is not
+ * available. The refusal of a run that asks for web search here names no cause
+ * (its reason is always `web_search_unavailable`); this read is where the
+ * cause is told, so the test panel can say which fix applies before the run.
+ *
+ * - `setting_off`: web search is switched off in this environment's AI
+ *   settings. The fix is the Setup switch.
+ * - `setting_unreadable`: whether this environment allows web search could
+ *   not be read, so the host answers as if it does not (fail closed). Trying
+ *   again may answer differently.
+ * - `provider_unsupported`: the model a run of this agent would use belongs
+ *   to a provider that offers no web search here, or to no model this
+ *   environment can call. The fix is another model.
+ *
+ * The set is closed: a cause outside it fails the parse, so a host that adds
+ * one is a change every reader sees.
+ */
+export const AiAgentWebSearchUnavailableCauseSchema = lazySchema(() => z.enum([
+  'setting_off',
+  'setting_unreadable',
+  'provider_unsupported',
+]));
+
+/**
+ * `GET /api/v1/ai/agents/:agentName/web-search` — the `data` payload: whether
+ * a run of this agent can search the web in this environment, and why not. A
+ * read only: it runs nothing and spends nothing. The producer is cloud's AI
+ * service (objectstack-ai/cloud#5791); the open edition does not serve it, and
+ * a client reads its 501 or 404 ROUTE_NOT_FOUND answer as AI not configured
+ * here, the same as the run routes'.
+ *
+ * `asks` and `available` are separate answers. `asks` is whether the agent's
+ * published definition sets `webSearch` (false when the agent was never
+ * published). `available` is this environment's answer for the model a run of
+ * the agent would use, whether or not the agent asks, so a client can also say
+ * what turning web search on would do. A run of an agent that asks while it is
+ * not available is refused before the model is called
+ * (`AiAgentRunRefusalReasonSchema`'s `web_search_unavailable`).
+ *
+ * The body is one of two shapes: when available, nothing else is answered;
+ * when not, `cause` and `message` are both answered. The answer names no model.
+ *
+ * Who may call: the callers the run routes admit (ADR-0164 D3: the
+ * `manage_metadata` capability); anyone else is refused 403 PERMISSION_DENIED.
+ * A platform agent (`ask`, `build`) answers 404 RESOURCE_NOT_FOUND. Failures
+ * use the run routes' `error` ({@link AiAgentRunErrorSchema}).
+ */
+export const AiAgentWebSearchAvailabilitySchema = lazySchema(() => z.discriminatedUnion('available', [
+  z.object({
+    asks: z.boolean().describe('Whether the agent\'s published definition sets webSearch; false when never published'),
+    available: z.literal(true).describe('A run of this agent can search the web in this environment'),
+  }),
+  z.object({
+    asks: z.boolean().describe('Whether the agent\'s published definition sets webSearch; false when never published'),
+    available: z.literal(false).describe('A run of this agent cannot search the web in this environment'),
+    cause: AiAgentWebSearchUnavailableCauseSchema.describe('Why not: which fix applies'),
+    message: z.string().min(1).describe(
+      'Why not, as one sentence from the host that a client may show as it stands; it names no model',
+    ),
+  }),
+]));
+
 // ── Refusals ──────────────────────────────────────────────────────────────
 
 /**
@@ -538,6 +605,8 @@ export type AiAgentRunErrorCode = z.input<typeof AiAgentRunErrorCodeSchema>;
 export type AiAgentRunRefusalReason = z.input<typeof AiAgentRunRefusalReasonSchema>;
 export type AiAgentRunError = z.input<typeof AiAgentRunErrorSchema>;
 export type AiAgentRunAllowanceDetails = z.input<typeof AiAgentRunAllowanceDetailsSchema>;
+export type AiAgentWebSearchUnavailableCause = z.input<typeof AiAgentWebSearchUnavailableCauseSchema>;
+export type AiAgentWebSearchAvailability = z.input<typeof AiAgentWebSearchAvailabilitySchema>;
 /** A host's allowance refusal of a run: the allowance arm of {@link makeAiAgentRunErrorSchema}. */
 export type AiAgentRunAllowanceError<TCode extends string = string> =
   Omit<z.input<typeof ApiErrorSchema>, 'code' | 'details'> & { code: TCode; details: AiAgentRunAllowanceDetails };
