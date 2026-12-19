@@ -10,7 +10,7 @@
 
 feat(plugin-auth): private calendar subscription links for calendar views (iCal feed)
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 A member can now subscribe to a calendar view from Apple Calendar, Google Calendar or Outlook through a private link (#39920). The link is a read-only iCal (`.ics`) feed of that one view, read with the link owner's access on every refresh.

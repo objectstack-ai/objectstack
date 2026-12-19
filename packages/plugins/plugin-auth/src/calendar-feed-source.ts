@@ -155,7 +155,9 @@ export async function resolveCalendarView(input: {
     return calendarViewOf(config, objectName, labelText(row.label, viewName), ownerContext);
   }
   if (!metadata) return undefined;
-  const item = asRecord(await metadata.get('view', `${objectName}.${viewName}`).catch(() => undefined));
+  // A view item is named `<object>.<key>`; the Console may hand either spelling.
+  const itemName = viewName.startsWith(`${objectName}.`) ? viewName : `${objectName}.${viewName}`;
+  const item = asRecord(await metadata.get('view', itemName).catch(() => undefined));
   if (item) {
     const config = asRecord(item.config) ?? item;
     return calendarViewOf(config, objectName, labelText(item.label ?? config.label, viewName), ownerContext);
