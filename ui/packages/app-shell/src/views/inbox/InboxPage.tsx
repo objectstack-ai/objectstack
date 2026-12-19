@@ -41,6 +41,7 @@ import { matchAppBySegment, resolveHostAppSegment, resolveNotificationTarget } f
 import { objectHostAppSegment, type ObjectHostApp } from '../../utils/objectHostApp.js';
 import { groupNotifications, type InboxNotification } from '../../layout/inboxGrouping.js';
 import { approvalRequestTitle } from '../../layout/InboxApprovalItem.js';
+import { ChangedFieldLine } from '../approval-decision/ChangedFields.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
 import { ActivityLineText } from '../../layout/activityLineText.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
@@ -315,6 +316,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
               kind={r.processLabel || r.processName}
               time={r.createdAt}
               title={r.recordTitle || approvalRequestTitle(r)}
+              detail={r.row && <ChangedFieldLine request={r.row} />}
               summary={typeof r.row?.submitter_name === 'string' ? r.row.submitter_name : undefined}
               onSelect={pick}
             />

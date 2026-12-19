@@ -25,6 +25,8 @@ export interface InboxListRowProps {
   time?: string;
   title: ReactNode;
   summary?: ReactNode;
+  /** One line between the title and the summary (an approval request's first changed field). */
+  detail?: ReactNode;
   /** A count pill after the title (a coalesced notification's repeats). */
   count?: number;
   countLabel?: string;
@@ -40,6 +42,7 @@ export function InboxListRow({
   time,
   title,
   summary,
+  detail,
   count,
   countLabel,
   onSelect,
@@ -87,6 +90,7 @@ export function InboxListRow({
               </span>
             )}
           </span>
+          {detail && <span className="mt-1 block min-w-0">{detail}</span>}
           {summary && <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{summary}</span>}
         </span>
       </button>
