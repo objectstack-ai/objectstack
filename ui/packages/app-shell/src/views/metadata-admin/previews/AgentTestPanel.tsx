@@ -582,7 +582,7 @@ function RefusedNotice({
         <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentHasNoWriteBackHint', locale)}</p>
       )}
       {reason === 'web_search_unavailable' && (
-        <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.webSearchUnavailableHint', locale)}</p>
+        <p className="text-sm text-muted-foreground">{tr('engine.agentRun.reason.webSearchUnavailableHint', locale)}</p>
       )}
       {list && list.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground" data-testid="agent-run-refused-list">
