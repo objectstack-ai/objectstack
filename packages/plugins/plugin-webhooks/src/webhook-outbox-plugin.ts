@@ -929,7 +929,7 @@ export class WebhookOutboxPlugin implements Plugin {
             // never put on the answer, which carries a fixed sentence.
             ctx.logger.error?.('[webhook-outbox] redeliver failed', err as Error);
             return c.json(
-                { success: false, error: { code: 'INTERNAL_ERROR', message: err?.message ?? String(err) } },
+                { success: false, error: { code: 'INTERNAL_ERROR', message: WEBHOOK_REDELIVER_INTERNAL_ERROR_MESSAGE } },
                 500,
             );
         }
