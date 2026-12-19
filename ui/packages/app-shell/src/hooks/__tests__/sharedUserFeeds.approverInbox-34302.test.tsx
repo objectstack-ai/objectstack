@@ -21,6 +21,8 @@
  * platform-administered request the server lists is counted.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { act, renderHook } from '@testing-library/react';
 
 /** The signed-in session under test; swapped per case. */

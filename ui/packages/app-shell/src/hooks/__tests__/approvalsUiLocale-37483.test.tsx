@@ -15,6 +15,8 @@
  * ships `lang="en"` and the i18n provider always writes the chosen language.)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { render, waitFor, cleanup } from '@testing-library/react';
 import { AdapterProvider } from '../../providers/AdapterProvider';
 import {

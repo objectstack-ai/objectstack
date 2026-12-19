@@ -10,6 +10,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { act, cleanup, renderHook } from '@testing-library/react';
 
 const bus = vi.hoisted(() => ({ nonce: 0 }));
