@@ -181,6 +181,8 @@ describe('AppAskPage (objectstack#37788)', () => {
     expect(JSON.parse(String((creates()[0][1] as RequestInit).body))).toEqual({
       metadata: { activePackageId: PKG },
       packageId: PKG,
+      // The agent the turn runs on, not the page's conversation key (`app:PKG:ask`).
+      agentId: 'ask',
     });
     // The address names the conversation once it exists.
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=conv-1'));

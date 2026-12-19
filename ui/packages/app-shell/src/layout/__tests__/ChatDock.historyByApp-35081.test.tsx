@@ -296,13 +296,14 @@ describe("the drawer history lists the app's conversations, with an All switch (
     renderConsole('/apps/app.crm');
     fireEvent.click(await screen.findByTestId('pane-send'));
     await waitFor(() => expect(creates).toHaveLength(1));
-    expect(creates[0]).toEqual({ packageId: 'app.crm' });
+    // The create also names the agent the turn runs on (the ask agent here).
+    expect(creates[0]).toEqual({ packageId: 'app.crm', agentId: 'ask' });
     cleanup();
     window.localStorage.clear();
 
     renderConsole('/apps/setup');
     fireEvent.click(await screen.findByTestId('pane-send'));
     await waitFor(() => expect(creates).toHaveLength(2));
-    expect(creates[1]).toEqual({});
+    expect(creates[1]).toEqual({ agentId: 'ask' });
   });
 });
