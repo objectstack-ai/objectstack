@@ -41,25 +41,39 @@
  * ## Who holds the set
  *
  * Read the way `agent-account-grant-refusal.ts` reads holders, from the other
- * end: an account holds the set directly (a `sys_user_permission_set` row
- * naming it) or through a position whose granted sets name it (a
- * `sys_user_position` row naming such a position; the position's sets as
- * `positionGrantedSets` gives them, the read every resolver of a held
- * position makes). Each reference is resolved through the security catalog
- * the way the authorization resolver resolves it (ADR-0150 D3/D8), and it
- * holds the set being saved when it resolves to the same holder — the
- * package the save is addressed to, or the environment's own set when it is
- * addressed to none, or the package whose customization pair the save is
- * addressed to (ADR-0146). A reference the catalog refuses to place (two
- * holders, none named) or cannot read is taken as holding it: fail closed,
- * as the assignment refusal does. Only holders whose `sys_user` row reads
- * `principal_kind = agent` (`isAgentAccountRow`) count.
+ * end, starting from the AI service accounts: every `sys_user` row reading
+ * `principal_kind = agent` (`isAgentAccountRow`), then only those accounts'
+ * rows naming the set. An account holds the set directly (a
+ * `sys_user_permission_set` row naming it) or through a position whose
+ * granted sets name it (a `sys_user_position` row naming such a position;
+ * the position's sets as `positionGrantedSets` gives them, the read every
+ * resolver of a held position makes). Every read walks keyset pages by id to
+ * the end, so no number of other rows can hide an account; people's rows are
+ * never read. Each reference is resolved through the security catalog the
+ * way the authorization resolver resolves it (ADR-0150 D3/D8), and it holds
+ * the set being saved when it resolves to the same holder — the package the
+ * save is addressed to, or the environment's own set when it is addressed to
+ * none, or the package whose customization pair the save is addressed to
+ * (ADR-0146).
  *
  * ## Reads, and what a failed one does
  *
- * Every read is a system read (the gate has no caller session). A read that
- * throws is reported at `warn` and the save proceeds unjudged: the clamp at
- * evaluation still holds, the stand-down the assignment refusal takes.
+ * Every read is a system read (the gate has no caller session). One rule,
+ * the assignment refusal's: what was read is judged, whatever failed.
+ *
+ *  - An AI account in hand refuses. A reference on an AI account's own row
+ *    that the catalog refuses to place (two holders, none named) or cannot
+ *    resolve is taken as holding the set: the account is known, only where
+ *    its reference points is not, so the save fails closed for it. An AI
+ *    account read as a holder (directly, or through a position whose
+ *    assignment was read) refuses the save even when another read failed:
+ *    a later failure never discards a holder already in hand.
+ *  - Only when nothing read shows an AI holder does a failed read (the
+ *    accounts, a grant or assignment page, the position catalog, one
+ *    position's sets) stand the gate down: one `warn`, and the save proceeds
+ *    unjudged. The clamp at evaluation still holds, so an AI account gains
+ *    nothing beyond the ceiling either way; the stand-down loses only the
+ *    early explanation.
  *
  * ## The envelope
  *
@@ -70,7 +84,10 @@
  * (ADR-0112). `message` is the diagnostic, naming set, accounts and items;
  * `userMessage` (`declaredUserMessage`) is the same refusal composed in the
  * caller's language ladder (`MetadataAuthoringGateContext.userTextLocales`),
- * naming the accounts by their display names and the items in words.
+ * naming the accounts by their display names and the items in words, each
+ * object by its label. An account with no display name is named by its id,
+ * and an object with no label by its name: the only machine names it can
+ * carry.
  */
 
 import {
@@ -98,8 +115,10 @@ const HOLDER_FIELD = 'user_id';
 const GRANT_PACKAGE_FIELD = 'permission_set_package';
 /** The `_packageId` a row rehydrated from `sys_metadata` carries: the environment's own set, not a package. */
 const OVERLAY_PROVENANCE_SENTINEL = 'sys_metadata';
-/** Rows read per holder query: far above any real assignment count of one set. */
-const HOLDER_READ_LIMIT = 5000;
+/** `sys_user.principal_kind` of an AI service account (`isAgentAccountRow`). */
+const AGENT_PRINCIPAL_KIND = 'agent';
+/** Rows per keyset page, and ids per `$in` chunk, of the holder reads. Never a bound: every page is read. */
+const HOLDER_PAGE_SIZE = 500;
 const SYSTEM_CONTEXT = Object.freeze({ isSystem: true });
 
 /** One AI service account that holds the set, and how. */
@@ -175,7 +194,8 @@ type UserText = Readonly<Record<string, (accounts: string, items: string) => str
 
 /**
  * The refusal addressed to the END USER, in the console's friendly-copy form:
- * no machine names; the accounts by display name, the items in words. One
+ * the accounts by display name, the items in words, each object by its label
+ * (an id or object name only where no display name or label exists). One
  * sentence per locale, picked by the platform's one locale ladder; `en` when
  * none of the caller's locales has one.
  */
@@ -329,44 +349,124 @@ async function referenceHoldsSavedSet(
 const stringId = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : undefined;
 
+const messageOf = (e: unknown): string => (e as Error)?.message ?? String(e);
+
+/**
+ * Every row of `object` matching `where`, in keyset pages by id (the walk the
+ * service-account sweeps take): no bound, so no holder is ever cut off behind
+ * a page of others. A page that fails ends the walk with what was read and
+ * the failure, for the caller to judge.
+ */
+async function readAllRows(
+  engine: HolderEngine,
+  object: string,
+  where: Record<string, unknown>,
+): Promise<{ rows: any[]; failed?: string }> {
+  const rows: any[] = [];
+  let after: string | undefined;
+  for (;;) {
+    let page: any[];
+    try {
+      const found = await engine.find!(object, {
+        where: { ...where, ...(after !== undefined ? { id: { $gt: after } } : {}) },
+        orderBy: [{ field: 'id', order: 'asc' }],
+        limit: HOLDER_PAGE_SIZE,
+        context: SYSTEM_CONTEXT,
+      });
+      page = Array.isArray(found) ? found : [];
+    } catch (e) {
+      return { rows, failed: `${object}: ${messageOf(e)}` };
+    }
+    rows.push(...page);
+    if (page.length < HOLDER_PAGE_SIZE) return { rows };
+    const last = stringId(page[page.length - 1]?.id);
+    if (last === undefined || last === after) return { rows, failed: `${object}: a full page carries no id to page on` };
+    after = last;
+  }
+}
+
+/** `ids` in `$in` chunks of one page each. */
+const chunksOf = (ids: readonly string[]): string[][] => {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += HOLDER_PAGE_SIZE) out.push(ids.slice(i, i + HOLDER_PAGE_SIZE));
+  return out;
+};
+
+/**
+ * What the holder read found: the AI service accounts that hold the set, and,
+ * when a read failed, which one. The holders are everything the reads that
+ * succeeded show; the gate judges them whatever failed (module note, "Reads,
+ * and what a failed one does").
+ */
+export interface AgentHoldersRead {
+  holders: AgentHolderOfSet[];
+  /** The first read that failed, when one did. */
+  degraded?: string;
+}
+
 /**
  * The AI service accounts that hold the set `name` (as addressed to
- * `target`), directly or through a position, in id order. Throws when a read
- * fails; the caller decides what that means.
+ * `target`), directly or through a position, in id order. The AI service
+ * accounts are read first (`sys_user` where `principal_kind = agent`), then
+ * only their grant and position rows naming the set, so people's rows are
+ * never read and no count of them can hide an account. Never throws for a
+ * failed read: it reports it in `degraded`, beside what the other reads found.
  */
 export async function agentHoldersOfPermissionSet(
   engine: HolderEngine,
   catalog: SecurityCatalogReader,
   name: string,
   target: string | undefined,
-): Promise<AgentHolderOfSet[]> {
-  if (typeof engine.find !== 'function') return [];
-  if (typeof engine.getSchema === 'function' && !engine.getSchema(USER_OBJECT)) return [];
-  const byUser = new Map<string, { direct: boolean; positions: Set<string> }>();
-  const entry = (id: string) => {
-    let held = byUser.get(id);
-    if (!held) byUser.set(id, (held = { direct: false, positions: new Set() }));
-    return held;
+): Promise<AgentHoldersRead> {
+  if (typeof engine.find !== 'function') return { holders: [] };
+  if (typeof engine.getSchema === 'function' && !engine.getSchema(USER_OBJECT)) return { holders: [] };
+  let degraded: string | undefined;
+  const fail = (reason: string) => {
+    degraded ??= reason;
   };
 
-  // Directly: a grant row naming the set, read at the package it stores.
-  const grants = await engine.find(GRANT_OBJECT, {
-    where: { [GRANT_SET_NAME_FIELD]: name },
-    limit: HOLDER_READ_LIMIT,
-    context: SYSTEM_CONTEXT,
-  });
-  for (const row of Array.isArray(grants) ? grants : []) {
-    if (grantSetNameOf(row) !== name) continue;
-    const id = stringId(row?.[HOLDER_FIELD]);
-    if (id === undefined) continue;
-    const scope = storedPermissionSetScope(row?.[GRANT_PACKAGE_FIELD]);
-    if (await referenceHoldsSavedSet(catalog, engine, name, scope, target)) entry(id).direct = true;
+  // The AI service accounts, first.
+  const agents = new Map<string, { displayName?: string; direct: boolean; positions: Set<string> }>();
+  const users = await readAllRows(engine, USER_OBJECT, { principal_kind: AGENT_PRINCIPAL_KIND });
+  if (users.failed) fail(users.failed);
+  for (const user of users.rows) {
+    const id = stringId(user?.id);
+    if (id === undefined || !isAgentAccountRow(user)) continue;
+    const displayName = typeof user?.name === 'string' && user.name.trim() !== '' ? user.name.trim() : undefined;
+    agents.set(id, { ...(displayName !== undefined ? { displayName } : {}), direct: false, positions: new Set() });
+  }
+  if (agents.size === 0) return { holders: [], ...(degraded ? { degraded } : {}) };
+  const agentIds = [...agents.keys()];
+
+  // Directly: an account's grant row naming the set, read at the package it stores.
+  for (const ids of chunksOf(agentIds)) {
+    const grants = await readAllRows(engine, GRANT_OBJECT, { [GRANT_SET_NAME_FIELD]: name, [HOLDER_FIELD]: { $in: ids } });
+    if (grants.failed) fail(grants.failed);
+    for (const row of grants.rows) {
+      if (grantSetNameOf(row) !== name) continue;
+      const held = agents.get(stringId(row?.[HOLDER_FIELD]) ?? '');
+      if (!held || held.direct) continue;
+      const scope = storedPermissionSetScope(row?.[GRANT_PACKAGE_FIELD]);
+      if (await referenceHoldsSavedSet(catalog, engine, name, scope, target)) held.direct = true;
+    }
   }
 
   // Through a position: every position whose granted sets name it.
   const positions: string[] = [];
-  for (const position of await catalog.list('position')) {
-    const { sets } = await positionGrantedSets(catalog, position);
+  let catalogPositions: Awaited<ReturnType<SecurityCatalogReader['list']>> = [];
+  try {
+    catalogPositions = await catalog.list('position');
+  } catch (e) {
+    fail(`position catalog: ${messageOf(e)}`);
+  }
+  for (const position of catalogPositions) {
+    let sets;
+    try {
+      ({ sets } = await positionGrantedSets(catalog, position));
+    } catch (e) {
+      fail(`position '${position.name}': ${messageOf(e)}`);
+      continue;
+    }
     for (const set of sets) {
       if (set.name !== name) continue;
       if (await referenceHoldsSavedSet(catalog, engine, name, set.scope, target)) {
@@ -376,40 +476,34 @@ export async function agentHoldersOfPermissionSet(
     }
   }
   if (positions.length > 0) {
-    const assignments = await engine.find(POSITION_ASSIGNMENT_OBJECT, {
-      where: { [POSITION_FIELD]: { $in: [...new Set(positions)] } },
-      limit: HOLDER_READ_LIMIT,
-      context: SYSTEM_CONTEXT,
-    });
-    for (const row of Array.isArray(assignments) ? assignments : []) {
-      const id = stringId(row?.[HOLDER_FIELD]);
-      const position = typeof row?.[POSITION_FIELD] === 'string' ? row[POSITION_FIELD] : undefined;
-      if (id === undefined || position === undefined || !positions.includes(position)) continue;
-      entry(id).positions.add(position);
+    const named = [...new Set(positions)];
+    for (const ids of chunksOf(agentIds)) {
+      const assignments = await readAllRows(engine, POSITION_ASSIGNMENT_OBJECT, {
+        [POSITION_FIELD]: { $in: named },
+        [HOLDER_FIELD]: { $in: ids },
+      });
+      if (assignments.failed) fail(assignments.failed);
+      for (const row of assignments.rows) {
+        const held = agents.get(stringId(row?.[HOLDER_FIELD]) ?? '');
+        const position = typeof row?.[POSITION_FIELD] === 'string' ? row[POSITION_FIELD] : undefined;
+        if (!held || position === undefined || !named.includes(position)) continue;
+        held.positions.add(position);
+      }
     }
   }
-  if (byUser.size === 0) return [];
 
-  // Of those, the AI service accounts.
-  const users = await engine.find(USER_OBJECT, {
-    where: { id: { $in: [...byUser.keys()] } },
-    limit: byUser.size,
-    context: SYSTEM_CONTEXT,
-  });
-  const out: AgentHolderOfSet[] = [];
-  for (const user of Array.isArray(users) ? users : []) {
-    const id = stringId(user?.id);
-    const held = id === undefined ? undefined : byUser.get(id);
-    if (!held || !isAgentAccountRow(user)) continue;
-    const displayName = typeof user?.name === 'string' && user.name.trim() !== '' ? user.name.trim() : undefined;
-    out.push({
-      id: id!,
-      ...(displayName !== undefined ? { displayName } : {}),
+  const holders: AgentHolderOfSet[] = [];
+  for (const [id, held] of agents) {
+    if (!held.direct && held.positions.size === 0) continue;
+    holders.push({
+      id,
+      ...(held.displayName !== undefined ? { displayName: held.displayName } : {}),
       direct: held.direct,
       positions: [...held.positions].sort(),
     });
   }
-  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  holders.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { holders, ...(degraded ? { degraded } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -430,19 +524,26 @@ export function agentHeldPermissionSetEditGate(engine: HolderEngine | null | und
     const catalog = securityCatalogReaderOf(engine);
     if (!catalog) return;
     const target = holderAddress(ctx.packageId ?? undefined);
-    let holders: AgentHolderOfSet[];
+    let read: AgentHoldersRead;
     try {
-      holders = await agentHoldersOfPermissionSet(engine, catalog, ctx.name, target);
+      read = await agentHoldersOfPermissionSet(engine, catalog, ctx.name, target);
     } catch (e) {
-      logger?.warn?.(
-        `[security] the holders of permission set '${ctx.name}' could not be read, so its save was NOT checked ` +
-          'against the agent ceiling for AI service accounts — it proceeds; the ceiling is still held when an ' +
-          "account's sets are evaluated",
-        { name: ctx.name, error: (e as Error)?.message ?? String(e) },
-      );
+      // A throw the read does not report itself (a defect, not a failed read): nothing is in hand.
+      read = { holders: [], degraded: messageOf(e) };
+    }
+    const { holders, degraded } = read;
+    // What was read is judged, whatever failed: an AI account in hand refuses.
+    if (holders.length === 0) {
+      if (degraded !== undefined) {
+        logger?.warn?.(
+          `[security] the holders of permission set '${ctx.name}' could not all be read, and none read is an AI ` +
+            'service account, so its save was NOT checked against the agent ceiling for AI service accounts — it ' +
+            "proceeds; the ceiling is still held when an account's sets are evaluated",
+          { name: ctx.name, error: degraded },
+        );
+      }
       return;
     }
-    if (holders.length === 0) return;
     throw agentHeldPermissionSetEditError(ctx.name, holders, breaches, ctx.userTextLocales, engine);
   };
 }

@@ -5,7 +5,7 @@
 
 feat(security): refuse a permission-set save above the agent ceiling while an AI service account holds the set
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: none — no `skills/**` or `content/docs/**` page teaches saving a permission set an AI service account holds; `content/docs/ai/agents.mdx` says the agent ceiling clears View All, Modify All and the other elevated permissions from whatever sets an account is given, which stays true
 

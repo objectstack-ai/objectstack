@@ -36,18 +36,26 @@ interface World {
   positions?: Array<{ name: string; permissionSets: string[] }>;
   /** Permission sets in the catalog: (package or environment) → name. */
   sets?: Array<{ name: string; packageId?: string }>;
-  findThrows?: boolean;
+  /** `true`: every read throws; a table name: that table's reads throw. */
+  findThrows?: boolean | string;
+  /** The position catalog's listing throws. */
+  positionListThrows?: boolean;
+  /** Resolving a set reference throws. */
+  resolveThrows?: boolean;
 }
 
-/** The double's WHERE: a scalar equality or `$in`, and nothing else — any other operator is refused, never guessed. */
+/**
+ * The double's WHERE: a scalar equality, `$in` or `$gt` (the keyset page),
+ * and nothing else — any other operator is refused, never guessed.
+ */
 const matches = (row: Row, where: Record<string, unknown>): boolean =>
   Object.entries(where).every(([k, v]) => {
     if (v !== null && typeof v === 'object') {
-      const ops = Object.keys(v);
-      if (ops.length !== 1 || ops[0] !== '$in' || !Array.isArray((v as any).$in)) {
-        throw new Error(`test double: unsupported WHERE operator at '${k}': ${JSON.stringify(v)}`);
-      }
-      return (v as any).$in.includes(row[k]);
+      const [op, ...more] = Object.keys(v);
+      const arg = (v as any)[op!];
+      if (more.length === 0 && op === '$in' && Array.isArray(arg)) return arg.includes(row[k]);
+      if (more.length === 0 && op === '$gt' && typeof arg === 'string') return String(row[k] ?? '') > arg;
+      throw new Error(`test double: unsupported WHERE operator at '${k}': ${JSON.stringify(v)}`);
     }
     return row[k] === v;
   });
@@ -63,9 +71,14 @@ function makeEngine(world: World) {
     getSchema: (object: string) =>
       object === 'account' ? { label: 'Account' } : object in tables ? { name: object } : undefined,
     find: vi.fn(async (object: string, query: any) => {
-      if (world.findThrows) throw new Error('driver down');
+      if (world.findThrows === true || world.findThrows === object) throw new Error('driver down');
       expect(query.context?.isSystem).toBe(true);
-      return (tables[object] ?? []).filter((r) => matches(r, query.where ?? {}));
+      let found = (tables[object] ?? []).filter((r) => matches(r, query.where ?? {}));
+      // The caller's order and bound apply after the filter, as ObjectQL applies them.
+      if (query.orderBy?.[0]?.field === 'id') {
+        found = [...found].sort((a, b) => (String(a.id ?? '') < String(b.id ?? '') ? -1 : 1));
+      }
+      return typeof query.limit === 'number' ? found.slice(0, query.limit) : found;
     }),
   };
   const positionEntries: SecurityCatalogEntry[] = (world.positions ?? []).map((p) => ({
@@ -77,12 +90,14 @@ function makeEngine(world: World) {
   }));
   const catalog: SecurityCatalogReader = {
     async resolve(type, name, scope) {
+      if (type === 'permission' && world.resolveThrows) throw new Error('catalog unreadable');
       if (type === 'position') return positionEntries.find((p) => p.name === name);
       const holders = setEntries.filter((s) => s.name === name);
       if (scope?.packageId) return holders.find((s) => s.packageId === scope.packageId);
       return holders.find((s) => s.packageId === undefined) ?? (holders.length === 1 ? holders[0] : undefined);
     },
     async list(type) {
+      if (type === 'position' && world.positionListThrows) throw new Error('position catalog unreadable');
       return type === 'position' ? positionEntries : setEntries;
     },
   };
@@ -214,6 +229,66 @@ describe('agent-held permission-set edit gate', () => {
     await expect(agentHeldPermissionSetEditGate(engine, { warn })({ name: SET, body: breaching })).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
     expect(String(warn.mock.calls[0]![0])).toContain('NOT checked');
+  });
+
+  // ── no count of other rows hides an AI account ─────────────────────────
+
+  it('refuses when 6000 people hold the set and the AI account\'s grant comes last: people\'s rows never bound the read', async () => {
+    const people = Array.from({ length: 6000 }, (_, i) => ({ id: `usr_p${String(i).padStart(5, '0')}`, principal_kind: 'human' }));
+    const grants: Row[] = people.map((p, i) => ({ id: `g${String(i).padStart(5, '0')}`, user_id: p.id, permission_set: SET }));
+    grants.push({ id: 'g99999', user_id: 'usr_bot', permission_set: SET });
+    const engine = makeEngine({ users: [...people, BOT], grants });
+    const env = resolveThrownHttpError(await refusalOf(() => agentHeldPermissionSetEditGate(engine)({ name: SET, body: breaching })));
+    expect(env.code).toBe('VALIDATION_FAILED');
+    expect(((env.details?.fields ?? []) as any[])[0].constraint.accounts).toEqual(['usr_bot']);
+  });
+
+  it('refuses when the holding AI account is past the first page of AI accounts: every page is read', async () => {
+    const agents = Array.from({ length: 1200 }, (_, i) => ({ id: `usr_a${String(i).padStart(5, '0')}`, principal_kind: 'agent' }));
+    const holder = agents[agents.length - 1]!;
+    const engine = makeEngine({ users: agents, grants: [{ id: 'g1', user_id: holder.id, permission_set: SET }] });
+    const env = resolveThrownHttpError(await refusalOf(() => agentHeldPermissionSetEditGate(engine)({ name: SET, body: breaching })));
+    expect(((env.details?.fields ?? []) as any[])[0].constraint.accounts).toEqual([holder.id]);
+  });
+
+  // ── one rule for a failed read: what was read is judged ────────────────
+
+  it('fails closed on an AI account\'s own grant whose reference the catalog cannot resolve', async () => {
+    const engine = makeEngine({ users: [BOT], grants: [{ user_id: 'usr_bot', permission_set: SET }], resolveThrows: true });
+    const warn = vi.fn();
+    const env = resolveThrownHttpError(await refusalOf(() => agentHeldPermissionSetEditGate(engine, { warn })({ name: SET, body: breaching })));
+    expect(env).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('refuses on an AI account already read as a direct holder when the position catalog then fails', async () => {
+    const engine = makeEngine({ users: [BOT], grants: [{ user_id: 'usr_bot', permission_set: SET }], positionListThrows: true });
+    const env = resolveThrownHttpError(await refusalOf(() => agentHeldPermissionSetEditGate(engine, { warn: vi.fn() })({ name: SET, body: breaching })));
+    expect(env).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    expect(env.message).toContain("'Field Assistant' (usr_bot) directly");
+  });
+
+  it('refuses on an AI account held through a position when the grant read fails', async () => {
+    const engine = makeEngine({
+      users: [BOT2],
+      positions: [{ name: 'analyst', permissionSets: [SET] }],
+      assignments: [{ user_id: 'usr_bot2', position: 'analyst' }],
+      findThrows: 'sys_user_permission_set',
+    });
+    const env = resolveThrownHttpError(await refusalOf(() => agentHeldPermissionSetEditGate(engine, { warn: vi.fn() })({ name: SET, body: breaching })));
+    expect(env.message).toContain("through position 'analyst'");
+  });
+
+  it('proceeds, at warn, when the position catalog fails and nothing read shows an AI holder', async () => {
+    const engine = makeEngine({
+      users: [BOT, PERSON],
+      grants: [{ user_id: 'usr_ann', permission_set: SET }],
+      positionListThrows: true,
+    });
+    const warn = vi.fn();
+    await expect(agentHeldPermissionSetEditGate(engine, { warn })({ name: SET, body: breaching })).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]![1]).toMatchObject({ name: SET, error: expect.stringContaining('position catalog') });
   });
 });
 
