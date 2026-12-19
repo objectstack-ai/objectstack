@@ -184,14 +184,70 @@ describe('[#33529] a hook condition reading `previous` unguarded on an insert ev
     }
   });
 
-  it('BOUNDARY: a required column ordered off `previous` on an insert is judged by neither pass', () => {
-    expect(allFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.title > 'x'"))).toEqual([]);
+  it('⭐ LIT [#41996]: a required column ordered off `previous` on an insert is refused here, once', () => {
+    for (const condition of ["previous.title > 'x'", "previous.title + 'a' == 'b'", "record.title < previous.title"]) {
+      for (const events of [['beforeInsert'], ['afterInsert'], ['beforeInsert', 'beforeUpdate']]) {
+        const found = allFindings(hookWith(events, condition));
+        expect(found, `${events}: ${condition}`).toHaveLength(1);
+        expect(found[0]!.message, `${events}: ${condition}`).toContain('the condition reads `previous.title`, but the hook runs on');
+        expect(found[0], `${events}: ${condition}`).toMatchObject({ severity: 'error', path: 'hooks[0].condition' });
+      }
+    }
   });
 
-  it('the ordering is left to the null guard, an equality beside it is still judged here', () => {
-    const found = insertFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.status == 'x' && previous.title > 'a'"));
+  for (const [title, object] of [
+    ["on every object (`object: '*'`)", '*'],
+    ['on an object the stack does not declare', 'crm_elsewhere'],
+  ] as const) {
+    it(`⭐ LIT [#41996]: an ordering operand of \`previous\` the null guard has no column index for is refused here, once: ${title}`, () => {
+      for (const condition of ['previous.amount > 5', "previous.title > 'x'", '-previous.amount < 0']) {
+        const found = allFindings(hookWith(['beforeInsert', 'beforeUpdate'], condition, object));
+        const insert = found.filter((i) => i.message.includes('an insert event, where `previous` is null'));
+        expect(insert, `${String(object)}: ${condition}`).toHaveLength(1);
+        expect(found.filter((i) => i.message.includes('declares as nullable')), `${String(object)}: ${condition}`).toEqual([]);
+      }
+    });
+  }
+
+  it('a nullable column on one target keeps the null guard\'s single finding, whatever another target declares', () => {
+    const found = allFindings(hookWith(['beforeInsert', 'beforeUpdate'], 'previous.amount > 5', ['crm_task', 'crm_case']));
+    expect(found.filter((i) => i.message.includes('an insert event, where `previous` is null'))).toEqual([]);
+    expect(found.filter((i) => i.message.includes('previous != null && previous.amount != null'))).toHaveLength(1);
+  });
+
+  it('an index read in an ordering is refused here: the null guard does not resolve `previous[...]`', () => {
+    const found = allFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous['amount'] > 5"));
+    expect(found).toHaveLength(1);
+    expect(found[0]!.message).toContain('the condition reads `previous.amount`, but');
+  });
+
+  for (const [title, events, condition] of [
+    ['`previous != null &&` before a required ordering', ['beforeInsert', 'beforeUpdate'], "previous != null && previous.title > 'x'"],
+    ['`previous == null ||` before a required ordering', ['afterInsert', 'afterUpdate'], "previous == null || previous.title > 'x'"],
+    ['a required ordering under the guarded branch of `?:`', ['beforeInsert', 'beforeUpdate'], "previous != null ? previous.title > 'x' : true"],
+    ['a required ordering on update alone', ['beforeUpdate', 'afterUpdate'], "previous.title > 'x'"],
+    ['a required ordering on delete', ['beforeDelete'], "previous.title > 'x'"],
+    ["a guarded ordering on `object: '*'`", ['beforeInsert', 'beforeUpdate'], 'previous != null && previous.amount > 5'],
+    ['an ordering over `record` alone', ['beforeInsert'], "record.title > 'x'"],
+  ] as const) {
+    it(`CONTROL [#41996]: ${title} earns no finding`, () => {
+      const object = title.includes("'*'") ? '*' : 'crm_task';
+      expect(allFindings(hookWith([...events], condition, object))).toEqual([]);
+    });
+  }
+
+  it('the ordering the null guard reports is left to it, an equality beside it is still judged here', () => {
+    const condition = "previous.status == 'x' && previous.amount > 5";
+    const found = insertFindings(hookWith(['beforeInsert', 'beforeUpdate'], condition));
     expect(found).toHaveLength(1);
     expect(found[0].message).toContain('the condition reads `previous.status`, but');
+    expect(allFindings(hookWith(['beforeInsert', 'beforeUpdate'], condition)).filter((i) => i.message.includes('previous != null && previous.amount != null'))).toHaveLength(1);
+  });
+
+  it('[#41996] an ordering the null guard does not report joins the equality beside it in one finding', () => {
+    const found = allFindings(hookWith(['beforeInsert', 'beforeUpdate'], "previous.status == 'x' && previous.title > 'a'"));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('the condition reads `previous.status`, `previous.title`, but');
   });
 
   it('a guard that reads through the null (`previous.amount != null`) is refused here and quiets the null guard', () => {
