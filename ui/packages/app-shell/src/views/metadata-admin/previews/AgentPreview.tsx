@@ -55,6 +55,14 @@
  * is idle; it is a read of stored state and calls no model. Who may change the
  * binding and the switch is the route's answer (`canChange`), never derived
  * here.
+ *
+ * The same administrator sees the agent's on/off switch on the summary
+ * (`AgentActivationSwitch`, card #41034, ADR-0164 point 4): the activation
+ * ledger's row for the agent, written through the activation door, so a
+ * packaged agent sealed where it is installed switches the same way as one the
+ * customer authored. It shows the ledger's state; the persona pill below shows
+ * the definition's own `active` key, the authoring half. A platform agent has
+ * no switch (the door refuses it).
  */
 
 import * as React from 'react';
@@ -79,6 +87,7 @@ import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
+import { AgentActivationSwitch } from './AgentActivationSwitch.js';
 import { AgentBackgroundPanel, readAgentTrigger } from './AgentBackgroundPanel.js';
 import {
   isBackgroundIdle,
@@ -333,6 +342,9 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
                 </div>
               </div>
             </div>
+
+            {/* The activation ledger's switch: the same gate as the run surface. */}
+            {runTabs && <AgentActivationSwitch agentName={agentName} label={label} locale={locale} />}
 
             {/* System prompt */}
             <Section title={tr('engine.agentPreview.instructions', locale)} icon={ScrollText}>

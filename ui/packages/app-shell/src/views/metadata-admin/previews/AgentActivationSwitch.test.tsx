@@ -1,0 +1,199 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #41034 (ADR-0164 point 4, ADR-0126 §4) — the agent's on/off switch on its
+ * Studio page. One switch for every customer agent, a packaged one sealed
+ * where it is installed and one the customer authored alike: it shows the
+ * activation ledger's state (never the definition's `active` key), writes the
+ * activation door, and shows the door's answer. Admin-only; a platform agent
+ * has none.
+ */
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { AiAgentBackgroundErrorSchema } from '@objectstack/spec/api';
+import { AgentPreview } from './AgentPreview';
+import { isAgentActive } from '../catalog-activation';
+
+const canAuthor = vi.hoisted(() => ({ value: true }));
+vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => canAuthor.value }));
+
+let ledgerRows: Record<string, unknown>[] = [];
+let ledgerRefusal: { status: number; body: unknown } | null = null;
+let doorAnswer: ((enabled: boolean) => { status: number; body: unknown }) | null = null;
+const posts: Array<{ url: string; body: unknown }> = [];
+const ledgerReads: string[] = [];
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+beforeEach(() => {
+  canAuthor.value = true;
+  ledgerRows = [];
+  ledgerRefusal = null;
+  doorAnswer = null;
+  posts.length = 0;
+  ledgerReads.length = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      const path = new URL(url, 'http://x').pathname;
+      const method = init?.method ?? 'GET';
+      if (method === 'GET' && path.endsWith('/data/sys_metadata_activation')) {
+        ledgerReads.push(url);
+        if (ledgerRefusal) return json(ledgerRefusal.status, ledgerRefusal.body);
+        return json(200, { object: 'sys_metadata_activation', records: ledgerRows, hasMore: false });
+      }
+      if (method === 'POST' && path.includes('/security/_activation/')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        posts.push({ url, body });
+        if (doorAnswer) {
+          const answer = doorAnswer(body.enabled);
+          return json(answer.status, answer.body);
+        }
+        return json(200, { success: true, data: { enabled: body.enabled } });
+      }
+      if (path.endsWith('/background')) {
+        return json(501, {
+          success: false,
+          error: AiAgentBackgroundErrorSchema.parse({ code: 'NOT_IMPLEMENTED', message: 'no background runs' }),
+        });
+      }
+      return json(404, { success: false, error: { message: `unexpected ${method} ${url}` } });
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** A customer agent sealed in an installed package (its definition says `active: true`). */
+const PACKAGED = {
+  name: 'invoice_checker',
+  label: 'Invoice Checker',
+  instructions: 'Check invoices.',
+  skills: ['read_invoice'],
+  active: true,
+  _packageId: 'com.acme.finance',
+};
+/** A customer agent the customer authored in a package of their own. */
+const AUTHORED = {
+  name: 'ticket_summarizer',
+  label: 'Ticket Summarizer',
+  instructions: 'Summarize tickets.',
+  skills: ['summarize'],
+};
+
+async function shownSwitch(checked: 'true' | 'false') {
+  const sw = await screen.findByTestId('agent-activation-switch');
+  await waitFor(() => expect(sw).toHaveAttribute('aria-checked', checked));
+  return sw;
+}
+
+describe('#41034 the agent switch on the agent page (administrator)', () => {
+  it('shows a packaged agent off when the ledger says off, though its definition says active, and switches it on through the door', async () => {
+    ledgerRows = [
+      { metadata_type: 'agent', name: 'invoice_checker', active: false },
+      { metadata_type: 'permission', name: 'invoice_checker', active: true },
+    ];
+    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    const sw = await shownSwitch('false');
+    expect(screen.getByTestId('agent-activation-hint').textContent).toMatch(/every run of this agent is refused/i);
+
+    fireEvent.click(sw);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').pathname).toBe('/api/v1/security/_activation/agent/invoice_checker');
+    expect(posts[0].body).toEqual({ enabled: true });
+    await shownSwitch('true');
+    // Switching on asks nothing first.
+    expect(screen.queryByTestId('agent-activation-confirm')).toBeNull();
+  });
+
+  it('switches an authored agent off only after the confirm, and shows the state the door reports', async () => {
+    // The door answers the state it recorded; the page shows that, not the click.
+    doorAnswer = () => ({ status: 200, body: { success: true, data: { enabled: false } } });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    fireEvent.click(await shownSwitch('true'));
+    expect(await screen.findByTestId('agent-activation-confirm')).toBeTruthy();
+    expect(posts).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').pathname).toBe('/api/v1/security/_activation/agent/ticket_summarizer');
+    expect(posts[0].body).toEqual({ enabled: false });
+    await shownSwitch('false');
+  });
+
+  it('writes nothing when the confirm is cancelled', async () => {
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('agent-activation-confirm')).toBeNull());
+    expect(posts).toHaveLength(0);
+    await shownSwitch('true');
+  });
+
+  it("shows the door's refusal as sent and keeps the ledger's state", async () => {
+    doorAnswer = () => ({
+      status: 409,
+      body: { success: false, error: { code: 'CONFLICT', message: 'Two packages hold agent ticket_summarizer.' } },
+    });
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    expect((await screen.findByTestId('agent-activation-error')).textContent).toContain(
+      'Two packages hold agent ticket_summarizer.',
+    );
+    await shownSwitch('true');
+  });
+
+  it('says the state is unknown, and offers no switch, when the ledger cannot be read', async () => {
+    ledgerRefusal = { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed.' } } };
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    await waitFor(() => expect(screen.getByTestId('agent-activation-hint').textContent).toContain('Not allowed.'));
+    expect(screen.queryByTestId('agent-activation-switch')).toBeNull();
+  });
+});
+
+describe('#41034 who gets no switch', () => {
+  it('a session without manage_metadata sees no switch, and the ledger is not read', async () => {
+    canAuthor.value = false;
+    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    expect(screen.getByText('Invoice Checker')).toBeTruthy();
+    expect(screen.queryByTestId('agent-activation')).toBeNull();
+    expect(ledgerReads).toHaveLength(0);
+  });
+
+  it.each(['ask', 'build', 'data_chat', 'metadata_assistant'])('the platform agent %s has no switch', (name) => {
+    render(<AgentPreview type="agent" name={name} draft={{ ...AUTHORED, name }} />);
+    expect(screen.queryByTestId('agent-activation')).toBeNull();
+    expect(ledgerReads).toHaveLength(0);
+  });
+
+  it('an agent not saved yet has no switch', () => {
+    render(<AgentPreview type="agent" name="" draft={AUTHORED} />);
+    expect(screen.queryByTestId('agent-activation')).toBeNull();
+  });
+});
+
+describe("#41034 the ledger's reading of an agent (core's agentSwitchedOff)", () => {
+  it('no row is on; any row of the name that is off switches it off; other types and names are skipped', () => {
+    expect(isAgentActive([], 'a')).toBe(true);
+    expect(isAgentActive([{ metadata_type: 'agent', name: 'a', active: true }], 'a')).toBe(true);
+    expect(isAgentActive([{ metadata_type: 'agent', name: 'a', active: 0 }], 'a')).toBe(false);
+    expect(
+      isAgentActive(
+        [
+          { metadata_type: 'agent', name: 'a', active: true },
+          { metadata_type: 'agent', name: 'a', active: false },
+        ],
+        'a',
+      ),
+    ).toBe(false);
+    expect(isAgentActive([{ metadata_type: 'flow', name: 'a', active: false }], 'a')).toBe(true);
+    expect(isAgentActive([{ metadata_type: 'agent', name: 'b', active: false }], 'a')).toBe(true);
+  });
+});
