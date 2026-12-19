@@ -98,8 +98,10 @@ export interface LentEnvelopeRow {
     readonly declined?: true;
     /**
      * [#42032, contract review 7866670986 M1] A view container row's: the
-     * names its expansion yielded when the record was made (or rebuilt), so
-     * while the package whose envelope it wears was installed. An uninstall
+     * names its expansion yielded when the hydrator recorded it, so while the
+     * package whose envelope it wears was installed (a record the heal keeps
+     * after a hand-back carries them on; the next hydration that records the
+     * row states them again). An uninstall
      * can move the row to another arm of the expansion (a copy of the gone
      * package's own container on an object another installed package owns
      * expands under its own name once the copy's original is gone), and the
@@ -411,12 +413,9 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             // the row back (record 7638356194, S6).
             const entry = rebuilt as { _packageId?: unknown; _provenance?: unknown };
             const lentBy = entry._provenance === 'package' && typeof entry._packageId === 'string' ? entry._packageId : undefined;
-            // [#42032, contract review 7866670986 M1] …with the names the row
-            // expands to now, which the next uninstall's pre-lay reads.
-            const expanded = expansionNamesOf(row);
             records.rows.set(key, lentBy !== undefined
-                ? { ...row, lender: lentBy, registered: rebuilt, declined: declined ? true : undefined, expanded }
-                : { ...row, lender: undefined, registered: rebuilt, declined: undefined, expanded });
+                ? { ...row, lender: lentBy, registered: rebuilt, declined: declined ? true : undefined }
+                : { ...row, lender: undefined, registered: rebuilt, declined: undefined });
         }
     }
 }
