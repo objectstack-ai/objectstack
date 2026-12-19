@@ -170,8 +170,8 @@ describe('usePageAssignment — the object’s own pages through `readRecordPage
   it('the `pageName` override keeps its published meaning: a name they do not hold is the page list’s to answer', async () => {
     const { Wrapper, seen } = readerWrapper(() => ({ pages: [RECORD], settled: true }));
     const { result } = renderHook(() => usePageAssignment(OBJECT, { pageName: 'note' }), { wrapper: Wrapper });
-    await waitFor(() => expect(result.current.page?.name).toBe('note'));
-    expect(result.current.loading).toBe(false);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.page?.name).toBe('note');
     expect(seen.ensured).toContain('page');
   });
 });
