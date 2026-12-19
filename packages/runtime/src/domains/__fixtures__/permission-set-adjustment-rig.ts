@@ -58,6 +58,8 @@ const crmManifest = () => ({
         { name: 'guest_portal', label: 'Guest (Public Forms)', objects: { crm_lead: { allowRead: false, allowCreate: true } } },
         // Bound to the `everyone` audience below.
         { name: 'crm_member', label: 'CRM Member', objects: { crm_case: { allowRead: true } } },
+        // A set that ships the `'*'` entry: adjusting it is allowed, adding one elsewhere is not.
+        { name: 'crm_reader', label: 'CRM Reader', objects: { '*': { allowRead: true, allowExport: true } } },
     ],
     positions: [
         { name: 'crm_sales_rep', label: 'Sales Rep', permissionSets: [SALES_USER] },

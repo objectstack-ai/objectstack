@@ -112,4 +112,20 @@ describe('[ADR-0168 D3.3] the adjustment door: callers, holders and platform obj
         expect(adjusted.response?.status, JSON.stringify(adjusted.response?.body)).toBe(200);
         expect((await rig.rows())[0]!.body.objects).toEqual({ sys_user_position: { allowDelete: false } });
     }, 60_000);
+
+    it('acceptance 7 for \'*\': adding a \'*\' entry to an app set is refused; adjusting the \'*\' an app set ships is accepted', async () => {
+        const rig = await bootAdjustmentRig();
+        const added = salesUserAsShipped() as { objects: Record<string, Record<string, unknown>> };
+        added.objects['*'] = { allowRead: true };
+        const refused = await rig.put(SALES_USER, { permissionSet: added, confirmWidening: true });
+        expect(refused.response?.status).toBe(400);
+        expect(refused.response?.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(refused.response?.body?.error?.details).toMatchObject({ reason: 'platform_object', path: 'objects.*' });
+        expect(await rig.rows()).toEqual([]);
+
+        const adjusted = await rig.put('crm_reader', { permissionSet: { objects: { '*': { allowRead: true } } } });
+        expect(adjusted.response?.status, JSON.stringify(adjusted.response?.body)).toBe(200);
+        expect((await rig.rows())[0]!.body.objects).toEqual({ '*': { allowExport: false } });
+        expect((await rig.served('crm_reader'))?.objects['*']).toMatchObject({ allowRead: true, allowExport: false });
+    }, 60_000);
 });
