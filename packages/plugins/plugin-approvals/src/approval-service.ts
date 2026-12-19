@@ -9081,12 +9081,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * config snapshot) and the two flags computed here — no further read. The
    * Reassign picker filters on it.
    *
-   * [#41042] `superseded` is true on a `returned` request that a later request
-   * on its run supersedes — the requests the recall and resubmit doors refuse
-   * through {@link assertLatestForRun}. The caller reads it beforehand with
-   * `supersededReturnedIds` (one read, and none for rows with no `returned`
-   * request), the same module that guard reads through; Recall's submitter arm
-   * and Resubmit read it, so neither button is offered where the door refuses.
+   * [#41042] `superseded` is true on a `returned` request when the newest
+   * request on its run by `created_at` is another one — the requests the
+   * recall and resubmit doors refuse through {@link assertLatestForRun} — and
+   * false on every other row, of any status. The caller reads it beforehand
+   * with `supersededReturnedIds` (the door's limit-1 read, once per distinct
+   * run among the `returned` rows, none when there is no such row), the same
+   * module that guard reads through; Recall's submitter arm and Resubmit read
+   * it, so neither button is offered where the door refuses.
    */
   private attachViewers(
     rows: ApprovalRequestRow[],

@@ -601,6 +601,28 @@ describe('Send back for revision (ADR-0044)', () => {
     expect(visible('approval_recall', round2)).toBe(true);
   });
 
+  it('the list answers each run as its door does: two returned requests of two runs, one superseded and one live (#41042)', async () => {
+    registerReviseFlow();
+    const { req: a } = await startFlow();
+    const pausedB = await automation.execute('expense_approval', {
+      object: 'fin_expense', record: { id: 'x2', amount: 700 }, userId: 'submitter',
+    });
+    expect(pausedB.status).toBe('paused');
+    const [b] = await fake.find('sys_approval_request', { where: { status: 'pending', record_id: 'x2' } });
+    // Run A: sent back and resubmitted, so its round-1 row is superseded.
+    await service.sendBack(a.id, { actorId: 'u1' }, asUser('u1'));
+    await service.resubmit(a.id, { actorId: 'submitter' }, asUser('submitter'));
+    // Run B: sent back only, so its returned row is still the run's newest.
+    await service.sendBack(b.id, { actorId: 'u1' }, asUser('u1'));
+
+    const listed: any[] = await service.listRequests({}, asUser('submitter'));
+    const returned = listed.filter((r) => r.status === 'returned');
+    expect(returned.map((r) => [r.id, r.viewer.superseded]).sort()).toEqual([[a.id, true], [b.id, false]].sort());
+    // Each answer is the door's: A refused as superseded, B admitted.
+    await expect(service.resubmit(a.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/supersedes/);
+    expect((await service.resubmit(b.id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
+  });
+
   it('enforces the actor matrix: only pending approvers send back, only the submitter resubmits', async () => {
     registerReviseFlow();
     const { req } = await startFlow();
