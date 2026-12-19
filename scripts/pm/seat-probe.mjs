@@ -37,8 +37,9 @@
  *              `Account:`) or naming a held card on a closing or `Part of` line.
  *   3a. idle   each PR of leg 3 whose CI finished long ago with nobody acting since: every check run on its head
  *              completed (`filter=latest` keeps one run per name inside one check suite only, so the reds are read
- *              off each name's NEWEST run: a later suite's green clears an earlier red, a later skip does not and
- *              the name prints as `NAME (red, then skipped)`), the newest completion more than
+ *              off each name's NEWEST run: a later suite's green clears an earlier red; a skip is no verdict, so a
+ *              name whose newest run is skipped is judged by its newest run that is not, and prints as
+ *              `NAME (red, then skipped)` when that one is red), the newest completion more than
  *              `IDLE_AFTER_CI_MINUTES` ago, and no L1 record (`## 席位核对`), no L2 record (`## Contract review`) and no
  *              comment signed by this seat on the PR since then, by an author inside the record fence
  *              (`MAILBOX_KNOCK_AUTHORS`). A push since then is read as the head itself: the runs are read on the head
@@ -191,20 +192,25 @@ export function ciReading(runs) {
   const ats = list.map((run) => stamp(run.completed_at)).filter((a) => a !== null);
   // `filter=latest` is per check suite: a second workflow run on the same head (a label write starts one) lists the
   // name again, so the reds come from each name's newest run (by `completed_at`, then id), never from any run.
+  // Each name's newest run, and its newest run that is not a skip, by `completed_at` and then id.
+  const later = (a, b) => {
+    const ka = stamp(a.completed_at) ?? -Infinity;
+    const kb = stamp(b.completed_at) ?? -Infinity;
+    return ka > kb || (ka === kb && Number(a.id ?? -Infinity) > Number(b.id ?? -Infinity));
+  };
   const newest = new Map();
+  const newestVerdict = new Map();
   for (const run of list) {
     const name = String(run.name ?? '');
-    const prev = newest.get(name);
-    const key = [stamp(run.completed_at) ?? -Infinity, Number(run.id ?? -Infinity)];
-    const prevKey = prev && [stamp(prev.completed_at) ?? -Infinity, Number(prev.id ?? -Infinity)];
-    if (!prev || key[0] > prevKey[0] || (key[0] === prevKey[0] && key[1] > prevKey[1])) newest.set(name, run);
+    if (!newest.has(name) || later(run, newest.get(name))) newest.set(name, run);
+    if (String(run.conclusion ?? '') !== 'skipped' && (!newestVerdict.has(name) || later(run, newestVerdict.get(name)))) newestVerdict.set(name, run);
   }
-  // A skip is no verdict: a name whose newest run is skipped after a red run of it on this head (a label event skips
-  // the opt-in and automation jobs) stays named, marked, so neither a stale red nor a hidden one goes silent.
+  // A skip is no verdict: a name whose newest run is skipped (a label event skips the opt-in and automation jobs) is
+  // judged by its newest run that is not a skip, and when that one is red it stays named, marked, so neither a stale
+  // red nor a hidden one goes silent.
   const isRed = (run) => !NOT_RED.has(String(run?.conclusion ?? ''));
-  const redBefore = new Set(list.filter(isRed).map((run) => String(run.name ?? '')));
   const reds = [...newest.entries()]
-    .flatMap(([name, run]) => (isRed(run) ? [name] : String(run.conclusion ?? '') === 'skipped' && redBefore.has(name) ? [`${name} (red, then skipped)`] : []))
+    .flatMap(([name, run]) => (isRed(run) ? [name] : String(run.conclusion ?? '') === 'skipped' && newestVerdict.has(name) && isRed(newestVerdict.get(name)) ? [`${name} (red, then skipped)`] : []))
     .sort();
   return { state: 'done', at: ats.length > 0 ? Math.max(...ats) : null, reds };
 }
@@ -619,7 +625,7 @@ function selfTestBody() {
     t('⭐ …but the same seat comment written BEFORE the completion (edited after it, so the `since` read returns it), another seat\'s plain comment, or a seat signature by an author outside the record fence still lists it', [probe(idleBoard({ pr: [edited] })).idle.length, after(`${sig(OTHER, 'repo:cloud@os-other', 'os-other')}\n\nA note`), after(`${sig(OTHER)}\n\n## 席位核对\n**ACCEPT**`, 200, 'someone-else')], [1, 1, 1]);
     t('⭐ reds are named: every completed conclusion but success, neutral and skipped, each name once, sorted', ciReading([run('b', 'failure', 1), run('a', 'cancelled', 1), run('c', 'timed_out', 1), run('d', 'success', 1), run('e', 'neutral', 1), run('f', 'skipped', 1), run('b', 'failure', 2)]).reds, ['a', 'b', 'c']);
     t('⛔ a name run twice on one head (a second check suite) is judged by its NEWEST run: red then green names no red, green then red names it, in either list order', [ciReading([run('x', 'failure', 1), run('x', 'success', 2)]).reds, ciReading([run('x', 'success', 2), run('x', 'failure', 1)]).reds, ciReading([run('x', 'success', 1), run('x', 'failure', 2)]).reds], [[], [], ['x']]);
-    t('⛔ a skip is no verdict: a name red in an older run and skipped in the newer one stays named, marked red then skipped; a skip after a green names nothing', [ciReading([run('Dogfood battery (opt-in)', 'failure', 1), run('Dogfood battery (opt-in)', 'skipped', 2)]).reds, ciReading([run('Auto Label', 'success', 1), run('Auto Label', 'skipped', 2)]).reds], [['Dogfood battery (opt-in) (red, then skipped)'], []]);
+    t('⛔ a skip is no verdict: a name red in an older run and skipped in the newer one stays named, marked red then skipped; a skip after a green names nothing, a green between the red and the skip clears it, a lone skip names nothing', [ciReading([run('Dogfood battery (opt-in)', 'failure', 1), run('Dogfood battery (opt-in)', 'skipped', 2)]).reds, ciReading([run('Auto Label', 'success', 1), run('Auto Label', 'skipped', 2)]).reds, ciReading([run('x', 'failure', 1), run('x', 'success', 2), run('x', 'skipped', 3)]).reds, ciReading([run('y', 'skipped', 1)]).reds], [['Dogfood battery (opt-in) (red, then skipped)'], [], [], []]);
     t('⛔ claim rows are read through the record readers\' author fence: a newer Claim: by an outside author, with another Area: or with none, does not move the zone', [probe(idleBoard({ claims: [CLAIM, c(`${sig(ME)}\n\nClaim: PM loop\nArea: ot-other`, -50, 'someone-else')] })).idle[0]?.zone, probe(idleBoard({ claims: [CLAIM, c(`${sig(ME)}\n\nClaim: no zone`, -50, 'someone-else')] })).idle[0]?.zone], ['ot-fleet', 'ot-fleet']);
     const downRuns = probe(idleBoard({ down: ['/check-runs'] }));
     const downCard = probe(idleBoard({ down: ['/issues/11/comments'] }));
