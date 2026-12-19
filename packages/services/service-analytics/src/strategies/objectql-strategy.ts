@@ -72,6 +72,7 @@ import {
 // of an offset-only window per dialect, shared with the native face.
 // [#25907] `orderClauseSql` likewise for the order and its NULL placement.
 import { aggregateOfMeasure, orderClauseSql, windowClauseSql, windowTopSql } from './native-sql-strategy.js';
+import { lowerIdentifierQuotes } from '../sql-identifier-quote.js';
 import { answerWholeGrid, groupCountRequestOf } from '../dataset-group-count.js';
 
 /**
@@ -1312,7 +1313,13 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     sql += orderSql;
     sql += windowClauseSql(query.limit, query.offset, dialect, orderSql !== '');
 
-    return { sql, params };
+    // The echo is written in the ANSI `"name"` spelling, but the read-scope
+    // fragment above arrives already lowered for the dialect. Lower the whole
+    // echo at its exit, with the lowering the native face's statement takes,
+    // so on MySQL it prints backtick identifiers throughout rather than a
+    // backtick scope inside an ANSI statement; every other dialect gets its
+    // text back unchanged. A rendering only: nothing executed changes.
+    return { sql: lowerIdentifierQuotes(sql, dialect), params };
   }
 
   // ── Helpers ──────────────────────────────────────────────────────
