@@ -24,6 +24,8 @@
  * types, an action's override row keeps its bare registry entry, as a flow's
  * does: the object read's `actions`, the run doors' first rung and the
  * authored-action handler resync read the registry, not the row.
+ * [#41347] `servedLockState` takes the stored row the read found at its
+ * address, so `deletable` is the verdict the delete door gives that row.
  *
  * ## How the moved bodies reach the class
  *
@@ -39,8 +41,11 @@
  * keeps calling the class method, the REST and runtime published doors among
  * them.
  *
- * One body reads a field, `engine` (the registry the customization pair
- * lookup reads, `installedManifestsOfEngine`), handed over as a getter.
+ * Two bodies read a field, `engine` (the registry the customization pair
+ * lookup and the own-item predicate read). `declinesStoredRow` gets it as a
+ * getter; `servedLockState`, which reads it at most once inside its call,
+ * gets the value the call starts with. The field is assigned only in the
+ * constructor, so the two hand-overs read the same engine.
  *
  * The one module-level declaration of `protocol.ts` the bodies read,
  * `canonicalMetaType`, stays there, where code that did not move reads it too,
@@ -91,7 +96,7 @@ export interface LockStateHost {
 
 /** The body of `ObjectStackProtocolImplementation#servedLockState`; the method's docblock there is its contract. */
 export function servedLockState(
-    this: Pick<LockStateHost, 'packagedBaseRefusal'>,
+    this: Pick<LockStateHost, 'engine' | 'packagedBaseRefusal'>,
     type: string,
     name: string,
     document: unknown,
@@ -99,6 +104,7 @@ export function servedLockState(
     itemLock: ItemLock,
     storedRowServed = false,
     readPackageId?: string | null,
+    addressRow?: { package_id?: unknown; metadata?: unknown } | null,
 ): ReturnType<typeof resolveLockState> {
     const { provenance, packageId, packageVersion } = extractProtection(document);
     // [ADR-0150 D2, #34402 ruling A] The write doors judge a write by the
@@ -110,7 +116,22 @@ export function servedLockState(
     const address = typeof readPackageId === 'string' && readPackageId !== '' ? { packageId: readPackageId } : {};
     const editable = evaluateLockForWrite(itemLock.lock) === null
         && this.packagedBaseRefusal({ type, name, operation: 'save', ...address }) === null;
-    const removalRefusal = this.packagedBaseRefusal({ type, name, operation: 'delete', ...address });
+    // [ADR-0150 D2, #41347] …and the delete door judges the ROW it removes:
+    // a stored row at that address whose body declares `overrides` is a
+    // customization of a shipped item, never its package's own item
+    // (`isOwnPackageItemRow`), so its removal keeps the sealed verdict the
+    // name answers, which the store intent applies, while the removal seal
+    // judged by the address alone lets it through. `addressRow` is the stored
+    // row the read found; it is judged only when it is the row a delete at
+    // this address removes, its own `package_id` the address. No row there,
+    // or a row that is its package's own item: the address's verdict, as
+    // before. The save door judges the body a save sends, by the address,
+    // so `editable` stays the address's verdict.
+    const removesCustomizationRow = 'packageId' in address
+        && addressRow !== undefined && addressRow !== null
+        && addressRow.package_id === address.packageId
+        && !isOwnPackageItemRow(this.engine, type, name, addressRow);
+    const removalRefusal = this.packagedBaseRefusal({ type, name, operation: 'delete', ...(removesCustomizationRow ? {} : address) });
     const deletable = evaluateLockForDelete(itemLock.lock) === null
         && (removalRefusal === null || (storedRowServed && isOriginGatedType(type)));
     const lock = MetadataLockSchema.options.find((state) =>

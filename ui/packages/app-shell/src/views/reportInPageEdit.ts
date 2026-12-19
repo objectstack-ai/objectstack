@@ -35,6 +35,11 @@
  * commit judges again, and its publish is pinned to the published row read
  * when the report was opened (objectstack#39372): when another admin
  * published it since, the commit is refused and the edit stays staged.
+ * objectstack#41934 — an unfinished report (an Order item added and left
+ * empty, a chart with no axes yet, a joined report with no block) is held at
+ * the commit, as Studio held it (`reportHeldEdit`, objectstack#27785): nothing
+ * is sent, the save's result list says what it still needs, and the edit
+ * stays staged.
  *
  * Who may design a report is the dashboard's gate (epic decision 1): a
  * workspace admin holding metadata authoring, on a package Studio lists
@@ -60,6 +65,7 @@ import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import {
   designModeChangedElsewhere,
   designModeItemKey,
+  type DesignModeHeld,
   useDesignMode,
   useDesignModeChange,
   useDesignModeRefusal,
@@ -68,6 +74,7 @@ import {
 import { studioPackagePath } from './studio-design/studioAddress.js';
 import { t as tStudio, tFormat, useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
 import { servedReportTextOf, type ServedReportText } from './studio-design/servedReportText.js';
+import { reportHeldEdit } from './studio-design/metadataError.js';
 
 /** Where a report's commit would write, as read at the selection (nothing is written to read it). */
 export type WritableReportEditTarget = Exclude<InPlaceEditTarget, { kind: 'refused' }>;
@@ -241,7 +248,10 @@ export interface ReportCommitTexts {
  * The write the bar's 「Save」 makes for a staged report: the customization
  * pair asked for (and made) when the target is one, then the body written
  * there and published in the same act. A customization's body declares the
- * override of its base; any other writes the report as edited. Throws the
+ * override of its base; any other writes the report as edited. Answers
+ * {@link DesignModeHeld} and writes nothing, the pair not asked for either,
+ * while the report as edited is unfinished (`reportHeldEdit`, objectstack#41934):
+ * the line names what it still needs, in `ctx.locale`. Throws the
  * reason it did not land, which the mode's result list shows: the door's own
  * message, a draft that came to be pending since the selection, a body with
  * no version to declare the override at, a publish somebody else landed since
@@ -251,8 +261,18 @@ export interface ReportCommitTexts {
 export async function commitStagedReport(
   name: string,
   staged: StagedReport,
-  ctx: { client: ReportEditClient; dataSource?: object | null; doors?: InPlaceSaveTargetDoors; texts: ReportCommitTexts },
-): Promise<void> {
+  ctx: {
+    client: ReportEditClient;
+    dataSource?: object | null;
+    doors?: InPlaceSaveTargetDoors;
+    texts: ReportCommitTexts;
+    /** The designer's language, for the held line (`useMetadataLocale`). */
+    locale?: SupportedLocale;
+  },
+): Promise<DesignModeHeld | void> {
+  const locale = ctx.locale ?? 'en-US';
+  const held = reportHeldEdit(staged.draft, locale);
+  if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
   const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(staged.draft, staged.target) : staged.draft;
   if (!body) throw new Error(ctx.texts.noVersion(staged.target.kind === 'customization' ? staged.target.base : ''));
   let outcome: Awaited<ReturnType<typeof saveInPlace>>;
@@ -382,13 +402,15 @@ export function useReportInPageEdit({
     onSavedRef.current = onSaved;
   });
   const commit = React.useCallback(
-    async (staged: StagedReport) => {
+    async (staged: StagedReport): Promise<DesignModeHeld | void> => {
       if (!client) throw new Error(texts.pendingDraft);
-      await commitStagedReport(name, staged, { client, dataSource, doors, texts });
+      const held = await commitStagedReport(name, staged, { client, dataSource, doors, texts, locale });
+      // Held: nothing was written, so there is nothing new to read.
+      if (held) return held;
       await Promise.resolve(onSavedRef.current?.()).catch(() => {});
       setGeneration((g) => g + 1);
     },
-    [name, client, dataSource, doors, texts],
+    [name, client, dataSource, doors, texts, locale],
   );
   const resultLabel = t('designMode.results.report', { name: label, defaultValue: 'Report: {{name}}' });
 

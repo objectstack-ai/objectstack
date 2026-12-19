@@ -6492,7 +6492,7 @@ export class AutomationServicePlugin implements Plugin {
      *
      * The read names no organization, as the boot's does, so a mutation never
      * arms a flow beyond the reach the boot gives it. A definition the engine
-     * already holds — `PUT /api/v1/automation/:name` registers before it saves —
+     * already holds — `PUT /api/v1/automation/:name` judges, then saves, then registers —
      * is not registered a second time. A failed read changes nothing.
      */
     private async syncMutatedFlows(ctx: PluginContext): Promise<void> {

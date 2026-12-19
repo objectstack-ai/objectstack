@@ -14,12 +14,33 @@
  *  5. Counts are the server's: a missing count is unknown, never 0. Sets are
  *     the server's grants when served, the definition's names otherwise.
  *  6. A generated name always passes the name rule.
+ *  7. objectstack#41800 — an app's position adjusted in place: adjustable
+ *     only for an app's position and a caller who may author; the served
+ *     adjustment read as served; the `position_extension` row a change
+ *     writes (S10, S12, S14); the supplemental set of S11; and the delegates
+ *     a change takes out of reach (ADR-0168 M3).
  */
 
 import { describe, expect, it } from 'vitest';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 import {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+  adjustedSetRows,
+  adjustmentOf,
+  appDefaultDifferences,
+  changeSummary,
+  delegatesLosingReach,
+  distributedSetsOf,
+  extensionBodyOf,
+  isAdjustableSource,
+  nextExtension,
+  rowsAfter,
+  singlePermissionsOf,
+  supplementalSetName,
+  withSinglePermission,
+  withoutObject,
+  type PositionAdjustment,
+  type ServedPermissionSet,
   definitionOf,
   everyoneSuggestions,
   generatedPositionName,
@@ -197,6 +218,187 @@ describe('one set\'s summary groups (objectGrantGroups)', () => {
     ).toEqual([
       { objects: ['account', 'contact'], ops: ['read', 'create', 'edit'] },
       { objects: ['note'], ops: ['read'] },
+    ]);
+  });
+});
+
+// ─── objectstack#41800 — an app's position adjusted in place ────────────────
+
+describe('the adjustable predicate (isAdjustableSource)', () => {
+  it('answers true only for an app position and a caller who may author', () => {
+    expect(isAdjustableSource({ kind: 'app', app: 'CRM' }, true)).toBe(true);
+    expect(isAdjustableSource({ kind: 'app', app: 'CRM' }, false)).toBe(false);
+    for (const kind of ['builtin', 'platform', 'own'] as const) {
+      expect(isAdjustableSource({ kind }, true)).toBe(false);
+      expect(isAdjustableSource({ kind }, false)).toBe(false);
+    }
+  });
+
+  it('is a separate question from editable: an app position is adjustable, never editable', () => {
+    expect(isEditableSource({ kind: 'app', app: 'CRM' })).toBe(false);
+    expect(isEditableSource({ kind: 'own' })).toBe(true);
+    expect(isAdjustableSource({ kind: 'own' }, true)).toBe(false);
+  });
+});
+
+const ADJ: PositionAdjustment = {
+  status: 'adjusted',
+  adjusted: true,
+  addedSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }],
+  removedSets: ['crm_export'],
+  appPermissionSets: ['crm_sales_user', 'crm_export'],
+};
+
+describe('the served adjustment (adjustmentOf, adjustedSetRows, appDefaultDifferences)', () => {
+  it('reads `_adjustment` as served, and none when the server serves none', () => {
+    expect(adjustmentOf({ name: 'x', _adjustment: { ...ADJ } })).toEqual(ADJ);
+    expect(adjustmentOf({ name: 'x' })).toBeNull();
+    expect(adjustmentOf({ name: 'x', _adjustment: { status: 'weird' } })).toBeNull();
+    expect(adjustmentOf({ name: 'x', _adjustment: { status: 'unreadable', adjusted: true } })?.adjusted).toBe(true);
+  });
+
+  it('lists the app sets less the removed, in the app order, then the added', () => {
+    expect(adjustedSetRows(ADJ)).toEqual([
+      { name: 'crm_sales_user', origin: 'app' },
+      { name: 'showcase_contributor', origin: 'added', package: 'com.example.showcase' },
+    ]);
+  });
+
+  it('compares with the app default: only the sets that differ, in two columns', () => {
+    expect(appDefaultDifferences(ADJ)).toEqual([
+      { name: 'crm_export', now: false, appDefault: true },
+      { name: 'showcase_contributor', now: true, appDefault: false },
+    ]);
+    expect(appDefaultDifferences({ ...ADJ, addedSets: [], removedSets: [] })).toEqual([]);
+  });
+});
+
+describe('the row an adjustment writes (nextExtension, extensionBodyOf)', () => {
+  it('S10 — adds a set with its package and the app version as basedOn', () => {
+    expect(nextExtension(null, 'crm_sales_rep', { kind: 'add', name: 'showcase_contributor', package: 'com.example.showcase' }, '4.0.0')).toEqual({
+      extend: 'crm_sales_rep',
+      addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }],
+      basedOn: '4.0.0',
+    });
+  });
+
+  it('S12 — removes the app set; restoring it takes it off removeSets', () => {
+    const removed = nextExtension(null, 'crm_finance_approver', { kind: 'remove-app', name: 'crm_sales_user' }, '4.0.0');
+    expect(removed).toEqual({ extend: 'crm_finance_approver', removeSets: ['crm_sales_user'], basedOn: '4.0.0' });
+    expect(nextExtension(removed, 'crm_finance_approver', { kind: 'restore-app', name: 'crm_sales_user' }, '4.0.0')).toBeNull();
+  });
+
+  it('S14 and an emptied row: no row to keep (the server refuses an empty one), so the row is deleted', () => {
+    const row = { extend: 'p', addSets: [{ name: 'a' }], removeSets: ['b'] };
+    expect(nextExtension(row, 'p', { kind: 'restore-all' }, '1.0.0')).toBeNull();
+    expect(nextExtension({ extend: 'p', addSets: [{ name: 'a' }] }, 'p', { kind: 'drop-added', name: 'a' }, null)).toBeNull();
+  });
+
+  it('keeps the rest of the row as authored and never duplicates an entry', () => {
+    const row = { extend: 'p', addSets: [{ name: 'a', package: 'x' }], removeSets: ['b'], basedOn: '1.0.0' };
+    expect(nextExtension(row, 'p', { kind: 'add', name: 'a', package: 'x' }, null)).toEqual(row);
+    expect(nextExtension(row, 'p', { kind: 'remove-app', name: 'c' }, '2.0.0')).toEqual({
+      extend: 'p',
+      addSets: [{ name: 'a', package: 'x' }],
+      removeSets: ['b', 'c'],
+      basedOn: '2.0.0',
+    });
+  });
+
+  it('reads a stored row back to the declared keys only: the stamped name and decorations are dropped', () => {
+    expect(
+      extensionBodyOf({ extend: 'p', name: 'p', addSets: [{ name: 'a', package: 'x' }], _packageId: 'y.custom', _storedRow: true }, 'p'),
+    ).toEqual({ extend: 'p', addSets: [{ name: 'a', package: 'x' }] });
+    expect(extensionBodyOf(null, 'p')).toBeNull();
+  });
+
+  it('predicts the sets after a change and says what it adds and removes', () => {
+    const before = adjustedSetRows(ADJ);
+    const after = rowsAfter(ADJ, { kind: 'restore-app', name: 'crm_export' });
+    expect(after.map((r) => r.name)).toEqual(['crm_sales_user', 'crm_export', 'showcase_contributor']);
+    expect(changeSummary(before, after)).toEqual({ added: ['crm_export'], removed: [] });
+    expect(changeSummary(before, rowsAfter(ADJ, { kind: 'restore-all' }))).toEqual({
+      added: ['crm_export'],
+      removed: ['showcase_contributor'],
+    });
+  });
+});
+
+describe('the supplemental set (S11)', () => {
+  it('is named position_ + the position + _extra', () => {
+    expect(supplementalSetName('crm_sales_manager')).toBe('position_crm_sales_manager_extra');
+  });
+
+  it('adds a single permission: the operations, read implied, the scope on read and on write', () => {
+    expect(withSinglePermission(undefined, { object: 'crm_opportunity', ops: ['read'], scope: 'org' })).toEqual({
+      crm_opportunity: { allowRead: true, readScope: 'org' },
+    });
+    expect(
+      withSinglePermission({ crm_account: { allowRead: true } }, { object: 'crm_opportunity', ops: ['delete'], scope: 'own' }),
+    ).toEqual({
+      crm_account: { allowRead: true },
+      crm_opportunity: { allowRead: true, allowDelete: true, readScope: 'own', writeScope: 'own' },
+    });
+  });
+
+  it('a later single permission on the same object extends it, never takes a grant away', () => {
+    const first = withSinglePermission(undefined, { object: 'o', ops: ['edit'], scope: null });
+    expect(withSinglePermission(first, { object: 'o', ops: ['export'], scope: null })).toEqual({
+      o: { allowRead: true, allowEdit: true, allowExport: true },
+    });
+  });
+
+  it('reads the single permissions back, and removes one object', () => {
+    const set: ServedPermissionSet = { name: 's', objects: { o: { allowRead: true, allowExport: true, readScope: 'org' }, p: {} } };
+    expect(singlePermissionsOf(set)).toEqual([{ object: 'o', ops: ['read', 'export'], scope: 'org' }]);
+    expect(withoutObject(set.objects, 'o')).toEqual({ p: {} });
+  });
+});
+
+describe('the delegated administrators who lose reach (delegatesLosingReach, ADR-0168 M3)', () => {
+  const SHOWCASE = 'com.example.showcase';
+  const sets: ServedPermissionSet[] = [
+    { name: 'showcase_contributor', _packageId: SHOWCASE },
+    { name: 'showcase_manager', _packageId: SHOWCASE },
+    { name: 'showcase_auditor', _packageId: SHOWCASE },
+    {
+      name: 'showcase_field_ops_delegate',
+      _packageId: SHOWCASE,
+      adminScope: {
+        businessUnit: 'Field Operations',
+        manageAssignments: true,
+        assignablePermissionSets: ['showcase_contributor', 'showcase_manager'],
+      },
+    },
+    { name: 'no_assign_delegate', _packageId: SHOWCASE, adminScope: { businessUnit: 'X', assignablePermissionSets: [] } },
+  ];
+  const app = (names: string[]) => names.map((name) => ({ name, origin: 'app' as const }));
+
+  it('names a delegate whose allowlist covered the position and no longer does', () => {
+    const before = distributedSetsOf(app(['showcase_contributor']), SHOWCASE, sets);
+    const after = distributedSetsOf(
+      [...app(['showcase_contributor']), { name: 'showcase_auditor', origin: 'added', package: SHOWCASE }],
+      SHOWCASE,
+      sets,
+    );
+    expect(delegatesLosingReach(before, after, sets)).toEqual([
+      { delegateSet: 'showcase_field_ops_delegate', offList: ['showcase_auditor'] },
+    ]);
+  });
+
+  it('names none when the added set is on the list, or the delegate had no reach before', () => {
+    const before = distributedSetsOf(app(['showcase_contributor']), SHOWCASE, sets);
+    const onList = distributedSetsOf([...app(['showcase_contributor', 'showcase_manager'])], SHOWCASE, sets);
+    expect(delegatesLosingReach(before, onList, sets)).toEqual([]);
+    const outOfReach = distributedSetsOf(app(['showcase_auditor']), SHOWCASE, sets);
+    expect(delegatesLosingReach(outOfReach, [...outOfReach, { name: 'x', package: null }], sets)).toEqual([]);
+  });
+
+  it('judges the holder: the allowlisted name read from another package is off the list', () => {
+    const before = distributedSetsOf(app(['showcase_contributor']), SHOWCASE, sets);
+    const after = [...before, { name: 'showcase_manager', package: 'com.objectstack.organization-customization' }];
+    expect(delegatesLosingReach(before, after, sets)).toEqual([
+      { delegateSet: 'showcase_field_ops_delegate', offList: ['showcase_manager'] },
     ]);
   });
 });

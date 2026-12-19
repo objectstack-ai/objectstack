@@ -24,6 +24,10 @@
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// …and of these, which the page reaches through dynamic imports a Save path calls.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
@@ -41,6 +45,8 @@ const server = vi.hoisted(() => ({
   active: new Map<string, Record<string, unknown>>(),
   drafts: new Map<string, Record<string, unknown>>(),
   saves: 0,
+  /** The publish promotes the draft to the active row, as the real single-item publish does. */
+  promoteOnPublish: false,
 }));
 
 const mockClient = vi.hoisted(() => {
@@ -72,8 +78,15 @@ const mockClient = vi.hoisted(() => {
         // The pending draft as stored: the `draft` layer the server serves an
         // admitted author (objectstack#29814).
         draft: server.drafts.get(k(type, name)) ?? null,
-        // The PUBLISHED body's verdict — clean.
-        ...(eff ? { _diagnostics: { valid: true } } : {}),
+        // The PUBLISHED body's verdict — clean, save the advisory a host's
+        // read advisor adds to a body labelled `fixed`.
+        ...(eff
+          ? {
+              _diagnostics: eff.label === 'fixed'
+                ? { valid: true, warnings: [{ path: 'label', message: 'a host advisory on the saved body' }] }
+                : { valid: true },
+            }
+          : {}),
         editable: true,
         deletable: true,
         resettable: false,
@@ -94,7 +107,14 @@ const mockClient = vi.hoisted(() => {
       else server.active.set(k(type, name), body);
       return { type, name, item: body };
     }),
-    publish: vi.fn(async () => ({ success: true })),
+    publish: vi.fn(async (type: string, name: string) => {
+      const draft = server.drafts.get(k(type, name));
+      if (server.promoteOnPublish && draft) {
+        server.active.set(k(type, name), draft);
+        server.drafts.delete(k(type, name));
+      }
+      return { success: true };
+    }),
     reset: vi.fn(async () => ({})),
   };
 });
@@ -143,6 +163,7 @@ beforeEach(() => {
   server.active.clear();
   server.drafts.clear();
   server.saves = 0;
+  server.promoteOnPublish = false;
   for (const fn of Object.values(mockClient)) (fn as unknown as { mockClear: () => void }).mockClear();
   registerMetadataPreview('page', StubCanvas as never);
 });
@@ -212,6 +233,30 @@ describe('MetadataResourceEditPage — a served refusal reaches the canvas with 
         expect(canvasDiagnostics()).toContainEqual(
           expect.objectContaining({ path: REFUSAL.path, code: REFUSAL.code, severity: 'error' }),
         ),
+      { timeout: 8000 },
+    );
+  });
+});
+
+describe('MetadataResourceEditPage — after Save the verdict is the post-publish read\'s, without a reload', () => {
+  it('a warning the server serves on the saved body reaches the canvas once Save has published it', async () => {
+    server.promoteOnPublish = true;
+    server.active.set('page/home', PAGE);
+    renderEditor();
+    await screen.findByTestId('canvas-diagnostics', undefined, { timeout: 8000 });
+    await waitFor(() => expect(mockClient.layered).toHaveBeenCalled(), { timeout: 8000 });
+    expect(canvasDiagnostics().map((d) => d.message)).not.toContain('a host advisory on the saved body');
+
+    fireEvent.click(screen.getByRole('button', { name: 'fix the draft' }));
+    await waitFor(() => expect(screen.getByTestId('resource-save')).toBeEnabled(), { timeout: 8000 });
+    fireEvent.click(screen.getByTestId('resource-save'));
+
+    await waitFor(() => expect(mockClient.publish).toHaveBeenCalled(), { timeout: 8000 });
+    expect(server.active.get('page/home')?.label).toBe('fixed');
+    await waitFor(
+      () => expect(canvasDiagnostics()).toContainEqual(
+        expect.objectContaining({ message: 'a host advisory on the saved body', severity: 'warning' }),
+      ),
       { timeout: 8000 },
     );
   });

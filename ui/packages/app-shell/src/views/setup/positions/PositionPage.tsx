@@ -7,8 +7,12 @@
  * (`positionTabs.tsx`), each tab at its own address below the position.
  *
  * An own position, for a caller who may author, carries Edit and, under More,
- * Delete (which confirms with the head count). Nothing on this page opens
- * Studio (epic ruling of 2026-12-14).
+ * Delete (which confirms with the head count). An app's position the
+ * organization adjusted (objectstack#41800, ADR-0168 D3.2) is marked
+ * 「已调整」, and More offers 「对照应用默认」 (read-only) and, to a caller who
+ * may adjust it, 「恢复为应用默认」, which deletes the pair's
+ * `position_extension` row. Nothing on this page opens Studio (epic ruling of
+ * 2026-12-14).
  */
 
 import * as React from 'react';
@@ -26,12 +30,30 @@ import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { usePositionsCopy } from './positionsCopy.js';
-import { holderCountOf, isEditableSource, isEveryone, isGuest, type PositionSource, type ServedPosition } from './positionsModel.js';
-import { SourceBadge, positionLabelOf, usePositionSourceOf, usePositionsContext } from './positionsUi.js';
+import {
+  holderCountOf,
+  isEditableSource,
+  isEveryone,
+  isGuest,
+  supplementalSetName,
+  type PositionSource,
+  type ServedPosition,
+} from './positionsModel.js';
+import {
+  ADJUST_IO,
+  AdjustedBadge,
+  CompareWithAppDefaultDialog,
+  SourceBadge,
+  positionLabelOf,
+  setLabelOf,
+  positionAdjustState,
+  usePositionSourceOf,
+  usePositionsContext,
+} from './positionsUi.js';
 import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
-import { deletePosition, draftUnreadableSentence, refusalSentence } from './positionWrites.js';
+import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
 
@@ -40,6 +62,7 @@ function introOf(
   source: PositionSource,
   canWrite: boolean,
   c: ReturnType<typeof usePositionsCopy>['c'],
+  adjustable = false,
 ): string {
   if (isEveryone(position.name)) return c('page.intro.everyone');
   if (isGuest(position.name)) return c('page.intro.guest');
@@ -47,7 +70,7 @@ function introOf(
   // that it can change all of it: the read-only banner above says the opposite.
   const intro =
     source.kind === 'app'
-      ? c(canWrite ? 'page.intro.app' : 'page.intro.appReadOnly', { app: source.app })
+      ? c(adjustable ? 'page.intro.appAdjust' : canWrite ? 'page.intro.app' : 'page.intro.appReadOnly', { app: source.app })
       : source.kind === 'platform'
         ? c(canWrite ? 'page.intro.platform' : 'page.intro.platformReadOnly')
         : c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
@@ -80,6 +103,9 @@ export function PositionPage(): React.ReactElement {
   const sourceOf = usePositionSourceOf();
   const [editing, setEditing] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [comparing, setComparing] = React.useState(false);
+  const [restoring, setRestoring] = React.useState(false);
+  const [deleteSupplemental, setDeleteSupplemental] = React.useState(true);
   // objectstack#41585 — the sidebar's expand button leads the crumb row while
   // the sidebar is collapsed; placing it keeps the shell's corner fallback
   // from covering the crumbs.
@@ -112,6 +138,22 @@ export function PositionPage(): React.ReactElement {
   const count = holderCountOf(position);
   const tabs = tabsFor(position);
   const label = positionLabelOf(position);
+  const adjust = positionAdjustState(position, source, canWrite);
+  const adjustment = adjust.adjustment;
+  const adjusted = adjustment?.adjusted === true;
+  const supplemental = supplementalSetName(position.name);
+  const supplementalSet = data.setsByName.get(supplemental);
+  const supplementalPackage = typeof supplementalSet?._packageId === 'string' ? supplementalSet._packageId : null;
+  // S14: the supplemental set is offered for deletion when restoring leaves it
+  // used by no position (only this one ever names it).
+  const offerSupplementalDelete =
+    !!adjustment &&
+    adjustment.addedSets.some((a) => a.name === supplemental) &&
+    !!supplementalSet &&
+    !data.positions.some(
+      (p) => p.name !== position.name && Array.isArray(p._grantedPermissionSets) && (p._grantedPermissionSets as Array<{ name?: unknown }>).some((g) => g?.name === supplemental),
+    );
+  const showMore = editable || adjusted;
 
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="position-page" data-position={position.name}>
@@ -138,16 +180,19 @@ export function PositionPage(): React.ReactElement {
             {label}
           </h1>
           <SourceBadge source={source} />
+          {adjusted && <AdjustedBadge />}
           {count !== null && (
             <span className="text-sm text-muted-foreground" data-testid="position-page-people">
               {c('page.people', { n: count })}
             </span>
           )}
-          {editable && (
+          {showMore && (
             <div className="ml-auto flex items-center gap-1.5">
-              <Button size="sm" variant="outline" onClick={() => setEditing(true)} data-testid="position-edit">
-                {c('page.edit')}
-              </Button>
+              {editable && (
+                <Button size="sm" variant="outline" onClick={() => setEditing(true)} data-testid="position-edit">
+                  {c('page.edit')}
+                </Button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button size="sm" variant="outline" data-testid="position-more">
@@ -156,20 +201,36 @@ export function PositionPage(): React.ReactElement {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onSelect={() => setDeleting(true)}
-                    data-testid="position-delete"
-                  >
-                    {c('page.delete')}
-                  </DropdownMenuItem>
+                  {adjusted && adjustment && (
+                    <DropdownMenuItem onSelect={() => setComparing(true)} data-testid="position-compare">
+                      {c('page.compare')}
+                    </DropdownMenuItem>
+                  )}
+                  {adjusted && adjust.adjustable && (
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onSelect={() => setRestoring(true)}
+                      data-testid="position-restore"
+                    >
+                      {c('page.restore')}
+                    </DropdownMenuItem>
+                  )}
+                  {editable && (
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onSelect={() => setDeleting(true)}
+                      data-testid="position-delete"
+                    >
+                      {c('page.delete')}
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
           )}
         </div>
         <p className="mt-1 text-sm text-muted-foreground" data-testid="position-page-intro">
-          {introOf(position, source, canWrite, c)}
+          {introOf(position, source, canWrite, c, adjust.adjustable)}
         </p>
         <nav className="mt-3 flex gap-5 overflow-x-auto text-sm" data-testid="position-tabs">
           {tabs.map((tab) => (
@@ -205,6 +266,60 @@ export function PositionPage(): React.ReactElement {
       </div>
       {editing && (
         <PositionFormDialog mode="edit" position={position} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />
+      )}
+      {comparing && adjustment && (
+        <CompareWithAppDefaultDialog positionLabel={label} app={adjust.app} adjustment={adjustment} onClose={() => setComparing(false)} />
+      )}
+      {restoring && adjustment && adjust.appPackageId && (
+        <ConfirmWriteDialog
+          testId="position-restore-confirm"
+          title={c('restore.title', { position: label, app: adjust.app })}
+          body={[
+            adjustment.addedSets.length > 0 ? c('restore.dropAdded', { n: adjustment.addedSets.length }) : '',
+            adjustment.removedSets.length > 0 ? c('restore.bringBack', { n: adjustment.removedSets.length }) : '',
+            c('restore.effect', { who: count === null ? c('remove.whoUnknown') : c('remove.whoCount', { n: count }) }),
+          ]
+            .filter(Boolean)
+            .join('')}
+          confirm={c('restore.confirm')}
+          changes={{
+            added: adjustment.removedSets.map((s) => setLabelOf(data.setsByName, s)),
+            removed: adjustment.addedSets.map((s) => setLabelOf(data.setsByName, s.name)),
+          }}
+          onClose={() => setRestoring(false)}
+          onConfirm={async () => {
+            const outcome = await restoreAppDefault(client, ADJUST_IO, {
+              position: position.name,
+              appPackageId: adjust.appPackageId as string,
+              deleteSet:
+                offerSupplementalDelete && deleteSupplemental
+                  ? { name: supplemental, packageId: supplementalPackage ?? '' }
+                  : null,
+            });
+            if (outcome.kind === 'pending-draft') return c('write.pendingDraft');
+            if (outcome.kind === 'draft-unreadable') return draftUnreadableSentence(outcome.error, c);
+            if (outcome.kind === 'refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
+            if (outcome.kind === 'set-left') {
+              toast.warning(c('restore.setLeft', { set: setLabelOf(data.setsByName, supplemental), reason: refusalSentence(outcome.error) }));
+            } else {
+              toast.success(c('restore.done'));
+            }
+            await data.refresh();
+            return null;
+          }}
+        >
+          {offerSupplementalDelete && (
+            <label className="flex items-start gap-2 text-sm" data-testid="position-restore-delete-supplemental">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={deleteSupplemental}
+                onChange={(e) => setDeleteSupplemental(e.target.checked)}
+              />
+              {c('restore.deleteSet', { set: setLabelOf(data.setsByName, supplemental) })}
+            </label>
+          )}
+        </ConfirmWriteDialog>
       )}
       {deleting && (
         <ConfirmWriteDialog

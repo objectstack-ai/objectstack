@@ -274,6 +274,19 @@ describe('TestRunner — results carry the suite and scenario names the author w
     expect(result.scenarioName).toBe('Setup that cannot run');
   });
 
+  it('a failing step reports a plain message string, not the Error object (no doubled prefix, no stack)', async () => {
+    const [result] = await new TestRunner(new ThrowingAdapter()).runSuite({
+      name: 'Plain suite',
+      scenarios: [{ id: 'plain', name: 'Plain failure', steps: [step] }],
+    });
+
+    expect(result.passed).toBe(false);
+    expect(typeof result.error).toBe('string');
+    expect(result.error).not.toMatch(/^Error:/);
+    expect(result.error).not.toContain('\n    at ');
+    expect(result.steps[0].error).toBe(result.error);
+  });
+
   it('runScenario on a lone scenario names the scenario and no suite', async () => {
     const result = await new TestRunner(new StubAdapter({ ok: true })).runScenario(suite.scenarios[1]);
 

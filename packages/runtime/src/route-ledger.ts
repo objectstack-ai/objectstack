@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 161 rows.
+ * CENSUS (generated): this list holds 164 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -485,6 +485,28 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + "JS-SDK surface, for the flow clone door's reason: its caller is the Setup console's Clone on the permission-set page, which "
       + "calls the platform API directly; adding a client method reclassifies this row to `sdk`. Pinned in "
       + "`domains/permission-set-clone.test.ts` and over HTTP in `qa/dogfood/test/permission-set-clone-door.dogfood.test.ts`" },
+  // [ADR-0168 D3.1, #41795] The object default visibility door, mounted beside the clone door
+  // (`registerSecurityActivationRoutes`); before the mount all three answered 404 on the wire.
+  { route: 'GET /security/object-default-visibility', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D3.1 — every installed app\'s object, one entry each: `{ objects: [{ object, label, effective, appDefault, '
+      + 'adjusted, adjustable, reason?, unreadable?, package? }] }` (`domains/object-default-visibility.ts`). ⚑ `manage_metadata` '
+      + '(`metaWriteCapabilityVerdict`, for the read as for the write; only `isSystem` bypasses) and the walled catalog refusal under '
+      + '`isolated` / `group`, both 403; the domain-wide anonymous floor answers 401 first. The query set is closed and empty. NOT '
+      + 'JS-SDK surface: its caller is Setup\'s Access overview, which calls the platform API directly; adding a client method '
+      + 'reclassifies this row to `sdk`. Pinned in `domains/object-default-visibility.test.ts` and over HTTP in '
+      + '`object-default-visibility-door.http.pin.test.ts`' },
+  { route: 'GET /security/object-default-visibility/:object', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D3.1 — the row above, for one object: its entry, or 404 when no installed package ships it (its default '
+      + 'visibility is then its own declaration). Same authority, query set and caller as the row above' },
+  { route: 'PUT /security/object-default-visibility/:object', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D3.1 — set an installed app\'s object\'s default visibility. Body `{ sharingModel, confirmWidening? }`, '
+      + '`sharingModel` one of `private` / `public_read` / `public_read_write`, or `null` to restore the app\'s value. Writes ONE key, '
+      + '`sharingModel`, of the object extension row of the app\'s paired `.custom` package through the metadata protocol\'s '
+      + '`saveMetaItem` (the pending draft too, when one exists; ⛔ never publishes it); a value equal to the app\'s takes the key '
+      + 'off. A value wider than the app\'s without `confirmWidening: true` is 400 `VALIDATION_FAILED` on `confirmWidening`, nothing '
+      + 'saved; a platform object, a `controlled_by_parent` detail (the sentence names its master) or an object with no owner field '
+      + 'is 400 `VALIDATION_ERROR` with `reason`. After the write the object\'s sharing rules are reconciled (`reconciledRules`). '
+      + 'Same authority and caller as the GET rows above' },
 
   // ── keys ──────────────────────────────────────────────────────────────────
   { route: 'POST /keys', domain: '/keys', disposition: 'sdk', client: 'keys.create',

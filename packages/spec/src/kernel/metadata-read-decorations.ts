@@ -33,8 +33,11 @@
  *  - `_diagnostics` — the spec-validation verdict `decorateMetadataItem`
  *    spreads onto every `getMetaItem`/`getMetaItems` result. A second producer
  *    stamps the same key: view-container expansion records a name-collision
- *    rename warning (`stampRenameWarning`, `spec/ui/view.zod.ts`). Both are
- *    derived from the document, so neither belongs inside it.
+ *    rename warning (`stampRenameWarning`, `spec/ui/view.zod.ts`). A host's
+ *    read advisor is a third: the by-name, draft and layered reads fold its
+ *    advisories into `_diagnostics.warnings` (`IMetadataReadAdvisor`,
+ *    `@objectstack/spec/contracts`). All are derived from the document, so
+ *    none belongs inside it.
  *  - `_draft` — the preview badge added by draft reads. Draft-ness lives in the
  *    row's `state` column and the `mode` parameter, never in the body.
  *  - `_withheldFields` — on a served `object` read, the fields a disabled
