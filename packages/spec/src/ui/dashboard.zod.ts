@@ -16,7 +16,8 @@ import { ChartTypeSchema, ChartConfigSchema, type ChartType } from './chart.zod'
 import { ActionType } from './action.zod';
 import { navigationTargetRefusal } from './navigation-target';
 import { duplicateGlobalFilterNames, reservedDateRangeGlobalFilters } from './duplicate-global-filter-names';
-import { duplicateWidgetIds } from './duplicate-widget-ids';
+import { DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID, duplicateWidgetIds } from './duplicate-widget-ids';
+import { reportAtRestToleratedRule } from '../automation/at-rest-tolerance';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 // `AriaPropsSchema` is no longer imported here: `widgets[].aria` was retired
 // (#5010). The shape itself is NOT removed — it stays live on `page.aria` /
@@ -1719,6 +1720,11 @@ function refuseDuplicateGlobalFilterNames(globalFilters: readonly unknown[], ctx
  * id, and every reader that names a widget by its id (`targetWidgets`, the
  * translation keys, the designer's selection) met two widgets behind one name.
  *
+ * Refused at every strict parse; a body already installed or built is loaded
+ * past it with one finding per hit, because the rule reports through
+ * {@link reportAtRestToleratedRule} under its D3 entry's id, one of
+ * `AT_REST_TOLERATED_RULES` (ruling record 7859140568).
+ *
  * Attached to the array, not to the dashboard object, so the rule travels with
  * `DashboardSchema.shape.widgets` into any mirror that takes the slot by
  * reference, as {@link refuseDuplicateGlobalFilterNames} does. Predicate and
@@ -1727,7 +1733,10 @@ function refuseDuplicateGlobalFilterNames(globalFilters: readonly unknown[], ctx
  */
 function refuseDuplicateWidgetIds(widgets: readonly unknown[], ctx: z.RefinementCtx): void {
   for (const duplicate of duplicateWidgetIds(widgets)) {
-    ctx.addIssue({ code: 'custom', path: [duplicate.indexes[1]!, 'id'], message: duplicate.message });
+    reportAtRestToleratedRule(ctx, DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID, {
+      path: [duplicate.indexes[1]!, 'id'],
+      message: duplicate.message,
+    });
   }
 }
 

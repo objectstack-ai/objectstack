@@ -13,13 +13,25 @@
  * and nothing tells the author which.
  *
  * Read by `DashboardSchema`'s `widgets` refinement (`dashboard.zod.ts`), so
- * every door that parses a dashboard refuses the pair: `defineStack`,
- * `os validate`, `os build` and the dashboard save and publish door.
+ * every door that parses a dashboard strictly refuses the pair: `defineStack`,
+ * `os validate`, `os build` and the dashboard save and publish door. A body
+ * already installed or built is loaded past it with one finding per hit: the
+ * rule is one of `AT_REST_TOLERATED_RULES`, under
+ * {@link DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID} (ruling record 7859140568).
  *
  * Scope: ONE dashboard's own `widgets` array. Widgets carry no nested widget
  * list, so the array is the whole id space of a dashboard; two dashboards may
  * reuse an id.
  */
+
+/**
+ * The rule's id in `AT_REST_TOLERATED_RULES`: the id of its D3 semantic
+ * migration entry (`ui-dashboard-widget-duplicate-id-refused`), so a finding,
+ * the upgrade guide and the stored preview share one name. Declared here, not
+ * in the at-rest module, so it stays off the public export list; the at-rest
+ * module imports it.
+ */
+export const DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID = 'ui-dashboard-widget-duplicate-id-refused' as const;
 
 /** One widget id that a dashboard's `widgets` array declares more than once. */
 export interface DuplicateWidgetId {
