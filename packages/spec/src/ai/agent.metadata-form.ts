@@ -84,7 +84,7 @@ export const agentForm = defineMetadataForm({
           helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type.",
           fields: [
             { field: 'object', label: 'Object', widget: 'ref:object', helpText: 'The object whose records a run writes its answer to.' },
-            { field: 'field', label: 'Field', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES], helpText: 'The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields of those types.' },
+            { field: 'field', label: 'Field', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES], helpText: 'The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields.' },
           ],
         },
       ],
