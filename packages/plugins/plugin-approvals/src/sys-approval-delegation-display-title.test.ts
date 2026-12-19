@@ -13,17 +13,19 @@
  * A renderer honouring the order therefore drew the raw id as the record
  * page's H1.
  *
- * The object now points at `display_title`, a text formula over the columns
- * `titleFormat` names. Through the real engine this file asserts:
+ * The object now points at `display_title`, a text formula that names the
+ * two PEOPLE — each user's `name`, or `email` where it is blank — read one hop
+ * through each `sys_user` lookup, not their raw ids (#40933: the header, the
+ * create toast, the activity line and the phone card all read this title).
+ * Through the real engine and the real `sys_user` this file asserts:
  *
  *  1. the body the registry holds after registration names `display_title`;
- *  2. a seeded row's H1 is the `titleFormat` text, not the id, and the
- *     server-side accessor (`resolveRecordTitle`) agrees;
+ *  2. a seeded row's H1 is "Delegator Name → Delegate Name", not either id,
+ *     and the server-side accessor (`servedRecordTitle`) agrees;
  *  3. a row missing a title column is refused by the write path, so the
- *     formula never sees a NULL part (the sibling of #20015's nullable legs:
- *     here every title column is required);
- *  4. the formula reads exactly the columns `titleFormat` names, on this row
- *     only, each required and none withheld from a reader of the row;
+ *     formula never sees a NULL part (every title column is required);
+ *  4. the formula reads the two users only through the hop, and only columns
+ *     `sys_user` declares; a blank name falls back to the email;
  *  5. the formula adds no stored column, and no search companion column
  *     either — not even where pinyin search provisions one (a formula is
  *     never a companion source).
@@ -34,66 +36,32 @@ import {
   ObjectQL,
   SEARCH_COMPANION_FIELD,
   provisionSearchCompanion,
-  resolveRecordTitle,
+  servedRecordTitle,
   resolveSearchCompanionSources,
 } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveDisplayField } from '@objectstack/spec/data';
+import { SysUser } from '@objectstack/platform-objects';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
-/**
- * The `titleFormat` template each object declared before the ruling of record
- * on #29007 (6574393684, letter B) retired it: an object definition that
- * declares one is refused at the metadata save gate and by `os validate`, so
- * the object no longer carries it. Kept here as the reference text the title
- * has to reproduce — the text the template drew — not as a title resolver.
- */
-const RETIRED_TITLE_TEMPLATES: Readonly<Record<string, string>> = {
-  sys_approval_delegation: '{delegator_id} → {delegate_id}',
-};
-
 const SYS = { context: { isSystem: true } } as any;
 const OBJECT = 'sys_approval_delegation';
-
-/** The `titleFormat` source: the parsed schema carries it as an envelope. */
-function titleFormatSource(schema: unknown): string {
-  const tf = RETIRED_TITLE_TEMPLATES[(schema as { name: string }).name];
-  const source = typeof tf === 'string' ? tf : (tf as { source?: unknown })?.source;
-  if (typeof source !== 'string') throw new Error(`titleFormat carries no template source: ${JSON.stringify(tf)}`);
-  return source;
-}
-
-/**
- * The H1 a `titleFormat`-first renderer draws: each `{field}` placeholder
- * substituted with the row's value. It is the reference the formula has to
- * reproduce, not a second title resolver.
- */
-function renderTitleFormat(schema: unknown, row: Record<string, unknown>): string {
-  return titleFormatSource(schema).replace(/\{\{?\s*([a-zA-Z0-9_.]+)\s*\}?\}/g, (_m, key: string) => String(row[key] ?? ''));
-}
-
-/** The columns `titleFormat` names. */
-function titleFormatColumns(schema: unknown): string[] {
-  return [...titleFormatSource(schema).matchAll(/\{\{?\s*([a-zA-Z0-9_.]+)\s*\}?\}/g)].map((m) => m[1]).sort();
-}
 
 /** Every `record.<path>` the `display_title` expression reads, as written. */
 function formulaReads(schema: { fields: Record<string, any> }): string[] {
   const source = schema.fields.display_title?.expression?.source;
   if (typeof source !== 'string') throw new Error('display_title carries no expression source');
-  return [...source.matchAll(/record\.([A-Za-z_][A-Za-z0-9_.]*)/g)].map((m) => m[1]).sort();
-}
-
-/** The stored row as a hook body holds it: no formula value on it. */
-function storedOnly(row: Record<string, unknown>): Record<string, unknown> {
-  const { display_title: _omit, ...rest } = row;
-  return rest;
+  return [...new Set([...source.matchAll(/record\.([A-Za-z_][A-Za-z0-9_.]*)/g)].map((m) => m[1]))].sort();
 }
 
 describe('[#20044] sys_approval_delegation resolves a real record title under ADR-0079 order', () => {
   let engine: ObjectQL;
   let driver: SqlDriver;
+  let alice: string;
+  let bob: string;
+  const user = async (name: string, email: string): Promise<string> =>
+    String((await engine.insert('sys_user', { name, email }, SYS)).id);
 
   beforeAll(async () => {
     engine = new ObjectQL();
@@ -104,11 +72,14 @@ describe('[#20044] sys_approval_delegation resolves a real record title under AD
     });
     engine.registerDriver(driver, true);
     await engine.init();
+    engine.registry.registerObject(SysUser as any, 'com.objectstack.test.20044');
     engine.registry.registerObject(SysApprovalDelegation as any, 'com.objectstack.test.20044');
     await engine.syncSchemas();
     // A real `single` install's Default Organization: the system writes below
     // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
     await installDefaultOrganization(engine);
+    alice = await user('Alice Liddell', 'alice@example.com');
+    bob = await user('Bob Kinney', 'bob@example.com');
   });
 
   afterAll(async () => {
@@ -124,23 +95,33 @@ describe('[#20044] sys_approval_delegation resolves a real record title under AD
     expect(registered.fields.display_title?.returnType).toBe('text');
   });
 
-  it('the H1 is "{delegator_id} → {delegate_id}", not the id', async () => {
+  it('the H1 names the delegator and the delegate, not their ids', async () => {
     const registered = engine.registry.getObject(OBJECT) as any;
-    const created = await engine.insert(OBJECT, { delegator_id: 'usr_alice', delegate_id: 'usr_bob' }, SYS);
-    // The write response carries the title too (read-your-write).
-    expect(created.display_title).toBe('usr_alice → usr_bob');
+    const created = await engine.insert(OBJECT, { delegator_id: alice, delegate_id: bob }, SYS);
+    // The write response carries the title too (read-your-write): the create toast.
+    expect(created.display_title).toBe('Alice Liddell → Bob Kinney');
     const row = await engine.findOne(OBJECT, { where: { id: created.id } }, SYS);
     expect(row).not.toBeNull();
 
     const h1 = row![resolveDisplayField(registered)!];
-    expect(h1).toBe('usr_alice → usr_bob');
-    expect(h1).not.toBe(row!.id);
-    expect(h1).toBe(renderTitleFormat(SysApprovalDelegation, row!));
-    expect(resolveRecordTitle(registered, storedOnly(row!))).toBe('usr_alice → usr_bob');
+    expect(h1).toBe('Alice Liddell → Bob Kinney');
+    for (const id of [row!.id, alice, bob]) expect(h1).not.toContain(String(id));
+    // The row still holds the foreign KEYS; only the title reads through them.
+    expect(row!.delegator_id).toBe(alice);
+    expect(row!.delegate_id).toBe(bob);
+    expect(servedRecordTitle(registered, row!)).toBe('Alice Liddell → Bob Kinney');
+  });
+
+  it('a user whose stored name is blank is named by their email', async () => {
+    // `name` is required at the write door, so a nameless user is a row written past it.
+    const nameless = await user('Placeholder', 'no-name@example.com');
+    await driver.getKnex()('sys_user').where({ id: nameless }).update({ name: '  ' });
+    const created = await engine.insert(OBJECT, { delegator_id: alice, delegate_id: nameless }, SYS);
+    expect(created.display_title).toBe('Alice Liddell → no-name@example.com');
   });
 
   it('a row missing a title column is refused, so the formula never sees a NULL part', async () => {
-    for (const [omit, keep] of [['delegator_id', { delegate_id: 'usr_bob' }], ['delegate_id', { delegator_id: 'usr_alice' }]] as const) {
+    for (const [omit, keep] of [['delegator_id', { delegate_id: bob }], ['delegate_id', { delegator_id: alice }]] as const) {
       await expect(engine.insert(OBJECT, keep, SYS)).rejects.toMatchObject({
         code: 'VALIDATION_FAILED',
         fields: expect.arrayContaining([expect.objectContaining({ field: omit, code: 'required' })]),
@@ -148,18 +129,18 @@ describe('[#20044] sys_approval_delegation resolves a real record title under AD
     }
   });
 
-  it('the formula reads exactly the titleFormat columns, on this row, each required and none withheld', () => {
+  it('the formula reads both users only through the hop, and only columns sys_user declares', () => {
     const fields = SysApprovalDelegation.fields as Record<string, any>;
-    const reads = formulaReads(SysApprovalDelegation as any);
-    // One level deep: a dotted path would read a looked-up record's field.
-    expect(reads).toEqual(titleFormatColumns(SysApprovalDelegation));
-    for (const column of reads) {
-      expect(fields[column], column).toBeDefined();
+    // Neither id is read bare: a bare read beside a traversal is refused.
+    expect(formulaReads(SysApprovalDelegation as any)).toEqual([
+      'delegate_id.email', 'delegate_id.name', 'delegator_id.email', 'delegator_id.name',
+    ]);
+    const userFields = (SysUser as any).fields;
+    for (const column of ['delegator_id', 'delegate_id']) {
+      expect(fields[column].reference, column).toBe('sys_user');
       expect(fields[column].required, column).toBe(true);
-      expect(fields[column].hidden ?? false, column).toBe(false);
-      expect(fields[column].requiredPermissions ?? [], column).toEqual([]);
-      expect(fields[column].maskingRule, column).toBeUndefined();
     }
+    for (const column of ['name', 'email']) expect(userFields[column], `sys_user.${column}`).toBeDefined();
   });
 
   it('adds no stored column: the formula is computed on read', async () => {
