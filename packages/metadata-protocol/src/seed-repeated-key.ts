@@ -155,13 +155,15 @@ export function repeatedSeedKeyRefusal(
  * record of the key is judged as if it were not there. A dry run reads no
  * rows, so there an earlier `update` record never holds its key, and such a
  * pair is reported by the real load alone. A record of a source ahead of this
- * load holds its key whether or not its own load has written its row (that
- * load is not this one: an `update` of it may find no row yet, or it may not
- * have run in this organization), so the later record is refused either way,
- * and the message says so. The sources ahead are first judged among
- * themselves, in list order, as one load of them would judge them: a record
- * refused there holds no key ({@link SeedLoadKeys.check}). Only literal keys
- * are read (an expression key is that source's load's to judge).
+ * load holds its key only where its value landed: the row its key finds, in
+ * the rows this load read (its organization's), holds that record's values.
+ * An `update` ahead that found no row, a source ahead that never seeded this
+ * organization, or a row holding another value holds nothing; a dry run reads
+ * no rows, so there no record ahead holds its key. The sources ahead are also
+ * judged among themselves, in list order, as one load of them would judge
+ * them: a record refused there holds no key ({@link SeedLoadKeys.check}).
+ * Only literal keys are read (an expression key is that source's load's to
+ * judge).
  */
 
 /** One later record's clash with an earlier writing record of the same key. */
@@ -308,8 +310,13 @@ export class SeedLoadKeys {
     return position;
   }
 
-  check(slot: string, claim: SeedWriteClaim, differs: SeedColumnValuesDiffer): SeedCrossDatasetConflict | undefined {
-    for (const first of this.liveClaims(slot, claim.masked, differs)) {
+  check(
+    slot: string,
+    claim: SeedWriteClaim,
+    differs: SeedColumnValuesDiffer,
+    landed: (ahead: SeedWriteClaim) => boolean = () => true,
+  ): SeedCrossDatasetConflict | undefined {
+    for (const first of this.liveClaims(slot, claim.masked, differs, landed)) {
       if (first.dataset === claim.dataset) continue;
       // [#42086] Two sources are judged too; the earlier in load order stays.
       const crossSource = first.ahead === true || first.source !== claim.source;
@@ -331,13 +338,25 @@ export class SeedLoadKeys {
    * judged among themselves first, in list order, as one load of them would
    * judge them: a record refused there (another source ahead of it, or an
    * earlier dataset of its own source, gives the key another value) holds no
-   * key. `masked` is the object's masked set (the slot names one object), so
-   * a masked column is compared between two sources only, as in a load.
+   * key. And a record ahead holds its key only where its value landed:
+   * `landed` answers whether the row its key finds, in the rows this load
+   * read (its organization's), holds that record's values. An `update` ahead
+   * that found no row, a source ahead that never seeded this organization, or
+   * a row still holding another value holds nothing, so the later record is
+   * judged as the replay judges it. `masked` is the object's masked set (the
+   * slot names one object), so a masked column is compared between two
+   * sources only, as in a load.
    */
-  private liveClaims(slot: string, masked: ReadonlySet<string>, differs: SeedColumnValuesDiffer): SeedWriteClaim[] {
+  private liveClaims(
+    slot: string,
+    masked: ReadonlySet<string>,
+    differs: SeedColumnValuesDiffer,
+    landed: (ahead: SeedWriteClaim) => boolean,
+  ): SeedWriteClaim[] {
     const live: SeedWriteClaim[] = [];
     for (const candidate of this.claimsBySlot.get(slot) ?? []) {
       if (candidate.ahead === true) {
+        if (!landed(candidate)) continue;
         const refused = live.some((first) => first.dataset !== candidate.dataset
           && clashingColumns(first, candidate, first.source !== candidate.source, masked, differs).length > 0);
         if (refused) continue;
@@ -367,7 +386,8 @@ function sourceLabel(source: string | undefined): string {
  * settle. Reported in the load result; the record is not written. Only
  * compared columns are named, and a masked one by its name alone, so a masked
  * column's value never reaches the text or `attemptedValue`. Two sources are
- * named both (#42086).
+ * named both (#42086), and then only this load's value is printed: the other
+ * source is named by its package, record and column, never its values.
  */
 export function crossDatasetSeedKeyRefusal(
   objectName: string,
@@ -384,7 +404,11 @@ export function crossDatasetSeedKeyRefusal(
   const clashes = conflict.columns
     .map(({ column, firstValue, laterValue, masked }) => masked
       ? `'${column}' (a masked column: two different values, not shown)`
-      : `'${column}' (${JSON.stringify(laterValue)} here, ${JSON.stringify(firstValue)} there)`)
+      : conflict.crossSource
+        // [#42086] Across two sources only this load's value is printed: the
+        // other package's values are not this load's to show.
+        ? `'${column}' (${JSON.stringify(laterValue)} here, another value there)`
+        : `'${column}' (${JSON.stringify(laterValue)} here, ${JSON.stringify(firstValue)} there)`)
     .join(', ');
   const firstColumn = conflict.columns[0];
   const shared = {
@@ -424,11 +448,7 @@ export function crossDatasetSeedKeyRefusal(
       `Two packages' seed data write the row that key finds, so every load would write it twice, once with each ` +
       `value. The value of ${there} stays: it stands earlier in this environment's load order (the configured ` +
       `apps in their order, then the installed packages), and a restart or a configuration reorder that puts the ` +
-      `two the other way round keeps the other value once, then stays.` +
-      (conflict.firstAhead
-        ? ` This record is refused whether or not that record's own load has written its row here yet.`
-        : '') +
-      ` Keep one value: one of the two packages ` +
+      `two the other way round keeps the other value once, then stays. Keep one value: one of the two packages ` +
       `stops setting the column on this record, gives it the same value, or makes its dataset 'ignore'. data[n] ` +
       `is the dataset's position in this load's list of datasets, counted from 0.`,
   };

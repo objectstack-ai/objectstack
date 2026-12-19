@@ -59,7 +59,7 @@ import { SeedDatasetFiles, type SeedFileClaims } from './seed-files.js';
 import type { SeedLandingResult } from './seed-applied-landed.js';
 // [#41938] A record that repeats the key of an earlier record of its dataset.
 import {
-  SeedDatasetKeys, SeedLoadKeys, aheadSeedClaims, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedDatasetsAhead, seedLoadKeySlot,
+  SeedDatasetKeys, SeedLoadKeys, aheadSeedClaims, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedDatasetsAhead, seedLiteralsComparable, seedLoadKeySlot,
   type SeedWriteClaim,
 } from './seed-repeated-key.js';
 
@@ -2376,6 +2376,25 @@ export class SeedLoaderService implements ISeedLoaderService {
         comparands.temporal.get(column),
       );
     /**
+     * [#42086] L2 S4: whether a record of a source ahead landed in the rows this
+     * load read (its organization's, before this dataset wrote): the row its
+     * key finds exists and holds the record's literal values in every column
+     * the cross-dataset compare reads (masked columns aside: their stored form
+     * is masked). One that did not land holds no key. A dry run reads no rows.
+     */
+    const crossDatasetAheadLanded = (ahead: SeedWriteClaim): boolean => {
+      if (existingRecords === undefined) return false;
+      const row = existingRecords.get(this.externalIdKey(ahead.authored, externalId));
+      if (row === undefined || row === null) return false;
+      for (const [column, value] of Object.entries(ahead.authored)) {
+        if (keyFields.has(column) || crossDatasetUncompared.has(column) || ahead.uncompared.has(column)) continue;
+        if (crossDatasetMasked.has(column) || !seedLiteralsComparable(value, value)) continue;
+        if (!Object.prototype.hasOwnProperty.call(row, column)) continue;
+        if (crossDatasetDiffers(column, value, row[column])) return false;
+      }
+      return true;
+    };
+    /**
      * [#41986] Each record's key slot and claim, kept by `noteCrossDatasetKey`
      * only once the record wrote or matched its row.
      */
@@ -2647,7 +2666,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           locale: dataset.locale as string[] | undefined,
         };
         const conflict = crossDatasetSlot !== undefined && crossDatasetClaim !== undefined
-          ? this.seedLoadKeys.check(crossDatasetSlot, crossDatasetClaim, crossDatasetDiffers)
+          ? this.seedLoadKeys.check(crossDatasetSlot, crossDatasetClaim, crossDatasetDiffers, crossDatasetAheadLanded)
           : undefined;
         if (conflict !== undefined) {
           errored++;

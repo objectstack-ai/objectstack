@@ -492,7 +492,8 @@ function crossPackageClashes(stack: AnyRec): SeedRepeatedKeyFinding[] {
           const clashes = columns
             .map((column) => masked.has(column)
               ? `'${column}' (a masked column: two different values, not shown)`
-              : `'${column}' (${JSON.stringify(record[column])} here, ${JSON.stringify(first.record[column])} there)`)
+              // Across two packages only this record's value is printed, as at the load.
+              : `'${column}' (${JSON.stringify(record[column])} here, another value there)`)
             .join(', ');
           const there = `${first.label} data[${first.di}].records[${first.ri}] (a '${first.mode}' dataset)`;
           findings.push({

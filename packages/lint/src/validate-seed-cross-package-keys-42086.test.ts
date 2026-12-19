@@ -70,7 +70,8 @@ describe('[#42086] seed-record-key-repeated across two packages of one compositi
     expect(finding.path).toBe('packages[1].manifest.data[0].records[0].n');
     expect(finding.message).toContain(`of package '${ADDON}' data[0]`);
     expect(finding.message).toContain(`of package '${BASE}' data[0].records[0] (a 'upsert' dataset)`);
-    expect(finding.message).toContain(`'n' (20 here, 10 there)`);
+    expect(finding.message).toContain(`'n' (20 here, another value there)`);
+    expect(finding.message).not.toContain('10 there');
     expect(finding.message).toContain(`keeps the value of package '${BASE}'`);
     expect(perPackageOf(composed).map(findingsOf)).toEqual([[], []]);
   });
