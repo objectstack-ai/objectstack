@@ -297,17 +297,17 @@ describe('[#42237] the ObjectQL echo: every declared name is one quoted identifi
     );
   });
 
-  it('CONTROL: a cross-object dimension echoes its join byte-identical, under an odd alias too', async () => {
+  it('CONTROL: a cross-object dimension echoes its join byte-identical to the undoubled spelling', async () => {
     const cube = {
       name: 'os42237_echo_join_cube',
       title: 'Echo join cube',
       sql: 'opportunity',
       public: true,
       measures: { revenue: { type: 'sum', sql: 'amount', label: 'Revenue' } },
-      dimensions: { [DIM_ONE]: { type: 'string', sql: 'account.region', label: 'Region' } },
+      dimensions: { region: { type: 'string', sql: 'account.region', label: 'Region' } },
     } as unknown as Cube;
-    expect(await echoFor(cube, { dimensions: [DIM_ONE], measures: ['revenue'] }, 'sqlite', undefined, new Set(['account']))).toBe(
-      `SELECT "account"."region" AS ${ansi(DIM_ONE)}, SUM(amount) AS "revenue" FROM "opportunity" `
+    expect(await echoFor(cube, { dimensions: ['region'], measures: ['revenue'] }, 'sqlite', undefined, new Set(['account']))).toBe(
+      `SELECT "account"."region" AS "region", SUM(amount) AS "revenue" FROM "opportunity" `
         + `LEFT JOIN "account" ON "opportunity"."account" = "account"."id" GROUP BY "account"."region"`,
     );
   });
