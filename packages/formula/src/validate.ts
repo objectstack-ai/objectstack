@@ -584,19 +584,14 @@ function dateNumberFieldOrdering(
   // fields typed: only a date-number ordering is taken from it. No date field
   // is typed there, so it names none (`reference` absent; the sentence says
   // "a date").
-  // [#40820 N1] Asked behind a maskable mismatch too, as the field spelling
-  // is (`record.title > 5 && timestamp(record.picked_up_at) > record.amount`
-  // answered the warning alone where `record.title > 5 && record.due_date >
-  // record.amount` answers the ordering): there every field but the numbers
-  // is `dyn`, so the mismatch met first does not mask the ordering after it.
   // [#40820 N2] Where the bare names are shadowed and the ordering still
   // stands, no bare name decides it (a call answers a Timestamp or faults,
   // whatever its argument holds): it takes the record-root outcome (#34946),
   // as `record.picked_up_at > record.amount` does, not the unproven bare
   // name's.
-  if (maskable) {
+  if (!mismatch) {
     const asked = Object.fromEntries(
-      Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, !mismatch && t !== 'timestamp' ? t : 'dyn']),
+      Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? 'dyn' : t]),
     );
     const allBare = scope === 'flattened' ? new Set(Object.keys(celFieldTypes)) : undefined;
     for (const as of ['double', 'int'] as const) {
