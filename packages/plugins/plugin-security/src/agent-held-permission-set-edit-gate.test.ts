@@ -39,9 +39,16 @@ interface World {
   findThrows?: boolean;
 }
 
+/** The double's WHERE: a scalar equality or `$in`, and nothing else — any other operator is refused, never guessed. */
 const matches = (row: Row, where: Record<string, unknown>): boolean =>
   Object.entries(where).every(([k, v]) => {
-    if (v && typeof v === 'object' && Array.isArray((v as any).$in)) return (v as any).$in.includes(row[k]);
+    if (v !== null && typeof v === 'object') {
+      const ops = Object.keys(v);
+      if (ops.length !== 1 || ops[0] !== '$in' || !Array.isArray((v as any).$in)) {
+        throw new Error(`test double: unsupported WHERE operator at '${k}': ${JSON.stringify(v)}`);
+      }
+      return (v as any).$in.includes(row[k]);
+    }
     return row[k] === v;
   });
 
