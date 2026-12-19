@@ -864,6 +864,43 @@ describe('[#42203] the tab set and the intro by position kind', () => {
 });
 
 /**
+ * objectstack#42248 — the Permission sets tab's empty line, by the position's
+ * kind. The platform administrator can always access everything, so with no
+ * set named its line says that, never that its holders only have what
+ * everyone has; an ordinary position with no sets keeps that line.
+ */
+describe('[#42248] the empty Permission sets line by position kind', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  // An admin-created position nobody has given a set yet.
+  const OWN_EMPTY: ServedPosition = { name: 'support_lead', label: '客服主管', _packageId: CUSTOM, _holderCount: 0 };
+  const empty = () => screen.getByTestId('position-sets-empty').textContent;
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    it(`the platform administrator says it can access everything, an ordinary position keeps the generic line (${locale})`, async () => {
+      held.locale = locale;
+      expect(copy['sets.emptyPlatformAdmin']).not.toBe(copy['sets.empty']);
+      catalog.positions = [...POSITIONS, PLATFORM_ADMIN, OWN_EMPTY];
+      const view = await mount('/platform_admin/sets');
+      expect(empty()).toBe(copy['sets.emptyPlatformAdmin']);
+      expect(screen.queryByText(copy['sets.empty'])).toBeNull();
+      view.unmount();
+
+      for (const name of ['org_admin', 'support_lead']) {
+        const ordinary = await mount(`/${name}/sets`);
+        expect(empty(), name).toBe(copy['sets.empty']);
+        ordinary.unmount();
+      }
+    });
+  }
+});
+
+/**
  * objectstack#41585 — inside the shell with the sidebar collapsed, the
  * position page's crumb row leads with the sidebar's expand button, so the
  * shell's corner fallback (which takes no room) stays away from the crumbs.
