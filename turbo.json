@@ -602,6 +602,7 @@
         "$TURBO_ROOT$/packages/rest/src/**",
         "$TURBO_ROOT$/packages/runtime/src/**",
         "$TURBO_ROOT$/packages/metadata-protocol/src/**",
+        "$TURBO_ROOT$/packages/objectql/src/**",
         "$TURBO_ROOT$/packages/plugins/*/src/**"
       ]
     },

@@ -9,9 +9,15 @@
  * grant (#41447), optionally with what every member has on top.
  *
  * A read-only summary of the SERVER's answer (`positionWhat.ts`): ⛔ no
- * client-side union of sets (ruling 6416233738 Q1, ADR-0131 D4). It offers
- * no write, so the read-only admin sees the same tab; the page says once that
- * they may view but not change.
+ * client-side union of sets (ruling 6416233738 Q1, ADR-0131 D4). The read-only
+ * admin sees the same tab; the page says once that they may view but not
+ * change.
+ *
+ * On an app's position a caller may adjust (objectstack#41800, S11), the tab
+ * offers 「添加权限」 (`SinglePermissionFlow`) and lists the single
+ * permissions the position's supplemental set holds, each with 「移除」;
+ * removing the last one drops the set's reference from the position and then
+ * deletes the set (`removeSinglePermission`).
  */
 
 import * as React from 'react';
@@ -24,7 +30,13 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { overviewRows, type ServedObject } from '../accessOverview/accessOverviewModel.js';
 import { usePositionsCopy } from './positionsCopy.js';
 import { isAudienceAnchor } from './positionsModel.js';
-import { setLabelOf, usePositionsContext } from './positionsUi.js';
+import { ADJUST_IO, setLabelOf, usePositionAdjust, usePositionsContext } from './positionsUi.js';
+import { SinglePermissionFlow } from './AddPermissionSetDialog.js';
+import { refusalSentence, removeSinglePermission } from './positionWrites.js';
+import { singlePermissionsOf, supplementalSetName } from './positionsModel.js';
+import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { toast } from 'sonner';
+import { Plus } from 'lucide-react';
 import type { PositionTabProps } from './positionTabs.js';
 import {
   PLATFORM_ADMIN_POSITION,
@@ -46,7 +58,7 @@ type Read =
   | { state: 'unserved' }
   | { state: 'failed'; message: string };
 
-export function PositionWhatTab({ position }: PositionTabProps): React.ReactElement {
+export function PositionWhatTab({ position, source }: PositionTabProps): React.ReactElement {
   const { c } = usePositionsCopy();
   const { data } = usePositionsContext();
   const adapter = useAdapter() as ObjectStackAdapter | null;
@@ -54,6 +66,14 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
   const [includeEveryone, setIncludeEveryone] = React.useState(false);
   const [read, setRead] = React.useState<Read>({ state: 'loading' });
   const [attempt, setAttempt] = React.useState(0);
+  const [adding, setAdding] = React.useState(false);
+  const [removingObject, setRemovingObject] = React.useState<string | null>(null);
+  const adjust = usePositionAdjust(position, source);
+  const metadataClient = useMetadataClient();
+  const supplemental = supplementalSetName(position.name);
+  const supplementalSet = data.setsByName.get(supplemental);
+  const singles =
+    adjust.adjustment?.addedSets.some((a) => a.name === supplemental) && supplementalSet ? singlePermissionsOf(supplementalSet) : [];
   const { items: objectItems } = useMetadataType('object');
   // The capability labels Setup's permission-set page shows (`GET /meta/capability`).
   const { items: capabilityItems } = useMetadataType('capability');
@@ -125,9 +145,73 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
           {c('what.includeEveryone')}
         </label>
       ) : null}
-      <span className="text-xs text-muted-foreground sm:ml-auto">{c('what.readOnlyHint')}</span>
+      {adjust.adjustable ? (
+        <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => setAdding(true)} data-testid="position-single-add">
+          <Plus className="mr-1.5 h-4 w-4" />
+          {c('single.add')}
+        </Button>
+      ) : (
+        <span className="text-xs text-muted-foreground sm:ml-auto">{c('what.readOnlyHint')}</span>
+      )}
     </div>
   );
+
+  async function removeSingle(object: string) {
+    if (!adjust.appPackageId || !supplementalSet) return;
+    setRemovingObject(object);
+    try {
+      const outcome = await removeSinglePermission(metadataClient, ADJUST_IO, {
+        position: position.name,
+        appPackageId: adjust.appPackageId,
+        set: { name: supplemental, packageId: typeof supplementalSet._packageId === 'string' ? supplementalSet._packageId : '' },
+        object,
+      });
+      const objectName = objectLabels.get(object) ?? object;
+      if (outcome.kind === 'published') toast.success(c('single.removed', { object: objectName }));
+      else if (outcome.kind === 'set-pending-draft') toast.error(c('single.pendingDraft'));
+      else if (outcome.kind === 'set-left')
+        toast.warning(c('single.setLeft', { set: setLabelOf(data.setsByName, supplemental), reason: refusalSentence(outcome.error) }));
+      else toast.error(c('write.failed', { reason: refusalSentence(outcome.error) }));
+      await data.refresh();
+    } finally {
+      setRemovingObject(null);
+    }
+  }
+
+  const singleSection =
+    singles.length > 0 ? (
+      <section className="space-y-1.5 rounded-md border p-3" data-testid="position-single-section">
+        <h3 className="text-xs font-semibold text-muted-foreground">
+          {c('single.section')} · {setLabelOf(data.setsByName, supplemental)}
+        </h3>
+        <ul className="divide-y text-sm">
+          {singles.map((single) => (
+            <li key={single.object} className="flex items-center gap-2 py-1.5" data-testid="position-single-row" data-object={single.object}>
+              <span className="min-w-0 flex-1">
+                <span className="font-medium">{objectLabels.get(single.object) ?? single.object}</span>
+                <span className="text-muted-foreground">
+                  {' · '}
+                  {single.ops.map((op) => c(`single.op.${op}` as const)).join(c('ops.sep'))}
+                  {single.scope ? ` · ${c(scopeCopyKey(single.scope))}` : ''}
+                </span>
+              </span>
+              {adjust.adjustable && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  disabled={removingObject !== null}
+                  onClick={() => void removeSingle(single.object)}
+                  data-testid="position-single-remove"
+                >
+                  {c('single.remove')}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
 
   let body: React.ReactNode;
   if (position.name === PLATFORM_ADMIN_POSITION) {
@@ -174,6 +258,7 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
   return (
     <div className="space-y-3" data-testid="position-tab-what">
       {toolbar}
+      {singleSection}
       {body}
       {read.state === 'ready' && read.value.objects.length > 0 ? (
         <p className="text-xs text-muted-foreground">{c('what.rulesNote')}</p>
@@ -186,6 +271,14 @@ export function PositionWhatTab({ position }: PositionTabProps): React.ReactElem
         />
       ) : null}
       <p className="pt-1 text-xs text-muted-foreground">{c('what.personNote')}</p>
+      {adding && adjust.adjustment && adjust.appPackageId && (
+        <SinglePermissionFlow
+          position={position}
+          appPackageId={adjust.appPackageId}
+          adjustment={adjust.adjustment}
+          onClose={() => setAdding(false)}
+        />
+      )}
     </div>
   );
 }

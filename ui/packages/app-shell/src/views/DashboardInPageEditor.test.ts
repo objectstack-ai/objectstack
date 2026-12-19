@@ -11,13 +11,19 @@ import { describe, it, expect, vi } from 'vitest';
 // reach both through dynamic imports (check:test-source-alias).
 import '@objectstack/lint';
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import {
+  commitStagedDashboard,
   datasetPublishFor,
   filtersSectionLabel,
   openDashboardForEdit,
   withAddedWidget,
   withResizedWidget,
+  type StagedDashboard,
 } from './DashboardInPageEditor';
+import { dashboardHeldEdit } from './studio-design/metadataError';
+import { tFormat } from './metadata-admin/i18n';
 
 /**
  * objectstack#36372 — opening a dashboard for in-page editing, and the two
@@ -213,5 +219,81 @@ describe('where a card\'s New dataset publishes in the design mode (objectstack#
     expect(datasetPublishFor({ kind: 'unbound' })).toBeNull();
     expect(datasetPublishFor(null)).toBeNull();
     expect(datasetPublishFor(undefined)).toBeNull();
+  });
+});
+
+/**
+ * objectstack#41934 — the bar's Save holds an unfinished dashboard instead of
+ * sending it: a global filter added and left empty (the card's first shape),
+ * or one whose Options From names its object but not yet its value and label
+ * fields (the card's second shape). Nothing is written, the customization
+ * pair is not asked for, and the commit answers the held line Studio's
+ * explicit save shows (`dashboardHeldEdit` in the designer's language). A
+ * finished filter is written as before.
+ */
+describe('the bar\'s Save holds an unfinished dashboard, writing nothing (objectstack#41934)', () => {
+  const published = { name: 'qb_board', label: 'QB Board', widgets: [] };
+  const texts = { pendingDraft: 'pending draft', saveFailed: 'save failed', changedElsewhere: 'changed elsewhere' };
+  const fakeClient = () => ({
+    getDraft: vi.fn(async () => null),
+    layered: vi.fn(async () => ({ code: null, effective: null })),
+    save: vi.fn(async () => ({ success: true })),
+    publish: vi.fn(async () => ({ success: true })),
+    reset: vi.fn(async () => ({ success: true })),
+  });
+  const staged = (draft: Record<string, unknown>, target: StagedDashboard['target']): StagedDashboard => ({
+    target,
+    draft,
+    published,
+    shipped: null,
+  });
+  const heldLine = (draft: Record<string, unknown>, locale: 'en-US' | 'zh-CN') =>
+    tFormat('engine.studio.held.lineExplicit', locale, { clause: dashboardHeldEdit(draft, locale)!.clause });
+
+  const SHAPES: Array<[string, Record<string, unknown>]> = [
+    ['a filter added and left empty', {}],
+    ['Options From given its object, not its value and label fields', { field: 'region', optionsFrom: { object: 'qb_parent' } }],
+  ];
+
+  for (const [shape, filter] of SHAPES) {
+    it(`${shape}: no write, no pair, and the held line; the label edit is not lost`, async () => {
+      const draft = { ...published, label: 'QB Board A', globalFilters: [filter] };
+      expect(dashboardHeldEdit(draft, 'en-US')).not.toBeNull();
+      const client = fakeClient();
+      const ensureCustomization = vi.fn(async () => ({ packageId: 'com.example.qb.custom', writable: true }));
+      const answer = await commitStagedDashboard(
+        'qb_board',
+        staged(draft, { kind: 'customization', base: 'com.example.qb', basedOn: '1.0.0', pair: null }),
+        { client, texts, locale: 'en-US', doors: { ensureCustomization } as never },
+      );
+      expect(answer).toEqual({ held: heldLine(draft, 'en-US') });
+      expect(client.save).not.toHaveBeenCalled();
+      expect(client.publish).not.toHaveBeenCalled();
+      expect(ensureCustomization).not.toHaveBeenCalled();
+    });
+  }
+
+  it('the held line is in the designer\'s language', async () => {
+    const draft = { ...published, globalFilters: [{}] };
+    const answer = await commitStagedDashboard('qb_board', staged(draft, { kind: 'package', packageId: 'com.example.qb' }), {
+      client: fakeClient(),
+      texts,
+      locale: 'zh-CN',
+    });
+    expect(answer).toEqual({ held: heldLine(draft, 'zh-CN') });
+    expect(heldLine(draft, 'zh-CN')).not.toBe(heldLine(draft, 'en-US'));
+  });
+
+  it('CONTROL — a finished filter is written and published, and the commit answers nothing', async () => {
+    const draft = { ...published, label: 'QB Board A', globalFilters: [{ field: 'region' }] };
+    expect(dashboardHeldEdit(draft, 'en-US')).toBeNull();
+    const client = fakeClient();
+    const answer = await commitStagedDashboard('qb_board', staged(draft, { kind: 'package', packageId: 'com.example.qb' }), {
+      client,
+      texts,
+      locale: 'en-US',
+    });
+    expect(answer).toBeUndefined();
+    expect(client.save).toHaveBeenCalledWith('dashboard', 'qb_board', expect.objectContaining({ label: 'QB Board A' }), expect.anything());
   });
 });

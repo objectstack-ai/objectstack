@@ -441,6 +441,10 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'columns.pinned': { label: '固定' },
       'columns.summary': { label: '汇总' },
       'columns.prefix': { label: '前缀' },
+      // Both children of the `prefix` composite, which the form declares — the
+      // column inspector renders them (`getListColumnForm`).
+      'columns.prefix.field': { label: '字段', helpText: '其值显示在单元格值之前的字段。' },
+      'columns.prefix.type': { label: '显示方式', helpText: '将值显示为徽标或纯文本。', options: { badge: '徽标', text: '文本' } },
       'columns.link': { label: '主链接' },
       'columns.action': { label: '点击操作' },
       filter: { label: '筛选', helpText: '筛选条件——与列表工具栏相同的可视化构建器，运算符与取值输入随字段类型变化' },
