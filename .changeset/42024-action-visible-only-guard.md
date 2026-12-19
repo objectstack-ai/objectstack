@@ -1,5 +1,5 @@
 ---
-'@objectstack/lint': minor
+'@objectstack/lint': patch
 '@objectstack/mcp': patch
 ---
 
