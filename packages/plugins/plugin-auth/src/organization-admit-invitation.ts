@@ -220,17 +220,9 @@ export function noAccountRefusal(request: Request, authApi: object): EndpointRes
   const createUserOffered = typeof (authApi as { createUser?: unknown }).createUser === 'function';
   const which: NoAccountWayOut = createUserOffered ? 'createUser' : 'fromLink';
   const locale = pickSentenceLocale(requestLocales(request), NO_ACCOUNT_LOCALES);
-  return {
-    status: 404,
-    body: {
-      success: false,
-      error: {
-        code: 'RESOURCE_NOT_FOUND',
-        message: ADMIT_INVITATION_MESSAGES.noAccount(createUserOffered),
-        userMessage: NO_ACCOUNT_COPY[locale][which],
-      },
-    },
-  };
+  const refusal = refused(404, 'RESOURCE_NOT_FOUND', ADMIT_INVITATION_MESSAGES.noAccount(createUserOffered));
+  const error = { ...refusal.body.error!, userMessage: NO_ACCOUNT_COPY[locale][which] };
+  return { status: refusal.status, body: { ...refusal.body, error } };
 }
 
 /** The refusal sentences, kept together so the wording can be read in one place. */
