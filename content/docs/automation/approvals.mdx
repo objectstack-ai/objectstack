@@ -944,7 +944,11 @@ recorded** by registering a decision admission on the approvals service
 that flow is asked first (a send-back past its revision budget is asked as the
 `reject` it records); a refusal answers 403 (`FORBIDDEN`) with the check's
 `userMessage`, and nothing is recorded — the request stays pending and the run
-stays parked. A recall is not asked.
+stays parked. A recall is asked too, as `recall`, whoever recalls (the
+submitter, a system context or an admin override) and whether the request is
+pending or returned: the flow's owner decides whether a request may be
+withdrawn, and by whom. A refused recall leaves the request as it was. A check
+written only for decisions admits a `recall` by reading `decision`.
 
 A decision may carry **file attachments** — `attachments: string[]` of `sys_file`
 ids — recorded on its audit row (e.g. a signed contract on the approve):
