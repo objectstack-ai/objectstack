@@ -383,7 +383,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Title",
-        help: "Record title: the delegator and the delegate (computed on read)"
+        help: "Record title: the delegator and the delegate, by name (computed on read)"
       },
       delegator_id: {
         label: "Delegator",

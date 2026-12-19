@@ -79,10 +79,12 @@ export class FlowSlotTable {
     /**
      * @param heldByMany [M1] the registry holds `name` under two or more packages (the resolver refuses it with no package).
      * @param coHeldByDisabled [#33893] it does, and at most one of them is served: a lone package slot keeps its qualified key.
+     * @param heldByPackage [#41931] the package the registry's one holder of `name` is (every holder, a disabled package's included), or `undefined` for none, the environment's, or two.
      */
     constructor(
         private readonly heldByMany?: (name: string) => boolean,
         private readonly coHeldByDisabled?: (name: string) => boolean,
+        private readonly heldByPackage?: (name: string) => string | undefined,
     ) {}
 
     private readonly byKey = new Map<string, FlowSlot>();
@@ -107,6 +109,11 @@ export class FlowSlotTable {
     /** The key of the exact slot `(packageId, name)`, or `undefined` when no slot is it. */
     keyOf(name: string, packageId: string | null): string | undefined {
         return this.byName.get(name)?.get(packageId ?? '');
+    }
+
+    /** [#41931] Is the registry's one holder of `name` the package `packageId`? Asked of the registry, never of the slots. */
+    isHeldBy(name: string, packageId: string): boolean {
+        return this.heldByPackage?.(name) === packageId;
     }
 
     /** [M1] Is `name` shared: two or more slots hold it, or one does while the registry holds it twice. Every reader asks this. */
