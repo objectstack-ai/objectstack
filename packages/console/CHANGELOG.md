@@ -1,5 +1,52 @@
 # @objectstack/console
 
+## 19.1.0
+
+### Minor Changes
+
+- cd1ebf5: feat(ui): a menu entry for an object that has no label of its own shows the object's plural label ("Companies"), not its singular ("Company")
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  Who sees it: everyone using an app whose menu lists an object without writing a `label` for it. Both `npm create objectstack` templates (Starter and Blank) do that, and so does an app built from a blueprint.
+  
+  - **Before:** an unlabelled `{ type: 'object', objectName: 'x_company' }` menu entry showed the object's `label`, "Company", while the list page it opens was titled "Companies". A new Starter project's menu read Company / Contact / Article / Task / Note.
+  - **Now:** the entry shows the object's `pluralLabel` ("Companies"), or its `label` when the object declares no `pluralLabel`. The plural shown is the one the server serves for the viewer's language: when that language's translation bundle translates the object's `label` but not its `pluralLabel`, the entry shows the untranslated plural as authored, the same text the list page title already shows. Translate `pluralLabel` in the bundle to localise it. A new Starter project's menu reads Companies / Contacts / Articles / Tasks / Notes, with no change to the template. An entry that names a view with no label of its own shows the same plural. The ⌘K command palette's menu rows, `nav:menu` and the Studio's menu preview show the same text. Rows that stand for one record keep the singular: a recent record on Home, a recent record in the command palette and a record in the favourites list still say "Contact".
+  - **`@objectstack/spec`.** The `label` description of a navigation item now says so: an absent label shows the view's label for an entry that names a labelled view, else the object's plural label (`pluralLabel`, else `label`), else the dashboard's, report's or page's label. The view, dashboard, report and page cases are unchanged.
+  - **`@object-ui/types` and `@object-ui/layout`.** The TSDoc of `NavigationEntryItem.label` and of the `NavTargetLabelResolver` contract names the same ladder: an object target answers with its plural label.
+  - **Unchanged:** a `label` you write is shown as written. Nothing is stored: rename an object's `pluralLabel` and the menu shows the new name on the next load.
+  
+  Nothing to do on upgrade. To keep the singular in a menu, write the entry's `label`.
+- 6b56f3e: fix(lint): a dashboard date filter bound to a field that is not a date or datetime field is refused at publish; Studio's Date row offers date fields only, and every filter row stores the field publish reads
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered ui-dashboard-date-filter-field-not-date-refused -->
+  
+  A dashboard date filter compares its field against a date window. Bound to a select, number or relationship field, the widget's query matched no row, so the tile read zero with no error, and save and publish both accepted it. A `text` field holding fixed-width ISO date text (`2026-09-19`) counts the right rows today, because that text orders like the calendar; it is refused from this release too, because the rule reads the declared type.
+  
+  - **Refused by `dashboard-filter-field-unknown`.** The rule already refused a filter field that does not exist. It now also refuses a date filter (the built-in `dateRange`, or a `globalFilters` entry of `type: 'date'`) whose effective field has a declared type other than `date` or `datetime`. The effective field is the dashboard's `dateRange.field` (or `created_at`) or the widget's `filterBindings` re-target. Publish answers `422 INVALID_METADATA` with the rule id; a draft save still saves and its diagnostics report the same verdict; `os validate` reports it as an error finding under the rule id. A field with no declared type is not judged.
+  - **Studio's filter rows.** In a widget's Filter Bindings section, the field picker of the Date row (and of any date-typed global filter) lists only the dataset's `type: 'date'` dimensions; other rows still list every dimension. Every row now stores the object field a dimension reads (its `field`, else its name), not the dimension's name, so a value Studio offers is one publish accepts: before, a dimension named apart from its field (`close_quarter` over `close_date`) was stored by name and publish refused it as an unknown field. Two dimensions over one field are one option.
+  
+  To fix a refused dashboard, point the binding at a date or datetime field (`filterBindings: { dateRange: 'signed_on' }`), re-type a `text` field that holds ISO date text to `date` (or `datetime`; saving the object with the new type answers 409 `destructive_change` until the save is forced, and `os migrate plan` lists no column change for it, so the column stays textual), or opt the widget out (`filterBindings: { dateRange: false }`). A refused `dateRange.field` on the dashboard takes the same fix: name a date or datetime field there.
+
+### Patch Changes
+
+- 6cd9a00: perf(console): a full load of an app page downloads the app's metadata bundle once, not twice
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The console's `index.html` asks the app's metadata bundle during parse, by the app segment in the URL, which is the app's package id (`/apps/app.objectstack.hotcrm/…`). The console then asked the same bundle by the app's name (`crm_enterprise`), which only the app list knows. The two URLs differed, so the parse-time answer was never used and every full load downloaded the bundle twice (720 KB each on HotCRM).
+  
+  Now the console keeps, per app segment it entered, the name it asked the bundle under (`localStorage` key `os:boot:app-bundle`, at most 20 segments). The next load's parse-time read asks by that name and the console adopts its answer: one bundle request per full load. The first load of a segment, a segment that is the app's own name, and blocked storage ask as before. A stale entry costs one request, never a wrong answer: the console only adopts a parse-time read for the exact same URL and headers. The key is cleared on sign-out with the rest of the user's client state.
+  
+  Revalidation is unchanged by this release. Measured on local Chromium against `examples/app-crm`, a warm reload and a load after a browser restart revalidated the bundle and the translations through the browser's HTTP cache (`If-None-Match` → `304`), before and after this change. A reload on staging that downloaded the bundle again (`200`) was not reproduced locally; it is re-measured there after this release.
+  
+  Nothing to do on upgrade.
+
 ## 19.0.0
 
 ### Patch Changes

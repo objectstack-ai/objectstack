@@ -1,5 +1,298 @@
 # @objectstack/setup
 
+## 19.1.0
+
+### Patch Changes
+
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- f63dcab: feat(setup): Access & Sharing opens Positions and Permission Sets directly; the Position Members, Permission Set Grants and directory-hub entries are gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's Access & Sharing group now reads Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details (in Chinese 访问总览 / 岗位 / 权限集 / 共享规则 / 共享明细), as the approved phase-1 design draws it. Positions and Permission Sets open their lists directly, behind the same `studio.access` gate the directory had; the four-tile "Positions and Permissions" hub is no longer an entry, and capabilities are listed in Studio and on a permission set's system-functions tab only.
+  
+  The Position Members and Permission Set Grants entries are removed for every administrator, including one who holds `setup.access` but not `studio.access`. Who holds a position is that position's Members tab; who carries a permission set is the set's Usage tab, where a personal grant asks for an expiry and a reason. The old grants page, which asked for neither, no longer renders a grant control. Two generic paths still grant without them: the permission matrix editor at environment scope and the generic user-permission-set list; the server-side check for those is a later change.
+  
+  Old addresses keep working and replace the history entry, so Back does not loop:
+  
+  - `…/component/security/position-holders?position=NAME` opens NAME's Members tab; with no position, the positions list.
+  - `…/component/security/permission-set-assignment?set=NAME&package=PKG` opens NAME's Usage tab with `?package=` carried; with no set, the permission-set list.
+  - `…/component/security/access-directory` opens the positions list.
+  
+  Studio's link from a position or a permission set to its people in Setup now opens the Members or Usage tab directly. The removed navigation ids (`nav_access_directory`, `nav_position_holders`, `nav_permission_set_assignment`) are tombstoned in the Setup translation bundles; the new ones are `nav_access_positions` and `nav_access_permission_sets`.
+  
+  App Studio's access refusal now sends the reader to Setup → Access & Sharing → Permission Sets (each language in its own words: 系统设置 → 权限与共享 → 权限集, …) instead of the removed grants entry. The Setup app's guides (access, go-live) and the permissions docs name the Positions and Permission Sets entries, and the position's Members tab or the set's Usage tab, where they named the removed entries.
+- fab77af: fix(setup): the Chinese name of Setup's Access & Sharing group reads 访问与共享 (zh-Hant 訪問與共享)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Setup navigation group that holds Access Overview, Positions, Permission Sets, Sharing Rules and Sharing Details was named 权限与共享 in Simplified Chinese and 權限與共用 in Traditional Chinese, while the approved phase-1 design and the 访问总览 page inside it say 访问与共享. Both bundles now read 访问与共享 / 訪問與共享. Every Chinese path that names the group follows: App Studio's access refusal (系统设置 → 访问与共享 → 权限集, and its zh-Hant form) and the Setup app's access and go-live guides. A note elsewhere in this release that writes 系统设置 → 权限与共享 → 权限集 means the same entry under its new group name. Other languages are unchanged.
+- 07e90f6: fix(invitations): on a deployment that sends no mail, the copied invite link and the invitee's no-mail page name the one step left, Add to Organization Directly
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Where no mail is configured, an admin hands an invitee the link from **Copy Invite Link**. The invitee can sign up through it, but cannot verify the address, so cannot accept: the copied link carries no mailbox proof. The way in was already there, a platform administrator's **Add to Organization Directly** on the invitation, but nothing on either side said so.
+  
+  - The **Invite link** result dialog of `sys_invitation.copy_invitation_link` now says: if this server sends no mail, a platform administrator opens the invitation and chooses Add to Organization Directly after the person signs up, and the person signs in again. It no longer says that anyone who opens the link "can accept" it. Translated in every shipped locale.
+  - The console's verify-email page on a no-mail deployment, when the arrival came through an invitation link, now says the invitation can't be accepted here and names that administrator step, instead of the generic "create or admit your account" line. Two new strings, `auth.verifyEmail.noDeliveryInvitationTitle` and `auth.verifyEmail.noDeliveryInvitationDescription`, in every shipped language. Any other arrival reads as before.
+  
+  - The Setup app's go-live manual says the same, in en and zh: the copied link can be used by anyone who opens it, and on a no-mail server a platform administrator chooses Add to Organization Directly.
+  
+  The admitted person gets in by signing in again where signing in does not need a verified address, as under the default `invite_only` posture; the self-hosting guide says so and points to Create User for the other postures.
+  
+  No route, prop or metadata key changed. Nothing to migrate.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [083506e]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [2db81e2]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [90a72b3]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [4f9d413]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+  - @objectstack/spec@19.1.0
+  - @objectstack/platform-objects@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

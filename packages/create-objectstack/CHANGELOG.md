@@ -1,5 +1,56 @@
 # create-objectstack
 
+## 19.1.0
+
+### Patch Changes
+
+- 0fff1bb: feat(console): Setup › Public forms says where each form's submissions go, with a link to the routing recipe
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A submission to a public form arrives with no owner and tells nobody unless the object's automation routes it, and the page never said so. Each row now carries a 提交后 / After submit line: the assignment rules the evaluator runs on the form's object (a package's declared rules minus those the activation ledger switches off, plus the organization's own Setup › Assignment Rules records), and the running flows started by the record's creation that send a `notify` (as `GET /automation/_status` reports them, never by the definition's status alone). It reads 「无分配规则 · 无提醒流程」 when there are none, names them otherwise, and links the recipe ("Queues and assignment rules → Tell the person who received it") while either half is missing. A failed read says 「无法读取」, never "none", and leaves the rest of the page working. Seven `publicFormsSetup.afterSubmit*` keys in every pack. The blank template's README gains "Route form submissions to an owner".
+- 20b5b67: feat(create-objectstack): the blank template wires a `src/forms` barrel, so `objectstack generate form` reaches the stack
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made by `npm create objectstack` now ships an empty `src/forms/index.ts`, and its `objectstack.config.ts` hands that barrel to the stack's `forms` key, as it does for every directory `objectstack generate` writes into. A form written by `objectstack generate form` is part of the stack with no edit to the config. An existing project adds the same two lines by hand: `import * as forms from './src/forms/index.js';` and `forms: exportsOf(forms),`.
+- 9ed2a28: fix(create-objectstack): scaffolding into a folder that already holds source leaves that source untouched
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `create-objectstack` run in a directory that already had files under `src/` moved its template's identity onto the project across every `.ts` file there, the person's own included: a `biz_` name (the Starter) or a `blank_` name (the Blank) in their code was renamed to the new project's namespace, and a `com.example.starter` or `com.example.blank` package key was renamed too. The identity move now reads and rewrites only the files the scaffold itself wrote; every other file stays byte-identical, and its stale-name check no longer reads them either.
+- 94fee2c: fix(create-objectstack): the generated project's language comments describe the menu the Console really shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made by `npm create objectstack` said, in `objectstack.config.ts` and in `src/translations/index.ts`, that the Console's language menu offers only the languages listed in `i18n.supportedLocales`. It does not: the menu offers every platform language. The listed ones are the app's own languages, the ones its translations cover; pick any other and the Console's own text follows it while the app's content shows in `defaultLocale`, and the menu marks that language `*`. Both comments now say so. Only comments change; the generated code and its behaviour are the same. Existing projects need nothing.
+- 8d0e61f: feat(cli): `os generate` and `os init` write their metadata under PascalCase names, exported by name, the way the starter's own files are
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a new project, the files `os generate` writes now look like the ones the project started with. `os generate object ticket` declares `export const Ticket` and adds `export { Ticket } from './ticket.object.js';` to `src/objects/index.ts`, next to the starter's `export { Company } …`. Every generator follows the same rule, the PascalCase of the name plus the kind: `TicketViews`, `ResolveTicketAction`, `TicketChangedFlow`, `TicketBoardDashboard`, `HelpdeskApp`, `TriageSkill`, `PriorityPicklist`, `TicketAgentPermissionSet`, `TicketStatsDataset`, `TicketIntakeForm`. A generated file has no default export any more, so `import { Ticket } from './objects'` is the one way to use it, as with the starter's files. `os init` and the Blank template write their starter object, list view and app the same way (`MyAppItem`, `MyAppItemViews`, `MainApp`).
+  
+  Files you generated before are not touched and keep working. Only a file generated from now on has the new shape: if your own code imported a generated file's default export, import its named export instead (`import Ticket from './ticket.object'` becomes `import { Ticket } from './ticket.object.js'`).
+  
+  `os generate view class` and other names that are reserved words were refused, because the index line would have bound a name no one can import. A PascalCase name is never a reserved word, so they now generate (`ClassViews`). `os generate object field` and `os generate object object_schema` are refused instead, because the object's name would clash with the `Field` or `ObjectSchema` it imports; pick another name, such as `field_def`.
+- f390025: fix(scaffold): a new project type-checks under NodeNext module resolution
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made by `npm create objectstack` (the Starter or `-t blank`) or by `objectstack init` (every template) now passes `tsc --noEmit` when you move its `tsconfig.json` to `"module": "NodeNext"` and `"moduleResolution": "NodeNext"`, the resolution plain Node ESM uses. It still passes under the `bundler` resolution the scaffolded `tsconfig.json` declares.
+  
+  Before, a fresh Starter failed with 19 errors under NodeNext, every one in a file the scaffolder wrote: `objectstack.config.ts` imported each `src/` directory as a directory (`./src/objects`), and the starter test imported without file extensions (`./objectstack.config`). NodeNext refuses both. `objectstack init` wrote the same shapes into its config, its starter test, its starter app and its barrels.
+  
+  Every relative import the two scaffolders write now names the file with a `.js` extension: `./src/objects/index.js`, `./objectstack.config.js`, `./main.app.js`, the shape the `src/` barrels already used. When `objectstack generate` reports that a new file is not wired into the config, the import line it prints to paste is in the same shape (`import * as views from './src/views/index.js';`).
+  
+  Existing projects are not changed. To make one type-check under NodeNext, add `/index.js` to each directory import in `objectstack.config.ts` and `.js` to each extensionless relative import. Both spellings keep working under `bundler`. Nothing to migrate.
+
 ## 19.0.0
 
 ### Minor Changes

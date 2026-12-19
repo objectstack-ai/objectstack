@@ -1,5 +1,935 @@
 # @objectstack/metadata-protocol
 
+## 19.1.0
+
+### Minor Changes
+
+- e4763ed: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The deployment's one organization customization package (ADR-0146 D3) can now be created, and is held as the ADR says.
+  
+  - **Its ensure door.** `POST /api/v1/packages/ensure-organization-customization` creates the package on the first ask (`201`, `created: true`) and answers it unchanged after (`200`): id `com.objectstack.organization-customization`, namespace `org_customization` (declared, never derived), name "Organization customization", a writable, authored package in the registry and in `sys_packages`. The door reads no body and no query. It is gated like the install door: `manage_metadata`, and under a wall the platform operator alone. A package already installed under the id with another namespace is refused `409` and never adopted. The namespace held by another package is refused `422 NAMESPACE_CONFLICT`. The protocol verb is `ensureOrganizationCustomizationPackage` (`@objectstack/metadata-protocol`), and the SDK method is `client.packages.ensureOrganizationCustomization()`.
+  - **Five refused acts.** The package is never disabled, never uninstalled or deleted, never the source of a duplicate, its manifest is never edited over the API, and it is never installed disabled. Each door refuses the act `409 RESOURCE_CONFLICT` before anything is written. The protocol's uninstall guards and the install primitive refuse it too, and a durable disable record for it is not replayed at boot.
+  - **A third served verdict.** Package rows (`GET /packages`, `GET /packages/:id`) now carry `uninstallable` beside `writable` and `disableable`. It is the uninstall door's own verdict: `true` for a writable package, and `false` for a read-only one and for the organization customization package, which is writable. Offer Delete from `uninstallable`, never from `writable`. `disableable` is now `false` for that package.
+  - **Which doors admit its id.** `POST /api/v1/packages`, the ensure door and the `sys_packages` boot hydration admit the id under `com.objectstack.` only with the namespace `org_customization`. `POST /api/v1/packages` also takes only the manifest the ensure door writes, unchanged: any other name, version, type, dependency or key is refused `400`, and an install over an installed package under the id (`overwrite: true`) is refused `409` as a manifest edit. The marketplace's local install admits it too, writing an export of the package into the deployment's own (see the type-gate changeset). The publish doors, `os doctor`, a duplicate's target and the unmanaged import still refuse it, and their refusal names the ensure door. `@objectstack/metadata-core` exports the predicates (`isOrganizationCustomizationManifest`, `isInstalledOrganizationCustomizationPackage`) and the refusal sentences. The reserved-marker predicate takes `admitOrganizationCustomization`.
+  
+  "The package" always means the id AND the namespace. A package installed by hand under the id with any other namespace keeps every act it had.
+- d1e10d1: Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  The organization customization package (ADR-0146 D3) now takes only what it is for, and moves between environments through the doors every package uses.
+  
+  - **Its type gate.** The package takes positions and permission sets only. A save into it of any other type, as a draft or published, is refused `422 WRITABLE_PACKAGE_REQUIRED` with a sentence naming the type, the item and the two types it takes. So is the publish of such a draft, and a save that names no package but would extend another type's rows already bound to it. Studio, Setup, the CLI, MCP, the in-app AI and move-in all reach this one gate in the save door. Items of another type already in the package can still be deleted.
+  - **The types it takes are served.** Package rows (`GET /packages`, `GET /packages/:id`) carry an optional `admittedTypes` on a package that restricts its types: `['position', 'permission']` on the organization customization package, absent on every other row. A create offers a package for a type only where it admits it.
+  - **Its export installs.** `POST /api/v1/marketplace/install-local` (and `os package install`) now admits the package's export and writes its permission sets and positions, through the save door, into the target deployment's own organization customization package, created by its ensure door when absent. It is never registered as code. An item the target package holds that the body does not carry is kept, and a body carrying any other type is refused whole (`422`) before anything is written. A failed item answers failure with the save's own code, and the package is kept, never deleted. An unmanaged copy, a dry run and a multi-package artifact carrying the package are refused. The manifest judge accepts the export's own shape (no `type`, no `scope`), and refuses any other name, version, dependency or describing key. `os package install` prints the package its items went into.
+  - **The install primitive holds the manifest too.** `installPackage` refuses an admitted install over the installed package (`409`, a manifest edit) and any manifest but the one the ensure door writes (`400`), as `POST /api/v1/packages` already did. `@objectstack/metadata-core` exports `ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION` and `organizationCustomizationTypeRefusalMessage`, and `organizationCustomizationManifestRefusal` takes `{ shape: 'export' }`.
+- b943379: feat(lint,metadata-protocol)!: a tool record saved in an environment is judged at publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered tool-record-binding-judged-at-publish -->
+  
+  **BREAKING** accept-set narrowing of the publish door: a tool record saved in an environment (Studio, REST `/meta`, the MCP draft door, and every record of an app's `.custom` pair) is now judged when it is published, by the rule `os validate` runs on project files (`validateAiToolRecords`), with the same verdict. `ToolSchema` is unchanged; a record already published keeps being read and only its next publish is judged. No switch restores the old behaviour.
+  
+  - **Refused at publish (422 `INVALID_METADATA`).** A binding naming an action or flow the record's package does not declare (`ai-tool-binding-target-unknown`, with the name to write when one is close), a target another package declares (`ai-tool-binding-target-out-of-reach`), an action with no headless path (`ai-tool-binding-not-headless`), and a required action input with no source (`ai-tool-binding-input-unsourced`). `ai-tool-binding-mcp-unnarrowed` rides the 2xx as a warning.
+  - **What it is judged against.** On a `tool` write only, the server reads the environment's actions and flows (registered and stored, every package's), with the objects it already reads, and hands them to the rule beside the per-write snapshot: the record's own package, and for a record in an app's pair its base app, are in reach. Actions and flows the same publish batch declares join the record's package, so a package publishing an action beside the record that binds it resolves it. Every other write type reads none of it.
+  - **Pair base not installed.** A target missing from a pair whose base app is not installed is a warning, as in `os validate` when the artifact does not carry the base.
+  - **Nothing judged, said so.** A server whose registry cannot list its packages' actions and flows judges nothing and puts the warning `tool-record-binding-unjudged` on the verdict. A record saved with no package is not judged here; the tool-record door refuses it at every call.
+  - **The G-f listing** (`tool-record-opens-base-target`, what a pair's record opens of its base app) now reads the same targets, stored rows and the batch's drafts included.
+  
+  Fix: bind an action or flow of the record's own package (or, in an app's pair, of its base app), as `os validate` prescribes; `os explain RULE` prints each rule, and `os migrate meta --from 18` lists the entry `tool-record-binding-judged-at-publish`.
+- b2ba440: feat(packages)!: a package author's package can no longer declare a platform namespace, `scope: 'system'` or a `com.objectstack.` id
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered package-platform-reserved-markers-refused -->
+  
+  **BREAKING** accept-set narrowing of the package install and publish doors. Three manifest values mark a package as the platform's own: a namespace `ManifestSchema.namespace` reserves (`base`, `system`, `sys`), `scope: 'system'`, and an id under `com.objectstack.`. The platform's packages load with the runtime and never come through an install or publish door, but those doors accepted an author's package that carried one, and readers then took it for the platform's (the kernel's permission-set holders, actions kept in scope in every app).
+  
+  Each door now refuses such a package, naming every marker it carries, and installs or publishes nothing:
+  
+  - `POST /api/v1/packages` answers `400 INVALID_REQUEST` with the markers in `details.marker` / `details.markers`, judged on the namespace the package ends up holding (a `scope: 'system'` manifest was already refused there by the install manifest's own schema, `400 VALIDATION_ERROR`, before this check). The install primitive under it asks the same predicate, on the namespace the package ends up holding, so every caller of it does too;
+  - `POST /api/v1/packages/:id/duplicate`, for the copy's `targetPackageId` and `targetNamespace`, answers `400 INVALID_REQUEST` naming the marker in its message, before anything is copied;
+  - the unmanaged import, for its `targetPackageId`, is refused by the same install primitive before its base is written;
+  - the local marketplace install, for the package and every package it bundles, answers `400 INVALID_REQUEST` with the markers in `details` (`502` when the marketplace's own snapshot carries the marker);
+  - `POST /api/v1/packages/publish` answers `400 INVALID_REQUEST` with the markers in `details`, before the package service is asked;
+  - `os package publish` and `os plugin publish` print the same message and exit 1, before anything is uploaded.
+  
+  A platform app's paired customization package (`com.objectstack.workbench.custom`) is exempt at the install doors: the ensure door derives its id from the base, and it is how an administrator's customization of that app moves between environments. The exemption is read from the door's registry and holds only when the base is under `com.objectstack.` itself, installed, not authored, and not a kernel package (scope `system` or `cloud`); `com.objectstack.custom` is never exempt, and the publish doors and `os doctor`, which hold no registry, exempt nothing. The pair's namespace and scope are still judged. ADR-0146 D3 also fixes the organization customization package's id, `com.objectstack.organization-customization`; it is refused until its own ensure door (#40333) admits it. A kernel base's pair an earlier version's ensure door created stays installed and served, and the boot does not report it.
+  
+  A package that was installed before this change keeps loading; `os doctor` reports it under `Installed packages` with its markers and the remedy, and the boot logs one warning for each `sys_packages` row that carries a marker. The `os init --template plugin` scaffold now writes `com.example.plugin-<name>` instead of a `com.objectstack.` id, and the REST and client SDK docs use an author's id in their install examples.
+  
+  `@objectstack/metadata-core` exports `platformReservedMarkerRefusal(manifest, { packageId?, action?, installed? })`, the one predicate the doors, doctor and the boot hydration share, and `@objectstack/metadata-protocol` re-exports it; `platformReservedMarkerError(refusal)` and `isPlatformReservedMarkerError(err)` are its thrown carrier, which an HTTP door recognises to answer the markers in `details`. Fix: `namespace: 'sys'` (or `base`, `system`) → a namespace of your own; `scope: 'system'` → `scope: 'project'`; `id: 'com.objectstack.helpdesk'` → an id under your own reverse domain (`com.acme.helpdesk`). Rebuild the package and install or publish it again. `os migrate meta --from 18` lists the entry `package-platform-reserved-markers-refused`.
+- b2c2d2a: feat(spec,lint,metadata-protocol,cloud-connection)!: an admin can create, publish and roll back their own agent, within the customer-agent bounds
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered customer-agent-bounds-refused -->
+  
+  ADR-0164 D1 opens the `agent` metadata type to authoring. The `agent` row of the metadata type registry now declares `allowRuntimeCreate: true`, so an admin with metadata authoring permission can create a new agent through `PUT /api/v1/meta/agent/NAME`, Studio or the MCP draft door, publish it, and roll it back from its history like other runtime metadata. It stays `allowEnvironmentOverlay: false`, and the customization-package classification now excludes it on the `skill` row's basis (behavioural switch first, ADR-0146 D9): no package's agent overrides a platform agent. To change a platform agent's behaviour, create your own agent under a new name.
+  
+  **BREAKING** accept-set narrowing of the package build and of the local marketplace install. A customer package that declares an agent outside the bounds below built on `main` with a warning (`agent-authoring-withdrawn` warned on every declared agent) and installed through `POST /api/v1/marketplace/install-local`; it is now refused by `os build`, `os validate` and `os lint` with that rule at `error`, and by that install door with `422 VALIDATION_ERROR`. ADR-0164 point 1 rules the refusal in spite of packages that build today. No switch restores the warning. A package installed before keeps loading; its next install or upgrade is judged.
+  
+  A package's agent is refused when it:
+  
+  - takes a platform agent name (`ask`, `build`, `data_chat`, `metadata_assistant`);
+  - sets `surface: 'build'` (a package's agent is an `ask` agent);
+  - names a skill that does not exist, or a `build`-surface skill (a skill with `surface: 'ask'`, `'both'` or no surface is accepted).
+  
+  An agent that sets `access` or `permissions` is refused too, by the agent schema rather than by this rule: both keys are retired from the agent in the same release (see the `@objectstack/spec` entry on their retirement), because a run acts as the person who started it, so they grant nothing. The install-local door refuses an agent that carries either key when its package declares a floor of 19.1.0 or later, or declares no `engines.protocol` range, `422 VALIDATION_ERROR` with the retirement's own message.
+  
+  Migration, FROM → TO, one line each:
+  
+  - an agent named `ask` / `build` / `data_chat` / `metadata_assistant` → rename it, for example `name: 'case_triage'`, and update whatever names it;
+  - `surface: 'build'` → remove `surface` (it defaults to `'ask'`) or write `surface: 'ask'`;
+  - `access: [...]` and `permissions: [...]` → remove both keys, as their retirement prescribes; who may run the agent is decided by the person's own permissions;
+  - `skills: ['some_build_skill']` → name an `ask`-surface skill, or set that skill's `surface` to `'ask'` or `'both'`.
+  
+  Where each refusal is made, as one rule, `agent-authoring-withdrawn`, now at `error`:
+  
+  - **`os validate`, `os lint` and `os build`.** A package whose manifest `scope` is `system` or `cloud` is the platform's own and is exempt. The build cannot see skills the platform registers at runtime, so it refuses a `build`-surface skill the stack itself declares but does not refuse a skill name it cannot find.
+  - **The publish door** (`saveMetaItem`, `publishMetaItem` and `publishPackageDrafts`). Skill existence is judged against every skill the environment holds, registered and stored, plus the skills drafted in the same batch. A host whose registry cannot list skills does not judge skill existence.
+  - **The install-local door** (`POST /api/v1/marketplace/install-local`, managed and unmanaged, dry run included). Every agent the install would register is judged before anything is registered or written, whatever the manifest's `scope` (a platform package loads in-process and never arrives at this door): each package body's agents, the agents of each entry of a body's `plugins[]`, and the top-level agents of a multi-package artifact that no package body declares, each under the name it registers under (`name`, else `id`). The answer is `422 VALIDATION_ERROR` with one row per broken bound in `details.refusals` (`rule`, `agent`, `path` — where the agent sits in the posted artifact, e.g. `packages[1].manifest.agents[0].surface` — `message`, `hint`, and `packageId` on a multi-package artifact). Skill existence is judged against the environment's skills (the protocol's listing) plus the skills the install delivers; on an upgrade, a listed skill of the version being replaced does not count. With no listing, or a listing that fails (logged at `warn`), a name the install does not deliver is not judged.
+  
+  `app.defaultAgent` naming an agent outside the platform roster stays a warning (`default-agent-outside-roster`).
+  
+  Exports: `validateAiAgentAuthoring` no longer reports declared agents; it carries the `app.defaultAgent` limb only, and the declaration limb moved to the new gating rule `validateAgentDeclarations`. `AiAgentAuthoringSeverity` widens to `'error' | 'warning'`. New exports from `@objectstack/lint`: `validateAgentDeclarations`, `customerAgentBoundViolations` (also from `@objectstack/lint/runtime`, with `AGENT_AUTHORING_WITHDRAWN`), and the types `AgentSkillCatalog`, `AgentDeclarationOptions` and `CustomerAgentBoundViolation`. `@objectstack/cloud-connection` now declares `@objectstack/lint` as a runtime dependency (it was a devDependency).
+- 3e3199c: fix(metadata-protocol)!: an object extension of a kernel object is refused at save, publish and restore
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41136
+  
+  <!-- adr-0087: registered object-extension-kernel-object-refused -->
+  
+  **BREAKING** accept-set narrowing of the runtime `object_extension` save, publish and restore doors (Studio's add-field, `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors). An extension whose `extend` names an object a kernel package owns, a package whose manifest declares scope `system` or `cloud` (`sys_user`, `sys_session` and the other objects of plugin-auth, the platform objects package and the control plane), is now refused `400 VALIDATION_ERROR` at `extend`, with a sentence naming the object, its package and its scope. No switch restores the old behaviour.
+  
+  - **Why.** No kernel object is customizable in this version (ADR-0146 D3). The doors asked only whether the target sat inside the writing package's dependency closure, and every platform object does, so any installed app's `.custom` pair could add a column to the users table: measured before the change, an extension of `sys_user` saved as a draft into `com.example.showcase.custom` answered 200, its publish 200, the column was created and a value was stored.
+  - **Still accepted.** An extension of an object of an installed app, and of a business package the platform delivers, which declares scope `project`: Tasks and Notes (`sys_task`, `sys_note`) and Workbench. A package shipped as code that lists an extension of a kernel object in its `objectExtensions` (plugin-auth on `sys_sso_provider`) is registered at boot and is not judged by these doors.
+  - **Stored rows.** A row already stored in the shape is not dropped when the stored rows load: it stays served, and the boot names it in one `error` line (`[metadata_kernel_object_extension]`) with the upgrade entry and the way out; its next save, publish or restore is refused. A row in a kernel package's own pair (`KERNEL_ID.custom`, which the 18.3.0 ensure door created) is served as it is until the kernel whitelist version re-identifies that pair (ADR-0146 D3), and its line asks for no move.
+  
+  Fix: keep the data in an object of your own package with a lookup to the kernel object, or extend an object an installed app or a platform business package ships. `os migrate meta --from 18` lists the entry.
+- c37597b: feat(data)!: batch upsert matches rows by the request's `matchFields`; the unread `records[].externalId` is retired
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered batch-record-external-id-retired -->
+  
+  **BREAKING** `POST /data/:object/batch` refuses a row that carries `externalId` (`400`, at `records[N].externalId`, naming `matchFields`). The key was accepted and never read: an `upsert` row without an `id` was always created, so a sync sending the same row twice made two records.
+  
+  **FROM → TO.** `{ "operation": "upsert", "records": [{ "externalId": "INV-0042", "data": { … } }] }` → `{ "operation": "upsert", "matchFields": ["erp_ref"], "records": [{ "data": { "erp_ref": "INV-0042", … } }] }`. Fix: delete the per-row key, name the field that identifies the record once on the request, and carry that field's value in each row's `data`.
+  
+  What `matchFields` does. A batch `upsert` with `matchFields` (the import door's shape: one list of fields forming a key, or a list of such lists tried in order) looks each row up by its key values, in the caller's organization and with the caller's own read access, inside the batch's transaction when `options.atomic` is set. One visible match is updated, no match is created; the create or the update is the engine's ordinary `insert` / `update` as the caller, so create and edit permission, field security and validation judge it as on the single-record routes, and the row's result is what that write returned. The match rule is the import's, now one shared module in `@objectstack/core` (`matchKeySetsOf`, `keySetOf`, `matchScopeOf`, `findExisting`, `rowsSharingKey`, `multiValueMatchKeyRefusal`, `matchRowRefusal`), and the import's behaviour is unchanged. In the batch, a row matching more than one visible record fails `409 AMBIGUOUS_MATCH`; rows of one request sharing a key fail `DUPLICATE_MATCH_KEY` and none of them is written (under `continueOnError` each fails; otherwise the first fails, naming the others, and the run stops); a row with an empty key fails `BLANK_MATCH_KEY`, with one key set as well, where the import creates such a row. Each key set must be declared unique on the object (a field with `unique` set, or exactly the fields of a unique index, in any order), or the request is refused `400 INVALID_REQUEST` before any row is written; the import does not require this, so a retried row can never create a second record. Matching needs read access to the object: a caller without it gets one `403 PERMISSION_DENIED` for the request, before the key is checked against the object and before any row runs, and nothing is written. The request is refused `400` when `matchFields` comes with any other operation, is empty, names a field the object does not declare or a field holding several values, and a row carrying both `matchFields` and an `id` is refused. An `upsert` without `matchFields` is keyed by `id` exactly as before.
+  
+  `MatchFieldsSchema` (and its type `MatchFields`) is exported from `@objectstack/spec/api`; `ImportRequestSchema.matchFields` reads the same schema, unchanged in shape.
+  
+  `@objectstack/skills`: `objectstack-api`'s derived-`upsert` sentence now names `/batch` `upsert` keyed by `matchFields`, where it said to query by the external ID and then create or update.
+  
+  `@objectstack/plugin-security` and `@objectstack/rest`: tests only. `plugin-security` gains the batch upsert's permission, row-level and field-level pins on a real engine; `rest`'s canonical-query pin follows the import's lookup, now built by the shared match rule. Nothing they ship changes.
+- 8ad74a9: Clause-②: yes — widens the published `ObjectExtensionSchema` accept set with `sharingModel`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  An administrator now sets the default record visibility of an installed app's object, tighter or wider than the app's, and record access follows at once (ADR-0168 D3.1).
+  
+  - `ObjectExtensionSchema` gains `sharingModel`: `private`, `public_read` or `public_read_write` (`controlled_by_parent` is refused). Only the object's paired `.custom` package writes it: any other package is refused at save, restore and draft promotion, by `os validate` / `os build` and at the marketplace install, through the arrangement judge (`judgeExtensionArrangement`), and what reaches the registry past those doors is skipped and named in the boot log. New exports beside it: `CUSTOM_ACCESS_KEYS`, `CUSTOM_SHARING_MODELS`, `extensionAccessKeys`, `isCustomSharingModel`, `objectDefaultVisibilityUnavailability`, `objectDefaultVisibilityUnavailableMessage`, `detailMasterOf`, and `isPlatformObjectSchema` (an `isSystem` object or a `sys_` name), moved here from `@objectstack/plugin-sharing` as the one spelling of that test; `sharing-service.ts` imports and re-exports it unchanged.
+  - The registry fold applies the pair's value by role (`applyCustomSharingModel`), never as a scalar of the priority merge. A disabled pair serves the app's value. A stored value that is none of the three serves the object `private` until the row is repaired or deleted, never the app's value (ADR-0168 D4.7). On a platform object, an object the app declares `controlled_by_parent` and an object with no owner field the key is refused at save and never applied.
+  - New door: `GET /api/v1/security/object-default-visibility[/:object]` lists `{ effective, appDefault, adjusted, adjustable, reason }` per installed app object; `PUT /api/v1/security/object-default-visibility/:object` with `{ sharingModel, confirmWidening? }` writes that one key into the pair's published row and into a pending draft of it, never publishing the draft. A value equal to the app's is not stored and an emptied row is deleted; `null` restores the app's value; a widening needs `confirmWidening: true`. A deployment whose metadata protocol cannot ensure the customization package answers `501 NOT_IMPLEMENTED` in the request's language (`object_default_visibility_pair_unsupported`). The caller holds `manage_metadata`. After the save the object's sharing rules are reconciled, and at boot every object served narrower than its app declares it is reconciled too, so a rule shares what it says on existing records.
+  - The whole-object save that widens a packaged object's default visibility keeps refusing (`owd_widening_forbidden`); its sentence now sends the administrator to Setup → Access overview.
+- 78608f8: feat: an admin adjusts the permission sets of an installed app's position — `position_extension` (ADR-0168 D3.2)
+  
+  Clause-②: yes — new published type `position_extension` and stack collection `positionExtensions`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  A customer can now keep a difference on a position an installed app declares, without forking the app: a `position_extension` item in the app's paired `.custom` package names the position (`extend`), the permission sets it distributes in addition (`addSets`, each `{ name, package? }`), and the app's own sets it no longer distributes (`removeSets`). Deleting the item returns exactly the app's declaration, and a set the app adds in a later version arrives on the adjusted position with no customer action.
+  
+  - **Who may write it.** Only the app's pair (`<app id>.custom`). `os validate`, `os build`, `defineStack`, the install and the item doors refuse `positionExtensions` on any other package. The built-in audience anchors (`everyone`, `guest`), the reserved built-in identities and positions the platform ships are not adjustable.
+  - **What the item doors judge** (save, draft publish, restore): the position is the app's; each added set resolves to exactly one set, is not one the app already declares, is not also removed, and is not an agent ceiling set; each removed set is one the app's position declares; an item that adds and removes nothing is refused with the prescription to delete it.
+  - **One reading of what a position grants.** `positionGrantedSets` (`@objectstack/core`) answers the app's sets less the removed ones, then the added ones, each read where it belongs: the app's sets from the app's package (a same-named set of another package never stands in), an added set from the package it names, or the environment's reference when it names none. The authorization resolver, the explain engine, the delegated-administration gate, the agent-account and agent-ceiling assignment gates, the access upgrade report and the boot reference report all read it.
+  - **Fail closed.** A stored item the schema cannot read makes the position distribute no set at all, the app's included, and a delegated administrator's assignment writes on that position are refused (503) until it is repaired or deleted. A delegated administrator whose allowlist does not cover an added set cannot assign the position (403 `DELEGATION_SCOPE_VIOLATION`). An added set whose package was uninstalled grants nothing and is named by the boot reference report.
+  - **Setup's position list.** `GET /api/v1/meta/position?include=grants` adds `_adjustment` per position: `status`, `adjusted`, `addedSets`, `removedSets` and the app's own list (`appPermissionSets`).
+  - **Studio.** The type has a translated label and description in the metadata forms, and Studio's draft changes panel counts pending position extensions in every shipped locale.
+- 5cfa297: feat: an admin changes cells of an installed app's permission set, and authorization enforces the changed set everywhere — `permission_extension` (ADR-0168 D3.3)
+  
+  Clause-②: yes — new published type `permission_extension` and stack collection `permissionExtensions`; contract L2 at CONTRACT_REVIEW_TIER via the seat
+  Metadata-protocol: added
+  
+  A customer can now keep a difference on a permission set an installed app ships, without cloning it: a `permission_extension` item in the app's paired `.custom` package names the set (`extend`) and the app (`package`), and carries only the cells it changes — `objects` (the eleven object bits and `readScope` / `writeScope`), `fields` keyed `object.field` (`readable` / `editable`), `systemPermissions` (`add` / `remove`) and `tabPermissions`. Per cell, the customer's value where the item names the cell, the app's current value everywhere else: a later app version that adds an object or a field arrives on the adjusted set, and the item is never rewritten. Deleting the item returns exactly the app's set.
+  
+  - **Who may write it.** Only the app's pair (`<app id>.custom`), and `package` must be the pair's base. `os validate`, `os build`, `defineStack`, the install and the item doors (save, draft publish, restore) refuse `permissionExtensions` on any other package. A platform set is not adjustable, and the target must be a set the app ships. An item that changes no cell is refused with the prescription to delete it.
+  - **One composition point.** The security catalog (`createSecurityCatalogReader`, `@objectstack/core`) composes the app's set with its pair's item at every read — by-name resolution, a holder's sets and the list — keeping the app's address (`_packageId`). Every door reads it there: query, export, field masking, the effective object map and `/me/apps` (system permissions and tabs), explain, the agent ceiling (applied after composition, so an item cannot lift it), a personal exception, and the `everyone` suggestion acceptance (an item that adds a high-privilege bit makes the set unacceptable). An app's default set handed to the security plugin as its baseline is judged on its composed body too.
+  - **Fail closed.** An item the schema cannot read, an unknown cell, or a composed set that fails the set's own shape check makes the set grant NOTHING — never the app's value; the closed set keeps the app's row policies — until the item is repaired or deleted. The boot reference report names each such set with the pair, and lists items written by another package (skipped) or naming a set the app no longer ships (orphan).
+  - **Setup's permission-set list.** `GET /api/v1/meta/permission?include=usage` adds `_adjustment` per set: `status` (`none` / `adjusted` / `unreadable`), the set in force (`composed`) and every cell with its source (`app` / `adjusted` / `added`) and, adjusted, the app's value. The item itself stays the app's original, as Studio reads it.
+  - **For the floor check.** `isGuestDoorRequestedPermissionSet` (`@objectstack/core`) recognises the set a public form door requests by name.
+  - **Studio.** The type has a translated label and description in the metadata forms, and Studio's draft changes panel counts pending permission set extensions in every shipped locale.
+- f0f255d: fix(metadata-protocol,lint)!: a record of an upsert or update seed that repeats the key of an earlier record of its dataset is refused, at load and at publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered seed-key-repeated-record-refused -->
+  
+  Two records of one `upsert` seed dataset with the same value for every field of the dataset's `externalId` (`name` when it names none) used to load as two rows for one key, reported as a success. The load reads the object's rows once, before the dataset, so both records found nothing and both were inserted. Every later boot, install, upgrade or publish then wrote both records over the one row the key finds, so its values flipped between the two records and every replay wrote a row. An `update` dataset wrote both records over that row on every load.
+  
+  - **The load.** In `upsert` and `update` datasets the seed load keeps the first record of a key and refuses each later one before anything of it is written, in a dry run too. The load result carries one error per refused record, naming the object, both record indexes, the key and its value, and the boot log says it once per dataset. Every other record loads. An unchanged replay of such a seed writes nothing. The key is read as authored, as the blank-key refusal reads it.
+  - **The publish door and the CLI.** A new gating author-time rule, `seed-record-key-repeated`, refuses an `upsert` or `update` seed whose records repeat a key when it is published through the runtime door, and `os validate`, `os build` and `os lint` report it. It compares each key field's literal value as text, so `1` and `'1'` are one key. A blank key field, or a key that holds an expression or a file reference, is left to the load. `os explain seed-record-key-repeated` describes it.
+  - **`ignore` is unchanged.** An `ignore` dataset (the default mode) never writes a row it matched, so two records with one key still land as two rows and every replay leaves both alone. Neither the load nor the rule judges it.
+  
+  Stored seeds are not rewritten or refused at boot. Rows that earlier loads duplicated are data, not metadata, and stay as they are: delete the extra row by hand.
+  
+  Fix: remove one of the two records, or give the later one a key value of its own. When the records are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ.
+- ecacb34: fix(metadata-protocol,lint)!: a seed record whose key another upsert or update dataset of the same object and package already writes, with a value for a column both name that never settles, is refused, at load and at author time, one package at a time
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered seed-key-repeated-record-refused) same rule id and same refusal family; the entry's text still describes two records of one dataset and does not yet cover two datasets of one object or this refusal's fixes; the amended entry is owed on #42063 -->
+  
+  Two `upsert` or `update` seed datasets of one object in one package that both named a record with the same key never settled when the two records set a column both name to different values. The load reads the object's rows once per dataset, so each dataset found the row and wrote it: every boot, install, upgrade and publish wrote the row twice, once with each value, the later dataset's value won, and nothing said so.
+  
+  - **The load.** The later record is refused before anything of it is written. A dry run reports it too where the earlier record is an `upsert`; a dry run reads no rows, so where the earlier record is an `update` only the real load reports it. The load result carries one error per refused record, naming both datasets (`data[n]`, each one's position in the load's list of datasets, which for one package's own load is its index in the package's `data`, and its mode), both record indexes, the key and its value, and every column the two set differently. The boot log says it once per dataset. The earlier record and every other record load, and an unchanged replay writes nothing.
+  - **One package at a time.** The load judges two datasets against each other only when they come from one source: the same `_packageId`, or neither stamped with one. Measured through real registration: two config apps, and the packages of a `manifest: 'preserve'` composition that carries no flattened top level, reach the load stamped with their own package ids. The additive shape (top-level `data` beside `packages[]`, which a `manifest: 'preserve'` composition emits whenever an input has no manifest or the bodies do not reproduce the flattened half) splits by how it boots: booted from source, the flattened copies are the very objects registration stamps with their package; booted from its built artifact, every package seeds from the separate, unstamped top-level copies, so the load reads its packages as one source and refuses a clash between two of them. A top-level dataset no package body carries is unstamped at either boot.
+  - **Not moved:** a clash between two stamped packages (two config apps, two packages of a `manifest: 'preserve'` composition, or two packages of an additive one booted from source) is not refused, at the load or at author time, and that row is still written twice, once with each value, on every load, as before.
+  - **Author time.** The rule `seed-record-key-repeated` now also judges the datasets of one package against each other, and `os validate`, `os build`, `os verify` and `os lint` answer alike for one stack. On a stack with no `packages[]` every dataset is judged together. On a stack composed of several packages each package body is judged in its own run, never two bodies together, naming the dataset by its index in that package's `data`. On the additive shape, a top-level dataset that is a copy of a body's dataset (matched by content) is judged in that package's run only, and the top-level datasets no body carries are judged together as one source, named by their index in the top-level `data` (the flattened list, the copies included). That is the load of the composition booted from source; a boot of the built additive artifact also refuses a clash between two packages' copies, or between a copy and a dataset no body carries, so there author time is the looser door until those copies are stamped (#42071). The runtime door publishes one `seed` item at a time and sees no second dataset, so there the load is the judge.
+  - **What stays legal, because it settles or does not load together.** The same key in two datasets whose records name no column in common besides the key, or set the columns they share to values the load stores as one; any pair where one dataset is `ignore` (the default mode), which never writes a row it matched; datasets whose `env` lists share no environment, or whose `locale` lists share no tag (left alone by the load and at author time alike, also where the load cannot tell the environment or locale and loads both; there the row is still rewritten on every load).
+  - **How values are compared.** The key is read as the repeated-key refusal within one dataset reads it, its fields in sorted order, so a composite key listed in another field order is one key. At the load, every other column both records name is compared by the load's own replay compare, only where both are literals (a string, a number, a boolean or `null`) of one type: a `date`, `datetime` or `time` value in its stored form, so two spellings of one value are one value, and a blank in the form the write door stores it. Never compared: `id`, a roll-up (`summary`) column, a column the read path masks (`secret`, `password`), a reference column or a pointer column (a `text` field with `referenceVia`), a column either dataset writes on create only (`applyOn: 'create'`), and an expression, a file reference, a list or an object on either side. A masked column's value is never printed in the refusal. Never compared is not settled: two datasets that name two different targets in one reference column or one pointer column, or set a masked column to two values or blank it in one, still rewrite the row on every load. At author time the rule is no stricter: it compares only fields the object declares, leaves `date`, `datetime` and `time` fields to the load, compares two values only where they are of one type or one is `null` (so a blank string against a number or a boolean is not compared, as at the load), and on a number or boolean field reads a whitespace-only value as the blank the write door stores.
+  
+  Stored seeds are not rewritten. A row the two datasets wrote in turn keeps the value the last load gave it until the next load writes the earlier dataset's value once. A record holds its key only once the load wrote or matched its row: an `update` record that finds no row, or a record dropped for another reason, does not stop a later dataset's record from loading.
+  
+  Fix: keep one value for the column. Set it in one of the two records only, give both records the same value, or make one of the two datasets `ignore`. When the two records are meant to be different rows, give them different key values.
+- 092fcd5: feat(metadata-protocol): an installed app object's default visibility moves only through Setup
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: #41993 — the object default-visibility skills docs card; it now also says the key moves only through Setup
+  
+  <!-- adr-0087: registered object-extension-sharing-model-setup-door-only -->
+  
+  The `sharingModel` of an `object_extension` row in an app's paired `.custom` package (the customer's default visibility of the app's object, new in this release) now moves only through the Setup door, `PUT /security/object-default-visibility/:object` (Setup → Access overview), which confirms a wider value, records the change and reconciles the object's sharing rules.
+  
+  Every other door that writes or removes one such row refuses, `400 VALIDATION_ERROR` with `issues[0].path` `sharingModel`, a body whose `sharingModel` differs from the one the published row of the same package holds, and writes nothing:
+  
+  - the metadata save, draft and publish alike (a draft is compared with the published row);
+  - the draft publish (`publishMetaItem`, and the package publish that promotes drafts);
+  - a restore of an earlier version (rollback and revert);
+  - the delete of the published row;
+  - the revert of a package commit that created the row (`revertCommit`, and `rollbackToPackageCommit` through it): the item goes into `failed[]` with the same sentence, the row stays, and the revert answers `success: false`.
+  
+  Deleting the whole pair package is not one of these doors: it removes the customer's own package with every adjustment in it, rows included, as a deliberate removal. Whether that delete should confirm the objects it widens, or reconcile their sharing rules afterwards, is follow-up #42040.
+  
+  The question is equality: a body that leaves the key out removes it (a save replaces the row whole), and a tighter value is refused as well as a wider one. A body carrying the published value unchanged passes, which is what Studio sends when it saves the row it read; a buffer opened before a Setup change is refused with the instruction to reload.
+  
+  The pair install (`POST /api/v1/marketplace/install-local`) judges every object extension of the object's pair before it writes anything: an entry whose value differs from the value the pair installed here holds for the object refuses the whole install (`422 VALIDATION_ERROR`, one row per object in `details.refusals`), naming the objects. Fix: set each object's default visibility in Setup → Access overview to the value the package carries, then install it again.
+  
+  `ObjectStackProtocolImplementation#writeObjectDefaultVisibility` is the Setup door's one write of the key (the pair's pending draft and published row, deleted when left empty), through the save and delete doors, so each write leaves its history and audit rows.
+- 0b23774: feat(metadata)!: the publish door judges a customer agent's skills by the rule its hosted run uses
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up — skills/objectstack-ai/references/agents.md, the `skills` bullet (it says only that a name no skill carries is refused)
+  
+  A customer agent's `skills[]` names skills by name, and the hosted run resolves each name for the agent's package (ADR-0150 D3): the agent's own package (or its customization pair, which for a module is its App's pair, ADR-0146 D3) first, then a skill held by exactly one package its package declares as a dependency, then a built-in skill. Until now the publish door only asked whether a skill of that name existed anywhere, so an agent could publish with a skill its every run then refused. The two now ask one function, `resolveAgentSkillName` in `@objectstack/metadata-core`, and the door refuses at publish what the run would refuse:
+  
+  - a skill only a package outside the agent package's declared dependencies holds;
+  - a name more than one package in reach holds, or a built-in skill beside a package holder in reach;
+  - a skill the agent's own package (or its pair) holds but has switched off (`active: false`). It still holds the name, so no other skill of that name takes its place, and the run fails with "skill switched off";
+  - a name that resolves to a skill of another surface (a customer agent takes `ask`-surface skills only).
+  
+  The door also stops refusing in one case: it now judges the skill a name RESOLVES to, where it used to judge the first catalog row of that name. An agent whose resolved skill is `ask` (for example its own package's) while another holder's same-named `build` skill lists first was refused before and is admitted now, as its run already resolved it.
+  
+  Each refusal is one finding at `agents[i].skills[j]`, naming the skill, the reason and the packages involved. A skill drafted in the same publish counts as the written package's own. An agent bound to no package is judged environment-wide, as its run resolves it: a name exactly one active holder carries is admitted, a name two package holders carry is refused. For such an agent the environment is its home, so an environment skill of the name that is switched off is refused as `inactive`, the same way as a packaged agent's own skill (a decided case, not left to fall through to a package's or the built-in skill). A registry that cannot produce a package (no `getPackage`) answers "could not be checked" for a name held outside the agent's group, never "outside the dependencies". The door reads the platform's own skill rows beside the served skill list, because that list folds a stored built-in skill into the slot of a package that ships the same name, where the run still reads the built-in one.
+  
+  New exports of `@objectstack/metadata-core`: `resolveAgentSkillName`, `resolveAgentSkillNames`, `agentSkillCallerScope`, `agentSkillHoldersFromRows`, `agentSkillPackageOf`, `agentSkillUnresolvedSentence`, `agentSkillUnresolvedHint` and their types. `AgentSkillCatalog` of `@objectstack/lint` gains an optional `packages` (the caller's package and the package registry); without it the check is unchanged.
+  
+  Migration: an agent the door now refuses was already failing every run. Fix the named skill: declare the holding package as a dependency of the agent's package, rename one of two same-named skills, switch the own skill back on, or remove the name from `skills[]`.
+  
+  <!-- adr-0087: registered customer-agent-skill-unresolved-refused -->
+- 8654050: Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered default-permission-set-second-holder-refused -->
+  
+  A permission set every member receives by default has one holder. A permission-set name that is read with no package keeps one holder, whatever the namespaces (ADR-0150 D3): a set declared `isDefault: true`, a set the `everyone` or `guest` anchor names, and a name that grants (`sys_user_permission_set` rows) carry with no `permission_set_package`. Two packages of two namespaces may still each hold an ordinary permission set of one name (ADR-0150 D9), unchanged.
+  
+  - The registry's package door and item seam, install-local, and the metadata save, publish and restore of a permission set refuse a second package declaring such a name, before anything registers or is stored, with `422 NAMESPACE_CONFLICT` (install-local: `422 PLUGIN_REGISTER_FAILED`) naming the name, the package that holds it and, for grants, their count and the ids of a handful of them.
+  - A deployment that already holds two packages for such a name still boots: the security plugin's catalog reference report names the name, its holders and why it keeps one, at every boot, until one is renamed or uninstalled.
+  - `@objectstack/core` adds `CallerlessPermissionSetUse`, `describeCallerlessPermissionSetUses`, `findCallerlessPermissionSetDoubleHolders` and the grant-row binding (`bindPackagelessGrantPermissionSets`, `notePackagelessGrantRow`, `packagelessGrantRowsNaming`, `packagelessGrantRowCount`), which keeps, per set name, a count and a bounded handful of row ids; `permissionSetHoldersMeet` takes an optional fourth argument. `SchemaRegistry` adds `callerlessPermissionSetUses(name)`.
+  
+  **BREAKING** for a package that declares a permission set under a name another package of another namespace already holds, where either declares it `isDefault: true`, the `everyone` or `guest` anchor names it, or grants carry it with no package: its install, and a save, publish or restore of that set through the metadata door, answered 2xx and now answer 422, registering and storing nothing.
+  
+  Migration — FROM: a second package's set named like a default set another package holds. TO: a set of its own name. Fix: rename the arriving set (prefix it with your package's namespace) and grant or suggest the new name, or uninstall the package that holds the name first; where only grants naming no package carry the name, bind each after review with `os migrate stored-references bind --table sys_user_permission_set --id ID --package PACKAGE`, then install again.
+
+### Patch Changes
+
+- 90e67df: fix(metadata-protocol): an object save judges the object with its own package's extension of it folded on, as `os build` does
+  
+  Clause-②: yes
+  Metadata-protocol: none — no key, value or metadata type changes; `os build` already accepts these packages, and the object publish door now gives the same verdict.
+  
+  A package may own an object and also publish an extension of it (`objectExtensions` / an `object_extension` item). `os build` folds the extension's fields onto the object, so the object's own formula, validation rule or lookup hop may read them. The object publish door (`PUT /api/v1/meta/object/NAME`, Studio, the MCP draft door, and `publishPackageDrafts`) judged the written body alone and refused such a save with `INVALID_METADATA` (`unknown field FIELD on OBJECT`). It now judges the body with that package's published extension of the object folded on — or, in a package publish, the batch's own extension draft of it — and accepts what the build accepts.
+  
+  The fold is for judging only: the stored object is the body as written. A field that only ANOTHER package's extension adds is still refused, as the build of the owning package refuses it, and a field nothing declares is refused as before.
+- f21e44d: fix(metadata-protocol)!: a package's own item of a name another, unrelated package ships is read at its own address
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered stored-row-of-an-unrelated-package-is-its-own-item -->
+  
+  **BREAKING** accept-set narrowing of the read that names no package, for a name an installed package ships while an unrelated package stores an item of the same name. That read (`GET /api/v1/meta/TYPE/NAME`, `/layers`, `/published` and the in-process item and execution reads with no `packageId`) now answers `409 RESOURCE_CONFLICT` (reason `ambiguous-in-environment`), naming both packages in `details.candidates`, where it answered the shipper's item. No switch restores the old behaviour. The fix is to name the package: `GET /api/v1/meta/TYPE/NAME?package=SHIPPER` for the shipped item.
+  
+  Ruling 7666203447 on #34402 (ADR-0150 D2, ADR-0146 D2): outside a package's dependency closure, two packages each keep their item of a name under their own package id. For the 16 sealed package-scoped types a package can store (flow, action, hook, webhook, mapping, connector, app, page, dataset, analytics_cube, book, tool, skill, ai_context, knowledge_source, and `agent` since ADR-0164 D1 opened it to runtime authoring), the managed seal judged a stored row by its name alone. So package `hr`'s own item `X` was declined as an overlay of package `crm`'s shipped `X`: `?package=hr` served nothing, `hr`'s list left it out, and the boot census (`metadata_sealed_overlay_unserved`) told the operator to delete it.
+  
+  FROM → TO, for a row of such a package (it ships none of the name, is no shipper's `.custom` pair, declares a namespace that differs from every shipper's, is not a name the platform requests by its bare spelling, does not depend on a shipper when the type is one a declared override applies to, and its body declares no `overrides`), in both registration orders and after a restart:
+  
+  - `GET /api/v1/meta/TYPE/NAME?package=hr`, `/layers?package=hr` and the execution read at `hr`: `item: null` → the row.
+  - `GET /api/v1/meta/TYPE?package=hr`: not listed → listed. `GET /api/v1/meta/TYPE`: the shipper's item only → both items.
+  - The read naming no package: the shipper's item (or, for a type whose registry slot the row shadows, the row) → `409` naming both.
+  - The boot census: names the row for deletion → silent.
+  
+  Kept as before (the controls): a shipper's own row, its pair's row, a row of a package sharing the shipper's namespace, a row of a package that declares no namespace or that the registry does not list (or beside a shipper that declares none), a package-less row, a row declaring `overrides`, and a dependent's row of a type a declared override applies to are judged exactly as before by the reads, except a declined `flow` row bound to a package that neither ships the name nor is a shipper's pair: its own address served its body and now serves no item, and the read naming no package now serves the shipper's flow where it refused naming both (see the changeset `41341-declined-flow-row-no-holder`); for action, hook, webhook, connector, analytics_cube, tool, skill, ai_context, knowledge_source and agent, the registry no longer holds the ones they decline that are bound to a package which neither ships the name nor is a shipper's pair; a shipper's own row and its pair's row stay registered (see the changeset `34402-own-package-item-slot`). `permission` was already read per package (#34224).
+  
+  The registry slot is judged the same way: see the changeset `34402-own-package-item-slot`. The save, publish and delete doors, and the item's face, are judged the same way too: see the changeset `34402-own-package-item-seal`.
+  
+  The migration entry `stored-row-of-an-unrelated-package-is-its-own-item` supersedes the first arm of `stored-row-of-a-non-holder-under-two-holders` for such a row: keep it, do not delete it.
+- 31b4f79: fix(metadata-protocol): a package saves, publishes, rolls back and deletes its own flow, page, app and other sealed items beside an unrelated package's same-named item
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A package `hr` that saves its own item `X` of a sealed package-scoped type (a flow, action, hook, webhook, mapping, connector, app, page, dataset, analytics cube, book, tool, skill, agent, context pack or knowledge source) while a package `crm` it has no claim on ships `X` was refused `403 NOT_OVERRIDABLE`, "provided by a managed package and is sealed", as if it edited `crm`'s item. The reads already serve `hr`'s item at its own address (see the changeset `34402-own-package-item-reads`). Now the save, the draft save and the draft's publish land as `hr`'s own `X`, and `crm`'s `X` is unchanged and still sealed. Rolling it back, undoing it when a batch publish is refused, reverting the package commit that created it, deleting it and uninstalling `hr` judge it the same way: a delete removes it and says so, never "reset to artifact default", and an uninstall no longer leaves it behind with `PACKAGE_DELETE_PARTIAL` on a type with no overlay channel (flow, action, hook, webhook, mapping, connector, analytics cube, agent). A `_lock` still binds: `hr`'s own item stored with `no-delete` is refused `ITEM_LOCKED` at its delete, and a lock `crm` ships on its `X` binds `hr`'s `X` too. An item read at `hr`'s address no longer reports itself locked: its `editable` and `deletable` are the verdicts a save and a delete addressed to `hr` get, a permission set's included (its save already landed, #34226).
+  
+  One verdict judges every door: the reads', the registry slot's and now the writes'. A write is `hr`'s own item when `hr` ships none of the name, is no shipper's customization pair, does not meet a shipper under the type's holders-meet rule (a package of the shipper's namespace, a package with no namespace), and, on a type a declared override applies to, does not depend on a shipper (ADR-0146 D2). A stored row whose body declares `overrides` is never an item of its own, so its removal keeps the seal. Every package that ships the name is judged.
+  
+  Kept as before: every write that reaches a shipped item (one naming no package, one addressed to a shipper, to its customization pair, to a package of its namespace, to a package with no namespace or one the registry does not list, or a dependent's write on a type a declared override applies to), and the code-only types (`job`, `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`), which keep refusing such a save `NOT_OVERRIDABLE`.
+  
+  The platform's own agents (`ask`, `build`, and the retired `data_chat` and `metadata_assistant`) keep one holder of their name in the own-item verdict: a package's stored row of one of those names is not a second holder, so a read of the platform agent naming no package serves it instead of refusing as ambiguous. `@objectstack/metadata-core` lists them in the new `PLATFORM_REQUESTED_READ_NAMES_BY_TYPE` (with `isPlatformRequestedReadName`), which only that verdict reads: two namespaces' packages that ship one of those agent names register as before, and a read from a caller package resolves them as before.
+  
+  `@objectstack/objectql`: `SchemaRegistry#packagelessActionsAsideOf(name)` reads the package-less actions of a name kept on other owner keys, which the stored-row heal now asks instead of listing every action. Keep `@objectstack/objectql` and `@objectstack/metadata-protocol` at the same release: beside an older registry without the method, the heal skips the owner-key copies.
+- c75e85c: fix(metadata-protocol)!: a package's own stored item no longer stands in another package's registry slot
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered stored-row-of-an-unrelated-package-is-its-own-item) the entry #41163 registered covers this surface; this PR edits it to name the registry-resolved bare doors and the declined bound rows -->
+  
+  **BREAKING** accept-set narrowing of a name resolved over the registry's holders with no caller package, for action, hook, webhook, connector, analytics_cube, tool, skill, ai_context, knowledge_source and agent. When an installed package ships the name and an unrelated package stores its own item of it, the registry now counts both packages as holders. A door that resolves a bare name over those holders (for example the declared-webhook lookup behind webhook activation and redelivery) now refuses with the two-holder refusal (`ambiguous-in-environment`), where it answered the shipper's slot. No switch restores the old behaviour. The fix is to name the package. One arm widens: with `crm` disabled, the action read naming no package (`GET /api/v1/meta/action/X`) answered `null` and now answers `hr`'s item.
+  
+  Ruling 7666203447 on #34402 (ADR-0150 D2/D10, ADR-0146 D2), the registry-slot part. Package `hr` stores its own item `X` while `crm`, a package `hr` has no claim on, ships `X`. The reads already serve `hr`'s row at `hr`'s address. Boot and save hydration still put the row into the registry by name for the ten types above, so it stood in `crm`'s slot.
+  
+  FROM → TO, for those ten types, live and after a restart, in every install and save order:
+  
+  - `GET /api/v1/meta/TYPE/X?package=crm`, `crm`'s entry in `GET /api/v1/meta/TYPE`, and the runtime's read of `crm`'s item: `hr`'s body → `crm`'s shipped item.
+  - The registry: `crm`'s slot held `hr`'s row and the holders named `crm` alone → `hr`'s row stands in `hr`'s own slot, and the holders name `crm` and `hr`. A bare name resolved over the holders with no caller package: `crm`'s slot → the two-holder refusal naming both.
+  - With `crm` disabled, the action read naming no package: `null` → `hr`'s item. It used to serve `hr`'s item under `crm`'s envelope, and the served face then withheld it as a disabled package's item. A package's own item now wears no other package's envelope.
+  
+  Unchanged in the registry:
+  
+  - mapping, app, page, dataset, book. An own item of these types is not registered, as before. Its reads answer it from its row, and the registry keeps `crm`'s item alone.
+  - flow and permission. Their holders already named both packages.
+  
+  A copy of an own item left under another key by an earlier state is retired, so the live registry holds what a restart holds. That covers a copy registered by name before `crm` shipped the name, and a copy left in `hr`'s slot after `crm` was uninstalled.
+  
+  A row the reads decline can be bound to a package that neither ships the name nor is a shipper's customization pair. That covers a co-owner's row, a dependent's row of an overridable type, a declared override the reads do not serve, and a row of a package with no namespace or one the registry does not list. Such a row was registered by name too, so it stood in `crm`'s slot the same way. It is now not registered, as a declined package-less row already was not (#32568). For the ten types, `?package=crm` and the runtime serve `crm`'s item where they served that row's body: a deployment that relied on such a row loses its effect. Delete the row, or re-author it as the shipper's pair's declared override where the type takes one, or as its package's own item. For the ten types, the row's own address, the read naming no package and the boot census answer as before. For a declined `flow` row the boot census answers as before too, but its own address and the read naming no package do not: see the changeset `41341-declined-flow-row-no-holder`. These rows register as before: a shipper's own row, a shipper's pair's row, a package-less `flow` row and a `permission` row. A declined `flow` row bound to such a package is not registered either: the registry no longer counts its package as a holder of the name. An own item's row keeps its tenant provenance: no package's envelope is grafted onto it.
+  
+  The migration entry `stored-row-of-an-unrelated-package-is-its-own-item` now says what these reads and doors answered before, and what a declined bound row's effect was. It drops its interim "not yet" sentence.
+- 43b8028: fix(metadata-protocol): the `_env` address naming no member answers as naming the canonical member
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /meta/TYPE/_env/NAME` for a bundled type (such as `email_template`) naming no member is the same request as naming the canonical member (`?member=en-US`). The admission asked the environment's item with no member, and the registry answers that with the environment's first member when it holds no canonical one. So, after a restart, where the environment held a package-less row of the name only in another member (say `fr-FR`) and an installed package that ships nothing of that name held the canonical member through a stored row, the read naming no member answered **200** and served that package's row at the environment's address, while `?member=en-US` answered **409 RESOURCE_CONFLICT** (`not-held-by-qualifier`, naming the package).
+  
+  The admission now asks the environment's item at the canonical member when none is named, so that read answers **409** naming the package, as `?member=en-US` does. This moves the read naming no member from 200 to 409.
+  
+  The package's row is still readable at its own address: `?package=PACKAGE` (or the package's namespace path `/meta/TYPE/NAMESPACE/NAME`). The environment's own row is still served at `_env` naming its member (`?member=fr-FR`).
+  
+  Unchanged: a read naming a member; an environment that holds the canonical member; a type with no members.
+- 9d43f98: fix(metadata-protocol): the `_env` address no longer serves a package's stored row before a restart
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /meta/TYPE/_env/NAME` answers only the environment's own item (ADR-0150 D5). A row stored with the `package_id` of an installed, enabled package that ships nothing of that name is that package's item, not the environment's. Before a restart, the registry had not read that row, so this read answered **200** and served the package's row at the environment's address; after a restart the same read answered **409 RESOURCE_CONFLICT** (`not-held-by-qualifier`, naming the package).
+  
+  The read now answers **409** naming the package before a restart too, so it gives the same answer at any process age. This moves the before-restart answer from 200 to 409. The same applies to an admitted draft read (`?state=draft`, `?preview=draft`) of such a package's stored draft, which also answered 200 and now answers 409, and to an import's `mappingName` spelled `_env/NAME`.
+  
+  The row is still readable at its own address: `?package=PACKAGE` (or the package's namespace path `/meta/TYPE/NAMESPACE/NAME`).
+  
+  Unchanged: a package-less row of the name is still served at `_env`, before and after a restart; a name nothing holds still answers 404; a row stamped to a disabled package is still withheld (404); a row stamped to a package that is not installed is answered as before.
+- 587d859: fix(metadata-protocol)!: after an app is uninstalled, an old customization of one of its items reads at once as it reads after a restart
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authored key, schema or stored row changes: the hydrator lays the uninstalled app's kept rows into the registry again in the uninstalling process, so each answers what the next restart already answered, and there is nothing for the ledger to convert -->
+  
+  **BREAKING** for a reader of an uninstalled app's item in the process that uninstalled it, shipped as `patch`: no key an author writes changes (`Metadata-protocol: none`). A stored `view`, `dashboard`, `report`, `translation` or `email_template` row of a name the app shipped is kept when the app is uninstalled. Until now it went on reading as the app's own item in that process until the next restart, because the registry entry the read-side hydrator laid in wore the app's envelope and the uninstall left it on. Now the uninstall hands each such row back to the hydrator, which lays it in for the packages installed now, as a restart does.
+  
+  FROM, until the next restart: a customization saved without a package before 18.3, and never moved into the app's customization package, was listed under the gone app, its layered read showed it as the app's shipped document, its environment address (`/meta/TYPE/_env/NAME`) answered `409`, and a read naming the gone app (`?package=APP`) answered `200`. TO, at once: no package (or, where another installed app ships the same name, that app's item, as after a restart), `_env` `200`, and the read naming the gone app `409`, as for any item that app does not hold. A row bound to the app by its own `package_id` column keeps that binding and drops only the app's envelope, as after a restart; where another installed app ships the same name, a dashboard, report or view so bound leaves the name to that app's own item, as a restart does. A translation so bound wears that other app's envelope instead, as after a restart. A reinstall in the same process makes the rows the app's again, as a restart with the app installed does. Nothing stored is changed.
+  
+  The fix for a caller that read the gone app's customization through `?package=APP`: read it with no package, or through `_env`.
+- 547ad54: fix(metadata-protocol)!: installing a second holder of an overlay name takes back the package-less row the read-side hydrator laid into the first holder's registry slot
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered package-less-overlay-row-holder-slot-on-install -->
+  
+  **BREAKING** for a reader of a holder's registry item, shipped as `patch`: no key an author writes changes (`Metadata-protocol: none`). A package-less `email_template`, `dashboard` or `report` row of a name one installed package holds is that package's customization, and the read-side hydrator lays it into its registry slot. When a second package that holds the name is installed after that hydration, FROM the first holder's registry item, its scoped list (`GET /api/v1/meta/TYPE?package=ID`) and the registry list scoped to it answering the environment's row as the holder's own until the next unscoped hydration, TO each holder answering its own item at once, inside the install, as the hydrator lays it with both installed. The heal that does this at a re-enable (`package-less-overlay-row-holder-slot-on-reenable`) now also runs at every install, on every install door. The same heal moves one more state: where every holder of the name is disabled and the row wears no package's envelope, a new enabled holder that arrives by install now takes the row as its customization inside the install, where before only an enable or the next unscoped hydration did. An install refused by a later member of its artifact puts the first holder's customization back. The protocol's reads naming no package are not moved: beside two holders that ship the name they serve the environment's row and state no package, and `?package=ID` answers `409` while that row is stored.
+  
+  The fix for a caller that relied on the old answer: move the customization into the declared override of the holder it customizes. `os migrate meta --from 18` lists the entry.
+- 3c36c35: fix(metadata-protocol): the doc list lists the environment's own doc beside the packages that ship its name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `GET /api/v1/meta/doc` (and `getMetaItems({ type: 'doc' })` on both faces) left out the environment's own doc when
+    one or more enabled packages ship a doc of the same name, while `GET /api/v1/meta/doc/NAME` serves that doc first.
+    The list now holds it beside each package's doc, under the environment's envelope: no `_packageId` or
+    `_packageVersion`, and its own `_provenance`, as the by-name read serves it.
+  - Each package's doc of the name keeps its own body and envelope in the same list. A list scoped to a package
+    (`?package=X`) is unchanged, and every other type keeps leaving such an entry out.
+  - The MCP docs tool `read_package_doc`, called with no `package`, now answers the environment's own page of a name
+    that one or more installed apps also ship, as `GET /api/v1/meta/doc/NAME` does; before, it answered the app's page
+    beside one app and refused with a 400 beside two. With no environment page, a name two or more apps ship is still
+    refused until `package` names one, and the refusal names only those apps. A search hit for the environment's page
+    reads back as that page.
+  - A book that belongs to a package shows that package's own doc of a name, not the environment's doc of the same
+    name: `resolveBookTree` (and so `GET /api/v1/meta/book/NAME/tree`) and the Console docs sidebar leave the
+    environment's doc out of a group's derived members, its `...` rest, an explicit `group` placement and the
+    Uncategorized group wherever one of the book's packages (the book's own, or a group's `package`) ships a doc of that
+    name, whatever order the groups come in. A page a group pins, by name or as `{ doc }`, still resolves to the group's
+    package's doc first, then the environment's, then the last listed. The environment's doc still appears in a book none
+    of whose packages ships that name. For a book that names no package, `resolveBookTree` and the tree route resolve it
+    as before, and the tree's response shape is unchanged; the Console sidebar reads such a book one doc per name, as
+    the next bullet says.
+  - The Console docs sidebar now reads a name several docs share as one doc, the way the book tree route does: the
+    group's package's doc, else the environment's, else the last listed, so the sidebar and the tree route list the
+    same pages.
+- af9ccf7: Clause-②: no
+  Metadata-protocol: none
+  
+  Duplicating a package now copies its sample data exactly as written: a record value spelled like one of the package's object names is no longer changed in the copy, and a seed's `dependsOn` load order now points at the copy's objects, so the copy's sample data loads instead of being refused. Installing a package unmanaged under a new namespace now also points each seed's `dependsOn` at the copied objects.
+- 3c0db9d: fix: the authoring tools' `list_metadata_items` names each `object_extension` by its target and says what it extends
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  - **Authoring tools (MCP door and the in-process assistant door).** `list_metadata_items` with `type: "object_extension"` answered `name: null` for every extension, because an extension body carries `extend` and no `name`. Each row now carries the name `get_metadata_item` reads the extension by (its target, the object it extends) and an `extend` member naming that object, for a published extension and a pending draft alike. A `picklist_extension` row, which likewise carries `extend` and no `name`, is now named by the list it extends instead of `null` (it gets no `extend` member). Every other type's row is unchanged.
+  - **`@objectstack/metadata-protocol`.** The package entry now exports `listSlotNameOf` (the name a list read slots an item under) and `OBJECT_EXTENSION_TYPE`, so a list door outside the package names an item the way the protocol's list read slots it.
+- a950bde: fix(metadata-protocol): a batch upsert `matchFields` key is judged only by what the object declares
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three request-level refusals of `POST /data/:object/batch` with `operation: 'upsert'` and `matchFields` change. Each answers `400 INVALID_REQUEST` before any row is read or written, as before; no response shape changes.
+  
+  - A key naming `id` is refused, and the sentence says to send the batch without `matchFields` and give each row its `id`. A row is matched by its id through the by-id upsert. The uniqueness check no longer reads a `primaryKey` flag on a field, a key the field schema does not declare; on a parsed object it was never set, so `['id']` was already refused there, with a sentence that asked for `id` to be declared unique.
+  - When the object's declaration cannot be read (an engine with no registry, or a declaration with no field map), `matchFields` is refused. Before, the undeclared-field and uniqueness checks were skipped there. No shipped boot path reaches this: the batch door refuses an unregistered object first.
+  - A key naming a field that holds a list or a structured value (`multiselect`, `tags`, `json`, a `multiple: true` lookup, …) gets the import door's sentence again, even when the field is not declared unique. Before, the "not declared unique" sentence answered first.
+- 2a74566: fix(data): the batch upsert by `matchFields` runs its read check before match planning, and a match value that is an object or an array is refused at both doors
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Three follow-ups to the batch upsert by `matchFields` (`POST /data/:object/batch`, `operation: 'upsert'`), before it ships in a stable release.
+  
+  - **Read check before match planning.** A caller with no read access to the object now gets one `403 PERMISSION_DENIED` for the request, before any row runs and before the key is checked against the object, and nothing is written. It used to get a `403` on every row of a `200`/`207` report. A key field the caller cannot read is refused with `400 INVALID_REQUEST` before any row; a key field it reads only masked still fails the row. A batch without `matchFields` is unchanged.
+  - **A match value that is an object or an array.** At the batch door and at the import door (`POST /data/:object/import`, the import job, a connector pull), a row whose value for a `matchFields` field is an object or an array fails with the new row code `NON_SCALAR_MATCH_KEY` (`400` on a batch row). Such a value used to reach the lookup as a filter operator or a list. The row is never matched and never created, on an import dry run too, and it is not counted as a duplicate key. Its sentence is the new `import_non_scalar_match_key` entry of the validation message catalog, in all four platform locales, so a deployment can override it under `validation.field.import_non_scalar_match_key` for the import door's row message; a batch row carries the platform sentence in the caller's locale.
+  - **Error-code ledger.** `NON_SCALAR_MATCH_KEY` is registered under `@objectstack/core`. The notes on `AMBIGUOUS_MATCH`, `BLANK_MATCH_KEY` and `DUPLICATE_MATCH_KEY` now say they are the batch upsert's row codes too, with their statuses, and state the blank-key rule at each door. The note on `@objectstack/metadata-protocol`'s `INVALID_REQUEST` lists the `matchFields` planning refusals, the key set that is not declared unique among them.
+  
+  Nothing an author writes in metadata changes. `ErrorCode` accepts one more value, and `@objectstack/core`'s `MatchVerdict` and `MatchRowRefusalCode` types each gain one member.
+- a937aa7: fix(metadata-protocol, objectql): the boot log no longer says a stored row its own package serves is unserved, or names another package as the one it shadows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A stored row bound to a package that ships its name, on a type whose rows take their package's own slot (a webhook, a tool, and the other per-package store types except a flow), is served there: the reads naming that package answer it. At boot two lines misreported such a row.
+  
+  - The sealed-overlay census (`metadata_sealed_overlay_unserved`) named it with "No read serves them". It now names a row only when no read serves it. A row bound to its own package is named only if the registry did not take it.
+  - The registry's `[Registry] Collision` line named the first package to register the name as the one the row shadows, and said every read serves the row. Under two holders of the name, a row bound to the second holder was reported against the first. The line now names the row's own package, and says that a read of the name in that package serves the row, while another package shipping the name keeps serving its own.
+  
+  The cold-boot bare-name warning also reads more exactly: for a function clash, it is the package that installs, and its owner group's functions and hooks stay unbound in this process.
+  
+  What each read serves is unchanged.
+- 0c7bad4: docs(metadata-protocol): the `packagedBaseRefusal` TSDoc names the removal's topology split
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The declaration comment on `packagedBaseRefusal` said the `/meta` door never removes a packaged base on any topology. It now says what the code does: on an environment kernel a delete naming no package of a packaged base's stored row is refused `403 NOT_OVERRIDABLE` for every sealed type whose overlay does not merge at read, while on a host-config kernel (no environment id) the types that allow neither an overlay nor runtime creation (`job`, `queue`, `sharing_rule`, `assignment_rule`, `agent`, `api`) take the raw-engine path, which removes the stored row. `refusesPackagelessRemoval` is the one copy of that split. Documentation only; no behaviour changes.
+- 9f815db: fix: reinstalling a marketplace app over the sample rows an earlier install left no longer fails them, and a restart no longer seeds a restored app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Seed loader.** Under `upsert` or `ignore`, a record whose insert is refused as a unique violation on a single column other than the dataset's `externalId` (a product seeded again in another language, its `sku` unique) is now matched to the row that holds that value, when that row was not written by the same dataset: it is counted as `skipped`, the row is left as it is, and this load's references to the record resolve to that row. A refusal that names no single column (a composite key, an index name), two records of one dataset that share a unique value (an authoring error), and an `update` dataset are unchanged.
+  - **Install (`POST /api/v1/marketplace/install-local`).** A managed install accepts `earlierSampleData: 'ask' | 'keep'`. Absent, or `keep`, loads the package's sample data beside any rows an earlier install left, as before. With `ask`, a first install that finds such rows holds its sample load and answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: { count, locales } }`, so the installer can keep them and load (the reseed door), clear them (the purge door) and load, or have no sample data. Any other value, or the key beside `installMode: 'unmanaged'`, answers `400 INVALID_REQUEST` before anything is written.
+  - **Restart.** A package the install ledger restores into a database that holds none of its rows (`os dev --fresh`, a deleted database) is restored without its sample data; it is no longer seeded at boot. The listing answers `sampleDataNotLoaded: { reason }` for such an install while the caller's scope holds none of its rows (the same holds for an install that held its load), and the reseed door loads the sample data in the organization's language and clears it.
+  - **Console (marketplace package page).** A first managed install sends `earlierSampleData: 'ask'`. When rows from an earlier install are found, a dialog names their count and languages and offers: keep them and load the new sample data, delete them and load (the button names the count it deletes), or no sample data. A restored install whose sample data was not loaded shows "Sample data not loaded" with a one-click load in the organization's language. The strings are in the `marketplace` namespace of every locale pack.
+- 5c58b30: fix(metadata-protocol): a `/meta` single-item read or delete naming an inherited object member as its type answers what an unknown type answers
+  
+  Clause-②: no
+  Cited for the `no` above: the DELETE row removes a wrong refusal that published text already rules out. `pluralToSingular` / `singularToPlural` (`@objectstack/spec`, `meta-spelling/manifest-collection-spelling.ts`): "Returns the input unchanged if no mapping exists", so an inherited member's name folds to itself as `fieldz` does. The unknown-type answers at these doors: `packages/rest/src/meta-item-read-gate.ts` ("Not the single-item doors": a single-item read of an invented type answers `404 RESOURCE_NOT_FOUND`) and the delete's miss in `packages/metadata-protocol/src/protocol-diff-delete-load.ts` (`success: true`, `reset: false`, "nothing to delete"). No error code is added: `RESOURCE_NOT_FOUND` and `SERVICE_UNAVAILABLE` are both in `StandardErrorCode`.
+  Metadata-protocol: none
+  
+  `GET` and `DELETE /api/v1/meta/:type/:name`, and the MCP tools `get_metadata_item` and `delete_metadata_draft`, answered `503 SERVICE_UNAVAILABLE` (MCP: `500 INTERNAL_ERROR` from both tools, "Reading the metadata failed." and "Discarding the draft failed.") when the type was a name every plain object inherits, such as `constructor`, `toString` or `__proto__`. An unknown type such as `fieldz` answers `404 RESOURCE_NOT_FOUND` on the read and `200` with nothing deleted on the delete (the MCP discard is not an error and answers as it does for `fieldz`; no draft existed, so nothing is removed), and these names now answer the same. A client or monitor no longer reads bad input as a store outage and retries it.
+  
+  The protocol folded the type between its plural and singular spellings by indexing the spelling maps directly, which answers an inherited member for those names; the store then refused it as a filter value. The single-item read, delete and draft-address paths now fold by own key (`pluralToSingular`, `singularToPlural` and a two-way fold built on them). Nothing was ever read, written or deleted on the old path.
+- 3660fd5: Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /api/v1/meta/:type/:name/publish` and `GET /api/v1/meta/:type/:name/diff` now answer a type name such as `constructor`, `toString` or `__proto__` exactly as they answer any other unknown word: the publish answers `404 NO_DRAFT` instead of `503 SERVICE_UNAVAILABLE`, and the diff answers `200` with an empty diff instead of `500 INTERNAL_ERROR`. The metadata save, publish, delete, package and migration paths, the REST type normalizer, the database loader, the history snapshot, the upgrade impact report, `os lint` and the marketplace pair install now read the plural and singular type spelling maps by own key, and `getMetadataTypeRedactor` / `getMetadataTypeCarryForwardRetirement` read their built-in tables the same way. Nothing changes for a real type name or for any other word.
+- ddffa67: Clause-②: no
+  Metadata-protocol: none
+  
+  Metadata list reads that preview drafts (`getMetaItems`, `getMetaItemsPerPackage`, `getMetaItemsForExecution`) and the layered read (`GET /meta/:type/:name/layers`, including its ambiguity check and overlay lock layer) now treat a type name such as `constructor` or `toString` as an unknown type, answering what they answer for any other unknown word (an empty list, no refusal) instead of 503 SERVICE_UNAVAILABLE. The artifact lookup and served-override checks read the type spelling maps the same way.
+- cbb9c39: fix(metadata-protocol): a package-addressed type's bare rollback and diff, after one of two holders is deleted, refuse a version the deleted holder wrote
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the bare rollback and diff doors' answer for a version recorded as another package's, whose refused request has no rewritten form -->
+  
+  Who sees it: an administrator, or a script or AI agent, rolling back or comparing versions of an item stored per package (a flow, for one) with no `package` selector (`POST /api/v1/meta/flow/NAME/rollback`, `GET /api/v1/meta/flow/NAME/diff`), after one of two packages that held the name had its row deleted.
+  
+  **BREAKING** for that rollback: it answered `200` ("Reverted to version N") and wrote the version the deleted package recorded into the remaining package's row, so one package's body replaced another's. It now answers `404 VERSION_NOT_FOUND`, saying which package the version belongs to, and nothing is written. The bare diff refuses the same version the same way, and its default earlier side is the remaining row's own nearest earlier version, never the deleted package's body.
+  
+  - **Before:** a name one package holds was answered as if every version of the name were that package's, so a bare rollback restored any of them.
+  - **After:** the bare rollback and diff judge each version against the one remaining holder, as the same request naming that package does: its own versions, the environment's, and versions recorded before the history named a package (attributed to none) are restorable; a version recorded as another package's is refused.
+  - Unchanged: while two or more packages hold the name the bare doors are still refused `409 RESOURCE_CONFLICT` naming each one; with no holder left they answer as before; the bare history read still lists every version of the name; `?package=` is unchanged.
+  - To bring the remaining package's item back to a body another package wrote, save that body as the remaining package's item, naming the package.
+- 7d1970f: fix(metadata-protocol): the `_env` address refuses a row stamped to a package that is not installed, before a restart as after
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `GET /meta/TYPE/_env/NAME` answers only the environment's own item (ADR-0150 D5). A row stored with the `package_id` of a package that is **not installed** (an uninstall left it behind, or an import brought it from another environment) names that package as its owner, so it is not the environment's item. Before a restart this read answered **200** and served the row at the environment's address; after a restart the same read answered **409 RESOURCE_CONFLICT** (`not-held-by-qualifier`, naming the package).
+  
+  The read now answers **409** naming the package before a restart too, so it gives the same answer at any process age. This moves the before-restart answer from 200 to 409. The same applies to an admitted draft read (`?state=draft`) of such a stored draft, which answered 200 before and after a restart and now answers 409, and to an import's `mappingName` spelled `_env/NAME`. Re-installing the package puts the row back under that package's address.
+  
+  Where the row can still be reached, before and after a restart: its own package address, `?package=PACKAGE` (200, the row), and the read naming no package, `GET /meta/TYPE/NAME` (200, the row, its envelope `packageId` naming the package).
+  
+  Unchanged: a package-less row of the name is still served at `_env`, before and after a restart; a name nothing holds still answers 404; a row stamped to a disabled package is still withheld (404); a row stamped to an installed package was already refused (409) since the previous fix. What an uninstall does with the rows a package leaves behind is not decided here.
+- 5133021: fix(metadata-protocol)!: after an app is uninstalled, a kept view's lists and forms under names the app shipped, and a customization an app lent its envelope only later, read at once as after a restart
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authored key, schema or stored row changes: the uninstall heal lays the kept rows into the registry again in the uninstalling process, so each answers what the next restart already answered, and there is nothing for the ledger to convert -->
+  
+  **BREAKING** for a reader of an uninstalled app's item in the process that uninstalled it, shipped as `patch`: no key an author writes changes (`Metadata-protocol: none`), and nothing stored is changed. It completes this release's fix for an uninstalled app's kept customizations, under the same rule: the process that uninstalls an app answers what the next restart answers.
+  
+  FROM, until the next restart: in a view the administrator kept (a stored view container of the same name as one the app shipped), the default list, the form and every named list or form under a name the app itself shipped still named the gone app: the read by name and the list showed the app's package, the layered read showed the row as the app's shipped document, and the environment address and the read naming the gone app answered it as the app's item. TO, at once: each answers as after a restart: an item of no package, or, under a list name another installed app also ships, that app's item; where the kept view is bound to the app by its own `package_id` column and no other installed app ships a view of its name, still bound to it, without the app's envelope. Where a view stored under one of those list names is bound to another app uninstalled earlier in the same process, the name drops the gone app's envelope at once, and which of the two stored views it answers, as a restart does, can wait for the next list read of views. A reinstall in the same process makes them the app's again, as a restart with the app installed does.
+  
+  Not moved: a kept view bound to the app by its own `package_id` column, whose view name another installed app also ships. Its default list, its form and its named lists and forms, each under a name only the gone app shipped, still show as the gone app's until the next restart (#42032).
+  
+  FROM: a dashboard, report or email template saved without a package that the process first listed wearing no app's envelope (its one app was disabled then, or two apps shipping the name were installed) was not handed back at an uninstall. Where an app lent it its envelope only later (its one app was enabled afterwards, or, with that app still disabled, a second app shipping the name was installed), that app's uninstall left that app's envelope on it until the next restart. Where two apps were installed, one's uninstall left it an item of no package, where a restart lends it the other app's envelope, until the next list read of the type. The same held, for an email template, after a row of the same name bound to one of the apps was deleted, again until the next list read of the type. TO, at once: the item answers as after a restart.
+  
+  The fix for a caller that read the gone app's customization through `?package=APP`: read it with no package, or through `_env`.
+- 331a258: fix(service-automation): a package's flow keeps running when an unrelated package stores its own flow of the same name
+  
+  Clause-②: yes (widening) — a package's own stored flow beside another package's shipped flow of the name is armed where nothing was, and @objectstack/metadata-protocol adds the export isOwnPackageItem
+  Metadata-protocol: none
+  
+  Package `crm` ships a flow `X`. Package `hr`, which ships no flow `X` and has no claim on `crm`, stores its own flow `X`. Under ruling A on #34402 that row is `hr`'s own item: the reads serve it at `hr`'s address and the registry holds it in `hr`'s own slot, so two packages hold `X`.
+  
+  FROM → TO, at the boot pull, at `kernel:ready` and after a `metadata:reloaded` re-sync, whichever package registers first:
+  
+  - Armed: neither flow (the bare name is refused for a caller with no package, so the one-owner precedence armed nothing, and `crm`'s shipped flow stopped running on its trigger) → each flow in its own `(package, name)` slot; a record change runs both, each its own body.
+  - The bare name `X` with no caller package (for example `getFlow('X')`): no flow → the two-holder refusal (`RESOURCE_CONFLICT`, 409) naming `crm` and `hr`, the answer every other two-holder flow name gives. Address a flow by its package.
+  
+  Judged as before: `crm` alone; a package-less row (shadowed by `crm`'s flow); and `crm`'s pair's row. A row the own-item verdict declines (a co-owner of `crm`'s namespace, a dependent of `crm`, a package with no namespace, an unlisted package, a row declaring `overrides`) is no holder of `X`: `crm`'s flow is armed alone and the row is not.
+  
+  `@objectstack/metadata-protocol` exports `isOwnPackageItem`, the own-item verdict the reads and the registry hydration ask, so the automation boot pull and re-syncs arm by the same verdict.
+- a1a6ef7: fix(metadata-protocol)!: a package's shipped flow keeps running when another package stores a declined flow row of the same name
+  
+  Clause-②: yes (narrowing) — the shipped flow arms and the bare read serves it (widening), and the declined bound flow row's own address (`?package=` that package), which served the row's body, now serves no item (measured by the thread: 10 of 10 cells, 5 classes × 2 orders); BREAKING, Tier H
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (already-registered stored-row-of-an-unrelated-package-is-its-own-item) the entry #41163 registered covers the declined bound rows; this PR edits it to name the declined bound flow row, its own address and the doors that read the bare name -->
+  
+  **BREAKING** a stored flow row that the own-item verdict declines is no longer served at its own package's address. The row is bound to a package that neither ships the name nor is a shipper's customization pair: a co-owner of the shipper's namespace, a package depending on it, a package that declares no namespace, a package the registry does not list, or a row declaring `overrides` that the reads do not serve. `GET /api/v1/meta/flow/X?package=PKG`, where PKG is the row's package, served the row's body and now answers no item; so do `/layers?package=PKG` (code and effective) and the execution read at PKG. No switch restores the old behaviour. No metadata door removes the row while a package ships the name: the delete at its own address refused `NOT_OVERRIDABLE` (status 403) before this change and still does. Uninstalling the row's package does not remove it either (by reading, not measured). The row is not armed and stays at rest, and no delete is needed. To keep the row's effect, re-author it under a name the shipper does not ship, or as its package's own item (a package with no claim on the shipper, under ruling A on #34402), or as the shipper's pair's declared override (`overrides: { package, basedOn }` in the `.custom` package).
+  
+  Package `crm` ships a flow `X`. A second package stores such a flow row named `X`. Every other package-scoped type already left a declined row like this out of the registry; a flow row was still registered by name under its own package, so the registry counted that package as a second holder of `X`.
+  
+  FROM → TO, measured after a cold restart (the boot pull, `kernel:ready` and a `metadata:reloaded` re-sync), in both package registration orders. The reads were measured in-process, through the protocol calls behind these routes; the statuses are those of the thrown errors, and no HTTP response was measured. Of the reads naming no package, only the protocol item read (`GET /api/v1/meta/flow/X`) and the engine's `getFlow('X')` were measured and pinned for flow; `/layers`, `/published` and the in-process execution read with no package are by reading:
+  
+  - Armed: nothing (the bare name `X` was refused naming `crm` and the row's package, so `crm`'s shipped flow stopped running on its trigger) → `crm`'s flow, which runs on its trigger.
+  - The registry's holders of `X`: `crm` and the row's package → `crm`.
+  - The bare name `X` with no caller package, in the engine (`getFlow('X')`) and in the protocol read naming no package (`GET /api/v1/meta/flow/X`): the two-holder refusal (`RESOURCE_CONFLICT`, 409) naming both → `crm`'s flow.
+  - `GET /api/v1/meta/flow/X?package=PKG`: the declined row's body → no item.
+  - `GET /api/v1/meta/flow/X/layers?package=PKG`: code, overlay and effective all the row → code none, overlay the row, effective none.
+  - The execution read at PKG: the row's body → no item.
+  
+  Unchanged: `?package=crm`, `/layers?package=crm` (code and effective `crm`'s flow; overlay the row for a co-owner's or a dependent's row, none for the others) and the execution view serve `crm`'s flow; the list at PKG (`GET /api/v1/meta/flow?package=PKG`) names nothing and the list naming no package names `crm`'s flow alone; the delete at PKG refuses `NOT_OVERRIDABLE` (status 403) and the row stays stored; the declined row is not armed and stays stored at rest; the boot census (`metadata_sealed_overlay_unserved`) still names it, and is now the only boot line that does. A package's own flow (a package with no claim on `crm`) is still armed in its own slot beside `crm`'s, and two packages that each ship `X` still refuse the bare name naming the two.
+  
+  Not measured: the same row met live, without a restart. Installing `crm` after the row was registered, or uninstalling `crm` in the running process, re-hydrates no flow row, so the registry answers what it answered before the transition until the next restart.
+  
+  The migration entry `stored-row-of-an-unrelated-package-is-its-own-item` now names the declined bound flow row: what the read naming no package, the runtime and the row's own address answered before, and what they answer now.
+- 91bfc3d: fix(metadata-protocol)!: the item face says not deletable at an unrelated package's row that declares `overrides`, as its delete is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, stored row or public export changes; what narrows is the deletable flag a read reports at one address, to the verdict the delete door already gives there -->
+  
+  **BREAKING** narrowing of a display answer: the read envelope's `deletable`, at one address. No write changes.
+  
+  A package stores a row of an item another package ships, and the row's body declares `overrides` of that package, while the storing package is no pair of the shipper and has no claim on it. A read of the item addressed to the storing package (`GET /api/v1/meta/:type/:name?package=...`, the by-name and the layered read) used to report `deletable: true`. The delete addressed there is refused `403 NOT_OVERRIDABLE` and keeps the row, because the delete door judges that row as a customization of the shipped item, never the package's own item. The read now reports `deletable: false` for the types whose overlay does not merge at read (`flow`, `action`, `hook`, `webhook`, `mapping`, `connector`, `analytics_cube`, `agent`), so `lock` reads `no-delete` there. Where the overlay merges at read, the delete removes the row as repair and the read still says `deletable: true`.
+  
+  Unchanged: a package's own item beside an item of the same name a package it has no claim on ships (no `overrides` in its row) still reads editable and deletable at its address, and its save and delete land; a read naming no package; `editable`, which stays the verdict the save door gives a body sent to that address.
+- 833cac3: fix(metadata-protocol)!: a delete naming no package, of a name another namespace's package ships beside a package's own stored item, is refused naming both packages
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the delete door's answer to a delete naming no package where two packages hold the name, a request whose accepted form (naming the package) is unchanged -->
+  
+  **BREAKING** accept-set narrowing of the metadata delete door (`DELETE /api/v1/meta/:type/:name`, `deleteMetaItem`), for a delete that names no package only. No switch restores the old behaviour.
+  
+  Package `crm` ships item X in code, and package `hr` of another namespace holds its own stored item X. The read of X naming no package already answers `409 RESOURCE_CONFLICT`: two packages hold the name, so the caller names one. The delete naming no package now asks the same question and answers the same `409 RESOURCE_CONFLICT`, naming both packages, and removes nothing. Before, on an environment kernel whose registry does not take its stored rows, where `hr` saved its X through the metadata door, the delete answered `200` and removed `hr`'s own item while the read refused it. It answered `409` already on a kernel with no environment, and where `hr`'s row was loaded from the store at boot.
+  
+  This applies to every type whose items a package keeps as its own beside another package's item of the name: `page`, `app`, `dataset`, `book`, `permission`, `tool`, `skill`, `ai_context` and `knowledge_source`.
+  
+  The fix for a caller: name the package, `DELETE /api/v1/meta/:type/:name?package=<id>` (in process, pass `packageId`). That delete removes that package's row as before. A delete naming no package of a name one package alone holds, a draft discard, and a `flow` delete answer as before.
+- 0aaa3a4: feat(spec)!: a field group may place a lookup child; the FK's `relatedList: 'primary'` and `true` retire, so `relatedList` only says `false`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #41416 — skills/objectstack-data/rules/validation.md (its line on a `relatedList: 'primary'` lookup's `inlineColumns`)
+  
+  <!-- adr-0087: registered field-related-list-placement-removed, field-related-list-placement-retired -->
+  
+  **BREAKING** FROM `field.relatedList: false | true | 'primary'` TO `field.relatedList: false`. Where a child's table sits is the parent's layout (ruling 7732150933 on #41407), so the FK's two layout values leave and a parent field group now places any inbound `lookup` or `master_detail` list. No switch restores the old values.
+  
+  - **Placement.** `isGroupPlaceableRelationship` is true for every `lookup` / `master_detail` FK not declaring `relatedList: false`, and `isBodyTableRelationship` only where a field group of the parent names the list (`fieldGroups[].relatedList`). A group naming a plain lookup child draws its table at the group on the record page and inlines it in the parent's create and edit forms, as a `master_detail` child already was. A group-placed table keeps its tab, also on a parent that declares no `relatedLists`.
+  - **Refused.** `relatedList: 'primary'` and `relatedList: true` fail `tsc` and the parse with a prescription: delete the key, and for a table in the record's body add `{ key, label, relatedList: '<child object>.<field>' }` to the parent's `fieldGroups`. `relatedList: false` keeps its meaning: this relationship derives no related list (not a permission switch); a group naming such a list is refused as before, with the refusal text now naming `relatedList: false`.
+  - **Conversion** (protocol 19, `field-related-list-placement-removed`, `os migrate meta --from 18`): `true` is deleted; `'primary'` is deleted, and where the parent is in the same stack and no group of it names the child, a group `{ key, label, relatedList: 'child.field' }` is inserted into the parent's `fieldGroups`, before its trailing run of collapsed groups. Either value on a field that is not a relationship is deleted too, since the parse refuses it on every field type. Where the parent is not in the stack the key stays and a TODO is reported.
+  - **What else changes at a converted `'primary'` site** (the added group's notice says it): the table keeps a tab; the child is inlined in the parent's New and Edit forms; and on a parent with fields no group holds, the table now draws above those fields (they draw after every group), where the `'primary'` table drew after them. Add a group for those fields to keep them first.
+  - **Stored rows.** The stored-row door converts each row alone, so a runtime-authored child's `'primary'` is deleted with no group even when its parent lives in the same environment: the list shows as a tab until a field group of the parent names it. The notice says so and names that group.
+  - **Studio.** The field inspector's related-list control offers two modes, shown and hidden (`relatedList: false`); a stored retired value reads as shown and is cleared on the next pick. The group inspector offers every lookup and master-detail list the FK does not hide.
+  - **Lint.** The line grid's parent-header checks judge a lookup child only where a field group of the target object places it.
+  - **Comment- and test-only packages.** `@object-ui/plugin-detail` and `@objectstack/platform-objects` change doc comments only; `@objectstack/metadata-protocol` and `@objectstack/scenarios` change tests only. No behaviour of theirs changes.
+- c4ade50: feat(security): an administrator adjusts an installed app's permission set by sending it back as edited, and the server stores only the boxes that differ
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  Skills-docs: follow-up #41987 — skills/objectstack-platform/SKILL.md lists `permissionExtensions` among a stack's keys but no skill teaches adjusting an app's permission set; this door is a Setup door, not an authoring key, so nothing an app author writes changes here
+  
+  `PUT /security/permission-sets/:name/adjustment` (with `?package=` when two apps ship the same name, and `?dryRun=true` to see the answer without saving) takes the set's object, field, feature and app-visibility boxes as the administrator edited them, whole. The server compares them with the set as the app ships it and writes the difference as the `permission_extension` row of the app's paired `.custom` package (stamped with the app and its version), through the item doors that already check the result. A box set back to the app's value is dropped; when nothing differs the row is deleted, so "restore one box" and "restore all" are the same request.
+  
+  - **Floor.** Refused with the reason, nothing saved: a set bound to everyone or to guests, or a set a public form requests by name, may not gain what that audience may not hold (view or modify all, export, delete, and the rest of ADR-0090's list); unticking read while edit stays ticked ("untick edit as well"); adding a platform (`sys_`) object the app's set does not already have; a cell name the set does not have.
+  - **Confirmation.** Every other change that gives the set's holders more than they have now is not refused: without `confirmWidening: true` the door answers 400 on `confirmWidening`, lists the widened boxes and writes nothing; with it, it saves. That includes a set members outside the organization hold through a position; the answer names those positions.
+  - **Answer.** The composed set, each box with its source (`app`, `adjusted`, `added`), the widened boxes, and who holds the set: the audiences it is bound to, whether a public form requests it, the external-member positions, and the delegated administrators who may hand it out. The shapes are `PermissionSetAdjustmentRequestSchema` and `PermissionSetAdjustmentAnswerSchema` in `@objectstack/spec/security`; `derivePermissionSetAdjustment` and `describePermissionSetHolders` are the server's halves in `@objectstack/core`.
+  - **Who may call.** A metadata manager only; a delegated administrator is refused 403. Each save is published with the request's `note` (or a sentence naming the changed boxes) as the history row's change note, and the caller as its actor.
+- 9b9b123: fix(metadata-protocol): MySQL 8.0.13+ now builds the NULL-safe row-identity indexes of `sys_setting` and `sys_notification_preference`, and a boot logs no ERROR for them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On MySQL these two boot migrations sent the SQLite/PostgreSQL statements (`DROP INDEX IF EXISTS`, `CREATE UNIQUE INDEX IF NOT EXISTS`, bare `COALESCE` key parts, an unquoted `key`). MySQL refused each one with `ER_PARSE_ERROR`, and the migration read that as "this server has no functional key parts". So every MySQL boot logged six `DATABASE_ERROR` lines and two `ERROR` lines saying the server was older than 8.0.13, even on 8.0.46. Meanwhile neither table had its one-row-per-key guarantee: two tenant-scope settings rows, or two admin-global notification defaults, could exist for the same key in one organization.
+  
+  On MySQL 8.0.13 and later both indexes are now built with MySQL's own statement: one functional key part over the SHA-256 digest of the same NULL-safe key parts. This is the spelling the permission-set grant guard already uses on MySQL. Before each drop the migration checks the catalog, so a healthy boot sends nothing the server refuses. An index that already has the right definition is left as it is. The hash-shadow column the driver's previous key used is dropped once nothing indexes it.
+  
+  A MySQL database that already holds duplicates is refused, as on SQLite and PostgreSQL. No row is deleted, the previous index stays, and the `ERROR` line gives the duplicate count plus a row query that MySQL can run. MySQL before 8.0.13 and MariaDB have no functional key parts, so they keep the previous index. Their line now gives that as the cause, says MySQL 8.0.13+ builds the index, and still prints the MySQL duplicate query.
+  
+  Upgrade: nothing to do. The next boot on MySQL 8.0.13+ builds both indexes. If it reports duplicates, resolve them with the printed query or `os migrate duplicates`, then restart.
+- dd3c79a: feat(metadata-protocol): a host's read advisor puts its advisories in a served item's `_diagnostics.warnings`
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A runtime plugin can now add warnings to what Studio shows on an item's edit page. `@objectstack/spec/contracts` adds `IMetadataReadAdvisor`, registered in the services registry under `METADATA_READ_ADVISOR_SERVICE` (`'metadata-read-advisor'`): it lists the singular metadata types it advises on and answers `{ path, message, code? }` entries for one served item.
+  
+  Three served reads ask it, for a listed type only, and fold its answer into `_diagnostics.warnings`: the by-name read (`GET /meta/:type/:name`), its draft read (`?state=draft`, judged on the draft body) and the layered read (`/meta/:type/:name/layers`, judged on `effective`). The advisor gets an isolated, frozen copy of the body with its read decorations removed (it cannot change what the read serves), the item's package, and the read's user-text locales where the read has them: today only the draft read carries them over REST, so the active and layered reads are answered in the advisor's default language.
+  
+  The by-name read asks it whoever calls it: the in-process readers of that read ask it too (the MCP `get_metadata_item` tool, a seed publish's object lookups, the publish-time build probes). None of their answers changes.
+  
+  - Warnings only: `valid` and `errors` are never changed, and no save, publish or MCP draft-door verdict reads an advisory.
+  - An entry whose path and message a served warning already carries is not repeated.
+  - Fail-open: a throw (a `types` getter's included), a malformed answer, or no answer within 1.5 s serves the read as before, logged once per type, and that advisor is not asked about that type again for 30 s.
+  - The list read and the execution face never ask it.
+  - The advisor is looked up on every read, so one registered after boot is asked.
+  - The served entry carries `path` and `message`. An advisory's `code` is not served yet, because `_diagnostics.warnings[]` has no `code` field.
+  
+  Nothing an author can write changes, and a server with no advisor registered serves exactly what it served before.
+- 1b09139: fix(metadata-protocol): a saved `position_extension` row of an app's `.custom` pair can be saved again and deleted
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After the first save of a position adjustment, every later save of the same row and its delete were refused `NOT_OVERRIDABLE` ("provided by a managed package and is sealed"), and the read answered `lock: "full"`. So an administrator who adjusted an installed app's position could not change the adjustment, and could not delete it to get the app's own permission sets back.
+  
+  The cause: the stored row is registered under the pair's package so the security catalog can read it, and the seal check took that registration for an item the pair ships. A stored row's registration is now never counted as a shipped item. The row reads `lock: "none"`, a second save succeeds, and a delete brings back the app's own sets, as an `object_extension` row of the same pair already did.
+  
+  Every other refusal stays the same: a package that is not the app's pair, the `everyone` / `guest` anchors, a built-in position, removing a set the app does not declare, an empty row, and a code pair's shipped `positionExtensions` entry, which is still sealed. Nothing an author can write changes.
+- 28c924f: fix(metadata-protocol)!: a first save at a package carries only that package's own credential, or the environment's
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no skill teaches which code layer a first save at a package address starts from; the skills teach storing a credential through its declared reference, which does not move
+  
+  **BREAKING.** A save addressed to a package (`?package=X`, its draft save included) with no stored row at that address starts its credential carry-forward from the code layer at X: X's own item, an item bound to no package (the environment's), or none. So it carries X's own withheld credential, the environment's, or none, for every metadata type whose items carry a credential, the types addressed by `(package, name)` included (`connector`, `webhook`, `flow`), as `datasource` already does. A save naming no package, and a later save of a package's own stored item, are unchanged.
+  
+  Migration: a first save at a package that ships no item of the name keeps the credential the save itself sends, or the environment's own item's where one is bound to no package, and nothing else. Send the package's own credential in that save, or store it outside the metadata and name it through the declared reference (a connector's `auth.credentialRef`). A first save of an inbound `api` flow with no secret of its own is refused `422 INVALID_METADATA` (`flow-api-trigger-secret-missing`); send the package's own secret.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No key of any schema is added, removed, renamed or re-shaped, and no export changes shape. The moved behaviour is the code layer one save's carry-forward reads: no stored row, registry slot or package binding changes, so there is nothing for a migration to rewrite and no tombstone. -->
+- 7514e6b: Clause-②: no
+  Metadata-protocol: none
+  
+  `SchemaRegistry#getItem(type, name, packageId)` answers the named package's own item before another package's stored row of the name (#41194, ADR-0048 §3.3). FROM: a row another package saved under a name this package also ships answered a read naming this package. TO: this package's item answers; the bare slot still answers first, this package's own stored rows still answer before its item, and with no item of this package the fallback is unchanged. An own stored item of mapping, app, page, dataset or book now registers in its package's slot like every other type's.
+- c7b090c: fix(metadata-protocol): the overlay migration keeps the body the item serves today
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os migrate packageless-overlays --apply` collapses the stored customizations of one item into the base package's `.custom` pair. When an item has both a customization bound to the read-only base and a package-less one, the pair now receives the body the item serves today, in the order every read serves it: the row bound to the base ahead of the package-less row. The row bound to the base moves; the package-less row stays where it is, reported `failed` with the reason, and the next preview lists it `shadowed` with its ways out. When the row bound to the base is one the ceremony leaves in place, the package-less row of that item stays too.
+  
+  What every read of the item serves is the same after `--apply` as before. Items with a single customization move exactly as before.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [31b4f79]
+- Updated dependencies [c75e85c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [e460caf]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [7dd7de8]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [776182d]
+- Updated dependencies [1173b82]
+- Updated dependencies [019209c]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [0a131f8]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [76ea6ac]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [b9e92a9]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [ec9d781]
+- Updated dependencies [b943379]
+- Updated dependencies [ad6f17c]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [4f13eb9]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [1645420]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [ba7f411]
+- Updated dependencies [e7d8393]
+- Updated dependencies [52779b6]
+- Updated dependencies [3918944]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [f00e443]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [476ab74]
+- Updated dependencies [94650e7]
+- Updated dependencies [bf49cae]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [439bde1]
+- Updated dependencies [2db81e2]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [6f8b480]
+- Updated dependencies [3e477bd]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [6231c90]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [c245405]
+- Updated dependencies [c3a8421]
+- Updated dependencies [ecacb34]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [8fdd228]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [6856c69]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+  - @objectstack/lint@19.1.0
+  - @objectstack/spec@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/metadata@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/sdui-parser@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

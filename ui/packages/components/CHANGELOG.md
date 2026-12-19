@@ -1,5 +1,515 @@
 # @object-ui/components
 
+## 19.1.0
+
+### Minor Changes
+
+- 6cb499d: feat(spec,ui): an action declares the toast tone of each outcome (`outcomeSeverity`), so bad news is no longer a green success toast
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  An `api` or `script` action that declares `outcomeMessages` may now declare `outcomeSeverity` beside it: a map from the same outcome name to one of `info`, `success`, `warning`, `error`. The toast that shows the outcome's sentence takes that tone; an outcome left out, and every action that declares no map, is shown as a success toast exactly as before.
+  
+  ```ts
+  outcomeMessages: {
+    delivered: 'Test delivered: the receiving system answered {{ result.responseCode }}.',
+    not_delivered: 'Test not delivered. Reason: {{ result.error }}',
+    sending: 'Test sent, but the receiving system has not answered yet.',
+  },
+  outcomeSeverity: { not_delivered: 'error', sending: 'info' },
+  ```
+  
+  The tone changes the toast's style only. An outcome means the work was done and says how it went, so refresh, `onSuccess`, chains, Undo and the returned result run as for any success; when the work was not done, the handler answers a refusal, which shows the failure toast and stops a chain. The console reads only the outcome name the handler answered, never another field of the answer.
+  
+  Publishing refuses a value outside the four, an entry that names no `outcomeMessages` entry, and the key wherever `outcomeMessages` is refused: on a `url`, `modal`, `flow` or `form` action, beside `resultDialog`, and beside `operation: 'update'`. `outcomeTone` is answered with the rename to `outcomeSeverity`.
+  
+  - `@objectstack/spec`: `ActionSchema.outcomeSeverity`; the `outcomeMessages` describe now calls the map result copy. The Studio action form offers the key as JSON next to `outcomeMessages`.
+  - `@object-ui/core`: the runner's success toast takes the declared tone (`declaredOutcomeSeverity`); `ActionDef` declares the key, derived from the spec.
+  - `@object-ui/components`: `action:button`, `action:icon`, `action:group` and `action:menu` forward the key to the runner. `@object-ui/types`: `UIActionSchema` declares it.
+  - `@object-ui/app-shell`: the console's error and info toasts keep the description and Undo a success toast carries, so a toned outcome loses neither; switching an action's type in Studio clears the key with `outcomeMessages`.
+  - First users: the webhook "Send Test" shows "Test not delivered" as an error toast and "still sending" as an info toast; the five invite actions show an invitation created on a server with no mail (`link_only`) as a warning toast.
+  
+  Nothing to migrate.
+- 476ab74: feat(ui): a type scale and light status colours as design tokens, in both theme sheets and the SDUI token table
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  - Type scale 30 / 24 / 16 / 14 / 12 / 11 / 10 px. The first five are Tailwind's own `text-3xl`, `text-2xl`,
+    `text-base`, `text-sm` and `text-xs`; the two steps below now have names, `text-2xs` (11px, 14px line) and
+    `text-3xs` (10px, 14px line), in place of `text-[11px]` / `text-[10px]`. `text-3xs` is for dense framework UI only.
+  - Two prose line heights for 14px and 12px text that wraps to two or more lines (descriptions, callouts, help text),
+    where Chinese reads dense at the single-line 20px / 16px: `leading-sm-prose` (22px) and `leading-xs-prose` (18px),
+    written as `text-sm leading-sm-prose` / `text-xs leading-xs-prose`. Single-line UI keeps 20 / 16; the seven sizes
+    and their own line heights are unchanged.
+  - Status pairs, one per tone (`neutral`, `info`, `success`, `warning`, `danger`): `--TONE-subtle` (background) and
+    `--TONE-subtle-foreground` (text), a pale tint with dark text in the light theme and a deep tint with light text in
+    the dark theme; the classes are `bg-TONE-subtle` and `text-TONE-subtle-foreground`. Every pair's text clears 4.5:1
+    on its background and on the page and card surfaces, in both themes.
+  - An `--info` / `--info-foreground` fill beside `--success` and `--warning`, and `@object-ui/components`' own sheet
+    now carries `--success` / `--warning` too, so `bg-success`, `bg-warning` and `bg-info` draw where only the library
+    sheet is loaded. The existing `--success` / `--warning` values are unchanged.
+  - Page metadata (`responsiveStyles`) may now write `var(--font-size-3xl)` … `var(--font-size-2xs)` with their
+    `var(--line-height-…)` pairs, `var(--line-height-sm-prose)` / `var(--line-height-xs-prose)`,
+    `hsl(var(--TONE-subtle))`, `hsl(var(--TONE-subtle-foreground))` and `hsl(var(--info))` without an unknown-token warning. The 10px step is not offered to page metadata.
+  - `@objectstack/lint` exports the token table as `SDUI_DESIGN_TOKENS`; a test holds it and both theme sheets equal.
+  - `@object-ui/cli`: the generated app's `src/index.css` declares the same new `@theme` tokens (status fills,
+    status pairs, `text-2xs` / `text-3xs`, `leading-sm-prose` / `leading-xs-prose`) and their light and dark values,
+    so those classes compile in a generated app.
+  - Nothing existing is restyled: no current usage moves to the new tokens.
+- 7ad933a: feat(ui): the badge takes a `tone` — neutral, info, success, warning or danger — also from page metadata
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A status chip picks its colour pair with one prop instead of a run of colour classes. `tone` is drawn from the status pair tokens (a subtle background and its text colour, light and dark), on the badge's own 12px text, 16px line, weight 500 and pill shape. When `tone` is set it alone decides the colours; `variant` keeps its meaning when it is not.
+  
+  - **`Badge` component** (`@object-ui/components`): `tone` prop, also on `badgeVariants`.
+  - **`badge` block**: a `tone` input, declared on the strict authoring face; any other word, `error` included, is refused at the parse.
+  - **`hero` block**: `statusTone` gains `info` and draws through the badge's `tone`, so its five colours are the same tokens.
+  
+  No existing badge is restyled; a page that sets neither key draws as before, except the hero status chip, whose four existing tones now use the status pair tokens instead of 15% tints of the theme colours.
+- da5a795: feat(ui): the alert block takes a `severity` — info, warning, error or success — drawn in the status colours
+  
+  Clause-②: yes (widening: the `alert` block gains an optional `severity` input)
+  Metadata-protocol: added
+  
+  An in-page notice says how serious it is with one key instead of hand-written colour classes. `severity` takes the same four words as the record banner and an action's notices, and is drawn in the status pair tokens (a subtle background and its text colour, light and dark) by one fixed map: `info`, `success` and `warning` in their own colours, `error` in the danger colours.
+  
+  - **`alert` block**: a `severity` input, declared on the strict authoring face. The tone words `danger` and `neutral` are refused at the parse; there is no alias between the two sets.
+  - When `severity` is set it alone picks the colours and `variant` is not read for them. Setting both is accepted, so a stored page that has `variant` keeps parsing when `severity` is added.
+  - `variant` gains no value. A page that sets no `severity` draws exactly as before, `variant: 'destructive'` included. A newly added alert no longer carries `variant: 'default'` by default, and the designer's input list describes `variant` as the older input and points to `severity`.
+- 94650e7: feat(ui): `utility`, `home` and `app` pages draw a centred content column with the page title inside it (ADR-0167 D2, D3, D7)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  A metadata page of type `utility`, `home` or `app` is now a column page. Its title, its description and every region sit in one centred column whose content box is 720px wide, or 960px when the page holds a table anywhere in its tree (a grid, a list view, a data table, a related list, line items or a row table, a hidden tab included). The width is derived from the page's blocks; no key picks it. The renderer draws the page's `label` as the page's one `h1`, first in the column, at 24px with a 32px line (20px with a 28px line below 768px), semibold, with the `description` under it at 14px in the muted colour. A titled `page:header` in a region takes the title's place at the same size and is no longer stepped down to an `h2`. Side padding is 16px below 768px and 24px from 768px up. The title's size is one stylesheet rule, `.page-title`, in both the console sheet and the library sheet.
+  
+  The console's page route no longer draws the title or the description in its header on a column page. Its 44px bar shows the page's name as plain text, not a heading, with the actions and the button group on the right (`PageHeader` `posture="column"`, which also outranks Setup's posture). List and record pages, dashboards and reports are unchanged.
+  
+  `@object-ui/components` exports `pageColumnWidth`, `PAGE_TABLE_BLOCK_TYPES`, `PAGE_COLUMN_TYPES` and the type `PageColumnWidth`. `PAGE_TABLE_BLOCK_TYPES` names the table, pivot, grid, list-view, related-list, line-item, row-table, tree, object-view, report and timesheet blocks. The Studio page designer reads them, so its canvas is as wide as the column the page will draw.
+  
+  What changes on a page nobody edits:
+  
+  - **Region pages that narrow.** Every region page of type `utility`, `home` or `app` that does not declare `width: 'full'` on its `main` region is now drawn at 720px or 960px, down from 896px (`utility`), 1536px (`home`) or 1280px (`app`). To keep the full width, add the one existing key: `regions: [{ name: 'main', width: 'full', … }]`. A source page (`kind: 'html'` / `'react'`) keeps the cap its type had.
+  - **The title and the description are drawn inside every column page on a desktop.** Until now, from 768px up, the console's header held them and the page drew neither. A page that built its own heading from other blocks, or a source page whose source writes its own `h1`, now shows the name twice until that heading is removed or made an `h2`. The showcase's three React pages that wrote one (Task Desk, Renewals Pipeline, CRM Workbench) no longer do.
+  - **The page's name is on screen twice from 768px up**: small, as plain text, in the 44px bar, and as the title in the column. The bar stays put while the page scrolls, so it still names the page once the title has scrolled away. A phone draws no bar and shows the name once.
+- 13d304a: fix(console): the list deep link follows the page-address rule: an address opens a dialog or a confirmation, never runs an action directly
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  - **A nav entry's `runAction` opens the action's dialog or confirmation on arrival.** Landing on an object list whose address names one of its toolbar actions (`?runAction=NAME`, which a nav `runAction` writes) opens what a press would put in front of the person first: the action's parameter dialog or its confirmation. The person still fills in the dialog or confirms, and cancelling runs nothing. An action that asks nothing first (no `params` and no `confirmText`) is not run and nothing opens; the list draws as usual, and a development build says on the console that the link opens nothing. A disabled or hidden action, and a name no toolbar action carries, open nothing. The environment list's create link is unchanged in what a person sees: the create action asks for a name, so its dialog opens as before. To keep a link that lands on an action, give the action a `confirmText` or its `params`.
+  - `@objectstack/spec`, `@object-ui/types`: the `runAction` description and its docs say what it does: it opens the action's dialog or confirmation on arrival.
+  - `@object-ui/components`: the `autoTrigger` flag that `action:button`, `action:icon` and `action:menu` consume now opens only. Each renderer builds the payload a click would hand to `execute` and executes it only when `addressOpens` answers true for that payload: `asksBeforeRunning` from core, counting the parameter dialog only when the runner has a param collection handler to show it. A host `onClick` callback is never called from the flag, and a disabled action does not open (it opens once if it becomes enabled while the flag is still set). A click is unchanged.
+  - `@object-ui/core`: exports `asksBeforeRunning(action)`, the runner's own test for whether `execute` asks before it runs (a confirmation, or a parameter dialog), and adds `ActionRunner.hasParamCollectionHandler()`.
+
+### Patch Changes
+
+- 942e6de: feat(spec): two more first-load names on `@objectstack/spec/browser-safe`; the console's eager readers of `@objectstack/spec/ui` read zod-free names, or load the schema where they already wait or before they render
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`.** `DASHBOARD_DATE_RANGE_DEFAULT_RANGE`, the preset a dashboard's `dateRange` takes when it names none, and `matchesInlineLocaleMap`, the schema-free verdict of `InlineLocaleMapSchema`. Each is the same object `@objectstack/spec/ui` serves, and the entry's built graph still links no `zod`.
+  - **One declaration.** `DashboardSchema`'s `dateRange.defaultRange` default reads the new constant. `InlineLocaleMapSchema` is built from the key grammar declared beside `matchesInlineLocaleMap`, and a test holds the two verdicts equal over a corpus that covers every arm. Both new modules ship beside the `*.zod.ts` files that import them.
+  - **The console.** `isInlineLocaleMap` asks `matchesInlineLocaleMap`. The dashboard date-range default, the `action:group` location list (`PAGE_COMPONENT_ACTION_LOCATIONS`), `ACTION_LOCATIONS`, the AI chat component ref, the view round-trip keys, the view filter group test and the record highlights count are read from `@objectstack/spec/browser-safe`. A form's redirect verdict (`FormViewSchema`) and an action's declared `preflight` judgement (`ActionSchema`) load their schema with `import()` after the step they already wait on, so `checkSubmitRedirectUrl`, `resolveSubmitRedirect`, `judgeActionPreflight` and `resolveParamDialogCompanion` now return promises.
+  - **Schemas a render parses with load at boot, off the first load.** A page element's and a navigation entry's API binding (`ElementApiDataSourceSchema`), the AI inquiry page's copy (`AiChatNavParamsSchema`) and the list state a URL carries (`ViewFilterRuleSchema`, `ListViewSchema`, `GroupingConfigSchema`) are judged while a component renders. Those schemas now sit behind one module of `@object-ui/react` loaded with `import()`, which the console starts loading at boot. New on `@object-ui/react`: `loadSpecUiRenderSchemas`, `loadedSpecUiRenderSchemas`, `useSpecUiRenderSchemas` and `useSpecUiRenderSchemasWhen`, the hooks suspending until the schemas have loaded, and `judgeElementApiDataSourceWith`, the API-binding verdict with the schema handed in (it replaces `judgeElementApiDataSource`, retired in its own changeset). A node without an API binding, navigation without one, and an AI inquiry entry without `params` never wait; a list page, and anything that does need a schema, may show its route's loading placeholder for one chunk load on a cold first visit. Each value is still judged by the same schema before anything is shown.
+  - No schema, parse, accepted value, default or refusal text changes, and no validation is dropped.
+- 83b3d03: perf(ui): the console's packages read zod-free spec helpers from `@objectstack/spec/browser-safe`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **New on `@objectstack/spec/browser-safe`** (re-exports only, each already declared in a zod-free module and the same object its home subpath serves): `isCustomizationPackage`; the field value-type families `BOOLEAN_VALUE_TYPES`, `SINGLE_OPTION_TYPES`, `CALENDAR_DATE_TYPES`, `CLOCK_TIME_TYPES`, `COMPUTED_VALUE_TYPES`, `FILE_REFERENCE_TYPES`, `INSTANT_TYPES`, `STRING_VALUE_TYPES`; `isExtensionFieldName`, `BASE_FIELD_DISPLAY_WHITELIST`, `resolveFieldHistory`; `BUILTIN_MEMBERSHIP_ROLE_OPTIONS`; `PAGE_TEMPLATE_OPEN_GRID`, `EXPRESSION_BINDABLE_TEXT_KEYS`, `formExplicitlyWithdraws`; `recordChangeTriggerHookEvents`; `getMetadataCreateSeed`; `isPublicFormServedField`; and the list-view grouping helpers `compileListViewGroupRowsQuery`, `COLUMN_SUMMARY_AGGREGATION`, `LIST_VIEW_GROUP_COUNT_ALIAS`, `columnSummaryAlias`, `columnSummaryNodeFunctions`, with the `QueryInput` type the last of them returns a query of. The entry's built graph still links no `zod`.
+  - **ui imports switched.** 160 ui source files whose every spec value import is served by `./browser-safe` now take those values from it (type imports stay on their home subpaths as `import type`). Same objects, so no behaviour changes; a file no longer reaches a protocol subpath's schema graph through a plain helper.
+  - No schema, parse, accepted value, default or refusal text changes.
+- 54774e8: feat(app-shell): a page address opens one of the page's own buttons; a hosted `/organizations?create=1` ends with the host's create dialog open
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A link can open a page's button.** `/apps/APP/page/PAGE?runAction=NAME` draws the page and then opens what a press of the `element:button` whose inline action is named `NAME` would put in front of the person first: its parameter dialog or its confirmation. The address opens, it never runs: an action that asks nothing first (no `params` and no `confirmText` with text in the reader's language, judged by the runner's own test, now exported from `@object-ui/core` as `asksBeforeRunning`) answers nothing. The name then leaves the address, so Back and a reload do not open it again; each new address carries its own request. A name no drawn button carries, a button hidden by its `visibleWhen`, and a disabled button open nothing and show nothing beyond the page. Only a page's own buttons are reachable this way, not actions declared on an object.
+  - **Hosted create-organization links open the dialog.** On a host that serves its own organizations page, an old `/organizations?create=1` link now arrives on that page with `?runAction=create_organization`, so the host's create button of that name opens its dialog. A host page without such a button simply draws. Self-hosted deployments keep the built-in organizations pages, unchanged.
+- 49a5c8c: feat(console): a first working calendar no longer starts from an empty form
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Creating a working calendar in Setup → Working Calendars now gets three helpers:
+  
+  - **Fill standard week** under Monday fills Monday to Friday with 09:00-18:00 in one click. Saturday and Sunday are left as they are. The weekdays are never filled in on their own: a calendar saved with a blank weekday still treats it as a day off, for the form and for every API, seed and import writer alike.
+  - **Code** is filled from the name while you have not typed a code of your own, for example "China Standard" gives `china_standard`. A name with characters outside the code's alphabet, such as a Chinese name, fills nothing, and you type the code yourself.
+  - **Maintained From / Through** open on the current year, 1 January to 31 December. Within 60 days of the year's end the range runs to the end of next year instead, so a new calendar does not appear under "Needs Maintenance" on the day it is made.
+  
+  Editing a saved calendar is unchanged.
+  
+  **Holidays & Workday Swaps** (`sys_work_calendar_exception`) is now named as Setup's menu names it, instead of "Calendar Exception". Its Calendar field now offers to create a calendar from the picker, so an organization entering its first holiday can make the calendar in place.
+  
+  For authors of custom forms: two field widget hints are new, `work-calendar-code` and `work-calendar-week`. Both are drawn as a plain text box everywhere except a create form, and nothing stored or accepted by the server changes.
+- 307f74f: fix(console): a list page draws one "more" menu, not two
+  
+  Clause-②: yes (widening: `@object-ui/components` exports `ActionBarHostMenuContext`)
+  Metadata-protocol: none
+  
+  A list page with toolbar actions used to draw two overflow menus side by side: the toolbar's ⋯ for the actions that did not fit (or were placed in its menu), and the page's own ⋮ for Object settings, the object's description, Import / Export and Add to favorites. An administrator had to look in both.
+  
+  - `@object-ui/components`: `action:bar` reads a new `ActionBarHostMenuContext`. A host puts its own menu entries there and the bar draws them at the end of its one overflow menu, behind a separator. With host entries the bar draws its menu even when none of its own actions land there, and still draws it when its `visible` gate hides the bar or no action is left. Without a provider the bar is unchanged.
+  - `@object-ui/app-shell`: the object list hands the ⋮ entries to the toolbar's bar and draws no ⋮ beside it. The entries, the description included, keep their test ids. A list with no toolbar action, the environment list, and the phone's top row keep their ⋮.
+- c678858: fix(ui): a standalone view says when it leaves out a filter or sort on a field a disabled package withholds
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, a view reads its records without the filter comparisons and sort entries that name that field, because the data API refuses the name. A list view already says so in a notice line above its records. A kanban, calendar, gallery, gantt, timeline, map or grid placed on its own (a page or dashboard element) left them out silently, so it showed more records than its filter selects, or in a different order, and nothing on screen said why.
+  
+  Each of these views now draws the list view's notice line, in the same words, naming the fields its own read left out; a kanban also names a lane field it cannot page on. The line is not drawn when the package is enabled, and not drawn by a view whose records come from a list view, which draws its own. What the view reads is unchanged.
+  
+  `@object-ui/core` exports `withheldNamesLeftOut` (the withheld names a read leaves out of a filter, sort and other references) and `NO_WITHHELD_NAMES_LEFT_OUT`; `@object-ui/components` exports `WithheldFieldsNotice`. No prop or metadata changed. Nothing to migrate.
+- 0bcb6f3: fix(ui): the light theme's neutral status background is one step darker, so a gray badge keeps its fill on a hovered table row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The light value of `--neutral-subtle` moves from `#f1f1f5` (`240 16.7% 95.3%`) to `#e5e5ec` (`240 15.6% 91.2%`), in the component library's stylesheet, the console's stylesheet and the stylesheet the `objectui` CLI generates for the app it serves and builds from a schema, so the three stay equal. Against a hovered table row (`#f6f6f9`) the gray badge's fill reads 1.16:1 instead of 1.04:1, and 1.25:1 instead of 1.13:1 against white; its text (`#475569`, unchanged) reads 6.04:1 on the new fill. The dark theme, the other four tones and the text colour are unchanged.
+- 1360a4b: fix(ui): the record page banner (`record:alert`) draws each severity in the same status colours as the `alert` block
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **`@object-ui/plugin-detail`.** A `record:alert` banner with `severity: info | warning | error | success` now draws in the theme's status pair for that severity (`error` in the danger pair), with no outline, exactly as an `alert` block with the same `severity` does, in light and dark themes. It keeps its per-severity icon, coloured by the pair's text colour. The raw palette classes it used before are gone.
+  - **`@object-ui/components`.** The `alert` block's severity map is exported from the package root as `ALERT_SEVERITY_CLASSES`, so both surfaces read one source.
+  - No authored key, accepted value or default changes.
+- 4b1f58d: fix(fields): a placeholder email address is never shown; Setup's user list shows the principal kind
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A user with no real email address (a phone-only person, or an AI service account) is stored with a placeholder address on the reserved domain `placeholder.invalid`. The email faces of `@object-ui/fields` no longer draw it, for any object and any field of type `email`:
+  
+  - **Read cell** (lists, the record page and its highlights): a placeholder address draws as an empty value, with no mailto link and no copy button.
+  - **Form widget**: read-only, it draws as an empty value; editable, the box is empty. Only what the user types is written, so a form that leaves the field alone saves the stored address unchanged.
+  - **Display-name fallback**: a record named by nothing but a placeholder email is not named by it.
+  - **Hover tooltips**: the grid's cell tooltip and the record header highlight's tooltip carry no placeholder address.
+  
+  The test is `isPlaceholderEmail`, now exported by `@object-ui/components` (with `PLACEHOLDER_EMAIL_DOMAIN`), so the grid, the fields and the record header all read the one rule.
+  
+  Setup's user list (`sys_user`'s `all_users` view) now carries the `principal_kind` column (Person / AI Service Account), so an AI service account is told apart from a person. Its identity source still reads "Local Account".
+  
+  The stored values are not changed.
+- efb89e7: fix(ui): an action button stops spinning when its request answers, not when its result dialog is closed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action with a `resultDialog` (Setup › API keys › Create key shows the new key once) kept its button spinning and disabled behind the dialog for as long as the dialog stayed open. `action:button`, `action:icon` and the `action:menu` trigger now end their busy state as soon as the request has answered and the dialog opens. `refreshAfter`, `chain` and `onSuccess` still wait until the person closes the dialog, as before. A second press is still ignored until the whole run, dialog and chain included, has finished.
+  
+  `@object-ui/core` adds `ActionRunner.onResultDialogOpen(action, listener)`: it calls `listener` when the dispatch of that very `ActionDef` object opens its result dialog, and returns a function that removes the listener. A custom surface that draws its own busy state around `execute` can use it the same way. No metadata changed. Nothing to migrate.
+- fc4dffa: fix(ui): an action group member, a page header action and an element button no longer show busy behind a param or result dialog
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An action that collects params first, or answers with a result dialog (Setup › API keys › Create key shows the new key once), showed its button busy while the dialog waited on the person. `action:button`, `action:icon` and `action:menu` already stopped doing that. Now an `action:group` member (its own button inline, the group's trigger in a dropdown), a `page:header` action (inline or in the `⋯` menu) and an element `button` with an action behave the same way: idle while the param dialog is open, busy once the collected values are sent, and idle again when the request answers, including while a result dialog is open. A cancelled dialog leaves them idle. A second press while the run is in flight is still ignored. No metadata changed. Nothing to migrate.
+- 1381b97: fix(ui): an action button no longer spins behind its param dialog before anything is sent
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An action that collects params first (Setup › API keys › Create key asks for a name and an expiry) showed its button spinning and disabled while the param dialog was open, before any request had gone out. `action:button`, `action:icon` and the `action:menu` trigger now stay idle while the param dialog waits on the person, show busy once the collected values are sent, and end it when the request answers, as before. A cancelled dialog leaves the button idle, and a refusal the dialog shows beside the values turns the busy state off again while the dialog stays open. A second press while the dialog is open is still ignored.
+  
+  `@object-ui/core` adds `ActionRunner.onParamDialog(action, listener)`: it calls `listener(true)` when the dispatch of that very `ActionDef` object opens its param dialog, `listener(false)` when the collected values go out, and `listener(true)` again when a refused run hands the open dialog back; it returns a function that removes the listener. A custom surface that draws its own busy state around `execute` can use it beside `onResultDialogOpen`. No metadata changed. Nothing to migrate.
+- a48a98a: fix(ui): a page header action on a page with no record asks for its params on every click
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a page with no record behind it, a `page:header` action that collects params (`params` as a list of fields) opened its param dialog on the first click only. The second click opened no dialog and ran again with the first click's values, because the header handed the action runner the same action object each time and the runner stores the collected values on it. The header now hands the runner a fresh copy on every click, as it already did on a record page, so every click asks again. No metadata changed. Nothing to migrate.
+- 98f5dbd: feat(components): the form renderer hands a pointer-pair control its live record and its sibling writer
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The form renderer now gives the registered `field:record-pointer` control (the control `@object-ui/plugin-form` draws a `referenceVia` pointer pair with) the form's live values, the sibling-field writer and the data source. With them the control reads the pair's object half as the user changes it and writes both halves of the pair in one change. Every other registered widget receives exactly the props it received before.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [8053007]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [d9d5023]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [82404a7]
+- Updated dependencies [6a0b696]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [63c1d06]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [0c76034]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [2a744ef]
+- Updated dependencies [b3f4664]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [103c54b]
+- Updated dependencies [83697e6]
+- Updated dependencies [7e95101]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [23085e9]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [8799680]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [16d12a6]
+- Updated dependencies [b33faa7]
+- Updated dependencies [b86b000]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [c266f88]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [c8cc0ae]
+- Updated dependencies [b547023]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [dc0caa1]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [13b3c0b]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [0403382]
+- Updated dependencies [a8521bb]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [2db81e2]
+- Updated dependencies [9ecb5f4]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [60780c1]
+- Updated dependencies [c37597b]
+- Updated dependencies [f825ae5]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [476f386]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [a60e32d]
+- Updated dependencies [048f5b5]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [6b7df39]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [7b4cafc]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [dba4d70]
+- Updated dependencies [d6e63a6]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [c245405]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [efb89e7]
+- Updated dependencies [1381b97]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [db9f817]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [45648b8]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [16bd86f]
+- Updated dependencies [90a72b3]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [844f2b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/react@19.1.0
+  - @objectstack/sdui-parser@19.1.0
+  - @object-ui/react-runtime@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

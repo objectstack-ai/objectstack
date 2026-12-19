@@ -1,5 +1,369 @@
 # @objectstack/service-settings
 
+## 19.1.0
+
+### Patch Changes
+
+- db00998: fix(service-settings)!: on a cloud-managed process, the settings service refuses a write naming a platform-managed key for every caller, the in-process one included
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is SettingsService.setMany's answer to a trusted in-process write of a storage key or a hidden ai key on a process with OS_CLOUD_MANAGED=1, a write with no rewritten form and, measured, no caller -->
+  
+  **BREAKING** accept-set narrowing of `SettingsService.setMany` (and so `set`, `resetNamespace` and the built-in `reset` action), on a cloud-managed process (`OS_CLOUD_MANAGED=1`) only. A write that names a key the hosting platform manages (all of `storage`, and the provider, model, credential, generation-default and embedder keys of `ai`) is now refused whole (an error named `SettingsCloudManagedError`, which the settings route answers as `409 RESOURCE_CONFLICT`), for a trusted in-process caller as well as for the HTTP route, which already refused it. A clear of such a key is refused too. `SettingsCloudManagedError` is not exported from the package entry, so an in-process caller recognises the refusal by `err.name === 'SettingsCloudManagedError'` and `err.details.managedBy === 'platform'`; exporting the class is carried by #41135. Nothing is stored and no history row is written: no settings audit row, no `config_change` row, no audit-mirror row, no change event. A self-hosted process answers exactly as before, and a hosted write of the served `ai` keys (titles, observability) is stored as before.
+  
+  - **Why.** On a hosted environment the platform configures these settings through environment variables, which store no row, so its configuration never enters the environment's audit trail. Refusing at the one write entry every stored value passes makes that hold for any writer added later: such a writer fails loudly instead of recording a platform-managed value where the environment's administrators read the audit trail.
+  - **Unchanged.** Every reader: the in-process storage and AI services keep reading every value. Rows already stored, including changes an environment's own administrators made before the platform managed these settings, stay in its audit trail as they are; nothing is deleted or filtered.
+  - **Who is affected.** Only code that runs inside a hosted kernel and writes these keys in process. None does today in either repository (measured); the hosted door already refused the AI service's `ai/reset` action before its handler ran.
+- e0afdad: fix(setup): the audit log opens on people's actions, the unused time zone field is hidden, and settings help leads with a plain sentence
+  
+  - Audit log: the default view is now "People's actions" (rows with a user). Rows a service or the system wrote are listed by "All, including system events", the view switcher being the toggle (ADR-0047 §3.4a). Nothing is deleted or hidden from the API.
+  - Business unit and Organization: the Timezone field is hidden from forms and lists. The column stays; the organization's working timezone is set under Settings → Localization.
+  - Authentication, Access policy and Localization: the help of five fields (allowed IP ranges twice, timezone, language, currency) opens with what the field does, and names the standard and its example after it.
+  
+  Clause-②: no
+- b75a578: fix(console): the owner the first-run wizard creates lands in Setup; the timezone help no longer names the hidden organization field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The first-run wizard (`/setup` on a deployment with no owner yet) used to send the new owner to `/`, where the landing order opened a product app or the workbench. It now opens Setup, the first thing an administrator of a brand-new instance needs. Every other sign-in keeps the landing order.
+  - Settings → Localization → Default timezone: the help no longer says the Organization record's Timezone field does not change it. That field is hidden from every form, so the sentence named something the administrator cannot see. All eleven languages.
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- 6cb5e03: fix(service-settings): a settings batch is announced once every row of it is written
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `SettingsService.setMany` used to fire `settings:changed`, and publish the change to peer replicas, after each row of a batch, while the rest of the batch was still being written. A subscriber that re-reads the namespace on each event (the auth plugin rebuilds its sign-up audience this way) could read a state nobody wrote: a batch of `audience_posture: 'open'` and a new permission set ran `open` with the old set until a later pass landed.
+  
+  The batch's events now go out after its last row is written: still one event per key, in the order of the patch, with the same event shape, so no subscriber changes. When a row fails part-way, the rows written before it are still announced before the error is thrown, so no subscriber keeps reading a value the store no longer holds. Nothing an author can write changes.
+- 82404a7: fix(settings): the default-currency lock says how to clear what holds it; two Traditional Chinese wording fixes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Currency lock.** When exchange rates or an object's home-currency amount lock the default currency, the Localization page and the refused save said only that the lock lifts once neither exists. They now go on to say how to clear each kind of use that is present: exchange rates, sample rows included, are deleted under Currency & Units → Exchange Rates, and an object's home-currency amount is declared by the app that defines the object. This is in all eleven settings languages. What counts toward the lock is unchanged, and a currency pinned by the environment still names the pin.
+  - **Traditional Chinese.** The Cloudflare gateway help quotes `default` as 「default」, as the Simplified pack does. The "no such settings page" card asks the reader to check the 網址 (web address). The Simplified card now says 网址 as well.
+- 6a0b696: fix(settings): plain phone help, full-width punctuation in the Chinese settings pages, and a translated page for a settings address that does not exist
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Three things a Chinese administrator met on the settings pages of a fresh instance:
+  
+  - **Company phone help.** It opened with "E.164 recommended" although the field takes any text. It now says what the field is, that any format is accepted, and recommends the country code with an example, naming E.164 after that. In the manifest and all 11 settings packs.
+  - **Chinese punctuation.** The Simplified and Traditional Chinese settings packs used half-width commas, colons, semicolons, brackets and quotes inside Chinese sentences. They now use the full-width forms. Examples, codes and option labels such as `(UTC+08) 上海` are unchanged, and no wording changed.
+  - **A settings address that names no page.** Opening `/system/settings/organization` (or any other mistyped address) printed the server's English diagnostic, `No settings manifest registered for namespace 'organization'.` The console now shows a card in the reader's language saying no settings page has that name, with a way back. It reads the `404 UNKNOWN_NAMESPACE` answer by its status and code; any other failure still shows the server's sentence. New keys `console.settingsView.notFoundTitle` and `console.settingsView.notFoundBody` in every console language.
+- f3eff5d: fix: the Setup test email and the administrator-message notification topic speak the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `plugin-email`: "Send test email" sent the subject `ObjectStack mail test` and an English body in every deployment. The mail is now written in the caller's display language (the same one the test's toast already uses, 11 languages) and names the brand it goes out under (the form's From name, else the Branding product name, else the deployment's name) instead of a fixed "ObjectStack" (#40302). With no provider chosen (the page's Provider select is empty and only the manifest default `smtp` answers), the test now asks for a provider first instead of an SMTP host.
+  - `service-messaging`: the `org.announcement` topic (messages an administrator sends from Setup) was registered with English fallbacks only, so the notification settings page showed "Message from an administrator" in every language. Its name and description are now keyed into the package's catalog in all 11 shipped languages (#40309).
+  - `service-settings`: the zh-CN Setup › Email page copy uses full-width punctuation.
+- 819c4d7: fix(branding): the brand colour is named for what it colours, and the sign-in pages follow it
+  
+  Clause-②: yes (widening: `@object-ui/app-shell` exports `getServedBrandColor`)
+  Metadata-protocol: none
+  
+  Setup › Branding's colour read 「主题色」 / "Accent colour", which an owner took for the system's colour; a save that changed nothing in the console then looked broken.
+  
+  - `@objectstack/service-settings`: the `accent_color` setting is labelled "Browser and sign-in colour" (「浏览器与登录页颜色」, and in every built-in language), its help says what it colours, and it sits after the logo. The key is unchanged, so stored values and the runtime config's `brandColor` keep working.
+  - `@object-ui/app-shell`: `getServedBrandColor()` answers the brand colour the runtime served, or `undefined` when it served none (`getBrandColor()` keeps its default).
+  - `@object-ui/console`: the sign-in, sign-up and password pages, which belong to no app, take the served brand colour as their primary colour (button, links, brand tile, glow), lifted for dark mode, with a contrasting text colour. Nothing else is re-coloured, and with no brand colour the pages are unchanged. A colour setting nobody saved now shows an empty swatch instead of black.
+- 80c4f2f: fix(auth): a fresh install no longer shows the API key policy start date as "modified", and Reset returns to the recorded date
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The date the API-key lifecycle policy took effect (the anchor of the one-year grace for keys created with no expiry, and of the inactivity clock for keys never used) is still recorded once, by the first boot that runs the policy. It is now kept in an internal settings record, not on the `auth.api_key_policy_started_at` setting's global rung, and the setting serves it as its default. So on a fresh install Setup → API key policy shows the date with no "modified" badge.
+  
+  An operator can still save another date, which wins and shows as modified. Resetting the setting now returns to the recorded date. Before, a reset deleted the date, the next boot recorded a new one, and the grace and inactivity dates of older keys moved.
+  
+  Installs whose first boot already wrote the date onto the global rung keep that row as it is, so their date does not move (the badge stays there); the date is copied into the internal record, so a later reset returns to it.
+  
+  `SettingsService.recordOnce(namespace, key, value)` is new: it records a deployment-wide value once across restarts and replicas (the `sys_platform_setting` unique index decides a race) and answers the value recorded. Its namespace must start with `internal:`, which no settings manifest can register, so the settings API and Setup can neither list nor write it.
+- b79fa53: fix(settings): a settings manifest under the reserved `internal:` prefix is refused in any letter case
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `SettingsService.registerManifest` already refused a namespace starting with `internal:`, where the platform keeps the records `recordOnce` writes (such as the API-key policy start date). It now refuses `Internal:`, `INTERNAL:` and every other casing as well. A database whose text comparison ignores case (MySQL's default collation) could otherwise let a manifest spelled `INTERNAL:auth` read and write the `internal:auth` record through the settings API. Shipped manifests are unaffected: the published manifest schema admits no colon in a namespace.
+  
+  The doc comment on `AuthManagerOptions.apiKeyPolicyStartedAt` now says how the API-key policy start date is recorded: once, by `AuthPlugin`, as an internal record under the `internal:auth` namespace (not a setting), and served as the `auth` setting's declared default.
+  
+  The `sys_platform_setting` doc comment now says the object also holds that internal record, written once by `SettingsService.recordOnce` under a prefix no settings manifest can register.
+- 58bc56b: fix(service-settings): Company's legal name shows the organization's name until it is saved
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Setup › Company info, the legal name opened empty on an organization that had never saved its company settings, although the organization already has a name. While nothing is saved for it, the `company` namespace's `legal_name` now reads the caller organization's own name (the Name on its Organization record), served as the default (`source: 'default'`); nothing is written until an administrator saves. A saved value wins, and clearing it returns to the organization's name. A caller with no organization of its own reads the name of the organization the deployment derives for it, where one is derived (a single-organization deployment with no wall), and reads it empty where none is; an organization with no name reads it empty as before. If the organization's record cannot be read, the legal name reads empty as before and the service logs one warning naming the setting. No other Company key changes.
+- 16aa2a1: Clause-②: no
+  Metadata-protocol: none
+  
+  The Localization page's default-currency banner no longer says the currency "can no longer be changed". Once exchange rates or a home-currency amount use the currency, the banner now says what lifts the lock, in the same sentence the refused save already used: it can change again only once no exchange rate is recorded and no object declares a home-currency amount. When the server environment pins the currency, the banner now says the platform administrator pinned it and that it cannot be changed on this page, instead of naming only what uses it.
+- Updated dependencies [53fc00b]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [4848a6c]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [f21e44d]
+- Updated dependencies [c75e85c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [e4a88c2]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [ccce3f1]
+- Updated dependencies [2a74566]
+- Updated dependencies [f93438b]
+- Updated dependencies [083506e]
+- Updated dependencies [62c7d13]
+- Updated dependencies [1645420]
+- Updated dependencies [a844a80]
+- Updated dependencies [e79431a]
+- Updated dependencies [0a131f8]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [c8dbaa8]
+- Updated dependencies [49eff8a]
+- Updated dependencies [d4ff527]
+- Updated dependencies [83b3d03]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [465d011]
+- Updated dependencies [6ad334a]
+- Updated dependencies [9dadb5b]
+- Updated dependencies [5762ff4]
+- Updated dependencies [63c1d06]
+- Updated dependencies [5a715a8]
+- Updated dependencies [4871475]
+- Updated dependencies [ae81901]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [e4763ed]
+- Updated dependencies [0214814]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [bb7c9d5]
+- Updated dependencies [b943379]
+- Updated dependencies [3660fd5]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [b2ba440]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [ce61bd0]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [b3f4664]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [103c54b]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [db2d3b2]
+- Updated dependencies [ead82c3]
+- Updated dependencies [590963f]
+- Updated dependencies [b2c2d2a]
+- Updated dependencies [0302b6c]
+- Updated dependencies [bd0b854]
+- Updated dependencies [5c30fb5]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [752363f]
+- Updated dependencies [baf4e8c]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [6cb499d]
+- Updated dependencies [e7d8393]
+- Updated dependencies [3918944]
+- Updated dependencies [e01dbc4]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [3e3199c]
+- Updated dependencies [2b031ff]
+- Updated dependencies [5edf1d2]
+- Updated dependencies [3f451de]
+- Updated dependencies [7bce322]
+- Updated dependencies [1be6a09]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [1fd9f3a]
+- Updated dependencies [ffe79a2]
+- Updated dependencies [43d8b41]
+- Updated dependencies [a509018]
+- Updated dependencies [da58113]
+- Updated dependencies [7a1efc8]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [e9c44f7]
+- Updated dependencies [f24b710]
+- Updated dependencies [1e528d0]
+- Updated dependencies [a1a6ef7]
+- Updated dependencies [b041ccd]
+- Updated dependencies [29f54dd]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [f28aecc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [ea8651b]
+- Updated dependencies [6ec77ca]
+- Updated dependencies [f6406c8]
+- Updated dependencies [f53f5a6]
+- Updated dependencies [5cebb41]
+- Updated dependencies [c979ba5]
+- Updated dependencies [da53019]
+- Updated dependencies [0aaa3a4]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [94650e7]
+- Updated dependencies [d6991bd]
+- Updated dependencies [b03a7df]
+- Updated dependencies [84915fe]
+- Updated dependencies [e4697e9]
+- Updated dependencies [4d00ac5]
+- Updated dependencies [2b81ead]
+- Updated dependencies [63c5587]
+- Updated dependencies [2db81e2]
+- Updated dependencies [3b060da]
+- Updated dependencies [7a981f7]
+- Updated dependencies [3e477bd]
+- Updated dependencies [f63dcab]
+- Updated dependencies [c37597b]
+- Updated dependencies [fe1c39d]
+- Updated dependencies [099fb6a]
+- Updated dependencies [fab77af]
+- Updated dependencies [6231c90]
+- Updated dependencies [67aaba9]
+- Updated dependencies [07e90f6]
+- Updated dependencies [161d77f]
+- Updated dependencies [98b8f4f]
+- Updated dependencies [6231c90]
+- Updated dependencies [f157d8d]
+- Updated dependencies [71b10e5]
+- Updated dependencies [70e3c41]
+- Updated dependencies [bd997fc]
+- Updated dependencies [585275d]
+- Updated dependencies [ce0c0e2]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [e7b5f35]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [78608f8]
+- Updated dependencies [5cfa297]
+- Updated dependencies [c4ade50]
+- Updated dependencies [808b276]
+- Updated dependencies [b376cc8]
+- Updated dependencies [394c4bb]
+- Updated dependencies [11cb717]
+- Updated dependencies [f5a9bd6]
+- Updated dependencies [dd3c79a]
+- Updated dependencies [f0f255d]
+- Updated dependencies [6b56f3e]
+- Updated dependencies [de3050b]
+- Updated dependencies [7097146]
+- Updated dependencies [ceb4163]
+- Updated dependencies [c245405]
+- Updated dependencies [092fcd5]
+- Updated dependencies [f15fe5b]
+- Updated dependencies [15a0e9e]
+- Updated dependencies [7658dc8]
+- Updated dependencies [660744d]
+- Updated dependencies [04a9123]
+- Updated dependencies [d312da9]
+- Updated dependencies [d312da9]
+- Updated dependencies [7ba7692]
+- Updated dependencies [26ffcb1]
+- Updated dependencies [1061c61]
+- Updated dependencies [7591791]
+- Updated dependencies [11a2fd0]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [0b23774]
+- Updated dependencies [0b23774]
+- Updated dependencies [8654050]
+- Updated dependencies [b9bcc37]
+- Updated dependencies [3d8ac4f]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [33e8b13]
+- Updated dependencies [f740ce0]
+- Updated dependencies [a8c5383]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [93c070a]
+- Updated dependencies [df50f34]
+- Updated dependencies [4f9d413]
+- Updated dependencies [0186f13]
+- Updated dependencies [2a60d89]
+- Updated dependencies [11e584a]
+- Updated dependencies [5b83b84]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+- Updated dependencies [5ba727d]
+- Updated dependencies [63e4a8c]
+- Updated dependencies [e506e3a]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

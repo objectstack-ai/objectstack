@@ -1,5 +1,132 @@
 # @objectstack/hono
 
+## 19.1.0
+
+### Minor Changes
+
+- 63e4a8c: feat(spec)!: `server.trustProxy` names the trusted proxy networks; the bare `true` form is refused at boot, and a trusted range wider than `/8` (IPv4) or `/7` (IPv6) is refused
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no skill under `skills/**` teaches `server.trustProxy`; `content/docs/deployment/production-readiness.mdx`, `content/docs/permissions/authentication.mdx`, `content/docs/ui/forms.mdx`, `content/docs/protocol/kernel/http-protocol.mdx` and `docs/HARDENING.md` drop the `true` form in this change and say it is refused at boot; all but `content/docs/ui/forms.mdx` also state the trusted-range floor.
+  Ruling-ref: maintainer decision of 2026-12-13 (04:36Z, the security seat's project thread), 「全按推荐,19.x 拒收」: `true` is refused within the 19 line, not at the next major; and maintainer decision of 2026-12-14 (06:27Z): a trusted range is no wider than `/8` for IPv4, under an IPv6 floor that keeps `fc00::/7`, `fe80::/10` and `::1` accepted (`/7` chosen).
+  
+  <!-- adr-0087: registered trust-proxy-true-refused, trust-proxy-range-floor -->
+  
+  **BREAKING** accept-set narrowing: `server.trustProxy` takes `false` (the default) or the trusted-network form `{ networks, header }`. The bare `true` is refused. No switch restores it.
+  
+  **This reverses a published timing.** 19.0.0's notes said `true` would be refused at boot "from the next major". By the maintainer's decision it is refused in this 19 minor instead, so a `^19` range meets the refusal on a routine update.
+  
+  - **Where it is refused.** `os validate` and `defineStack` refuse `server.trustProxy: true` at the key, with a sentence naming the trusted-network form. At boot, `readTrustProxy` (`@objectstack/plugin-auth/client-address`) refuses it, so a host handing `true` to `AuthPlugin`'s `trustProxy` option, to `createDispatcherPlugin`'s `rateLimit.trustProxy` or to `createHonoApp`'s `rateLimit.trustProxy`, does not start. `objectstack serve` no longer registers the dispatcher inside a catch, so the refusal fails the boot there too, where the server previously started with no dispatcher.
+  - **FROM → TO.** FROM: `server: { trustProxy: true }`. TO: `server: { trustProxy: { networks: ['10.20.0.0/28'] } }`, listing the addresses or CIDR ranges of the reverse proxies the deployment runs (add `header: 'x-real-ip'` when they set that header instead of `X-Forwarded-For`). A deployment with no reverse proxy deletes the key.
+  - **Types and exports.** `ClientAddressTrust` is `false | TrustedProxyNetworks`. `LEGACY_TRUST_PROXY_WARNING` is removed from `@objectstack/plugin-auth/client-address`, with the `warn` option of `resolveClientAddress` and of the runtime's `resolveRateLimitKey`: nothing is left for them to say.
+    - A `true` handed directly to `resolveClientAddress` or `resolveRateLimitKey`, without `readTrustProxy`, is not refused: it is read as believing no forwarded header, the connection's own peer address.
+  - **A trusted range is no wider than the floor.** This narrows 19.0.0's trusted-network form, which accepted any prefix length (1–32 for IPv4, 1–128 for IPv6). In that form, a range wider than `/8` (IPv4) or `/7` (IPv6) is refused, by `os validate` and `defineStack` at the entry and by `readTrustProxy` at boot; an IPv4-mapped IPv6 range (`::ffff:10.0.0.0/8`) takes the IPv4 rule, and a mapped range with a prefix length past 32 is refused as naming no range. A bare address, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10` and `::1` are accepted. FROM: a wider range. TO: the proxies' own addresses or the ranges they sit in, each within the floor. `os migrate meta --from 19.0` lists the entry `trust-proxy-range-floor`; there is no mechanical rewrite.
+  - **Unchanged.** `false`, an absent key and every trusted-network form within the floor read as before.
+  - **`@objectstack/hono` runtime support, stated.** Its README and package description say what is tested: Node is supported; Bun and Deno are untested; Cloudflare Workers and Vercel Edge are not supported by this package. The per-runtime `transportPeerAddress` table stays, as guidance for a host, not as a support statement. The statement changes no code.
+  - **Upgrading with an IP allow-list set.** Clear `allowed_ip_ranges` before upgrading a deployment that declares `true`, write the trusted-network form naming every proxy, check the address the server establishes (the client-address read of the auth settings), then set the allow-list again: a form that leaves out a proxy makes the allow-list judge that proxy's address.
+  
+  Fix: replace `trustProxy: true` with `trustProxy: { networks: [...] }` naming your proxies, or delete it. `os migrate meta --from N.m`, given the release the app is on (for example `--from 19.0`, or `--from 18` from the 18 line), lists the entry `trust-proxy-true-refused`; there is no mechanical rewrite, because only the operator knows the proxies' addresses.
+
+### Patch Changes
+
+- 7608045: docs(hono): the README's "Embed into an existing Hono app" example now serves the API
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The README embedded ObjectStack into an existing Hono app with `app.use('/api/*', objectStackMiddleware(kernel))`. That middleware only puts the kernel on the request context and answers no request, so an app copied from the example answered 404 to every API call. The example now mounts the app `createHonoApp` builds with `app.route('/', createHonoApp({ kernel, prefix: '/api' }))`, after any middleware of your own, and the Key Exports table describes `objectStackMiddleware` as what it is. The same correction is made to the per-class rate-limit recipe in `docs/HARDENING.md`. No code changes.
+- b642f36: Clause-②: no
+  Metadata-protocol: none
+  
+  fix(hono): every door into the auth service carries the transport peer
+  
+  `createHonoApp` reads the connecting peer with one reader: the host's
+  `transportPeerAddress` when it supplied one, else the Node socket. The
+  `/auth/*` mount already handed that peer to the auth service. The dispatcher
+  catch-all (`${prefix}/*`) and the mount's dispatcher fallback now hand the
+  dispatcher the same peer, as `IHttpRequest.remoteAddress` on the request,
+  which is where its `/auth` domain and its identity step read it. With no peer
+  reported the request carries none. No new option; no change for a host that
+  reads no peer.
+- b9f0b6e: feat(hono): `createHonoApp` takes a host-supplied transport peer reader
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `createHonoApp` gains a `transportPeerAddress` option: a function that returns the connecting peer's address for a request. A host on a runtime without a Node socket (Bun, Deno, Cloudflare Workers, Vercel and other edge runtimes) supplies the transport peer here, in code, typically from its runtime's Hono `getConnInfo` helper:
+  
+  ```ts
+  import { getConnInfo } from 'hono/deno';
+  
+  const app = createHonoApp({ kernel, transportPeerAddress: (c) => getConnInfo(c).remote.address });
+  ```
+  
+  Supplied, it is the only source of the peer this app hands the auth service. An answer that is not a non-empty string, or a throw, means "no peer"; a value that is not a function makes `createHonoApp` throw. Unset, the peer is the Node socket, read exactly as before, so a Node host changes nothing. The package README maps each runtime to its helper.
+- 4b50c2e: feat(hono): `createHonoApp` gains the same inbound rate-limit lane as the main server
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `createHonoApp` takes an optional `rateLimit` option in the shape `createDispatcherPlugin({ rateLimit })` takes, the budget as `server.security.rateLimit` declares it:
+  
+  ```ts
+  const app = createHonoApp({
+    kernel,
+    rateLimit: { budget: { enabled: true, windowMs: 60_000, maxRequests: 300 }, trustProxy: false },
+  });
+  ```
+  
+  Armed, it installs the main server's limiter on the app: a caller over budget is answered `429 RATE_LIMIT_EXCEEDED` with `Retry-After`, after CORS (the answer carries the CORS headers) and before every route the app registers, `/auth/*` included; `OPTIONS` is never metered. Callers are keyed by principal, else by the peer `transportPeerAddress` reports; counts live in the kernel `cache` service when one is registered. An armed budget the limiter cannot honour, a missing `budget` or a malformed trusted-network form of `trustProxy` (armed budget or not, as `createDispatcherPlugin` refuses it) makes `createHonoApp` throw. Without the option, or with `budget.enabled` not `true`, nothing is installed, as before.
+  
+  `@objectstack/runtime` exports `createKernelInboundRateLimitMiddleware`, the one composition of that limiter over a kernel's services, which the dispatcher plugin now uses too, and `readTrustProxy` with its `ClientAddressTrust` type, the one reader of `server.trustProxy`; `rateLimit.trustProxy` is typed `ClientAddressTrust` on both doors. The dispatcher's warning for a budget on a kernel with no `http.server` names the `createHonoApp` option as the remedy. The `server.security.rateLimit` description names the option.
+- Updated dependencies [3c36c35]
+- Updated dependencies [9558a2c]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [cacbc0f]
+- Updated dependencies [bf52b7a]
+- Updated dependencies [465d011]
+- Updated dependencies [e4763ed]
+- Updated dependencies [d1e10d1]
+- Updated dependencies [df9fddd]
+- Updated dependencies [1555f9c]
+- Updated dependencies [36d4659]
+- Updated dependencies [b2ba440]
+- Updated dependencies [896a77f]
+- Updated dependencies [23997ba]
+- Updated dependencies [83697e6]
+- Updated dependencies [0302b6c]
+- Updated dependencies [2f0afd3]
+- Updated dependencies [3918944]
+- Updated dependencies [6ac6bc0]
+- Updated dependencies [4d8be2c]
+- Updated dependencies [a509018]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [91158f3]
+- Updated dependencies [5ea6c4c]
+- Updated dependencies [5e170d4]
+- Updated dependencies [c40cc3d]
+- Updated dependencies [bb3f4c3]
+- Updated dependencies [7df350d]
+- Updated dependencies [8ad74a9]
+- Updated dependencies [c596704]
+- Updated dependencies [c4ade50]
+- Updated dependencies [dfadfc2]
+- Updated dependencies [092fcd5]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [3775622]
+- Updated dependencies [a775911]
+- Updated dependencies [8365b9f]
+- Updated dependencies [4b50c2e]
+- Updated dependencies [40bbd9b]
+- Updated dependencies [33e8b13]
+- Updated dependencies [6f97086]
+- Updated dependencies [63e4a8c]
+  - @objectstack/runtime@19.1.0
+  - @objectstack/plugin-hono-server@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

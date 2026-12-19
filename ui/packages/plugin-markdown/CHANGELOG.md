@@ -1,5 +1,56 @@
 # @object-ui/plugin-markdown
 
+## 19.1.0
+
+### Patch Changes
+
+- Updated dependencies [02487c5]
+- Updated dependencies [37ac366]
+- Updated dependencies [942e6de]
+- Updated dependencies [942e6de]
+- Updated dependencies [adff987]
+- Updated dependencies [f4df3a1]
+- Updated dependencies [adff987]
+- Updated dependencies [4bdc4d4]
+- Updated dependencies [83b3d03]
+- Updated dependencies [54774e8]
+- Updated dependencies [49a5c8c]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [307f74f]
+- Updated dependencies [e637572]
+- Updated dependencies [7ce8156]
+- Updated dependencies [6cb499d]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [b9e6c45]
+- Updated dependencies [05a5cfc]
+- Updated dependencies [8c1b17e]
+- Updated dependencies [476ab74]
+- Updated dependencies [7ad933a]
+- Updated dependencies [da5a795]
+- Updated dependencies [94650e7]
+- Updated dependencies [94650e7]
+- Updated dependencies [a9ed809]
+- Updated dependencies [0403382]
+- Updated dependencies [0bcb6f3]
+- Updated dependencies [1360a4b]
+- Updated dependencies [7a981f7]
+- Updated dependencies [048f5b5]
+- Updated dependencies [bd997fc]
+- Updated dependencies [4b1f58d]
+- Updated dependencies [dba4d70]
+- Updated dependencies [efb89e7]
+- Updated dependencies [fc4dffa]
+- Updated dependencies [1381b97]
+- Updated dependencies [04a9123]
+- Updated dependencies [b1c9ff5]
+- Updated dependencies [13d304a]
+- Updated dependencies [a48a98a]
+- Updated dependencies [98f5dbd]
+  - @object-ui/core@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/components@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes
