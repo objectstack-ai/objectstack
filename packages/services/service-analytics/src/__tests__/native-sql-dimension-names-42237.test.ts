@@ -28,7 +28,7 @@
  *   native and ObjectQL faces agree.
  * - **The ObjectQL face's echo text, per dialect** (`/analytics/sql` for a cube
  *   served on the engine path): the same rule for the dimension alias, the
- *   measure alias and the `FROM` table, so the echo's exit lowering hands MySQL
+ *   measure alias, the `FROM` table and a join path's names, so the echo's exit lowering hands MySQL
  *   a backtick identifier holding the quote; a plain name echoes byte-identical
  *   to before; and a refusal at that exit writes the server line naming the
  *   object and the cube.
@@ -309,6 +309,28 @@ describe('[#42237] the ObjectQL echo: every declared name is one quoted identifi
     expect(await echoFor(cube, { dimensions: ['region'], measures: ['revenue'] }, 'sqlite', undefined, new Set(['account']))).toBe(
       `SELECT "account"."region" AS "region", SUM(amount) AS "revenue" FROM "opportunity" `
         + `LEFT JOIN "account" ON "opportunity"."account" = "account"."id" GROUP BY "account"."region"`,
+    );
+  });
+
+  it('a cross-object column named with a quote is one identifier in the join path', async () => {
+    const attr = `odd${Q}attr`;
+    const cube = {
+      name: 'os42237_echo_join_attr_cube',
+      title: 'Echo join attribute cube',
+      sql: 'opportunity',
+      public: true,
+      measures: { revenue: { type: 'sum', sql: 'amount', label: 'Revenue' } },
+      dimensions: { region: { type: 'string', sql: `account.${attr}`, label: 'Region' } },
+    } as unknown as Cube;
+    const query = { dimensions: ['region'], measures: ['revenue'] };
+    const join = new Set(['account']);
+    expect(await echoFor(cube, query, 'sqlite', undefined, join)).toBe(
+      `SELECT "account".${ansi(attr)} AS "region", SUM(amount) AS "revenue" FROM "opportunity" `
+        + `LEFT JOIN "account" ON "opportunity"."account" = "account"."id" GROUP BY "account".${ansi(attr)}`,
+    );
+    expect(await echoFor(cube, query, 'mysql', undefined, join)).toBe(
+      `SELECT \`account\`.${tick(attr)} AS \`region\`, SUM(amount) AS \`revenue\` FROM \`opportunity\` `
+        + `LEFT JOIN \`account\` ON \`opportunity\`.\`account\` = \`account\`.\`id\` GROUP BY \`account\`.${tick(attr)}`,
     );
   });
 
