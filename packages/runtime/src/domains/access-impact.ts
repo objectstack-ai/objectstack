@@ -104,7 +104,11 @@ export async function handleAccessImpactRequest(
         systemPermissions: ec?.systemPermissions,
         operation: 'save',
     });
-    if (!verdict.allowed) return { handled: true, response: deps.error(verdict.message, 403) };
+    // The verdict's own text speaks of saving; this door saves nothing, so it
+    // names what was asked for.
+    if (!verdict.allowed) {
+        return { handled: true, response: deps.error('Reading the impact of a proposed access change requires the `manage_metadata` capability.', 403) };
+    }
     const walled = walledCatalogWriteVerdict({
         type: POSITION_EXTENSION_TYPE,
         tenancyPosture: await readEffectiveTenancyPosture(deps, context),
